@@ -285,6 +285,7 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["早く[かこう]よ。", ["かこう"]],
     ["思いっきり[なこう]。", ["なこう"]],
     ["赤い[たいそうふく]を着る。", ["たいそうふく"]],
+    ["楽しい[たいそう]だ。", ["たいそう"]],
     ["ご飯[だそう]か。", ["だそう"]],
   ])("%s keeps its word before う", async (sentence, words) => {
     expect((await taps(sentence))[0]).toEqual(words[0]);

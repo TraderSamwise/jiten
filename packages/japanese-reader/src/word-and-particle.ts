@@ -262,9 +262,9 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
 }
 
 /**
- * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Each
- * names what stands before it, as a word may end there too: 高い|りそう, 赤い|じどうしゃ, 早く|かこう and すごく|りこう. They were
- * counted in Tatoeba and the books, see reader-lookup-decisions.md.
+ * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Where
+ * a word of everyday kana begins so, the part names what stands before it: 高い|りそう, 早く|かこう and すごく|りこう stay. The
+ * others ask for a letter that is no particle. They were counted, see reader-lookup-decisions.md.
  */
 const LAST_LETTERS = [
   // 雨になり|そう, よくなり|そう, わかり|そう, おわり|そう, やっぱり|そう and いきなり|こう.
@@ -285,8 +285,8 @@ const LAST_LETTERS = [
   "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])(?:まい|ない|まった)そ",
   // だから|そう, but not すごく|からそう, and いけ|そう, but not あかり|けそう.
   "(?<=[ぁ-ゖ])(?<![のはがをにでともへやく])からそ|(?<=[いかろつやさまだ])けそ",
-  // いったい|どう, よさ|そう, 行っていた|そう, 行きたい|そう, 会いたい|そうだ.
-  "(?<=いった)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれら])たいそ|(?<=い)たいそ(?=う[だで])",
+  // いったい|どう, よさ|そう, 行っていた|そう, 行きたい|そうだ. Not 楽しい|たいそうだ, 体操.
+  "(?<=いった)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれら]|だい)たいそ(?=う[だでな])",
   // でき|そう, 降ってき|そう, 書き|そう.
   "(?<=[でてつい々㐀-鿿])きそ",
   // のだ|そう, 金持ちだ|そうだ, but not ごみ|だそう and 本|だそうか.
