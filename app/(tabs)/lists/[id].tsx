@@ -54,6 +54,7 @@ import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
 import { countNewWordsToday } from "@/db/new-words";
+import { describeCount } from "@/lib/describe-count";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
@@ -186,7 +187,7 @@ function ListDetailScreen() {
     if (!userDb || !id) return;
     try {
       const row = await userDb.getFirstAsync<any>(
-        `SELECT l.*, COUNT(le.id) as entryCount
+        `SELECT l.*, COUNT(le.id) as entryCount, COUNT(le.kanji_literal) as kanjiCount
          FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
          WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
         [id],
@@ -804,7 +805,7 @@ function ListDetailScreen() {
             <View className="mb-2">
               <TextInput
                 className="h-10 rounded-lg border border-border bg-background px-3 text-foreground"
-                placeholder={`Search ${totalCount} entries...`}
+                placeholder={`Search ${describeCount(totalCount, list?.kanjiCount)}...`}
                 accessibilityLabel="Search this list"
                 placeholderTextColor="#999"
                 value={search}

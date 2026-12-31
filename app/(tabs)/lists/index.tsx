@@ -24,6 +24,8 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
+import { describeCount } from "@/lib/describe-count";
+import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
@@ -55,14 +57,17 @@ export default function ListsIndexScreen() {
   const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
   const [importing, setImporting] = useState<number | null>(null);
-  const [defaultsExpanded, setDefaultsExpanded] = useState(false);
+  /** Null until the user has a reason to find them open or closed. */
+  const [defaultsExpanded, setDefaultsExpanded] = useState<boolean | null>(null);
   const [defaultsReady, setDefaultsReady] = useState(false);
   const animatedMaxHeight = useSharedValue(0);
   const chevronRotation = useSharedValue(0);
 
-  const defaultListCount = lists.filter((l) => l.isDefault).length;
-  // Slightly generous estimate — each card is ~76px, pad a bit for progress bars
-  const expandedMaxHeight = 8 + defaultListCount * 80;
+  const customLists = lists.filter((l) => !l.isDefault);
+  const defaultLists = inLearningOrder(lists.filter((l) => l.isDefault));
+  // About what the cards need, until they are laid out: large text and progress bars need more.
+  const [defaultsHeight, setDefaultsHeight] = useState(0);
+  const expandedMaxHeight = Math.max(8 + defaultLists.length * 80, defaultsHeight);
 
   const toggleDefaults = useCallback(() => {
     const next = !defaultsExpanded;
@@ -77,9 +82,16 @@ export default function ListsIndexScreen() {
   }, [defaultsExpanded, defaultsReady, expandedMaxHeight]);
   // More can come while they are open, as the lessons do with the course.
   useEffect(() => {
-    if (defaultsExpanded) animatedMaxHeight.value = expandedMaxHeight;
+    if (defaultsExpanded)
+      animatedMaxHeight.value = withTiming(expandedMaxHeight, { duration: 250 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toggling has its own animation
   }, [expandedMaxHeight]);
+
+  // Without lists of their own the user would find an empty page.
+  const hasOnlyDefaults = builtIn.isReady && customLists.length === 0 && defaultLists.length > 0;
+  useEffect(() => {
+    if (hasOnlyDefaults && defaultsExpanded === null) toggleDefaults();
+  }, [hasOnlyDefaults, defaultsExpanded, toggleDefaults]);
 
   const handleRefresh = useCallback(async () => {
     if (syncStatus === "disabled") {
@@ -228,8 +240,8 @@ export default function ListsIndexScreen() {
         !!data.studyHistory?.srsCards?.length || !!data.simpleSrsData?.cards?.length;
       let importStudy = false;
 
-      const wordCount = data.entries.length;
-      let message = `"${data.list.name}" — ${wordCount} word${wordCount !== 1 ? "s" : ""}`;
+      const kanji = data.entries.filter((entry) => "kanjiLiteral" in entry).length;
+      let message = `"${data.list.name}" — ${describeCount(data.entries.length, kanji)}`;
       if (hasStudyHistory) {
         message += `\n\nThis file includes study progress. Import it?`;
       }
@@ -269,9 +281,6 @@ export default function ListsIndexScreen() {
     }
   }
 
-  const customLists = lists.filter((l) => !l.isDefault);
-  const defaultLists = lists.filter((l) => l.isDefault);
-
   function renderListCard(item: WordList) {
     const open = () => router.push(`/lists/${item.id}`);
     const card = (
@@ -295,7 +304,7 @@ export default function ListsIndexScreen() {
           </Pressable>
         )}
         <View className="flex-row items-center justify-between">
-          <CardDescription>{item.entryCount ?? 0} words</CardDescription>
+          <CardDescription>{describeCount(item.entryCount ?? 0, item.kanjiCount)}</CardDescription>
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
@@ -410,7 +419,7 @@ export default function ListsIndexScreen() {
           <View className="mt-4">
             <Pressable
               onPress={toggleDefaults}
-              aria-expanded={defaultsExpanded}
+              aria-expanded={defaultsExpanded === true}
               className="flex-row items-center justify-between rounded-lg bg-muted/50 px-3 py-3"
             >
               <Text className="text-sm font-semibold text-muted-foreground">
@@ -423,7 +432,12 @@ export default function ListsIndexScreen() {
 
             {defaultsReady && (
               <Animated.View style={animatedContainerStyle}>
-                <View className="pt-2">{defaultLists.map(renderListCard)}</View>
+                <View
+                  className="pt-2"
+                  onLayout={(e) => setDefaultsHeight(e.nativeEvent.layout.height)}
+                >
+                  {defaultLists.map(renderListCard)}
+                </View>
               </Animated.View>
             )}
           </View>
