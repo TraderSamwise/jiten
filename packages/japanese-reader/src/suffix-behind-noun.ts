@@ -125,7 +125,8 @@ const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
 function isNameLikeTime(before: string, word: string, kindOf: KindOf): boolean {
   if (word.length === 1) return /[中日月秋末]/.test(word) && TWO_KANJI.test(before);
   if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word)) return false;
-  if (!["rare", null].includes(kindOf(wordAcross(before)))) return false;
+  const across = /[中前後末]$/.test(word) ? kindOf(wordAcross(before)) : null;
+  if (across !== null && across !== "rare") return false;
   return kindOf(word) === "rare" || /^(?:望月|野中|朝日)$/.test(word);
 }
 

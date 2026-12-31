@@ -137,6 +137,8 @@ describe("what stands in front of a kanji", () => {
 describe("what stands in front of 君", () => {
   const words: Record<string, FrontKind> = {
     行中: "rare",
+    春日: "rare",
+    晩春: "word",
     日越: "rare",
     み中: "rare",
     末: "word",
@@ -193,6 +195,7 @@ describe("what stands in front of 君", () => {
     ["その日", "adverb"],
     ["今日山中", "noun"],
     ["昨日越前", "noun"],
+    ["昨晩春日", "noun"],
     ["旅行中", "adverb"],
     ["昼休み中", "adverb"],
     ["は式後", "adverb"],
