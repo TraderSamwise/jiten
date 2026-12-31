@@ -2846,6 +2846,45 @@ the list come from them, so this flatters it: without those the tap is 8 better 
 - **場 じょう**: する does not tell 水泳場 and 発着場 from 料理場 and 工事場, ば. ダンス場 is there once.
 - **中には on a tap** stays the expression, なかには, in 休暇中には, where the page has ちゅう: 7 in Tatoeba's index. So does 町中, まちなか first.
 
+### 君 behind a name is くん
+
+2026-12-31, JTN-279. A tap on 君 in 太郎君 answered 郎君, ろうくん, in 健二君 二君 and in 和夫君 夫君, and 君 was きみ behind 健一, 浩之, 隆 and 美咲, on the page too: 173 of the 300
+most frequent given names had くん on a tap. The names are in the extended dictionary, which a page does not have with names off. They are not needed, as one
+function decides about 君 (`frontOfKun`):
+
+- **君 is くん behind any kanji**, be it in no word, 隆, or a word that is meant otherwise, 一 in 健一, 内 in 竹内 and 誠. It is きみ behind an adverb or a time, 昨日君 and あの日君,
+  and behind a few that have no such tag, 皆, 俺, 何, 本当 and what ends in 前, 後 or 末: 食事前君.
+- **A name that ends like a time** (`isNameLikeTime`) is two kanji that are in no word together, 田中 and 広末, or in one that is not common, 山中, 春日, 村中 and 越前.
+  元日, 正月 and 食後 are common. 望月, 野中 and 朝日 are too, so they are in the code by name. This takes the place of the two lists of the section above.
+- **No word begins with the end of a name** (`isNameAndKun`): 郎君, 夫君, 二君, 美君, 人君, 明君, 大君, 忠君, 仁君 and 遊君, ten of the 39 words of one kanji and 君, are none
+  behind another kanji but 御. 主君, 諸君 and 貴君 stay in 御主君 and 学生諸君. A drag asks the same.
+- **博君 is no name, ひろきみ**, on a page with names on or on a tap. The table has 49 of one kanji and 君, and none has a count of people. 淀君 and 犬君, いぬき in the
+  Tale of Genji, stay.
+
+| 君 is くん, before and after, against master with JTN-276 |        tap | page, names off | page, names on |
+| --------------------------------------------------------- | ---------: | --------------: | -------------: |
+| the 300 most frequent given names                         | 173 to 298 |      179 to 298 |     207 to 298 |
+| the 300 most frequent surnames                            | 275 to 296 |      273 to 296 |     273 to 296 |
+
+君 stands behind a kanji in 657 places of all of Tatoeba and all of the books, and begins no longer word there. On a tap 155 change, 138 of them 郎君, nearly all in 一太郎君, and on the page 20 with names off. One is
+worse, on the page, in a line of a Chinese poem, 吾始遇君如旧知, where a tap had くん before. Behind a name it is never きみ in these texts.
+
+**140 lines of dialogue** by a reader who had not seen the rule, among friends, in a school and in older speech: of 70 with くん a tap has 70, 46 before, and of 66 with きみ 51, 46 before.
+None is worse. In the first version 晩ご飯何君が was, and 越前君 and 唯君だけを, which the reader found in the code.
+
+No other kanji changes: in every twelfth sentence of both texts, 24,885, with names off and on, and in 12,090 taps the only difference is one 正夫君. A tap makes the
+143.6 queries it made and takes 7.4 ms in the median, before and after, and a page makes the same 24 queries. In the quieter of two
+runs a page of 1,000 characters took 108 ms and 110 before.
+
+**Accepted, by name:** 日本一君が好き and 学年一君, as 健一君 has the same shape; 越後君, whose 越後 is common; 前月君に and other times that are not marked common; 昔明君がいた and
+日本国大君, now 明 and くん; the uncommon names 忠君, 仁君, 明君, 大君 and 辻君 with nothing in front, which are words.
+
+**Still wrong:**
+
+- **きみ behind a noun with its particle dropped**, その話君にした and 先生君のこと褒めてた: all 15 of the reader's lines that are still wrong. It has the shape of 山田君 and バカ君.
+- **章太郎君たち** is 君たち, きみたち, on a tap, 2 places in the books.
+- **A saved 夫君 is marked in 和夫君**, and in name mode, where a reader asks for names only, 博君 is found as before.
+
 ### A tap asks the page how 何 is read and where a name ends
 
 2026-12-31, JTN-259 and JTN-260. The furigana had functions for both that a tap did not ask, so the page showed なん over the 何 of 何冊
