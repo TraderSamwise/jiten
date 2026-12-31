@@ -334,11 +334,14 @@ export function closePage() {
   h.isFocused = true;
 }
 
-/** A tap on the percentage at the foot of a book. */
-export async function tapPercentage() {
-  h.tellFromBook(JSON.stringify({ type: "percentTap" }));
+/** What the pages of the book in the web view tell the app. */
+export async function tellFromBook(message: { type: string; [key: string]: unknown }) {
+  h.tellFromBook(JSON.stringify(message));
   await settle();
 }
+
+/** A tap on the percentage at the foot of a book. */
+export const tapPercentage = () => tellFromBook({ type: "percentTap" });
 
 /** Whether the page is the one on top, or another lies over it. */
 export function setFocused(isFocused: boolean) {

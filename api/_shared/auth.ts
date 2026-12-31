@@ -27,6 +27,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** For the app to tell it from others. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -43,7 +45,7 @@ export async function verifyClerkToken(token: string): Promise<VerifiedApiUser> 
   const clerkSecretKey = process.env.CLERK_SECRET_KEY;
   if (!clerkSecretKey) {
     console.error("[api-auth] Missing CLERK_SECRET_KEY");
-    throw new ApiError(500, "Server misconfigured");
+    throw new ApiError(500, "Something went wrong on our side. Please try again later.");
   }
 
   try {

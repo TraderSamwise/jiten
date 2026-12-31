@@ -1,3 +1,5 @@
+import { REST_WORKS } from "./ai-errors";
+
 interface ApiQuotaPayload {
   limit?: unknown;
   remaining?: unknown;
@@ -22,25 +24,23 @@ export function formatQuotaReset(resetAtSeconds: number): string {
   return timezone ? `${resetTime} ${timezone}` : `${resetTime} local time`;
 }
 
+function backAt(resetAt: unknown): string {
+  const seconds = Number(resetAt);
+  return Number.isFinite(seconds) && seconds > 0
+    ? `It is back on ${formatQuotaReset(seconds)}.`
+    : "It is back tomorrow.";
+}
+
 export function getApiErrorMessage(body: unknown, fallback: string): string {
   if (!body || typeof body !== "object") return fallback;
   const payload = body as Record<string, unknown>;
 
   if (payload.code === "global_quota_exceeded") {
-    const resetAt = Number(payload.resetAt);
-    if (Number.isFinite(resetAt) && resetAt > 0) {
-      return `Jiten's AI features have hit their shared daily limit. Resets ${formatQuotaReset(resetAt)}.`;
-    }
-    return "Jiten's AI features have hit their shared daily limit. Try again tomorrow.";
+    return `Jiten's AI is used up for today. ${backAt(payload.resetAt)} ${REST_WORKS}`;
   }
-
   if (payload.code === "quota_exceeded") {
     const quota = payload.quota as ApiQuotaPayload | undefined;
-    const resetAt = Number(quota?.resetAt);
-    if (Number.isFinite(resetAt) && resetAt > 0) {
-      return `Daily AI quota reached. Resets ${formatQuotaReset(resetAt)}.`;
-    }
-    return "Daily AI quota reached. Try again tomorrow.";
+    return `You have used up your AI for today. ${backAt(quota?.resetAt)} ${REST_WORKS}`;
   }
 
   return typeof payload.error === "string" ? payload.error : fallback;
