@@ -22,7 +22,11 @@ const h = vi.hoisted(() => ({
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
+  inKana: [] as number[],
   similar: {} as Record<string, string>,
+  twins: {} as Record<number, string[]>,
+  /** The words asked about in each look for twins. */
+  twinLooks: [] as number[][],
   /** Of the dictionary, by all lookups. */
   entriesRead: 0,
   missing: [] as number[],
@@ -178,6 +182,12 @@ vi.mock("@/db/search", () => ({
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
 }));
+vi.mock("@/db/same-meaning", () => ({
+  readTwinReadings: async (_db: unknown, ids: number[]) => {
+    h.twinLooks.push(ids);
+    return new Map(ids.filter((id) => id in h.twins).map((id) => [id, h.twins[id]]));
+  },
+}));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async (_db: unknown, literals: string[]) =>
     literals
@@ -212,7 +222,7 @@ function word(id: number): DictEntry {
         partOfSpeech: [],
         glosses: [{ lang: "eng", text: `meaning${id}` }],
         field: null,
-        misc: null,
+        misc: h.inKana.includes(id) ? "uk" : null,
         info: null,
       },
     ],
@@ -236,6 +246,17 @@ export function spellLikeWord1(other: number) {
 export function spellWords(spelling: Record<number, string>) {
   h.spelling = spelling;
 }
+
+/** Words that the dictionary calls usually written in kana. */
+export function writeInKana(...ids: number[]) {
+  h.inKana = ids;
+}
+
+/** Words that other words of the list have the meaning of, by the readings of those. */
+export function giveTwins(twins: Record<number, string[]>) {
+  h.twins = twins;
+}
+export const twinLooks = () => h.twinLooks;
 
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
@@ -419,6 +440,9 @@ export async function leaveStudy() {
   h.spelling = {};
   h.similar = {};
   h.missing = [];
+  h.inKana = [];
+  h.twins = {};
+  h.twinLooks = [];
   h.kanji = [];
   h.dictDb = {};
   h.noteClock = h.markDirty = () => {};

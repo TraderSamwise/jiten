@@ -1,3 +1,5 @@
+import type { FrontKind } from "./suffix-behind-noun";
+
 export type FuriganaMatchLevel = "n5" | "n4" | "n3" | "n2" | "n1" | "nonJouyou";
 
 export type ReaderFuriganaRule =
@@ -53,15 +55,19 @@ export interface FuriganaEntry {
   /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */
   asSuffix?: string;
   /** Whether a word of the dictionary stands by itself, 昨日 and 彼女. Not on names and counts. */
-  frontKind?: "word" | "adverb" | "pronoun";
+  frontKind?: FrontKind;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */
   isCommonWord?: boolean;
   /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
   isVerbForm?: boolean;
+  /** 指示す for 指示す and 指示せ, which are 指示 with する where べき, まい, れば or ん follows. */
+  verbLikeNoun?: string;
   /** The word that it is a form of where that has a short spelling, 動す. In 旋動した it is none. */
   shortSpelling?: string;
+  /** Why it is a form of older prose, 言はない or 近き. In 助言はない it is none. */
+  olderForm?: string;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";

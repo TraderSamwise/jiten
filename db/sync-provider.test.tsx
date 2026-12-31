@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { AppState } from "react-native";
 import { env } from "@/lib/env";
-import { getTursoToken } from "@/lib/turso-token";
+import { getCloudAccess } from "@/lib/turso-token";
 import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import type { SyncResult } from "./sync-engine";
@@ -44,7 +44,7 @@ vi.mock("./turso-client", () => ({
 }));
 
 vi.mock("@/lib/turso-token", () => ({
-  getTursoToken: vi.fn().mockResolvedValue("mock-token"),
+  getCloudAccess: vi.fn().mockResolvedValue({ jwt: "mock-token", url: "libsql://mock" }),
 }));
 
 let mockUserDb: WrappedUserDb | null = null;
@@ -84,7 +84,7 @@ import { SyncProvider, useSync, SYNC_INTERVAL_MS, FORCE_SYNC_EVERY_N } from "./s
 function createWrapper(userId = "test-user") {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return (
-      <SyncProvider userId={userId} getToken={async () => "mock-token"}>
+      <SyncProvider userId={userId} isAccountConfirmed getToken={async () => "mock-token"}>
         {children}
       </SyncProvider>
     );
@@ -609,17 +609,17 @@ describe("SyncProvider", () => {
   it("asks for another token than the one refused, for 10 seconds at most", async () => {
     renderHook(() => useSync(), { wrapper: createWrapper() });
     await settle();
-    const [user, token, renew] = vi.mocked(createTursoClient).mock.lastCall!;
-    expect([user, token]).toEqual(["test-user", "mock-token"]);
+    const [access, renew] = vi.mocked(createTursoClient).mock.lastCall!;
+    expect(access).toEqual({ jwt: "mock-token", url: "libsql://mock" });
 
-    vi.mocked(getTursoToken).mockResolvedValueOnce("new");
-    expect(await renew("mock-token")).toBe("new");
-    expect(vi.mocked(getTursoToken).mock.lastCall).toEqual([
+    vi.mocked(getCloudAccess).mockResolvedValueOnce({ ...access, jwt: "new" });
+    expect(await renew("mock-token")).toEqual({ ...access, jwt: "new" });
+    expect(vi.mocked(getCloudAccess).mock.lastCall).toEqual([
       ...["test-user", expect.any(Function), env.API_BASE_URL],
       "mock-token",
     ]);
 
-    vi.mocked(getTursoToken).mockReturnValueOnce(new Promise(() => {}));
+    vi.mocked(getCloudAccess).mockReturnValueOnce(new Promise(() => {}));
     const late = expect(renew("new")).rejects.toThrow("timed out");
     await advance(10_000);
     await late;

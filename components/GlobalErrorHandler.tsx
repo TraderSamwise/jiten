@@ -43,8 +43,7 @@ export function notifyDbError(err: unknown, sql?: string) {
 
   // Always report to Sentry, even if we auto-refresh
   captureException(err, {
-    tags: { type: "database", autoRefresh: "false", bestEffort: String(bestEffort) },
-    extra: { sql: sql?.slice(0, 500) },
+    tags: { type: "database", bestEffort: bestEffort ? "true" : "false" },
   });
 
   if (bestEffort) return;
@@ -82,7 +81,7 @@ function setupGlobalHandlers() {
   // Catch uncaught JS exceptions
   ErrorUtils.setGlobalHandler((error: Error, isFatal?: boolean) => {
     captureException(error, {
-      tags: { type: "uncaught", fatal: String(!!isFatal) },
+      tags: { type: "uncaught", fatal: isFatal ? "true" : "false" },
     });
     globalErrorSetter?.({
       message: `${isFatal ? "[Fatal] " : ""}${error.message}`,
@@ -115,9 +114,7 @@ function setupGlobalHandlers() {
       reportStorageFull(reason);
       return;
     }
-    captureException(reason instanceof Error ? reason : new Error(String(reason)), {
-      tags: { type: "unhandled_rejection" },
-    });
+    captureException(reason, { tags: { type: "unhandled_rejection" } });
     globalErrorSetter?.(error);
     originalRejection?.(event);
   };

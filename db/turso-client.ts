@@ -1,23 +1,9 @@
 import { createClient, type Client } from "@libsql/client/web";
 import { env } from "../lib/env";
 import { claimsOf } from "../lib/token-claims";
+import type { CloudAccess } from "../lib/turso-token";
 import { withLimit } from "../lib/with-limit";
 import { isNetworkError } from "./sync-engine";
-
-/**
- * Hash a Clerk user ID to a short alphanumeric string for Turso DB names.
- * Duplicated from server/lib/hashUserId.ts intentionally — the server runs in a
- * different build context (Node/Vercel) and can't share this RN client module.
- */
-function hashUserId(userId: string): string {
-  let hash = 0;
-  for (let i = 0; i < userId.length; i++) {
-    const char = userId.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
-}
 
 /** After no new token could be had, or it was refused. A sync can meet several refusals. */
 const RENEW_AGAIN_MS = 60_000;
@@ -40,18 +26,12 @@ function isTokenRefused(status: number, token: string): boolean {
   return status >= 400 && status < 500 && typeof exp === "number" && exp * 1000 <= Date.now();
 }
 
-/** `renewToken` is asked for another token if the server refuses the one in use. */
+/** `renew` is asked for another token if the server refuses the one in use. */
 export function createTursoClient(
-  userId: string,
-  authToken: string,
-  renewToken: (refused: string) => Promise<string>,
+  { jwt, url }: CloudAccess,
+  renew: (refused: string) => Promise<CloudAccess>,
 ): Client {
-  const org = env.TURSO_ORG;
-  if (!org) {
-    throw new Error("Turso env var not configured (TURSO_ORG)");
-  }
-  const dbName = hashUserId(userId);
-  let token = authToken;
+  let token = jwt;
   /** When the last try to replace a refused token was in vain. */
   let failedAt = -Infinity;
   /** Why there was no new token then. Without one, it was refused too. */
@@ -67,8 +47,8 @@ export function createTursoClient(
     return withLimit(answer(), REQUEST_LIMIT_MS + length / SENT_PER_MS, () => giveUp.abort());
   };
   return createClient({
-    url: `libsql://${dbName}-${org}.turso.io`,
-    authToken,
+    url,
+    authToken: jwt,
     fetch: async (request: Request) => {
       const { length } = new TextEncoder().encode(await request.clone().text());
       for (let tries = 0; ; tries++) {
@@ -91,7 +71,7 @@ export function createTursoClient(
           return response;
         }
         try {
-          token = await renewToken(sent);
+          token = (await renew(sent)).jwt;
         } catch (err) {
           console.warn("[Turso] No new token:", err);
           // As after any request without a connection, the next sync tries again at once.
@@ -111,5 +91,5 @@ export function createTursoClient(
  *  Set EXPO_PUBLIC_DEV_SYNC=1 to enable sync during development. */
 export function isSyncEnabled(): boolean {
   if (__DEV__ && !env.DEV_SYNC) return false;
-  return !!(env.CLERK_PUBLISHABLE_KEY && env.TURSO_ORG);
+  return !!(env.CLERK_PUBLISHABLE_KEY && env.API_BASE_URL);
 }

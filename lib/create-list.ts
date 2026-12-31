@@ -23,6 +23,7 @@ export async function createList(userDb: WrappedUserDb, name: string): Promise<W
     createdAt: now,
     updatedAt: now,
     entryCount: 0,
+    kanjiCount: 0,
   });
   useListsStore.getState().addList(list);
   return list;

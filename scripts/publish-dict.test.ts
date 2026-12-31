@@ -8,6 +8,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DICT_BASE_VERSION, FIRST_AUDIO_VERSION } from "../db/dict-version";
 import { isWholePack, packOf, recordingIn } from "../lib/audio-packs";
+import { partsOf } from "../lib/file-parts";
 import { audioPacks } from "./audio-packs.mjs";
 
 const DATA = [
@@ -410,29 +411,34 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
 
   describe("for the website", () => {
     const onWebsite = () => JSON.parse(fs.readFileSync(at("website", MANIFEST), "utf8"));
-    const addresses = (manifest: ReturnType<typeof onWebsite>): string[] => [
-      ...[manifest.url, manifest.miniUrl, manifest.audioUrl],
-      ...["strokes", "extended", "course"].map((name) => manifest[name].url),
+    /** In the order of `DATA`. */
+    const listed = (manifest: ReturnType<typeof onWebsite>): [string, number][] => [
+      [manifest.url, manifest.sizeBytes],
+      [manifest.miniUrl, manifest.miniSizeBytes],
+      [manifest.audioUrl, manifest.audioSizeBytes],
+      ...["strokes", "extended", "course"].map((name): [string, number] => [
+        manifest[name].url,
+        manifest[name].sizeBytes,
+      ]),
     ];
-    /** As the app joins them. */
-    const join = (url: string) => {
-      const [file, parts] = url.split("#parts=");
-      expect(Number(parts)).toBe(PART);
-      const name = path.basename(file);
-      const all = fs.readdirSync(at("website", "files")).filter((f) => f.startsWith(name));
-      return Buffer.concat(
-        all.map((_, i) => fs.readFileSync(at("website", "files", `${name}.${i}`))),
+    /** By the app's own reading of the address. */
+    const join = ([url, sizeBytes]: [string, number]) =>
+      Buffer.concat(
+        partsOf(url, sizeBytes)!.map((part) => {
+          const bytes = fs.readFileSync(at("website", "files", path.basename(part.url)));
+          expect(bytes).toHaveLength(part.sizeBytes);
+          return bytes;
+        }),
       );
-    };
 
     it("puts every file there in parts, with a manifest that names them", async () => {
       expect((await publish()).status).toBe(0);
       const own = JSON.parse(fs.readFileSync(at("assets", MANIFEST), "utf8"));
       expect(onWebsite()).toMatchObject(own);
-      expect(addresses(onWebsite()).map(join)).toEqual(
+      expect(listed(onWebsite()).map(join)).toEqual(
         DATA.map((file) => fs.readFileSync(at("assets", file))),
       );
-      expect(new Set(addresses(onWebsite())).size).toBe(DATA.length);
+      expect(new Set(listed(onWebsite()).map(([url]) => url)).size).toBe(DATA.length);
       expect(fs.readFileSync(at("website", "_headers"), "utf8")).toBe(
         "/*\n  Access-Control-Allow-Origin: *\n",
       );
@@ -457,7 +463,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         for (let i = 0; i < WORDS; i++) expect(play(onWebsite(), 1000 + 10 * i)).toBe(`new ${i}`);
         expect(play(onWebsite(), 1003)).toBeNull();
         expect(packs()).toHaveLength(PACKS);
-        expect(join(onWebsite().audioUrl)).toEqual(AUDIO);
+        expect(join([onWebsite().audioUrl, AUDIO.length])).toEqual(AUDIO);
         // Phones have the whole file.
         expect(fs.readFileSync(at("published", MANIFEST), "utf8")).not.toContain("audioPacks");
       });
@@ -564,7 +570,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         fs.writeFileSync(at("assets", "dictionary-extended.db"), `v${version}`.padEnd(PART + 9));
         manifest({ extended: { version, sizeBytes: PART + 9 } });
         expect((await publish()).status).toBe(0);
-        return addresses(onWebsite())[4].split("#")[0].split("/").at(-1);
+        return listed(onWebsite())[4][0].split("#")[0].split("/").at(-1);
       };
       const [first, second, third] = [await next(5), await next(6), await next(7)];
       expect(names().has(`${first}.0`)).toBe(false);
@@ -699,7 +705,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(failed.output).toContain("Phones have theirs.");
       wrangler("exit 0");
       expect(await publish()).toMatchObject({ status: 0, uploads: [] });
-      expect(addresses(onWebsite()).map(join)[2]).toEqual(AUDIO);
+      expect(join(listed(onWebsite())[2])).toEqual(AUDIO);
       expect((await publish()).output).toContain("Every file is published already.");
     });
 

@@ -27,6 +27,8 @@ import { getCountersForWord } from "@/db/counter-search";
 import { Bookmark } from "@/lib/icons";
 import { useAtomValue } from "jotai";
 import { showRomajiAtom } from "@/stores/settings";
+import { getTargetReading } from "@/lib/typing-utils";
+import { spellingOf } from "@/lib/word-spelling";
 import { shouldDeEmphasize, shouldHide, getTagLabel } from "@/lib/tags";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import { BOOKMARK_HIGHLIGHT_BLOCK_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
@@ -48,9 +50,6 @@ interface Found {
   entry: DictEntry | null;
   absence?: string;
 }
-
-const headwordOf = (entry: DictEntry) =>
-  entry.kanji.find((k) => !shouldHide(k.tags))?.text ?? entry.kana[0]?.text ?? "";
 
 interface WordDetailProps {
   entryId: number;
@@ -161,8 +160,8 @@ export function WordDetail({ entryId }: WordDetailProps) {
   async function handleGenerateExamples() {
     if (!entry || examplesLoading) return;
 
-    const word = headwordOf(entry);
-    const reading = entry.kana[0]?.text ?? null;
+    const word = spellingOf(entry).text;
+    const reading = getTargetReading(entry) || null;
     const glosses = entry.senses
       .flatMap((sense) => sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text))
       .slice(0, 6);
@@ -367,7 +366,11 @@ export function WordDetail({ entryId }: WordDetailProps) {
           </View>
         ))}
         {examples && (
-          <ReportAiAnswer about={headwordOf(entry)} answer={examples} className="mt-3 self-start" />
+          <ReportAiAnswer
+            about={spellingOf(entry).text}
+            answer={examples}
+            className="mt-3 self-start"
+          />
         )}
       </Card>
 

@@ -95,6 +95,6 @@ describe("word example sentence client", () => {
         getToken: async () => "token",
         input: { word: "会う" },
       }),
-    ).rejects.toThrow("Daily AI quota reached.");
+    ).rejects.toThrow("You have used up your AI for today.");
   });
 });

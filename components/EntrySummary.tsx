@@ -9,6 +9,7 @@ import {
   BOOKMARK_HIGHLIGHT_STYLE,
 } from "@/lib/bookmark-styles";
 import { displayKanjiForSurface } from "@/lib/entry-surface";
+import { spellingOf } from "@/lib/word-spelling";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import type { DictEntry } from "@/db/types";
 
@@ -40,16 +41,17 @@ export const EntrySummary = React.memo(function EntrySummary({
   const pos = entry.senses[0]?.partOfSpeech?.join(", ");
 
   if (variant === "compact") {
+    const spelling = spellingOf(entry);
     return (
       <View
         className={isBookmarked ? BOOKMARK_HIGHLIGHT_CLASS : undefined}
         style={isBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
       >
         <View className="flex-row items-baseline gap-2">
-          {primaryKanji && (
-            <Text className="text-lg font-bold text-foreground">{primaryKanji}</Text>
+          <Text className="text-lg font-bold text-foreground">{spelling.text}</Text>
+          {spelling.beside && (
+            <Text className="text-sm text-muted-foreground">{spelling.beside}</Text>
           )}
-          {primaryKana && <Text className="text-sm text-muted-foreground">{primaryKana}</Text>}
           {primaryGloss && (
             <Text className="flex-1 text-sm text-foreground" numberOfLines={1}>
               {primaryGloss}

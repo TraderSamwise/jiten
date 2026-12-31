@@ -53,6 +53,12 @@ export const CREDITS: Credit[] = [
     url: "https://www.wikidata.org/",
   },
   {
+    source: "Tatoeba",
+    text: "How often a word is seen in kana was counted in the Japanese sentences of Tatoeba and their index.",
+    licence: "CC BY 2.0 FR",
+    url: "https://tatoeba.org/",
+  },
+  {
     source: "Google Cloud Text-to-Speech",
     text: "Word audio is synthetic, made with Google Cloud Text-to-Speech.",
     url: "https://cloud.google.com/terms",

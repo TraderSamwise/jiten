@@ -4,7 +4,15 @@ import { CodeField, EmailField, FormError, PasswordField } from "@/components/au
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
-import { answered, clerkErrorCode, NOT_LOADED, SignInError, WRONG_CODE } from "@/lib/clerk-errors";
+import {
+  answered,
+  clerkErrorCode,
+  NO_CODE,
+  NO_EMAIL,
+  NOT_LOADED,
+  SignInError,
+  WRONG_CODE,
+} from "@/lib/clerk-errors";
 
 export type SignIn = NonNullable<ReturnType<typeof useSignIn>["signIn"]>;
 
@@ -61,7 +69,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
 
   const sendCode = (way: ResetFactor | null) =>
     run(async () => {
-      if (!/\S@\S/.test(email)) throw new SignInError("Please enter your email address.");
+      if (!/\S@\S/.test(email)) throw new SignInError(NO_EMAIL);
       // Nobody is told that there is no such account: the next step looks the same.
       setFactor(await askForCode(way));
       setCode("");
@@ -71,7 +79,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const verifyCode = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      if (!code.trim()) throw new SignInError("Please enter the code.");
+      if (!code.trim()) throw new SignInError(NO_CODE);
       if (!factor) throw new SignInError(WRONG_CODE);
       await answered(signIn, (r) =>
         r.attemptFirstFactor({ strategy: factor.strategy, code: code.trim() }),

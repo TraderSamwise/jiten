@@ -43,6 +43,8 @@ export interface SyncOptions {
   beforeClearing?: boolean;
   onProgress?: (progress: number) => void;
   onLabel?: (label: string) => void;
+  /** At once, as the sync can still break off, and the next one has no cards to pull then. */
+  onCardsPulled?: () => void | Promise<void>;
   onPullApplied?: (pulledRows: number) => void | Promise<void>;
 }
 
@@ -733,6 +735,7 @@ export async function sync(
     beforeClearing = false,
     onProgress,
     onLabel,
+    onCardsPulled,
     onPullApplied,
   }: SyncOptions,
 ): Promise<SyncResult> {
@@ -777,11 +780,13 @@ export async function sync(
     let done = 0;
     for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
       const keys = pull.get(table.name) ?? [];
+      const hasCards = table.name === "srs_cards" && keys.length > 0;
       await pullRows(run, table, [...keys], (n) => {
         keys.splice(0, n);
         for (const row of run.refused) found?.refused.add(row);
         onProgress?.(0.1 + (0.3 * (done += n)) / wanted);
       });
+      if (hasCards) await onCardsPulled?.();
     }
     if (found) {
       for (const row of found.refused) run.refused.add(row);

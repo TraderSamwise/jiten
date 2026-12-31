@@ -176,7 +176,7 @@ export function FlashcardSettingsModal({
   }
 
   // One number per list: simple SRS takes it for each session, FSRS for the study day.
-  const newLabel = mode === "srs" ? "New words a day" : "New cards per session";
+  const newLabel = mode === "srs" ? "New cards a day" : "New cards per session";
 
   async function handleSave() {
     if (!userDb) return;
@@ -377,7 +377,7 @@ export function FlashcardSettingsModal({
           />
           <Text className="text-xs text-muted-foreground mt-2">
             {mode === "srs"
-              ? "With nine in ten right, each new word a day means about eight reviews a day after a year."
+              ? "With nine in ten right, each new card a day means about eight reviews a day after a year."
               : "Each new card costs about ten reviews a day once it settles in."}
           </Text>
         </View>
@@ -499,6 +499,12 @@ export function FlashcardSettingsModal({
           />
         )}
       </View>
+      {inputMode === "typing" ? (
+        <Text className="mb-1 text-xs text-muted-foreground">
+          You type the reading of a word. If the front would show it, the card asks with the kanji
+          or the meaning instead.
+        </Text>
+      ) : null}
       {inputMode === "cloze" ? (
         <Text className="mb-1 text-xs text-muted-foreground">
           Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you have not

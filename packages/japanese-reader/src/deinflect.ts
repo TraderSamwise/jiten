@@ -1,4 +1,5 @@
 import { toHiragana } from "wanakana";
+import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
 // These constrain which deinflection rules can apply to which word types
@@ -76,6 +77,9 @@ const NAKYA_STEM = new RegExp(`^(?!(?:${NOT_A_STEM})し$|で$)`, "u");
 const V1_STEM =
   /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 
+/** The same before ～ねば, where せ behind these is of せねば: そうせねば is no 添う, nor きれいにせねば 似せる. */
+const NEBA_STEM = new RegExp(`^(?!せ$|.*[うにとをがはも]せ$).*${V1_STEM.source}`, "u");
+
 /** The same before れる for られる. In kana only やめれる and its like: あきれる is not 飽きる. */
 const RA_LESS_STEM = new RegExp(
   `^(?=.*[\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]|.+[えけげせぜてでねへべぺめれ]$).*${V1_STEM.source}`,
@@ -89,6 +93,17 @@ const RA_LESS_STEM = new RegExp(
 const V5_OR_V1 = V5 | V1;
 const SURU_OR_V1 = SURU | V1;
 const KURU_OR_V1 = KURU | V1;
+
+/** 近き and 美しき, and neither 好き, 難き かたき nor 小き|ざみ. */
+const LITERARY_KI_STEM = /(?:[^\P{Script=Han}好難小]|\p{Script=Han}し)$/u;
+/** 高し, and not 円|しか, 熱した, 若し もし, or 良し, which is an entry. */
+const LITERARY_SHI_STEM = /[近遠高低長短多深浅強弱早遅広狭暗寒古軽濃薄堅易]$/u;
+/** 美し and 難し, and not 愛し of 愛す, 正し of 正す, 激し of 激す or 清々した. */
+const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/u;
+const KANJI_STEM = /[^\P{Script=Han}超]$/u;
+/** 燃ゆる is 燃える, and 報ゆる 報いる. */
+const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
+const YURU_OF_IRU_STEM = /[報老悔]$/;
 
 interface DeinflectRule {
   from: string;
@@ -439,6 +454,49 @@ const RULES: DeinflectRule[] = [
   // 恥ずかしそう "looks embarrassed". Shares its ending with the godan
   // volitional 話そう below; both rules are tried and the dictionary decides.
   { from: "そう", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "appearance" },
+  // ── Literary endings: 近き星, 望み高し, 美し過ぎる, 燃ゆる, 与うる, 流るる ──
+  {
+    from: "き",
+    to: "い",
+    typeIn: RAW,
+    typeOut: ADJ,
+    reason: LITERARY_REASON,
+    stem: LITERARY_KI_STEM,
+  },
+  {
+    from: "し",
+    to: "い",
+    typeIn: RAW,
+    typeOut: ADJ,
+    reason: LITERARY_REASON,
+    stem: LITERARY_SHI_STEM,
+  },
+  {
+    from: "し",
+    to: "しい",
+    typeIn: RAW,
+    typeOut: ADJ,
+    reason: LITERARY_REASON,
+    stem: LITERARY_SHII_STEM,
+  },
+  {
+    from: "ゆる",
+    to: "える",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: LITERARY_REASON,
+    stem: YURU_OF_ERU_STEM,
+  },
+  {
+    from: "ゆる",
+    to: "いる",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: LITERARY_REASON,
+    stem: YURU_OF_IRU_STEM,
+  },
+  { from: "うる", to: "える", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
+  { from: "るる", to: "れる", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
   // ── Negative ～ず / ～ずに (written negative, the ～ない of literary prose) ──
   { from: "ずに", to: "ず", typeIn: ANY, typeOut: ANY_OUTPUT, reason: "without doing" },
   { from: "ず", to: "る", typeIn: V1, typeOut: V1, reason: "negative", minStem: 1 },
@@ -481,6 +539,108 @@ const RULES: DeinflectRule[] = [
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こぬ", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
   { from: "来ぬ", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+
+  // ── ～ねば, the ～なければ of the same prose: 行かねばならない ──
+  {
+    from: "わねば",
+    to: "う",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "かねば",
+    to: "く",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "がねば",
+    to: "ぐ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "さねば",
+    to: "す",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "たねば",
+    to: "つ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "なねば",
+    to: "ぬ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ばねば",
+    to: "ぶ",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "まねば",
+    to: "む",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "らねば",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V5,
+    reason: "negative conditional",
+    minStem: 1,
+    guess: true,
+  },
+  {
+    from: "ねば",
+    to: "る",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: "negative conditional",
+    minStem: 1,
+    stem: NEBA_STEM,
+    guess: true,
+  },
+  {
+    from: "せねば",
+    to: "する",
+    typeIn: RAW,
+    typeOut: SURU,
+    reason: "negative conditional",
+    stem: /^(?!.*(?:[そこど]う|も|いに|さきに)$)/,
+    guess: true,
+  },
 
   // ～なく is the negative's adverbial, the half of 誘わなくなった that is the
   // verb. The ADJ rule く→い already reaches 誘わない and stops: nothing is
@@ -1210,6 +1370,15 @@ const RULES: DeinflectRule[] = [
 
 // ─── Deinflection algorithm ───
 
+/** In the order of the table, which decides what a form is found as first. */
+const RULES_BY_LAST_LETTER = new Map<string, DeinflectRule[]>();
+for (const rule of RULES) {
+  const last = rule.from.slice(-1);
+  const rules = RULES_BY_LAST_LETTER.get(last);
+  if (rules) rules.push(rule);
+  else RULES_BY_LAST_LETTER.set(last, [rule]);
+}
+
 /**
  * The mask an unconstrained candidate carries: the surface as written, and the
  * handful of rules whose output is not a word class at all.
@@ -1283,6 +1452,27 @@ export interface DeinflectCandidate {
   guessed: boolean;
 }
 
+/**
+ * 思ふ is 思う, with every rule for its forms. 迎へ is 迎える alone, or 使へ in 使へ行く would be 使え, and 酔ひて
+ * is 酔う, which has no such form today.
+ */
+function inOldKana(word: string, today: string | null): DeinflectCandidate[] {
+  if (!today) return [];
+  const spelled = { typeMask: ANY, entryMask: ANY, reasons: [OLD_SPELLING_REASON], guessed: false };
+  const only = (verb: string, entryMask: number, reason: string) => ({
+    ...spelled,
+    word: verb,
+    typeMask: 0,
+    entryMask,
+    reasons: [OLD_SPELLING_REASON, reason],
+  });
+  if (word.endsWith("へ") && !word.endsWith("給へ")) return [only(`${today}る`, V1, "masu-stem")];
+  const literal = { ...spelled, word: today };
+  return word.endsWith("ひて")
+    ? [literal, only(`${today.slice(0, -2)}う`, V5, "te-form")]
+    : [literal];
+}
+
 export function deinflect(word: string): DeinflectCandidate[] {
   const first: DeinflectCandidate = {
     word,
@@ -1293,16 +1483,23 @@ export function deinflect(word: string): DeinflectCandidate[] {
   };
   const results: DeinflectCandidate[] = [first];
   const seen = new Map<string, DeinflectCandidate>([[word, first]]);
+  const today = inKanaOfToday(word);
+  for (const form of inOldKana(word, today)) {
+    seen.set(form.word, form);
+    results.push(form);
+  }
 
   for (let i = 0; i < results.length; i++) {
     const current = results[i];
-    for (const rule of RULES) {
+    for (const rule of RULES_BY_LAST_LETTER.get(current.word.slice(-1)) ?? []) {
       if (!current.word.endsWith(rule.from)) continue;
       const stemLen = current.word.length - rule.from.length;
       if (stemLen + rule.to.length <= 0) continue;
       if (rule.minStem != null && stemLen < rule.minStem) continue;
       if (rule.stem && !rule.stem.test(current.word.slice(0, stemLen))) continue;
       if (!(current.typeMask & rule.typeIn)) continue;
+      // 厭ひて is of 厭う and not of 厭く: no verb in く had this ひ.
+      if (current.word === today && rule.from.startsWith("い") && rule.to === "く") continue;
       const last = current.reasons.at(-1);
       // A bare れ is mostly of another word, 獲れ of 獲る とる and よけれ of よい. This gives up 食べれそう.
       if (rule.stem === RA_LESS_STEM && last === "masu-stem") continue;

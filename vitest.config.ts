@@ -77,7 +77,6 @@ export default defineConfig({
       "@/lib/env": path.resolve(__dirname, "test/__mocks__/env.ts"),
       // Its build holds JSX in a .js file, which is read even by a test that mocks it.
       "expo-linear-gradient": path.resolve(__dirname, "test/__mocks__/expo-linear-gradient.ts"),
-      "@sentry/react-native": path.resolve(__dirname, "test/__mocks__/sentry.ts"),
       // user-provider has platform-specific files (.native.tsx / .web.tsx) — use web for tests
       "./user-provider": path.resolve(__dirname, "db/user-provider.web.tsx"),
     },
