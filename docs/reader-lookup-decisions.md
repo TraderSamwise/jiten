@@ -6479,13 +6479,29 @@ word is second in all of them. 振り came later, from the review: of 40 places 
 
 **Lost, by name**, and on the page as well:
 
-- **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
-- **ぶり behind another word**: 一か月振り, 語り振り and 混雑振り are ふり.
+- **どおり and ぶり behind a noun**, 時刻通り and 混雑振り, were lost. Mended by JTN-301, see "通り is どおり and 振り ぶり behind a noun".
 - **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
 - **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
   and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
 
 **Cost**: no query more, 138.1 for a tap in automatic mode and 76.4 in word mode, and the same time, 5.9 ms on average and 6.0 before.
+
+### 通り is どおり and 振り ぶり behind a noun
+
+2026-12-31, JTN-301. 時刻通り, 銀座通り and 混雑振り had とおり and ふり, on the page and first on a tap, where the dictionary has no such word. 予定通り, 文字通り and 仕事振り are words of their own and were right.
+
+**Counted by reading what stands in front**, in all of Tatoeba and the books. The index of Tatoeba is no judge here: it has どおり for one 時刻通り and とおり for the next. 通り stands alone 683 times. Behind a
+kanji that is no number it is どおり in all but three places, 昨日通りで twice and 今朝通りで, whatever the word: 昔, 旧, 例年 and 元々 as well as 銀座, 希望 and 片町, which is in no dictionary. The same behind katakana.
+Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ and 言いつけ. 振り stands alone 86 times, most of them a form of 振る.
+
+So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap and a drag ask the same:
+
+- **通り is どおり** behind a kanji that is no number and not 今 or the end of a day or its time, 日, 朝, 晩, 夜 and 夕, behind katakana, 見かけ and 言いつけ. Not in 通りそう, 通りながら and 通ります.
+- **振り is ぶり** behind two kanji, katakana, a length of time, 久 and a stem in り or き, 語り振り and はたらき振り, if a particle or a pause follows. One kanji is what is swung, 壺振り, 首振り and 尻振り.
+
+98 places of 通り change and 14 of 振り. All were read and all are right now. とおり and ふり are second on the card.
+
+**Left:** 舞い振り, あわて振り and 死に振り are ふり, as 聞えない振り and 上段に振り look the same.
 
 ### 来る is read as the form on the page
 

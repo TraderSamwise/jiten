@@ -238,16 +238,40 @@ export function readingAsSuffix(
 }
 
 /**
- * どおり for 通り behind a noun, 時刻通り and パーク通り, behind two kanji that are in no word, as a street mostly is, 片町通り,
- * and in 七分通り. Behind a verb, a time and a number it is とおり: 言った通り, 昨日通りで会った and 三通り. `front` is what
- * `frontOfKanji` says. The furigana and a tap ask this.
+ * 通り and 振り where they are どおり and ぶり: right behind a noun, 時刻通り, 昔通り and 混雑振り, and what follows is no form of
+ * 通る or 振る. A number counts とおり and ふり, 三通り, and 昨日通りで is a street. Behind 振り one kanji is what is swung, 首振り.
  */
-export function readingOfToori(before: string, front: Front): "どおり" | null {
-  if (/[0-9０-９〇一二三四五六七八九十数]分$/.test(before)) return "どおり";
-  const isTime = LENGTH_OF_TIME.test(before) || TIME_OR_MEASURE.test(before);
-  const isInNoWord = front === null && !isTime && /\p{Script=Han}{2}$/u.test(before);
-  const isName = isInNoWord && !isOfNumber(before.slice(-1));
-  return front === "noun" || isName ? "どおり" : null;
+const VOICED_BEHIND: ReadonlyMap<string, { reading: string; before: RegExp; behind: RegExp }> =
+  new Map([
+    [
+      "通り",
+      {
+        reading: "どおり",
+        before:
+          /(?:[々\p{Script=Han}](?<![〇一二三四五六七八九十百千万億何数幾今日朝晩夜夕])|[ァ-ヺ][ァ-ヺー]+|見かけ|見掛け|言いつけ)$/u,
+        behind: /^(?!そう|ながら|ま[すし])/,
+      },
+    ],
+    [
+      "振り",
+      {
+        reading: "ぶり",
+        before:
+          /(?:\p{Script=Han}{2}(?<![〇一二三四五六七八九十百千万億何数幾])|[0-9０-９ヵヶカケか][日月年]|久|[ァ-ヺ][ァ-ヺー]+|[\p{Script=Han}ぁ-ゖ][りき])$/u,
+        behind: /^(?:$|[^\p{Script=Han}ぁ-ゖ]|[のにだでをがはと]|も(?!ぎ))/u,
+      },
+    ],
+  ]);
+
+/** どおり or ぶり for 通り or 振り on its line, null where it is no suffix. The furigana and a tap ask it. */
+export function readingBehindNoun(
+  word: string,
+  before: () => string,
+  behind: string,
+): string | null {
+  const voiced = VOICED_BEHIND.get(word);
+  if (!voiced?.behind.test(behind)) return null;
+  return voiced.before.test(before()) ? voiced.reading : null;
 }
 
 /** Nothing but particles, a plural, or の and a word all in kanji. */

@@ -71,7 +71,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
-  readingOfToori,
+  readingBehindNoun,
   suffixOfKanji,
   wordsAskedInFront,
   type Front,
@@ -459,7 +459,10 @@ function sortEntriesForMatchedSurface(
     word !== matchedText || SURU_BEHIND.test(after),
     isOfNumber(before.slice(-1)),
   );
-  return hasKanji(matchedText) ? sorted : meantFirst(sorted, word, before, after);
+  if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
+  const asSuffix = readingBehindNoun(matchedText, () => before, after);
+  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -714,20 +717,9 @@ async function beginsWithSuffix(
   return suffixBehindFront(before, span[0], front, entries, suffix) !== null;
 }
 
-/** The entries of 通り, どおり first behind a noun. The page asks `readingOfToori` too. */
-async function tooriAsHere(
-  entries: ReaderDictEntry[],
-  before: string,
-  dictDb: ReaderSqlDb,
-): Promise<ReaderDictEntry[]> {
-  const reading = readingOfToori(before, await frontOnPage(before, "通り", dictDb));
-  const readSo = entries.find(({ kana }) => kana[0]?.text === reading);
-  return readSo ? [readSo, ...entries.filter((entry) => entry !== readSo)] : entries;
-}
-
 /**
  * The word that a kanji alone most likely is, before the rest: its suffix behind a noun, and else the usual one,
- * as the furigana has it, unless another kanji follows and it is an affix there or begins a name. The same for 通り.
+ * as the furigana has it, unless another kanji follows and it is an affix there or begins a name.
  */
 async function usualWordOfLoneKanjiFirst(params: {
   dictDb: ReaderSqlDb;
@@ -739,7 +731,6 @@ async function usualWordOfLoneKanjiFirst(params: {
   kanjiCache?: Map<string, KanjiReadingRecord>;
 }): Promise<ReaderDictEntry[]> {
   const { dictDb, extDb, matchedText, after, entries, kanjiCache } = params;
-  if (matchedText === "通り") return tooriAsHere(entries, params.before, dictDb);
   if (entries.length <= 1 || [...matchedText].length !== 1 || !isKanjiChar(matchedText)) {
     return entries;
   }
@@ -2104,7 +2095,6 @@ async function lookupWordsOfSelection(
         deinflectReasons,
       });
     const written = answer(exactSelection, trimmed, []);
-    if (trimmed === "通り") written.entries = await tooriAsHere(written.entries, prefix, dictDb);
     const formOf = wordOfForm(trimmed, prefix, suffix);
     const forms = hasKanji(trimmed) ? [] : await inOrderOfUse(deinflect(trimmed), lookupOnce);
     const rather =
