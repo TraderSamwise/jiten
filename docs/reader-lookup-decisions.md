@@ -2129,6 +2129,60 @@ reads wrong in the wild, the fix is a frequency floor set from the
 distribution, not another guard. `yarn check:tap-consistency` is word-mode and
 cannot see any of this.
 
+### With names on, a name does not end inside a word
+
+今出発していいですか had 今出 いまで, a name, and 発 はっ alone behind it (JTN-250). The renderer takes the longest surface that starts
+at a place, and JMnedict has a name for nearly any two kanji: 今出, 今見, 新条, 明日来, その美. A count already gave way to a common word that
+begins in it and runs on, `isCutByWord`. Names ask the same now, before they are shown: 出発 cuts 今出.
+
+Asked as the reader asks: `includeNames` and `showNames` true, counters as they are set, the kanji of all levels on, digits in full
+width. The defaults of `resolveFuriganaBatch` also have counters on, which the reader has only if they are set.
+
+| sample, names on and counters off | names before | names now | places changed |
+| --------------------------------- | ------------ | --------- | -------------- |
+| a tenth of Tatoeba, 24,903 lines  | 346          | 285       | 60             |
+| Bocchan                           | 146          | 137       | 9              |
+| a sample of other books           | 4,761        | 4,621     | 128            |
+
+So one name in six was false in modern sentences. In all of Tatoeba and in a quarter of the other books the lines were looked through in which a
+name of the table is followed by the rest of a common word: 561 and 313 places change. Each was read, and those of the sample too. Of these
+1,002 twelve are worse, all in the books. A reader who did not know the rule judged 102 places of its first version without knowing
+the sides: 97 are better now, three were better before, two are the same.
+
+With names off nothing changes in the three samples, with counters on or off, nor in 832 sentences with する or 発 behind a number.
+`yarn sweep:render`, which shows no names, changes in 0 of 100 chunks.
+
+**What keeps a right name:**
+
+- **It was seen at least 20 times**, `NAME_SEEN_OFTEN`: 田中 1,392, 宮本 461, 木下 236. Else 宮本家 would have 本家. The names that are there by chance
+  were seen seldom or never: 今出 2, 今福 11 in 今福岡, 新条 0. A lower number saves nothing in the samples and keeps 犬飼 14 in 犬飼ってる.
+- **The counts hardly know the names of today**: 颯太 0, 陽葵 2, 聡太 5, 陽菜 19, but 結衣 82. So the text behind counts as well: さん, さま, ちゃん,
+  くん, たち, くらい, ぐらい and さえ, and 達 and 様 behind 人, and らし behind 平, 涼平らしい. 吉さ in 純吉さん is a form of 吉い to the check, and 人達 in 悠人達 is a word. 結衣人形 and 陽菜子供服 need none of it.
+- **って and ったら, if it can be a given name**: 颯太って誰, where 太って is a form of 太る. In 犬飼ってる and 本持ってきた the names are surnames, and give way.
+  Names without a class in the table count as given names, since 颯太 is one of them. Not before る, た, きた and the like: 今登ってきた.
+- **A place whose name has another reading without its 市, 区, 町, 村, 県, 駅, 川 or 山**: 大分市 stays in 大分市内, as 大分 alone is だいぶ here, and so do 新宿駅前
+  and 豊島区役所. The word behind loses, 内 うち. With one kanji before it only 市, 区 and 駅 count, 呉市内, and only if it can be no given name, as 一市 in 一市民 can. 仙台市内 is 仙台 and 市内. With only names on 仙台市 stays too, as 仙台 is a word and would show nothing.
+- **市中区, 川下流, 川上流 and 川沿い**, where 市中 and 川下 only seem to begin in 横浜市 and 養老川.
+- **A particle behind it**, 今出は: は, が, を, に, へ, と, も, の, で and や make no word of the last kanji of any name that was seen.
+- **A word that is itself cut**: 中部 in 田中部長, where 部長 cuts it. But 発する does not cut 出発 in 出発する.
+- **Markup**: a word that goes on over a tag or in the book's own ruby is never shown, so it cuts no name.
+
+**Accepted, by name:**
+
+| text               | now                   | why                                                                       |
+| ------------------ | --------------------- | ------------------------------------------------------------------------- |
+| 今野球, 中田舎     | 今野, 中田, as before | seen often, and there by chance; also 魚住まず, 夏海外, 小平地 and 白河口 |
+| 平河口, 江本家     | 平 河口, 江 本家      | right names, but seen seldom; also 左門前, 岡山市庭瀬 (市庭) and 四五八嶋 |
+| 颯太子, 颯真似     | 颯 太子, 颯 真似      | a name of today before the rest of a word                                 |
+| 百恵みたい, 涼平ら | 百 恵み, 涼 平ら      | みたい is also the end of 今飲みたい, and ら that of 平らな               |
+| 雪降ってほしい     | 雪降, as before       | the table has ゆきこ as a given name, and those stay before って          |
+| 日本山岳           | 日本山, as before     | 日本 is no reading that 日本山 ひもとやま begins with                     |
+| 取上る, 振廻して   | 取 上る, 振 廻し      | names that had the reading of the verb or nearly so                       |
+
+A pin on 家 is not used in 江本家 any more, since 本家 begins before it, as with any longer word. An extended database without the counts
+knows no name that was seen often: until the new one is there, 宮本家 has 本家. A name that begins inside a word is another matter
+and is not changed.
+
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
 海外へ赴任した**ため**だった answered したため — 認む, "to write down", in its
@@ -2831,11 +2885,12 @@ What counts as ない and ある is a list of how their forms begin, `NAI_OR_ARU
 In all texts 278 places change, and all were read: none is worse, and あの人見たことある is no better. Of 120 sentences that somebody wrote without knowing the rule 25 change,
 and no tap is worse. The third case was added after they were judged, and mends one of them.
 
-**Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. Nouns and names in たこ and いこ,
-かいこ and けいこ, are cut before と and any word that begins like a form of the two: たことあった場所, けいこと ありがとう, ないしょ, ないて, なくした and ねえちゃん. So is
-こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+**たこ and names in いこ stay nouns where hardly a verb or adjective ends** (`NOUN_IN_KO`): た, かい, だい, まい and たい at the start, behind a mark or a particle, and あい, えい, けい, せい, てい,
+めい and れい anywhere. たことは海の生き物だ, けいことは友達だ, かいことは虫だ. In 2,706 places with たこと and 971 with いこと before は, も, が, ない or ある in all texts, た and い never stand so. A noun behind an adjective is not told, 赤いたことは違う, and 重たい in kana and some dialect are taken for a noun, おもたいこともある and でけいことは. けいこ is 稽古 there, as in けいこは笑った, where the name had shown on its first letter.
 
-**Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 乃至 in ないし, which is mostly written in kana, and 慰問 in ないもん, where a list entry only finds 芋 instead. In ないか the い and か find 以下.
+**Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. So is こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+
+**Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 乃至 in ないし, which is mostly written in kana, now on the し of 見たこともないし too, and 慰問 in ないもん, where a list entry only finds 芋 instead. In ないか the い and か find 以下.
 And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 17 of the 33 places with ないからだ in all texts it was から. Of the 742 with ないから 125 lose 内科 for it.
 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
@@ -2890,9 +2945,9 @@ a phrase can still pass for a name, あるの in あるのちゃんと見た and
 A span that began on a particle got the points for the start of a run in kana, and the word behind it was charged for a start inside. So taps in 彼女はいつも answered はい, in 彼はとても 鳩,
 in 私はこの 箱, in 人がいる 害 and in 彼はまだ 浜, in both modes and since long before.
 
-Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, a
-pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
-expression or an adverb itself: には, でした, にとって, もう, とても. And no span begins on the と of こと before は, も and が, とは out of 言うことは.
+Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
+expression or an adverb itself: には, でした, にとって, もう, とても. The rule for こと before ない and ある covers は, も and が behind it too:
+behind an ending of a verb, る, た, い, な and so on (`KOTO_AND_NAI`), no longer span begins on its と, とは out of 言うことは, and behind た and い none ends on its こ, たこ out of 〜したことは.
 
 | Automatic mode                                                                | before |   now |
 | ----------------------------------------------------------------------------- | -----: | ----: |
@@ -2906,7 +2961,8 @@ the books 828 taps change, and nearly all of the 436 and more that were read are
 
 **Accepted:** without a particle a word can begin on such a letter, 去年がんで亡くなった. The last letter of a noun can be drawn to the particle, とは in ロバートはとても and 前に in １５０年前に.
 
-**Still wrong:** a noun in kana that is not listed, その日のはいい, and a word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる.
+**Still wrong, as before:** a word that is as long as the one behind the particle, which the rule does not ask about. Among the 200 most frequent pairs these are はどう (波動), にあった (似合う), がよく (我欲),
+はたいてい (叩く), はそう, がいい and がよい. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
 
 **Rejected:** the longer word may be any common one. Then 生姜 cuts でしょうが and 互い 先生がたがいる. And only words of three letters: は and この, まだ, いる, ない are the most frequent of all.
 

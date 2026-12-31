@@ -2135,6 +2135,12 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary. The built-in JLPT lists of a user are made once (`lib/seed-default-lists.ts`) and do not follow a later change of the levels.
 
+#### Word origins
+
+`kanji_characters.glyph_origin` is the "Glyph origin" of the English Wiktionary for the 3,000 kanji of the course, which every kanji page shows. Migration 25 asks for them, one page at a time, for about 13 minutes. Wiktionary turns some requests away; those are tried again, and if any stay without an answer the migration stops and names them, as they would be published as if there were none. Run it again then: what came is kept, as it is written there, in `.cache/wiktionary-glyph-sections.json`. So a change to `lib/wikitext.ts` asks for nothing again.
+
+`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. The server grounds its stories in the same text.
+
 #### jiten-data public repo
 
 The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts published assets:
