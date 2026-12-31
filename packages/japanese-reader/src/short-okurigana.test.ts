@@ -376,6 +376,14 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["蠅が<ruby>集<rt>たか</rt></ruby>った。", "集る", "たかる", ["集った"]],
     ["人が<ruby>集<rt>あつま</rt></ruby>った。", "集まる", "あつまる", ["集った"]],
     ["人が<ruby>集<rt>つど</rt></ruby>った。", "集まる", "あつまる", []],
+    // The reading is that of お上, as the page has it, and says nothing of 上がり.
+    [
+      'お<ruby data-front="お">上<rt>かみ</rt></ruby>がりなさい。',
+      "上がる",
+      "あがる",
+      ["上がりなさい"],
+    ],
+    ['お<ruby data-front="お">金<rt>かね</rt></ruby>を', "お金", "おかね", ["お金"]],
     ["売上を&#xFF10;動した。", "動かす", "うごかす", []],
     ["後ろへ退る。", "退る", "しさる", []],
     ["後ろへ退る。", "退がる", "さがる", ["退る"]],

@@ -247,18 +247,18 @@ pass to hook, by design.
 
 #### Key modules
 
-| File                                          | Purpose                                                                                   |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                    |
-| `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                          |
-| `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection            |
-| `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position           |
-| `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press            |
-| `packages/reader-webview/src/furigana-pin.ts` | The run a long press is asking about: the ruby's base, or the kanji run around the finger |
-| `packages/reader-webview/src/mouse.ts`        | Click select, drag select, alt-click for context menu                                     |
-| `packages/reader-webview/src/bridge.ts`       | `postMessage` listener: font size changes, scroll-to, highlight, content streaming        |
-| `packages/reader-webview/src/index.ts`        | Initialization: setup content, attach handlers, apply initial scroll                      |
-| `packages/reader-webview/reader.css`          | Vertical writing mode, ruby styling, highlight pseudo-element, page controls              |
+| File                                          | Purpose                                                                                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                                                       |
+| `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                                                             |
+| `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection                                               |
+| `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position                                              |
+| `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press                                               |
+| `packages/reader-webview/src/furigana-pin.ts` | The run a long press is asking about: the ruby's base with the kana in front of its word, or the kanji run around the finger |
+| `packages/reader-webview/src/mouse.ts`        | Click select, drag select, alt-click for context menu                                                                        |
+| `packages/reader-webview/src/bridge.ts`       | `postMessage` listener: font size changes, scroll-to, highlight, content streaming                                           |
+| `packages/reader-webview/src/index.ts`        | Initialization: setup content, attach handlers, apply initial scroll                                                         |
+| `packages/reader-webview/reader.css`          | Vertical writing mode, ruby styling, highlight pseudo-element, page controls                                                 |
 
 ### Content pipeline
 
@@ -341,7 +341,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
    - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
 
-4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. 来る is read as the form on the page (来た → き), not as its dictionary form.
+4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. Kana in front of them are left out too, お金 → かね over 金, by `withReading()`, which names them in `data-front`. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
 5. **Apply to HTML** — `applyFuriganaToHtml()` is a single-pass state machine that:
    - Skips HTML tags, existing `<ruby>` blocks, `<rt>` content

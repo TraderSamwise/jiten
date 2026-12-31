@@ -3612,6 +3612,26 @@ for the next words. With counters on a broken table still keeps the page from be
 
 **Not changed:** 四五日 is し and いつか, where it is しごにち. 五分 in kanji is ごぶ, also in 五分間 with today's table.
 
+### A reading stands over the kanji only, かね over 金 in お金
+
+A word of the dictionary that begins in kana had its reading over the kana as well: お金 おかね, その時 そのとき, って言う ってい, フランス語 フランスご (JTN-266). In
+print it stands over the kanji, and the kana behind them were left free already, た over 食 in 食べる. Now those in front are too, `withReading` in
+`furigana.ts`, the one place that writes a ruby. This is decided for the look of the page. What is looked up and how a word is read does not change.
+
+- **Only where the reading begins with the kana as printed.** カ所 is かしょ and クモの巣 くものす: there it stays over the whole word.
+- **Kana between two kanji stay under the reading**: お and 茶を入 ちゃをい in お茶を入れる.
+- **The ruby knows its word**, `data-front="お"`, as three things are about the word and not about the kanji:
+  - **A mark.** The matcher takes the reading of a word from the page. With かみ over 上 a saved 上がる lost its mark in お上がり, where it is お上 おかみ that is shown.
+  - **A tap on the reading** begins at お, as before. Else one word in nine had another answer, 願いします for お願いします.
+  - **A long press**, on the お, the 金 or the reading, is on お金 おかね. So a reading pinned to その後 before is still found, and is shown as ご over 後.
+
+In every setting of names and counters, on 14,772 lines of Tatoeba, Bocchan and other books: 3.3 % of the readings move, 2,435 of 73,252. No line has another text or another
+full reading, and putting the kana back gives each page as it was. With names off and on, the marks of 8,586 saved words and of all common ones are the same on 1,116 pages.
+`yarn sweep:render`: 77 of 100 chunks change. 28 readings stay over kana, as they are spelled in another way.
+
+**Accepted:** a reading that is longer than its kanji makes room on both sides, and has fewer characters under it now, はなし over 話 in お話. That is a width of
+some 50 characters in 395,000. A line can end between お and 金, as between any two characters.
+
 ### Furigana reads every spelling of a count
 
 四頁, 4頁 and ４頁 on one page went into a map that kept only the last, so the others
