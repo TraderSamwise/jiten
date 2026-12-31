@@ -2629,6 +2629,8 @@ line break, 。, ！, ？ or an opening bracket), of two answers in kana that be
 
 - **if it is a particle of one kana**, but と, which a quotation has in front of it: 今日は！　とすぼめた is not 賭す, or
 - **if what it leaves over is no such particle**: ぐ of もうすぐ. それは leaves は, so it stays それ.
+- **or if the longer is an adverb, a conjunction or a cry and the shorter no pronoun** (`isMoreThanItsFront`): あんなに, あとで, さては and
+  なあに, whatever they leave. それは, それも and なにを are tagged so as well, and stay それ and なに. Over a plain noun there is more to ask, see below.
 - **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎. Words that are
   several in kana count too, また|なのか is not またな. What runs into katakana does not: あジ of やあジョン is no 味. That
   won 3 first words of 20,452 and lost none.
@@ -2675,20 +2677,47 @@ takes 2% longer, and up to 6% on a first word.
 - A katakana that is a label or a name of itself: 答えはイです has はい, 答えはウです 這う and 空欄にイを 二位. So has レトリバーはイく 俳句.
 - Around a katakana alone: ンだ in 云ふンだ is 札 with the ふ, 家にアいねえ has 似合い, ただイといった 多大 and 謂わッして わっ.
 
-**Not mended:** あんなに, さては, よもや and ちと leave a particle over. A kanji alone, 木下, and forms such as しかり are other questions. ようやくやんだ
+**Not mended:** a kanji alone, 木下, and forms such as しかり are other questions. ようやくやんだ
 has くやんだ, which begins in the word before and not at a start.
 
 **Rejected:**
 
-- **An adverb, a conjunction or a cry wins also if it leaves a particle.** On 13,614 first words 18 won, あんなに and まずは, and
-  10 lost, かわいそうに and いっしょに. With expressions among them, それは and これは, 22 won and 457 lost. Before JTN-192 it was 13 and 18
-  on 5,782.
+- **An adverb, a conjunction or a cry wins over a pronoun too.** それは and これは lost 791 first words of Tatoeba and won 2.
 - **Only words that belong in kana may win.** 72 won and 13 lost for 83 and 6: オウム and いかだ are lost.
 - **Only a next word that belongs in kana stops it.** 85 won and 23 lost: うわさ, お金.
 - **Only a next word in its dictionary form stops it.** もうこわくない had 猛虎, よくきこえない 翌期 and なんていったの 南庭.
 - **Inflected forms may win.** しぐれて and ひるみ were won in the books, but できましたら became てく.
 - **この and その as any other word.** It won nothing, and in sentences all in kana it lost 70: そのき, このこ, そのひ.
 - **ツ among the katakana for stress.** Old books write it for っ: なツて had 夏 and だツた 川獺.
+
+#### An adverb, a conjunction or a cry may leave a particle
+
+JTN-248. あんなに answered あんな, あとで あと, and さては, よもや and ちと were cut too. The rule was tried and rejected before, on 5,782 first
+words with 13 won and 18 lost, and later on 13,614 with 18 and 10. Those counts let a word win over any other. Nearly all that is lost
+has a pronoun in front, それは, これは, それも, それと and なにを, and ここに and それを are not taken as one word since JTN-192. かわいそうに and いっしょに, which
+were counted as lost, are entries of their own, 可哀想に and 一緒に.
+
+So it does not win over a pronoun. Over a plain noun it wins if the dictionary marks it as common or as usually in kana, しまいに and たかが, or if it
+is a cry with a mark or nothing behind it, ははは！. Without that ははは元気です, 母は in kana, was laughter, なべに 鍋に "as well as" and くすりと 薬と
+a chuckle. Tatoeba and the books write these with kanji, so no count showed it; the reviewer's own sentences did. なんだと and いいか need the
+mark too, for なんだと思う. ふつうに and じゆうに win, as 普通 and 自由 are adjectives with な, and さくや 昨夜, as さく is a verb. With さん behind it さくや is a name.
+
+Every first word in kana that can change, in automatic mode, and in word mode the same:
+
+| first words that change    | the longer is right | index has the shorter | worse |
+| -------------------------- | ------------------: | --------------------: | ----: |
+| Tatoeba, 154,000 sentences |                  96 |                    11 |     0 |
+| the books, read by word    |           about 316 |                       |     3 |
+
+The 11 are good either way, 7 of them いっしょに. Among the sentences without an index ばかに in ばかにばかって言われたくねえよ is worse. In the changed sentences no other tap changes but one, か of
+あんなに|かかと, which had なにか, and one drag over the same words, which is better.
+
+- **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
+  "a little" and たかがとぶ 鷹が "only", しまいに 姉妹に "in the end", and a name しずか or はるか with に is the adverb. ははは with a comma or a
+  space behind it is laughter, though it may be 母は in a book for children. むくと has "abruptly" and not 剥くと.
+- **Not mended:** こころみに, てんで, たんと, あわや, いまも, つぎに, ためしに and ガチで are cut as before, as they look like なべに to the
+  dictionary. With the first words of Tatoeba put in kana つぎに and いまも are the most of them.
+- **Not taken:** what is a particle as well, ものを and ほどに.
 
 ### A verb on a stem lends its class
 

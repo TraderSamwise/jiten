@@ -1185,6 +1185,39 @@ interface FoundAt {
   start: number;
 }
 
+const isCommonNaAdjective = (entry: ReaderDictEntry) => entry.common && hasPos(entry, /^adj-na$/);
+
+/**
+ * あんなに, さては and なあに, which are more than a word and a particle. それは and それも are not, and over a plain
+ * noun only a word usually in kana wins, しまいに and not なべに, or a cry that stands alone: ははは！ is no 母は.
+ */
+function isMoreThanItsFront(
+  { matchedText: wordText, entries: [word] }: LookupResult,
+  { matchedText: frontText, entries: fronts }: LookupResult,
+  after: string,
+): boolean {
+  const [front] = fronts;
+  const isMarked = (mark: RegExp) => word.senses.some(({ misc }) => mark.test(misc ?? ""));
+  if (!hasPos(word, /^(adv|conj|int)$/) || hasPos(word, /^prt$/) || hasPos(front, /^pn$/))
+    return false;
+  const isInterjection = hasPos(word, /^int$/);
+  const isAlone =
+    /^(?:$|[（(]笑|[\s、。，．､｡！？!?…‥―—～〜・」』）♪☆★♡♥]|\p{Extended_Pictographic})/u.test(
+      after,
+    );
+  if (isInterjection && hasPos(word, /^exp$/)) return isAlone;
+  if (word.common || isMarked(/\buk\b/)) return true;
+  if (hasPos(front, /^(adv|conj|int|exp|prt|adj-pn)$/) || fronts.some(isCommonNaAdjective))
+    return true;
+  // 昨夜 is not 咲く and や, but さくやさん is a name, and ゆくと 徐と "slowly" is of old books.
+  if (entryInflects(front))
+    return !isMarked(/\barch\b/) && !TITLE_BEHIND_NAME.test(wordText.slice(-1) + after);
+  if (isInterjection && isAlone) return true;
+  const isPlainNoun = ({ kana }: ReaderDictEntry) =>
+    kana.some(({ text, common }) => common && inHiragana(text) === inHiragana(frontText));
+  return !fronts.some(isPlainNoun);
+}
+
 /**
  * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
  * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
@@ -1204,7 +1237,9 @@ async function cutsWordAtStart(
   // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
   if (front === "と") return false;
   const left = word.slice(front.length);
-  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) {
+    if (!isMoreThanItsFront(longer, shorter, text.slice(start + word.length))) return false;
+  }
   // この子 and その木 in kana are not 海鼠子 and その気.
   if (/^[こそあど]の$/.test(front)) return false;
 
