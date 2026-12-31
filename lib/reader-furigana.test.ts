@@ -187,7 +187,7 @@ describe("applyFuriganaToHtml", () => {
     const html = "<p>しょう油をかける</p>";
     const result = applyFuriganaToHtml(html, map, allKanji, alwaysShowInjectedFurigana);
     // Should match しょう油 (longest match), not just 油=あぶら
-    expect(result).toContain("しょうゆ");
+    expect(result).toContain('しょう<ruby data-front="しょう">油<rt>ゆ</rt></ruby>を');
     expect(result).not.toContain("あぶら");
   });
 
@@ -198,8 +198,36 @@ describe("applyFuriganaToHtml", () => {
     ]);
     const html = "<p>お寺に行く</p>";
     const result = applyFuriganaToHtml(html, map, allKanji, alwaysShowInjectedFurigana);
-    expect(result).toContain("おてら");
-    expect(result).not.toContain("<ruby>寺<rt>てら</rt></ruby>");
+    expect(result).toContain('お<ruby data-front="お">寺<rt>てら</rt></ruby>に');
+  });
+
+  it.each([
+    ["その時に", "その時", "そのとき", 'その<ruby data-front="その">時<rt>とき</rt></ruby>に'],
+    ["って言う", "って言", "ってい", 'って<ruby data-front="って">言<rt>い</rt></ruby>う'],
+    ["ドイツ語", "ドイツ語", "ドイツご", 'ドイツ<ruby data-front="ドイツ">語<rt>ご</rt></ruby>'],
+    // The kana between two kanji stay under the reading.
+    [
+      "お茶を入れ",
+      "お茶を入",
+      "おちゃをい",
+      'お<ruby data-front="お">茶を入<rt>ちゃをい</rt></ruby>れ',
+    ],
+    // The reading does not begin with the kana as they are printed.
+    ["カ所で", "カ所", "かしょ", "<ruby>カ所<rt>かしょ</rt></ruby>で"],
+    ["ユーザ名", "ユーザ名", "ユーザーめい", "<ruby>ユーザ名<rt>ユーザーめい</rt></ruby>"],
+    ["をかし気", "をかし気", "おかしげ", "<ruby>をかし気<rt>おかしげ</rt></ruby>"],
+  ])("puts the reading over the kanji only, as in print: %s", (text, kanjiPart, reading, page) => {
+    const map = makeMap([[kanjiPart, kanjiPart, reading]]);
+    expect(applyFuriganaToHtml(text, map, allKanji, alwaysShowInjectedFurigana)).toBe(page);
+  });
+
+  it("puts a pinned reading in the same place, and reads the word by it", () => {
+    const map = makeMap([["その後", "その後", "そのあと"]]);
+    const pins = new Map([["その後", "そのご"]]);
+    const settings = { ...alwaysShowInjectedFurigana, pins };
+    expect(applyFuriganaToHtml("その後は", map, allKanji, settings)).toBe(
+      'その<ruby data-front="その">後<rt>ご</rt></ruby>は',
+    );
   });
 
   it("mixed kana-kanji: kana before kanji without match falls through", () => {
@@ -225,7 +253,7 @@ describe("applyFuriganaToHtml", () => {
     const html = "<p>しょう油</p>";
     const result = applyFuriganaToHtml(html, map, allKanji, alwaysShowInjectedFurigana);
     expect(result).not.toContain("醤油");
-    expect(result).toContain("<ruby>しょう油<rt>しょうゆ</rt></ruby>");
+    expect(result).toContain('しょう<ruby data-front="しょう">油<rt>ゆ</rt></ruby>');
   });
 
   it("cross-boundary: long surface consumes chars from next paragraph", () => {
@@ -1322,6 +1350,18 @@ describe.skipIf(!hasBothDbs)("one reading over a whole count", () => {
     ["二時と２時", "[二時 にじ]と[２時 にじ]"],
     ["１時に", "[１時 いちじ]に"],
     ["十分だ", "[十分 じゅうぶん]だ"],
+    ["第一夜は", "[第 だい][一夜 いちや]は"],
+    ["第十夜", "[第 だい][十夜 じゅうや]"],
+    ["二夜の", "[二夜 にや]の"],
+    ["２０夜", "[２０夜 にじゅうや]"],
+    ["十六夜の", "[十六夜 いざよい]の"],
+    ["一夜漬け", "[一夜漬 いちやづ]け"],
+    ["今夜と昨夜", "[今夜 こんや]と[昨夜 ゆうべ]"],
+    ["万一夜中に", "[万一 まんいち][夜中 よなか]に"],
+    ["２４６夜間", "[２４６ にひゃくよんじゅうろく][夜間 やかん]"],
+    // 数 is すう before a counter, where the dictionary has no word.
+    ["数夜と数台", "[数 すう][夜 や]と[数 すう][台 だい]"],
+    ["数は", "[数 かず]は"],
     // What goes on behind a count, and what does not.
     ["６年生の", "[６年 ろくねん][生 せい]の"],
     ["１５分間", "[１５分 じゅうごふん][間 かん]"],

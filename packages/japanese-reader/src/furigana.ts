@@ -18,6 +18,7 @@ import {
   beginsInsideNumber,
   concernsCount,
   countAt,
+  counterAtStart,
   counterBehindNumber,
   countOf,
   endsInsideCount,
@@ -60,6 +61,7 @@ import {
 import {
   isGreeting,
   isSeveralWordsHere,
+  mataAndWord,
   readingOfThis,
   withoutWordAndParticle,
   wordsInFront,
@@ -167,6 +169,18 @@ export function stripOkurigana(
   const reading = kanaChars.slice(0, kanaChars.length - okuCount).join("");
 
   return { kanjiPart, reading, kanjiPartLen: kanjiChars.length - okuCount };
+}
+
+/** `text` with `reading` over it, and over the kanji only, as in print: かね over the 金 of お金. */
+function withReading(text: string, reading: string): string {
+  const [kana] = /^[\u3040-\u30ff]*/.exec(text)!;
+  // カ所 is かしょ and ユーザ名 ユーザーめい, so there the reading stays over all of it.
+  const isAsPrinted = reading.startsWith(kana) && /^[^ーん]/.test(reading.slice(kana.length));
+  const front = isAsPrinted ? kana : "";
+  // Marks, a tap on the reading and a long press are about the whole word.
+  const word = front && ` data-front="${front}"`;
+  const [base, above] = [text, reading].map((part) => escapeHtmlText(part.slice(front.length)));
+  return `${front}<ruby${word}>${base}<rt>${above}</rt></ruby>`;
 }
 
 /**
@@ -1578,7 +1592,7 @@ const NO_KANA_ROW =
 /**
  * Apply furigana map to an HTML string.
  *
- * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>.
+ * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>, without the kana around them.
  * HTML-aware: skips content inside tags, <ruby>, and <rt> elements.
  * Uses longest-first matching (same logic as the WebView processTextNode).
  *
@@ -1690,10 +1704,7 @@ export function applyFuriganaToHtml(
         const reading = pins.get(pinned)!;
         // The empty reading is a pin meaning "nothing here". It still
         // consumes the run, so no shorter surface annotates inside it.
-        out +=
-          reading.length > 0
-            ? `<ruby>${escapeHtmlText(pinned)}<rt>${escapeHtmlText(reading)}</rt></ruby>`
-            : escapeHtmlText(pinned);
+        out += reading.length > 0 ? withReading(pinned, reading) : escapeHtmlText(pinned);
         i = advanceHtmlPastChars(html, i, [...pinned].length);
         blockedVisibleChars = 0;
         continue;
@@ -1789,6 +1800,9 @@ export function applyFuriganaToHtml(
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
+        const mata = mataAndWord(surface);
+        if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
+          continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
@@ -1813,10 +1827,11 @@ export function applyFuriganaToHtml(
           const reading =
             (before.endsWith("第") ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
+            (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
             entry.reading;
-          out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
+          out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)
             lone = { base: baseText, start, end: out.length };
         }
@@ -1847,7 +1862,7 @@ export function applyFuriganaToHtml(
       ) {
         const kana = tailChars.slice(tail.kanjiLength).join("");
         const kanji = tailChars.slice(0, tail.kanjiLength).join("");
-        out += `<ruby>${escapeHtmlText(kanji)}<rt>${tail.reading}</rt></ruby>${escapeHtmlText(kana)}`;
+        out += withReading(kanji, tail.reading) + escapeHtmlText(kana);
         i = advanceHtmlPastChars(html, i, tail.length);
         matched = true;
       }
@@ -1968,7 +1983,7 @@ function isCutByWord(
 const NAME_SEEN_OFTEN = 20;
 /** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
 const END_OF_NAME =
-  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿))/u;
+  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿|岸))/u;
 /** 太って in 颯太って言う is no form of 太る. 飼って in 犬飼ってる is one of 飼う, but 犬飼 is a surname. */
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
@@ -2006,6 +2021,68 @@ function isWordOutOfCounter(
   );
 }
 
+/** Not 万引き, 万歳, 万能, 億劫, 億万長者 and 兆候. */
+const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能])|億(?![劫万])|兆(?!候))/;
+/** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
+const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
+
+/** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
+function readingOfWhat(
+  before: string,
+  behind: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): string | null {
+  if (POWER_OF_TEN.test(behind)) return "なん";
+  const counter = counterAtStart(behind);
+  if (!counter) return null;
+  const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
+  return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
+    ? null
+    : "なん";
+}
+
+/** What a page would have for each word in the first characters of `text`. */
+async function wordsOnPage(
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb | null,
+): Promise<Map<string, FuriganaEntry>> {
+  const near = text.slice(0, LONGEST_SURFACE);
+  const surfaces: string[] = [];
+  for (let from = 0; from < near.length; from++)
+    for (let to = from + 1; to <= near.length; to++) surfaces.push(near.slice(from, to));
+  const options = { includeNames: extendedDb !== null, includeCounters: false };
+  return new Map(Object.entries(await resolveFuriganaBatch(surfaces, dictDb, extendedDb, options)));
+}
+
+/** `readingOfWhat` for a tap, which has no page. */
+export async function readingOfWhatOnPage(
+  before: string,
+  behind: string,
+  dictDb: ReaderSqlDb,
+): Promise<string | null> {
+  if (!readingOfWhat(before, behind, new Map())) return null;
+  return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
+}
+
+/** `isNameCutByWord` for a tap: 今出 in 今出たところ. `text` begins with the name. */
+export async function isNameCutOnPage(
+  name: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (
+    !/^\p{Script=Han}{2,}$/u.test(name) ||
+    !/^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length))
+  )
+    return false;
+  const words = await wordsOnPage(text, dictDb, extendedDb);
+  const entry = words.get(name);
+  const near = text.slice(0, LONGEST_SURFACE);
+  return !!entry?.isName && isNameCutByWord(name, near, entry, words, () => true);
+}
+
 /** Whether a number, a count or a counter can be read so where it stands. Any other word can. */
 function standsBetween(
   before: string,
@@ -2035,8 +2112,8 @@ function standsBetween(
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
-  // 年頃, of age, in 2005年頃.
-  if (/^.[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
+  // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
+  if (/^(?!夜中).[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.

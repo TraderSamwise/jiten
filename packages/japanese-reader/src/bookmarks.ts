@@ -30,6 +30,7 @@ import {
   isGreeting,
   isSeveralWordsHere,
   isSeveralWordsInKana,
+  mataAndWord,
   mayBeSeveralWords,
   withoutWordAndParticle,
 } from "./word-and-particle";
@@ -94,6 +95,8 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   /** Where in the run the characters begin that the next `<rt>` is over, and what it has said so far. */
   let baseStart: number | null = null;
   let reading: string | null = null;
+  /** お of お金, which is of the word and its reading, though only 金 has one over it. */
+  let front = "";
   /** The reading before, in the same `<ruby>`. */
   let last: Ruby | null = null;
   let i = 0;
@@ -116,7 +119,9 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         before = "";
       }
       if (html.startsWith("<ruby", i)) {
-        baseStart = run.length;
+        front = /^<ruby data-front="([^"]*)"/.exec(html.slice(i, i + 40))?.[1] ?? "";
+        // With a mark between them, as ・ is, the kana are of another run.
+        baseStart = front.length > run.length ? null : run.length - front.length;
         last = null;
       }
       if (html.startsWith("</ruby>", i)) baseStart = null;
@@ -129,7 +134,8 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       }
       if (closesRubyNote(html, i)) {
         if (reading !== null && baseStart !== null) {
-          const said = decodeHtmlEntities(reading).replace(/\s/g, "");
+          const said = front + decodeHtmlEntities(reading).replace(/\s/g, "");
+          front = "";
           if (HAS_KANA.test(said) && run.length > baseStart) {
             last = { start: baseStart, length: run.length - baseStart, reading: said };
             ruby.push(last);
@@ -938,6 +944,7 @@ export async function analyseHtmlForBookmarks(
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string, before: string, after: string): boolean => {
     if (isSeveralWordsInKana(surface)) return true;
+    if (mataAndWord(surface) && isSeveralWordsHere(surface, before, after)) return false;
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (!fullSpelling(candidate.word)) return true;
