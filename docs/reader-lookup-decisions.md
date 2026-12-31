@@ -6449,7 +6449,7 @@ before, and 14.1, 14.3 before.
 
 2026-12-31, JTN-289. Over 下手 stood へた, and a tap on it began with したて; so with 通り どおり, 一行 いちぎょう, 出来 しゅったい, 仮名 かめい and 刻々 ギザギザ. Two common nouns of one spelling and one score
 stood in the order of the dictionary. The tap asks `nounReadingUsage` now, by which the furigana chooses, so there is no list of readings beside it. What was first is second. With する behind it,
-心中する, with a digit, １行, and behind a number, 五十人前, the order stays. And 通り and 振り are no counters where no number is in them.
+心中する, with a digit, １行, and behind a number the order stays: 五十人前 is にんまえ, though the page has ひとまえ. And 通り and 振り are no counters where no number is in them.
 
 Of the 1,035 compounds that two entries share, one of them common, the first word of a tap had the reading on the page in 1,006, and has it in 1,027. The other eight are the seven below and
 番目, つがいめ for ばんめ. Automatic and word mode are the same, and it does not matter which levels are shown or whether names are. 21 spellings change. A drag also has 差し before 尺 for 差し and 指し, and たて
@@ -6459,7 +6459,7 @@ before だて for 立て.
 evidence tells them from those that win: 市場, 寒気 and 何分 are one JLPT level apart, as 一行 and 出来 are. In Tatoeba's index 故郷 would win 3 places and lose 62 and 寒気 win 1 and lose 10. In a sample from
 the books 市場 was mostly いちば, 何分 なにぶん in 5 of 6, and 何方 and 相対 were worse too. 一一 is eleven there in every one of 142 places, 一一八, and never 一々.
 
-**Counted** on Tatoeba's index, in 1,000 letters: 0.31 won and 0.01 lost in automatic and word mode, 0.40 and 0.02 for a drag over just the word.
+**Counted** on Tatoeba's index, in 1,000 letters: 0.31 won and 0.02 lost in automatic and word mode, 0.41 and 0.02 for a drag over just the word.
 
 | spelling                           | won | lost |
 | ---------------------------------- | --: | ---: |
@@ -6471,14 +6471,16 @@ the books 市場 was mostly いちば, 何分 なにぶん in 5 of 6, and 何方
 | 人前                               |   6 |    0 |
 | 直に                               |   5 |    1 |
 | 切れ                               |   5 |    0 |
+| 振り                               |   0 |    2 |
 | 守り, 心中, 刻々, 仮名, 細々, 如何 |   6 |    2 |
 
-**In the books** 632 of 3,000 random places of these words change. 80 were read: 66 better, 7 worse and 7 neither, such as 如何《いか》にも. Six of the worse are どおり and one is 椿事出来. The old first
-word is second in all of them.
+**In the books** about 620 of 3,000 random places of these words change. 80 were read: 66 better, 7 worse and 7 neither, such as 如何《いか》にも. Six of the worse are どおり and one is 椿事出来. The old first
+word is second in all of them. 振り came later, from the review: of 40 places 28 are ふり, mostly of 振る, 振りむく, and 12 are ぶり.
 
 **Lost, by name**, and on the page as well:
 
 - **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
+- **ぶり behind another word**: 一か月振り, 語り振り and 混雑振り are ふり.
 - **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
 - **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
   and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
