@@ -11,7 +11,7 @@ import {
   resolveFuriganaBatch,
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
-import { frontOfKanji, isNameAndKun, isSuffixBehind } from "./suffix-behind-noun";
+import { frontOfKanji, isNameAndKun, isSuffixBehind, type FrontKind } from "./suffix-behind-noun";
 import type { LookupResult } from "./types";
 
 const open = (path: string): ReaderSqlDb => {
@@ -35,6 +35,11 @@ describe("what stands in front of a kanji", () => {
     三人: "word",
     場合: "word",
     その年: "word",
+    中: "adverb",
+    今: "adverb",
+    山中: "word",
+    正月: "word",
+    夜中: "adverb",
   };
   const front = (before: string) => frontOfKanji(before, (word) => words[word] ?? null);
 
@@ -44,6 +49,12 @@ describe("what stands in front of a kanji", () => {
     ["勤務時間", "noun"],
     ["昨日", "adverb"],
     ["鈴木", null],
+    ["田中", null],
+    ["今", "adverb"],
+    ["夜中", "adverb"],
+    ["雨の中", "adverb"],
+    ["会議中", "adverb"],
+    ["正月", null],
     ["その日", null],
     ["三時間", null],
     ["３ヶ月", null],
@@ -75,7 +86,14 @@ describe("what stands in front of a kanji", () => {
 });
 
 describe("what stands in front of 君", () => {
-  const words: Record<string, "word" | "adverb"> = {
+  const words: Record<string, FrontKind> = {
+    中: "adverb",
+    前: "adverb",
+    又: "adverb",
+    山中: "rare",
+    越前: "rare",
+    正月: "word",
+    望月: "word",
     昨日: "adverb",
     万一: "adverb",
     内: "adverb",
@@ -95,6 +113,16 @@ describe("what stands in front of 君", () => {
     ["竹内", "noun"],
     ["健一", "noun"],
     ["は誠", "noun"],
+    ["田中", "noun"],
+    ["山中", "noun"],
+    ["越前", "noun"],
+    ["望月", "noun"],
+    ["雨の中", "adverb"],
+    ["会議中", "adverb"],
+    ["正月", "adverb"],
+    ["は又", "adverb"],
+    ["俺", "adverb"],
+    ["ご飯何", "adverb"],
     ["昨日", "adverb"],
     ["万一", "adverb"],
     ["は今", "adverb"],
@@ -114,7 +142,7 @@ describe("what stands in front of 君", () => {
     expect(isNameAndKun("御", "夫君")).toBe(false);
     expect(isNameAndKun("学生", "諸君")).toBe(false);
     expect(isNameAndKun("", "博君", true)).toBe(true);
-    expect(isNameAndKun("", "淀君", true)).toBe(false);
+    expect(isNameAndKun("", "犬君", true)).toBe(false);
   });
 });
 
@@ -162,6 +190,13 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["健二|君が来た。", "くん"],
     ["純|君と話した。", "くん"],
     ["今日は博|君と話した。", "くん"],
+    ["田中|君は上手だ。", "くん"],
+    ["山中|君は上手だ。", "くん"],
+    ["望月|君は上手だ。", "くん"],
+    ["竹中|君が来た。", "くん"],
+    ["春日|君に聞く。", "くん"],
+    ["越前|君に聞く。", "くん"],
+    ["會議|中に寝た。", "ちゅう"],
     ["予算|内でおさめる。", "ない"],
     ["勤務時間|内に終える。", "ない"],
     ["経営者|側の意見だ。", "がわ"],
@@ -205,6 +240,11 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["この場合|人は死ぬ。", "ひと"],
     ["その年|君は生まれた。", "きみ"],
     ["正月|店は閉まる。", "みせ"],
+    ["正月|君は来た。", "きみ"],
+    ["午前中|君は寝ていた。", "きみ"],
+    ["人混みの中|君を見つけた。", "きみ"],
+    ["あの日|君に会わなければ。", "きみ"],
+    ["元日|君は何をしていた。", "きみ"],
   ])("is the usual word behind an adverb or a time: %s", expectBoth);
 
   it.each([
@@ -230,6 +270,48 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
       if (answer.startsWith(`${literal} `)) expect(answer).toBe(`${literal} ${reading}`);
   });
 
+  it.each([
+    ["部屋|中を探す。", "じゅう"],
+    ["学校|中が知っている。", "じゅう"],
+    ["アメリカ|中を旅する。", "じゅう"],
+    ["この冬|中、雪だった。", "じゅう"],
+    ["来月|中、休みます。", "ちゅう"],
+    ["休暇|中に会う。", "ちゅう"],
+    ["ただいま開店|中です。", "ちゅう"],
+    ["越冬|中のツバメを見た。", "ちゅう"],
+    ["昨日|中に入った。", "なか"],
+  ])("中 is じゅう all over a place or a season, and else ちゅう: %s", async (marked, reading) => {
+    const ruby = `<ruby>中<rt>${reading}</rt></ruby>`;
+    for (const names of [false, true]) expect(await page(marked, names)).toContain(ruby);
+    for (const answer of await tapped(marked))
+      if (answer.startsWith("中 ")) expect(answer).toBe(`中 ${reading}`);
+  });
+
+  it("夏中 is なつじゅう, and not げちゅう of monks", async () => {
+    expect(await tapped("彼は|夏中ずっといた。")).toEqual(["夏中 なつじゅう", "夏中 なつじゅう"]);
+    expect(await page("彼は|夏中ずっといた。")).toContain("<rt>なつじゅう</rt>");
+  });
+
+  it("中 has no kana of its own behind a noun", async () => {
+    const ruby = "<ruby>中<rt>ちゅう</rt></ruby>";
+    expect(await page("休暇|中には会えない。")).toContain(`${ruby}には`);
+    expect(await page("旅行|中ずっと寝た。")).toContain(`${ruby}ずっと`);
+    expect(await page("箱の|中には何もない。")).toContain("<rt>なか</rt>");
+    for (const text of ["来月|中ごろに引っ越す。", "商店街|中ほどにある。", "後半|中だるみした。"])
+      expect(await page(text)).toContain("<ruby>中<rt>なか</rt></ruby>");
+  });
+
+  it("後に is ご and に on a tap behind a noun, as on the page", async () => {
+    expect(await tapped("日本に帰国|後に会った。")).toEqual(["後 ご", "後 ご"]);
+    expect(await tapped("日本に帰国後|に会った。")).toEqual(["に に", "に に"]);
+    expect((await tapped("荷物|後で取りに行く。"))[0]).toBe("後で あとで");
+    const found: LookupResult[] = [];
+    const around = { prefix: "日本に帰国", suffix: "会った。", extendedDb: ext };
+    await selectionLookup("後に", dict, (result) => found.push(result), around);
+    // As behind 二日: the two first, and のちに below them.
+    expect(found.map(({ matchedText }) => matchedText)).toEqual(["後", "に", "後に"]);
+  });
+
   it("is ご over 後 before に, but あと in 後で", async () => {
     expect(await page("日本に帰国|後に会った。")).toContain("<ruby>後<rt>ご</rt></ruby>に");
     expect(await page("荷物|後で取りに行く。")).toContain("<ruby>後<rt>あと</rt></ruby>で");
@@ -241,6 +323,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["５メートル|上に鳥がいる。", "うえ"],
     ["５キロ|車を走らせた。", "くるま"],
     ["２ページ|分を読む。", "ぶん"],
+    ["百円|札を出す。", "さつ"],
   ])("is a suffix behind a count only where it is one of counts: %s", expectBoth);
 
   it("is ちゅう and しょう behind an adverb and before a kanji", async () => {

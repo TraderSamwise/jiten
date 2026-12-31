@@ -1,3 +1,5 @@
+import type { FrontKind } from "./suffix-behind-noun";
+
 export type FuriganaMatchLevel = "n5" | "n4" | "n3" | "n2" | "n1" | "nonJouyou";
 
 export type ReaderFuriganaRule =
@@ -51,7 +53,7 @@ export interface FuriganaEntry {
   /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */
   asSuffix?: string;
   /** A word of the dictionary that stands by itself, 昨日, or one that does not. Not on names and counts. */
-  frontKind?: "word" | "adverb";
+  frontKind?: FrontKind;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */

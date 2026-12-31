@@ -49,8 +49,10 @@ import {
   frontOfKanji,
   isNameAndKun,
   isSuffixBehind,
-  standsAlone,
+  kindOfFront,
+  readingOfNaka,
   suffixOfKanji,
+  type FrontKind,
 } from "./suffix-behind-noun";
 import {
   bareKunReadings,
@@ -60,6 +62,7 @@ import {
   nounReadingUsage,
   takesEnding,
   usageOf,
+  USUAL_READING,
   usageOfForm,
   withoutImpossibleForms,
   wordOfLoneKanji,
@@ -252,7 +255,7 @@ interface WordMatch extends DictMatch {
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
   asSuffix?: string;
-  frontKind: "word" | "adverb";
+  frontKind: FrontKind;
   /** Of a short spelling, 重る for 重なる: what the dictionary has for the spelling itself, おもる. */
   asListed?: WordMatch | null;
 }
@@ -562,8 +565,10 @@ async function batchLookup(
     const loneWord =
       readings && wordOfLoneKanji(entries, word, bareKunReadings(readings.readingsKun));
     const asSuffix = readings && suffixOfKanji(entries, word, readings)?.kana[0]?.text;
-    const frontKind = standsAlone(entries) ? "adverb" : "word";
-    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
+    const frontKind = kindOfFront(entries);
+    const usual = entries.filter(({ kana }) => kana[0]?.text === USUAL_READING.get(word));
+    const meant = loneWord ? [loneWord] : usual.length > 0 ? usual : entries;
+    const ids = meant.map(({ id }) => id);
     const best = bestMatchOf(word, ids);
     if (!best) return null;
     const withEnding = (candidate: SearchWord) => {
@@ -1946,6 +1951,8 @@ interface TailOfCount {
   kanjiLength: number;
   reading: string;
   entry: FuriganaEntry;
+  /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. But 中ごろ is one. */
+  isWithoutKana?: boolean;
 }
 
 /** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
@@ -1986,13 +1993,23 @@ function tailOfNoun(
   if (!entry?.asSuffix || (char === "後" && next === "で")) return null;
   const kindOf = (word: string) => furiganaMap.get(word)?.frontKind ?? null;
   const front = frontOfKanji(before, kindOf, char);
-  if (!isSuffixBehind(front, char)) return null;
-  return { length: 1, kanjiLength: 1, reading: entry.asSuffix, entry };
+  const asSuffix = isSuffixBehind(front, char) ? entry.asSuffix : null;
+  const reading = (char === "中" ? readingOfNaka(before, front) : null) ?? asSuffix;
+  if (!reading) return null;
+  return {
+    length: 1,
+    kanjiLength: 1,
+    reading,
+    entry,
+    isWithoutKana: char === "中",
+  };
 }
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
-function goesBefore({ length }: TailOfCount, chars: string[]): boolean {
-  return chars.length <= length || isParticleBehindSuffix(chars.slice(length).join(""));
+function goesBefore({ length, isWithoutKana }: TailOfCount, chars: string[]): boolean {
+  const kana = chars.slice(length).join("");
+  if (isWithoutKana && /^(?!ごろ|ほど|だるみ)[ぁ-ん]+$/.test(kana)) return true;
+  return chars.length <= length || isParticleBehindSuffix(kana);
 }
 
 /**
@@ -2139,6 +2156,7 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
+  if (isNameAndKun("", name, true)) return true;
   if (
     !/^\p{Script=Han}{2,}$/u.test(name) ||
     !/^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length))

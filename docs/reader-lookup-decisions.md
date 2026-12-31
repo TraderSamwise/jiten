@@ -2686,9 +2686,11 @@ tap now ask the same two questions (`suffix-behind-noun.ts`):
   kanji that are a word, 116 have one.
 - **What stands in front** (`frontOfKanji`), the longest word of the dictionary that ends there. Two katakana or more and a word of two
   characters are a noun, and the suffix is meant. One kanji that is a word may be the end of a name, 木 in 鈴木: only 君 is a suffix there. A word
-  tagged as an adverb, 昨日, 今度, 結局, and a time or measure, その日, 午前中, これ以上, stand by themselves, and the kanji is its usual word. A number and
-  a length of time are left to the counters.
-- **Before another kanji** the tap also takes the usual word behind an adverb, and さま and あじ in 鈴木様到着 and チョコ味食べたい.
+  tagged as an adverb, 昨日, 今度, 結局, and a time or measure, その日, 午前中, これ以上, この場合, stand by themselves, and the kanji is its usual word. A number
+  and a length of time are left to the counters.
+- **Behind a count**, 三人 and ５メートル, only 分, 中, 間 and 札 are suffixes, ２ページ分 and 百円札. 上 in ５メートル上 is うえ, and 店 in 最低三人店に来る みせ.
+- **Before another kanji** the tap also takes the usual word behind an adverb, and さま and あじ in 鈴木様到着 and チョコ味食べたい. Not for 上, 中 and
+  小: 実際上, 今週中提出 and 比較的小範囲 were right.
 
 JTN-247 rejected suffixes by the tags, as they needed four lists of words for 7 taps in 4,243. It had counted only places before a kanji, 143 of the 3,191 below.
 
@@ -2698,11 +2700,12 @@ Every word of one kanji behind a kanji or katakana in the index of all 152,571 i
 
 |                        | alone there | before | after | won | lost by the index |
 | ---------------------- | ----------: | -----: | ----: | --: | ----------------: |
-| taps in automatic mode |       3,191 |  2,584 | 3,027 | 522 |                79 |
-| furigana, names off    |       4,389 |  3,480 | 4,076 | 700 |               104 |
+| taps in automatic mode |       3,191 |  2,584 | 3,027 | 521 |                78 |
+| furigana, names off    |       4,389 |  3,480 | 4,077 | 700 |               103 |
 
-At the changed places word mode wins 542 and loses 81, and the furigana with names on wins 689 and loses 103. No answer covers other characters than
-before. 中 ちゅう is 309 of the furigana, 君 98, 上 じょう 44, 内 37, 後 32. Behind a number nothing changes, 875 places.
+At the changed places word mode wins 541 and loses 80, and the furigana with names on wins 689 and loses 102. No answer covers other characters than
+before. 中 ちゅう is 309 of the furigana, 君 98, 上 じょう 44, 内 37, 後 32. Right behind the digits or
+kanji of a number nothing changes, 875 places.
 
 **The index is wrong in nearly all that is lost.** It has トニー君 as きみ, 結婚後 as あと, トヨタ車 as くるま and 管轄下 as した. Four are lost for real: シンク下 か,
 昆虫網 もう, 一階級上 じょう and ハイハイハイハイ風 ふう.
@@ -2751,18 +2754,14 @@ Ten kanji are words behind a noun, though tagged as suffixes, and stay what they
   きよみずでら, 9 places of 217.
 - **Speech that drops its particle behind a noun**: 財布家に忘れた け, 動画音が出ない おん, 荷物上に置いた じょう, 駅前店増えた てん and 彼女酒強い しゅ. In written text this
   is rare, and nothing in the dictionary tells 荷物上 from 地図上. Only 後で is known: 荷物後で is あとで.
+- **中 and 間 behind a count where a particle was dropped**: １０メートル中に入った ちゅう and ５メートル間に柱を立てる かん, in no text here. この際器壁に うつわ, a tap in the
+  books.
 - **A cry in katakana is taken for a noun**, キャー人が倒れてる and ドンドン人が増えた じん, and so is a name that is not shown, ゲスト中村さん ちゅう with names off.
 
 #### Still wrong
 
-- **中 じゅう** in 部屋中, 学校中 and アメリカ中, ちゅう now and なか before: 16 furigana and 15 taps in Tatoeba. The index has ちゅう 397 times and じゅう 43 times
-  behind a word.
-- **家 か** in 考証家 and 室内装飾家, け now and いえ before: 4 furigana in Tatoeba. け is right in 12, スミス家, and in the books 水戸家.
-- **人 にん** in 告発人, 耕作人 and 名目人, じん now and ひと before: 1 in Tatoeba.
-- **高 こう** in 大阪桐蔭高, たか: it is tagged as a suffix too, 円高, and a common one.
-- **場 じょう** in フットサル場 and ダンス場, ば, as it is left out.
+- **人 にん, 家 か, 高 こう and 場 じょう** in 告発人, 考証家, 桐蔭高 and ダンス場: measured for JTN-276 and left, see the next section.
 - **What is no suffix by the tags**, before a kanji: 先輩声小さい しょう and 旅行金ない きん, 電車今止まってる こん.
-- **後に on a tap**, のちに in 帰国後に: 4 in Tatoeba. The furigana has ご.
 - 四頭。, 五羽いた and 二杯と wait for the dictionary with the new counters.
 
 #### Rejected
@@ -2770,6 +2769,45 @@ Ten kanji are words behind a noun, though tagged as suffixes, and stay what they
 - **Only common suffixes**: 66 taps and 103 furigana less, せん, しゃ, だい and とう.
 - **One kanji in front for all suffixes**, not only for 君: 田中 as ちゅう, 勝家 as け and 貼札 as さつ, in the books.
 - **The suffix wherever the usual word is no suffix in any sense**: 上 stays うえ, which has one far down its list, in 65 places.
+
+### 中 is じゅう all over a place, and 後に is ご and に
+
+2026-12-31, JTN-276, on top of the section above. 部屋中 and アメリカ中 had ちゅう, as 会議中 has, 冬中 and 来月中 なか, and a tap on 帰国後に answered のちに. 田中君 had
+きみ, as 中 is a time to the rule. In `suffix-behind-noun.ts`:
+
+- **中 is じゅう behind a closed list of places and groups**, `ALL_OVER`, and behind 夏 and 冬. 店, 城, 村, 夏 and 冬 only alone: 開店中, 籠城中 and 越冬中 are ちゅう. Nothing in the dictionary marks a place, and ちゅう is right behind
+  the other nouns. The list holds what the texts have, and 店, 病院, 台所, 近所, 家族 and ビル from the everyday sentences below.
+- **中 is ちゅう behind times that have a length**: 近日中, 来月中, 数日中. Not 昨日 and 毎日, as in 昨日中に入った a particle is dropped.
+- **中 has no kana of its own behind a noun** on the page: 休暇中には had なか for 中には, and 旅行中ずっと あた for a form of 中る. But 中ごろ, 中ほど
+  and 中だるみ are words, 八月中ごろ.
+- **夏中 is なつじゅう**, the second entry, and not げちゅう, of monks (`USUAL_READING`).
+- **後に is ご and に** on a tap and in a drag behind a noun, as it was behind 二日. 荷物後で stays あとで.
+- **君 behind a name that ends like a time** is くん: two kanji that are no word and end in 中, 日, 月 or 秋, 田中君 and 竹中君, and nine that are words too,
+  山中君 and 春日君, with names off and on. But 今君が, 雨の中君が, あの日君に, 会議中君は and 元日君は are きみ.
+- **會議中** is ちゅう on a tap too: the word in front is looked up in the forms of today, as on the page.
+
+| population, each place read                                          | taps changed | furigana changed | worse |
+| -------------------------------------------------------------------- | -----------: | ---------------: | ----: |
+| 中 and 後 in Tatoeba's index, 575 places                             |           22 |               36 |     0 |
+| 中 and 後に in the other Tatoeba sentences and the books, 632 places |           50 |               43 |     0 |
+| 君 in Tatoeba and a third of its places in the books, 641 places     |            5 |                5 |     0 |
+
+In 4 of the 36 the index has じゅう and the page now ちゅう, ３日中, 明日中, 来月中 and 会議中ずっと: なか and あた before, and both readings are said. The 5 are all 田中君. None of
+the texts has 山中君, 春日君 or another such name, and behind the times of these texts, 昨日 and その時, 君 is きみ everywhere, as before.
+
+**98 everyday sentences** by a reader who had not seen the rule: none is worse. A tap is right in 84, 70 before, and the furigana in 88, 71 before. Six words of
+the list come from them, so this flatters it: without those the tap is 8 better and the furigana 11. The reader's further sentences found 開店中, 八月中ごろ,
+昨日中に入った and 雨の中君 worse in the first version, and none of them is now.
+
+**Rejected or left, with the numbers, so that nobody counts them again:**
+
+- **じゅう behind every noun that does not take する**: 13 taps won and 45 lost, 休暇中 and 空気中. Behind a noun with する ちゅう is right 315 times and じゅう 3.
+- **人 にん behind a noun with する**, 告発人 and 耕作人: 1 place in Tatoeba, and in the books about 25 won and 4 lost, 生活人 and 特定人.
+- **家 か behind a noun with する**, 考証家 and 喫煙家: 1 place in Tatoeba, and about 12 won and 5 doubtful in the books, 隠居家 and 管領家. Another 22 without する,
+  商業家 and 芸能家, stay け, as nothing tells them from 水戸家.
+- **高 こう**: no place alone in the index and no school in the other texts. たか of 桐蔭高 is tagged as a suffix too, 生産高.
+- **場 じょう**: する does not tell 水泳場 and 発着場 from 料理場 and 工事場, ば. ダンス場 is there once.
+- **中には on a tap** stays the expression, なかには, in 休暇中には, where the page has ちゅう: 7 in Tatoeba's index. So does 町中, まちなか first.
 
 ### A tap asks the page how 何 is read and where a name ends
 
