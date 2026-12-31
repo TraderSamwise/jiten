@@ -60,6 +60,7 @@ import {
 import {
   isGreeting,
   isSeveralWordsHere,
+  readingOfThis,
   withoutWordAndParticle,
   wordsInFront,
 } from "./word-and-particle";
@@ -1811,6 +1812,7 @@ export function applyFuriganaToHtml(
             (before.endsWith("第") ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
             numberBeforeCounter(surface, textBehind) ??
+            readingOfThis(surface, textBehind) ??
             entry.reading;
           out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
           if (isLone && surfaceChars.length === 1)

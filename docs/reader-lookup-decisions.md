@@ -1057,7 +1057,7 @@ shows both words, so it has five exceptions:
 - **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
   stop. Before kana they are わた, ひたい and ふだ, as before.
 
-Before another kanji a tap is as it was.
+Before another kanji a tap was left as it was, until JTN-247: see "A kanji alone before another kanji".
 
 #### Measured
 
@@ -2542,13 +2542,105 @@ What was lost had the same answer behind a 。 before. If every paragraph in the
 change, and each answers now as it does behind a 。, a line break or an ideographic space. Of 100 at random 46 are better, 25
 were wrong and still are, and 29 are worse:
 
-- **A kanji alone before another kanji**, 14 of them: 木下 has もく, 野口 や, 神尾 しん and 旅七日 りょ, where the old path had the
-  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. It
-  gives 今 こん in 今出発して and 其 し in 其時 too, 5 of the 29.
+- **A kanji alone before another kanji**, 14 of them, 木下 as もく and 野口 as や, and 其 as し, 5. Mended since, see "A kanji alone
+  before another kanji".
 - The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
 
 やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so. 疾き僕, 甘き雫 and 近きも遠きも have
 no word any more, and in auto mode a name: 6 of the 39,558. The old path had 疾く, 上手く and 近く.
+
+### A kanji alone before another kanji
+
+2026-12-31, JTN-247. A tap on 今 in 今出発していいですか answered こん, on 君 in 君次第だ くん and on 時 in 病気の時見舞いに来た じ. Before a kanji
+the tap preferred the word read on, as if the two were a compound. But a compound in the dictionary is found whole, so a kanji
+that is left alone is mostly a word. The furigana asked `wordOfLoneKanji` there and was right. The tap and the drag now ask, in
+this order (`usualWordOfLoneKanjiFirst`):
+
+- **The counter of the page behind any number** (`counterBehindNumber`), before kana as well: 十数年 is ねん and not とし, 二三人 にん, 何枚
+  まい and not ビラ. The furigana asked that table already. 棟 とう is in it since, on the page and in the tap: 二棟 にとう.
+- **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, and where neither a number nor a noun
+  stands before it a prefix, 数 in 数羽飛ぶ. A prefix only where that spelling of it is common, so こん is none and 今出発 has いま.
+- **Behind a number** (`wordBehindNumber`) a word that is read on, by the readings of the kanji, need not be common: ２杯飲む is はい,
+  not さかずき. It has to be the kanji's own word, 条 じょう and not すじ, 筋. It goes before a suffix that is read kun, 字 じ in 140字以内, not あざ.
+  100元 is げん and 20種 しゅ, both by name, as the words tagged as counters are もと, of plants, and くさ.
+- **Behind a noun all is as it was**: what is read on goes first, せん in ブラジル戦先発 and ちゅう in 会議中話す, and the names are not asked. Only the
+  usual word goes before it if it is a suffix as well, まえ in 二年前死んだ and ころ in ６時頃起きた, but not たか in 開成高出身, as
+  こう is a suffix as well, a rarer one.
+- **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
+  kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
+  間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
+- **The usual word**, as before kana: `wordOfLoneKanji`.
+
+Before all of these, 今 is こん before a term or an event, a closed list (`THIS_PERIOD_OR_EVENT`): 今学期, 今大会, 今会期, 今四半期, 今中間期, 今定例会,
+今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, where the sentence ends so, but
+今会期中に and 今学期末で are not, nor is 今大会 one in 今大会社. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. 今学期末試験の真っ最中 is こん too. The
+furigana asks the same function (`readingOfThis`): of 7,513 Tatoeba sentences with 今 14 change, all right, and no page of Bocchan. **Left
+out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿, 今選挙, 今五輪, 今遠征,
+今調査, 今研究, 今企画 and 今改正.
+
+In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at
+random before the names were asked, 51 were better, 34 worse and 15 wrong before and after. With them it is:
+
+| the same 100 places    | better | worse | wrong before and after | as before |
+| ---------------------- | -----: | ----: | ---------------------: | --------: |
+| affixes and usual word |     51 |    34 |                     15 |         0 |
+| names as well          |     50 |    19 |                     16 |        15 |
+
+Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither. One of the 8 is mended since, 土 in 土深く.
+
+| Tatoeba, right entry first                     | before |  after | won | lost |
+| ---------------------------------------------- | -----: | -----: | --: | ---: |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,825 | 782 |    4 |
+| the same in automatic mode, as readers have it |  1,034 |  1,793 | 763 |    4 |
+| every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
+| 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
+
+The first two rows are against master with #273. The others, and the books above, were counted on the first version, which had no
+uncommon counters and no 今, and took suffixes behind a noun by their tags.
+
+In Bocchan 49 of 37,411 taps change in automatic mode and 6 are worse, 端渓 and 高柏寺; in word mode it is 58 and 11, 華山 as well.
+
+Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon
+counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were
+tapped too. In automatic mode 273 answers change: 248 are better, 15 worse and 10 neither. No answer covers other characters than
+before, in either set.
+
+120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse. A second reader's sentences found 条, 元,
+弾, 基 and 字 worse than before behind a number, and 等, 戦, 者 and 場 behind a noun, and none of these is now. So 1,181 kanji were tapped behind
+20, behind a noun in katakana and behind 昨日, and every change read: behind the nouns 14 change. The 209 counters of one kanji in the
+counter table, behind 12 and 三 each: 266 of 418 have the reading of the table before, 371 after. 袋 behind a number is たい, as in the
+table, and was ふくろ, which is said as well.
+
+**Before a word that older books write with a kana less**, 今始る, a kanji alone is what it is before 始まる. The 159 such words that begin
+with a kanji, in two forms each behind 12 kanji: 22 of 3,816 differ, most by a name, 朝加, or a whole word, 人懐かしい. 時明す, 後明す,
+間明す, 後静る and 朝晴す are read as a name begins, as `beginsInflected` does not know the short spelling. The word behind answers
+as before in all.
+
+A tap takes no measurable time more, though the names are asked also where a longer word wins in the end.
+
+**Accepted, by name.** The 19 that stay worse are:
+
+- **Old or Sino-Japanese compounds that the dictionary does not have**, 9: 徴號, 金波玉液, 金帛, 事歴, 角風呂, 陰凉軒, 菊水帖, 下将 and 夷将. So is
+  心字, which a test had as しん.
+- **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
+- **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
+
+In modern sentences the 4 lost are 高関税, 高福祉政策, 仏政府 and 三対一. 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
+another name: なが, もと and さと.
+
+Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 金価格, 仏大統領,
+露大統領, 西英辞典, 金選手, 他大学, 三対一; **a place or compound that the dictionary does not have**, 台南, 店休, 浄閑寺, 江枫, 白先.
+
+**Rejected:**
+
+- **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
+- **No word as a counter that is a noun first**, for 元: バナナ二房 loses ふさ.
+- **Suffixes behind a noun by the tags**, せん, しゃ and だい though not common, 金 and 社 by name, and no suffix behind 昨日 or 結局: 107 of 113
+  taps of the index behind a noun are right, 100 without it and 88 before. It needs four lists of words for 7 taps in 4,243.
+- **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
+- **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
+- **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.
+- **Names without asking what they cut**: 24 modern taps lost, 星一つ, 床一面 and 今野球.
 
 ### A particle does not begin a word that the next character knows better
 
