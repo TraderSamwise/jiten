@@ -66,11 +66,12 @@ import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
+  isNameAndKun,
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
   suffixOfKanji,
-  wordsInFrontOfKanji,
+  wordsAskedInFront,
   type Front,
 } from "./suffix-behind-noun";
 import { startsInsideWordOfPage } from "./word-cut-by-tap";
@@ -273,7 +274,7 @@ function entriesADragMayAnswer(
 ): ReaderDictEntry[] {
   const { word } = candidate;
   const after = onPage.slice(word.length);
-  if (isSeveralWordsHere(word, before, after)) return [];
+  if (isSeveralWordsHere(word, before, after) || isNameAndKun(before, word)) return [];
   return entriesMeantHere(word, entries, before, after).filter(
     (entry) =>
       (!isOnlyShort(word) && !neverInflects(entry)) || entryAdmitsTapInflection(candidate, entry),
@@ -661,15 +662,15 @@ async function wordInName(
 }
 
 /** What stands in front of a kanji alone, by the dictionary. */
-async function frontOnPage(written: string, dictDb: ReaderSqlDb): Promise<Front> {
+async function frontOnPage(written: string, kanji: string, dictDb: ReaderSqlDb): Promise<Front> {
   // 會議 in 會議中 is 会議, as on a page.
   const before = inNewForms(written);
-  const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
-  return frontOfKanji(before, (word) => {
+  const words = await lookupExactJapaneseMany(dictDb, wordsAskedInFront(before, kanji));
+  const kindOf = (word: string) => {
     const spelledSo = words.get(word) ?? [];
-    if (spelledSo.length === 0) return null;
-    return kindOfFront(spelledSo);
-  });
+    return spelledSo.length > 0 ? kindOfFront(spelledSo) : null;
+  };
+  return frontOfKanji(before, kanji, kindOf);
 }
 
 /** The entry that a kanji is as the suffix of `front`, ちゅう for 中 in 会議中に. The page asks `readingAsSuffix` too. */
@@ -700,7 +701,7 @@ async function beginsWithSuffix(
   const [entries, record] = [await lookupOnce(span[0]), await getKanjiAsync(dictDb, span[0])];
   const suffix = record && suffixOfKanji(entries, span[0], record);
   if (!suffix) return false;
-  const front = await frontOnPage(before, dictDb);
+  const front = await frontOnPage(before, span[0], dictDb);
   return suffixBehindFront(before, span[0], front, entries, suffix) !== null;
 }
 
@@ -731,7 +732,8 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
   const possible = suffixOfKanji(entries, matchedText, record);
-  const front = possible || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  const front =
+    possible || isBeforeKanji ? await frontOnPage(params.before, matchedText, dictDb) : null;
   const suffix = suffixBehindFront(params.before, matchedText, front, entries, possible);
   if (suffix) return [suffix, ...entries.filter((entry) => entry !== suffix)];
   // Behind 昨日 and 彼女 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
@@ -3291,6 +3293,7 @@ async function tapOnce(
         if (guessed && literalMatched) continue;
         const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
         if (isSeveralWordsHere(candidate.word, before, after)) continue;
+        if (isNameAndKun(before, candidate.word)) continue;
         let entries = await lookupOnce(candidate.word);
         entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
