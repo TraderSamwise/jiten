@@ -4412,8 +4412,8 @@ judges both. The books have no index, and their changed taps were read one by on
 |                      | words     | 402          | 359    | 0        | 7               | 36      |
 | Tatoeba, second      | automatic | 404          | 373    | 0        | 6               | 25      |
 |                      | words     | 412          | 384    | 0        | 2               | 26      |
-| Books                | automatic | 755          | most   | about 12 |                 |         |
-|                      | words     | 819          | most   | about 12 |                 |         |
+| Books                | automatic | 754          | most   | about 12 |                 |         |
+|                      | words     | 818          | most   | about 12 |                 |         |
 
 Most of "neither" is better as well, に and not 蟹 in 明らかに, where the index has one word.
 A tap takes about 8 % longer in the middle, and 3 to 7 % for the slowest twentieth.
@@ -4423,8 +4423,8 @@ Where the first rule does not apply, each with a test:
 - **Words that stand behind others as they are** (`STANDS_BEHIND_WORDS`): には, ないで, そうだ,
   ましょうか, こんな, よう and what begins with it. The dictionary has a longer word before them,
   一般に before には.
-- **のだ and かな behind a sentence** (`ENDS_SENTENCE`): そうなんだ, where そうなん is 遭難 to a tap, いいんだ and
-  ないかな. Behind a noun it is だ and な that are left, 盛んだ and 静かな.
+- **のだ and かな behind a sentence** (`ENDS_SENTENCE`): そうなんだ, where そうなん is 遭難 to a tap, いいんだ,
+  ないかな and どこかな. Behind a noun it is だ and な that are left, 盛んだ and 静かな.
 - **A lone た or て is not what is left.** It was right in 三年経つて and まいとした, some twenty places of the
   books in old spelling, and wrong in たくさんいた and 見てくれたの, which people say.
 - **What is left is not in the dictionary**: お疲れさまでした, ように. The tap stays as it was, or
@@ -4442,6 +4442,8 @@ What gets worse, and is accepted:
 - A drag asks the tap, so 735 of 77,071 change, most for the better: は and あなた, not はあ and
   なた. In more pieces than before are そうで behind なった, にも in 今すぐにも, かの where it means
   "that", しばし in もうしばし, and やう in old spelling.
+- いくつか|ね keeps the junk it had, つかね, for the sake of いくつかな. In kana さびしいときがつづく loses
+  とき, for the sake of おいしいと気がついた.
 
 Known, and left: about 550 of the 920 taps stay as they were, and for 248 of them no tap
 shows the word before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
