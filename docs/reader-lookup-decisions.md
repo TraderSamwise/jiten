@@ -3162,6 +3162,26 @@ in kana stays, である and となる, and so does
 **No span begins or ends inside らしい, けど or よう behind an ending**, 来た|らしい, ない|けど and つくよ in つくような, and none is an ending with the よう of ように, ような or ようだ if it looks like a noun, 内容, 多様, 供養 (`cutsRashiiOrKedo`, `cutsYou`). The nouns 必要, 重要, 西洋 and
 このないよう stay, and so do あたらしい and にくったらしい. いよう stays 居よう behind に, で, まま or 仲良く, 家にいような, and is an adjective and よう in さむいような. てはい is on the list of several words, as 見てはいけない is no 手配.
 
+| Automatic mode                                                                  |        before |           now |
+| ------------------------------------------------------------------------------- | ------------: | ------------: |
+| になった and になって behind a noun, な answers 担う, Tatoeba (of 1,807 places) |     79 of 120 |             0 |
+| the same in the books (of 2,056)                                                |     87 of 120 |             0 |
+| the same in Bocchan                                                             |      13 of 17 |             0 |
+| はもう (食む), places wrong of 425 in Tatoeba                                   |           382 |      about 16 |
+| ないよう (内容)                                                                 |           191 |      about 14 |
+| のうち (農地), of 153                                                           |           149 |      about 27 |
+| にあった (似合う), of 146                                                       |           134 |      about 10 |
+| はどう (波動), of 330                                                           |           289 |     about 205 |
+| はない (花), of 790                                                             |           174 |     about 174 |
+| がいい, がよい and がよく, of 392                                               |           280 |     about 105 |
+| はいい (廃位), of 122                                                           |            78 |      about 20 |
+| はいけない (手配), of 403                                                       |            77 |       about 0 |
+| A tap, median and slowest 5 %, Bocchan                                          | 6.6 / 19.9 ms | 6.9 / 19.6 ms |
+| the same, Tatoeba                                                               | 4.7 / 51.0 ms | 5.0 / 47.0 ms |
+
+The places are those of Tatoeba's index, and "about" is reckoned from a sample. Of 2,391 places that were wrong, 1,050 are mended, and of 2,409 that were right one is lost, 私たち[は]やむなく, 千早. In running text 219 of 41,496 taps change in 2,400 sentences of Tatoeba,
+409 of 75,821 in as many of the books and 209 of 37,349 in Bocchan, where word mode is the same. Nearly all are better; worse are うち|から in お弟子のうちから, 力, and ことのできぬ, 殿. A tap asks 90.9 queries as before in Bocchan, and 81.5 for 81.2 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %.
+
 **Accepted:** speech without particles that reads both ways. はいる is は and いる behind a noun that is not on the list, 塾はいる？ and バイトはいるよ, and はいって is は and いって behind a person, 母はいってるよ. So is これからいようなんて, as からい is an adjective too, and
 もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. 態度でかすぎ is wrong as before, now で and 貸す.
 
