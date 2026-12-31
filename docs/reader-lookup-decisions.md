@@ -64,7 +64,7 @@ about 97 of 100 taps there, and in about 91 of 100 in 450 taps of older books an
 | もの "because" for 物             |            2.0 | mended, JTN-287                                   |
 | a noun for the form of a verb     |            2.0 | いただき 頂, 息子があり 蟻                        |
 | a name                            |            1.6 | その子 and 家の前, mended, JTN-293. 13 in books   |
-| another reading of the kanji      |            1.2 | １日 ついたち, 運転が下手 したて                  |
+| another reading of the kanji      |            1.2 | １日 ついたち, 運転が下手, mended, JTN-289        |
 | a form that is not known          |            0.4 | 買わねば, mended, JTN-287                         |
 
 Of the furigana 1,105 of 19,844 words with kanji differ from the index. 24 of 200 read are real faults, about 7 in 1,000 words: 方 かた for ほう, 頭がよい あたまがいい,
@@ -1007,6 +1007,8 @@ spelling of".
 - **The number of senses after the level**: 上下 and 柄 become right, 一足 and 紅葉 wrong.
 - **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
   市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words. Since JTN-259 a tap has it for 何時 alone.
+  Taken since JTN-289, counted on the whole index and without 市場, 故郷 and five others: "A tap has the word first
+  that the furigana reads".
 
 ### The furigana of a form is of a word that has it
 
@@ -6443,6 +6445,48 @@ Accepted: 今生き<b>る</b>人 has 今生, as る does not tell it from 番長
 **Cost.** `lookup.ts` is 4.9 kB longer minified, 2.2 kB zipped, 4.1 of it the list. No query more: 138.1 for a tap in automatic mode before
 and after, 76.4 in word mode. 400 taps, both versions turn about, on a busy machine: 20.0 ms on average, 19.6 before, and in word mode 11.7, 11.3 before. At the listed words 21.9, 21.1
 before, and 14.1, 14.3 before.
+
+### A tap has the word first that the furigana reads
+
+2026-12-31, JTN-289. Over 下手 stood へた, and a tap on it began with したて; so with 通り どおり, 一行 いちぎょう, 出来 しゅったい, 仮名 かめい and 刻々 ギザギザ. Two common nouns of one spelling and one score
+stood in the order of the dictionary. The tap asks `nounReadingUsage` now, by which the furigana chooses, so there is no list of readings beside it. What was first is second. With する behind it,
+心中する, with a digit, １行, and behind a number the order stays: 五十人前 is にんまえ, though the page has ひとまえ. And 通り and 振り are no counters where no number is in them.
+
+Of the 1,035 compounds that two entries share, one of them common, the first word of a tap had the reading on the page in 1,006, and has it in 1,027. The other eight are the seven below and
+番目, つがいめ for ばんめ. Automatic and word mode are the same, and it does not matter which levels are shown or whether names are. 21 spellings change. A drag also has 差し before 尺 for 差し and 指し, and たて
+before だて for 立て.
+
+**A list is needed for seven that do not follow** (`KEEPS_ORDER`), without readings: 故郷, 寒気, 何分, 何方, 相対, 市場 and 一一. The page has to show one reading, and often either is right. Nothing in the
+evidence tells them from those that win: 市場, 寒気 and 何分 are one JLPT level apart, as 一行 and 出来 are. In Tatoeba's index 故郷 would win 3 places and lose 62 and 寒気 win 1 and lose 10. In a sample from
+the books 市場 was mostly いちば, 何分 なにぶん in 5 of 6, and 何方 and 相対 were worse too. 一一 is eleven there in every one of 142 places, 一一八, and never 一々.
+
+**Counted** on Tatoeba's index, in 1,000 letters: 0.31 won and 0.02 lost in automatic and word mode, 0.41 and 0.02 for a drag over just the word.
+
+| spelling                           | won | lost |
+| ---------------------------------- | --: | ---: |
+| 通り                               | 300 |   12 |
+| 一行                               |  44 |    0 |
+| 下手                               |  29 |    0 |
+| 出来                               |   7 |    1 |
+| 大家                               |   6 |    2 |
+| 人前                               |   6 |    0 |
+| 直に                               |   5 |    1 |
+| 切れ                               |   5 |    0 |
+| 振り                               |   0 |    2 |
+| 守り, 心中, 刻々, 仮名, 細々, 如何 |   6 |    2 |
+
+**In the books** about 620 of 3,000 random places of these words change. 80 were read: 66 better, 7 worse and 7 neither, such as 如何《いか》にも. Six of the worse are どおり and one is 椿事出来. The old first
+word is second in all of them. 振り came later, from the review: of 40 places 28 are ふり, mostly of 振る, 振りむく, and 12 are ぶり.
+
+**Lost, by name**, and on the page as well:
+
+- **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
+- **ぶり behind another word**: 一か月振り, 語り振り and 混雑振り are ふり.
+- **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
+- **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
+  and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
+
+**Cost**: no query more, 138.1 for a tap in automatic mode and 76.4 in word mode, and the same time, 5.9 ms on average and 6.0 before.
 
 ### 来る is read as the form on the page
 
