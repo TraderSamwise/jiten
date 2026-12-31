@@ -191,6 +191,15 @@ describe("what the 3,000 frames have besides", () => {
     expect(wikitextToPlain("{{liushu|p}} of {{some-new-template|x}}.")).toBe("");
   });
 
+  it("takes a quotation within a sentence for a hole, and a banner for nothing", () => {
+    // 民
+    expect(
+      wikitextToPlain(
+        "{{Han etyl}} {{liushu|p}} {{och-l|民|the people}}: an eye. The Shiji has {{zh-x|視眩眠|dizzy}}, while others do not.",
+      ),
+    ).toBe("Pictogram 民 (the people): an eye.");
+  });
+
   it("takes no word that every object has for a kind", () => {
     expect(wikitextToPlain("A field. {{liushu|constructor|nocap=y}}.")).toBe("A field.");
   });

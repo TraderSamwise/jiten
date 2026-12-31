@@ -196,19 +196,21 @@ function inPlace(shown: string, before: string): string {
   return first + shown.slice(1);
 }
 
+// Single braces are text: `{{zh-x|才{zài}}}`.
+const TEMPLATE = /\{\{((?:(?!\{\{|\}\})[\s\S])*)\}\}(?!\}(?!\}))/g;
+
 /** Expand every template, innermost first so a nested one is already prose. */
 function expandTemplates(src: string): string {
-  let text = src;
+  // Banners first: a sentence begins behind them.
+  let text = src.replace(TEMPLATE, (whole, body: string) =>
+    UNSEEN.test(parseParams(body).name.toLowerCase()) ? "" : whole,
+  );
   for (let pass = 0; pass < 10; pass++) {
     let changed = false;
-    // Single braces are text: `{{zh-x|才{zài}}}`.
-    text = text.replace(
-      /\{\{((?:(?!\{\{|\}\})[\s\S])*)\}\}(?!\}(?!\}))/g,
-      (_, body: string, at: number) => {
-        changed = true;
-        return inPlace(renderTemplate(body), text.slice(Math.max(0, at - 20), at));
-      },
-    );
+    text = text.replace(TEMPLATE, (_, body: string, at: number) => {
+      changed = true;
+      return inPlace(renderTemplate(body), text.slice(Math.max(0, at - 20), at));
+    });
     if (!changed) break;
   }
   return text;
@@ -300,8 +302,9 @@ export function wikitextToPlain(src: string): string {
   text = text.replace(/<ref[^>]*\/>/gi, "");
   text = text.replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "");
   text = text.replace(/<(gallery|references)[^>]*>[\s\S]*?<\/\1>/gi, "");
-  // What introduces a quotation ends there without it.
-  text = text.replace(/:[ \t]*\n+(?=[*:# ]*\{\{(?:zh-x|zh-q|ux)\|)/g, ".\n");
+  // What introduces a quotation ends there without it, and a sentence around one has a hole.
+  text = text.replace(/:\s*(?=[*:# ]*\{\{(?:zh-x|zh-q|ux)\|)/g, ".\n");
+  text = text.replace(/([^\s*:#.])([ \t]*)\{\{(?:zh-x|zh-q|ux)\|/g, "$1$2{{quotation|");
   text = expandTemplates(text);
   // None of these runs on over the next bracket, or an unclosed one would take minutes.
   text = text.replace(/\[\[[^[\]|]*\|([^[\]]*)\]\]/g, "$1");
