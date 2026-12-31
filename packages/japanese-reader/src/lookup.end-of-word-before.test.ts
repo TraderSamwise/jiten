@@ -53,24 +53,45 @@ describe("which spans can take the end of the word before", () => {
     ["静か", "そうだ", false],
     ["し", "ましょうか", false],
     ["同じ", "ような", false],
+    ["もう", "こんな", false],
+    // のだ and かな behind a sentence, and not だ and な behind a noun.
+    ["そう", "なんだ", false],
+    ["いい", "んだ", false],
+    ["行った", "んで", false],
+    ["盛", "んだ", true],
+    ["たくさ", "んだ", true],
+    ["こと無い", "かな", true],
+    ["ことない", "かな", false],
+    ["いいです", "かね", false],
+    ["静", "かな", true],
   ])("%s|%s", (before, span, may) => expect(mayCutWord(before, span)).toBe(may));
 
   it.each([
-    ["あな", "は", "何を", "は"],
-    ["こ", "は", "", "は"],
-    ["は", "の", "", null],
-    ["た", "と", "", null],
-    ["ようや", "んだ", "", null],
-    ["お母", "よ", "。", "よ"],
-    ["お母", "よ", "り早く", "より"],
-    ["しがみ", "よ", "うに", null],
-    ["し", "か", "らだ", "から"],
-    ["手ぬ", "な", "どの", "など"],
-    ["静", "な", "いい町", "な"],
-    ["お客", "た", "ちの", "たち"],
-    ["ナ", "で", "すぐ", "で"],
-  ])("the front %s and what is left, %s before %s", (front, left, after, word) =>
-    expect(wordBehindCutWord(front, left, after)).toBe(word),
+    ["あなた", 2, "は", "何を", "は"],
+    ["ここ", 1, "は", "", "は"],
+    ["はい", 1, "の", "", null],
+    ["ようやく", 3, "んだ", "", null],
+    ["お母さん", 2, "よ", "。", "よ"],
+    ["お母さん", 2, "よ", "り早く", "より"],
+    ["しがみつく", 3, "よ", "うに", null],
+    ["しない", 1, "か", "らだ", "から"],
+    ["しない", 1, "か", "な。", "かな"],
+    ["わたし", 2, "か", "しら", "かしら"],
+    ["わたし", 2, "か", "しらない", "か"],
+    ["手ぬかり", 2, "な", "どの", "など"],
+    ["静か", 1, "な", "いい町", "な"],
+    ["お客さま", 2, "た", "ちの", "たち"],
+    ["たくさん", 3, "た", "。", null],
+    ["まさか", 2, "で", "すぐ", "で"],
+    ["どう", 1, "で", "す。", "です"],
+    ["お疲れさま", 4, "で", "した", null],
+    ["ひま", 1, "で", "すし", null],
+    // な and the front of うた, no form of なう.
+    ["なう", 1, "た", "を", null],
+    ["なく", 1, "に", "だ", null],
+    ["なか", 1, "に", "", "に"],
+  ])("%s cut at %i, with %s left before %s", (word, cutAt, left, after, behind) =>
+    expect(wordBehindCutWord(word, cutAt, left, after)).toBe(behind),
   );
 
   it.each([
@@ -116,6 +137,14 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
 
   // Speech, which the counted sentences have little of.
   it.each([
+    ["そうなん[だ]。", "なんだ: なのだ"],
+    ["それでいいん[だ]。", "んだ: のだ"],
+    ["人がたくさんい[た]。", "いた: 居る"],
+    ["見てくれ[た]の？", "くれた: 呉れる"],
+    ["雨、降ってないか[な]。", "かな: かな"],
+    ["お店はここですか[ね]。", "かね: かね"],
+    ["静か[な]夜だね。", "な: な"],
+    ["今日は楽しみ[で]す。", "です: です"],
     ["だっ[て]知らないもん。", "だって: だって"],
     ["子供っ[ぽ]いなあ。", "子供っぽい: 子供っぽい"],
     ["谷さん[に]会った。", "に: に"],
@@ -140,6 +169,9 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     ["あなたはしまったことを", ["あなた", "は", "しまった", "こと", "を"]],
     ["しがみつくように", ["しがみつく", "ように"]],
     ["手ぬかりなどの", ["手ぬかり", "など", "の"]],
+    ["お疲れさまでした", ["お疲れさま", "でした"]],
+    ["おいしいたねだった", ["おいしい", "たね", "だった"]],
+    ["わたしかしら", ["わたし", "かしら"]],
   ])("leaves the words whole in a drag over %s", async (text, words) => {
     const found: string[] = [];
     await selectionLookup(text, wrap(dict!), (r) => found.push(r.matchedText), {

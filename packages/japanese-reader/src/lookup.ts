@@ -2300,7 +2300,7 @@ async function suffixBehindTime(
 /**
  * あなた where the answer to a tap on た was たは 他派, and は where it is on は. The first letter of the answer is
  * tapped for the word it cuts, and the first of that word for whether it is one. `tapOnce` asks no
- * other, so a tap is three at the most, however many words overlap.
+ * other, so that is three walks at the most, and as many again for a text in old forms.
  */
 async function wordThatIsCut(
   text: string,
@@ -2320,8 +2320,8 @@ async function wordThatIsCut(
   if (wordStart >= start) return null;
   const wordEnd = wordStart + word.matchedText.length;
   if (wordEnd <= start || wordEnd >= end) return null;
-  const front = text.slice(wordStart, start);
-  const behind = wordBehindCutWord(front, text.slice(wordEnd, end), text.slice(end));
+  const left = text.slice(wordEnd, end);
+  const behind = wordBehindCutWord(word.matchedText, start - wordStart, left, text.slice(end));
   if (!behind) return null;
 
   const [own] = await tapOnce(text, wordStart, dictDb, extDb, undefined, caches);

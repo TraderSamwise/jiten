@@ -726,61 +726,7 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
-##### A tap does not answer with the end of the word before it
-
-A tap takes the longest word around it, and that word could begin inside the one before:
-in それであなたは a tap on は answered たは 他派, in しまったこと one on こ answered たこ
-(JTN-246). In 4,000 sentences of Tatoeba 920 of 69,105 taps answered with a span that
-the tap on its own first letter does not agree with. Two rules, in
-`word-and-particle.ts`:
-
-1. **A span that cuts a word gives way to it.** The first letter of the span is tapped
-   (`wordThatIsCut`). If that finds a word which begins earlier and ends inside the span,
-   a tap on the first letter of _that_ word finds it too, and only a particle is left
-   behind it, the answer is the word, あなた, or the particle, は. The letter left may be the
-   front of から, など, なら, より, だけ, たち, ない or です, and then that is the answer: a tap on
-   か in しないから finds から, and not ないか 内科.
-2. **A span does not begin with the た or て of a form.** Behind っ a span of two letters
-   or more that begins so is no answer, except たって and expressions. Names follow this
-   rule and the first one too.
-
-Counted against master with #261, with every tap in automatic mode, in which the reader
-starts, and in word mode. The rules were chosen on the first set; the index of Tatoeba
-judges both. The books have no index, and their changed taps were read one by one:
-
-| 4,000 sentences each | Mode      | Taps changed | Better | Worse    | Right both ways | Neither |
-| -------------------- | --------- | ------------ | ------ | -------- | --------------- | ------- |
-| Tatoeba, first       | automatic | 374          | 329    | 1        | 10              | 34      |
-|                      | words     | 405          | 359    | 1        | 9               | 36      |
-| Tatoeba, second      | automatic | 407          | 372    | 0        | 6               | 29      |
-|                      | words     | 415          | 383    | 0        | 2               | 30      |
-| Books                | automatic | 790          | most   | about 16 |                 |         |
-|                      | words     | 854          | most   | about 16 |                 |         |
-
-Most of "neither" is better as well, に and not 蟹 in 明らかに, where the index has one word.
-
-The words of rule 1 that are let stand are one short list, `STANDS_BEHIND_WORDS`: には,
-ないで, そうだ, ましょうか, よう and what begins with it. They stand behind a word as they
-are, though the dictionary has a longer word before them, 一般に before には. The list
-costs 3 taps that the rule would mend and keeps 14 of 15 that it would spoil.
-
-A tap is three walks at the most, never a chain from word to word.
-
-What gets worse, and is accepted:
-
-- Tatoeba: みてくれ|た.
-- The books: 授けられし|もの, 騒ぎだ|のに, だけで|なくて, いい|んだ, たくさんい|た, なわ|が for わが,
-  なま|で for までに, 天地返し|と|は for とは. In どなったってしようあるか six taps answer ったく, where たって
-  and しよう were right; 言ったってしょうがない and the like are not changed.
-- A drag asks the tap, so 778 of 77,071 change, most for the better: は and あなた, not はあ and
-  なた. In more pieces than before are そうで behind なった, にも in 今すぐにも, かの where it means
-  "that", しばし in もうしばし, and old spellings: やう, わかつてる, しなかつた.
-
-Known, and left: about 550 of the 920 taps stay as they were, and for 248 of them no tap
-shows the word before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
-front, はじ, is a word too, 恥. いったいどうして was 胎動 and is 異動.
-
-## Rejected
+#### Rejected
 
 Won and lost are pieces in all the sentences, against 22,980 and 625:
 
@@ -4436,6 +4382,60 @@ spelling too: 澤山 is たくさん. Counts follow their new forms, 三册 さ�
 にじゅうごさい, and so does 八卷, which is はちまち to a tap as 八巻 is.
 
 A tap took about a third longer, on average over all of these.
+
+### A tap does not answer with the end of the word before it
+
+A tap takes the longest word around it, and that word could begin inside the one before:
+in それであなたは a tap on は answered たは 他派, in しまったこと one on こ answered たこ
+(JTN-246). In 4,000 sentences of Tatoeba 920 of 69,105 taps answered with a span that
+the tap on its own first letter does not agree with. Two rules, in
+`word-and-particle.ts`:
+
+1. **A span that cuts a word gives way to it.** The first letter of the span is tapped
+   (`wordThatIsCut`). If that finds a word which begins earlier and ends inside the span,
+   a tap on the first letter of _that_ word finds it too, and only a particle is left
+   behind it, the answer is the word, あなた, or the particle, は. The letter left may be the
+   front of から, など, なら, より, だけ, たち, ない or です, and then that is the answer: a tap on
+   か in しないから finds から, and not ないか 内科.
+2. **A span does not begin with the た or て of a form.** Behind っ a span of two letters
+   or more that begins so is no answer, except たって and expressions. Names follow this
+   rule and the first one too.
+
+Counted against master with #261, with every tap in automatic mode, in which the reader
+starts, and in word mode. The rules were chosen on the first set; the index of Tatoeba
+judges both. The books have no index, and their changed taps were read one by one:
+
+| 4,000 sentences each | Mode      | Taps changed | Better | Worse    | Right both ways | Neither |
+| -------------------- | --------- | ------------ | ------ | -------- | --------------- | ------- |
+| Tatoeba, first       | automatic | 374          | 329    | 1        | 10              | 34      |
+|                      | words     | 405          | 359    | 1        | 9               | 36      |
+| Tatoeba, second      | automatic | 407          | 372    | 0        | 6               | 29      |
+|                      | words     | 415          | 383    | 0        | 2               | 30      |
+| Books                | automatic | 790          | most   | about 16 |                 |         |
+|                      | words     | 854          | most   | about 16 |                 |         |
+
+Most of "neither" is better as well, に and not 蟹 in 明らかに, where the index has one word.
+
+The words of rule 1 that are let stand are one short list, `STANDS_BEHIND_WORDS`: には,
+ないで, そうだ, ましょうか, よう and what begins with it. They stand behind a word as they
+are, though the dictionary has a longer word before them, 一般に before には. The list
+costs 3 taps that the rule would mend and keeps 14 of 15 that it would spoil.
+
+A tap is three walks at the most, never a chain from word to word.
+
+What gets worse, and is accepted:
+
+- Tatoeba: みてくれ|た.
+- The books: 授けられし|もの, 騒ぎだ|のに, だけで|なくて, いい|んだ, たくさんい|た, なわ|が for わが,
+  なま|で for までに, 天地返し|と|は for とは. In どなったってしようあるか six taps answer ったく, where たって
+  and しよう were right; 言ったってしょうがない and the like are not changed.
+- A drag asks the tap, so 778 of 77,071 change, most for the better: は and あなた, not はあ and
+  なた. In more pieces than before are そうで behind なった, にも in 今すぐにも, かの where it means
+  "that", しばし in もうしばし, and old spellings: やう, わかつてる, しなかつた.
+
+Known, and left: about 550 of the 920 taps stay as they were, and for 248 of them no tap
+shows the word before. The two examples of the issue, くやんだ and めのこ, stay as well: what くやんだ leaves in
+front, はじ, is a word too, 恥. いったいどうして was 胎動 and is 異動.
 
 ## Rejected
 
