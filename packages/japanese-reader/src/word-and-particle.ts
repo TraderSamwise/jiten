@@ -261,43 +261,51 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
   return end - start > 1 && SECOND_LETTER.test(text);
 }
 
-/** Behind a letter of kana that is no particle, nor the お of おりこう: な|りそう is cut, わたしの|りそう is 理想. */
-const INSIDE_WORD = "(?<=[ぁ-ゖ])(?<![のはがをにでともへやお])";
 /**
  * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Each
- * mends five places or more in Tatoeba and the books, see reader-lookup-decisions.md.
+ * names what stands before it, as a word may end there too: 高い|りそう, 赤い|じどうしゃ, 早く|かこう and すごく|りこう. They were
+ * counted in Tatoeba and the books, see reader-lookup-decisions.md.
  */
 const LAST_LETTERS = [
-  // なり|そう, きっと|そう, たしかに|そう, どうも|そう, みんな|そう, ふしぎ|そう, だいじ|そう.
-  `${INSIDE_WORD}[りとにもなぎじ][そどこ]`,
-  // やはり|そう and ほんとに|そう, whose は and と are no particles.
-  "(?:(?<=やは)り|(?<=ほんと)に)[そどこ]",
-  // 根負けし|そう, しかし|どう, もし|そう.
-  `${INSIDE_WORD}し[そこ]|(?<=[かも])し[そどこ]`,
-  // なかなか|そう and なんか|どう, but not the question 来る|かどうか.
-  `${INSIDE_WORD}(?:か[そこ]|かど(?!う(?:か|だか)))`,
-  // さえ|そう, しまい|そう, いない|そう, しまった|そう.
-  `${INSIDE_WORD}(?:え|まい|ない|まった)そ`,
-  // だから|そう and いけ|そう, but not すごく|からそう and でんき|けそう.
-  `${INSIDE_WORD}(?:(?<!く)から|(?<!き)け)そ`,
-  // いったい|どう, よさ|そう, 行っていた|そう, 会いたい|そう.
-  "(?<=た)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれらえい])たいそ",
+  // 雨になり|そう, よくなり|そう, わかり|そう, おわり|そう, やっぱり|そう and いきなり|こう.
+  "(?<=[にくうと]な|[かぱまやわ])りそ|(?<=いきな|つま|ぱ)り[どこ]|(?<=やは)り[そどこ]",
+  // たしかに|そう, ために|そう, まさに|そう and ほんとに|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや]|い)に[そどこ]|(?<=ほんと)に[そどこ]",
+  // きっと|そう, わざと|そう, すると|どう and ちょっと|こう, but not やめ|とこう.
+  "(?<=[っざるう])と[そど]|(?<=[ょも]っ|わざ|ふ)とこ",
+  // どうも|そう, それも|そう and 先生も|そう, where いもそう is イモい.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])も[そどこ]|いもそ",
+  // みんな|そう, ふしぎ|そう, だいじ|そう, さえ|そう.
+  "(?<=みん)なそ|(?<=ふし)ぎそ|(?<=だい)じそ|(?<=[さええね])えそ",
+  // 根負けし|そう, しかし|どう, もし|こう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやおい])しそ|(?<=[かも])し[どこ]",
+  // なんか|こう, なかなか|そう and なんか|どう, but not the question 来る|かどうか.
+  "(?<=なん|かな|んだ|どう)か[そこ]|(?<=[ぁ-ゖ])かど(?!う(?:か|だか))",
+  // しまい|そう, うまい|そう, いない|そう, しまった|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])(?:まい|ない|まった)そ",
+  // だから|そう, but not すごく|からそう, and いけ|そう, but not あかり|けそう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやく])からそ|(?<=[いかろつやさまだ])けそ",
+  // いったい|どう, よさ|そう, 行っていた|そう, 行きたい|そう, 会いたい|そうだ.
+  "(?<=いった)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれら])たいそ|(?<=い)たいそ(?=う[だで])",
   // でき|そう, 降ってき|そう, 書き|そう.
   "(?<=[でてつい々㐀-鿿])きそ",
-  // のだ|そう, 金持ちだ|そうだ, but not げんき|だそう.
-  "(?<=[のん])だそ|(?<=[ぁ-ゖ々㐀-鿿])だそ(?=う[だで])",
+  // のだ|そう, 金持ちだ|そうだ, but not ごみ|だそう and 本|だそうか.
+  "(?<=の)だそ|(?<=[ぁ-ゖ々㐀-鿿])だそ(?=う[だでな])",
   // 合格し|そう and 矢張り|そう.
   "(?<=[々㐀-鿿])[しり]そ",
   // What a letter more would make of these: しま|いそう, し|かしこう, い|たそう, なか|なかそう.
-  "(?<=[またなし])いそ|(?<=し)かし[そどこ]|(?<=い)たそ|(?<=か)らそ|(?<=なか)なかそ",
+  "(?<=[またな])いそ|(?<=し)かし[そどこ]|(?<=い)たそ|(?<=か)らそ|(?<=なか)なかそ",
 ];
 const LAST_LETTERS_AND_SOU = new RegExp(`(?:${LAST_LETTERS.join("|")})う`, "y");
+/** 移動 and する are cut as 移動 is. A longer noun is none of these, 赤い|じどうしゃ and 高い|たいそうふく. */
+const SURU_OR_NOTHING = /^(?:$|し(?![ゃゅょ])|す[るれ]|さ[せれ])/;
 
 /** Whether a span begins on such letters and reaches into the そう: からそ and からそう, but not the から before it. */
 function beginsOnLastLetters(text: string, start: number, end: number): boolean {
   LAST_LETTERS_AND_SOU.lastIndex = start;
   const match = LAST_LETTERS_AND_SOU.exec(text);
-  return !!match && end > start + match[0].length - "そう".length;
+  if (!match || end <= start + match[0].length - "そう".length) return false;
+  return SURU_OR_NOTHING.test(text.slice(start + match[0].length, end));
 }
 
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
