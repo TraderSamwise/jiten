@@ -377,6 +377,9 @@ export interface KnownSurfaces {
 
 const NOTHING_KNOWN: KnownSurfaces = { isForm: () => false, isCommon: () => false };
 
+/** Two kana that look like a word before ない and こと: 時間|が|ない is no がな, 大事|は|ない no はな and 彼女|の|こと no のこ. */
+const CUTS_NAI_OR_KOTO = /^(?:[はが]な(?=い|く(?!て?る)|か[っろ]|け[れり])|のこ(?=と))/;
+
 /** How many kana an ending has at most before the split need not look for it, なければ. */
 const LONGEST_ENDING = 5;
 
@@ -433,15 +436,12 @@ export function segmentRun(
     if (kanjiRunEnd[i] !== -1)
       kanjiRunStart[i] = i > 0 && kanjiRunEnd[i - 1] !== -1 ? kanjiRunStart[i - 1] : i;
   }
-  const isCompound = (from: number, to: number) =>
-    to - from > 1 && isWord(text.slice(from, to), run[from - 1] ?? "", text.slice(to, to + 4));
-
-  /** 気がいい may not begin inside 天気, nor 話をする inside 電話. 励み does in 毎朝励み, as 励 is no word. */
+  /** 気がいい may not begin inside 天気, nor 話をする inside 電話. 励み does in 毎朝励み, as 励 is no word, and 歩き in その間歩いた, as 間歩 is rare. */
   const isPhraseInCompound = (i: number) =>
     kanjiRunStart[i] !== -1 &&
     kanjiRunStart[i] < i &&
     isWord(text.slice(i, kanjiRunEnd[i]), "", "") &&
-    isCompound(kanjiRunStart[i], kanjiRunEnd[i]);
+    known.isCommon(text.slice(kanjiRunStart[i], kanjiRunEnd[i]));
 
   /** なければならない may not begin inside 寝なければ, nor たまえ inside 来た, but てもいい does behind 食べ. */
   const isInsideForm = (i: number) => {
@@ -1031,6 +1031,7 @@ export async function analyseHtmlForBookmarks(
     // Nor is いるか in 人がいるか, which else is cut into がい 害 and るか.
     if (isSeveralWordsInKana(surface) || surface === "いるか") return true;
     if (surface === "いるから") return !/[てで\p{Script=Han}]$/u.test(before);
+    if (surface.length === 2 && CUTS_NAI_OR_KOTO.test(surface + after)) return false;
     if (
       (mataAndWord(surface) || mayBeCutBehindLetter(surface)) &&
       isSeveralWordsHere(surface, before, after)

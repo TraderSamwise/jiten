@@ -276,9 +276,25 @@ describe.skipIf(!hasBothDbs)("a word is not cut by a longer piece beside it (JTN
     "毎朝[散歩]をする。",
     "[台所]で料理をした。",
     "彼は[しばらくの間]歩きつづけた。",
+    "山道をその間[歩いた]。",
     "早く[食べ]てもいいですか。",
   ])("%s stays", async (marked) => {
     expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("what is left beside a word that is whole again", () => {
+  it.each([
+    ["時間がないのだ", ["時間", "が", "ない", "のだ"]],
+    ["大事はない", ["大事", "は", "ない"]],
+    ["彼女のことで", ["彼女", "の", "こと", "で"]],
+    // The words that these letters are elsewhere.
+    ["のこで切る", ["のこ", "で", "切る"]],
+    ["はなが咲く", ["はな", "が", "咲く"]],
+  ])("%s", async (text, words) => {
+    const { occurrences } = await analyseHtmlForBookmarks(wrap(dict!), `<p>${text}</p>`);
+    const pieces = [...occurrences.values()].flat();
+    expect(pieces.map(({ start, length }) => text.slice(start, start + length))).toEqual(words);
   });
 });
 
