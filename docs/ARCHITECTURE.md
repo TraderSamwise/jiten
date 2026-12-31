@@ -1413,6 +1413,8 @@ On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`
 
 On web a download from which nothing comes for 30 seconds fails (`fetchChunks()`), so that it can be tried again.
 
+A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
+
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.

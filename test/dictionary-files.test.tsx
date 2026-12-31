@@ -183,6 +183,7 @@ beforeEach(async () => {
   device.whileDownloading = async () => {};
   device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
   device.reloads = 0;
+  device.refusals = [];
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
@@ -192,6 +193,8 @@ beforeEach(async () => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
       device.downloads.push(file);
+      const status = device.refusals.shift();
+      if (status) return new Response("Too many requests", { status });
       const bytes = new Uint8Array(device.served[file]);
       const body = new ReadableStream({
         start(controller) {
@@ -379,11 +382,81 @@ function opensWithoutTheNetwork(
     await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
   });
 
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+  it("asks for a file again that is refused, but not twice at once", async () => {
+    await AsyncStorage.removeItem("strokes-db-version");
+    device.refusals = [429, 403];
+    fakeTimers();
+    try {
+      startApp();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.downloads).toHaveLength(1));
+      await comeBack();
+      expect(device.downloads).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(jobs().strokes).toBe("ready"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(device.downloads).toEqual(Array(3).fill(FILES.strokes));
+    expect((await labels()).strokes).toBe("new strokes");
+  });
+
   describe("on a first start", () => {
     beforeEach(() => AsyncStorage.removeItem("dict-db-version"));
     afterEach(() => void vi.useRealTimers());
-    const fakeTimers = () =>
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+    /** Refuses the list so many times. Tells how often it was asked for. */
+    function refuseTheList(times: number) {
+      const real = fetch;
+      const asked = vi.fn();
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!url.endsWith(".json")) return real(url);
+        asked();
+        return asked.mock.calls.length > times
+          ? real(url)
+          : new Response("You have triggered a rate limit", { status: 429 });
+      });
+      return asked;
+    }
+
+    it("asks again for a list that is refused", async () => {
+      fakeTimers();
+      const asked = refuseTheList(2);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      expect(asked).toHaveBeenCalledTimes(3);
+    });
+
+    it("says why there is no list after the third time, and asks on Retry", async () => {
+      fakeTimers();
+      const asked = refuseTheList(3);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(asked).toHaveBeenCalledTimes(3);
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    });
+
+    it("says why there is no dictionary after the third time, and has it on Retry", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      device.refusals = [429, 503, 403];
+      fakeTimers();
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(device.downloads).toEqual(Array(3).fill(FILES.mini));
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect((await labels()).dict).toBe("new mini");
+      await settle();
+    });
 
     it.each([
       ["the network never answers", SILENT],
