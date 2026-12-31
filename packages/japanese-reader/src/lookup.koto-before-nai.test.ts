@@ -66,6 +66,7 @@ describe.skipIf(!hasBothDbs)("こと and とこ with ない or ある right behi
     ["掲示には「禁止」[とあった]。", ["とあった"]],
     ["[とある]町で", ["とある"]],
     ["海で[たこ]とあそんだ。", ["たこ"]],
+    ["[たこ]は海の生き物だ。", ["たこ"]],
     ["[たこ]とは海の生き物だ。", ["たこ"]],
     ["明石の[たこ]とは違う。", ["たこ"]],
     ["「[たこ]とあった。」", ["たこ"]],
@@ -88,6 +89,7 @@ describe.skipIf(!hasBothDbs)("こと and とこ with ない or ある right behi
     ["[都内]に住む。", ["都内"]],
   ])("%s is as it was", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
+    expect(await taps(sentence, autoLookupWithOffset)).toEqual(words);
   });
 
   it.each([
