@@ -38,15 +38,19 @@ export function isGreeting(word: string): boolean {
 /** また and a verb or noun that the dictionary also has as one word, mostly written 又. */
 const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
 /**
- * What stands behind the nouns また聞き, また貸し and また借り, する, a particle or the end. In また聞きだす, また聞きとる and
- * また聞きやすい it is of the verb, and また聞きに行く and また聞き、 are 聞く as well.
+ * The nouns また聞き, また貸し and また借り with what stands behind a noun: a form of する, a particle or the end. What
+ * begins so and goes on as the verb is left out: 聞きとる, 聞きだす, 貸しといて, 借りやがる and 聞きに行く.
  */
-const BEHIND_MATA_NOUN = new RegExp(
-  [
-    "^(?:する|すれ|し|さ[せれ]|せず|禁止|行為|って|から|より|まで|など|なら|なん|なの|じゃ|を",
-    "の(?!が)|は(?!じ)|が(?!た)|も(?![しらせ])|で(?!き)|と(?![らりるれろっ])|や(?!す)|だ(?![さしすせそ])",
-    "に(?=よ[るっれ]|過ぎ|すぎ|な[るっり])|か(?=[なもと]|[^\\p{L}]|$)|[^\\p{L}\\p{N}、，]|$)",
-  ].join("|"),
+const MATA_NOUN = new RegExp(
+  `^また(?:聞き|貸し|借り)(?:${[
+    "す(?:る|れ|べ|ん|な)|し|せず|(?<!借り)さ[せれ]|できる?|出来|[^\\p{L}\\p{N}、，]|$",
+    "って|っぽ|から|より|まで|など|なら|なん|なの|じゃ|ばっ?か|らし|みたい|くらい|ぐらい|ね|よ(?!う)|を|で",
+    "の(?!が[しさすせ]|こ[しさすせ])|は(?!じ)|が(?!た)|も(?!しな|せず|ら[しさすせ]|ど[しさすせ])|や(?!す|が)",
+    "と(?![らりるれろっ])(?<!聞きと(?=ど|が))(?<![貸借][しり]と(?=く|け|こう|い[てた]|き[まゃ]))",
+    "だ(?![さしすせ]|そう(?![だで]))|か(?![えけじかわ])",
+    "に(?!行|来|伺|参|戻|帰|出|上が|い[くきこけっ]|く|き[たてま]|まい|あが|もど|かえ|で[かる])",
+    "禁止|厳禁|不可|契約|行為|情報|問題|防止|業者|程度|同然|自体|以外",
+  ].join("|")})`,
   "u",
 );
 
@@ -104,8 +108,8 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
-  // また上 and また木, 股上 and 股木, are written with 股.
-  if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
+  // また上 and また木, 股上 and 股木, are written with 股, and none of them is one here.
+  if (mataAndWord(word) === word) return !MATA_NOUN.test(word + after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {

@@ -359,29 +359,36 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
 });
 
 describe("また聞き is a noun only before what stands behind one", () => {
+  const isSeveral = (form: string) => {
+    const [word] = /^(?:聞き|貸し|借り|上|木)/.exec(form)!;
+    return isSeveralWordsHere(`また${word}`, "", form.slice(word.length));
+  };
+
   it.each([
-    "聞き返した 聞きたい 聞きます 聞きに行く 聞きに来た 聞きだした 聞きとれない 聞きやすい 聞きながら 聞きはじめた 聞きもしない 聞き、",
-    "貸して 貸した 貸します 貸し出す 借りる 借りた 借りたい 借り、 上がる 上の 上を 木の上に 木を",
-  ])("%s", (forms) => {
-    for (const form of forms.split(" ")) {
-      const [word] = /^(?:聞き|貸し|借り|上|木)/.exec(form)!;
-      expect([form, isSeveralWordsHere(`また${word}`, "", form.slice(word.length))]).toEqual([
-        form,
-        true,
-      ]);
-    }
+    "聞き返した 聞きたい 聞きます 聞きに行く 聞きに来た 聞きにいった 聞きにきた 聞きに伺います 聞きにくい 聞きだした 聞きだそう 聞きだせない",
+    "聞きとれない 聞きとった 聞きとどけた 聞きとがめた 聞きのこした 聞きのがした 聞きもどした 聞きもらした 聞きやすい 聞きやがって 聞きながら 聞きなさい",
+    "聞きな 聞きなおす 聞きはじめた 聞きもしない 聞きもせず 聞きがたい 聞きかえす 聞きかけて 聞きかじった 聞きゃいい 聞き出す 聞き取れない",
+    "聞き分ける 聞き、 聞き耳を 聞き手 聞きつづける 聞きすぎた 聞きまくる",
+    "貸してください 貸した 貸します 貸し出す 貸し出した 貸しちゃった 貸しといたよ 貸しといて 貸しとけよ 貸しとく 貸しときます 貸しやがって",
+    "貸したい 貸しましょう 貸しなさい",
+    "借りる 借りた 借りて 借りたい 借りよう 借りない 借りられる 借りとくね 借りといて 借りとけ 借りとこう 借りときゃ",
+    "借りやがった 借りさせてください 借りさせてもらった 借りに来た 借りれば 借りろ 借り、 借りちゃう",
+    "上がる 上を 木の上",
+  ])("また and %s", (forms) => {
+    expect(forms.split(" ").filter((form) => !isSeveral(form))).toEqual([]);
   });
 
   it.each([
-    "聞きの話 聞きした 聞きする 聞きで知る 聞きだ 聞きだろう 聞きによると 聞きに過ぎない 聞きか 聞きって 聞き。 聞き",
-    "貸しは禁止 貸し禁止 貸しする 貸しを 借りの本 借りした 借りが",
-  ])("%s", (forms) => {
-    for (const form of forms.split(" ")) {
-      expect([form, isSeveralWordsHere(`また${form.slice(0, 2)}`, "", form.slice(2))]).toEqual([
-        form,
-        false,
-      ]);
-    }
+    "聞きの話 聞きした 聞きする 聞きで知る 聞きだ 聞きだった 聞きだろう 聞きだから 聞きだそうだ 聞きによると 聞きによって 聞きに過ぎない",
+    "聞きにすぎない 聞きになる 聞きか 聞きかもしれない 聞きかな 聞きって 聞き。 聞き 聞き」 聞き… 聞きできない 聞きですが",
+    "聞きでしかない 聞きらしい 聞きみたいだ 聞きばかり 聞きね 聞きよ 聞き情報 聞きとは 聞きといえば 聞きという 聞きとかで 聞きのこと",
+    "聞きは 聞きも 聞きもある 聞きが 聞きや",
+    "貸しは禁止 貸し禁止 貸し厳禁 貸し不可 貸し契約 貸しする 貸しを 貸しできません 貸しできますか 貸し出来ない 貸しに当たる 貸しにあたります",
+    "貸しについて 貸しに関する 貸しに注意 貸しに気づく 貸しすべきではない 貸しすんな 貸しすれば 貸しもした 貸しもだめ 貸しさせる 貸しされた 貸しといった",
+    "貸しという 貸しと同じ",
+    "借りの本 借りした 借りが 借りは 借りする 借りできる",
+  ])("the noun with また, %s", (forms) => {
+    expect(forms.split(" ").filter(isSeveral)).toEqual([]);
   });
 
   it("leaves 又聞き, which is written so for the noun", () => {
@@ -416,6 +423,8 @@ describe("また聞き is a noun only before what stands behind one", () => {
       ["また聞きたい。", "聞く", ["聞きたい"]],
       ["また聞きたい。", "また聞き", []],
       ["また貸してくれ。", "貸す", ["貸して"]],
+      // The mark does not see the comma, behind which the furigana and the tap have 聞く.
+      ["また聞き、話した。", "聞く", []],
       ["また聞きの話。", "また聞き", ["また聞き"]],
       ["また聞きの話。", "聞く", []],
     ])("in %s marks a saved %s: %j", async (text, saved, marked) => {
