@@ -45,7 +45,13 @@ import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
-import { frontOfKanji, isSuffixBehind, standsAlone, suffixOfKanji } from "./suffix-behind-noun";
+import {
+  frontOfKanji,
+  isSuffixBehind,
+  readingOfNaka,
+  standsAlone,
+  suffixOfKanji,
+} from "./suffix-behind-noun";
 import {
   bareKunReadings,
   commonerFirst,
@@ -54,6 +60,7 @@ import {
   nounReadingUsage,
   takesEnding,
   usageOf,
+  USUAL_READING,
   usageOfForm,
   withoutImpossibleForms,
   wordOfLoneKanji,
@@ -557,7 +564,9 @@ async function batchLookup(
       readings && wordOfLoneKanji(entries, word, bareKunReadings(readings.readingsKun));
     const asSuffix = readings && suffixOfKanji(entries, word, readings)?.kana[0]?.text;
     const frontKind = standsAlone(entries) ? "adverb" : "word";
-    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
+    const usual = entries.filter(({ kana }) => kana[0]?.text === USUAL_READING.get(word));
+    const meant = loneWord ? [loneWord] : usual.length > 0 ? usual : entries;
+    const ids = meant.map(({ id }) => id);
     const best = bestMatchOf(word, ids);
     if (!best) return null;
     const withEnding = (candidate: SearchWord) => {
@@ -1935,6 +1944,8 @@ interface TailOfCount {
   kanjiLength: number;
   reading: string;
   entry: FuriganaEntry;
+  /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. */
+  isWithoutKana?: boolean;
 }
 
 /** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
@@ -1974,12 +1985,21 @@ function tailOfNoun(
   // 荷物後で is 後で, あとで, with a particle dropped in front.
   if (!entry?.asSuffix || (char === "後" && next === "で")) return null;
   const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
-  if (!isSuffixBehind(front, char)) return null;
-  return { length: 1, kanjiLength: 1, reading: entry.asSuffix, entry };
+  const asSuffix = isSuffixBehind(front, char) ? entry.asSuffix : null;
+  const reading = (char === "中" ? readingOfNaka(before, front) : null) ?? asSuffix;
+  if (!reading) return null;
+  return {
+    length: 1,
+    kanjiLength: 1,
+    reading,
+    entry,
+    isWithoutKana: char === "中",
+  };
 }
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
-function goesBefore({ length }: TailOfCount, chars: string[]): boolean {
+function goesBefore({ length, isWithoutKana }: TailOfCount, chars: string[]): boolean {
+  if (isWithoutKana && /^[ぁ-ん]+$/.test(chars.slice(length).join(""))) return true;
   return chars.length <= length || isParticleBehindSuffix(chars.slice(length).join(""));
 }
 
