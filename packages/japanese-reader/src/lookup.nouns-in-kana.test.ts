@@ -148,7 +148,7 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
   it("leaves one kana alone, which is seldom a noun", async () => {
     const first = async (text: string, at: number) =>
       spelled((await smartLookupWithOffset(text, at, dict, ext))[0].entries)[0];
-    expect(await first("天は高き。", 3)).toBe("気");
+    expect(await first("天は青き。", 3)).toBe("青い");
     expect(await first("汝の爲まづ見よ。", 3)).not.toBe("魔");
   });
 

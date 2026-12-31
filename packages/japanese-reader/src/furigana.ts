@@ -50,6 +50,7 @@ import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
+import { isNoOlderForm, isOlderForm } from "./old-okurigana";
 import {
   fullSpelling,
   isNounBeforeSuru,
@@ -1306,10 +1307,14 @@ export async function resolveFuriganaBatch(
     if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
       entry.shortSpelling = bestWordMatch.deinflectedWord;
     }
+    const best = !useName && possible.find(({ word }) => word === bestWordMatch?.deinflectedWord);
+    if (best && isOlderForm(best)) entry.olderForm = best.reasons[0];
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
       ({ word, reasons, found, isForm }) =>
         isForm &&
+        // Or 武蔵 before ひとり is cut by 蔵ひ, and 勉強 before して by 強し.
+        !isOlderForm({ reasons }) &&
         isListedCommon(word, found) &&
         found.typeMask !== 0 &&
         isClearlyVerbForm(word, reasons),
@@ -1868,6 +1873,12 @@ export function applyFuriganaToHtml(
           const word = entry.shortSpelling;
           const form = { word, reasons: word === surface ? [] : ["inflected"] };
           if (isNounInstead(form, textOfLineBefore(html, at), textOfLineFrom(html, at))) continue;
+        }
+
+        if (entry.olderForm) {
+          const form = { reasons: [entry.olderForm] };
+          const [inFront, onPage] = [textOfLineBefore(html, at), textOfLineFrom(html, at)];
+          if (isNoOlderForm(form, surface, inFront, onPage)) continue;
         }
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
