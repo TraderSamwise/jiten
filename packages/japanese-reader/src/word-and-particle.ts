@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか".split(
     " ",
   ),
 );

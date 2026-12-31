@@ -323,6 +323,20 @@ async function selectEntryIdsBySurface(
   return found;
 }
 
+/** How often people were seen with a name read `kana`, in any spelling. Null where the dictionary cannot tell. */
+export async function timesSeenAsName(db: ReaderSqlDb, kana: string): Promise<number | null> {
+  if (!(await hasNameFreqColumn(db))) return null;
+  try {
+    const row = await db.getFirstAsync<{ seen: number | null }>(
+      "SELECT SUM(name_freq) AS seen FROM names WHERE kana = ?",
+      [kana],
+    );
+    return row?.seen ?? 0;
+  } catch {
+    return null;
+  }
+}
+
 export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<ReaderNameEntry[]> {
   if (!text) return [];
   // 四十三 and 五十八 are given names in JMnedict and numbers everywhere else, so
