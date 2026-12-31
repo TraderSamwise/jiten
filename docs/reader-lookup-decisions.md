@@ -3677,6 +3677,10 @@ full reading, and putting the kana back gives each page as it was. With names of
 **Accepted:** a reading that is longer than its kanji makes room on both sides, and has fewer characters under it now, はなし over 話 in お話. That is a width of
 some 50 characters in 395,000. A line can end between お and 金, as between any two characters.
 
+**Accepted, by name:** a few words have a reading with kana that are not printed and that is not seen by its first letter. Then these stand over the kanji too: さ中 has
+いちゅう over 中, from さいちゅう, トロイ戦争 アせんそう, データ階層 のかいそう, けつ持つ をも, だだ捏ねる をこ, けも耳 のみみ and ささ雪 めゆき. None is in Tatoeba or
+Bocchan. ー and ん, ユーザ名 and お礼 おんれい, are seen, as no reading of a kanji begins so.
+
 ### Furigana reads every spelling of a count
 
 四頁, 4頁 and ４頁 on one page went into a map that kept only the last, so the others
