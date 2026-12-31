@@ -947,7 +947,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 `lib/sentry.ts` sends errors to Sentry if `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built or updated, and never in development. The privacy policy says what is in a report; a change here has to be told there first.
 
-- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. The package stays installed because build 26 has its native half; nothing starts it. A test keeps it out of the app's code.
+- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. Build 26 still has the native half, which nothing starts; from build 27 on the package is gone. A test keeps it out.
 - **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
 - **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well.
 - **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
@@ -959,6 +959,8 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 `public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, though phones do not send them yet. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
