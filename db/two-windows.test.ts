@@ -60,7 +60,7 @@ async function writeBatch(page: BrowserWindow, prefix: string, rows: number) {
 it("can still back up the data when an error screen takes the app's place", async () => {
   const page = await openWindow("A");
   origin.userFile.exec(
-    "INSERT INTO sync_meta (key, value) VALUES ('last_sync_completed_at', '2026-01-01')",
+    "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann@'), ('last_sync_completed_at', '2026-01-01')",
   );
   page.reportUnhandled("no such table: lists");
   await wait(1000);

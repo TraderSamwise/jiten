@@ -120,4 +120,29 @@ describe("EntrySummary", () => {
     expect(screen.getByText("名義")).toBeTruthy();
     expect(screen.getAllByText("PA:めいぎ:0")).toHaveLength(1);
   });
+
+  describe("as a row of a list", () => {
+    const row = (entry: DictEntry) => {
+      const { container } = render(<EntrySummary entry={entry} variant="compact" />);
+      return [...container.querySelectorAll("span")].map((span) => span.textContent);
+    };
+    const page = makeEntry({
+      kanji: [{ text: "頁", common: true, tags: [] }],
+      kana: [{ text: "ページ", romaji: null, common: true, tags: [] }],
+      senses: [{ ...makeEntry().senses[0], misc: "uk" }],
+    });
+
+    it("has a word that is usually in kana so, with its kanji beside it", () => {
+      expect(row(page).slice(0, 2)).toEqual(["ページ", "頁"]);
+    });
+
+    it("has any other word with kanji, and its reading beside it", () => {
+      expect(row(makeEntry()).slice(0, 2)).toEqual(["珍妙", "ちんみょう"]);
+    });
+
+    it("shows no spelling that is only searched for", () => {
+      const kanji = [{ text: "じゃ無い", common: false, tags: ["sK"] }];
+      expect(row({ ...page, kanji })).not.toContain("じゃ無い");
+    });
+  });
 });

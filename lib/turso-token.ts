@@ -1,5 +1,16 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+/** What it takes to reach an account's data in the cloud. Only the server knows which database. */
+export interface CloudAccess {
+  jwt: string;
+  url: string;
+}
+
+function toAccess(answer: unknown): CloudAccess | null {
+  const { jwt, url } = (answer ?? {}) as Partial<CloudAccess>;
+  return jwt && url ? { jwt, url } : null;
+}
+
 const cacheKeyOf = (userId: string) => `turso_token_${userId}`;
 /** Raised by each sign-out, so that a token asked for before it is not stored after it. */
 let signOuts = 0;
@@ -13,30 +24,38 @@ export async function forgetTursoToken(userId: string): Promise<void> {
   );
 }
 
+async function readStored(cacheKey: string): Promise<CloudAccess | null> {
+  const stored = await AsyncStorage.getItem(cacheKey);
+  try {
+    return stored ? toAccess(JSON.parse(stored)) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Get a scoped Turso auth token for the given user.
- * Returns a cached token from AsyncStorage if available and not `refused`,
- * otherwise fetches a new one from the server endpoint. Throws if there is none.
+ * The account's database in the cloud, with a token for it: what is stored on the device, unless
+ * its token was `refused`, or else what the server says. Throws if there is none.
  */
-export async function getTursoToken(
+export async function getCloudAccess(
   userId: string,
   getClerkToken: () => Promise<string | null>,
   apiBaseUrl: string,
   refused?: string,
-): Promise<string> {
+): Promise<CloudAccess> {
   const cacheKey = cacheKeyOf(userId);
   const signOutsBefore = signOuts;
 
   // Check cache first
-  const cached = await AsyncStorage.getItem(cacheKey);
-  if (cached && cached !== refused) return cached;
+  const cached = await readStored(cacheKey);
+  if (cached && cached.jwt !== refused) return cached;
 
   // Get Clerk session token to authenticate with our API
   const clerkToken = await getClerkToken();
   // This is how Clerk says that there is no connection.
   if (!clerkToken) throw new Error("Network request failed");
 
-  const response = await fetch(`${apiBaseUrl}/api/turso-token?renews=1`, {
+  const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${clerkToken}`,
@@ -45,13 +64,13 @@ export async function getTursoToken(
   // Without the exact time, or each try of the sync would have something new to say.
   if (response.status === 429)
     throw new Error("There were too many requests. Please try again in a few minutes.");
-  const jwt = response.ok ? (await response.json()).jwt : null;
-  if (!jwt) throw new Error(`The server gave no access to your data (${response.status}).`);
+  const access = response.ok ? toAccess(await response.json()) : null;
+  if (!access) throw new Error(`The server gave no access to your data (${response.status}).`);
 
-  if (signOuts !== signOutsBefore) return jwt;
+  if (signOuts !== signOutsBefore) return access;
   // Without room for it on the device it still serves until the app is closed.
-  await AsyncStorage.setItem(cacheKey, jwt).catch((err) =>
+  await AsyncStorage.setItem(cacheKey, JSON.stringify(access)).catch((err) =>
     console.warn("[TursoToken] Could not store the token:", err),
   );
-  return jwt;
+  return access;
 }

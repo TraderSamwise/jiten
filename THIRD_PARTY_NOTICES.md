@@ -109,6 +109,17 @@ The resulting derived list is released under **CC BY-SA 4.0**.
 
 - <https://www.wikidata.org/>
 
+## Word counts — Tatoeba
+
+`packages/japanese-reader/src/word-costs.ts` tells how often a word is seen in kana. It was counted in the
+Japanese sentences of **Tatoeba** and their index (`jpn_sentences` and `jpn_indices`), and changed: joined words
+are taken apart, and only the kana behind the last kanji are kept. No sentence is in it. The file names the day of
+the download and its sums, and `scripts/build-word-costs.ts` makes it.
+
+- Licence of the sentences and the index: **Creative Commons Attribution 2.0 France (CC BY 2.0 FR)**
+- <https://creativecommons.org/licenses/by/2.0/fr/>
+- <https://tatoeba.org/>, <https://tatoeba.org/downloads>
+
 ## Pronunciation audio
 
 Word pronunciation audio is **synthesized with Google Cloud Text-to-Speech (Neural2 voices)** at

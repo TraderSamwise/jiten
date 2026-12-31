@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   retry: vi.fn(),
   backgroundStatus: [] as object[],
+  courseDownload: null as { sizeBytes: number; startNow: () => void } | null,
   path: {
     summary: null as PathSummary | null,
     unavailable: false,
@@ -29,6 +30,7 @@ vi.mock("@/hooks/useRtkPath", () => ({ useRtkPath: () => h.path }));
 vi.mock("@/db/provider", () => ({
   useDatabase: () => ({
     backgroundStatus: h.backgroundStatus,
+    courseDownload: h.courseDownload,
     retryBackgroundDownloads: h.retry,
   }),
 }));
@@ -124,11 +126,25 @@ describe("the Learn hub", () => {
   ])("says how far the course is rather than offering a dead Continue (%s)", (state, line) => {
     h.path = { summary: null, unavailable: true };
     h.backgroundStatus = [{ key: "course", state }];
+    h.courseDownload = null;
     render(<LearnHome />);
     expect(screen.getByText(line)).toBeTruthy();
     fireEvent.click(screen.queryByText("Try again") ?? document.body);
     expect(h.retry).toHaveBeenCalledTimes(state === "error" ? 1 : 0);
     expect(screen.queryByText("Continue")).toBeNull();
+  });
+
+  it("offers to fetch the course now to who waits for Wi-Fi, with its size", () => {
+    h.path = { summary: null, unavailable: true };
+    h.backgroundStatus = [{ key: "course", state: "deferred" }];
+    h.courseDownload = { sizeBytes: 4751360, startNow: vi.fn() };
+    render(<LearnHome />);
+    fireEvent.click(screen.getByText("Download now (4.8 MB)"));
+    expect(h.courseDownload.startNow).toHaveBeenCalledOnce();
+    cleanup();
+    h.backgroundStatus = [{ key: "course", state: "downloading" }];
+    render(<LearnHome />);
+    expect(screen.queryByText(/Download now/)).toBeNull();
   });
 
   it("drops Continue once every crown is earned", () => {
