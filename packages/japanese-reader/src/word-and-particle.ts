@@ -6,8 +6,8 @@ const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
 /**
- * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が, 本に ほんに "truly" is 本 and に. The list is closed, each was
- * counted, see reader-lookup-decisions.md.
+ * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が, 本に ほんに "truly" is 本 and に. The
+ * list is closed, each was counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
   [
@@ -80,44 +80,54 @@ const TAKES_SORE_NI = beginsWithAny([
 const SEVERAL_INSIDE_CLAUSE = new Set(
   "ところが ところで すると それに そこで それで 所が 所で いいから ということは".split(" "),
 );
-/** Adverbs that are one word behind は, が, に, も, で and を too: 月夜はことに低い, 彼は時に笑う. */
+/** Adverbs that are one word behind these too: 月夜はことに低い, 彼女時には怒る, だから時には and 厳しく時には, not 行く時には. */
 const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
+const BEFORE_ADVERB =
+  /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また|から|けれ?ど|だって|ながら|しく)$/;
 
 /** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
 const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
   // Only the cry 「何を！」 and 「何を、生意気な」 is one word.
   何を: (before, after) =>
     /\p{L}$/u.test(before) || !(ENDS_CLAUSE.test(after) || after.startsWith("、")),
-  // これ、なんですか, and not そうなんです.
-  なんです: (before) => /(?:^|[^\p{L}]|[はがれ])$/u.test(before),
+  // これ、なんですか, and not そうなんです, おしゃれなんです and これなんです.
+  なんです: (before, after) =>
+    /(?:^|[^\p{L}]|[はが])$/u.test(before) || (/[こそあど]れ$/.test(before) && /^か/.test(after)),
   // 本の値段, and not 本の少し, "just a little".
-  本の: (_, after) => !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶)/.test(after),
+  本の: (_, after) =>
+    !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
-  // 何と言いますか, and not 何と美しい.
+  // 何と言いますか, and not 何と美しい, 何といい天気 and 何と申し込みが.
   何と: (_, after) =>
-    /^(?!(?:言|い)っても)(?:[言云仰呼読申答書]|お(?:っしゃ|礼)|い[いうえっわ]|する|し[たて])/.test(
+    /^(?!(?:言|い)っても|言[葉語]|申し?込)(?:[言云仰呼読申答書]|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
       after,
     ),
-  // お忙しいところを and 遠いところを are one.
-  ところを: (before) =>
-    !/遠い$/.test(before) && !/[おご御][^、。「」]{1,6}[いのな中]$/.test(before),
-  // 時間がないからだ and 母からだった, and not 弱いからだを.
+  // お忙しいところを, 遠いところを and 寒いところをわざわざ are one.
+  ところを: (before, after) =>
+    !/(?:遠い|忙しい)$/.test(before) &&
+    !/[おご御][^、。「」]{1,6}[いのな中]$/.test(before) &&
+    !/^、?(?:わざわざ|お越|ありが|有り?難|す[みい]ま|済みま|申し訳|恐れ|失礼|ごめん|ご足労)/.test(
+      after,
+    ),
+  // 時間がないからだ and 母からだった, and not 弱いからだを and からだと心.
   からだ: (before, after) =>
     /[いただるうくぐすつぬぶむ々\p{Script=Han}ァ-ヶー]$/u.test(before) &&
-    /^(?:[^\p{L}]|$|と|よ|ろう|そう|った|けど|し|ね|な[あぁ]?(?!\p{L}))/u.test(after),
-  // その実験 and その実を食べる, and not その実、.
-  その実: (_, after) => /^[をがもにの\p{Script=Han}]/u.test(after),
+    /^(?:[^\p{L}]|$|と(?:[^\p{L}]|$|[思言云考聞感信知分主説答いおか])|よ|ろう|そう|った|けど|し|ね|な[あぁ]?(?!\p{L}))/u.test(
+      after,
+    ),
+  // その実験 and その実を食べる, and not その実、 and その実中身は.
+  その実: (_, after) => /^[をがもにの験力際行態現例情用体物績在権施証]/.test(after),
   // お金をもっている and シャツについている, and not 書面をもって知らせる and それについて話す.
   をもって: (_, after) => GOES_ON_AS_VERB.test(after),
   について: (_, after) => GOES_ON_AS_VERB.test(after),
 };
 const GOES_ON_AFTER_KITE =
   /^(?:い(?:る|た|な[いか]|ま[すし])|から|も(?:[いらよ]|$)|く(?:れ|だ)|下さ|ほし|欲し)/;
-/** ている, てくる and ていく, and not 言う, いただく, 来年 and 行う. */
+/** ている, てくる and ていく, and not 言う, いただく, いくら, 来年 and 行う. */
 const GOES_ON_AS_VERB =
-  /^(?:い(?:る|た(?!だ)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く)|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ)|き(?:た|て|ま[しす])|来(?![年月週日場客]))/;
+  /^(?:い(?:る|た(?!だ)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く(?![らつ]))|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ)|き(?:た|て|ま[しす])|来[たてるれなまらよ])/;
 
 export function isSeveralWordsSomewhere(word: string): boolean {
   return (
@@ -207,7 +217,7 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (byContext) return byContext(before, after);
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
-    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして|また)$/.test(before);
+    return !ADVERBS_IN_NI.has(word) || !BEFORE_ADVERB.test(before);
   }
   if (after.startsWith("、")) return false;
   if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
@@ -342,21 +352,23 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
  */
 const WORD_THAT_IS_CUT = new RegExp(
   "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
-    "(?<!ま)で(?:す(?=[かがねよけの]|[^\\p{L}]|$)|しょう|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
+    "(?<!ま)で(?:す(?=[かがよけの]|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
     "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
-    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=まい)とし[たて]|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]",
+    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=まい)とし(?:て|た(?!くさ|のし))|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]",
   "uy",
 );
 const LONGEST_CUT = 5;
 
 /**
- * Where no word begins that goes on so far: 死に in 買い物を|しに行く, 思想 in 失敗|しそう, 出し in 留守|だし、 and なんという in 何と|言いますか.
+ * Where no word begins that goes on so far: 死に in 買い物を|しに行く, 思想 in 失敗|しそう, 出し in 留守|だし、 なんという in 何と|言いますか
+ * and 似つく in シャツ|に|ついている. だし is a stock in 和風だし、 and 白だし、.
  */
 const NO_WORD_BEGINS = new RegExp(
   "(?<=[をも々\\p{Script=Han}ァ-ヶー])しに(?=[いきで]|く[るれ]|\\p{Script=Han})|" +
     "(?<=[をがもはにくり々\\p{Script=Han}ァ-ヶー])しそう|" +
-    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
-    "(?:何|なん)と(?=(?:言|い)(?:[いえわお]|っ(?!ても)))",
+    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)(?<!和風|洋風|白|鶏|野菜|昆布|節|骨|ガラ)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
+    "(?:何|なん)と(?=言(?:[いえわお]|っ(?!ても))|い(?:いま|いた[いく]|[えわお]|っ(?:た|て(?!も))))|" +
+    `につい(?=た(?!め)|て${GOES_ON_AS_VERB.source.slice(1)})`,
   "uy",
 );
 
