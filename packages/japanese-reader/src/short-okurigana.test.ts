@@ -140,6 +140,11 @@ describe("the list of short spellings", () => {
     expect(render("船が旋動す。", words)).toBe("船が旋[動:どう]す。");
     expect(render("船が<b>旋</b>動す。", words)).toBe("船が<b>旋</b>[動:どう]す。");
     expect(render("動する。", words)).toBe("[動:どう]する。");
+    // The kanji in front as an entity, and a line that ends in between.
+    expect(render("船が&#x65CB;動す。", words)).toBe("船が&#x65CB;[動:どう]す。");
+    expect(render("小さな船<br>動す。", words)).toBe("小さな船<br>[動:うごか]す。");
+    expect(render("体を動す<br>こしも", words)).toBe("体を[動:うごか]す<br>こしも");
+    expect(render("体を動す<b>こ</b>しも", words)).toBe("体を[動:どう]す<b>こ</b>しも");
   });
 });
 
@@ -313,14 +318,14 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     expect(await drag("確", "固た", "る証拠")).toMatchObject({ matchedText: "確固" });
   });
 
-  const marked = async (text: string, word: string, reading: string) => {
+  const marked = async (text: string, word: string, reading: string, tag = "p") => {
     const { entry_id } = dict!
       .prepare(
         `SELECT k.entry_id FROM kanji k JOIN kana r ON r.entry_id = k.entry_id
          WHERE k.text = ? AND r.text = ?`,
       )
       .get(word, reading) as { entry_id: number };
-    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<${tag}>${text}</${tag}>`, {
       version: "test",
       hasEntryId: (id) => id === entry_id,
     });
@@ -354,6 +359,32 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["病のまん延した町。", "延ばす", "のばす", []],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
+  });
+
+  it.each([
+    // A kanji as an entity in front, as 旋 itself.
+    ["船が&#x65CB;動した。", "動かす", "うごかす", []],
+    ["次の&#x30B9;停って何。", "停まる", "とまる", []],
+    // The ％ is in front of 動した though its line ends behind it.
+    ["昨日10％動した<br>何か", "動かす", "うごかす", []],
+    ["10％<br>動した。", "動かす", "うごかす", ["動した"]],
+    // The page says which word 集る is.
+    ["<ruby>集<rt>たか</rt></ruby>る。", "集る", "たかる", ["集る"]],
+    ["<ruby>集<rt>たか</rt></ruby>る。", "集まる", "あつまる", []],
+    ["<ruby>集<rt>あつま</rt></ruby>る。", "集まる", "あつまる", ["集る"]],
+    ["<ruby>退<rt>しさ</rt></ruby>る。", "退る", "しさる", ["退る"]],
+    ["蠅が<ruby>集<rt>たか</rt></ruby>った。", "集る", "たかる", ["集った"]],
+    ["人が<ruby>集<rt>あつま</rt></ruby>った。", "集まる", "あつまる", ["集った"]],
+    ["人が<ruby>集<rt>つど</rt></ruby>った。", "集まる", "あつまる", []],
+    ["売上を&#xFF10;動した。", "動かす", "うごかす", []],
+    ["後ろへ退る。", "退る", "しさる", []],
+    ["後ろへ退る。", "退がる", "さがる", ["退る"]],
+  ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
+    expect(await marked(text, word, reading)).toEqual(painted);
+  });
+
+  it("sees the ％ at the end of a section too", async () => {
+    expect(await marked("昨日10％動した", "動かす", "うごかす", "section")).toEqual([]);
   });
 
   it("has only words of the dictionary, with a spelling that it does not list", () => {

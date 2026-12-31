@@ -68,6 +68,7 @@ import {
   classifyReaderReadingPattern,
   characterBehind,
   textOfLineBefore,
+  BREAKS_LINE,
   decodeHtmlEntities,
   escapeHtmlText,
   type ReaderReadingPattern,
@@ -1762,8 +1763,7 @@ export function applyFuriganaToHtml(
         if (entry.shortSpelling) {
           const word = entry.shortSpelling;
           const form = { word, reasons: word === surface ? [] : ["inflected"] };
-          textBefore ??= visibleTextBefore(html, at);
-          if (isNounInstead(form, textBefore, remaining.join(""))) continue;
+          if (isNounInstead(form, textOfLineBefore(html, at), textOfLineFrom(html, at))) continue;
         }
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
@@ -1888,6 +1888,16 @@ function visibleTextBefore(html: string, at: number): string {
     .slice(Math.max(0, near.search(/<(p|div)[ >](?!.*<(p|div)[ >])/s)))
     .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "")
     .slice(-LONGEST_NUMBER);
+}
+
+/** The start of the text from `at` on its line. */
+function textOfLineFrom(html: string, at: number): string {
+  const near = html.slice(at, at + 200);
+  const tags = [...near.matchAll(/<\/?([a-z][a-z0-9]*)/gi)];
+  const end = tags.find(([, name]) => BREAKS_LINE.test(name))?.index;
+  return decodeHtmlEntities(
+    near.slice(0, end).replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]*>?/gi, ""),
+  );
 }
 
 /** What stands behind a count and is read by it, 生 せい in 6年生. */
