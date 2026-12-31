@@ -112,15 +112,13 @@ function wordsInFrontOfKanji(before: string): string[] {
 
 type KindOf = (word: string) => FrontKind | null;
 
-/** The words that decide what stands in front of `kanji`. For 君 also those that end one or two kanji before. */
+/** The words that decide what stands in front of `kanji`. For 君 also those that end one kanji before. */
 export function wordsAskedInFront(before: string, kanji: string): string[] {
-  const ends = kanji === "君" ? [0, 1, 2] : [0];
-  return ends.flatMap((less) => wordsInFrontOfKanji(before.slice(0, before.length - less)));
+  const inFront = wordsInFrontOfKanji(before);
+  return kanji === "君" ? [...inFront, ...wordsInFrontOfKanji(before.slice(0, -1))] : inFront;
 }
 
 const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
-
-const isCommonKind = (kind: FrontKind | null) => kind !== null && kind !== "rare";
 
 /** Names that stay names though a word may reach across their front: 本朝 in 山本朝日 and 晩春 in 昨晩春日. */
 const DAY_OR_MONTH_AS_NAME = /(?:[春朝]日|[秋望葉水如皐観]月)$/;
@@ -128,24 +126,23 @@ const DAY_OR_MONTH_AS_NAME = /(?:[春朝]日|[秋望葉水如皐観]月)$/;
 /** Whether a common word reaches across the front of the last two kanji: 旅行 in 旅行中 and 出産 in 出産日. */
 function isWordAcross(before: string, kindOf: KindOf): boolean {
   if (!/\p{Script=Han}{3}$/u.test(before) || DAY_OR_MONTH_AS_NAME.test(before)) return false;
-  return isCommonKind(kindOf(before.slice(-3, -1)));
+  const across = kindOf(before.slice(-3, -1));
+  return across !== null && across !== "rare";
 }
 
-const endsInWord = (text: string, isIt: (word: string) => boolean): boolean =>
-  wordsInFrontOfKanji(text).some((word) => word.length > 1 && isIt(word));
+/** Names in 中 and 月 that are in no word, by name, as a noun in front may be in none either: 合唱祭中 and 研修会月. */
+const NAME_IN_NO_WORD =
+  /(?:[竹畑浜濱畠川森里弘広廣安西谷藤北吉奥嶋松矢辻尾岩平沖河]中|[美菜奈沙紗香結優柚彩咲夏若]月)$/;
 
 /**
- * Whether two kanji that are in no word together are a name: 田中 alone or behind a common word, 昨日田中, and 美月 in
- * 鈴木美月, as a surname may be in no word. But not where a word ends in front of the last one, 授業中 and 結婚記念日.
+ * Whether two kanji that are in no word together are a name: 広末 alone, 竹中 and 美月 behind other kanji if no word ends
+ * in front of the last one, 授業中, and 田中 anywhere, though 下田 is a word in 部下田中.
  */
 function isNameInNoWord(before: string, kindOf: KindOf): boolean {
-  if (TWO_KANJI.test(before)) return true;
-  if (!/\p{Script=Han}{3}$/u.test(before)) return false;
-  if (endsInWord(before.slice(0, -1), (word) => kindOf(word) !== null)) return false;
-  return (
-    /\p{Script=Han}{3}[日月秋末]$/u.test(before) ||
-    endsInWord(before.slice(0, -2), (word) => isCommonKind(kindOf(word)))
-  );
+  if (TWO_KANJI.test(before) || /田中$/.test(before)) return true;
+  const inFront = wordsInFrontOfKanji(before.slice(0, -1));
+  const endsWord = inFront.some((word) => word.length > 1 && kindOf(word) !== null);
+  return NAME_IN_NO_WORD.test(before) && !endsWord;
 }
 
 /**
