@@ -1089,19 +1089,20 @@ The second part of what the comparison with the index of Tatoeba found (JTN-294)
 - **A noun stays, and so does a verb in its own spelling.** With every rare entry giving way, which was tried on all 87,756 spellings with kana and kanji of the
   dictionary, 千切り せんぎり became ちぎり, 陥れる おちいれる, 供する ともする, 放っとく はなっとく and 役立たず やくだたず. By hand 弾き is ひき, not はじき, and 弾ける ひける,
   which it is in 18 of 19 places of Tatoeba. 辛く stays つらく: からく won 3 places and lost 3.
-- **Right behind a noun a suffix keeps its reading** (`isSuffixHere`): 山越え, 予約済み, 塩漬け and 7階建て. 難し, which is むずかし now in 難しすぎる, is がたし behind a
-  verb, まぬがれ難し.
+- **Where the rare word is meant after all it keeps its reading** (`readingOfRareWordHere`): a suffix right behind a noun, 山越え, 予約済み, 30％超え and しょうゆ漬け,
+  出ず before る, 弾き before 返す and 落とす, and 難し behind a verb, まぬがれ難し. In 難しすぎる it is むずかし.
 - **脱出せざるをえない** has だっしゅつ. No verb in す has せざる.
-- **The marks of saved words know 指示した too.** Where the furigana is hidden a saved 指し示す was marked on it, and a saved 脱出 not on 脱出すべき. Where it is
-  shown the marks went by the reading already.
+- **The marks of saved words know 指示した too.** Where the furigana is hidden a saved 指し示す was marked on it. A saved 脱出 is marked on 脱出すべき now, and was
+  not, shown or hidden.
 
-Measured by the spellings that change, 1,820 of 87,756, and the 5,878 sentences and lines of Tatoeba and the books that have one: the furigana changed in 781 places of
-Tatoeba and 752 of the books, most of all 方がよい 136, 打ち 111, 難し 64, 正しく 83, 降って 63, 並べて 50, いい天気 43, 弾き and 弾ける 46, 越え 30 and 愛し 30. Of 1,000 other lines
+Measured by the spellings that change, 1,820 of 87,756, and the 5,878 sentences and lines of Tatoeba and the books that have one: the furigana changed in 778 places of
+Tatoeba and 744 of the books, most of all 方がよい 136, 打ち 111, 難し 64, 正しく 83, 降って 63, 並べて 50, いい天気 43, 弾き and 弾ける 42, 越え 30 and 愛し 30. Of 1,000 other lines
 one changed, 目をつむって, which had めをつぶ. Of the 2,000 most frequent spellings of the books 15 have another reading, 打ち, 越え, 愛し, 避け, 建て, 降って, 並べて, 正しく, 伝い,
 止し, 難し, 出づ, 済み, 超え and 江に, and each is the usual one now.
 
-**Accepted, by name:** 正しく is ただしく where old prose means まさしく, 正しく妻の声, 10 of 44 places in the books. So are 山を降って ふって (2), ひよどり越え こえ (4), as the noun is in
-kana, しょうゆ漬け つけ and 花火の弾ける ひける (1 each).
+**Accepted, by name:** 正しく is ただしく where old prose means まさしく, 正しく妻の声, 10 of 44 places in the books. So are 山を降って ふって (2), 甘く あまく for うまく (2), ひよどり越え こえ (4) and
+others behind a noun in kana, いちご尽くし and へい伝い, 湾を出ず でず (2), and 弾ける ひける for what bursts, 花火, バブル and 笑顔 (1). Where the furigana is hidden a saved word
+that gave way, 正しく まさしく or 越え ごえ, is still marked on the common one.
 
 ### A lone kanji is the word it is the usual spelling of
 

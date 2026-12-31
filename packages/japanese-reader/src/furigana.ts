@@ -67,11 +67,11 @@ import {
 import {
   frontOfKanji,
   isNameAndKun,
-  isSuffixHere,
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
   readingBehindNoun,
+  readingOfRareWordHere,
   suffixOfKanji,
   type FrontKind,
 } from "./suffix-behind-noun";
@@ -265,9 +265,9 @@ export interface DictMatch {
    */
   commonForm: boolean;
   headsEntry: boolean;
-  /** See `givesWayToForm`, and whether the word is a suffix. */
+  /** See `givesWayToForm`, and whether `readingOfRareWordHere` may still have it. */
   givesWay: boolean;
-  isSuffix: boolean;
+  mayBeMeant: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
@@ -577,7 +577,7 @@ async function batchLookup(
         commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
         headsEntry,
         givesWay: givesWayToForm(spelledAs(id), word),
-        isSuffix: isSuffix(spelledAs(id)),
+        mayBeMeant: isSuffix(spelledAs(id)) || /^(?:出ず|弾き|難し)$/.test(word),
         jlptLevel: entryJlpt.get(id) ?? null,
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
@@ -616,7 +616,8 @@ async function batchLookup(
       const isNoun = (id: number) =>
         candidate.reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
       const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
-      const isPlain = candidate.reasons.length === 0 || !word.endsWith("い");
+      // 人がいく is no form of 人がいい, which has none.
+      const isPlain = candidate.reasons.length === 0 || !/(?<!い)い$/.test(word);
       const isAsListed = isPlain && taking.length === ids.length;
       return onPage(isAsListed ? best : bestMatchOf(word, taking, !isPlain));
     };
@@ -1344,12 +1345,10 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
-    if (gaveWay?.isSuffix) {
+    if (gaveWay?.mayBeMeant) {
       const { kanjiPart, reading } = stripOkurigana(gaveWay.kanjiForm, gaveWay.kanaForm);
-      if (kanjiPart === entry.kanjiPart) entry.readingAsSuffix = reading;
+      if (kanjiPart === entry.kanjiPart) entry.rareReading = reading;
     }
-    // It is listed as an adjective of old, かたし.
-    if (gaveWay && surface === "難し") entry.readingAsSuffix = "がた";
     const verbInSu = surface.replace(/せ$/, "す");
     const spelledSo = lookupMap.get(verbInSu);
     if (spelledSo && isNounWithSuru(verbInSu, `${verbInSu}べ`, spelledSo))
@@ -2005,8 +2004,13 @@ export function applyFuriganaToHtml(
               0,
               -1,
             ) ??
-            (entry.readingAsSuffix && isSuffixHere(surface, textOfLineBefore(html, at), textBehind)
-              ? entry.readingAsSuffix
+            (entry.rareReading
+              ? readingOfRareWordHere(
+                  surface,
+                  entry.rareReading,
+                  textOfLineBefore(html, at),
+                  textBehind,
+                )
               : null) ??
             entry.reading;
           out += withReading(baseText, reading);

@@ -29,6 +29,6 @@ describe("the reading of an entry for one of its spellings", () => {
     const readings = ["からだにいい", "からだによい"];
     expect(readingAsWritten("体に良い", readings)).toBe("からだにいい");
     expect(readingAsWritten("体に良い", readings, true)).toBe("からだによい");
-    expect(readingAsWritten("格好いい", ["かっこいい", "かっこうい"], true)).toBe("かっこいい");
+    expect(readingAsWritten("格好いい", ["かっこいい", "かっこういい"], true)).toBe("かっこいい");
   });
 });

@@ -16,10 +16,8 @@ function hasKanaOf(spelling: string, reading: string): boolean {
 }
 
 /**
- * The reading of a dictionary entry that goes with one of its spellings. The entry of いい天気 is read よいてんき first, and
- * that of 調子がよい ちょうしがいい. The first is right for a spelling that has no such kana, 良い天気, and where none fits.
- *
- * いい has no forms, so 良く and 良かった are of よい (`isInflected`).
+ * The first reading of an entry that has the kana of `spelling`: いいてんき and not よいてんき for いい天気. The very first where the
+ * spelling has no such kana, 良い天気, or none fits. いい has no forms, so 良く is of よい (`isInflected`).
  */
 export function readingAsWritten(
   spelling: string,

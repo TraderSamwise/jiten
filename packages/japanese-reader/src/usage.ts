@@ -62,14 +62,11 @@ function fitOf(entry: UsedWord, word: string): number {
 }
 
 /** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
-export const USUAL_READING: ReadonlyMap<string, string> = new Map([
-  ["夏中", "なつじゅう"],
-  // はじき is a marble, or slang for a gun.
-  ["弾き", "ひき"],
-]);
+export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
 
-/** 弾ける is mostly ひける, "can play". 辛く is つらく as often as からく. */
+/** 弾き is mostly ひき and 弾ける ひける, "can play". 辛く is つらく as often as からく. */
 const BY_HAND: ReadonlyMap<string, boolean> = new Map([
+  ["弾き", true],
   ["弾ける", true],
   ["辛く", false],
 ]);

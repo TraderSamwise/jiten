@@ -299,16 +299,35 @@ export function readingBehindNoun(
   return voiced?.isHere(before(), behind) ? voiced.reading : null;
 }
 
-const ENDS_IN_NOUN = /[々\p{Script=Han}ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９]$/u;
+/** With the units of 30％超え and 30℃超え. */
+const ENDS_IN_NOUN = /[々\p{Script=Han}ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％℃°\u3380-\u33df]$/u;
 const ENDS_IN_STEM = /[いきぎしじちひびみりえけげせぜてでねへべめれ]$/;
+/** しょうゆ and らっきょう, and not 海水に. */
+const MAY_BE_NOUN_IN_KANA = /[ぁ-ゖ](?<![をにでともはがへて])$/;
 
 /**
- * Whether `word`, a suffix and a form of a verb or adjective, is the suffix here: 山|越え, 予約|済み and 7階|建て behind a noun,
- * 呼び|難し, がたし, behind a verb. 難し in 難しすぎる is none.
+ * How a rare word that gives way to a form of a common one, `givesWayToForm`, is read where it is meant after all, or null.
+ * `rare` is its reading over the kanji: a suffix is meant right behind a noun, 山|越え, 予約|済み and 30％|超え.
  */
-export function isSuffixHere(word: string, before: string, behind: string): boolean {
-  if (word !== "難し") return ENDS_IN_NOUN.test(before);
-  return ENDS_IN_STEM.test(before) && !/^[すいくさかそげみ過]/.test(behind);
+export function readingOfRareWordHere(
+  word: string,
+  rare: string,
+  before: string,
+  behind: string,
+): string | null {
+  // 出ずる, いずる, has no でる in it.
+  if (word === "出ず") return /^[るれ]/.test(behind) ? rare : null;
+  // 弾き返す and そろばんを弾き are はじく.
+  if (word === "弾き")
+    return /^(?:[落返飛取]|かえ|とば)/.test(behind) || /(?:そろばん|算盤)を$/.test(before)
+      ? rare
+      : null;
+  // まぬがれ難し is がたし behind a verb. 難し in 難しすぎる is not.
+  if (word === "難し")
+    return ENDS_IN_STEM.test(before) && !/^[すいくさかそげみ過]/.test(behind) ? "がた" : null;
+  const isBehindNoun =
+    ENDS_IN_NOUN.test(before) || (word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before));
+  return isBehindNoun ? rare : null;
 }
 
 /** Nothing but particles, a plural, or の and a word all in kanji. */
