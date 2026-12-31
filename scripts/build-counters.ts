@@ -19,19 +19,20 @@ const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf-8"));
 const rows = readCounterCsv(COUNTER_CSV_PATH);
 const next = nextExtendedVersion(EXTENDED, manifest.extended?.version);
 const db = new Database(EXTENDED, { fileMustExist: true });
-const version = db.transaction(() => {
-  const changes = replaceCounterReadings(db, rows);
-  console.log(
-    changes
-      ? `${rows.length} counter readings: ${changes.added} new, ${changes.removed} gone.`
-      : `The extended data has these ${rows.length} counter readings already.`,
-  );
-  const own = changes ? next : next - 1;
-  setExtendedVersion(db, own);
-  return own;
+const changes = db.transaction(() => {
+  const replaced = replaceCounterReadings(db, rows);
+  if (replaced) setExtendedVersion(db, next);
+  return replaced;
 })();
-db.exec("VACUUM");
+console.log(
+  changes
+    ? `${rows.length} counter readings: ${changes.added} new, ${changes.removed} gone.`
+    : `The extended data has these ${rows.length} counter readings already.`,
+);
+// Without a change not a byte of it may differ, as it can be the published one.
+if (changes) db.exec("VACUUM");
 db.close();
+const version = changes ? next : next - 1;
 manifest.extended = { version, sizeBytes: fs.statSync(EXTENDED).size };
 fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2));
 console.log(`Extended data: v${version}`);
