@@ -49,13 +49,15 @@ async function isRatherMeant(
   isCommonAnswer: boolean,
   lookupOnce: LookupWord,
 ): Promise<boolean> {
-  // Numbers are counted by rules of their own, 御 goes before any word, 御家老, and 末 ends 週末 and 年末, 先週末.
+  // Numbers have rules of their own. 御 goes before any word, 御家老, and 末 behind a word makes 週末, as in 先週末.
   if (NUMERAL.test(word) || word.includes("何") || cutOff === "御" || left.startsWith("末"))
     return false;
   if (!(await lookupOnce(word)).some(isCommonAs(word))) return false;
   if (!isCommonAnswer) return true;
   // The kanji begin with the word in front: 友人達, but not 軒先 in 泰軒先生, where a name is before it.
   if (/\p{Script=Han}$/u.test(text.slice(0, start))) return false;
+  // Not two whole words, 高校 and 生活 in 高校生活, though 高校生 is a word and 活 a suffix.
+  if (cutOff.length > 1 && (await lookupOnce(cutOff)).some(isCommonAs(cutOff))) return false;
   // A suffix is left behind: 友人達, but not 違い in この間違い.
   if (!(await lookupOnce(left)).some(isSuffix)) return false;
   // No prefix is cut off, or it goes before the whole answer: 全 in 全人類.
