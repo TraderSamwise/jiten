@@ -647,13 +647,17 @@ export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteData
   return openStoredWebDb("dictionary-audio", "audio");
 }
 
-/** The file with all recordings, for who plays them from packs now. The version first, as below. */
+/** Also one that has lost its version or does not open, which takes as much room. */
+export const hasStoredAudio = async (): Promise<boolean> =>
+  Platform.OS === "web" && webDbBytesExist("dictionary-audio");
+
+/** The file with all recordings, on the website. If that fails, it stays as it was. */
 export async function removeAudio(): Promise<void> {
-  await AsyncStorage.multiRemove([AUDIO_VERSION_KEY, OLD_AUDIO_VERSION_KEY]);
   await changeStored((store) => {
     store.delete("dictionary-audio");
     store.delete(IDBKeyRange.bound("dictionary-audio:", "dictionary-audio:\uffff"));
   });
+  await AsyncStorage.multiRemove([AUDIO_VERSION_KEY, OLD_AUDIO_VERSION_KEY]);
 }
 
 // ─── The recordings in packs, on the website ───

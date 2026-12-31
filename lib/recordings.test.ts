@@ -79,6 +79,8 @@ it("plays a word from its pack, and the next of the same pack without the host",
 
 it("knows without the host who has a recording", async () => {
   expect([await recordings.has(10), await recordings.has(200)]).toEqual([true, false]);
+  recordings.prepare(200);
+  expect(await recordings.read(200)).toBeNull();
   expect(asked).toEqual([]);
 });
 
@@ -87,6 +89,26 @@ it("asks once for a word that is played while it is prepared", async () => {
   recordings.prepare(12);
   expect(await tap(10)).toBe(true);
   expect(asked).toEqual([`${HOST}.0`]);
+});
+
+it("plays by itself only what comes in time", async () => {
+  const after = (ms: number) => (address: string) =>
+    new Promise<Response>((resolve) => setTimeout(resolve, ms, new Response(PACKS[address])));
+  vi.useFakeTimers();
+  answer = after(3000);
+  const late = playEntryAudio(recordings, 10);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect([await late, played]).toEqual([false, []]);
+  answer = after(1000);
+  const inTime = playEntryAudio(recordings, 11);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([await inTime, played]).toEqual([true, ["eleven"]]);
+  h.stored.clear();
+  answer = after(3000);
+  const tapped = tap(10);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await tapped).toBe(true);
+  vi.useRealTimers();
 });
 
 it("plays what cannot be kept", async () => {

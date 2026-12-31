@@ -564,12 +564,17 @@ export default function SettingsScreen() {
             <Button
               variant="outline"
               size="sm"
-              label="Delete All Recordings"
-              onPress={() =>
-                deleteAudioFile().catch((err) =>
+              label="Delete the Recordings File"
+              onPress={async () => {
+                const isSure = await confirm(
+                  "Delete the recordings file?",
+                  "Each recording is fetched again when you play its word, and stays then.",
+                );
+                if (!isSure) return;
+                await deleteAudioFile().catch((err) =>
                   alert("Not deleted", err instanceof Error ? err.message : String(err)),
-                )
-              }
+                );
+              }}
               className="mb-2"
             />
           </>

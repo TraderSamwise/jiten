@@ -109,6 +109,7 @@ import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import {
+  deleteDownloadedData,
   downloadCourseDb,
   downloadDictionary,
   fetchManifest,
@@ -132,7 +133,8 @@ function databaseBytes(label: string): Buffer {
     CREATE TABLE word (label TEXT); INSERT INTO word VALUES ('${label}');
     CREATE TABLE dict_meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER, jlpt_level INTEGER);
-    CREATE TABLE entries (id INTEGER PRIMARY KEY, jlpt_level INTEGER);
+    CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
+    INSERT INTO entries VALUES (7, 1, 5);
     CREATE TABLE frames (literal TEXT, number INTEGER, keyword TEXT, lesson INTEGER);
     INSERT INTO frames VALUES ('一', 1, '${label}', 1)`);
   db.close();
@@ -1790,6 +1792,9 @@ describe("in a browser", () => {
     };
     const keys = (start: string) => [...idb.values.keys()].filter((key) => key.startsWith(start));
 
+    /** Which nobody waits for who only wants to hear it. */
+    const isKept = () => waitFor(() => expect(keys("audio-pack:")).toHaveLength(1));
+
     it("fetches no recording before one is played, and that once", async () => {
       await begin();
       expect(device.downloads).toEqual([]);
@@ -1802,6 +1807,7 @@ describe("in a browser", () => {
     it("plays what it has at a start without a connection", async () => {
       await begin();
       await play();
+      await isKept();
       cleanup();
       isOnline = false;
       start();
@@ -1812,13 +1818,74 @@ describe("in a browser", () => {
     it("drops what it kept once the recordings have another address", async () => {
       await begin();
       await play();
-      expect(keys("audio-pack:")).toHaveLength(1);
+      await isKept();
       cleanup();
       packs = { url: "https://example.com/files/audio-packs.b", count: 1 };
       await begin();
       await waitFor(() => expect(keys("audio-pack:")).toEqual([]));
       expect(await play()).toBe("A");
       expect(device.downloads).toEqual(["audio-packs.a.0", "audio-packs.b.0"]);
+    });
+
+    it("fetches no pack before it is known whether that file is there", async () => {
+      await begin();
+      cleanup();
+      device.downloads = [];
+      idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+      await setStored({ "audio-db-version": 1 });
+      isOnline = false;
+      const sources = new Set<unknown>();
+      function Watch() {
+        sources.add(useDatabase().recordings?.isFetched);
+        return null;
+      }
+      start(<Watch />);
+      await waitFor(() => expect(shown.current.audioDb).not.toBeNull());
+      expect(sources).toEqual(new Set([undefined, false]));
+    });
+
+    it("can delete a file that does not open, and tries again if that failed", async () => {
+      idb.store("dictionary-audio", new Uint8Array(100));
+      await setStored({ "audio-db-version": 1 });
+      await begin();
+      expect(await play()).toBe("A");
+      await isKept();
+      idb.failures = [new DOMException("no", "UnknownError")];
+      await act(() => shown.current.deleteAudioFile!().catch(() => {}));
+      cleanup();
+      await begin();
+      expect(keys("dictionary-audio")).not.toEqual([]);
+      await act(() => shown.current.deleteAudioFile!());
+      expect(keys("dictionary-audio")).toEqual([]);
+      expect(shown.current.deleteAudioFile).toBeNull();
+    });
+
+    it("is of no account to a phone, which takes the whole file", async () => {
+      Platform.OS = "ios";
+      const dir = path.join(device.root, "SQLite");
+      fs.mkdirSync(dir);
+      for (const [file, label] of [
+        ["dictionary.db", "mini"],
+        ["dictionary-full.db", "full"],
+        [FILES.strokes, "strokes"],
+        [FILES.extended, "extended"],
+      ])
+        fs.writeFileSync(path.join(dir, file), databaseBytes(`old ${label}`));
+      await begin();
+      expect(device.downloads).toEqual([FILES.audio]);
+      expect((await labels()).audio).toBe("new audio");
+      expect(shown.current.recordings!.isFetched).toBe(false);
+      expect(shown.current.deleteAudioFile).toBeNull();
+      expect(await AsyncStorage.getItem("audio-packs")).toBeNull();
+    });
+
+    it("is forgotten with a reset, together with the packs", async () => {
+      await begin();
+      await play();
+      await isKept();
+      expect(await AsyncStorage.getItem("audio-packs")).not.toBeNull();
+      await deleteDownloadedData();
+      expect([await AsyncStorage.getItem("audio-packs"), idb.values.size]).toEqual([null, 0]);
     });
 
     it("goes on with a file that is there from before until it is deleted", async () => {
@@ -1843,9 +1910,9 @@ describe("in a browser", () => {
       await setStored({ "audio-db-version": 1 });
       start(<SettingsScreen />);
       act(() => shown.current.triggerBackgroundDownloads());
-      fireEvent.click(await screen.findByText("Delete All Recordings"));
+      fireEvent.click(await screen.findByText("Delete the Recordings File"));
       await waitFor(() => expect(keys("dictionary-audio")).toEqual([]));
-      expect(screen.queryByText("Delete All Recordings")).toBeNull();
+      expect(screen.queryByText("Delete the Recordings File")).toBeNull();
     });
 
     it("fetches the file with all of them if the host has no packs any more", async () => {

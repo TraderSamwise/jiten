@@ -75,7 +75,8 @@ export const fileSystem = {
 
 const wrap = (raw: Database.Database) => ({
   execAsync: async (sql: string) => void raw.exec(sql),
-  getFirstAsync: async (sql: string) => raw.prepare(sql).get() ?? null,
+  getFirstAsync: async (sql: string, params: unknown[] = []) =>
+    raw.prepare(sql).get(...params) ?? null,
   getAllAsync: async (sql: string) => raw.prepare(sql).all(),
   closeAsync: async () => {
     device.open = device.open.filter((each) => each.raw !== raw);

@@ -6,6 +6,8 @@ import { withLimit } from "@/lib/with-limit";
 
 /** Where the recordings of the words come from. */
 export interface Recordings {
+  /** From a host, so that one can come late or not at all. */
+  isFetched: boolean;
   has: (entryId: number) => Promise<boolean>;
   /** Null if the word has none. */
   read: (entryId: number) => Promise<ArrayBuffer | null>;
@@ -15,6 +17,7 @@ export interface Recordings {
 
 /** From the file with all of them, as phones have it. */
 export const recordingsInFile = (audioDb: SQLiteDatabase): Recordings => ({
+  isFetched: false,
   has: async (entryId) =>
     !!(await audioDb.getFirstAsync("SELECT 1 FROM word_audio WHERE entry_id = ? LIMIT 1", [
       entryId,
@@ -57,7 +60,7 @@ export function tellNotFetched() {
   isTold = true;
   alert(
     "Recording not available",
-    "It could not be fetched. Check your connection and try again. Words that you have played here before work without one.",
+    "It could not be fetched. Check your connection, or try again later. Words that you have played here before still play.",
   );
 }
 
@@ -65,30 +68,35 @@ export function tellNotFetched() {
 export function recordingsInPacks(packs: AudioPacks, dictDb: SQLiteDatabase): Recordings {
   const underWay = new Map<string, Promise<ArrayBuffer>>();
   const load = async (address: string) => {
-    const stored = await storedAudioPack(address).catch(() => null);
-    if (stored) return stored;
-    const pack = await fetchPack(address);
-    await storeAudioPack(address, pack).catch((err) =>
-      console.warn("[Audio] Could not keep a pack:", err),
-    );
-    return pack;
+    const end = () => underWay.delete(address);
+    try {
+      const stored = await storedAudioPack(address).catch(() => null);
+      const pack = stored ?? (await fetchPack(address));
+      if (stored) end();
+      // Nobody has to wait for that to hear it, and until then it is not asked for again.
+      else
+        void storeAudioPack(address, pack)
+          .catch((err) => console.warn("[Audio] Could not keep a pack:", err))
+          .finally(end);
+      return pack;
+    } catch (err) {
+      end();
+      throw err;
+    }
   };
   /** The same one for all who want it at the same time. */
   const packFor = (entryId: number) => {
     const address = packOf(packs, entryId);
     const before = underWay.get(address);
     if (before) return before;
-    const pack = load(address).finally(() => underWay.delete(address));
+    const pack = load(address);
     underWay.set(address, pack);
     return pack;
   };
-  return {
-    // The common words have a recording, and no others.
-    has: async (entryId) =>
-      !!(await dictDb.getFirstAsync("SELECT 1 FROM entries WHERE id = ? AND common = 1", [
-        entryId,
-      ])),
-    read: async (entryId) => recordingIn(await packFor(entryId), entryId),
-    prepare: (entryId) => void packFor(entryId).catch(() => {}),
-  };
+  /** The common words have a recording, and no others. */
+  const has = async (entryId: number) =>
+    !!(await dictDb.getFirstAsync("SELECT 1 FROM entries WHERE id = ? AND common = 1", [entryId]));
+  const read = async (entryId: number) =>
+    (await has(entryId)) ? recordingIn(await packFor(entryId), entryId) : null;
+  return { isFetched: true, has, read, prepare: (entryId) => void read(entryId).catch(() => {}) };
 }

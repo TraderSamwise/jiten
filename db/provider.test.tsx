@@ -24,6 +24,7 @@ const dictDownloadMocks = vi.hoisted(() => ({
   knownAudioPacks: vi.fn(async () => null),
   rememberAudioPacks: vi.fn(async () => {}),
   removeAudio: vi.fn(),
+  hasStoredAudio: vi.fn(async () => false),
   checkForUpdate: vi.fn(),
   getStoredDictVersion: vi.fn(),
   setLocalVersion: vi.fn(),

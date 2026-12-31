@@ -1414,8 +1414,8 @@ The download queue runs sequentially in priority order:
    **On the website a page fetches only the recordings that it plays**, once its manifest has `audioPacks` (`lib/recordings.ts`): a pack of about 16 words, 127 KB, which stays in IndexedDB. The file with all of them, 198 MB, came with every first visit before and was copied into memory at each start.
    - **Who has a recording** the dictionary says: the common words, and no others.
    - **What plays by itself** in study and games is fetched for the word in view and the next one (`usePrepareRecordings()`), as the sound would come late.
-   - **Without a connection** what was played before still plays. For the rest the button shows a crossed-out speaker each time, and a dialog says why once, until a pack could be fetched again. What plays by itself stays silent.
-   - **Whoever has the whole file** goes on with it, though no newer one is fetched, and can delete it in Settings.
+   - **Without a connection** what was played before still plays. For the rest the button shows a crossed-out speaker each time, and a dialog says why once, until a pack could be fetched again. What plays by itself stays silent, also if it comes after more than two seconds, when the next word may be there.
+   - **Whoever has the whole file** goes on with it, though no newer one is fetched, and can delete it in Settings, also if it does not open. Until it is known whether that is there, no pack is fetched.
    - **Another address** for the packs means other recordings, and those that were kept are dropped. Without `audioPacks` in the manifest the whole file is fetched as before.
 
 4. **Strokes** — kanji stroke order data (~10MB)
