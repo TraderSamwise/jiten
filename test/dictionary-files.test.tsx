@@ -264,6 +264,12 @@ function followsTheFlag(device_: {
     await settle();
   };
   const isHere = () => waitFor(() => expect(course()).toBe("new course"));
+  /**
+   * The course is the first of a run, and the extended data the last. A run that is left goes on
+   * in the next test, where nothing is installed, and downloads what that one counts.
+   */
+  const runHasEnded = () =>
+    waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
 
   it("comes with the flag, without a restart, and goes with it", async () => {
     await begin();
@@ -291,6 +297,7 @@ function followsTheFlag(device_: {
     await begin();
     await waitFor(() => expect(jobs().course).toBe("error"));
     expect([course(), stored(), downloads()]).toEqual([null, false, 1]);
+    await runHasEnded();
     // Once for each return, and not in between.
     await comeBack();
     await settle();
@@ -357,6 +364,7 @@ function followsTheFlag(device_: {
     vi.stubGlobal("fetch", real);
     act(() => shown.current.retryBackgroundDownloads());
     await isHere();
+    await runHasEnded();
     cleanup();
 
     vi.stubGlobal("fetch", async () => Response.error());
@@ -370,10 +378,12 @@ function followsTheFlag(device_: {
     await setFlag(true);
     await begin();
     await waitFor(() => expect(jobs().course).toBe("error"));
+    await runHasEnded();
     cleanup();
     manifest.course = 1;
     await begin();
     await isHere();
+    await runHasEnded();
   });
 
   it("comes beside a download under way, also when it is tried again", async () => {
