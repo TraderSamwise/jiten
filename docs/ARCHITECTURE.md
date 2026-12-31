@@ -1612,9 +1612,9 @@ A user's day is enough for 100 explained sentences, or 400 to 500 words in the g
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
-One that OpenAI does not take (429 or 503) is given back to both daily counters
-(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
-the request itself can be the cause. One that the service-wide limit refuses is given back to the
+One that OpenAI does not take, or not from this server (429, 503, a refused key, region or model), is
+given back to both daily counters (`giveBackDailyQuota()`), but not to the short window. Any other
+error status keeps the charge, as the request itself can be the cause. One that the service-wide limit refuses is given back to the
 user, or whoever keeps trying would be told that they have used up their own day.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
