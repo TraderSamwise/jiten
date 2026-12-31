@@ -5,6 +5,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIST,
+  giveTwins,
   has,
   leaveStudy,
   openBench,
@@ -13,7 +14,9 @@ import {
   reading,
   settle,
   spellWords,
+  twinLooks,
   useStudyClock,
+  wait,
   writeInKana,
 } from "./study-screen";
 
@@ -30,6 +33,9 @@ function sides() {
   const [, front, back] = document.body.textContent!.split("FlagInfo");
   return { front, back: back.split("Fail")[0] };
 }
+
+/** The word asked for by its meaning. */
+const shownWord = () => Number(/meaning(\d+)＿/.exec(document.body.textContent!)![1]);
 
 async function openCard(front: string[], back: string[], list: Record<string, unknown> = {}) {
   const bench = await openBench({
@@ -165,6 +171,108 @@ describe("a card that is typed", () => {
     expect(await db.getFirstAsync("SELECT front_faces FROM lists")).toEqual({
       front_faces: '["kanji"]',
     });
+  });
+});
+
+describe("typing another word that has the same meaning", () => {
+  const LINE = "Also right. Another word with this meaning is asked.";
+  const TWIN = "だれか";
+  const LETTERS = "＿".repeat([...KANA].length);
+  const PAUSE = 500;
+  const input = () => screen.getByRole<HTMLInputElement>("textbox");
+  const type = async (text: string, pause = PAUSE) => {
+    fireEvent.change(input(), { target: { value: text } });
+    await wait(pause);
+  };
+  const enter = async () => {
+    input().focus();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+  };
+  const ask = (mode = "srs", front = ["english"]) =>
+    openCard(front, ["kana"], { typing_mode: 1, flashcard_mode: mode });
+
+  it.each(["srs", "simple_srs"])("is told, stores nothing and asks on (%s)", async (mode) => {
+    giveTwins({ 1: [TWIN] });
+    const { db, card } = await ask(mode);
+    const before = await card(1);
+    for (let i = 0; i < 2; i++) {
+      // Its letters are no wrong ones, though it is longer than the answer.
+      await type("だれ", 0);
+      expect(has(LINE)).toBe(false);
+      expect(sides().front).toBe(`meaning1${LETTERS}`);
+      await type(TWIN);
+      expect(has(LINE)).toBe(true);
+      expect(input().value).toBe("");
+      expect(has("Fail ↵") || has("Pass ↵")).toBe(false);
+    }
+    expect(await db.getAllAsync("SELECT 1 FROM practice_events")).toEqual([]);
+    expect(await db.getAllAsync("SELECT 1 FROM confusion_events")).toEqual([]);
+    expect(await card(1)).toEqual(before);
+    await type(KANA);
+    expect(has("Pass ↵")).toBe(true);
+  });
+
+  it("is told at once with Enter, which is no hint then", async () => {
+    giveTwins({ 1: [TWIN] });
+    await ask();
+    await type(TWIN, 0);
+    await enter();
+    expect(has(LINE)).toBe(true);
+    expect(sides().front).not.toContain(KANA);
+  });
+
+  it("leaves what goes on to a third word a wrong answer", async () => {
+    giveTwins({ 1: ["だれ"] });
+    await ask();
+    await type("だれ", 0);
+    await type("だれが", 0);
+    expect(has(LINE)).toBe(false);
+    expect(has("Fail ↵")).toBe(true);
+  });
+
+  it("is Pass where the word begins like its twin, as チョコ and チョコレート", async () => {
+    giveTwins({ 1: [`${KANA}たち`] });
+    await ask();
+    await type(KANA, 0);
+    expect(has("Pass ↵")).toBe(true);
+  });
+
+  it("does not hold up a word that begins with its twin, unless Enter asks", async () => {
+    const [first] = [...KANA];
+    giveTwins({ 1: [first] });
+    await ask();
+    await type(first);
+    expect(has(LINE)).toBe(false);
+    expect(input().value).toBe(first);
+    await enter();
+    expect(has(LINE)).toBe(true);
+  });
+
+  it("is wrong where the kanji asks, which the twin has not", async () => {
+    giveTwins({ 1: [TWIN] });
+    await ask("srs", ["kanji", "english"]);
+    await type(TWIN);
+    expect(has(LINE)).toBe(false);
+    expect(has("Fail ↵")).toBe(true);
+  });
+
+  it("is looked up once a session, and not where nothing is typed", async () => {
+    await openBench({
+      mode: "srs",
+      words: 3,
+      list: { typing_mode: 1, front_faces: '["english"]' },
+    });
+    await openStudy();
+    for (let i = 0; i < 3; i++) {
+      await type(reading(shownWord()));
+      await press(/^Pass/);
+    }
+    expect(twinLooks()).toEqual([[1, 2, 3]]);
+    await leaveStudy();
+    await openBench({ mode: "srs", words: 1 });
+    await openStudy();
+    expect(twinLooks()).toEqual([]);
   });
 });
 

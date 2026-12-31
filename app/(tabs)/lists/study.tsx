@@ -59,6 +59,7 @@ import { focusField, TapArea } from "@/components/ui/tap-area";
 import { RATING_COLORS } from "@/components/rating-colors";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
+import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
@@ -85,6 +86,7 @@ import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
 import { getUserDrizzle } from "@/db/drizzle";
+import { readTwinReadings } from "@/db/same-meaning";
 import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
 import { formatInterval as formatDueInterval } from "@/lib/format-interval";
@@ -204,17 +206,22 @@ function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
 
+const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
+
 // --- Self-contained typing input component ---
 function TypingInput({
   entry,
   inputRef,
   onComplete,
   frontFaceIsKanji,
+  twinReadings,
 }: {
   entry: DictEntry;
   inputRef: React.RefObject<TextInput | null>;
   onComplete: (wasCorrect: boolean) => void;
   frontFaceIsKanji: boolean;
+  /** Of the words that the front asks for just as well. */
+  twinReadings?: string[];
 }) {
   const [typedRomaji, setTypedRomaji] = useState("");
   const [readingRevealed, setReadingRevealed] = useState(false);
@@ -222,6 +229,8 @@ function TypingInput({
   const [isKanaInput, setIsKanaInput] = useState(false);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  /** Whether a twin was typed last. */
+  const [isTwinTold, setIsTwinTold] = useState(false);
 
   const displayText = getDisplayText(entry);
   const evaluate = (raw: string, isKana: boolean) =>
@@ -230,6 +239,7 @@ function TypingInput({
       target: getTargetReading(entry),
       acceptedReadings: getAcceptedReadings(entry),
       isKanaInput: isKana,
+      twinReadings,
     });
   // Another reading than the first is shown once the learner types it
   const { reading: targetReading, statuses: charStatuses } = evaluate(typedRomaji, isKanaInput);
@@ -309,6 +319,7 @@ function TypingInput({
     }
 
     setTypedRomaji(raw);
+    setIsTwinTold(false);
 
     const {
       statuses,
@@ -316,8 +327,9 @@ function TypingInput({
       isCorrect,
       waiting,
       overrun,
+      twin,
     } = evaluate(raw, kanaInput);
-    setWaitingFor(waiting ? raw : null);
+    setWaitingFor(waiting || twin === "whole" ? raw : null);
 
     // Reveal the reading on mistype (but not if flick-pending)
     if (!isFlickPending && statuses.some((s) => s === "wrong")) setReadingRevealed(true);
@@ -338,16 +350,27 @@ function TypingInput({
     onComplete(wasCorrect);
   }
 
-  /** Takes a whole reading that could go on. False if there is none. */
+  /** Is no answer: the card goes on asking, and nothing is stored. */
+  function tellTwin() {
+    setTypedRomaji("");
+    setWaitingFor(null);
+    setIsTwinTold(true);
+    announce(TWIN_TYPED);
+  }
+
+  /** Takes a whole reading, of the word or of a twin, that could go on. False if there is none. */
   function takeWaitingAnswer(): boolean {
-    if (done || !evaluate(typedRomaji, isKanaInput).waiting) return false;
-    finish(true);
-    return true;
+    if (done) return false;
+    const { waiting, twin } = evaluate(typedRomaji, isKanaInput);
+    if (waiting) finish(true);
+    else if (twin === "whole") tellTwin();
+    return waiting || twin === "whole";
   }
   useAnswerPause(waitingFor, takeWaitingAnswer);
 
   function handleSubmitEditing() {
     if (done || takeWaitingAnswer()) return;
+    if (evaluate(typedRomaji, isKanaInput).twin === "either") return tellTwin();
     if (!readingRevealed) {
       // First Enter: reveal the reading as a hint
       setReadingRevealed(true);
@@ -459,6 +482,9 @@ function TypingInput({
         accessibilityLabel="Reading"
         placeholderTextColor="#999"
       />
+      {isTwinTold && (
+        <Text className="mt-2 text-center text-sm text-muted-foreground">{TWIN_TYPED}</Text>
+      )}
     </Pressable>
   );
 }
@@ -520,6 +546,8 @@ interface StudyCardViewProps {
   flashcardMode: FlashcardMode;
   /** Of the list, so that a card sliding in has the front it will be typed under. */
   typingMode: boolean;
+  /** Of the other words of the list that have the meaning of this one. */
+  twinReadings?: string[];
   // Voice (only active for cursor card)
   voiceStatus: "idle" | "correct" | "wrong";
   voiceHeard: string | null;
@@ -556,6 +584,7 @@ const StudyCardView = React.memo(
       voiceHeard,
       isListening,
       typingMode,
+      twinReadings,
       voiceMode,
       mnemonicCloze,
       isMarkedForReview,
@@ -808,6 +837,7 @@ const StudyCardView = React.memo(
                       entry={item.entry}
                       inputRef={inputRef}
                       frontFaceIsKanji={false}
+                      twinReadings={renderableFront.includes("kanji") ? undefined : twinReadings}
                       onComplete={handleTypingComplete}
                     />
                   </TapArea>
@@ -1316,6 +1346,31 @@ function StudyScreen() {
     () => (isRtkReviewList(listId) ? rtkReviewScope() : singleList(listId ?? "")),
     [listId],
   );
+  /** Of the words of these lists that share their whole meaning with others there, the readings of those. */
+  const [twinReadings, setTwinReadings] = useState<ReadonlyMap<number, string[]>>(new Map());
+  const twinsReadForRef = useRef<ListScope | null>(null);
+  const isTypingList = !!list?.typingMode;
+  // Once a session: a list may have ten thousand words.
+  useEffect(() => {
+    if (!isTypingList || !dictDb || !userDb || twinsReadForRef.current === scope) return;
+    twinsReadForRef.current = scope;
+    async function readTwins(dict: NonNullable<typeof dictDb>, user: NonNullable<typeof userDb>) {
+      const rows = await user.getAllAsync<{ entry_id: number }>(
+        `SELECT DISTINCT entry_id FROM list_entries WHERE ${scope.clause} AND kanji_literal IS NULL AND deleted_at IS NULL`,
+        [...scope.args],
+      );
+      const read = await readTwinReadings(
+        dict,
+        rows.map((row) => row.entry_id),
+      );
+      if (twinsReadForRef.current === scope) setTwinReadings(read);
+    }
+    readTwins(dictDb, userDb).catch((err) => {
+      // The cards can be asked without: a twin then counts as a wrong letter.
+      console.warn("could not look for words with the same meaning:", err);
+      if (twinsReadForRef.current === scope) twinsReadForRef.current = null;
+    });
+  }, [isTypingList, dictDb, userDb, scope]);
   /**
    * A list still in simple_srs never writes `state`, so its answered cards sit
    * at state 0 forever. Across one list that is its own business; across a
@@ -3511,6 +3566,11 @@ function StudyScreen() {
                       voiceHeard={isCursor ? voiceHeard : null}
                       isListening={isCursor && isListening}
                       typingMode={!!list?.typingMode}
+                      twinReadings={
+                        studyCard.item.kind === "entry"
+                          ? twinReadings.get(studyCard.item.entry.id)
+                          : undefined
+                      }
                       voiceMode={isCursor && !!list?.voiceMode}
                       mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)
