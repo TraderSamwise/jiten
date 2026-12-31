@@ -241,7 +241,10 @@ vi.mock("@/db/provider", () => ({
   }),
 }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: () => null, AiSettingsCard: () => null }));
-const ListsPage = () => void h.useBuiltInLists() ?? null;
+const ListsPage = () => {
+  h.useBuiltInLists();
+  return null;
+};
 const openLists = (isOpen: boolean) => {
   h.needsLists = isOpen;
   h.onNeed.forEach((tell) => tell());
@@ -2945,6 +2948,56 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await kanji()).toBe("日人椅");
       await visitLists();
       expect(await kanji()).toBe("日人椅");
+    });
+
+    it("are added though the sync breaks off once it has the cards", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await study("ann", "椅");
+      const { db, client } = h.clouds.ann;
+      await db.runAsync(
+        "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('日', 'x', ?)",
+        [new Date().toISOString()],
+      );
+      const { execute } = client;
+      let cuts = 0;
+      client.execute = async (query: any) => {
+        if (!/FROM user_kanji_notes WHERE literal IN/.test(query.sql ?? query))
+          return execute(query);
+        cuts += 1;
+        throw new TypeError("Network request failed");
+      };
+      void h.app.sync.triggerSync(true);
+      await pass(15_000);
+      expect(cuts).toBeGreaterThan(0);
+      client.execute = execute;
+      await pass(600_000);
+      expect(await h.device.getAllAsync("SELECT literal FROM user_kanji_notes")).toHaveLength(1);
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("do not keep the lists shut if they cannot be added", async () => {
+      await study("ann", "椅");
+      const { getAllAsync } = h.dictDb;
+      h.dictDb.getAllAsync = async (sql: string, params: any[]) => {
+        if (/json_each/.test(sql)) throw new Error("disk I/O error");
+        return getAllAsync(sql, params);
+      };
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      expect(await kanji()).toBe("日人");
+      expect(error).toHaveBeenCalledWith(
+        "could not add the studied words to the lists:",
+        expect.any(Error),
+      );
+      const { useBuiltInListsStore } = await import("@/stores/built-in-lists");
+      expect(useBuiltInListsStore.getState().madeIn).not.toBeNull();
+      error.mockRestore();
     });
 
     it.each([

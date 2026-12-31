@@ -727,10 +727,10 @@ Pages that ask at the same time take turns, and the later ones find the lists ma
 
 **What the user studies in a JLPT list stays in it.** The levels of words and kanji change with the dictionary, so a device can make a list without a word that has its card there, from another device or from before. `addStudiedWords()` (`lib/studied-words.ts`) adds such words at the end of the ten JLPT lists. Reviews go by the cards and would ask the word all the same, but the page of the list, the games and the numbers go by its words.
 
-- **When.** Each time the lists are looked up as made, so once per start, and after a sync that brought cards. Both are needed, as the lists do not wait for a sync: with the Lists page open at the first sign-in, or as the device is refreshed from the cloud, they are made before the cards are there, and lists from before the first sign-in are not made again. If a sync ends halfway, the next start does it.
-- **Only a card with progress counts.** The first session of a list gives every word of it a card, and earlier builds sent those too. By them a short list would get all words of a longer one from another device.
-- **Only at the end, and without a new date of the list**, so the place in it stays. A word is added once, also by two at a time: one statement looks and writes.
-- **Not** a word that the dictionary on the device lacks, one that has a removed row there, or any word to a list that has none yet, which would then pass for made.
+- **When.** Each time the lists are looked up as made, so once per start, and in a sync as soon as it has brought cards, also if it then breaks off. Both are needed, as the lists do not wait for a sync: with the Lists page open at the first sign-in, or as the device is refreshed from the cloud, they are made before the cards are there, and lists from before the first sign-in are not made again.
+- **Only a card with progress counts**, in FSRS or in the simple mode. A word studied only in the mode that the list does not use now is a new one there, as it was in sessions before, and is counted so. The first session of a list gives every word of it a card, and earlier builds sent those too. By them a short list would get all words of a longer one from another device.
+- **Only at the end, and without a new date of the list**, so the place in it stays. A finished list that is studied in order is not finished any more then, and asks the added words before it starts over. A word is added once, also by two at a time: one statement looks and writes.
+- **Not** a word that the dictionary on the device lacks, one that has a removed row there, or any word to a list that has none yet, which would then pass for made. Nor while a step of an update has yet to run, as one of them gives the words their positions.
 - **Cost.** With 5,000 cards in the N1 list of 10,300 words 30 ms if nothing is missing, and 190 ms to add 1,000 words.
 
 ## List files

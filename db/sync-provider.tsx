@@ -726,16 +726,18 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           beforeClearing,
           onProgress: setSyncProgress,
           onLabel: setSyncLabel,
-          onPullApplied: async (pulledRows, tables) => {
+          onCardsPulled: async () => {
+            if (dictDbRef.current)
+              await addStudiedWords(userDb, dictDbRef.current).catch((err) =>
+                console.warn("[SyncProvider] Adding studied words to the lists failed:", err),
+              );
+          },
+          onPullApplied: async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
             setLastPullAt(new Date().toISOString());
             await noteRemovedBooks(userDb, turso).catch((err) =>
               console.warn("[SyncProvider] Noting removed books failed:", err),
             );
-            if (dictDbRef.current && tables.has("srs_cards"))
-              await addStudiedWords(userDb, dictDbRef.current).catch((err) =>
-                console.warn("[SyncProvider] Adding studied words to the lists failed:", err),
-              );
             await hydrateUserStores(userDb);
           },
         });

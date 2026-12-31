@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { isUpToDate } from "@/db/user-migrations";
 import { JLPT_LIST_IDS } from "./seed-default-lists";
 
 interface Word {
@@ -14,7 +15,7 @@ interface Word {
 const LACKING = `SELECT list_id, entry_id, kanji_literal FROM srs_cards
   WHERE list_id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
     AND (state != 0 OR simple_stage IS NOT NULL)
-    AND list_id IN (SELECT id FROM lists WHERE is_default = 1 AND deleted_at IS NULL
+    AND list_id IN (SELECT id FROM lists WHERE deleted_at IS NULL
       AND EXISTS (SELECT 1 FROM list_entries WHERE list_id = lists.id))
   EXCEPT
   SELECT list_id, entry_id, kanji_literal FROM list_entries
@@ -45,6 +46,8 @@ export async function addStudiedWords(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase,
 ): Promise<void> {
+  // One of the steps gives the words their positions.
+  if (!(await isUpToDate(userDb))) return;
   const lacking = await userDb.getAllAsync<Word>(LACKING, [LISTS, LISTS]);
   if (lacking.length === 0) return;
   const [ids, kanji] = await readKnown(dictDb, lacking);

@@ -43,8 +43,9 @@ export interface SyncOptions {
   beforeClearing?: boolean;
   onProgress?: (progress: number) => void;
   onLabel?: (label: string) => void;
-  /** With the tables of which the server had newer rows. */
-  onPullApplied?: (pulledRows: number, tables: ReadonlySet<string>) => void | Promise<void>;
+  /** At once, as the sync can still break off, and the next one has no cards to pull then. */
+  onCardsPulled?: () => void | Promise<void>;
+  onPullApplied?: (pulledRows: number) => void | Promise<void>;
 }
 
 type Row = Record<string, any>;
@@ -734,6 +735,7 @@ export async function sync(
     beforeClearing = false,
     onProgress,
     onLabel,
+    onCardsPulled,
     onPullApplied,
   }: SyncOptions,
 ): Promise<SyncResult> {
@@ -775,15 +777,16 @@ export async function sync(
     const known = found?.version ?? Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
     onLabel?.("Downloading...");
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
-    const pulledTables = new Set([...pull].flatMap(([name, keys]) => (keys.length ? [name] : [])));
     let done = 0;
     for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
       const keys = pull.get(table.name) ?? [];
+      const hasCards = table.name === "srs_cards" && keys.length > 0;
       await pullRows(run, table, [...keys], (n) => {
         keys.splice(0, n);
         for (const row of run.refused) found?.refused.add(row);
         onProgress?.(0.1 + (0.3 * (done += n)) / wanted);
       });
+      if (hasCards) await onCardsPulled?.();
     }
     if (found) {
       for (const row of found.refused) run.refused.add(row);
@@ -792,7 +795,7 @@ export async function sync(
       run.pulled += merged.length;
     }
     log(`pulled ${run.pulled} rows`);
-    if (run.pulled > 0) await onPullApplied?.(run.pulled, pulledTables);
+    if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.

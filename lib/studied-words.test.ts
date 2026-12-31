@@ -100,6 +100,31 @@ describe("addStudiedWords", () => {
     await add();
     expect(await wordsOf(KANJI)).toEqual(["日", "人", ...["傘", "椅"].sort()]);
     expect(await wordsOf(WORDS)).toEqual([1, 2, 3, 7]);
+    const places = "SELECT position FROM list_entries WHERE list_id = ? ORDER BY position";
+    expect((await db.getAllAsync<any>(places, [KANJI])).map((r) => r.position)).toEqual([
+      0, 1, 2, 3,
+    ]);
+  });
+
+  it("adds nothing while a step of an update has yet to run, and does so after it", async () => {
+    // Such a step gives words their positions, by when they were added.
+    const { user_version } = (await db.getFirstAsync<any>("PRAGMA user_version"))!;
+    await db.runAsync(`PRAGMA user_version = ${user_version - 1}`);
+    await db.runAsync("UPDATE list_entries SET position = NULL WHERE list_id = ?", [WORDS]);
+    await addCard(WORDS, 7);
+    await add();
+    expect((await wordsOf(WORDS)).sort()).toEqual([1, 2, 3]);
+    await db.runAsync(`PRAGMA user_version = ${user_version}`);
+    await db.runAsync("UPDATE list_entries SET position = entry_id - 1 WHERE list_id = ?", [WORDS]);
+    await add();
+    expect(await wordsOf(WORDS)).toEqual([1, 2, 3, 7]);
+  });
+
+  it("does not bring back a word that was removed", async () => {
+    await db.runAsync("UPDATE list_entries SET deleted_at = ? WHERE entry_id = 2", [AT]);
+    await addCard(WORDS, 2);
+    await add();
+    expect(await wordsOf(WORDS)).toEqual([1, 3]);
   });
 
   it("adds a word once, whether it runs again or twice at the same time", async () => {

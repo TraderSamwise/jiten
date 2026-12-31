@@ -26,7 +26,13 @@ async function prepare(
   try {
     const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb, frames, onMaking));
     if (seeded) await useBookmarkStore.getState().load(userDb);
-    if (dictDb && (await isUpToDate(userDb))) await addStudiedWords(userDb, dictDb);
+    // The lists are all there without these words, so a failure does not keep them shut.
+    if (dictDb)
+      await addStudiedWords(userDb, dictDb).catch((err) => {
+        if (isClosedUserDbConnectionError(err)) throw err;
+        console.error("could not add the studied words to the lists:", err);
+        if (isStorageFullError(err)) reportStorageFull(err);
+      });
   } finally {
     await useListsStore.getState().load(userDb);
   }
