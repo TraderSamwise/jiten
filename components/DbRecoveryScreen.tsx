@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
 import * as SQLite from "expo-sqlite";
 import { isDamageError } from "@/db/db-errors";
+import { getDataOwner } from "@/db/data-owner";
 import { getSyncMeta } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
@@ -79,7 +80,10 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
     recoveryDb ? "idle" : "no-db",
   );
   const [backup, setBackup] = useState<BackupResult | null>(null);
-  /** When this device last synced: null if it never did, undefined if that is not known. */
+  /**
+   * When this device last synced: undefined if that is not known, null if it never did with an
+   * account that can be signed in to now.
+   */
   const [lastSync, setLastSync] = useState<string | null>();
   const [showStack, setShowStack] = useState(false);
 
@@ -87,7 +91,9 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
     if (!recoveryDb) return;
     // Alone, as a read that fails must not reload the page.
     recoveryDb
-      .alone((db) => getSyncMeta(db, "last_sync_completed_at"))
+      .alone(async (db) =>
+        (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+      )
       .then((at) => setLastSync(at && formatTimeAgo(new Date(at))))
       .catch(() => {});
   }, []);
@@ -252,7 +258,7 @@ function describeCloudCopy(signedIn: boolean | null, lastSync: string | null | u
       ? "It is not known when this device last synced."
       : lastSync
         ? `This device last synced ${lastSync}, and the cloud has your data as of then.`
-        : "This device has never synced, so there is no cloud backup of it.";
+        : "There is no cloud backup of the data on this device.";
   return `${account} ${synced}`;
 }
 
