@@ -1778,6 +1778,11 @@ implementation.
   `useAnswerPause()` takes it when nothing follows for `ANSWER_PAUSE_MS`, and Enter takes it at
   once. If kana follow that lead to no longer reading, the word is right and the typing game gives
   the rest (`answer.rest`) to the next word. A syllable or flick under way decides nothing yet.
+- **A twin is neither right nor wrong.** A typed flashcard that asks with the meaning fits every word
+  of the list with the same whole meaning: だれ for どなた. `readTwinReadings()` looks those up once a
+  session, and `twin` says what the input is of one. Its letters are not wrong, and the whole of it
+  empties the field with a line that says so. Nothing is stored. チョコ on the way to チョコレート
+  could be either, so only Enter tells. An Enter right after the line takes it away, and is no hint.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
