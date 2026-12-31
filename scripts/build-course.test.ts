@@ -59,7 +59,8 @@ it("moves the course into its own file, and leaves empty columns and tables", ()
 
   const [dict, strokes] = [open("dict.db"), open("strokes.db")];
   emptyDictionaryOfCourse(dict, at("course.db"));
-  emptyStrokesOfCourse(strokes, at("course.db"));
+  expect(emptyStrokesOfCourse(strokes, at("course.db"))).toBe(true);
+  expect(emptyStrokesOfCourse(strokes, at("course.db"))).toBe(false);
   // What earlier apps ask, which would fail without the columns.
   expect(
     dict

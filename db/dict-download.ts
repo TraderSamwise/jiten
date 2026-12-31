@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
-import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
+import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import {
   deleteDbFile,
   installDbFile,
@@ -39,6 +39,7 @@ export interface DictManifest {
   compressedSizeBytes?: number;
   miniSizeBytes?: number;
   miniCompressedSizeBytes?: number;
+  audioVersion?: number;
   audioSizeBytes?: number;
   audioUrl?: string;
   strokes?: PartManifest;
@@ -65,9 +66,8 @@ const FULL_DB_KEY = "dict-db-full";
 const DB_NAME = "dictionary.db";
 const FULL_DB_NAME = "dictionary-full.db";
 const AUDIO_VERSION_KEY = "audio-db-version";
-/** Earlier builds kept DICT_VERSION here: up to 25, all of them for the audio published as 23. */
+/** Earlier builds kept DICT_VERSION here: up to 25, all of them for the first audio. */
 const OLD_AUDIO_VERSION_KEY = "dict-audio-version";
-const OLD_AUDIO_PUBLISHED = 23;
 const AUDIO_DB_NAME = "dictionary-audio.db";
 
 import { env } from "@/lib/env";
@@ -227,8 +227,21 @@ function dictionaryToFetch(manifest: DictManifest): { url: string; sizeBytes: nu
   };
 }
 
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
+
+/** Of what the first start waits for. */
 export const sizeToFetch = (manifest: DictManifest) =>
-  `${(dictionaryToFetch(manifest).sizeBytes / 1024 / 1024).toFixed(0)} MB`;
+  megabytes(dictionaryToFetch(manifest).sizeBytes);
+
+/** Of all that an accepted update brings: the small dictionary, the full one, and newer audio. */
+export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
+  const bringsAudio = (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  return megabytes(
+    dictionaryToFetch(manifest).sizeBytes +
+      manifest.sizeBytes +
+      (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0),
+  );
+}
 
 /** Until it is whole and stored, the installed one and its version stay as they are. */
 export async function downloadDictionary(
@@ -600,12 +613,14 @@ export async function getAudioVersion(): Promise<number | null> {
   const v = await AsyncStorage.getItem(AUDIO_VERSION_KEY);
   if (v !== null) return parseInt(v, 10);
   const old = await AsyncStorage.getItem(OLD_AUDIO_VERSION_KEY);
-  return old === null ? null : Math.min(parseInt(old, 10), OLD_AUDIO_PUBLISHED);
+  return old === null ? null : Math.min(parseInt(old, 10), FIRST_AUDIO_VERSION);
 }
 
-export async function isAudioReady(version: number): Promise<boolean> {
+const publishedAudio = (manifest: DictManifest) => manifest.audioVersion ?? FIRST_AUDIO_VERSION;
+
+export async function isAudioReady(manifest: DictManifest): Promise<boolean> {
   const installed = await getAudioVersion();
-  if (installed === null || installed < version) return false;
+  if (installed === null || installed < publishedAudio(manifest)) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
 
@@ -634,7 +649,7 @@ export async function downloadAudio(
     });
   }
 
-  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(manifest.version));
+  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(publishedAudio(manifest)));
 }
 
 /** Load audio DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
