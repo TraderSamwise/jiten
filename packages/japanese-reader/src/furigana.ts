@@ -1866,10 +1866,12 @@ export function applyFuriganaToHtml(
         if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
           continue;
 
-        // No word goes on over markup, so none cuts a name or a word there.
+        // No word goes on over markup, so none cuts a name or a word there. What stands behind is seen past it.
         const plain = remaining.slice(0, LONGEST_SURFACE);
         while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
-        if (!entry.isName && isRareWordCutByWord(surface, plain.join(""), furiganaMap)) continue;
+        const text = plain.join("");
+        const line = text === following ? text : textOfLineFrom(html, i);
+        if (!entry.isName && isRareWordCutByWord(surface, text, furiganaMap, line)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
@@ -1890,7 +1892,7 @@ export function applyFuriganaToHtml(
         if (entry.isName) {
           const isShown = (word: string, found: FuriganaEntry) =>
             shouldShowFuriganaForSurface([...word], found, kanjiSet, settings);
-          if (isNameCutByWord(surface, plain.join(""), entry, furiganaMap, isShown)) continue;
+          if (isNameCutByWord(surface, text, entry, furiganaMap, isShown, line)) continue;
         }
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
@@ -2119,6 +2121,9 @@ const BEHIND_PLAIN_FORM = new RegExp(
     "くらい|ぐらい|ころ|ごろ|ため|たび|つもり|よう|そう|べき|べし|らし|みた|じゃ|わけ)",
 );
 
+/** What a verb goes on with behind markup, where 生きて is not looked up: 生き<b>て</b>, but not 書く<b>ださい</b>. */
+const GOES_ON_BEHIND_MARKUP = /^(?:[てたばずぬ]|ま[すしせ]|[らさ][れせ]|ちゃ)/;
+
 /** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
 function mayBeCutByWord(word: string, text: string): boolean {
   const behind = text.slice(word.length);
@@ -2134,20 +2139,25 @@ function mayBeCutByWord(word: string, text: string): boolean {
 /**
  * Whether a word that is not common, the start of `text`, is there only by chance: 今彼 in 今彼女, where 彼女 is
  * the word. What is left in front of that has to be a word too. 瀕 of 瀕死者 is none, so 死者 does not cut 瀕死.
+ * `line` goes on where `text` ends at markup.
  */
 function isRareWordCutByWord(
   word: string,
   text: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  line = text,
 ): boolean {
   const entry = furiganaMap.get(word);
-  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, line)) return false;
   if (isPlaceOnlyWhole(word, entry, furiganaMap)) return false;
-  const behind = text.slice(word.length);
+  const behind = line.slice(word.length);
   const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
   const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
   const mayEndAt = (to: number) =>
-    to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
+    to > word.length + ofNoun &&
+    (!isOneKana(to) ||
+      BEHIND_PLAIN_FORM.test(line.slice(to)) ||
+      (to === text.length && GOES_ON_BEHIND_MARKUP.test(line.slice(to))));
   // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
   // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
   const isFront = (length: number) => {
@@ -2191,16 +2201,20 @@ function isCountHere(
   return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
 }
 
-/** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
+/**
+ * Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. `line` goes
+ * on where `text` ends at markup.
+ */
 function isNameCutByWord(
   name: string,
   text: string,
   entry: FuriganaEntry,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
   isShown: (word: string, entry: FuriganaEntry) => boolean,
+  line = text,
 ): boolean {
-  if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
-  if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
+  if (entry.isNameSeenOften || END_OF_NAME.test(line.slice(name.length - 1))) return false;
+  if (entry.isGivenName && BEHIND_GIVEN_NAME.test(line.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
   if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;

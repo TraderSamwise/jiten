@@ -547,7 +547,9 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   165 taps in Bocchan, but 親類のもの, 宿屋のもの, 今時のもの and a few more are people, and were right.
 - **いや** answers 否 "no" and no longer 嫌: 50 lost and 46 won. All 8 taps in Bocchan are
   lost, on いやだ and いやに.
-- **つく** answers 点く "to be lit" for 就く: 31 lost and 14 won. Mostly 付く or 着く is meant.
+  いやな is 嫌 since JTN-289, and so is いや behind は, が and も.
+- **つく** answers 点く "to be lit" for 就く: 31 lost and 14 won. Mostly 付く or 着く is meant,
+  and first since JTN-289. So are 引く, 歌う and 噛む, for the three below.
 - **なくなる** answers 無くなる "to be lost" where someone died, 亡くなる: 16 lost and 151 won.
 - **なす** answers 茄子 "eggplant", and なされる 為す, for 成す: 15 lost and 3 won.
 - **ひく** answers 轢く "to run over" for 引く: 10 lost and 23 won, and the 4 taps of ひかない in
@@ -2923,8 +2925,48 @@ behind the kanji, について before くれぐれも and いたずらに, and �
 three changed, all better: 毎年 in 笑うまいとしながら, 見まいとしながら and 見せまいとしました. The other two are rare and stay: その実行動しない has 実行, and 鴨 in
 池にいるかもに餌を and 蟹 in 岩の下にいるかにも look like いるか and a particle.
 
-**Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both. もの behind a count, ５０人もの,
-is も and の: JTN-287.
+**Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both.
+
+### もの behind a count is も and の
+
+2026-12-31, JTN-296. A tap on も in ５０万人もの子供たち, 何十もの家 and ４０％もの生徒 answered もの 物. It is も and の where a number or a count stands in front and a noun, or what
+goes before one, stands behind (`SEVERAL_BY_CONTEXT`). A count is the number alone, 何十 and 数千, or with up to three kanji, a unit in katakana or letters, or つ behind it, so there is
+no list of counters. もの stays the noun before a particle, だ, a question mark or a pause: ３幕ものの劇, 百円ものを買う, ２年ものだ and これは何年もの？. In ２００本もの木 it was
+本もの, 本物. ものの behind a count is 物 and の, 二十年ものの梅酒, and no "although", which stands behind a verb or adjective.
+
+Every もの near a number in all of Tatoeba and the books was tapped, 327: 167 answers changed, 129 and 38, all of them read, and none is worse. The tap on も in 何人もの, 何倍もの and 幾つもの
+has 何人も, as before.
+
+**40 everyday sentences** by a reader who had not seen the rule: of 24 with も and の 22 are right, 1 before, and of 16 with another もの 13, 11 before; the other three have a longer phrase that is right, 一点もの, ものにした and
+もの申したい. A second look by the same reader found "a mere" lost before 数 and 半, 二人ものの数分で, which is mended.
+
+**Left:** もの書き in 何十枚もの書き損じた便箋, のらねこ in 何匹もののらねこ, and nouns in kana that begin like a particle, 何羽ものにわとり, but for a few animals and にんげん. もの "of that age" right before a noun, 10年もの国債 and 三年もの味噌, was right and is も and の now, as nothing in the letters tells it from 三年もの歳月, and so is
+もの before a verb, 三日もの食べてない.
+
+### A phrase that is cut leaves its letters to no word from the side
+
+2026-12-31, a mend of the section above. Once ところを is two words, い, と and こ of あぶないところを spell いとこ 従兄弟, and a tap answered it. The count of JTN-290 had looked only at the first letter of
+each phrase. This time every letter of every phrase that it newly cuts was tapped before and after, 7,712 places in Tatoeba and the books, and each answer read that begins in front of the phrase or
+ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. The wrong ones are refused by the same two lists, `WORD_THAT_IS_CUT` and `NO_WORD_BEGINS`:
+
+- いとこ and かなとこ 金床 before ろ, あぶないところ and 静かなところ, also without を, where they were wrong before;
+- しね 死ね in 仕事だしね and 忙しいしね, but not 早くしね; けだし 蓋し in だけだし and わけだし; しな 品 in わけだしなあ;
+- おか 丘 and かげ 影 in のおかげです. おかげだ had them before, since おかげ is not marked as common and おか is;
+- はな 花 in これはなんですか, and のです on its ん; なんで in なんですって;
+- たとい 仮令 in 会えたということは, ばい 倍 in 行けばいい, いか in いいから, 或る時 in 時間があるときには, 尊き たとき in 出たときには, 意図 in 泣くまいとした;
+- うそ in もうそれで, くそ in とにかくそれは, 過疎 in かそれ, 猛虎 in もうここに, もうす 申す in もうすぐ, てくだ 手管 in きてください;
+- 途に就く in ジャケットについている and あとについて.
+
+| places where a letter answered such a word | places | before JTN-290 | with it | now |
+| ------------------------------------------ | -----: | -------------: | ------: | --: |
+| いところ, a letter with いとこ             |    591 |            211 |     229 |   0 |
+| なところ, a letter with かなとこ           |    342 |             10 |      10 |   0 |
+| おかげ, a letter with おか or かげ         |    347 |             48 |      88 |   0 |
+
+The new conditions themselves were checked the same way: of 2,084 places where one of them applies, as varied as the texts have them, 649 answers changed. All were read. Two were worse, それですっかり and
+あとですっかり, and are mended, and a reader found five more, おととい|うちに, 母がある時こう言った, お加減 in kana, うそのように behind も and いからーめん, mended too.
+
+**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. **Left:** かお in 人達だかおわかり, のけ in 物のけ and ものを in ものをもって.
 
 ### An expression does not begin with the suffix of the word in front
 
@@ -6357,6 +6399,79 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 **Accepted:** もの。 at the end of a clause behind a plain verb, かった or だった is 物 where the particle is meant, some 15 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主
 on し, one place. さきにせねば and げんきにせねば, in kana, have 気にする from き on. A command before a kanji, もう帰りな兄ちゃん, and 皆な in old books, みんな, have だ. **Not here:** 変なやつ is still 納屋, a cut, 話してな and 食べなよ have "don't", もん is no particle, and
 ～ざる is not known.
+
+### An everyday word in kana, and what it means there
+
+2026-12-31, JTN-289. A tap on つく answered 吐く "to vomit", とる 摂る, くれ in してくれ 暮れ, あり in 息子があり 蟻 and なんて in 泣くなんて 何て. Where words are spelled the same in kana
+the dictionary's marks and the JLPT level choose, and for these they choose wrong or toss a coin. JTN-285 had put it at about 5 in 1,000 taps, and 2 more where a noun stands for the form
+of a verb.
+
+**Counted first** on all 152,364 sentences of Tatoeba's index: another word of the same kana is first for 7.1 of 1,000 letters, 1.5 of them もの, since mended by JTN-287. A few words make up most
+of it, so `meant-in-kana.ts` has a closed list and no frequencies: 16 words by their dictionary form (`WORDS`), 16 forms whose word was not on the card at all or behind a noun (`FORMS`), and
+for some of them what stands in front or behind. Each stands there about 5 times or more. The word that was first is second.
+
+How many choices to make was tried by choosing on one half of the sentences and counting on the other, without もの:
+
+| choices                                      | number | won per 1,000 | lost |
+| -------------------------------------------- | -----: | ------------: | ---: |
+| one for each dictionary form                 |     25 |          1.61 | 0.42 |
+| also one for each form as written            |     58 |          2.99 | 0.49 |
+| also by what stands in front                 |     76 |          3.26 | 0.34 |
+| the same for everything that ever stood once |    361 |          3.82 | 0.47 |
+
+**Rejected: the 361**, which win 0.56 more, lose 0.13 more and cannot be read by anyone; and the 76 as the count gives them. The index means some words otherwise than books do, and it writes
+in kanji what is written in kanji. So the list was written by hand from these, and what did not hold in the books or in new sentences went again: きく behind が, おさえる, そう, もと, もん, ためる, すます,
+しめる, そうそう and かく.
+
+The list as it is, on the index and against the version without it: 2.16 of 1,000 letters are won, 0.03 are lost and at 0.06 one wrong word follows another.
+
+| kana                                                   | first now                | places | won | lost | neither |
+| ------------------------------------------------------ | ------------------------ | -----: | --: | ---: | ------: |
+| なんて                                                 | the particle, 何て       |    608 | 408 |   12 |       0 |
+| くれ                                                   | くれる                   |    366 | 340 |    0 |       1 |
+| うち                                                   | 内, 家                   |    355 | 225 |    0 |       0 |
+| とる, とり                                             | 取る, 摂る               |    379 | 214 |   13 |       9 |
+| し                                                     | する                     |  1,903 | 184 |    1 |       0 |
+| でない, でなかった                                     | で無い                   |    196 | 167 |    0 |       0 |
+| つく                                                   | 着く, 付く and more      |    224 | 130 |    1 |      29 |
+| いつか                                                 | 何時か                   |     93 |  91 |    0 |       0 |
+| あり, なく, なり                                       | ある, ない, なる         |    315 | 148 |    1 |       3 |
+| おり, いただき, しまい, おけ, やり                     | the verb                 |    298 |  95 |    0 |       0 |
+| がち, かも, よき                                       | 勝ち, the particle, 良き |    111 |  67 |    1 |       4 |
+| すいません, きています                                 | itself, 来る             |     56 |  54 |    0 |       1 |
+| ひく, うたう, むく, かむ, たつ, おごる, わずらう, いや | below                    |    323 | 113 |    2 |      10 |
+
+**In the books** 97 of 2,000 random places of these words changed and were read: 90 better, 7 neither, such as 冠《かむ》って and いつかな, and none worse.
+Of 337 sentences by a reader who had not seen the list, modern ones and lines as in older books, 70 are better and 4 worse, below.
+Of the 136 taps that JTN-285 had found in these two groups 50 are right now, 2 before. The others are mostly a word that no neighbour gives away, 会う, 要る, 或る, or rare in kana.
+
+**Accepted, by name:**
+
+- **うたう** is 歌う also where it is 謳う: 効果をうたう and 平和がうたわれる. Behind と it stays 謳う, 天才とうたわれる.
+- **おごる** is 奢る also in おごらず、謙虚に, 驕る. Behind に and before こと it stays 驕る.
+- **いつか** is 何時か also in 来月のいつか, where the fifth is meant. Only right behind 月 it is 五日.
+- **なんて** is the particle but where a clause begins, and before 言う behind で, に and を. 何て is lost in その人なんて言ってた. In most of the 12 places that the index calls lost,
+  彼無しで生きていくなんて私には, the particle is right.
+- **とる** is 取る also for photographs, 撮る, and measures, 採る. 摂る is left for meals, sleep and the like right in front, and lost in 朝食に何をとりますか and お昼をとった.
+- **つく** is 着く behind に, also where something sticks, 顔についた, and 付く behind が but for lights.
+- **ひく** is 弾く behind an instrument and 轢く behind a vehicle, else 引く, also in 小麦をひいて, 挽く, and 犬をひいたのは彼の車. The passive ひかれる stays 惹かれる.
+- **いやな** is 嫌 also in いやなるほど and いやなかなか, where 否 was right: once in all the texts, against 122 times いやな.
+- **What a second reading found, and is as before**: どうもすいません has 吸う, 理由もなくのぞいた 泣く, こちらをむく 剥く, 皆さんのうち、 家, 日がたつにつれて 立つ, 鼻先をかまれた 擤む, 友達とうたった 謳う and
+  私がおごることにした 驕る. 利息のつく and 効果ありと too, 買い物し、 and
+  そうなり、 have the particle, もう子どもでない 出る, and ドアをおさえて has 抑える first. ごめんね、なんて言わないで has 何て. The list was frozen by then, so that it is not fitted to its judge.
+
+**Left:** ある for 或る, いる for 要る, あった for 会った, 易しい for 優しい, かかる for 罹る and one-off words. Nothing beside them tells which.
+
+**In the other modes** the same: word mode 2.16 won and 0.03 lost, a drag over just the word 2.08 and 0.04. `yarn check:tap-consistency` in four parts of Bocchan gives the same pairs as
+before, 98.2 to 99.5 %, and `yarn sweep:render` no change on 99 chunks, as Bocchan has no markup.
+
+**The furigana sees past markup what stands behind a word.** 申請書く<em>ださい</em> had 申請 and 書く, as the check of a verb of one kana (`BEHIND_PLAIN_FORM`) saw the end of the text at the tag. The
+checks have the rest of the line now. The word that cuts still may not go on over markup. But a verb may, 今 and 生き in 今生き<b>て</b>いれば and not 今生 (`GOES_ON_BEHIND_MARKUP`).
+Accepted: 今生き<b>る</b>人 has 今生, as る does not tell it from 番長い<b>る</b>. No such place was found in 229 sentences.
+
+**Cost.** `lookup.ts` is 4.9 kB longer minified, 2.2 kB zipped, 4.1 of it the list. No query more: 138.1 for a tap in automatic mode before
+and after, 76.4 in word mode. 400 taps, both versions turn about, on a busy machine: 20.0 ms on average, 19.6 before, and in word mode 11.7, 11.3 before. At the listed words 21.9, 21.1
+before, and 14.1, 14.3 before.
 
 ### 来る is read as the form on the page
 

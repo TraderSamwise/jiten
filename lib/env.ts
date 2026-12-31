@@ -26,9 +26,6 @@ export const env = {
   get DEV_SYNC(): boolean {
     return rawEnv.EXPO_PUBLIC_DEV_SYNC === "1";
   },
-  get TURSO_ORG(): string | undefined {
-    return rawEnv.EXPO_PUBLIC_TURSO_ORG || undefined;
-  },
   get SENTRY_DSN(): string | undefined {
     return rawEnv.EXPO_PUBLIC_SENTRY_DSN || undefined;
   },

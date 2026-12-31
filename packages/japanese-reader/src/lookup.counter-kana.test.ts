@@ -180,7 +180,9 @@ describe.skipIf(!hasBothDbs)("何 and what follows it, written in kana", () => {
     ["|なんぼでもある", "何ぼ"],
     ["これなん|ぼや", "何ぼ"],
     ["|なんのためにきたの", "何の"],
-    ["毒でした|なんて", "何て"],
+    // The particle, and 何て where a clause begins.
+    ["毒でした|なんて", "なんて"],
+    ["|なんてきれい", "何て"],
   ])("is one word in %s", async (marked, head) => {
     expect((await tap(marked)).head).toBe(head);
   });
