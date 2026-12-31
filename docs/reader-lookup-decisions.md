@@ -4617,6 +4617,76 @@ spelling too: 澤山 is たくさん. Counts follow their new forms, 三册 さ�
 
 A tap took about a third longer, on average over all of these.
 
+### A word that older books write with a kana less is the word
+
+2026-12-30, JTN-236. 始る had the name はじめ under a tap and nothing over it, 悲む ひ, 恐しい こわ. Older books leave out the
+kana behind the kanji that both 始まる and 始める have, or that 悲しい has. The dictionary lists 750 such spellings beside
+the full ones, 終る, 変る, 落す and 生れる, and most of those were right. The rest is a list now, `short-okurigana.ts`: 164 words by
+their full spelling, of which the short one is made. A word on it is looked up as if the dictionary had the short spelling
+too, for the tap, a drag, the furigana and the marks of saved words.
+
+**A list and no rule.** Made from every common word, the short spellings also give うすまれ for 薄れ, ねかし in 寝しずまる, むなしい
+in 空いっぱい, たやす in 言語に絶す and つよまって for 強って, たって. The authors' own readings say きまる for 定る in all of 11 places,
+うれし for 喜し, いれ for 納れ, and mostly おどす for 驚す. So each word on the list was seen in the texts and read in its
+place, or it is a common word whose short spelling has no other reading that comes to mind. **A wrong entry costs more than
+a missing one**, and only the places can tell which it is.
+
+**Not in the dictionary's tables.** The list reaches phones over the air, an entry can be taken back the same way, and the
+rules below need code in any case.
+
+What keeps it from reaching too far:
+
+- **A listed verb of the same form goes first**, and so does what is listed as it is written: 伝った is 伝う, 集って 集う, 重り おもり and
+  苦み にがみ.
+- **It has to have the form that is on the page.** The furigana takes a word that cannot have the ending where there is no other, and read
+  重たい as かさなたい and 転ず as ころがず.
+- **A verb in す is a noun with する** behind a kanji, a number, katakana or a noun half in kana, and before る: 旋動した, 10％動した, まん延し, 満する.
+- **って and ったら right behind a kanji, katakana, a letter or a number are not of the verb**: 宗教って, 古墳群って, バス停って, 圭助ったら. The
+  dictionary lists neither all nouns nor what is a name, so 立停って and 始って in 芝居始って are given up, 8 places in the books. For the six that are another word as well the
+  dictionary is asked: 汚染って and 体重って, but 二歩退って.
+- **A short spelling cuts no name**: 千明 in 千明すごい, where 明す would be 明かす. おもる, which 重る is by itself, does as before.
+- **A word in kana that can stand behind a name or a noun is not cut**: 明すごい, 明しか and 冷いくら, but 照すごとく and
+  冷いくらい. Nor is a noun half in kana, 延しょう, and 苦めの is にがめの.
+
+**Six short spellings are another word as well**, and that one comes second now: 集る たかる, 懐しい ゆかしい, 染る うつる, 重る おもる,
+退る しさる and 伸す のす. In the older books all 10 places of 集る mean あつまる, all 17 of 懐しい なつかしい, and authors who give a
+reading for 退る have さがる eight times and しさる and すさる once each. In Tatoeba 集る is たかる, once.
+
+**危く is あやうく, "nearly"**, and 危い あぶない: 危く落ちる所. So is it in 危くなる, where あぶなく can be meant.
+
+**Measured** on the built code against master with #272, in automatic mode, the furigana with names and counts off.
+Of all places in the texts where the lookup can come to a spelling on the list:
+
+| text                   | characters | places that change |  taps |
+| ---------------------- | ---------: | -----------------: | ----: |
+| Bocchan                |     40,000 |                  5 |    16 |
+| Older books of Aozora  |  4,973,003 |                667 | 2,223 |
+| Tatoeba, all sentences |  4,742,127 |                  3 |    10 |
+
+- **The author gives the reading at 115 of the places in the books.** 100 are right now and 3 were before. The list was made from the
+  same texts, so new ones will do a little worse. The places in Bocchan and Tatoeba were read one by one, and of the others some 300.
+- All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
+- `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 99.0% in automatic mode.
+- A tap takes as long as before: 7.7 and 7.8 ms in the middle for Bocchan, 5.1 and 5.1 for Tatoeba.
+- 656 names and 348 common nouns that end in a kanji of the list, each before 14 endings such as って, ったら, たち, さん and すごい: a tap on the
+  end of none of them is worse than before, and some 90 are better.
+- 5,727 forms of the words of the list: 5,672 are found. At the others a word that is listed as it is written goes first, 預り and 集って.
+- Seven readers who had not seen the code wrote more than 2,000 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
+  開始って, at 古墳群って, 苦めの and the marks behind ％, at 圭助って and 千明すごい, and at 圭助ったら and 汚染ったら, and at 始るんだ. Each has a rule above and a test.
+
+**Accepted, by name:**
+
+- 集る, 染る and 伸す in the sense of today: ハエが集る, 風邪が染った, 敵を伸した. The other word is second in the popup. 病気が重る,
+  おもる, and 重って said for 重い.
+- A noun in kana and kanji that the dictionary does not have so, before する: せん動した has うごか, よう融した とか.
+- A name before kana that the rules do not know, 静って名前, 哀もいる and 美加るすだった, and a kanji by itself before って, この群って.
+- 群れている is marked for a saved 群がる as well.
+- 立停った has とま, and is たちどまった. 和伸すごい keeps its name under a tap, but has のば over 伸. 雑った is not on the list, since まじ and まざ are both said, and 雑って is ざつ today.
+- Of 塞る, 転る, 明す, 覚す and others the authors sometimes read another word: つまった for 塞った, かえって for 転って.
+
+**Left out:** a kana missing inside a compound, 聞返す and 生残る, some 270 places. 減す, which is 減 げん with する: 加減する, 10％減した. 定る きまる, 納る, 喜しい and 驚す, which are read as another word
+than the one that their kana make. 連る, 親む, 温る, 薄る and 寝す, which take apart 連れって, 母親みたい, 生温い, 薄れ and 寝しずまる.
+
 ### A tap does not answer with the end of the word before it
 
 A tap takes the longest word around it, and that word could begin inside the one before:

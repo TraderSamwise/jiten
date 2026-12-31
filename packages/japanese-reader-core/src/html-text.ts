@@ -51,7 +51,8 @@ const BLOCKS =
   "address|article|aside|blockquote|body|center|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|" +
   "footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul";
 
-const BREAKS_LINE = new RegExp(`^(?:br|t[dh]|${BLOCKS})$`, "i");
+/** The names of tags that end a line. */
+export const BREAKS_LINE = new RegExp(`^(?:br|t[dh]|${BLOCKS})$`, "i");
 
 /**
  * The character that stands at `at` or next behind it, past tags and readings, and past spaces with one in front.

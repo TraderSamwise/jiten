@@ -387,7 +387,7 @@ On tap in the reader:
 3. `smartLookupWithOffset()` finds the best dictionary match around that position, using deinflection for conjugated verbs; `autoLookupWithOffset()` weighs names against it
 4. `selectionLookup()` handles drag-selected text, expanding boundaries to find longer matches
 5. `nameLookup()` searches the extended DB for proper nouns (when name mode is enabled)
-6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者
+6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者. A word that older books write with a kana less, 始る, is looked up as 始まる, from the list in `short-okurigana.ts`; the furigana and the marks of saved words use it too
 7. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
 
 The scoring that picks _which_ match and _which_ entry — and the furigana
