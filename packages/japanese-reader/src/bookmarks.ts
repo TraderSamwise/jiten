@@ -27,8 +27,15 @@ import {
   withoutShortRivals,
 } from "./short-okurigana";
 import { mayBeSuffixAndMore } from "./suffix-behind-noun";
+import { makeWordBoundaries } from "./word-boundaries";
 import type { ReaderBookmarkMembership } from "./types";
-import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
+import {
+  bareKunReadings,
+  entriesMeantBy,
+  entryInflects,
+  isClearlyFormOf,
+  isPhraseAsWritten,
+} from "./usage";
 import {
   isGreeting,
   isSeveralWordsHere,
@@ -373,13 +380,22 @@ export interface KnownSurfaces {
   isForm: (surface: string) => boolean;
   /** Whether it is a common word as it is written, 事故. */
   isCommon: (surface: string) => boolean;
+  /** Whether a word in kana is cut out of the words of the page, 蟇 がま in 全てがまた, by the division that a tap asks. */
+  isCutOut: (text: string, start: number, end: number) => boolean;
 }
 
-const NOTHING_KNOWN: KnownSurfaces = { isForm: () => false, isCommon: () => false };
+const NOTHING_KNOWN: KnownSurfaces = {
+  isForm: () => false,
+  isCommon: () => false,
+  isCutOut: () => false,
+};
 
 /** Kana that look like a word around ない and こと: 時間|が|ない is no がな, 大事|は|ない no はな, 彼女|の|こと no のこ and ない|です no ないで. */
 const CUTS_NAI_OR_KOTO =
   /^(?:ないで(?=す(?![まみむめん]))|[はが]な(?=い|く(?!て?る)|か[っろ]|け[れり])|のこ(?=と))/;
+
+/** A longer stretch of text is divided in parts around a word, as a tap does it, and not anew for each of its words. */
+const DIVIDED_AS_ONE = 60;
 
 /** How many kana an ending has at most before the split need not look for it, なければ. */
 const LONGEST_ENDING = 5;
@@ -515,7 +531,8 @@ export function segmentRun(
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
-        score = size * size;
+        // One that is cut out of others is worse than its letters: 全て|が|また, and not 全て|がま|た.
+        score = size > 1 && known.isCutOut(text, i, i + length) ? size - 0.1 : size * size;
       else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];
@@ -1214,6 +1231,7 @@ export async function analyseHtmlForBookmarks(
   };
 
   const isFormOf = new Map<string, boolean>();
+  const boundariesOf = new Map<string, ReturnType<typeof makeWordBoundaries>>();
   const known: KnownSurfaces = {
     isForm: (surface) => {
       const isForm =
@@ -1225,6 +1243,23 @@ export async function analyseHtmlForBookmarks(
         );
       isFormOf.set(surface, isForm);
       return isForm;
+    },
+    isCutOut: (text, start, end) => {
+      const surface = text.slice(start, end);
+      if (!/^[ぁ-ゖー]+$/.test(surface)) return false;
+      const isShort = text.length <= DIVIDED_AS_ONE;
+      const from = isShort ? 0 : Math.max(0, start - 15);
+      const part = isShort ? text : text.slice(from, start + 20);
+      const boundaries = boundariesOf.get(part) ?? makeWordBoundaries(part);
+      boundariesOf.set(part, boundaries);
+      const span = [start - from, end - from] as const;
+      if (!boundaries.crosses(...span) || boundaries.isWordInWord(...span)) return false;
+      const found = readingsOf(surface);
+      const isPhrase = found.some(({ reasons, entries: all }) =>
+        isPhraseAsWritten(surface, reasons, all, () => boundaries.leavesWords(...span)),
+      );
+      const isCommon = found.some(({ entries: all }) => all.some((entry) => entry.common));
+      return boundaries.isCut(...span, isPhrase, isCommon);
     },
     isCommon: (surface) =>
       (wordRows.get(surface) ?? []).some((row) => commonEntryIds.has(row.entryId)),

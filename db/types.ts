@@ -159,7 +159,10 @@ export interface WordList {
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Its words and kanji. */
   entryCount?: number;
+  /** How many of these are kanji. */
+  kanjiCount?: number;
   studyProgress?: { learned: number; learning: number; unlearned: number };
 }
 

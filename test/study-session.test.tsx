@@ -1116,7 +1116,7 @@ describe("clearing the statistics", () => {
   it.each([
     ["srs", /goes back to new/],
     ["simple_srs", /goes back to new/],
-    ["add_order", /starts again from its first word/],
+    ["add_order", /starts again from its first card/],
   ] as const)("says what it resets and what stays, and keeps that (%s)", async (mode, resets) => {
     const bench = await openBench({ mode, words: 3 });
     await openStudy();
