@@ -81,7 +81,10 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
   ];
 }
 
-/** Words that the JLPT list has as easier than 胸, 写生, 舞台 and 首相, though each is by far the rarer. */
+/**
+ * Words whose level is wrong in the dictionary, as it comes in part from a list of frequencies: easier than 胸, 写生,
+ * 舞台 and 首相, though each is by far the rarer. To go when a new dictionary has them right.
+ */
 const RARER_THAN_LISTED = new Set(["棟", "射精", "部隊", "殊勝"]);
 
 /**
