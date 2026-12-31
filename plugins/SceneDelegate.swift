@@ -41,8 +41,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidDisconnect(_ scene: UIScene) {
-    // The app delegate keeps the window, and React Native in it, for the next scene.
-    window?.windowScene = nil
+    // The app delegate keeps the window, and React Native in it, for the next scene. That one
+    // may have taken it already.
+    if window?.windowScene === scene { window?.windowScene = nil }
     window = nil
   }
 

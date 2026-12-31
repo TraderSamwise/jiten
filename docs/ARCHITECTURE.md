@@ -67,13 +67,14 @@ app at launch unless a scene owns its window. Expo SDK 54 does not do that:
 
 - `plugins/with-ios-scene-life-cycle.js` declares the scene in `Info.plist`, takes the start of
   React Native out of `AppDelegate.swift` and adds `plugins/SceneDelegate.swift`, which starts it.
-  Prebuild stops if Expo's `AppDelegate.swift` is no longer the one of SDK 54
+  Prebuild stops if Expo's `AppDelegate.swift` no longer makes the window as in SDK 54
 - iOS can take the scene from an app in the background and give it a new one later. The window is
   kept for it, as a second start would put a second app into the same process
 - `eas.json` names the build image with Xcode 27, since `sdk-54` has Xcode 26. The two belong
   together: with that image and without the plugin the app crashes at launch, as build 24 did
-- Expo has this itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`. Remove both
-  files with that upgrade
+- Expo has this itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`, but started
+  React Native twice there as of 58.1.5 (expo/expo#55145). Once that is fixed, the upgrade can
+  take away both files, the test, the line in `app.config.js` and the name of the image
 
 ## Monorepo Packages
 

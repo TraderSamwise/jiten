@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import plist from "@expo/plist";
 import { compileModsAsync, IOSConfig } from "expo/config-plugins";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
@@ -58,8 +59,20 @@ it("lets a scene own the window, also when run over its own result", async () =>
     expect(appDelegate).toContain("reactNativeFactory = factory");
     expect(appDelegate).toContain("RCTLinkingManager.application(app, open: url");
 
-    expect(read("Info.plist")).toContain("<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>");
-    expect(read("SceneDelegate.swift")).toContain("@objc(SceneDelegate)");
+    // As in the template of Expo SDK 58. iOS passes over a misspelt key, and stops the app.
+    expect(plist.parse(read("Info.plist")).UIApplicationSceneManifest).toEqual({
+      UIApplicationSupportsMultipleScenes: false,
+      UISceneConfigurations: {
+        UIWindowSceneSessionRoleApplication: [
+          {
+            UISceneConfigurationName: "Default Configuration",
+            UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate",
+          },
+        ],
+      },
+    });
+    expect(read("SceneDelegate.swift")).toMatch(/^class SceneDelegate: .*UIWindowSceneDelegate/m);
+    expect(read("SceneDelegate.swift")).toContain("factory.startReactNative(");
     expect(compiledFiles()).toHaveLength(1);
   }
 });
