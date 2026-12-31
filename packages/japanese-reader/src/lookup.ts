@@ -1109,6 +1109,11 @@ interface FoundAt {
   start: number;
 }
 
+/** あんなに, さては and なあに, which are more than a word and a particle. それは, それも and なにを are not. */
+function isMoreThanItsFront(word: ReaderDictEntry, front: ReaderDictEntry): boolean {
+  return hasPos(word, /^(adv|conj|int)$/) && !hasPos(word, /^prt$/) && !hasPos(front, /^pn$/);
+}
+
 /**
  * Whether the shorter of two answers is only the front of the longer, where a sentence begins: へ of へえ and
  * 芝 of しばし, which score more as they are common. それ of それは is not, as it leaves a particle, nor is もう
@@ -1128,7 +1133,9 @@ async function cutsWordAtStart(
   // That of a quotation stands there too: 今日は！　とすぼめた is not 賭す.
   if (front === "と") return false;
   const left = word.slice(front.length);
-  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) return false;
+  if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) {
+    if (!isMoreThanItsFront(longer.entries[0], shorter.entries[0])) return false;
+  }
   // この子 and その木 in kana are not 海鼠子 and その気.
   if (/^[こそあど]の$/.test(front)) return false;
 

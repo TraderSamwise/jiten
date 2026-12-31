@@ -69,10 +69,31 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     expect(show(found[0])).toBe("もうすぐ もう直ぐ");
   });
 
+  // An adverb, a conjunction or a cry is more than a word and a particle (JTN-248).
+  it.each([
+    ["あんなに若くして死ななかったなら。", "あんなに あんなに"],
+    ["あとで電話します。", "あとで 後で"],
+    ["さては、二心を抱いたな。", "さては さては"],
+    ["よもや彼は来るまい。", "よもや よもや"],
+    ["ちと夜風に当たりたい。", "ちと 些と"],
+    ["なあに、大丈夫だ。", "なあに なあに"],
+    ["ははは、そうか。", "ははは ハハハ"],
+    ["しかるに彼は驚かない。", "しかるに 然るに"],
+  ])("is whole though it ends like a particle: %s", async (text, expected) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
+      expect(await tap(text, "彼は来た。", lookup)).toBe(expected);
+  });
+
   it.each([
     ["それは彼の家だ。", "それ 其れ"],
     ["これはペンです。", "これ 此れ"],
     ["ここに座ってもいいですか。", "ここ 此処"],
+    ["それも悪くない。", "それ 其れ"],
+    ["それと、もう一つ。", "それ 其れ"],
+    ["なにを言う。", "なに 何"],
+    ["どれも同じだ。", "どれ 何れ"],
+    ["ぼくが行く。", "ぼく 僕"],
+    ["ものを考える。", "もの もの"],
     ["その事故は昨日のことだ。", "その 其の"],
     ["ひどい風が吹いている。", "ひどい 酷い"],
     ["できましたら、切手を下さい。", "できました 出来る"],
