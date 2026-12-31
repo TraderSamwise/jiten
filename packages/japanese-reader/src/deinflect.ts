@@ -1370,6 +1370,15 @@ const RULES: DeinflectRule[] = [
 
 // ─── Deinflection algorithm ───
 
+/** In the order of the table, which decides what a form is found as first. */
+const RULES_BY_LAST_LETTER = new Map<string, DeinflectRule[]>();
+for (const rule of RULES) {
+  const last = rule.from.slice(-1);
+  const rules = RULES_BY_LAST_LETTER.get(last);
+  if (rules) rules.push(rule);
+  else RULES_BY_LAST_LETTER.set(last, [rule]);
+}
+
 /**
  * The mask an unconstrained candidate carries: the surface as written, and the
  * handful of rules whose output is not a word class at all.
@@ -1482,7 +1491,7 @@ export function deinflect(word: string): DeinflectCandidate[] {
 
   for (let i = 0; i < results.length; i++) {
     const current = results[i];
-    for (const rule of RULES) {
+    for (const rule of RULES_BY_LAST_LETTER.get(current.word.slice(-1)) ?? []) {
       if (!current.word.endsWith(rule.from)) continue;
       const stemLen = current.word.length - rule.from.length;
       if (stemLen + rule.to.length <= 0) continue;
