@@ -281,3 +281,33 @@ describe.skipIf(!hasBothDbs)("a word is not cut by a longer piece beside it (JTN
     expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
   });
 });
+
+describe.skipIf(!hasBothDbs)("a suffix that the page reads as one is marked (JTN-292)", () => {
+  const ruby = (text: string) => text.replace(/(\S+?)《(.+?)》/g, "<ruby>$1<rt>$2</rt></ruby>");
+  /** What is marked for every entry that is written `word`, on a page with these readings. */
+  const marksOf = async (page: string, word: string) => {
+    const saved = new Set(
+      dict!
+        .prepare("SELECT entry_id FROM kanji WHERE text = ?")
+        .all(word)
+        .map((row) => (row as { entry_id: number }).entry_id),
+    );
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${ruby(page)}</p>`, {
+      version: "test",
+      hasEntryId: (id) => saved.has(id),
+    });
+    return placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length)));
+  };
+
+  it.each([
+    ["小林《こばやし》 君《くん》たちは元気だ。", "君", ["君"]],
+    ["会議《かいぎ》 時《じ》には話す。", "時", ["時"]],
+    ["戦争《せんそう》 中《ちゅう》には物価が上がる。", "中", ["中"]],
+    // きみたち and ときには are the words of the dictionary.
+    ["君《きみ》たちは元気だ。", "君たち", ["君たち"]],
+    ["時《とき》には失敗する。", "時には", ["時には"]],
+    ["君たちは元気だ。", "君たち", ["君たち"]],
+  ])("%s has a mark for %s", async (page, word, expected) => {
+    expect(await marksOf(page.replaceAll("》 ", "》"), word)).toEqual(expected);
+  });
+});

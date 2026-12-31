@@ -26,6 +26,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
+import { mayBeSuffixAndMore } from "./suffix-behind-noun";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import {
@@ -575,6 +576,7 @@ function confirmRuns(
   partsOfPhrase: (token: string, before: string) => PhrasePart[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
   known: KnownSurfaces,
+  isReadSo: (surface: string, reading: string) => boolean,
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
@@ -622,6 +624,15 @@ function confirmRuns(
     let at = 0;
     const isWordHere = (piece: string, before: string, after: string) =>
       isWord(piece, before || inFront, after);
+    /** 君 and たち, where the page shows くん over it: 君たち is きみたち. So 中 and には, 上 and では and 時 and には. */
+    const suffixAndMore = (start: number, word: string, after: string): number[] | null => {
+      if (!isKanjiChar(word[0]) || !mayBeSuffixAndMore(word, after)) return null;
+      const readings = rubies.flatMap(
+        (ruby) => shownReading(chars, ruby, start, word.length) ?? [],
+      );
+      if (readings.length === 0 || readings.some((reading) => isReadSo(word, reading))) return null;
+      return [1, ...segmentRun(chars.slice(start + 1, start + word.length), isWord)];
+    };
     const lengths = segmentRun(chars, isWordHere, known);
     let from = 0;
     const words = lengths.flatMap((length) => {
@@ -632,7 +643,9 @@ function confirmRuns(
         runText.slice(end),
       ];
       from = end;
-      return lengthsOfIruKa(word, before, after) ?? [length];
+      return (
+        lengthsOfIruKa(word, before, after) ?? suffixAndMore(end - length, word, after) ?? [length]
+      );
     });
     for (const length of words) {
       const token = runText.slice(at, at + length);
@@ -1176,6 +1189,12 @@ export async function analyseHtmlForBookmarks(
     isCommon: (surface) =>
       (wordRows.get(surface) ?? []).some((row) => commonEntryIds.has(row.entryId)),
   };
+  const isReadSo = (surface: string, reading: string) =>
+    readingsOf(surface).some(({ word, entries: all }) =>
+      all.some(({ kana }) =>
+        kana.some(({ text }) => toHiragana(readingOfForm(surface, word, text) ?? "") === reading),
+      ),
+    );
   const occurrences = confirmRuns(
     html,
     runs,
@@ -1184,6 +1203,7 @@ export async function analyseHtmlForBookmarks(
     partsOfPhrase,
     refusedAt,
     known,
+    isReadSo,
   );
 
   return {
