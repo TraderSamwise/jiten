@@ -88,18 +88,21 @@ const TAKES_SORE_NI = beginsWithAny([
 
 /** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
 const SEVERAL_INSIDE_CLAUSE = new Set(
-  "ところが ところで すると それに そこで それで 所が 所で いいから ということは".split(" "),
+  "ところが ところで すると それに そこで それで 所が 所で ということは".split(" "),
 );
-/** Adverbs that are one word behind these too: 月夜はことに低い, 彼女時には怒る, だから時には and 厳しく時には, not 行く時には. */
+/** Adverbs that are one word behind these too: 月夜はことに低い, 彼女時には怒る, だから時には and 笑って時には, not 行く時には. */
 const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
 const BEFORE_ADVERB =
-  /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また|から|けれ?ど|だって|ながら|しく)$/;
+  /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また|から|けれ?ど|だって|ながら|[しるかな]く|て|[ただ]り)$/;
 
 /** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
 const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
   // Only the cry 「何を！」 and 「何を、生意気な」 is one word.
   何を: (before, after) =>
     /\p{L}$/u.test(before) || !(ENDS_CLAUSE.test(after) || after.startsWith("、")),
+  // どれでもいいから, and not とにかくいいから.
+  いいから: (before) =>
+    /[\p{L}\p{N}]$/u.test(before) && !/(?:とにかく|早く|まあ|さあ)$/.test(before),
   // これ、なんですか, and not そうなんです, おしゃれなんです and これなんです.
   なんです: (before, after) =>
     /(?:^|[^\p{L}]|[はが])$/u.test(before) || (/[こそあど]れ$/.test(before) && /^か/.test(after)),
@@ -111,14 +114,14 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
   // 何と言いますか, and not 何と美しい, 何といい天気 and 何と申し込みが.
   何と: (_, after) =>
-    /^(?!(?:言|い)っても|言[葉語]|申し?込)(?:[言云仰呼読申答書]|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
+    /^(?!(?:言|い)っても|言[葉語]|申し?込)(?:[言云仰呼読申書]|答(?!え[がはもの])|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
       after,
     ),
   // お忙しいところを, 遠いところを and 寒いところをわざわざ are one.
   ところを: (before, after) =>
     !/(?:遠い|忙しい)$/.test(before) &&
     !/[おご御][^、。「」]{1,6}[いのな中]$/.test(before) &&
-    !/^、?(?:わざわざ|お越|ありが|有り?難|す[みい]ま|済みま|申し訳|恐れ|失礼|ごめん|ご足労)/.test(
+    !/^、?(?:わざわざ|お越|ありが|有り?難|す[みい]ま|済みま|申し訳|恐れ|失礼|ごめん|ご[足苦]労|お?待た)/.test(
       after,
     ),
   // 時間がないからだ and 母からだった, and not 弱いからだを and からだと心.
@@ -379,9 +382,10 @@ const LONGEST_CUT = 5;
 const NO_WORD_BEGINS = new RegExp(
   "(?<=[をも々\\p{Script=Han}ァ-ヶー])しに(?=[いきで]|く[るれ]|\\p{Script=Han})|" +
     "(?<=[をがもはにくり々\\p{Script=Han}ァ-ヶー])しそう|" +
-    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)(?<!和風|洋風|白|鶏|野菜|昆布|節|骨|ガラ)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
+    "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)(?<!和風|洋風|中華|顆粒|煮干し?|白|鶏|野菜|昆布|節|骨|ガラ)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
     "(?:何|なん)と(?=言(?:[いえわお]|っ(?!ても))|い(?:いま|いた[いく]|[えわお]|っ(?:た|て(?!も))))|" +
-    "(?<=いる)か(?:[にえ]|いない|も(?!し|知れ[なまず])|ら[いうすさそ])|" +
+    "(?<=いる)か(?:に(?=[見みもよつ驚感])|え(?=[^\\p{L}]|$)|いない|も(?!し|知れ[なまず]|[めがを])|" +
+    "ら(?:い(?=[いけくつまろ])|う(?=ま)|す(?=[ぐべっこ])|さ(?=[^\\p{L}]|$)|そ(?=[うれのこ])))|" +
     `につい(?=た(?!め)|て${GOES_ON_AS_VERB.source.slice(1)})`,
   "uy",
 );
