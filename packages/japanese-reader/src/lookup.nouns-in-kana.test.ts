@@ -100,6 +100,29 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     expect(spelled(dragged[0])[0]).toBe(expected);
   });
 
+  it.each([
+    ["した。", "減少"],
+    ["しつつある。", "減少"],
+    ["しはじめる。", "減少"],
+    ["しそうだ。", "減少"],
+    ["すべきだ。", "減少"],
+    ["が起きた。", "現象"],
+    ["しか見えない。", "現象"],
+    ["すべてを見た。", "現象"],
+  ])(
+    "げんしょう before %s is first %s, in a tap and in a drag over the noun",
+    async (after, first) => {
+      const [found] = await autoLookupWithOffset(`げんしょう${after}`, 0, dict, ext);
+      expect(spelled(found.entries)[0]).toBe(first);
+      const dragged: ReaderDictEntry[][] = [];
+      await selectionLookup("げんしょう", dict, ({ entries }) => dragged.push(entries), {
+        suffix: after,
+        extendedDb: ext,
+      });
+      expect(spelled(dragged[0])[0]).toBe(first);
+    },
+  );
+
   it("leaves one kana alone, which is seldom a noun", async () => {
     const first = async (text: string, at: number) =>
       spelled((await smartLookupWithOffset(text, at, dict, ext))[0].entries)[0];

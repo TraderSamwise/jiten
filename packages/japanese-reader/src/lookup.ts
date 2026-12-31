@@ -390,6 +390,9 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   return score;
 }
 
+/** する right behind a noun, in げんしょう|しつつ and a drag over げんしょう of げんしょうした. Not しか, したがって and すべて. */
+const SURU_BEHIND = /^(?:し(?![かもん]|たが[っい])|す(?:る|れ|べき)|さ[せれ]|せ[ずぬよ]|でき|出来)/;
+
 function sortEntriesForMatchedSurface(
   entries: ReaderDictEntry[],
   matchedText: string,
@@ -404,7 +407,7 @@ function sortEntriesForMatchedSurface(
     entries,
     word,
     (entry) => scoreEntryForMatchedSurface(entry, context),
-    word !== matchedText,
+    word !== matchedText || SURU_BEHIND.test(after),
   );
 }
 
