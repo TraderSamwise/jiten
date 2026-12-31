@@ -238,30 +238,56 @@ export function readingAsSuffix(
 }
 
 /**
- * 通り and 振り where they are どおり and ぶり: right behind a noun, 時刻通り, 昔通り and 混雑振り, and what follows is no form of
- * 通る or 振る. A number counts とおり and ふり, 三通り, and 昨日通りで is a street. Behind 振り one kanji is what is swung, 首振り.
+ * A noun before 通り: it ends in a kanji, but not in a number, 三通り and 全通り, or a day, 昨日通りで, or it
+ * is in katakana or one of a few in kana.
  */
-const VOICED_BEHIND: ReadonlyMap<string, { reading: string; before: RegExp; behind: RegExp }> =
-  new Map([
-    [
-      "通り",
-      {
-        reading: "どおり",
-        before:
-          /(?:[々\p{Script=Han}](?<![〇一二三四五六七八九十百千万億何数幾今日朝晩夜夕])|[ァ-ヺ][ァ-ヺー]+|見かけ|見掛け|言いつけ)$/u,
-        behind: /^(?!そう|ながら|ま[すし])/,
+const BEFORE_DOORI =
+  /(?:[々\p{Script=Han}](?<![〇一二三四五六七八九十百千万億壱弐参何数幾全限風今朝晩夜夕]|[今昨明毎先翌]日)|[ァ-ヺ][ァ-ヺー]+|\p{Script=Han}[りみきけ]|見かけ|言いつけ|決まり)$/u;
+/** 通る and not a suffix: 審査通りやすい, but 時間通りにくる. */
+const FORM_OF_TORU =
+  /^(?:そう|ながら|つつ|ま[すしせく]|た[いがく]|やす|易|にく[いかくそ]|づら|次第|さえ|かけ|かか)/;
+/** Behind these 通り is the street, if somebody is on it or comes out to it: 先週通りで and 突然通りに出た, but 昨年通りに. */
+const TIME_OR_ADVERB =
+  /(?:[先今来毎][週月年]|去年|昨年|最近|夜中|午[前後]|夕方|当時|この前|突然|結局|一歩|全員|彼女?)$/;
+const ON_THE_STREET = /^(?:[でを]|に[出飛])/;
+
+const LENGTH_BEFORE_BURI =
+  /(?:[0-9０-９〇一二三四五六七八九十百千何数半ヵヶカケか](?:日|月|年|週間?|時間|分|年間)|久)$/;
+/** 語り, はたらき and やり, but not 思い切り, where 振り is a form of 振る. */
+const STEM_BEFORE_BURI = /(?:\p{Script=Han}(?<!切)[りき]|(?:はた|働)らき|やり)$/u;
+/** 混雑 and 逃走, but not what is swung or given, 竹刀, 片手 and 番号, nor 数回 and 時々. */
+const NOUN_BEFORE_BURI =
+  /\p{Script=Han}{2}(?<![〇一二三四五六七八九十百千万億何数幾回度手刀剣棒旗腰首尻号題下])$/u;
+const PARTICLE_BEHIND_BURI = /^(?:[のにだでをがはと]|も(?!ぎ))/;
+const BEHIND_LENGTH = /^(?:$|[^\p{Script=Han}ぁ-ゖ]|[よね]|[くぐ]らい|じゃ|か(?![ざぶえけ]))/u;
+
+/** Whether 通り and 振り are どおり and ぶり here, right behind a noun: 時刻通り, 昔通り and 混雑振り. */
+const VOICED_BEHIND_NOUN: ReadonlyMap<
+  string,
+  { reading: string; isHere: (before: string, behind: string) => boolean }
+> = new Map([
+  [
+    "通り",
+    {
+      reading: "どおり",
+      isHere: (before, behind) =>
+        BEFORE_DOORI.test(before) &&
+        !FORM_OF_TORU.test(behind) &&
+        !(TIME_OR_ADVERB.test(before) && ON_THE_STREET.test(behind)),
+    },
+  ],
+  [
+    "振り",
+    {
+      reading: "ぶり",
+      isHere: (before, behind) => {
+        const goesOn = PARTICLE_BEHIND_BURI.test(behind);
+        if (LENGTH_BEFORE_BURI.test(before)) return goesOn || BEHIND_LENGTH.test(behind);
+        return goesOn && (STEM_BEFORE_BURI.test(before) || NOUN_BEFORE_BURI.test(before));
       },
-    ],
-    [
-      "振り",
-      {
-        reading: "ぶり",
-        before:
-          /(?:\p{Script=Han}{2}(?<![〇一二三四五六七八九十百千万億何数幾])|[0-9０-９ヵヶカケか][日月年]|久|[ァ-ヺ][ァ-ヺー]+|[\p{Script=Han}ぁ-ゖ][りき])$/u,
-        behind: /^(?:$|[^\p{Script=Han}ぁ-ゖ]|[のにだでをがはと]|も(?!ぎ))/u,
-      },
-    ],
-  ]);
+    },
+  ],
+]);
 
 /** どおり or ぶり for 通り or 振り on its line, null where it is no suffix. The furigana and a tap ask it. */
 export function readingBehindNoun(
@@ -269,9 +295,8 @@ export function readingBehindNoun(
   before: () => string,
   behind: string,
 ): string | null {
-  const voiced = VOICED_BEHIND.get(word);
-  if (!voiced?.behind.test(behind)) return null;
-  return voiced.before.test(before()) ? voiced.reading : null;
+  const voiced = VOICED_BEHIND_NOUN.get(word);
+  return voiced?.isHere(before(), behind) ? voiced.reading : null;
 }
 
 /** Nothing but particles, a plural, or の and a word all in kanji. */

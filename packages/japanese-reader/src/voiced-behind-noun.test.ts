@@ -11,6 +11,7 @@ import {
   resolveFuriganaBatch,
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import { readingBehindNoun } from "./suffix-behind-noun";
 import type { LookupResult } from "./types";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
@@ -44,6 +45,44 @@ async function onPage(
   return page.split(`<ruby>${kanji}<rt>`)[1]?.split("</rt>")[0];
 }
 
+describe("the word in front of 通り and 振り", () => {
+  const reading = (marked: string) => {
+    const [before, word, behind] = marked.split("|");
+    return readingBehindNoun(word, () => before, behind);
+  };
+
+  it.each([
+    "段取り|通り|に進む",
+    "春日|通り|を歩く",
+    "昨年|通り|に行う",
+    "時間|通り|にくる",
+    "三日|振り|だ",
+    "５分|振り|に会う",
+    "活躍|振り|を見る",
+    "はたらき|振り|が",
+  ])("is one that voices it in %s", (marked) => expect(reading(marked)).not.toBeNull());
+
+  it.each([
+    // Forms of 通る and 振る.
+    "審査|通り|やすい",
+    "電波|通り|にくい",
+    "電話|通り|次第",
+    "ボトルをしっかり|振り|、泡立てる",
+    "数回|振り|、置く",
+    "塩胡椒|振り|、焼く",
+    "思い切り|振り|が",
+    // What is swung or given.
+    "バット|振り|の練習",
+    "竹刀|振り|を",
+    "番号|振り|の",
+    // Ways, and the street.
+    "全|通り|試した",
+    "先週|通り|で会った",
+    "突然|通り|に飛び出した",
+    "毎日|通り|を歩く",
+  ])("is none in %s", (marked) => expect(reading(marked)).toBeNull());
+});
+
 describe.skipIf(!hasBothDbs)("a word that is voiced as a suffix", () => {
   it.each([
     ["列車は時刻[通り]に出た。", "どおり"],
@@ -63,7 +102,7 @@ describe.skipIf(!hasBothDbs)("a word that is voiced as a suffix", () => {
     ["三十[通り]ある。", "とおり"],
     ["車がガラガラ[通り]そうだ。", "とおり"],
     ["市バスの混雑[振り]は大変だ。", "ぶり"],
-    ["彼のスター[振り]を見た。", "ぶり"],
+    ["半年[振り]くらいだ。", "ぶり"],
     ["１ヵ月[振り]の受診だ。", "ぶり"],
     ["彼の語り[振り]は静かだ。", "ぶり"],
     ["バットの[振り]が速い。", "ふり"],
