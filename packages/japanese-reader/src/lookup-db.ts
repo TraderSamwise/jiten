@@ -389,6 +389,23 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
   }
 }
 
+/** The names spelled like one of `spellings`, those that people were seen with first. None where that fails. */
+export async function namesSpelledAs(
+  db: ReaderSqlDb,
+  spellings: string[],
+): Promise<{ kanji: string; kana: string }[]> {
+  try {
+    const freq = (await hasNameFreqColumn(db)) ? "name_freq IS NULL, name_freq DESC, " : "";
+    return await db.getAllAsync<{ kanji: string; kana: string }>(
+      `SELECT kanji, kana FROM names WHERE kanji IN (${spellings.map(() => "?").join(",")})
+       ORDER BY ${freq}length(kanji) DESC, id`,
+      spellings,
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function getKanjiAsync(
   db: ReaderSqlDb,
   literal: string,
