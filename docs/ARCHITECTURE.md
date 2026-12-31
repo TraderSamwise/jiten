@@ -2212,7 +2212,7 @@ A page cannot read GitHub's release files, and the relay that it used for them w
 - **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
 - **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
 - **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
-- **The files of the version before stay** for the length of one version, for whoever is downloading them. `kept.json` there names them.
+- **The files of the version before stay** for the length of one version, for whoever is downloading them, and after a run that broke off those that it kept as well. `kept.json` there names them.
 - **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token comes from the template "Edit Cloudflare Workers", for the account that has `jiten.tokyo` and for that zone: it has to change Workers and their routes. Before anything is uploaded the script only sees whether it can read.
 - **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
 - **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.

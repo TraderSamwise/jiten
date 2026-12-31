@@ -52,7 +52,7 @@ describe("publish-dict.mjs", () => {
   let websiteAnswers: typeof answers;
   let access: Record<string, string>;
   /** How the name of the website's host cannot be looked up, and how many requests fail for it. */
-  let unknownName: { code: string; requests: number } | null;
+  let unknownName: { code: string; requests: number; of?: string } | null;
   const at = (...parts: string[]) => path.join(dir, ...parts);
 
   beforeEach(async () => {
@@ -200,7 +200,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
          let left = ${unknownName.requests};
          const ask = fetch;
          globalThis.fetch = async (url, options) => {
-           if (url.includes("/website/") && left-- > 0) throw new TypeError("fetch failed", { cause: unknown() });
+           if (url.includes("${unknownName.of ?? "/website/"}") && left-- > 0) throw new TypeError("fetch failed", { cause: unknown() });
            return ask(url, options);
          };`
       : "";
@@ -566,6 +566,21 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(status).toBe(0);
       expect(output.match(/The name is new/g)).toHaveLength(1);
       expect(fs.readFileSync(at("website", "kept.json"), "utf8")).toBe("[]");
+    });
+
+    it("waits no longer than usual for a name that is known, and says what is wrong", async () => {
+      expect((await publish()).status).toBe(0);
+      fs.rmSync(at("uploads.log"));
+      const next = (version: number) =>
+        manifest({ extended: { version, sizeBytes: sizeOf("dictionary-extended.db") } });
+      next(6);
+      unknownName = { code: "ENOTFOUND", requests: 1000, of: `${address()}/dictionary-course.db` };
+      await refuses("dictionary-course.db: no answer (getaddrinfo ENOTFOUND).");
+      unknownName.of = `${address()}/dictionary-extended.db`;
+      const { status, output } = await publish();
+      expect(status).toBe(1);
+      expect(output).toContain("(35/36) dictionary-extended.db: no answer (getaddrinfo ENOTFOUND)");
+      expect(output).not.toContain("The name is new");
     });
 
     it("goes there alone if GitHub has every file", async () => {

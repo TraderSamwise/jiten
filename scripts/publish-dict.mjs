@@ -262,15 +262,16 @@ function requireNewForTheWebsite(manifest, onWebsite) {
       throw isAnother(entry, onWebsite);
 }
 
-async function requirePublished(file, urls, expected, isForPages) {
-  for (let attempt = 1; ; attempt++) {
+/** With `isNewName` it can take long until the address is known, which is no failure. */
+async function requirePublished(file, urls, expected, { isForPages, isNewName } = {}) {
+  for (let attempt = 1, unknown = 0; ; ) {
     const wrong = await whatDiffers(urls, expected, isForPages);
     if (!wrong) return console.log(`  ✓ ${file}`);
-    const isUnknownName = wrong.includes("ENOTFOUND");
-    if (attempt >= (isUnknownName ? NAME_ATTEMPTS : ATTEMPTS))
+    const isUnknown = !!isNewName && wrong.includes("ENOTFOUND");
+    if (isUnknown ? ++unknown === NAME_ATTEMPTS : attempt === ATTEMPTS)
       throw new Refusal(`${urls.join(" + ")} is not what was uploaded: ${wrong}.`);
-    if (!isUnknownName) console.log(`  (${attempt}/${ATTEMPTS}) ${file}: ${wrong}`);
-    else if (attempt === 1)
+    if (!isUnknown) console.log(`  (${attempt++}/${ATTEMPTS}) ${file}: ${wrong}`);
+    else if (unknown === 1)
       console.log("  The name is new and not known here yet. That can take half an hour...");
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
@@ -352,7 +353,8 @@ try {
     const isUnfinished = !!before && FILES.some(({ of }) => of(before)[0] !== of(published)[0]);
     await deployForTheWebsite({ manifest: forWebsite, hashes, before, isUnfinished }, access);
     console.log("Comparing them there...");
-    for (const { file, urls, hash } of set) await requirePublished(file, urls, hash, true);
+    for (const { file, urls, hash } of set)
+      await requirePublished(file, urls, hash, { isForPages: true, isNewName: !before });
   }
   if (data.length > 0) {
     console.log("Uploading the manifest...");
