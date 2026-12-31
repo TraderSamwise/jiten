@@ -179,6 +179,8 @@ export function useSync() {
 
 interface SyncProviderProps {
   userId: string;
+  /** `useIsAccountConfirmed()`: until then nothing is decided about data that is not known as theirs. */
+  isAccountConfirmed: boolean;
   onSignOut?: () => Promise<void>;
   getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
   children: React.ReactNode;
@@ -188,7 +190,13 @@ interface SyncProviderProps {
  * Holds one account's sync state. Mount it with a `key` per account: whether the
  * device's data is this account's must never carry over to the next one.
  */
-export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProviderProps) {
+export function SyncProvider({
+  userId,
+  isAccountConfirmed,
+  onSignOut,
+  getToken,
+  children,
+}: SyncProviderProps) {
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
   userDbRef.current = userDb;
@@ -211,6 +219,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   // what they showed and wrote could be another account's.
   const [settledDb, setSettledDb] = useState<typeof userDb>(null);
   const reconciled = !!userDb && settledDb === userDb;
+  // It stays so for as long as this account is here, as a question may be open.
+  const wasConfirmedRef = useRef(false);
+  wasConfirmedRef.current ||= isAccountConfirmed;
+  const isConfirmed = wasConfirmedRef.current;
+  // The database found to hold no data of this account, which is not confirmed yet. The
+  // screens use it as if nobody was signed in, and nothing is asked, recorded or synced.
+  const [waitingDb, setWaitingDb] = useState<typeof userDb>(null);
+  const isWaiting = !isConfirmed && !!userDb && waitingDb === userDb;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -363,6 +379,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       if (owner === userId) {
         // Same user — proceed
         setSettledDb(currentDb);
+      } else if (!isConfirmed) {
+        // Asked again as soon as it is
+        setWaitingDb(currentDb);
       } else if (!owner) {
         // First sign-in — check for local data
         const localData = (await hasLocalData(currentDb)) || (await mayBeAnothers(currentDb));
@@ -399,7 +418,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       cancelled = true;
       clearTimeout(retry);
     };
-  }, [userId, isRealUser, userDb, accountChecks]);
+  }, [userId, isRealUser, isConfirmed, userDb, accountChecks]);
 
   const resolveReconciliation = useCallback(
     async (proceed: boolean) => {
@@ -614,6 +633,14 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       compareNow = false,
       beforeClearing = false,
     }: SyncRequest): Promise<SyncResult> => {
+      if (isWaiting && asked && mountedRef.current) {
+        // The check that settles it takes this away
+        checkFailedRef.current = true;
+        const error = "Your account could not be checked yet. Please try again in a moment.";
+        setLastError(error);
+        setSyncStatus("error");
+        return { ok: false, error, pulled: 0, pushed: 0 };
+      }
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
@@ -766,7 +793,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         runQueuedSync();
       }
     },
-    [userDb, userId, isRealUser, reconciled, connect, resetInterval, runQueuedSync],
+    [userDb, userId, isRealUser, isWaiting, reconciled, connect, resetInterval, runQueuedSync],
   );
 
   // Public triggerSync: always marks dirty before syncing
@@ -824,7 +851,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   useEffect(() => {
     if (bgDownloadsTriggered.current) return;
-    if (!isRealUser) {
+    if (!isRealUser || isWaiting) {
       bgDownloadsTriggered.current = true;
       triggerBackgroundDownloads();
       return;
@@ -837,7 +864,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
       bgDownloadsTriggered.current = true;
       triggerBackgroundDownloads();
     }
-  }, [syncStatus, lastSyncAt, lastError, triggerBackgroundDownloads, isRealUser]);
+  }, [syncStatus, lastSyncAt, lastError, triggerBackgroundDownloads, isRealUser, isWaiting]);
 
   return (
     <SyncContext.Provider
@@ -866,7 +893,7 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
         resolveFirstSyncChoice,
       }}
     >
-      <UserDbContext.Provider value={isRealUser && !reconciled ? null : userDb}>
+      <UserDbContext.Provider value={isRealUser && !reconciled && !isWaiting ? null : userDb}>
         {children}
       </UserDbContext.Provider>
     </SyncContext.Provider>

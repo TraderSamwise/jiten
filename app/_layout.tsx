@@ -7,7 +7,7 @@ import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
-import { AuthProvider, useAuth } from "@/lib/auth";
+import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
@@ -106,6 +106,7 @@ function LeaveAuthScreen() {
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useAuth();
+  const isAccountConfirmed = useIsAccountConfirmed();
   const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
@@ -143,7 +144,12 @@ function AppShell({ children }: { children: React.ReactNode }) {
       <DictDownloadGate>
         {/* Everything below holds one account's data, so none of it outlives the account. */}
         <UserDatabaseProvider key={effectiveUserId} userId={effectiveUserId}>
-          <SyncProvider userId={effectiveUserId} onSignOut={signOut} getToken={getToken}>
+          <SyncProvider
+            userId={effectiveUserId}
+            isAccountConfirmed={isAccountConfirmed}
+            onSignOut={signOut}
+            getToken={getToken}
+          >
             <ReconciliationCheck />
             <FirstSyncCheck />
             <AssociationBackfill />

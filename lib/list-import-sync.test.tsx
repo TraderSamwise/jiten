@@ -84,7 +84,7 @@ it("waits for the sync, and both finish", async () => {
   const { writing, release } = holdSync();
   const { result, unmount } = renderHook(() => useSync(), {
     wrapper: ({ children }) => (
-      <SyncProvider userId="user" getToken={async () => "token"}>
+      <SyncProvider userId="user" isAccountConfirmed getToken={async () => "token"}>
         {children}
       </SyncProvider>
     ),

@@ -6,9 +6,23 @@ import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ isPhone: true, Clerk: null as any }));
+const h = vi.hoisted(() => ({
+  isPhone: true,
+  Clerk: null as any,
+  /** Tells the app that it is in view again. */
+  comeBack: (_state: string) => {},
+  /** What the app says of who is signed in. */
+  seen: { isLoaded: false, isOn: false, isConfirmed: false, userId: null as string | null },
+}));
 vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("a.b.dev$")}` } }));
-vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock("react-native", () => ({
+  AppState: {
+    addEventListener: (_: string, listen: typeof h.comeBack) => {
+      h.comeBack = listen;
+      return { remove() {} };
+    },
+  },
+}));
 vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
 vi.mock("@clerk/clerk-expo", async () => {
   const clerk = await vi.importActual<any>("@clerk/clerk-react");
@@ -89,15 +103,17 @@ async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)
     return path.includes("/tokens") ? json({ jwt }) : answer;
   });
   h.Clerk = loadClerk();
-  const { AuthProvider, useAuth } = await import("@/lib/auth");
+  const { AuthProvider, useAuth, useIsAccountConfirmed } = await import("@/lib/auth");
   const { useAccountFlags } = await import("@/hooks/useAccountFlags");
   const { useFeature } = await import("@/stores/flags");
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   await storage.setItem(KEY, STORED);
-  const seen = { isLoaded: false, isOn: false };
+  const { seen } = h;
+  Object.assign(seen, { isLoaded: false, isOn: false, isConfirmed: false, userId: null });
   function Shell() {
     useAccountFlags();
-    seen.isLoaded = useAuth().isLoaded;
+    const { isLoaded, userId } = useAuth();
+    Object.assign(seen, { isLoaded, userId, isConfirmed: useIsAccountConfirmed() });
     seen.isOn = useFeature("syosetu");
     return null;
   }
@@ -163,4 +179,25 @@ it.each([
   openOn("phone");
   const stored = isOn ? STORED : null;
   expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
+});
+
+it.each([
+  ["the same account is signed in", [session], "ann"],
+  ["nobody is signed in", [], null],
+])("confirms the account only once the server says that %s", async (_, sessions, userId) => {
+  openOn("browser");
+  document.cookie = `__session=${jwt}`;
+  document.cookie = `__client_uat=${seconds}`;
+  let answer: Answer = failing;
+  await start(() => answer());
+  expect(h.seen).toMatchObject({ userId: "ann", isConfirmed: false });
+  answer = () => json({ response: session.user, client: client(sessions) });
+  h.comeBack("active");
+  for (let step = 0; step < 20; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  expect(h.seen).toMatchObject({ userId, isConfirmed: true });
 });

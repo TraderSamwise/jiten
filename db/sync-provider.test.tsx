@@ -84,7 +84,7 @@ import { SyncProvider, useSync, SYNC_INTERVAL_MS, FORCE_SYNC_EVERY_N } from "./s
 function createWrapper(userId = "test-user") {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return (
-      <SyncProvider userId={userId} getToken={async () => "mock-token"}>
+      <SyncProvider userId={userId} isAccountConfirmed getToken={async () => "mock-token"}>
         {children}
       </SyncProvider>
     );

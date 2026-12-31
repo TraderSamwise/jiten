@@ -38,6 +38,8 @@ const h = vi.hoisted(() => ({
   userProvider: null as any,
   syncProvider: null as any,
   user: null as string | null,
+  /** Whether the sign-in service's server has said that this is who is signed in. */
+  isConfirmed: true,
   onUser: new Set<() => void>(),
   device: null as any,
   /** The native driver over the same database. */
@@ -131,8 +133,8 @@ const useElsewhere = () =>
   h.channel.onmessage({
     data: { type: "please-release", claim: { visible: true, at: Date.now() + 1, id: 1 } },
   });
-const setUser = (user: string | null) => {
-  h.user = user;
+const setUser = (user: string | null, isConfirmed = true) => {
+  Object.assign(h, { user, isConfirmed });
   h.onUser.forEach((tell) => tell());
 };
 
@@ -141,12 +143,12 @@ vi.mock("@/lib/auth", () => {
     if (h.failSignOut) throw new Error("no answer from the server");
     setUser(null);
   };
+  const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
   return {
     AuthProvider: ({ children }: any) => children,
     useUser: () => ({ user: null }),
-    useIsAccountConfirmed: () => true,
+    useIsAccountConfirmed: () => useSyncExternalStore(subscribe, () => h.isConfirmed),
     useAuth: () => {
-      const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
       const userId = useSyncExternalStore(subscribe, () => h.user);
       return {
         isLoaded: true,
@@ -457,7 +459,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     vi.resetModules();
     window.history.replaceState({ id: "1" }, "");
     h.storage.clear();
-    Object.assign(h, { user: null, answer: true, reply: null });
+    Object.assign(h, { user: null, isConfirmed: true, answer: true, reply: null });
     Object.assign(h, {
       failSignOut: false,
       deleteAccount: null,
@@ -3218,6 +3220,126 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.choice.visible).toBe(false);
     expect(h.questions).toHaveLength(1);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  describe("with an account that is not confirmed yet", () => {
+    const owner = () => getDataOwner(h.device);
+    const expectNothingAsked = () => {
+      expect(h.choice.visible).toBe(false);
+      expect(h.questions).toEqual([]);
+    };
+
+    it.each([
+      ["nobody's", null],
+      ["another account's", "ben"],
+    ])("asks nothing about data that is %s, and has it on the screens", async (_, whose) => {
+      if (whose) await setDataOwner(h.device, whose);
+      const name = await add(h.device, "ben");
+      await start(platform);
+      setUser("ann", false);
+      await pass(60_000);
+      expectNothingAsked();
+      expect(await owner()).toBe(whose);
+      expect(h.tokensAsked).toBe(0);
+      expect(h.app.db).toBeTruthy();
+      expect(await rows(h.device)).toEqual(inAll([name]));
+
+      // It turns out that nobody is signed in.
+      const later = await edit("ben");
+      setUser(null);
+      await pass(3_000);
+      expectNothingAsked();
+      expect(await owner()).toBe(whose);
+      expect(h.app.db).toBeTruthy();
+      expect(await rows(h.device)).toEqual(inAll([name, later]));
+      expect(await foreign(h.clouds.ann.db, "ann")).toEqual([]);
+    });
+
+    it("asks once the server has answered, and only once", async () => {
+      await start(platform);
+      const name = await add(h.device, "ann");
+      setUser("ann", false);
+      await pass(20_000);
+      expectNothingAsked();
+      const later = await edit("ann");
+      setUser("ann");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(h.app.db).toBeNull();
+      // The question stays whatever becomes of the connection.
+      setUser("ann", false);
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(h.app.db).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+      await pass(60_000);
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name, later])));
+
+      cleanup();
+      await pass(5_000);
+      vi.resetModules();
+      Object.assign(h, { app: null, choice: null, onUser: new Set() });
+      await start(platform);
+      for (const isConfirmed of [false, true]) {
+        setUser("ann", isConfirmed);
+        await pass(3_000);
+        expectNothingAsked();
+        expect(h.app.db).toBeTruthy();
+        expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name, later])));
+      }
+    });
+
+    it("asks before it clears another account's data, once the server has answered", async () => {
+      await setDataOwner(h.device, "ben");
+      const name = await add(h.device, "ben");
+      await start(platform);
+      h.answer = null;
+      setUser("ann", false);
+      await pass(20_000);
+      expectNothingAsked();
+      setUser("ann");
+      await pass(3_000);
+      expect(h.questions).toEqual([expect.stringContaining("different account")]);
+      expect(h.app.db).toBeNull();
+      expect(await rows(h.device)).toEqual(inAll([name]));
+      h.reply!(true);
+      await pass(60_000);
+      expect(await owner()).toBe("ann");
+      expect(await foreign(h.device, "ann")).toEqual([]);
+    });
+
+    it("lets the known owner go on without a connection, and sync when it is back", async () => {
+      await setDataOwner(h.device, "ann");
+      const name = await add(h.device, "ann");
+      h.offline = true;
+      Object.assign(h, { user: "ann", isConfirmed: false });
+      await start(platform);
+      await pass(20_000);
+      expectNothingAsked();
+      expect(h.app.db).toBeTruthy();
+      expect(await rows(h.device)).toEqual(inAll([name]));
+      const later = await edit("ann");
+      h.offline = false;
+      await pass(60_000);
+      expectNothingAsked();
+      expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name, later])));
+    });
+
+    it("says why it does not sync if the user asks for it, until it can", async () => {
+      await start(platform);
+      setUser("ann", false);
+      await pass(3_000);
+      const asked = h.app.sync.triggerSync(true);
+      await pass(100);
+      expect(await asked).toMatchObject({ ok: false });
+      expect(h.app.sync.lastError).toMatch(/could not be checked yet/);
+      expect(h.tokensAsked).toBe(0);
+      setUser("ann");
+      await pass(60_000);
+      expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+      expect(await owner()).toBe("ann");
+      expect(h.app.db).toBeTruthy();
+    });
   });
 
   describe("on a device from another instance of the sign-in service", () => {
