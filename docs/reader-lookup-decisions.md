@@ -5415,7 +5415,8 @@ The dictionary has また聞き, "hearsay", また貸し and また借り, and �
 また上がる had the nouns' readings (JTN-270). In all of Tatoeba and 25,393 lines of books また or 又 stands before a kanji 1,520 times. Five of these are such a noun, all
 written 又. Eight in kana were taken for one, and none is.
 
-So with また in kana it is また and the verb, except before を, の, は, が, で, だ, する, 禁止, 厳禁 and the end of a clause, `BEHIND_MATA_NOUN`. また上 and また木 are never the noun,
+So with また in kana it is また and the verb, except before を, の, は, が, で, だ, なので, a form of する, 禁止, 厳禁 and the end of a clause,
+`BEHIND_MATA_NOUN`. また上 and また木 are never the noun,
 and 又聞き always is. `isSeveralWordsHere` tells it, as for 今日は, so the tap, the drag, the furigana and the marks go by it.
 
 **Accepted:** before anything else the noun loses, また貸しについて and また聞きらしい. At a comma また聞き、 is 聞く, but a mark does not see the comma. The rule is short on

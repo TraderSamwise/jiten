@@ -35,11 +35,11 @@ export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
-/** また and a verb or noun that the dictionary also has as one word, mostly written 又. */
+/** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
 const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
 /** Before these また聞き is mostly the noun. Before all else it is また and 聞く, also 聞きだす in kana. */
 const BEHIND_MATA_NOUN =
-  /^(?:[をのはがで]|だ(?![さしすせそ])|す[るれ]|し[たて]|禁止|厳禁|[^\p{L}\p{N}、，]|$)/u;
+  /^(?:[をのはがで]|だ(?![さしすせそ])|す[るれ]|し|な[んの]|禁止|厳禁|[^\p{L}\p{N}、，]|$)/u;
 
 /** The また聞き that `text` begins with, for `isSeveralWordsHere`. */
 export function mataAndWord(text: string): string | null {

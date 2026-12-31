@@ -359,6 +359,14 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
 });
 
 describe("また聞き is a noun only before what stands behind one", () => {
+  it("knows the noun by what stands behind it, and else it is the verb", () => {
+    const isVerb = (behind: string) => isSeveralWordsHere("また聞き", "", behind);
+    const noun = "を の は が で だ する すれば した しない なので なんです 禁止 厳禁 。 」";
+    expect([...noun.split(" "), ""].filter(isVerb)).toEqual([]);
+    const verb = "たい ます 返す に行く だした なさい ながら 、";
+    expect(verb.split(" ").filter((behind) => !isVerb(behind))).toEqual([]);
+  });
+
   it("leaves 又聞き, which is written so for the noun", () => {
     expect(isSeveralWordsHere("又聞き", "", "返した")).toBe(false);
   });
