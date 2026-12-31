@@ -2284,7 +2284,8 @@ counter, and 783 of them won on a page, 724 of these seen less than three times.
 - **A name seen three times or more stays**, but behind a number it is the count as well, 二、三間 and 四五間 (`isCountHere`). Over a comma the numbers have to
   follow each other, or 八代 in 浩一、八代 would be one. A tap asks the same by `isNameCutOnPage`.
 - **A title says that it is a person:** 七世ちゃん, 健二、三枝さん and 健三、四元監督. The titles are those of `TITLE_BEHIND_NAME`, 先生, 監督 and a few more, and 様 and さま,
-  七世様, but not where guests are counted, 一名様, 二組様 and 七社様.
+  七世様, but not where guests are counted, 一名様, 二組様 and 七社様. 三口様 and 五間様
+  are names yet.
 - **A line break ends what stands in front**, on the page as for a tap: the 三間 of 二、`<br>`三間 is the name.
 - **Left out** are 勝 and 戸 up to ten, as 十勝, 二戸, 五戸 and 九戸 are places, and 枝, 子 and 宿, as
   数枝, 七七子 and 三宿 are names, and 男 behind 数, 幾 and pairs. 六男 is ろくなん (`countLikeName`).
@@ -5920,7 +5921,11 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark and the particles の, は, が, を and へ. Behind や, も, と, で and に it stays
   only before a particle, です, から and the like: えきのビルにもさんがいあるよ loses it, and さんがくれっしゃ 山岳 there too. Right behind another word it is always
   lost, のぼってさんがいへ. So are 高いさんがく地帯 and 暗いせそう.
-- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
+- **さんがつ 三月 in お父さんがつくった** asks for both, a letter in front and behind it a form of つくる, つく, つかう, つかれる, つける, つれる and the like. So
+  ことしさんがつに, さんがつから and さんがつけっこん stay 三月. Neither stands in those texts, so it was tried on made-up sentences and those of a reviewer only.
+  Accepted: right behind a word, with no space, らいねんさんがつきます, さんがつくじら and さんがつかいた lose 三月. Not on the list, and 三月 as before: つよい,
+  つめたい, つまらない, つかむ, つむ, つとめる, つぎに and others in お父さんがつよい.
+- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
 ### 来る is read as the form on the page
