@@ -184,6 +184,7 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     ["数本ある。", ["数 すう", "本 ほん"]],
     ["三軒ある。", ["三軒 さんけん"]],
     ["七歩だ。", ["七歩 ななほ"]],
+    ["六男だ。", ["六男 ろくなん"]],
     ["二、三間ある。", ["二 に", "三間 さんけん"]],
     ["三丁目だ。", ["三 さん", "丁目 ちょうめ"]],
     ["二三年前だ。", ["二三 にさん", "年 ねん", "前 まえ"]],
@@ -209,6 +210,10 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     ["三宿で飲む。", "三宿 みしゅく"],
     ["浩一、八代さんだ。", "八代 やしろ"],
     ["健二、三枝さんだ。", "三枝 さえぐさ"],
+    ["健三、四元監督だ。", "四元 よつもと"],
+    ["数男は笑った。", "数男 かずお"],
+    ["七七子は笑った。", "七七子 ななこ"],
+    ["二三枝は笑った。", "二三枝 ふみえ"],
   ])("%s has the name of a person or place", async (text, expected) => {
     expect(await rubies(text)).toContain(expected);
   });

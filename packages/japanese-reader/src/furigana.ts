@@ -2005,6 +2005,8 @@ const END_OF_NAME =
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
+const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
+
 /**
  * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
  * was seen with it. But 数枝さん and 七世ちゃん are people.
@@ -2016,7 +2018,8 @@ function isCountHere(
   entry: FuriganaEntry,
 ): boolean {
   if (before.endsWith("第")) return !!entry.asCount;
-  if (!entry.isName || TITLE_BEHIND_NAME.test(surface.slice(-1) + behind)) return false;
+  const isPerson = TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) || PROFESSION.test(behind);
+  if (!entry.isName || isPerson) return false;
   return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
 }
 
@@ -2105,7 +2108,7 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
-  const mayBeCount = goesOnFromNumber(before, name) && countLikeName(name) !== null;
+  const mayBeCount = countLikeName(name) !== null;
   const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
   if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
   const words = await wordsOnPage(text, dictDb, extendedDb);

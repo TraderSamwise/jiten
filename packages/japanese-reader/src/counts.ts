@@ -11,6 +11,10 @@ import type { ReaderDictEntry } from "./types";
 /** 数 and 幾, and 二三 "two or three". */
 const VAGUE_NUMBER = /^(?:[数數幾]|[一二三四五六七八九]{2})/;
 
+const NOT_A_COUNT = new RegExp(
+  `[枝子宿]$|^[一二三四五六七八九十][勝戸]$|${VAGUE_NUMBER.source}男$`,
+);
+
 /** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
 const COUNTERS: Record<string, string> = {
   年: "ねん",
@@ -145,10 +149,10 @@ export function counterBehindNumber(before: string, surface: string): string | n
 
 /**
  * The count that says whether `name` can be one: itself, and 三本 for 数本 and 二三本, which the counter table does
- * not have. Not 十勝, 二戸 and 三宿, which are places, nor 数子 and 幾枝, who are people.
+ * not have. Not 十勝, 二戸 and 三宿, which are places, nor 数子, 二三枝 and 幾男, who are people. But 六男 is the sixth son.
  */
 export function countLikeName(name: string): string | null {
-  if (/^.[勝戸枝子宿]$/.test(name) && !/^[数數幾何]戸$/.test(name)) return null;
+  if (NOT_A_COUNT.test(name)) return null;
   const [, number, counter] =
     /^([数數幾何]|[一二三四五六七八九十百千万億]+)([^一二三四五六七八九十百千万億]+)$/.exec(name) ??
     [];
