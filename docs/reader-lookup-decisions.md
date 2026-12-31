@@ -2278,11 +2278,13 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 counter, and 783 of them won on a page, 724 of these seen less than three times. The tap asks for three sightings already
 (`AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ`), and the page asks the same now (`nameMayOverrideCount`).
 
-- **A name seen less often is the count**, read by the counter table, also with counters off. Behind 数, 幾 and pairs such as 二三, which the table does not have,
-  the number and the counter are read by themselves. Such a count gives way to a word as the name did: 三丁 to 丁目 in 三丁目 (`isCountForName`).
-- **A name seen three times or more stays**, but behind a number it is the count as well, 二、三間 and 四五間 (`isCountHere`). A tap asks that by
-  `isNameCutOnPage`.
-- **勝 and 戸 up to ten are left out**, as 十勝, 二戸, 五戸 and 九戸 are places (`countLikeName`).
+- **A name seen less often is the count**, read by the counter table, also with counters off (`isRatherCount`). 数, 幾 and pairs such as 二三 are not in the
+  table: there the number and the counter are read by themselves. It stays an entry of a name, so settings that show only some words cannot hide it, and
+  it gives way to a word as before: 三丁 to 丁目 in 三丁目.
+- **A name seen three times or more stays**, but behind a number it is the count as well, 二、三間 and 四五間 (`isCountHere`). Over a comma the numbers have to
+  follow each other, or 八代 in 浩一、八代 would be one. A tap asks the same by `isNameCutOnPage`.
+- **A title says that it is a person:** 数江さん, 七世ちゃん and 健二、三枝さん.
+- **Left out** are 勝 and 戸 up to ten, as 十勝, 二戸, 五戸 and 九戸 are places, and 枝, 子 and 宿, as 数枝, 数子 and 三宿 are names (`countLikeName`).
 
 In all of Tatoeba and the books here 35,418 sentences have such a spelling. A name stood over 392 of them, 39 real names and 353 counts, each read:
 
@@ -2295,9 +2297,10 @@ In all of Tatoeba and the books here 35,418 sentences have such a spelling. A na
 
 The table reads 本 as なんぼん, where names off has なん and ほん. Of the taps 13 change, all on 三間. With names off nothing changes.
 
-- **Accepted, nine places:** 四山 しざん 2, 三手 みて 2, 十色 といろ 2, 八柱 やはしら, 三口 みくち and 幾間 いくま were right as names.
+- **Accepted, nine places:** 四山 しざん 2, 三手 みて 2, 十色 といろ 2, 八柱 やはしら, 三口 みくち and 幾間 いくま were right as names. Not in these texts: 七世は笑った, a given
+  name without a title, 八石 はちこく, 十石 じゅっこく and 二柱 ふたばしら. 数面 was right as すうめん.
 - **Still wrong:** 三行 is さんこう for さんぎょう, 15 places, as the table has only the 行 of banks. 一枝 is かずえ, 5, seen 13 times. 四間 and 三間 are rooms at 5
-  places, よま and みま. 三服 has さんぶく, and 四十日, 百歩 and 千羽 are names yet, as the table goes to ten.
+  places, よま and みま. 三服 has さんぶく, and 四十日, 百歩 and 千羽 are names yet, as the table goes to ten. 数 before 口, 戸, 片 and 葉 is かず, as with names off.
 - **With counters on the fault is the other way round:** 三枝 has さんし and 四条 よんじょう, at 19 of the 39 real names. Not changed.
 - This is no floor for names as such, which is rejected below. A number says what the word is if it is no name.
 

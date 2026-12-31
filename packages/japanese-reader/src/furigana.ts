@@ -5,6 +5,7 @@ import {
   computeAutoNameConfidence,
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
+  TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
@@ -1203,24 +1204,6 @@ export async function resolveFuriganaBatch(
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
     const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
-    // なにもと and かずもと are in the table of names, but nobody was seen with them: 何本 and 数本 are counts.
-    if (
-      countOfName &&
-      !nameMayOverrideCount(Math.max(...nameMatches.map(({ freq }) => freq ?? 0)))
-    ) {
-      if (beginsWithVagueNumber(surface)) continue;
-      resolved.set(surface, {
-        kanjiPart: surface,
-        reading: countOfName.kanaForm,
-        kanjiPartLen: [...surface].length,
-        isCounter: true,
-        isCountForName: true,
-        wordJlpt: lookupMap.get(surface.slice(1))?.jlptLevel ?? undefined,
-        fullKanjiForm: surface,
-        fullKanaForm: countOfName.kanaForm,
-      });
-      continue;
-    }
     const chosen = useName ? bestNameMatch : bestWordMatch?.match;
     if (!chosen) continue;
 
@@ -1238,7 +1221,11 @@ export async function resolveFuriganaBatch(
     };
     if (useName) {
       entry.isName = true;
-      if (countOfName && !beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
+      if (countOfName) {
+        if (!beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
+        const sightings = nameMatches.map(({ freq }) => freq ?? 0);
+        if (!nameMayOverrideCount(Math.max(...sightings))) entry.isRatherCount = true;
+      }
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
       // Many given names of today are listed without a class, 颯太.
@@ -1837,7 +1824,10 @@ export function applyFuriganaToHtml(
           }
           continue;
         }
-        if (entry.isName || entry.isCountForName) {
+        const isCount = isCountHere(before, surface, textBehind, entry);
+        // 数本 is read as 数 and 本 are.
+        if (isCount && !entry.asCount) continue;
+        if (entry.isName) {
           // No word goes on over markup, so none cuts a name there.
           const plain = remaining.slice(0, LONGEST_SURFACE);
           while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
@@ -1852,7 +1842,7 @@ export function applyFuriganaToHtml(
         else {
           const start = out.length;
           const reading =
-            (isCountHere(before, entry) ? entry.asCount : null) ??
+            (isCount ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
@@ -2015,10 +2005,19 @@ const END_OF_NAME =
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
-/** Whether a word or name that can be a count is one behind `before`: 三間 in 二、三間 is not the name みま. */
-function isCountHere(before: string, entry: FuriganaEntry): boolean {
-  if (!entry.asCount) return false;
-  return before.endsWith("第") || (!!entry.isName && goesOnFromNumber(before));
+/**
+ * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
+ * was seen with it. But 数枝さん and 七世ちゃん are people.
+ */
+function isCountHere(
+  before: string,
+  surface: string,
+  behind: string,
+  entry: FuriganaEntry,
+): boolean {
+  if (before.endsWith("第")) return !!entry.asCount;
+  if (!entry.isName || TITLE_BEHIND_NAME.test(surface.slice(-1) + behind)) return false;
+  return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
 }
 
 /** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
@@ -2106,14 +2105,17 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
-  const mayBeCount = goesOnFromNumber(before) && countLikeName(name) !== null;
+  const mayBeCount = goesOnFromNumber(before, name) && countLikeName(name) !== null;
   const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
   if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
   const words = await wordsOnPage(text, dictDb, extendedDb);
   const entry = words.get(name);
   const near = text.slice(0, LONGEST_SURFACE);
   if (!entry?.isName) return false;
-  return isCountHere(before, entry) || isNameCutByWord(name, near, entry, words, () => true);
+  return (
+    isCountHere(before, name, text.slice(name.length), entry) ||
+    isNameCutByWord(name, near, entry, words, () => true)
+  );
 }
 
 /** Whether a number, a count or a counter can be read so where it stands. Any other word can. */

@@ -145,10 +145,10 @@ export function counterBehindNumber(before: string, surface: string): string | n
 
 /**
  * The count that says whether `name` can be one: itself, and 三本 for 数本 and 二三本, which the counter table does
- * not have. Not 十勝, 二戸 and 九戸, which are places.
+ * not have. Not 十勝, 二戸 and 三宿, which are places, nor 数子 and 幾枝, who are people.
  */
 export function countLikeName(name: string): string | null {
-  if (/^[一二三四五六七八九十][勝戸]$/.test(name)) return null;
+  if (/^.[勝戸枝子宿]$/.test(name) && !/^[数數幾何]戸$/.test(name)) return null;
   const [, number, counter] =
     /^([数數幾何]|[一二三四五六七八九十百千万億]+)([^一二三四五六七八九十百千万億]+)$/.exec(name) ??
     [];
@@ -161,9 +161,11 @@ export function beginsWithVagueNumber(name: string): boolean {
   return VAGUE_NUMBER.test(name);
 }
 
-/** Whether a count goes on from the number in front: 三間 in 二、三間 and 五間 in 四五間. */
-export function goesOnFromNumber(before: string): boolean {
-  return /[数數何幾〇一二三四五六七八九十百千万億][、,，・]?$/.test(before);
+/** Whether `count` goes on from the number in front: 三間 in 二、三間 and 五間 in 四五間, but not 八代 in 浩一、八代. */
+export function goesOnFromNumber(before: string, count: string): boolean {
+  if (/[数數何幾〇一二三四五六七八九十百千万億]$/.test(before)) return true;
+  const [last] = /[一二三四五六七八](?=[、,，]$)/.exec(before) ?? [];
+  return !!last && ONE_TO_TEN.indexOf(count[0]) === ONE_TO_TEN.indexOf(last) + 1;
 }
 
 /** The counter that `text` begins with. */

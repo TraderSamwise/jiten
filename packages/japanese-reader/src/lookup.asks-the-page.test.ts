@@ -202,12 +202,25 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     expect((await rubies(text))[0]).toBe(expected);
   });
 
-  it("has the count of a hard word only where the words of its level are shown", async () => {
+  it.each([
+    ["数枝さんだ。", "数枝 かずえ"],
+    ["数子は笑った。", "数子 かずこ"],
+    ["七世ちゃんだ。", "七世 ななせ"],
+    ["三宿で飲む。", "三宿 みしゅく"],
+    ["浩一、八代さんだ。", "八代 やしろ"],
+    ["健二、三枝さんだ。", "三枝 さえぐさ"],
+  ])("%s has the name of a person or place", async (text, expected) => {
+    expect(await rubies(text)).toContain(expected);
+  });
+
+  it("does not hide 丁目 where only words of a level are shown", async () => {
+    expect(await rubies("三丁目だ。", levels, none)).toEqual(["三 さん", "丁目 ちょうめ"]);
     expect(await rubies("何本もある。", levels, none)).toEqual(["何本 なんぼん"]);
   });
 
   it("is the count for a tap behind a number too", async () => {
     expect((await taps("二、[三間]ある。")).join()).not.toContain("name");
     expect(await taps("[三枝]さんだ。")).toEqual(["三枝 name さえぐさ"]);
+    expect(await taps("浩一、[八代]さんだ。")).toEqual(["八代 name やしろ"]);
   });
 });
