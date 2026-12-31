@@ -3452,7 +3452,32 @@ And no word behind a particle begins with ん or っ: からだのがんだ is �
 
 **Accepted**, all in kana and not in the texts: ねこうなる, のどうなる and けどうなった lose 唸る without a particle, まだめだまやき 目玉焼き, 水のむだけど and 薬のむだって 飲む. 安全とはいえまい and 無罪とはいえなかろう give 家 for いえ. 言うまでもありません is までも and ありません, where the tap on で gave でもありません before.
 
-**Still wrong, as before:** 波動 and 画道 in はどうしている and がどうしている, see the table. 僧徒 on the と of そうとは言えない. 目立つ in ためだった, ゆめだった and まじめだった (all 19 places in Tatoeba and the books), 童男 in どうなんだ (all 12), 遭難 in そうなんだ and そうなんです (28 of 51), and 揉む in でもむだだ at the start of a sentence.
+**Still wrong, as before:** 揉む in でもむだだ at the start of a sentence. For はどうしている, そうなんだ, ためだった and そうとは see the next section.
+
+### そうなんだ is no 遭難, ためだった no 目立つ and はどう no 波動
+
+Everyday speech that the sections above left. Again no new rule:
+
+- **はどう, がどう, そうと, どうなん and こうなん** are on the closed list `SEVERAL_WORDS_IN_KANA`. In Tatoeba and the books はどう stands 1,693 times, がどう 359, そうと 665, どうなん 12 and こうなん 10 times, and none was found that is 波動, 画道, 僧徒, 童男 or 硬軟. 波動 is there 16 times and always in kanji.
+- **そうなん** is 遭難 only before する in its forms, を and 事故 (`isSeveralWordsHere`). The texts have 遭難 23 times in kanji and never in kana.
+- **The second letter of ため, ゆめ, まじめ and 働きづめ** before だ and です is no start either, as that of だめ (`SECOND_LETTER`). Not in ま|ためだって, また and 目立つ.
+
+| Automatic mode, places wrong of all          |      Tatoeba |         Books |
+| -------------------------------------------- | -----------: | ------------: |
+| そうなん, 遭難                               | 17 → 0 of 30 |  11 → 0 of 22 |
+| どうなん, 童男                               |   9 → 0 of 9 |    3 → 0 of 3 |
+| こうなん, 硬軟                               |   1 → 0 of 3 |    7 → 0 of 7 |
+| ためだった and ためでなく, 目立つ and 愛でる | 11 → 0 of 46 | 19 → 0 of 109 |
+| はどうした and はどうして, 波動              | 7 → 0 of 254 | 13 → 0 of 225 |
+| がどうした and がどうして, 画道              |  3 → 0 of 53 |   8 → 0 of 87 |
+| そうとは, 僧徒                               |   1 → 0 of 9 |   7 → 0 of 24 |
+
+Of the 16,371 places counted before 15 more are mended, and none of the 14,714 that were right is lost. In running text 6 of 41,202 taps change in 2,400 sentences of Tatoeba, 8 of 75,597 in as many of the books and 1 of 37,349 in Bocchan, where word mode is the same. None of these 15 was right before; ten are now, and
+five have another wrong answer, 開く on こう in マアこうなんですよ and 何で in そうなんで、ヘイ. A tap asks no more queries, and takes 7.2 ms for 7.0 in Bocchan and 5.1 for 4.9 in Tatoeba. `yarn check:tap-consistency` is at 98.5 %.
+
+**Accepted:** 遭難 in kana before other particles, そうなんのニュース and そうなんが増える, 波動 in kana as games have it, はどうを感じる, and both in brackets, 波動（はどう）, as 邦画（ほうが） before. 目立つ in そのままためだった stays 目立つ, for the sake of またためだって.
+
+**Still wrong, as before:** the letter before そう is drawn to it, 理想 in やっぱりそうなんだ and 塗装 in きっとそう, as in やっぱりそうだ. 目立つ behind other words in め, でたらめだった and 見おさめだった (6 places in all).
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

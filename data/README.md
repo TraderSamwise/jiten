@@ -2,9 +2,9 @@
 
 A JLPT-level classification for **all 22,575 common JMdict entries** and 15 more, using three data sources in priority order:
 
-1. **Manual audit overrides** — human + LLM reviewed corrections, to Waller misclassifications and to basic levels that came from frequency
+1. **Manual audit overrides** — human + LLM reviewed corrections, to Waller misclassifications and to levels that came from frequency
 2. **Jonathan Waller's JLPT vocab lists** — community-verified, ~7,738 words
-3. **Frequency-based ranking** — fallback for the remaining 14,342 words, N3 at the easiest
+3. **Frequency-based ranking** — fallback for the remaining 13,455 words, N3 at the easiest
 
 ## Why a three-layer approach?
 
@@ -90,7 +90,15 @@ Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after W
 - **The reader takes a verb of N5 or N4 as basic behind a particle** (`isBasicVerb` in `lookup.ts`), and 176 verbs and adjectives are no longer that. In made-up sentences 彼女はなじむ gives はなじ, 鼻血, then. But pages write these in kanji: of 2,325 places in Tatoeba and old books with such a verb in kana behind a particle, two get a wrong word, くだすった and うすれて, and one a better one.
 - **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
-The file also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+`jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+
+#### Everyday words that frequency had made too hard
+
+Novels seldom need 電話番号, 中国語 or 行ってきます, so frequency had them at N2 and N1. In December 2026 **2,340 words were looked at**: 299 that Tatoeba has two levels or more easier, and 2,041 of N2 and N1 in groups that everyday life needs, such as dates, languages, food, school, phones and loanwords. 696 of them are easier now, and 61 others that go with them, 十一 with 十二. These 757 are in `jlpt-audit-frequency.csv` too, with the 123 of the 299 that stay and 7 that stay for the order below.
+
+- **Easier only where a learner clearly meets the word earlier**, and N5 and N4 only for what the first two years teach. Tatoeba alone does not decide: its translated sentences have ドル, ボストン and ポンド far more often than a learner does.
+- **The other 1,516 are looked at, but not settled.** A second reader judged 60 words that were to stay without seeing a level, and put 11 at N3 or easier, 8 of them two levels easier. Six of the 11 have changed since, but among the rest there must be more like them. Of 40 that were to change, the reader had 39 at their new level or one easier. The last was カラー "collar", taken for "colour", and it stays.
+- **Seven would be easier**, but stay because a level also orders words of one spelling: 十四 would come before 重視 for じゅうし, 二回 before 二階, 一軒 before 一件, 菓子屋 before 貸家, １０００ before 一戦, and にんまえ and いちぎょう before ひとまえ and いっこう over 人前 and 一行.
 
 #### Words that JPDB counts with another
 
@@ -104,7 +112,7 @@ Of the 7,212 unique Waller entries (after deduplication), 2,673 agree with frequ
 
 ### 3. Fallback: frequency-based ranking
 
-For the 14,342 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
+For the 13,455 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
 
 1. **JPDB frequency list** (primary signal) — frequency rankings from a corpus of anime, novels, visual novels, and other Japanese media. Lemma-based: all conjugations grouped under dictionary form.
    - Source: [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
@@ -146,7 +154,7 @@ All common entries that Waller does not have are sorted by combined frequency ra
 ### Known limitations
 
 - **Novel/media bias in fallback entries**: JPDB over-represents literary and media vocabulary. This only affects frequency-assigned entries, not Waller or audit entries.
-- **Daily-life underrepresentation**: Words common in everyday conversation but rare in fiction are too hard: カナダ, ドイツ語 and 音楽家 are N1.
+- **Daily-life underrepresentation**: Words common in everyday conversation but rare in fiction are too hard. [2,340 of them were looked at](#everyday-words-that-frequency-had-made-too-hard), not all are settled: シュガー and セールス are N1.
 - **No grammar coverage**: JLPT tests grammar patterns as well as vocabulary. This list only covers words.
 - **Audit coverage**: All words with 2+ level disagreement between Waller and frequency have been audited (1,748 words across three rounds). Single-level disagreements (2,791 words) are unaudited — Waller is trusted for these.
 
