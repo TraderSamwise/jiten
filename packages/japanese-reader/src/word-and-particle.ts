@@ -35,6 +35,26 @@ export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
+/** また and a verb or noun that the dictionary also has as one word, mostly written 又. */
+const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
+/**
+ * What stands behind the nouns また聞き, また貸し and また借り, する, a particle or the end. In また聞きだす, また聞きとる and
+ * また聞きやすい it is of the verb, and また聞きに行く and また聞き、 are 聞く as well.
+ */
+const BEHIND_MATA_NOUN = new RegExp(
+  [
+    "^(?:する|すれ|し|さ[せれ]|せず|禁止|行為|って|から|より|まで|など|なら|なん|なの|じゃ|を",
+    "の(?!が)|は(?!じ)|が(?!た)|も(?![しらせ])|で(?!き)|と(?![らりるれろっ])|や(?!す)|だ(?![さしすせそ])",
+    "に(?=よ[るっれ]|過ぎ|すぎ|な[るっり])|か(?=[なもと]|[^\\p{L}]|$)|[^\\p{L}\\p{N}、，]|$)",
+  ].join("|"),
+  "u",
+);
+
+/** The また聞き that `text` begins with, for `isSeveralWordsHere`. */
+export function mataAndWord(text: string): string | null {
+  return MATA_AND_WORD.exec(text)?.[0] ?? null;
+}
+
 /** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
 const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
 
@@ -80,10 +100,12 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
  * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
- * in 安いし、それにおいしい.
+ * in 安いし、それにおいしい. また聞き is one in また聞きの話 and not in また聞き返す.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  // また上 and また木, 股上 and 股木, are written with 股.
+  if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {

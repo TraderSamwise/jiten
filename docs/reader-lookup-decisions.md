@@ -3375,6 +3375,11 @@ with rules of its own. じっ and じゅっ, しち and なな were taken as equ
 rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the readings that people gave to sentences of Tatoeba
 1,732 of 1,809 are the same, and the rest are slips and variants, きゅうねん and くねん.
 
+夜 や is one more since JTN-270: 第一夜 had だいいち and よる, and 二夜 に and よる. 十六夜 いざよい, 一夜, 百夜, 千夜 and 一夜漬け are words and stay. 今夜 and 深夜 have no
+number. 今一夜 is いま and いちや, where いまひとよ is right, and had よる before. With it 数 is すう before any counter where the dictionary has no word,
+数夜 and 数台, where it was かず: 8 of 377 places in the same texts, all right now. 夜中 stays a word behind a number, 万一夜中に, and so do 夜間, 夜勤 and 夜明け.
+**Accepted:** a number and 夜 that only meet are a count now, 12/31夜, 朝二夜一, and 唯一夜遅く as 唯 and 一夜. In 万一夜になったら 夜 has や. None is in the texts.
+
 **It is no count, and stays as it was,** where
 
 - the dictionary has it: 二十歳 はたち, 110番, 三本, 2年生. Such a word is now the answer on every character of the
@@ -5401,6 +5406,22 @@ it does in 母がして.
 
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.
+
+### また聞きたい is また and 聞く, and not the noun また聞き
+
+The dictionary has また聞き, "hearsay", また貸し and また借り, and those with 上 and 木, which are 股上 and 股木. So また聞き返した had またぎ, and so had また聞きたい,
+また貸してください, また借りる and また上がる (JTN-270). The nouns are written 又: in all of Tatoeba and 25,393 lines of books 1,520 places have また or 又 before a kanji,
+five of them are such nouns, all with 又, and 8 with また were read as one and are none.
+
+- **また聞き, また貸し and また借り are the noun only before what stands behind one**: a form of する, a particle, だ, 。 or the end, 禁止. It is
+  `isSeveralWordsHere`, as for 今日は, so the tap, the drag, the furigana and the marks go by it: a saved 聞く is marked in また聞きたい.
+- **Kana that begin a verb are no particle**: また聞きとる, また聞きだす, また聞きやすい, また聞きはじめる. また聞きに行く is 聞く, but また聞きによると the noun, and また聞き、 is 聞く.
+- **また上 and また木 are never those nouns.** 又 is not touched, so 又聞き返した has またぎ still.
+
+`isCutByWord` was tried first. It sees また聞きたい and また上がる, but not また貸して and また聞き返した, as verbs in す are not among the forms that it asks for.
+
+**Accepted:** また聞き at the end of a clause with a comma is 聞く where it is the noun, and また聞きはしない the noun where it is 聞く. そのまた家来 has
+またげらい, as before: また家来 is a noun of the dictionary too.
 
 ### 今日は is きょう and は, and ことに is こと and に
 

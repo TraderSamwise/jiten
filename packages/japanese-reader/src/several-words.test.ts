@@ -10,6 +10,7 @@ import {
   resolveFuriganaBatch,
   type FuriganaEntry,
 } from "./furigana";
+import { matchBookmarksInHtml } from "./bookmarks";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 import { isSeveralWordsHere, mayBeSeveralWords, withoutWordAndParticle } from "./word-and-particle";
@@ -353,6 +354,80 @@ describe("今日は is きょう and は, and only as a clause of its own the gr
       ["姿[ 勢]がいい", ["姿勢 しせい"]],
     ])("a drag over %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
+    });
+  });
+});
+
+describe("また聞き is a noun only before what stands behind one", () => {
+  it.each([
+    "聞き返した 聞きたい 聞きます 聞きに行く 聞きに来た 聞きだした 聞きとれない 聞きやすい 聞きながら 聞きはじめた 聞きもしない 聞き、",
+    "貸して 貸した 貸します 貸し出す 借りる 借りた 借りたい 借り、 上がる 上の 上を 木の上に 木を",
+  ])("%s", (forms) => {
+    for (const form of forms.split(" ")) {
+      const [word] = /^(?:聞き|貸し|借り|上|木)/.exec(form)!;
+      expect([form, isSeveralWordsHere(`また${word}`, "", form.slice(word.length))]).toEqual([
+        form,
+        true,
+      ]);
+    }
+  });
+
+  it.each([
+    "聞きの話 聞きした 聞きする 聞きで知る 聞きだ 聞きだろう 聞きによると 聞きに過ぎない 聞きか 聞きって 聞き。 聞き",
+    "貸しは禁止 貸し禁止 貸しする 貸しを 借りの本 借りした 借りが",
+  ])("%s", (forms) => {
+    for (const form of forms.split(" ")) {
+      expect([form, isSeveralWordsHere(`また${form.slice(0, 2)}`, "", form.slice(2))]).toEqual([
+        form,
+        false,
+      ]);
+    }
+  });
+
+  it("leaves 又聞き, which is written so for the noun", () => {
+    expect(isSeveralWordsHere("又聞き", "", "返した")).toBe(false);
+  });
+
+  describe.skipIf(!hasBothDbs)("in the dictionary", () => {
+    it.each([
+      ["[また]聞き返した。", "また また", "聞き返した ききかえす", ["ききかえ"]],
+      ["[また]聞きたい。", "また また", "聞きたい きく", ["き"]],
+      ["[また]貸してください。", "また また", "貸して かす", ["か"]],
+      ["[また]借りる。", "また また", "借りる かりる", ["か"]],
+      ["[また]聞きに行く。", "また また", "聞き きく", ["き", "い"]],
+      ["[また]上がる。", "また また", "上がる あがる", ["あ"]],
+      ["[また]木の上に。", "また また", "木 き", ["き", "うえ"]],
+      ["[また聞き]の話。", "また聞き またぎき", "また聞き またぎき", ["またぎ", "はなし"]],
+      ["[また貸し]は禁止。", "また貸し またがし", "また貸し またがし", ["またが", "きんし"]],
+      ["[また聞き]した。", "また聞きした またぎき", "また聞きした またぎき", ["またぎ"]],
+      ["[又聞き]の話。", "又聞き またぎき", "又聞き またぎき", ["またぎ", "はなし"]],
+      ["[又聞き]した。", "又聞きした またぎき", "又聞きした またぎき", ["またぎ"]],
+    ])("%s", async (sentence, onMata, onKanji, readings) => {
+      const text = sentence.replace(/[[\]]/g, "");
+      const at = text.search(/[一-鿿]/);
+      expect(await taps(sentence, autoLookupWithOffset)).toEqual([onMata]);
+      expect(await taps(sentence)).toEqual([onMata]);
+      const onIt = `${text.slice(0, at)}[${text[at]}]${text.slice(at + 1)}`;
+      expect(await taps(onIt, autoLookupWithOffset)).toEqual([onKanji]);
+      expect(await furigana(text)).toEqual(readings);
+    });
+
+    it.each([
+      ["また聞きたい。", "聞く", ["聞きたい"]],
+      ["また聞きたい。", "また聞き", []],
+      ["また貸してくれ。", "貸す", ["貸して"]],
+      ["また聞きの話。", "また聞き", ["また聞き"]],
+      ["また聞きの話。", "聞く", []],
+    ])("in %s marks a saved %s: %j", async (text, saved, marked) => {
+      const ids = dict!.prepare("SELECT entry_id FROM kanji WHERE text = ?").pluck().all(saved);
+      const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+        version: "1",
+        hasEntryId: (id) => ids.includes(id),
+      });
+      const spans = placements.flatMap(({ run, spans }) =>
+        spans.map(([start, length]) => run.slice(start, start + length)),
+      );
+      expect(spans).toEqual(marked);
     });
   });
 });
