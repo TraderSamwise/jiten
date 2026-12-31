@@ -2134,6 +2134,35 @@ async function wordsOnPage(
   return new Map(Object.entries(await resolveFuriganaBatch(surfaces, dictDb, extendedDb, options)));
 }
 
+const EVERY_LEVEL = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+const EVERY_WORD: ReaderFuriganaSettings = {
+  ...defaultReaderFuriganaSettings,
+  ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: EVERY_LEVEL },
+};
+
+/** For a tap, which has no page: where the word that a page has around `at` begins, and ends with its last kanji. */
+export async function wordOnPageAround(
+  text: string,
+  at: number,
+  dictDb: ReaderSqlDb,
+): Promise<{ start: number; end: number } | null> {
+  let start = Math.max(0, at - LONGEST_SURFACE);
+  const html = escapeHtmlText(text.slice(start, at + LONGEST_SURFACE));
+  const every = { all: true, chars: new Set<string>() };
+  const options = { includeNames: false, includeCounters: false };
+  const surfaces = extractSurfacesFromHtml(html, every);
+  const words = await resolveFuriganaBatch(surfaces, dictDb, null, options);
+  const page = applyFuriganaToHtml(html, new Map(Object.entries(words)), every, EVERY_WORD);
+  const parts = /<ruby(?: data-front="(.*?)")?>(.*?)<rt>.*?<\/rt><\/ruby>|&[a-z#0-9]+;|[^]/gu;
+  for (const [part, front = "", base] of page.matchAll(parts)) {
+    const end = start + (base ?? decodeHtmlEntities(part)).length;
+    if (base && start - front.length < at && at < end) return { start: start - front.length, end };
+    if (start > at) return null;
+    start = end;
+  }
+  return null;
+}
+
 /** `readingOfWhat` for a tap, which has no page. */
 export async function readingOfWhatOnPage(
   before: string,
