@@ -15,9 +15,10 @@ import { cutsFormOfEat } from "./word-and-particle";
 
 describe("a verb spelled like a noun with する", () => {
   it("has that noun in front of its す", () => {
-    const forms = "した して しました され させ せず せよ すべき すまい すな。".split(" ");
+    const forms =
+      "した して しました され させ せず せよ せん すべき すまい すれば すりゃ すら".split(" ");
     for (const form of forms) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBe("指示");
-    const ofVerb = "す さない さず そう せば すなら すと".split(" ");
+    const ofVerb = "す さない さず そう せば すな すなら すと せ".split(" ");
     for (const form of ofVerb) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBeNull();
     expect(["示す", "指し示す", "指示"].map((word) => nounBeforeSuru(word, "指示した"))).toEqual([
       null,
@@ -72,6 +73,9 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "はっきりと指示[しじ]しました。",
     "指示[しじ]された。",
     "指示[しじ]すべきだ。",
+    "指示[しじ]すれば。",
+    "脱出[だっしゅつ]せんとする。",
+    "風邪[かぜ]を伝染[うつ]すなよ。",
     "脱出[だっしゅつ]したい。",
     "病気[びょうき]に感染[かんせん]して。",
     "描写[びょうしゃ]しつつ。",
@@ -109,6 +113,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["火を|消すため", "けす"],
     ["風邪を|感染さないで", "うつす"],
     ["指示|すべきだ。", "すべき"],
+    ["|指示すればいい", "しじ"],
   ])("a tap on %s answers %s, and so does a drag", async (marked, reading) => {
     const text = marked.replace("|", "");
     const at = marked.indexOf("|");

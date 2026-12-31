@@ -1298,8 +1298,10 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
-    const spelledSo = lookupMap.get(surface);
-    if (spelledSo && isNounWithSuru(surface, `${surface}べ`, spelledSo)) entry.isRatherSuru = true;
+    const verbInSu = surface.replace(/せ$/, "す");
+    const spelledSo = lookupMap.get(verbInSu);
+    if (spelledSo && isNounWithSuru(verbInSu, `${verbInSu}べ`, spelledSo))
+      entry.verbLikeNoun = verbInSu;
     if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
       entry.shortSpelling = bestWordMatch.deinflectedWord;
     }
@@ -1880,7 +1882,8 @@ export function applyFuriganaToHtml(
         const behind = (length: number) =>
           characterBehind(html, advanceHtmlPastChars(html, i, length));
         if (cutsFormOfEat(surface, textBehind)) continue;
-        if (entry.isRatherSuru && nounBeforeSuru(surface, surface + textBehind)) continue;
+        const verbInSu = entry.verbLikeNoun;
+        if (verbInSu && nounBeforeSuru(verbInSu, surface + textBehind)) continue;
         const isKanaRow = /^[ぁ-ん]行$/.test(surface);
         if (isKanaRow && !/^ ?\n/.test(behind(2)) && NO_KANA_ROW.test(following.slice(2))) continue;
         // この設定は行全体に is a whole line, and so are た行以外 and ら行以降 behind another word.

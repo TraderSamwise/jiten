@@ -1062,14 +1062,17 @@ Three faults in everyday sentences, found by comparing every word of Tatoeba wit
 - **A verb in す that is hardly ever spelled so yields to the common noun with する** (`isNounBeforeSuru`). The dictionary lists 指示す as a rare spelling of
   指し示す, 感染す of 移す and 脱出す of 抜け出す, so 感染した was うつした, on the page and on a tap. Of the 366 such spellings 11 change: 感染, 伝染, 絞殺, 指示, 描写,
   突出, 脱出, 噴出, 奮起, 解明 and 書記. The verb stays where the spelling is a usual one or the headword, 相対す, where the noun is not common, 産出, or has no
-  する, 組合した, where both are read alike, 貸出した, and in every form that only the verb has, 感染さない, 噴出そう and 噴出す.
+  する, 組合した, where both are read alike, 貸出した, and in every form that only the verb has, 感染さない, 噴出そう, 噴出す and 噴出すな.
 - **消すた and 消すよ are no forms of 消する.** 消すため and 消すように were read しょうす, 表すため ひょうす and 記すため きす, as the rules undo た and よう of a verb in
   る, and 消する is listed. The page falls back on a form that its word cannot have, see above, and no longer does so for a word in する that does not go on
   with る, れ or りゃ.
 - **う食, tooth decay, does not end in 食べる, 食う or 食らう** (`cutsFormOfEat`): もう|食べた and そういう|食べ方 were しょく.
 
+Measured on all 991 sentences of Tatoeba and the books that the rules can reach: the furigana of 105 changed, and all are right now, 食 34 times, 脱出 23,
+指示 14, 感染 14 and 消す 7. Of 3,150 taps there 221 changed. In 1,100 other sentences, 400 of them with another verb in す, nothing did.
+
 **Accepted, by name:** 風邪を感染した and 伝染しちゃう are かんせん and でんせん, also where a novel means うつす, as nothing in the form tells. A drag over exactly
-指示す of 指示すべき answers 指し示す. The marks of saved words do not know the rule: a saved 指し示す is marked on 指示した, and 脱出 not on 脱出すべき.
+指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb. The marks of saved words do not know the rule: a saved 指し示す is marked on 指示した, and 脱出 not on 脱出すべき.
 
 **Left as it is:** 産出した うみだした, 突出しすぎ つきだしすぎ, 説明しだした ときあかしだした, where 説明し is listed for the noun 説き明かし, and 雪がない すすがない, a form
 of 雪ぐ.
