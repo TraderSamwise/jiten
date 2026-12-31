@@ -551,7 +551,8 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   よう goes back from 様 to 酔う "to get drunk", which is 549 pieces.
 - **A JLPT level as further evidence**, for N5 and N4. It mends 1,220 more pieces and
   loses 202 more, and 35 everyday words still lose. Like the term that was removed, it
-  moves words that nobody asked about.
+  moves words that nobody asked about. That holds for points. Where the score is a tie the level is
+  asked, see "Nouns in kana that score the same".
 - **No points against a word of higher `priority`**, which is the shorter one. 20 everyday words lose,
   not 32, but よく goes back to 欲 "greed", また to 股 "groin" and いく to 幾: 2,762 pieces
   fewer are mended and 130 fewer lost.
@@ -562,6 +563,56 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   mends 2,247 and loses 13.
 - **No mark on a later sense.** It mends 45 fewer, among them 見る, 来る and 行く, which
   answered 看る, 繰る and 幾 in みたら, くる and いく; in Bocchan 116 fewer.
+
+### Nouns in kana that score the same
+
+JTN-256. きょうは雨だ answered 京, きのう 機能, せんせい 先制 "first strike", ちち 乳 "milk" and いま 居間. 京 and 今日 are both common, spelled so and
+headwords, and in a tie nouns kept the order of the dictionary. Of 386,000 nouns in kanji in the index of Tatoeba, each put in kana
+and tapped alone, 84.5% had the right entry first, against 98.5% of the 525,000 that the page has in kana.
+
+1. **The easier noun goes first**, by its JLPT level (`nounInKanaUsage`). Only in a tie, so no word passes one with better evidence, and
+   as a tiebreak the level is right for nouns in kana, though not as points. With する behind it first a noun that takes it: げんしょうした is 減少
+   and not 現象.
+2. **A noun that also counts is first the noun**, ほん 本, えき 駅 and とおり 通り, which lost 240 points as counters. In kana, with no number
+   near, only an entry that is a counter first loses them. 3本, さんぼん, 二駅 and 五皿 are as before.
+
+They keep the order of the dictionary: a word in kanji; one kana alone, which is seldom a noun, or て of 持つて was 手 in 173 taps of the
+books; what is no noun, なんて and ああ; and loanwords, or ホール is a hole. The spans, the furigana, the marks of saved words and the search do
+not ask for this order. A drag does.
+
+Every tap in automatic mode, before and after, judged by the index:
+
+| 4,000 sentences each              | right before | right after |   won | lost | wrong both ways |
+| --------------------------------- | -----------: | ----------: | ----: | ---: | --------------: |
+| Tatoeba, its nouns put in kana    |       77.52% |      79.91% | 2,132 |  141 |             544 |
+| the same, 4,000 other sentences   |       77.69% |      79.98% | 2,049 |  151 |             633 |
+| Tatoeba as it is                  |       85.18% |      85.24% |    41 |    0 |              41 |
+| the same, 4,000 other sentences   |       85.08% |      85.13% |    38 |    5 |              34 |
+| the books, 118,962 taps, no index |              |             |       |      |     517 changed |
+
+No tap changes its span. In the books あたり 辺り, いま 今 and わけ 訳 are most of it, and what is left of old spelling, しき of 正しき, goes from one
+wrong word to another. By the frequency of the words in Tatoeba, 361 readings are better first now and about 120 worse, 49,500 occurrences for
+1,650.
+
+**Accepted, by name.** The word that was first is the second entry now, if nothing else is said:
+
+- せき 咳 to 席, そば 蕎麦 to 側, あめ 飴 to 雨, かじ 家事 to 火事, じしん 自信 to 地震, とし 都市 to 年, はち 鉢 to 八 (蜂 is third), すき 隙 to 好き, たより 便り to
+  頼り, ひなん 非難 to 避難, いし 意志 to 石, まゆ 眉 to 繭.
+- By a level that looks odd: へい 塀 to 兵, きし 岸 to 騎士, ゆうかん 勇敢 to 夕刊, とうさん 倒産 to 父さん, ていこく 定刻 to 帝国, かいじゅう 怪獣 to
+  懐柔, がっしょう 合唱 to 合掌, もくせい 木星 to 木製, ひょうし 表紙 to 拍子, ていしょく 定食 to 抵触, とくてん 得点 to 特典.
+- しょく 職 to 食, きょく 曲 to 局 and さび 寂 to 錆.
+- 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
+  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, so this belongs into the next dictionary.
+
+**Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日, 紙, 髪 and 神, or 機会 and 機械 share a
+level. 奇怪 is second for きかい and 機械 third.
+
+**Rejected:**
+
+- **First what is usually written in kana, then the level.** It wins 然う 398 times and loses そう "seeming", 不安そうに, 451 times.
+- **The number of senses**, or that after the level: 15,027 won and 21,678 lost, and 1,012 more lost for 1,239 more won.
+- **する in any sense of a noun**, not only the first: 相対 would pass 早退 in そうたいした, and 教授 享受.
+- **Levels by twos**, or only a difference of two: 5,700 and 7,800 fewer won, for 600 and 1,600 fewer lost.
 
 ### An inflected form is first the commoner verb
 
