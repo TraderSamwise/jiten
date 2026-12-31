@@ -971,9 +971,9 @@ The app syncs user data (lists, flashcards, books, summaries of practice session
 ```
 User signs up (Clerk)
   → Clerk fires user.created webhook
-  → Vercel serverless function (api/provision-db.ts)
-  → Turso REST API creates per-user database
-  → Client connects via libsql to [hash]-[org].turso.io
+  → Server creates the user's own database (server/lib/user-database.ts)
+  → App asks the server for access: a token, and which database it is for
+  → Client connects to that database via libsql
   → Sync engine pushes/pulls changes bidirectionally
 ```
 
@@ -995,6 +995,8 @@ On the website Clerk checks that whoever signs up is no bot. The sign-up page ha
 
 `signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
 
+**An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
+
 ### Flags (`lib/flags.ts`, `stores/flags.ts`)
 
 A part of the app can be off until it is turned on for one account or for everybody:
@@ -1002,7 +1004,7 @@ A part of the app can be off until it is turned on for one account or for everyb
 - **For an account** in the public metadata of its Clerk user, in Clerk's dashboard: `{ "flags": { "syosetu": true } }`. The app can read that but not write it. Only `true` counts.
 - **For everybody**, signed in or not, in `EVERYONE` in `lib/flags.ts`, with an OTA update and a deploy of the website.
 
-Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts until Clerk's server has said who is signed in, which `useIsAccountConfirmed()` tells: `isLoaded` also becomes true when Clerk has given up on reaching it. So the flags stay after a session was ended elsewhere until the app starts and the server names the device's client, or somebody begins to sign in. A start without a connection does not do that, nor one for which the server has no client.
+Ask `useFeature("…")` in a component and `isFeatureOn("…")` elsewhere, and nothing else. `useAccountFlags()` in the root layout keeps them: nothing is drawn before they are known, another account brings its own, a sign-out drops them, and the account is asked again whenever the app comes back into view. Clerk keeps no user on the device, so `account-flags` in AsyncStorage holds the last answer, for a start without a connection. It counts until Clerk's server has said who is signed in, which `useIsAccountConfirmed()` tells: `isLoaded` also becomes true when Clerk has given up on reaching it. So the flags stay after a session was ended elsewhere until the server names the device's client: when the app starts, the website comes back into view, or somebody begins to sign in. A start without a connection does not do that, nor one for which the server has no client.
 
 A page that needs a flag has to be guarded as well as the button to it, since a link can lead there: name it in `guardPages()` (`components/FeatureGuard.tsx`) in the layout of its stack, which opens another page in its place. The page `/_sitemap`, on which expo-router would list them all, is turned off in `app.config.js`.
 
@@ -1019,32 +1021,34 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 - The cards of the lessons sync to a device that has no lesson lists. A restore gives the cards of a file their list (`withListsOfCards()`), as they would be refused without.
 - The server adds no crowd story to a prompt (`server/lib/account-flags.ts`).
 
-### Database provisioning (`api/provision-db.ts`)
+### Each user's database (`server/lib/user-database.ts`)
 
-A Vercel serverless function handles Clerk's `user.created` webhook:
+The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-1. Verifies Svix signature (HMAC-SHA256) using `CLERK_WEBHOOK_SECRET`
-2. Hashes the Clerk `userId` to a short alphanumeric string (base36)
-3. Creates a Turso child database via `POST /v1/organizations/{org}/databases`
-4. Returns 200 with `existing: true` if the DB already exists (409 from Turso = idempotent)
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for 7 days, and the database it is for. As a rule that is one request to the host.
+- **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
+- **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
+- **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The app has emptied it before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
+- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 500 or 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **What remains.** An empty database, if the account is deleted while its database is made and the look-up after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. On paid plans the host can restore a deleted database for up to five days.
 
-The same `hashUserId()` function is duplicated in `db/turso-client.ts` (client-side) so the app can derive its database URL without a server round-trip.
+`server/user-database.test.ts` plays the host and Clerk.
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                               |
-| ---------------------- | --------------------------------------------------------------------- |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)          |
-| `TURSO_ORG`            | Turso organization slug                                               |
-| `TURSO_GROUP`          | Database group name (cluster)                                         |
-| `CLERK_SECRET_KEY`     | Clerk secret key (for verifying session JWTs in `api/turso-token.ts`) |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                           |
+| Variable               | Purpose                                                      |
+| ---------------------- | ------------------------------------------------------------ |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
+| `TURSO_ORG`            | Turso organization slug                                      |
+| `TURSO_GROUP`          | Database group name (cluster)                                |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient(userId, token, renewToken)` builds a `@libsql/client/web` client pointing to `libsql://[hash]-[org].turso.io`. The token lasts 7 days (`server/routes/tursoToken.ts`) and is kept on the device. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. The token lasts 7 days. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
-The app asks with `?renews=1`. Builds from before 28 December 2026 go on with the first token they get, and theirs lasts 180 days. `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
+`test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
 **Client-side env vars**:
 
@@ -1053,8 +1057,7 @@ Runtime app code should read these through `lib/env.ts`. That file is the typed 
 | Variable                            | Purpose                                                     |
 | ----------------------------------- | ----------------------------------------------------------- |
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk public key (presence enables cloud mode)              |
-| `EXPO_PUBLIC_TURSO_ORG`             | Turso organization slug                                     |
-| `EXPO_PUBLIC_API_BASE_URL`          | API base URL for token minting (e.g. `https://jiten.tokyo`) |
+| `EXPO_PUBLIC_API_BASE_URL`          | The server (e.g. `https://jiten.tokyo`). No sync without it |
 | `EXPO_PUBLIC_DEV_SYNC`              | Set to `1` to enable sync in dev mode (disabled by default) |
 
 `yarn check:env` enforces the env contract in `lib/envContract.js`, the declarations in `environment.d.ts`, and blocks direct public env reads outside `lib/envRuntime.ts`. Release scripts run this check before EAS build/update.
@@ -1149,7 +1152,7 @@ Mutable tables use `deleted_at IS NOT NULL` to mark deletions. The `deleted_at` 
 
 Rows of `practice_sessions` are removed outright, so what tells the others is a date in the server's own `sync_meta`: `sessions_cleared_until`. It never goes back. `settleClearedHistory()` (`db/cleared-history.ts`) reads it at the start of every sync, in the request that reads `push_version`, so it costs none and needs no compare. `test/cleared-history.test.ts` covers what follows.
 
-- **Clearing** (`deleteSelectedData()`) notes the time in `sessions_cleared_here`, unless the data belongs to no account yet. The next sync moves the server's date up to it and deletes the server's sessions that ended until then, in one batch. So a history cleared offline is cleared as well, also if a hard sync comes first. Until it is sent it counts as an unsent change, and one made after a hard sync was asked for stops that.
+- **Clearing** (`deleteSelectedData()`) notes the time in `sessions_cleared_here`, unless the data never had an owner. If the owner was of another instance of Clerk, the note goes at the next sign-in. The next sync moves the server's date up to it and deletes the server's sessions that ended until then, in one batch. So a history cleared offline is cleared as well, also if a hard sync comes first. Until it is sent it counts as an unsent change, and one made after a hard sync was asked for stops that.
 - **Every other device** deletes its sessions that ended until then, once for each date, whenever it next syncs. That includes those made offline before the clearing. One without room for that sends what it has all the same, and does it later, unless it has sessions to bring in (see below): those could go out under an id that is cleared. Those that ended after it stay and are sent. Answers (`practice_events`) never sync, so each device keeps its own.
 - **Older builds** know no date. They keep their sessions, and can send some of them again, as the first sync after an update from such a build may do (`queueUnsentChanges()`). Those lie on the server, and are left out when sessions are fetched. Such a build that clears the history sets no date.
 - **Sessions brought in from elsewhere** are spared by a clearing from before they were: those in a backup, and those a device had before its first sign-in. `sessions_added_here` holds their ids until the next sync. That gives the ones that the date does away with a new id, `spared:<date>:<id>`, which every device takes to be as recent as that date. So only these come back, everywhere, and the next clearing takes them too. The id is the same whichever device puts a session back. A restore reads such an id as the session's own, or one that is in two files would be there twice. An older build that still has the session may show it twice.
@@ -1315,7 +1318,7 @@ The queue drains in the `finally` block after the current sync completes. If tha
 
 #### Offline resilience
 
-A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this: its database is made by a webhook after the sign-up, and until then there is no token for it.
+A sync that finds no connection, or gets no token for the account's database, is tried again at every tick of the loop (30s) until one gets through, also if nothing changed here. The token is asked for by the sync itself, so failing to get one is a failed sync like any other. It gets 10 seconds, as Clerk goes on trying for minutes, and holds up nothing that waits in `withoutSync()`. A token that comes later is stored for the next try. A new account needs this if its database cannot be made at once.
 
 If the server refuses the token in use and no new one can be had, the sync fails with the reason for that, and is tried again at every tick too. A server that gave none is asked at most once a minute, as described under [Turso client](#turso-client-dbturso-clientts).
 
@@ -1329,23 +1332,29 @@ No external dependencies (NetInfo, exponential backoff). Nothing remembers being
 
 #### Account change detection
 
-On mount, compares current `userId` against the owner of the data on the device:
+On mount, compares current `userId` against the owner of the data on the device. An owner from another instance of Clerk is none:
 
-| Scenario                     | Action                              |
-| ---------------------------- | ----------------------------------- |
-| Same user                    | Proceed to sync                     |
-| First sign-in, no local data | Save user, proceed                  |
-| First sign-in, has user data | Prompt: merge / use cloud           |
-| Different user               | Prompt: wipe local data or sign out |
+| Scenario                     | Action                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| Same user                    | Proceed to sync                                           |
+| First sign-in, no local data | Save user, proceed                                        |
+| First sign-in, has user data | Prompt: merge / use cloud, the latter confirmed once more |
+| Different user               | Prompt: wipe local data or sign out                       |
+| Not confirmed, not the owner | As signed out: no prompt, no owner noted, no sync         |
 
 All accounts on a device share one `user.db`, so nothing of one account may reach the next (`test/account-switch.test.tsx`, both platforms):
 
-- **The database says whose it is.** `sync_meta.data_owner` holds the user id, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database. Builds before JTN-54 kept it in AsyncStorage; the first read moves it. They noted `local` if the session ended while the first sign-in's choice was open, or the question about another account's data. It counts as no owner. As the data can be another account's, the next one is then also asked if all there is are marked words, associations or progress in built-in lists (`mayBeAnothers()`).
+- **The database says whose it is.** `sync_meta.data_owner` holds the user id and the instance of Clerk it is from, as `<user id>@<host>`, read with `getDataOwner(db)` (`db/data-owner.ts`). It is null until the first sign-in, stays through a sign-out and through `wipeAccountData()`, and changes only when the user has agreed, with `changeDataOwner()`: in one transaction with the wipe, or with what the first sign-in's choice clears ([`writeForSure()`](#refused-writes)). Deleting the account clears it. Every sync checks it before it asks the server for anything, and fails if the data is another account's. Code that sends or replaces rows can do the same with nothing but the database.
+- **Nothing is asked or noted before Clerk's server has confirmed the account** (`useIsAccountConfirmed()` in `lib/auth.tsx`). Its known owner goes on at once, so a start without a connection needs no answer. For anybody else the app goes on as if signed out, with the data at hand and sync off. On confirmation the check runs again, and every screen starts afresh.
+- **An owner of another instance is no owner.** The account does not exist in this one, so nobody could sign in to it and send its data. The data is local then, and the next sign-in goes as a first one does, with its question. So does a record that names no instance: builds before that wrote the user id alone, those before JTN-54 in AsyncStorage, and `local` if the session ended while a question about the data was open. As the data can be another account's, the user is then also asked if there is only what `hasLocalData()` passes over (`mayBeAnothers()`): marked words, associations, readings chosen in books, practice history, games, confused words, progress in built-in lists, the course or the starter book, and rows marked deleted, which keep their content.
+- **Data that gets an owner is new to the account's cloud** (`beginWithCloud()`). All that `sync_meta` says of an earlier cloud goes, in the same transaction as the choice: how the server is set up, what was sent, compared, refused or moved there, and what it had yet to hear. `forgetCloud()` names what stays, not what goes, so a new note is forgotten too. The first sync then sets the server up, compares, and sends every row whatever its date, those marked deleted too. Which books were removed (`removed_book:<id>`) stays noted, or they would not go to the cloud, and another device would bring them back. A second device with the same data has the same ids, so nothing is there twice, and of two versions the later one stays.
+- **Practice sessions then count as brought in**, so no history that the account cleared before takes them. One that was put back after a clearing gets its own id again, as another device may have it under that. A clearing is not carried over: if one device cleared the history and another had yet to hear of it, the sessions of the other one come back.
+- **What remains.** If the built-in books of an old installation had yet to get their fixed ids (`giveDefaultsFixedIds()`), and the first sync fails before the app is started again, the starter book can be there twice. Either can be deleted.
 - **One mount per account.** `app/_layout.tsx` gives `UserDatabaseProvider` the user id as its `key`. The database handle, the sync state and every screen below start afresh, and the user's place in the navigation is kept.
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
 - **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused. What an import does after its transaction can fail with it too, and the import is then stored all the same.
-- **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question.
+- **No screen has a database that is not its account's.** `SyncProvider` passes `useUserDb()` on as null until the owner is known to be this user, by the check or by the answer to its question. Before Clerk's server has confirmed the account it is that of a device on which nobody is signed in.
 - **The prompt says when changes may be lost.** `hasUnsentChanges()` looks for rows newer than `last_pushed_at` by the push's own filters, for rows the server refused, for a sync that ended before the book texts, which go last, and for a device that has not compared since an update. Declining signs out and keeps everything, so that the other account can sign in again and upload it. History that never leaves the device (`LOCAL_APPEND_TABLES` other than `practice_sessions`) is not counted.
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
@@ -1355,12 +1364,12 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
   3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
   - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if it ended without an error, Clerk's server knew the session just before, nobody signed out meanwhile, and the user or the session is gone afterwards. The dialog cannot be closed until then. If the server refuses, the account is still there, and the user reads why. The data is then sent again within half a minute. Anything else is unclear (`UnclearAccountError`), also a session that has ended: the user is told so, and the device keeps its data.
   - **No sync for five minutes** after the cloud was told to remove the rows, and again from just before the account is asked to go (`db/sync-pause.ts`), unless Clerk refuses. It is kept in the database, so it also holds after a restart and in another window. A sync before a late request arrives would compare and take the cloud to have it all, and one before a late deletion would send the data of an account that is about to go.
-  - **After that a sync has to connect anew**, with a new session token, which only an account that still exists gets. Nothing connects during the pause but another try to delete the account, and a connection asked for before the pause is not used. What remains: if the account is deleted later than those five minutes after an unclear answer, and the device has synced by then, what it sent stays in the cloud.
+  - **After that a sync has to connect anew**, with a new session token, which only an account that still exists gets. Nothing connects during the pause but another try to delete the account, and a connection asked for before the pause is not used. If the account is deleted later than those five minutes after an unclear answer, and the device has synced by then, what it sent goes with the database.
   - **What stays on the device.** If the app ends just after the account is gone, or the outcome was unclear, the device keeps the data and the note of whose it is. The next account to sign in is asked before it goes.
   - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
   - **Late requests.** The statements that remove the rows carry a date by the server's clock, two minutes on, after which they do nothing. So one that arrives later than that cannot empty the cloud after all.
 
-The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
+"Use cloud" at a first sign-in asks once more before it deletes what is on the device, since the cloud of a new account is empty. The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
 
 ### Sync metadata (`sync_meta` table)
 
@@ -1377,7 +1386,7 @@ The "merge" option proceeds with normal LWW + append sync — local and remote d
 | `sync_paused_until`      | No sync before that, after an account deletion began         |
 | `refused_rows`           | Versions of rows one side would not take (JSON)              |
 | `losing_pairs`           | Ids to delete with the next push (JSON)                      |
-| `data_owner`             | User id of the account the local data belongs to             |
+| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`         |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
@@ -1536,7 +1545,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `db/sync-engine.ts`                       | Core push/pull logic, LWW resolution, schema migrations, `isNetworkError()` |
 | `db/sync-provider.tsx`                    | Sync orchestration, triggers, queue, dirty flag, offline detection          |
 | `db/sync-helpers.ts`                      | `softDelete()`, `resetLocalUserData()`, push filters, data categories       |
-| `api/provision-db.ts`                     | Vercel webhook: Clerk `user.created` → Turso DB creation                    |
+| `server/lib/user-database.ts`             | Names, makes and deletes each user's database, and gives access to it       |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
 | `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
@@ -1630,7 +1639,7 @@ shared budget.
 
 | Route              | Limit in 10 minutes                    | Why this many                                                                                              |
 | ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds while a new account's database is still being made         |
+| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds for as long as it gets none                                |
 | `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
@@ -1775,6 +1784,8 @@ yarn web         # Start Expo web dev server (separate terminal)
 The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `server/`) on port 3001, mirroring the prod topology (one origin for API + proxy + data). It provides three services:
 
 1. **API** (`/api/*`) — the real backend routes (`server/routes/*`), run locally through the Hono app. Web dev talks to this automatically: `lib/env.ts` points `API_BASE_URL` at `http://localhost:3001` when `Platform.OS === "web"` and `__DEV__`, so the web app never hits the deployed API. **Requires `yarn serve:dev` to be running**, plus `CLERK_SECRET_KEY` and `OPENAI_API_KEY` in your `.env` for the AI routes. The Turso routes (`/api/turso-token`, `/api/provision-db`) are **forwarded to the deployed API** (`DEV_PROD_API_BASE`, default `https://jiten.tokyo`), so no Turso secrets are needed locally — Turso sync itself never goes through this server (the libsql client talks to Turso directly).
+
+   **To sync during development** (`EXPO_PUBLIC_DEV_SYNC=1`), `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` here and `CLERK_SECRET_KEY` on the deployment that answers have to be of the same Clerk instance, or it answers 401. The keys of a production instance only work on its own domain, so on `localhost` that is a development instance. Point `DEV_PROD_API_BASE` to a deployment that has its secret key, with `TURSO_API_TOKEN`, `TURSO_ORG` and `TURSO_GROUP`. Everything else works without it: leave `EXPO_PUBLIC_DEV_SYNC` empty. The AI routes run locally, and need the secret key of that same instance in your `.env`.
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 

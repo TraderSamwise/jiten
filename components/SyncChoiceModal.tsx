@@ -7,7 +7,8 @@ import type { SyncChoice } from "@/db/sync-provider";
 
 interface SyncChoiceModalProps {
   visible: boolean;
-  onChoice: (choice: SyncChoice) => void;
+  /** False, once it is known, if the user thought better of it. The dialog then goes on. */
+  onChoice: (choice: SyncChoice) => unknown;
   title?: string;
   description?: string;
 }
@@ -23,10 +24,10 @@ function SyncChoiceDialog({
 }: SyncChoiceModalProps) {
   // A second tap can come before the dialog has gone, and undo what the first one chose.
   const isChosen = useRef(false);
-  const choose = (choice: SyncChoice) => {
+  const choose = async (choice: SyncChoice) => {
     if (isChosen.current) return;
     isChosen.current = true;
-    onChoice(choice);
+    if ((await onChoice(choice)) === false) isChosen.current = false;
   };
 
   return (

@@ -14,9 +14,6 @@ export const rawEnv = {
   get EXPO_PUBLIC_DEV_SYNC(): string | undefined {
     return process.env.EXPO_PUBLIC_DEV_SYNC;
   },
-  get EXPO_PUBLIC_TURSO_ORG(): string | undefined {
-    return process.env.EXPO_PUBLIC_TURSO_ORG;
-  },
   get EXPO_PUBLIC_SENTRY_DSN(): string | undefined {
     return process.env.EXPO_PUBLIC_SENTRY_DSN;
   },
