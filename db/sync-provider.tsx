@@ -84,8 +84,8 @@ interface SyncContextType {
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: SyncChoice) => void;
-  /** An answer to either question is being carried out, and the screens have no database yet. */
-  isAnswering: boolean;
+  /** What an answer to either question sets off, while the screens still have no database. */
+  answering: "sign-out" | "prepare" | null;
 }
 
 interface ReplaceOptions {
@@ -173,7 +173,7 @@ const SyncContext = createContext<SyncContextType>({
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
-  isAnswering: false,
+  answering: null,
 });
 
 export function useSync() {
@@ -218,7 +218,7 @@ export function SyncProvider({
   const [accountChecks, setAccountChecks] = useState(0);
   const checkFailedRef = useRef(false);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
-  const [isAnswering, setIsAnswering] = useState(false);
+  const [answering, setAnswering] = useState<SyncContextType["answering"]>(null);
   // The database found to hold this account's data. Until then the screens get none:
   // what they showed and wrote could be another account's.
   const [settledDb, setSettledDb] = useState<typeof userDb>(null);
@@ -404,7 +404,7 @@ export function SyncProvider({
         setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
-      setIsAnswering(false);
+      setAnswering(null);
       if (!checkFailedRef.current) return;
       checkFailedRef.current = false;
       setSyncStatus("idle");
@@ -414,7 +414,7 @@ export function SyncProvider({
       if (cancelled || isClosedUserDbConnectionError(err)) return;
       if (!checkFailedRef.current) captureException(err, { tags: { type: "account_switch" } });
       checkFailedRef.current = true;
-      setIsAnswering(false);
+      setAnswering(null);
       setSyncStatus("error");
       setLastError(err instanceof Error ? err.message : String(err));
       // The screens get no database before this has worked. There may be room again soon.
@@ -432,10 +432,11 @@ export function SyncProvider({
       // The session can end while the question is on screen.
       if (!mountedRef.current) return;
       setNeedsReconciliation(false);
-      setIsAnswering(true);
+      setAnswering(proceed ? "prepare" : "sign-out");
       try {
         if (!proceed) {
-          await onSignOut?.();
+          // Clerk waits for its server without end.
+          if (onSignOut) await withLimit(onSignOut(), CONNECT_LIMIT_MS);
           return;
         }
         // Not the database of the render that asked: it may be closed by now.
@@ -444,7 +445,7 @@ export function SyncProvider({
         await changeDataOwner(db, userId, wipeAccountData);
         await hydrateUserStores(db);
         setSettledDb(db);
-        setIsAnswering(false);
+        setAnswering(null);
       } catch (err) {
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
@@ -462,7 +463,7 @@ export function SyncProvider({
     async (choice: SyncChoice) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
-      setIsAnswering(true);
+      setAnswering("prepare");
       try {
         if (choice === "use-cloud") await requireCloud();
         await changeDataOwner(userDb, userId, async (tx) => {
@@ -472,7 +473,7 @@ export function SyncProvider({
         });
         if (choice === "use-cloud") await hydrateUserStores(userDb);
         setSettledDb(userDb);
-        setIsAnswering(false);
+        setAnswering(null);
       } catch (err) {
         if (!mountedRef.current) return;
         if (!isNetworkError((err as Error).cause))
@@ -480,7 +481,7 @@ export function SyncProvider({
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
-        setIsAnswering(false);
+        setAnswering(null);
       }
     },
     [userId, userDb, requireCloud],
@@ -895,7 +896,7 @@ export function SyncProvider({
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
-        isAnswering,
+        answering,
       }}
     >
       {/* The screens start afresh after the wait, as they do after a sign-in. */}
