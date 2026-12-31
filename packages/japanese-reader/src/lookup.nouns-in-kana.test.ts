@@ -100,6 +100,29 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     expect(await first("汝の爲まづ見よ。", 3)).not.toBe("魔");
   });
 
+  it.each([
+    ["[ほ]んを読む。", "ほん 本"],
+    ["[え]きで待つ。", "えき 駅"],
+    ["[さ]らを洗う。", "さら 皿"],
+    ["いま見ている[と]おりだ。", "とおり 通り"],
+    // Behind a number they count, as before.
+    ["鉛筆が3[本]ある。", "3本 三本"],
+    ["鉛筆が[さ]んぼんある。", "さんぼん 三本"],
+    ["二[駅]先で降りる。", "駅 駅"],
+    ["五[皿]食べた。", "皿 皿"],
+    ["[さ]んねん前だ。", "さんねん 三年"],
+    ["一[門]の人だ。", "一門 一門"],
+  ])("%s: a noun that counts too is first the noun", async (marked, expected) => {
+    const at = marked.indexOf("[");
+    const [found] = await autoLookupWithOffset(marked.replace(/[[\]]/g, ""), at, dict, ext);
+    expect(`${found.matchedText} ${spelled(found.entries)[0]}`).toBe(expected);
+  });
+
+  it("does not take the て of 持つて for a hand", async () => {
+    const [found] = await smartLookupWithOffset("東京へ持つて來た。", 5, dict, ext);
+    expect(spelled(found.entries)[0]).not.toBe("手");
+  });
+
   it("shows both words where two are as easy", async () => {
     const offered = async (kana: string) => {
       const [found] = await smartLookupWithOffset(`${kana}がある。`, 0, dict, ext);

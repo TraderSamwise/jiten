@@ -298,6 +298,10 @@ function isCounterEntry(entry: ReaderDictEntry): boolean {
   return entry.senses.some((sense) => sense.partOfSpeech?.includes("ctr"));
 }
 
+function isFirstACounter({ senses }: ReaderDictEntry): boolean {
+  return senses[0]?.partOfSpeech?.includes("ctr") ?? false;
+}
+
 function entryMatchesSearchSurface(entry: ReaderDictEntry, surface: string): boolean {
   const hiraganaSurface = inHiragana(surface);
   return (
@@ -359,7 +363,11 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
     if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
   }
 
-  if (isCounterEntry(entry)) {
+  // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
+  const isKanaWord = context.matchedText.length > 1 && !hasKanji(context.matchedText);
+  const isCounter =
+    isKanaWord && !context.counterHint ? isFirstACounter(entry) : isCounterEntry(entry);
+  if (isCounter) {
     score -= 240;
     if (context.counterHint && isCounterSurfaceMatch(entry, context.counterHint)) {
       score += 520;
