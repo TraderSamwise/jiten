@@ -2851,10 +2851,10 @@ and はみん out of はみんな. Four of them were people: ひろし, あき�
 Now it has to have been seen, as a surname of two kanji has: people with that reading, in any spelling, at least 20 times (`AUTO_NAME_IN_HIRAGANA_MIN_SEEN`). ひろし was 4,672 times,
 はなこ 70, ことは 9, ことな 6, あるの never.
 
-The counts are of people of some time ago, so three kinds stay without them. In 3,352 places with a seldom name in the samples, none of these was false:
+The counts are of people of some time ago, so three kinds stay without them. In some 3,400 places with a seldom name in the samples, almost none of these was false:
 
-- **A name of four kana or more**, みなとみらい and ひたちなか. Every false one had three.
-- **What the dictionary lists in kana as a place**, えびの and みくまり. All false ones are listed as given names. A place in kanji with that reading does not count, as いつも and とみえ have one.
+- **A name of four kana or more**, みなとみらい and ひたちなか. Nearly every false one had three.
+- **What the dictionary lists in kana as a place**, えびの and みくまり. The false ones are listed as given names, but for 火打石《ひうち》. A place in kanji with that reading does not count, as いつも and とみえ have one.
 - **A name with さん, ちゃん, くん, 氏, 殿 or 市 behind it** (`TITLE_BEHIND_NAME`). ちゃんと after は, も or と is the adverb, ことはちゃんと, and else the title, ひまりちゃんと遊ぶ. 市 counts before no kanji, as in ここから市役所.
 
 Without the counts, in an older extended dictionary, all is as before,
@@ -2867,7 +2867,7 @@ Now it is 44 taps at 36 places, and 285 at 157. By the least count alone, over t
 | Tatoeba     |      1182 |  60 |  36 |  29 |
 | the books   |      1334 | 163 |  83 |  57 |
 
-At 76 % of the taps in Tatoeba that lose a name, word mode has the word of the index or a part of it, and at 10 % a longer one, とは for は.
+At 76 % of the taps in Tatoeba that lose a name, word mode has the word of the index or a part of it, and at 14 % a longer one, mostly とは for は.
 
 **Accepted:** names of three kana seen too seldom and without a title. Some of them are common today, which the counts do not know: ひまり (2), なのは (3), ゆずは (4), ここな (9), ふゆみ (9), ののか (10), きりこ (10), すみれ (12), ゆりあ (12), まひろ (12), はつえ (13), みこと (15),
 せいら (17), いちか (18), かんな (18), ことね (19) and もえか (19). In all 152,364 indexed sentences they are よつば and おしん, and in that sixth of the books おゆみ, まろや, 小山すみれ, 千蔭《ちかげ》 and readings of places, 信濃《しなの》,
@@ -2877,9 +2877,10 @@ A second count over other sentences and books, some 251,000 taps, had 1,277 with
 はある, ことと, あるま, なるの, なのは (3), あるこ, くると, をその, はつい (1), まいと and はみん, the others with none. So none of them stays. 30 taps are left, with 15 names, and one is a person, たかし.
 
 **Still wrong:** a name that was seen often and is there by chance, かなこ in 愚かなこと (157), しいな in おかしいな (105), うえの for 上の (636) and あそう in ああそう (82). They are not on the list
-`SEVERAL_WORDS_IN_KANA`, as かなこちゃん would go too. Where a name goes, word mode's own faults show, とは in 言うことは.
+`SEVERAL_WORDS_IN_KANA`, as かなこちゃん would go too. So is はなんな in 沈黙はなんなんだ, which has four kana, and ひうち in 火打石《ひうち》. Before ちゃんと and さん
+a phrase can still pass for a name, あるの in あるのちゃんと見た and ことは in ことはさんかいある. Where a name goes, word mode's own faults show, とは in 言うことは.
 
-**Rejected:** 君, 様, さま and 先生 as titles: 75 places in all texts, いつも君, 流すありさま, and no name. 駅, 町 and 村 likewise, ここから駅まで. Any place with that reading: 428 false places. `runsAcrossWords` for names: it changes none of 1,056 places, as ことな begins on こと, and loses れいこ in
+**Rejected:** 君, 様, さま and 先生 as titles: 75 places in all texts, いつも君, 流すありさま, and no name. 駅, 町 and 村 likewise, ここから駅まで. Any place with that reading: over 400 places, nearly all false. `runsAcrossWords` for names: it changes none of 1,056 places, as ことな begins on こと, and loses れいこ in
 れいことあった. A name that is a word and a particle: it leaves はみん, はつい and をその. A name that gives way to any common word: it loses ひろし, あきら and ゆりこ.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
