@@ -38,7 +38,7 @@ describe.skipIf(!hasBothDbs)("a noun in kanji", () => {
     // As before: before する, behind a number, with a digit, and where a sentence rather means the first.
     ["[心中]する。", "しんじゅう", "しんちゅう"],
     ["五十[人前]の弁当", "にんまえ", "ひとまえ"],
-    ["何[人前]ですか。", "にんまえ", "ひとまえ"],
+    ["２０[人前]の寿司", "にんまえ", "ひとまえ"],
     ["[１行]目", "いちぎょう", "いっこう"],
     ["[市場]へ買い物に行く。", "いちば", "しじょう"],
     ["[寒気]がする。", "さむけ", "かんき"],
