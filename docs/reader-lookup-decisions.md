@@ -5172,6 +5172,55 @@ shows the word before. The two examples of the issue, くやんだ and めのこ
 front, はじ, is a word too, 恥. いったいどうして was 胎動 and is 異動. In 静かな the tap on な is on the right letter,
 but its first entry is the な that forbids.
 
+### A tap leaves the word of the page in front of it whole
+
+2026-12-31, JTN-269. A tap on 前 in 朝食前に answered 食前, one on 中 in 旅行中 行中, and on 達 in 男の子達 and 友人達 子達 and 人達. Each is a word, and it begins
+inside the word before it. A page goes from left to right and takes the longest word first, so it has 朝食, 旅行 and 男の子 there: it was right in 615 of
+the 623 places in Tatoeba. The tap now asks it, with the functions that write the furigana (`wordOnPageAround`). If the page has a word that the answer
+begins in and runs out of, the places inside that word are closed and the tap is done again (`word-cut-by-tap.ts`).
+
+The page is not always right, 泰/軒先/生 and この間/違い, so it is only asked where the word in front is common, and has no number, 何, a cut-off 御 or
+a 末 behind it, as in 先週末. That is enough where the answer is an uncommon word. A common answer, or one whose own word is common as in 日本人気がある, has four conditions more, each with what it is worth in
+taps, won and lost, if it alone is left out:
+
+| condition for a common answer                         | Tatoeba | 8 of 12 parts of the books |
+| ----------------------------------------------------- | ------: | -------------------------: |
+| the kanji begin with the word in front, not 泰軒先生  |   +8 −6 |                    +19 −30 |
+| a suffix is left behind, 達 in 友人達, not この間違い | +16 −26 |                    +20 −16 |
+| no prefix is cut off, 全 in 全人類 and 諸 in 諸国民   |  +6 −18 |                     +5 −13 |
+| no two whole words, 高校 and 生活 in 高校生活         |  +10 −5 |                      +3 −5 |
+
+Every tap around the places where an answer and the word in front overlap, against master with #287, in automatic mode, in which the reader
+starts. The index judges Tatoeba, all of it; the changes in the books were read one by one:
+
+| the answer was   | Tatoeba, won | lost | books, 8 of 12 parts, better | worse |
+| ---------------- | -----------: | ---: | ---------------------------: | ----: |
+| an uncommon word |          422 |   13 |                          175 |    22 |
+| a common word    |          110 |    8 |                           72 |    13 |
+| a name           |            8 |    0 |                           23 |     8 |
+
+Another 16 taps in Tatoeba and 13 in the books are as wrong as before or not judged. Word mode changes in the same way but for the names. 432 of the 623
+places are mended. 女王様 is lost by the index only, which has 王様 there, and so is 日曜日毎に.
+
+A tap makes 145.9 queries for 145.3 and takes 9.8 ms in the median for 9.7, 10,447 taps with both versions in turn. In runs of three kanji or more it is 169.2 for 166.3 queries and 12.2 ms for 11.5.
+
+**120 sentences** by a reader who had not seen the rule, 80 modern and 40 in the style of older books: 15 taps change, 12 better, 1 worse and 2 wrong before and
+after. The reader then tried 109 compounds of three kanji and two, and that brought the condition of the two whole words: 高校生活, 発表会場 and 契約書類 had lost
+their second word, as 高校生 and 活 are both in the dictionary. The two texts hardly have them, and what is given up, 民主党員, 被告人達 and 映画館内, answers what it did before.
+
+**Accepted, by name:** 米軍人, 税法案 and 最長老, where both halves are words; 大口叩き, 大盛会 and 最適任, whose front is a common
+word too; お見積書; 今夜半, 昨夕方 and 明朝方, now 半 and 方; and in the books 西洋間, 好機会, 他方面, 国内戦, 皆無人, 古書類 and 大物見.
+
+**Still wrong:**
+
+- **A number in front**, 80 of the 623 places: １時間半, 第一段, 第二次世界大戦後, ３度目. Numbers and counts have rules of their own.
+- **A word in front that is not marked common**, 61 places: 級友達, 毎食後, 学寮長, 英語学者. The books have 千世子 and 一太郎君 there, where the page is wrong.
+- **A common answer that fails a condition**, 40 places: 来日中, 亡命中, 昨日本を and 民主党員.
+- **先月末 and 毎月末** have 月末, the price of 先週末 and 今年末.
+- **A name in front where names are off** is no word of the page, so nothing is asked.
+
+**Rejected:** to trust the page always. Common answers lose 426 taps and win 204, the same as in JTN-261.
+
 ## Rejected
 
 ### Rejected: a name-frequency floor in the furigana resolver
@@ -5261,7 +5310,7 @@ obvious replacement is measurably worse, and the measurement is one command.
 
 Both were counted for JTN-246, beside the two rules that were built.
 
-- **A whole word may be left behind the one that is cut**, and not only a particle, where
+- **A whole word may be left behind the one that is cut** (since JTN-269 between kanji, where the page has that word), and not only a particle, where
   the span is shorter than the word before. 92 taps better and 11 worse, and no
   narrower form of it did better.
 - **A span is refused if what it leaves in front stands neither as a word nor as several**,
