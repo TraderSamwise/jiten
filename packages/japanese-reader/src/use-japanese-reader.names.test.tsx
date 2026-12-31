@@ -69,6 +69,8 @@ const WORDS = [
   ["本", "ほん", "n"],
   ["持つ", "もつ", "v5t"],
   ["仙台", "せんだい", "n"],
+  ["呉", "ご", "n"],
+  ["一", "いち", "n"],
 ];
 /** Spelling, reading, how many people were seen with it, and its class if that is not a surname. */
 const NAMES: [string, string, number | null, string?][] = [
@@ -89,6 +91,8 @@ const NAMES: [string, string, number | null, string?][] = [
   ["大分", "だいぶ", null, "place"],
   ["大分市", "おおいたし", null, "place"],
   ["仙台市", "せんだいし", null, "place"],
+  ["呉市", "くれし", null, "place"],
+  ["一市", "かずいち", null, "given"],
   ["養老", "ようろう", null, "place"],
   ["養老川", "ようろうがわ", null, "place"],
 ];
@@ -169,6 +173,7 @@ describe("the furigana of names in the reader", () => {
     ["本持ってきた", "本 ほん, 持 も"],
     ["今見ると", "今 いま, 見 み"],
     ["横浜市民は", "横浜 よこはま, 市民 しみん"],
+    ["一市民は", "一 いち, 市民 しみん"],
   ])("a name gives way to a word that it ends in, %s", async (text, ruby) => {
     expect(await rubyOn(text, settings(true, true))).toBe(ruby);
   });
@@ -187,6 +192,7 @@ describe("the furigana of names in the reader", () => {
     // Without its 市 and 区 the name would have another reading.
     ["豊島区役所は", "豊島区 としまく, 役所 やくしょ"],
     ["大分市内は", "大分市 おおいたし, 内 うち"],
+    ["呉市内は", "呉市 くれし, 内 うち"],
     // 本家 is not shown where the book has a reading of its own over 家.
     ["江本｜家《け》は", "江本 えもと, 家 け"],
     ["養老川下流域は", "養老川 ようろうがわ, 下流 かりゅう"],
