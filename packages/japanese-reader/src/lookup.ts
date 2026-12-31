@@ -59,6 +59,14 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
+  frontOfKanji,
+  isSuffixBehind,
+  standsAlone,
+  suffixOfKanji,
+  wordsInFrontOfKanji,
+  type Front,
+} from "./suffix-behind-noun";
+import {
   bareKunReadings,
   commonerFirst,
   entryInflects,
@@ -575,6 +583,9 @@ function affixBeforeKanji(
   const usualSuffix = isUsualSuffix ? usual : null;
   const readOn = entries.filter((entry) => entry.kanji[0]?.text === kanji && isReadOn(entry));
   if (!isBehindNumber) {
+    // さま in 鈴木様到着, and あじ in チョコ味食べたい.
+    const isMeant = usual && (kanji === "味" || (isSuffix(usual) && suffixes.includes(usual)));
+    if (isMeant) return usual;
     // こう in 開成高 is a suffix too, though not a common one.
     const mayBeRare = readOn.some(
       (entry) => isTagged(entry, SUFFIX_TAG) && !common.includes(entry),
@@ -633,9 +644,19 @@ async function wordInName(
   return null;
 }
 
+/** What stands in front of a kanji alone, by the dictionary. */
+async function frontOnPage(before: string, dictDb: ReaderSqlDb): Promise<Front> {
+  const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
+  return frontOfKanji(before, (word) => {
+    const spelledSo = words.get(word) ?? [];
+    if (spelledSo.length === 0) return null;
+    return standsAlone(spelledSo) ? "adverb" : "word";
+  });
+}
+
 /**
- * The word that a kanji alone most likely is, before the rest: the usual one, which the furigana reads over it
- * too, unless another kanji follows and it is an affix there or begins a name.
+ * The word that a kanji alone most likely is, before the rest: its suffix behind a noun, and else the usual one,
+ * as the furigana has it, unless another kanji follows and it is an affix there or begins a name.
  */
 async function usualWordOfLoneKanjiFirst(params: {
   dictDb: ReaderSqlDb;
@@ -646,7 +667,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   entries: ReaderDictEntry[];
   kanjiCache?: Map<string, KanjiReadingRecord>;
 }): Promise<ReaderDictEntry[]> {
-  const { dictDb, extDb, before, matchedText, after, entries, kanjiCache } = params;
+  const { dictDb, extDb, matchedText, after, entries, kanjiCache } = params;
   if (entries.length <= 1 || [...matchedText].length !== 1 || !isKanjiChar(matchedText)) {
     return entries;
   }
@@ -654,14 +675,23 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
-  const asCounter = counterBehindNumber(before, matchedText);
+  const asCounter = counterBehindNumber(params.before, matchedText);
   const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
-  if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
+  const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
+  const suffix = suffixOfKanji(entries, matchedText, record);
+  const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  if (suffix && isSuffixBehind(front, matchedText))
+    return [suffix, ...entries.filter((entry) => entry !== suffix)];
+  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
+  // ちゅう and 比較的小範囲 しょう.
+  const beginsNextWord = isBeforeKanji && front === "adverb" && !/[上中小]/.test(matchedText);
+  const before = beginsNextWord ? "" : params.before;
+  if (isBeforeKanji) {
     const readHere =
       matchedText === "何"
-        ? await readingOfWhatOnPage(before, after, dictDb)
+        ? await readingOfWhatOnPage(params.before, after, dictDb)
         : readingOfThis(matchedText, after);
     const rather =
       (readHere && entries.find(({ kana }) => kana[0]?.text === readHere)) ||
@@ -675,6 +705,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   }
   const usual = wordOfLoneKanji(entries, matchedText, kunReadings);
   if (!usual?.common || !standsAfter(usual, before)) return entries;
+  if (beginsNextWord) return [usual, ...entries.filter((entry) => entry !== usual)];
   const [top] = entries;
   // ども for 共 in バカ共は.
   if (isSuffix(top) && isCommonWordFor(top, matchedText) && standsAfter(top, before))
