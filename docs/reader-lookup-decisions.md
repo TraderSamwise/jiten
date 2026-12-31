@@ -2743,39 +2743,49 @@ the same `isCutByWord`: a common word or verb begins inside it and runs on, and 
 - **the word is not marked as common**, 今彼 but not 今晩;
 - **it has no number**, as 二時 in 二時間 has rules of its own;
 - **what is left in front is a word**, 今 of 今彼女. 瀕 of 瀕死者 is none;
-- **no する, すぎる, たち, そう, って or particle follows**: 産出しやすい, 級友たち, 門限って, 阿母さん.
+- **it is no place that has another reading without its last kanji**: 宮城県 in 宮城県内 stays, as 宮城 alone is きゅうじょう. Names have that rule too;
+- **no する, すぎる, たち, そう, って or particle follows**: 産出しやすい, 級友たち, 門限って, 阿母さん;
+- **what follows fits a verb**, if the verb has one kana only (`BEHIND_PLAIN_FORM`): 書く in 字書くの is one, and not in 申請書ください, nor 長い in 番長いる or 住む in
+  永住むり. A few longer ones are named, 痛みたい in 胃痛みたい (`WORD_BEHIND_NOUN`). Texts hardly have such speech, so a count does not show it: the rule was
+  tried on 26,845 rare words of kanji before 88 words that follow a noun in speech.
 
-Counted in all 249,030 sentences of Tatoeba and in every fifth sentence of the books. The rule can touch 6,398 contexts, and in 705 the reader had
+Counted in all 249,030 sentences of Tatoeba and in every fifth sentence of the books. The rule can touch 4,256 contexts, and in 572 the reader had
 the rare word:
 
 |                                           | Tatoeba | books |
 | ----------------------------------------- | ------: | ----: |
-| places that change                        |     356 |   235 |
-| the page changes                          |     309 |   223 |
-| automatic taps won by the index, and lost | 419, 36 |       |
-| the same in word mode                     | 426, 36 |       |
-| drags that change                         |     309 |   221 |
+| places that change                        |     350 |   222 |
+| the page changes                          |     304 |   216 |
+| automatic taps won by the index, and lost | 423, 36 |       |
+| the same in word mode                     | 420, 36 |       |
+| drags that change                         |     304 |   215 |
 
-Of 100 changes in the books, drawn at random and read, 74 are better, 16 worse and 10 neither. In lines with four kanji in a row a tap makes 159.4 queries
-for 159.2 and takes 43.4 ms at the median for 43.2, both versions in turn on a loaded machine.
+Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither. Of the 137 in Tatoeba in sentences without an index
+5 are worse. A tap makes 137.1 queries for 137.0 and takes 46.2 ms at the median
+for 45.4, both versions in turn on a busy machine, and 159.4 for 159.2 in lines with four kanji in a row.
 
 **Accepted, by name:**
 
-- **The 18 places that the index calls lost.** Ten are no worse, 楽観|主義者, 平等|主義者, 創造|論者, 近代|科学技術, 火災|警報機, 総|売上高 and 毎|食後. Worse are 赤紫色,
-  東大卒, 英仏語, 吹奏楽隊, 流水中, 空文化 and 所出よう. They have the form of 今彼女: one kanji, and a common word of two.
-- **In the books**: 弾性的, 敵陣中, 晩食後, 農学士, 無電機, 旗本格, 猟奇病, 有明月, 金銀座, 東海道筋, 別所信濃守, 委細かまわず, 乗組ませて and 疝気持. Old prose puts more words of kanji
-  side by side.
+- **The 18 places that the index calls lost.** Eleven are no worse, 楽観|主義者, 平等|主義者, 創造|論者, 近代|科学技術, 火災|警報機, 総|売上高, 突然|死んだ and 毎|食後. Worse are
+  赤紫色, 東大卒, 英仏語, 吹奏楽隊, 流水中, 空文化 and 所出よう. They have the form of 今彼女: one kanji, and a common word of two.
+- **Others in Tatoeba**: 消化管内視鏡 is 消化 and 管内, 未読本 has 読本, 古新聞紙 新聞紙, and 大 in 大嘘つき is だい on a tap, though おお on the page.
+- **In the books**: 弾性的, 晩食後, 無電機, 東国人, 本邦人, 名産物, 金銀座, 東海道筋, 公方方, 清風船に, 壮快楽天 and 乗組ませて, and outside of the 100 敵陣中, 農学士, 旗本格, 野人的 and
+  巻物差しあげ. Old prose puts more words of kanji side by side.
+- **In speech, from the review**: 番長いや, 企画書くしゃくしゃ and 山本人に聞いた, where 山本 is a word too and no name any more.
 
 **Still wrong:**
 
-- **A common word is not refused**, 今朝 in 今朝食を食べた, 全人 in 全人類 and 今日 in 今日本語を. See the first of the rejected.
+- **A common word is not refused**, 今朝 in 今朝食を食べた, 全人 in 全人類 and 今日 in 今日本語を. See the first of the rejected. Nor is one whose entry is common under another
+  spelling: 歯磨 in 歯磨いた, 頭痛 in 頭痛い and 金持 in 金持ってる.
 - **スペイン風 in スペイン風煮込み** is the flu, as the dictionary spells it so too, and 今次の電車 has 今次. No word cuts either.
 - **A tap answers with the end of the word before**, 子達 in 男の子達 and 食前 in 朝食前: 555 places in the index of Tatoeba. The page reads from left to right
-  and has none of it. That is JTN-269.
+  and hardly has it. That is JTN-269.
+- **A kanji left in front can have two readings**, 御 of 御手紙 ご on a tap and お on the page. A drag over 今 alone in 今彼女 answers 今彼, as before.
 
 **何時から and 何時まで** are about the hour now (`beginsWithHourAndParticle`): なんじから is first and いつから second, and 何時まで is 何時 and まで, as the
 dictionary has no なんじまで. In Tatoeba's index 何時から is なんじから in 13 of 15 places and 何時まで なんじまで in 6, いつまで in 1 and not told in 3. いつ stays
-in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. Two places in the books are wrong now, 何時から江戸へ and 何時までお芝居を.
+in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. 何時まで続くの, 何時まで寝てるんだ and
+何時から好きだったの are なんじ too, and wrong. So are two places in the books, 何時から江戸へ and 何時までお芝居を.
 Left as they are:
 
 | phrase   | places | なんじ in Tatoeba            | in the books             |
