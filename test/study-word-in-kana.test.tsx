@@ -5,6 +5,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIST,
+  has,
   leaveStudy,
   openBench,
   openStudy,
@@ -62,25 +63,6 @@ describe("a card of a word in kana", () => {
     await openCard(["english"], ["kanji", "kana"]);
     expect(sides()).toEqual({ front: "meaning1", back: `meaning1${KANA}word1` });
   });
-
-  it("is typed as it is read, under the kana or the meaning", async () => {
-    for (const [face, shown] of [
-      ["kanji", KANA],
-      ["english", "meaning1"],
-    ]) {
-      const { db } = await openCard([face], ["kana"], { typing_mode: 1 });
-      expect(sides().front).toContain(shown);
-      expect(sides().front).not.toContain("word1");
-      fireEvent.change(screen.getByRole("textbox"), { target: { value: KANA } });
-      await settle();
-      await press(/^Pass/);
-      expect(await db.getAllAsync("SELECT entry_id, correct FROM practice_events")).toEqual([
-        { entry_id: 1, correct: 1 },
-      ]);
-      await leaveStudy();
-      writeInKana(1);
-    }
-  });
 });
 
 it("two words that read the same are told apart on the answer side", async () => {
@@ -94,6 +76,72 @@ it("two words that read the same are told apart on the answer side", async () =>
 it("a card of a word with kanji is as it was", async () => {
   await openCard(["kanji"], ["kana", "english"]);
   expect(sides()).toEqual({ front: "word1", back: `word1${KANA}meaning1` });
+});
+
+describe("a card that is typed", () => {
+  const typed = { typing_mode: 1 };
+  const type = async (text: string) => {
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    await settle();
+  };
+  const LETTERS = "＿".repeat([...KANA].length);
+
+  it.each([
+    ["a word in kana, set to its kanji", true, ["kanji"]],
+    ["a word in kana, set to its kana", true, ["kana"]],
+    ["a word with kanji, set to its kana", false, ["kana"]],
+    ["a word in kana, set to its meaning", true, ["english"]],
+    ["a word with kanji, set to its meaning", false, ["english"]],
+  ])(
+    "asks with the meaning, and has the reading only in the answer: %s",
+    async (_, inKana, front) => {
+      if (inKana) writeInKana(1);
+      await openCard(front, ["english"], typed);
+      expect(sides().front).toBe(`meaning1${LETTERS}`);
+      expect(sides().back).toContain(KANA);
+    },
+  );
+
+  it("asks with the kanji of a word that has them", async () => {
+    await openCard(["kanji"], ["kana"], typed);
+    expect(sides().front).toContain("word1");
+    expect(sides().front).not.toContain("meaning1");
+  });
+
+  it("asks with the kana still where nothing is typed", async () => {
+    writeInKana(1);
+    await openCard(["kana"], ["english"]);
+    expect(sides().front).toBe(KANA);
+  });
+
+  it("shows the letters that are found, and all of them after a wrong one", async () => {
+    await openCard(["english"], ["kana"], typed);
+    const [first, ...rest] = [...KANA];
+    await type(first);
+    expect(sides().front).toBe(`meaning1${first}${"＿".repeat(rest.length)}`);
+    // A consonant alone may go anywhere, and tells nothing.
+    await type(`${first}k`);
+    expect(sides().front).toBe(`meaning1${first}${"＿".repeat(rest.length)}`);
+    await type("ぽ");
+    expect(sides().front).toContain(KANA);
+  });
+
+  it.each(["srs", "simple_srs"])("has Pass chosen after a right answer (%s)", async (mode) => {
+    writeInKana(1);
+    const { db, card } = await openCard(["kanji"], ["english"], { ...typed, flashcard_mode: mode });
+    const before = await card(1);
+    await type(KANA);
+    expect(has("Pass ↵")).toBe(true);
+    await press(/^Pass/);
+    expect(await db.getAllAsync("SELECT entry_id, correct FROM practice_events")).toEqual([
+      { entry_id: 1, correct: 1 },
+    ]);
+    expect(await card(1)).not.toEqual(before);
+    // The setting is as the user left it.
+    expect(await db.getFirstAsync("SELECT front_faces FROM lists")).toEqual({
+      front_faces: '["kanji"]',
+    });
+  });
 });
 
 describe("a word that is studied already", () => {

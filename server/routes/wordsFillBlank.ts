@@ -89,6 +89,7 @@ const INSTRUCTIONS = [
   "- `sentence` is a natural Japanese sentence containing the target word EXACTLY ONCE. Write the sentence in full — do not blank anything out.",
   "- `answerSurface` is the target word exactly as it appears in the sentence, including any conjugation or okurigana (e.g. 飲みました, not 飲む).",
   "- `answerReading` is the kana reading of `answerSurface` alone. Kana only — no kanji, no romaji, no punctuation.",
+  "- Write the target and the distractors in the same script as supplied: ください stays ください and is never 下さい, and ワイシャツ is never Ｙシャツ.",
   "- Choose EXACTLY THREE distractors, and take every one of them from that word's `candidates` list. Never invent a word or use one from another word's list.",
   "- Choose the three a learner is most likely to confuse with the target — closest in meaning, same part of speech, same register. Do not choose randomly.",
   "- Each distractor's `word` is copied exactly from `candidates`. Its `surface` is that word conjugated into EXACTLY the same grammatical form as `answerSurface`, so all four choices are parallel and the question cannot be solved by grammar alone. Its `reading` is the kana reading of `surface`.",

@@ -99,6 +99,27 @@ export function sidesOfWord(entry: SpelledEntry, front: CardFace[], back: CardFa
   };
 }
 
+/**
+ * The sides of a card whose reading is typed. A face that shows the reading is no question: the others ask, or else the
+ * meaning. Asked without its kanji a card has the reading in its answer. A word without a meaning keeps its front.
+ */
+export function typedSidesOfWord(entry: DictEntry, front: CardFace[], back: CardFace[]): CardSides {
+  const isAnswer = (face: CardFace) =>
+    face === "kana" || (face === "kanji" && spellingOf(entry).isKana);
+  const others = front.filter((face) => !isAnswer(face));
+  if (others.includes("kanji") && others.length === front.length)
+    return sidesOfWord(entry, front, back);
+  if (others.length === 0 && getFaceText(entry, "english") === "")
+    return sidesOfWord(entry, front, back);
+  const asked: CardFace[] = others.length > 0 ? others : ["english"];
+  const answer = sortFaces([...new Set<CardFace>([...front, ...back, "kana"])]);
+  return sidesOfWord(
+    entry,
+    asked,
+    answer.filter((face) => !asked.includes(face)),
+  );
+}
+
 /** The faces to show: the keyword is the course's, and without it the meaning stands there. */
 export function withoutKeyword(faces: CardFace[]): CardFace[] {
   return [...new Set(faces.map((face) => (face === "keyword" ? "english" : face)))];
