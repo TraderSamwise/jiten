@@ -13,6 +13,7 @@ import {
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import {
   frontOfKanji,
+  isNameAndKun,
   mayBeSuffixAndMore,
   readingAsSuffix,
   type Front,
@@ -35,6 +36,7 @@ describe("what stands in front of a kanji", () => {
     彼女: "pronoun",
     僕: "pronoun",
     吾: "pronoun",
+    後: "adverb",
     会議: "word",
     昨日: "adverb",
     その日: "word",
@@ -50,16 +52,17 @@ describe("what stands in front of a kanji", () => {
     正月: "word",
     夜中: "adverb",
   };
-  const front = (before: string) => frontOfKanji(before, (word) => words[word] ?? null);
+  const front = (before: string) => frontOfKanji(before, "店", (word) => words[word] ?? null);
 
   it.each([
     ["長い会議", "noun"],
     ["新しいスマホ", "noun"],
     ["勤務時間", "noun"],
     ["昨日", "adverb"],
-    ["鈴木", "kanji"],
-    ["田中", "kanji"],
-    ["山中", "kanji"],
+    ["鈴木", null],
+    ["式後", "adverb"],
+    ["山中", null],
+    ["田中", null],
     ["今", "adverb"],
     ["夜中", "adverb"],
     ["雨の中", "adverb"],
@@ -84,7 +87,7 @@ describe("what stands in front of a kanji", () => {
     ["", null],
     ["昨日の彼女", "pronoun"],
     ["僕", "pronoun"],
-    ["健吾", "kanji"],
+    ["健吾", null],
   ])("%s", (before, expected) => {
     expect(front(before)).toBe(expected);
   });
@@ -92,8 +95,7 @@ describe("what stands in front of a kanji", () => {
   it.each<[Front, string, boolean]>([
     ["noun", "店", true],
     ["adverb", "店", false],
-    ["kanji", "君", true],
-    ["kanji", "店", false],
+    [null, "店", false],
     ["count", "分", true],
     ["count", "上", false],
     ["pronoun", "時", false],
@@ -129,6 +131,107 @@ describe("what stands in front of a kanji", () => {
     ])
       expect(mayBeSuffixAndMore(word, "")).toBe(false);
     expect(mayBeSuffixAndMore("後で", "も")).toBe(true);
+  });
+});
+
+describe("what stands in front of 君", () => {
+  const words: Record<string, FrontKind> = {
+    行中: "rare",
+    春日: "rare",
+    晩春: "word",
+    昨晩: "adverb",
+    産日: "rare",
+    本朝: "word",
+    朝日: "word",
+    会議: "word",
+    決定: "word",
+    定日: "rare",
+    出産: "word",
+    日越: "rare",
+    み中: "rare",
+    末: "word",
+    後: "adverb",
+    旅行: "word",
+    二十: "word",
+    中: "adverb",
+    前: "adverb",
+    又: "adverb",
+    山中: "rare",
+    越前: "rare",
+    正月: "word",
+    望月: "word",
+    昨日: "adverb",
+    万一: "adverb",
+    正直: "adverb",
+    内: "adverb",
+    誠: "adverb",
+    今: "adverb",
+    之: "word",
+    一: "word",
+    五: "word",
+    三人: "word",
+    学校: "word",
+    俺: "pronoun",
+    彼女: "pronoun",
+    吾: "pronoun",
+  };
+  const front = (before: string) => frontOfKanji(before, "君", (word) => words[word] ?? null);
+
+  it.each([
+    ["は隆", "noun"],
+    ["浩之", "noun"],
+    ["竹内", "noun"],
+    ["健一", "noun"],
+    ["は誠", "noun"],
+    ["田中", "noun"],
+    ["山中", "noun"],
+    ["越前", "noun"],
+    ["望月", "noun"],
+    ["雨の中", "adverb"],
+    ["会議中", "adverb"],
+    ["正月", "adverb"],
+    ["は又", "adverb"],
+    ["俺", "pronoun"],
+    ["昨日の彼女", "pronoun"],
+    ["健吾", "noun"],
+    ["ご飯何", "adverb"],
+    ["昨日", "adverb"],
+    ["万一", "adverb"],
+    ["正直", "adverb"],
+    ["は今", "adverb"],
+    ["食事前", "adverb"],
+    ["その日", "adverb"],
+    ["今日山中", "noun"],
+    ["昨日越前", "noun"],
+    ["昨晩春日", "noun"],
+    ["山本朝日", "noun"],
+    ["会議決定日", "adverb"],
+    ["出産日", "adverb"],
+    ["昨晩出産日", "adverb"],
+    ["旅行中", "adverb"],
+    ["昼休み中", "adverb"],
+    ["は式後", "adverb"],
+    ["広末", "noun"],
+    ["昨日俺", "pronoun"],
+    ["正直俺", "pronoun"],
+    ["多分今", "adverb"],
+    ["は二十", null],
+    ["は五", null],
+    ["三人", null],
+    ["三時間", null],
+    ["ある", null],
+  ])("%s", (before, expected) => {
+    expect(front(before)).toBe(expected);
+  });
+
+  it("begins no word with the end of a name", () => {
+    expect(isNameAndKun("太", "郎君")).toBe(true);
+    expect(isNameAndKun("、", "郎君")).toBe(false);
+    expect(isNameAndKun("𠮷", "夫君")).toBe(true);
+    expect(isNameAndKun("御", "夫君")).toBe(false);
+    expect(isNameAndKun("学生", "諸君")).toBe(false);
+    expect(isNameAndKun("", "博君", true)).toBe(true);
+    expect(isNameAndKun("", "犬君", true)).toBe(false);
   });
 });
 
@@ -172,9 +275,17 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["ダイエット|中なの？", "ちゅう"],
     ["トム|君が来た。", "くん"],
     ["佐藤|君、宿題やった？", "くん"],
+    ["一太郎|君は笑った。", "くん"],
+    ["健二|君が来た。", "くん"],
+    ["純|君と話した。", "くん"],
+    ["今日は博|君と話した。", "くん"],
     ["田中|君は上手だ。", "くん"],
+    ["山中|君は上手だ。", "くん"],
+    ["望月|君は上手だ。", "くん"],
     ["竹中|君が来た。", "くん"],
     ["春日|君に聞く。", "くん"],
+    ["田中葉月|君に会った。", "くん"],
+    ["越前|君に聞く。", "くん"],
     ["會議|中に寝た。", "ちゅう"],
     ["予算|内でおさめる。", "ない"],
     ["勤務時間|内に終える。", "ない"],
@@ -221,6 +332,8 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["正月|店は閉まる。", "みせ"],
     ["正月|君は来た。", "きみ"],
     ["午前中|君は寝ていた。", "きみ"],
+    ["出産日|君はそばにいた。", "きみ"],
+    ["海外旅行中|君に会えない。", "きみ"],
     ["人混みの中|君を見つけた。", "きみ"],
     ["あの日|君に会わなければ。", "きみ"],
     ["元日|君は何をしていた。", "きみ"],
@@ -291,12 +404,14 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["彼女|側から断った。", "がわ"],
     ["スミス|家の人に会う。", "け"],
     ["小林|君たちは来た。", "くん"],
+    ["健一|君たちは来た。", "くん"],
   ])("is no expression that begins with the suffix of a noun: %s", expectBoth);
 
   it.each([
     ["人の|中の人だ。", "中の人 なかのひと"],
     ["昨日|君たちに会った。", "君たち きみたち"],
     ["僕|君たちを忘れない。", "君たち きみたち"],
+    ["結局私|君たちに会えた。", "君たち きみたち"],
     ["彼女|時には厳しい。", "時には ときには"],
     ["お電話|下さい。", "下さい ください"],
     ["この説明、意味|分からないよ。", "分からない わかる"],
