@@ -1,5 +1,5 @@
 import React from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -14,7 +14,11 @@ interface AccountPageProps {
 export function AccountPage({ title, description, children }: AccountPageProps) {
   const insets = useSafeAreaInsets();
   return (
-    <View className="absolute inset-0 bg-background">
+    // On web the app is only as wide as its column, and the bar behind the tabs is as the window.
+    <View
+      className="absolute inset-0 bg-background"
+      style={Platform.OS === "web" ? { position: "fixed" as "absolute" } : undefined}
+    >
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,

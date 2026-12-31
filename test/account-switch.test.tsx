@@ -53,6 +53,7 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   app: null as any,
   failSignOut: false,
+  signOutHangs: false,
   /** Set, the screen is the dialog that deletes data and accounts. */
   hydrated: [] as unknown[],
   /** What would bring up the recovery screen. */
@@ -144,6 +145,7 @@ const setUser = (user: string | null, isConfirmed = true) => {
 vi.mock("@/lib/auth", () => {
   const signOut = async () => {
     if (h.failSignOut) throw new Error("no answer from the server");
+    if (h.signOutHangs) await new Promise(() => {});
     setUser(null);
   };
   const subscribe = (tell: () => void) => (h.onUser.add(tell), () => h.onUser.delete(tell));
@@ -475,6 +477,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     Object.assign(h, { user: null, isConfirmed: true, answer: true, reply: null });
     Object.assign(h, {
       failSignOut: false,
+      signOutHangs: false,
       deleteAccount: null,
       checkAccount: async () => {},
       hardSync: false,
@@ -3196,6 +3199,25 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect.stringContaining("no answer from the server"),
     ]);
     expect(h.app.db).toBeNull();
+  });
+
+  it("asks again if declining waits for the sign-in service without end", async () => {
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    Object.assign(h, { answer: null, signOutHangs: true });
+    setUser("ben");
+    await pass(3_000);
+    h.reply!(false);
+    await pass(5_000);
+    expect(h.app.sync.answering).toBe("sign-out");
+    await pass(10_000);
+    expect(h.questions[1]).toMatch(/Could not sign out/);
+    expect([h.app.sync.answering, h.app.sync.needsReconciliation]).toEqual([null, true]);
+    h.signOutHangs = false;
+    h.reply!(false);
+    await pass(3_000);
+    expect(h.user).toBeNull();
   });
 
   it("does not record the next account as owner if the last one returns during the wipe", async () => {

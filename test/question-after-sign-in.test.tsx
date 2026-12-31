@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   isSheetUp: true,
   driver: null as any,
   cloud: null as any,
+  canSignOut: true,
   /** What was asked with an alert, and what answers each. */
   asked: [] as { title: string; answer: (yes: boolean) => void }[],
 }));
@@ -56,7 +57,10 @@ vi.mock("@clerk/clerk-expo", () => {
     ClerkProvider: passThrough,
     useAuth: () => {
       const userId = useSyncExternalStore(h.subscribe, () => h.user);
-      const signOut = async () => set({ user: null });
+      const signOut = async () => {
+        if (!h.canSignOut) throw new Error("no answer");
+        set({ user: null });
+      };
       return { isLoaded: true, isSignedIn: !!userId, userId, signOut, getToken: async () => "t" };
     },
     useUser: () => ({ user: null }),
@@ -220,7 +224,13 @@ beforeEach(async () => {
   device = wrapUserDb(h.driver);
   cloudDb = createTestDb();
   await addBook(cloudDb, "from the cloud");
-  Object.assign(h, { user: null, isSheetUp: true, asked: [], cloud: cloudFor(cloudDb) });
+  Object.assign(h, {
+    user: null,
+    isSheetUp: true,
+    asked: [],
+    cloud: cloudFor(cloudDb),
+    canSignOut: true,
+  });
 });
 afterEach(async () => {
   cleanup();
@@ -284,6 +294,25 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     expect(question()).toBeUndefined();
   });
 
+  it("asks again, and says why, if the cloud does not answer", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    const { execute } = h.cloud;
+    h.cloud.execute = async () => {
+      throw new Error("The cloud is closed.");
+    };
+    await press("Use Cloud Data");
+    await act(async () => h.asked[0].answer(true));
+    await waitFor(() => screen.getByText(/The cloud is closed.*Please choose again/s), LONG);
+    // With nothing over it.
+    expect(question()).toBe("Existing Local Data");
+    expect(await books(device)).toEqual(["from the phone"]);
+    h.cloud.execute = execute;
+    await press("Merge");
+    await waitFor(() => expect(library()).toBe("Library: from the cloud, from the phone"), LONG);
+  });
+
   it("asks nothing on a phone without data of its own", async () => {
     const seen = new Set<string | undefined>();
     const watch = setInterval(() => seen.add(question() ?? undefined), 5);
@@ -309,6 +338,19 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
       await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
       expect(question()).toBeUndefined();
       expect(await books(cloudDb)).toEqual(["from the cloud"]);
+    });
+
+    it("asks once more if the sign-out fails", async () => {
+      await enter();
+      await waitFor(() => expect(h.asked).toHaveLength(1));
+      h.canSignOut = false;
+      await act(async () => h.asked[0].answer(false));
+      await waitFor(() => expect(h.asked).toHaveLength(2));
+      await passed(100);
+      expect([h.asked.length, question()]).toEqual([2, "Different account"]);
+      h.canSignOut = true;
+      await act(async () => h.asked[1].answer(false));
+      await waitFor(() => expect(library()).toBe("Library: ben's"));
     });
 
     it("asks again on demand, and only the last question counts", async () => {
