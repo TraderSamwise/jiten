@@ -6424,10 +6424,11 @@ before, and 14.1, 14.3 before.
 
 2026-12-31, JTN-289. Over 下手 stood へた, and a tap on it began with したて; so with 通り どおり, 一行 いちぎょう, 出来 しゅったい, 仮名 かめい and 刻々 ギザギザ. Two common nouns of one spelling and one score
 stood in the order of the dictionary. The tap asks `nounReadingUsage` now, by which the furigana chooses, so there is no list of readings beside it. What was first is second. With する behind it,
-心中する, and with a digit, １行, the order stays, as over the word. And 通り is no counter where no number is in it.
+心中する, with a digit, １行, and behind a number, 五十人前, the order stays. And 通り and 振り are no counters where no number is in them.
 
-Of the 1,035 compounds that two entries share, one of them common, the first word of a tap had the reading on the page in 1,006, and has it in 1,026. Automatic mode, word mode and drags are the same,
-and it does not matter which levels are shown or whether names are. 20 spellings change.
+Of the 1,035 compounds that two entries share, one of them common, the first word of a tap had the reading on the page in 1,006, and has it in 1,027. The other eight are the seven below and
+番目, つがいめ for ばんめ. Automatic and word mode are the same, and it does not matter which levels are shown or whether names are. 21 spellings change. A drag also has 差し before 尺 for 差し and 指し, and たて
+before だて for 立て.
 
 **A list is needed for seven that do not follow** (`KEEPS_ORDER`), without readings: 故郷, 寒気, 何分, 何方, 相対, 市場 and 一一. The page has to show one reading, and often either is right. Nothing in the
 evidence tells them from those that win: 市場, 寒気 and 何分 are one JLPT level apart, as 一行 and 出来 are. In Tatoeba's index 故郷 would win 3 places and lose 62 and 寒気 win 1 and lose 10. In a sample from
@@ -6453,8 +6454,9 @@ word is second in all of them.
 **Lost, by name**, and on the page as well:
 
 - **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
-- **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, and 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い.
-- **五十人前** ひとまえ for にんまえ, where no word 五十人前 is found. 二人前 is a word and right.
+- **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
+- **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
+  and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
 
 **Cost**: no query more, 138.1 for a tap in automatic mode and 76.4 in word mode, and the same time, 5.9 ms on average and 6.0 before.
 

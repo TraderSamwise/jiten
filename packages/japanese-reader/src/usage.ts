@@ -377,6 +377,7 @@ export function sortByScoreAndUse<T extends UsedWord>(
   word: string,
   score: (entry: T) => number,
   hasSuru = false,
+  isBehindNumber = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
@@ -385,8 +386,10 @@ export function sortByScoreAndUse<T extends UsedWord>(
     return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
   }
   if (KANJI.test(word)) {
-    // Before する it can be the other, 心中する しんじゅうする, and a lone kanji has `wordOfLoneKanji`.
-    const keepsOrder = hasSuru || [...word].length === 1 || KEEPS_ORDER.has(word);
+    // Before する it can be the other, 心中する しんじゅうする, and behind a number, 三人前 にんまえ.
+    const mayBeOther = hasSuru || isBehindNumber || KEEPS_ORDER.has(word);
+    // A lone kanji has `wordOfLoneKanji`.
+    const keepsOrder = mayBeOther || [...word].length === 1;
     return keepsOrder ? verbsByUse : asOnPage(verbsByUse, word, score);
   }
   const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word, hasSuru));

@@ -34,8 +34,11 @@ describe.skipIf(!hasBothDbs)("a noun in kanji", () => {
     ["[刻々]と変わる。", "こっこく", "ギザギザ"],
     ["いい[出来]だ。", "でき", "しゅったい"],
     ["[人前]に立つ。", "ひとまえ", "にんまえ"],
-    // As before: before する, after a digit, and where a sentence rather means the first.
+    ["バットの[振り]が速い。", "ふり", "ぶり"],
+    // As before: before する, behind a number, with a digit, and where a sentence rather means the first.
     ["[心中]する。", "しんじゅう", "しんちゅう"],
+    ["五十[人前]の弁当", "にんまえ", "ひとまえ"],
+    ["何[人前]ですか。", "にんまえ", "ひとまえ"],
     ["[１行]目", "いちぎょう", "いっこう"],
     ["[市場]へ買い物に行く。", "いちば", "しじょう"],
     ["[寒気]がする。", "さむけ", "かんき"],
