@@ -651,8 +651,8 @@ async function frontOnPage(before: string, dictDb: ReaderSqlDb): Promise<Front> 
 }
 
 /**
- * The word that a kanji alone most likely is, before the rest: the usual one, which the furigana reads over it
- * too, unless another kanji follows and it is an affix there or begins a name.
+ * The word that a kanji alone most likely is, before the rest: its suffix behind a noun, and else the usual one,
+ * as the furigana has it, unless another kanji follows and it is an affix there or begins a name.
  */
 async function usualWordOfLoneKanjiFirst(params: {
   dictDb: ReaderSqlDb;
@@ -680,8 +680,9 @@ async function usualWordOfLoneKanjiFirst(params: {
   const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
   if (suffix && isSuffixBehind(front, matchedText))
     return [suffix, ...entries.filter((entry) => entry !== suffix)];
-  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう.
-  const beginsNextWord = isBeforeKanji && front === "adverb" && matchedText !== "上";
+  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
+  // ちゅう and 比較的小範囲 しょう.
+  const beginsNextWord = isBeforeKanji && front === "adverb" && !/[上中小]/.test(matchedText);
   const before = beginsNextWord ? "" : params.before;
   if (isBeforeKanji) {
     const readHere =
