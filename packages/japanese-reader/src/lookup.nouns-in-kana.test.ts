@@ -1,0 +1,115 @@
+/** Nouns with one reading, in kana: the everyday word goes first (JTN-256). */
+import Database from "better-sqlite3";
+import { describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import type { ReaderSqlDb } from "./backend";
+import { matchBookmarksInHtml } from "./bookmarks";
+import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
+import type { ReaderDictEntry } from "./types";
+import { sortByScoreAndUse } from "./usage";
+
+const word = (text: string, jlptLevel: number | null, misc: string | null = null, pos = "n") => ({
+  text,
+  common: true,
+  jlptLevel,
+  kanji: [{ text, common: true }],
+  senses: [{ partOfSpeech: [pos], misc }],
+});
+
+describe("nouns that score the same", () => {
+  const order = (words: ReturnType<typeof word>[], surface: string, score = () => 0) =>
+    sortByScoreAndUse(words, surface, score).map(({ text }) => text);
+
+  it("go by how easy they are, in kana only", () => {
+    const words = [word("京", 3), word("境", 3), word("今日", 5), word("経", null)];
+    expect(order(words, "きょう")).toEqual(["今日", "京", "境", "経"]);
+    expect(order(words, "京")).toEqual(["京", "境", "今日", "経"]);
+  });
+
+  it("keep their place where they are as easy, and so does a cry", () => {
+    expect(order([word("側", 3), word("蕎麦", 3)], "そば")).toEqual(["側", "蕎麦"]);
+    const cry = word("嗚呼", 1, null, "int");
+    expect(order([cry, word("ああ", 5, null, "adv")], "ああ")).toEqual(["嗚呼", "ああ"]);
+  });
+
+  it("keep their place among verbs", () => {
+    const words = [
+      word("春", 5),
+      word("張る", 3, null, "v5r"),
+      word("晴", 5),
+      word("貼る", 5, null, "v5r"),
+    ];
+    expect(order(words, "はる")).toEqual(["春", "貼る", "晴", "張る"]);
+  });
+});
+
+const open = (path: string): ReaderSqlDb => {
+  const db = new Database(path, { readonly: true });
+  return {
+    getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+      db.prepare(sql).all(...params) as T[],
+    getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+      (db.prepare(sql).get(...params) as T) ?? null,
+  };
+};
+
+describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
+  const dict = hasBothDbs ? open(DICT_DB_PATH) : null!;
+  const ext = hasBothDbs ? open(EXT_DB_PATH) : null!;
+  const spelled = (entries: ReaderDictEntry[] = []) =>
+    entries.map(({ kanji, kana }) => kanji[0]?.text ?? kana[0]?.text);
+
+  it.each([
+    ["きょうは雨だ。", "今日"],
+    ["きのうは雨だ。", "昨日"],
+    ["いまは夜だ。", "今"],
+    ["ちちは先生です。", "父"],
+    ["せんせいが来た。", "先生"],
+    ["きみは誰。", "君"],
+    ["あめは飲めない。", "雨"],
+    ["うえを見る。", "上"],
+    ["ぜんぶ食べた。", "全部"],
+  ])("%s is first %s", async (text, expected) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset]) {
+      const before = "彼は来た。";
+      const [found] = await lookup(before + text, before.length, dict, ext);
+      expect(spelled(found.entries)[0]).toBe(expected);
+    }
+    const noun = text.split(/[はがを食]/)[0];
+    const dragged: ReaderDictEntry[][] = [];
+    await selectionLookup(noun, dict, ({ entries }) => dragged.push(entries), {
+      suffix: text.slice(noun.length),
+      extendedDb: ext,
+    });
+    expect(spelled(dragged[0])[0]).toBe(expected);
+  });
+
+  it("shows both words where two are as easy", async () => {
+    const offered = async (kana: string) => {
+      const [found] = await smartLookupWithOffset(`${kana}がある。`, 0, dict, ext);
+      return spelled(found.entries).slice(0, 2).sort();
+    };
+    expect(await offered("そば")).toEqual(["側", "蕎麦"]);
+    expect(await offered("せき")).toEqual(["咳", "席"]);
+    expect(await offered("とし")).toEqual(["年", "都市"]);
+    expect(await offered("はし")).toEqual(["橋", "箸"]);
+    expect(await offered("あめ")).toEqual(["雨", "飴"]);
+    expect(await offered("かみ")).toEqual(["紙", "髪"]);
+  });
+
+  /** A mark asks which words the kana can be, and not which of them a tap shows first. */
+  it.each([
+    ["きょうは雨だ。", "今日", 1579110, []],
+    ["きょうは雨だ。", "京", 1233320, []],
+    ["これは良い。", "此れ", 1628530, [[0, 2]]],
+  ])("marks %s with only %s saved as before", async (text, _, saved, marks) => {
+    const { placements } = await matchBookmarksInHtml(dict, `<p>${text}</p>`, {
+      version: "test",
+      hasEntryId: (id) => id === saved,
+    });
+    expect(placements.flatMap(({ spans }) => spans.map(([at, length]) => [at, length]))).toEqual(
+      marks,
+    );
+  });
+});

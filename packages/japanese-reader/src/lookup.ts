@@ -334,7 +334,7 @@ function isClockCount(entry: ReaderDictEntry, { matchedText, after }: EntrySortC
 }
 
 /**
- * No JLPT term in the score; `sortByScoreAndUse` asks it only between equal verbs. A level says how hard a word is to learn, not which word the
+ * No JLPT term in the score; `sortByScoreAndUse` asks it only between equals. A level says how hard a word is to learn, not which word the
  * sentence means, and paying 80 - level * 10 made the rarer reading win: 自ら
  * opened おのずから (N1) over みずから (N5), 止まらず gave とどまる (N2) over
  * とまる (N5). What is left is evidence about the text — commonness, whether

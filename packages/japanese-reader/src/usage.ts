@@ -7,6 +7,7 @@ const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
 /** What is read so mostly beside another word: どおり, and おろか "not to mention". */
 const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
 const SUFFIX = /^(n-)?suf$/;
+const NOUN = /^(n|n-suf|n-pref|pn|num|adj-na|adj-no)$/;
 
 interface UsedWord {
   common: boolean;
@@ -77,6 +78,15 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
     Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
+}
+
+/**
+ * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
+ * せんせい. Null in kanji, where a tap keeps the order of the dictionary, and for what is no noun: なんて and ああ.
+ */
+function nounInKanaUsage(entry: UsedWord, word: string): Usage | null {
+  const isNoun = entry.senses[0]?.partOfSpeech?.some((tag) => NOUN.test(tag));
+  return isNoun && !KANJI.test(word) && !isVerbOrAdjective(entry) ? [entry.jlptLevel ?? 0] : null;
 }
 
 /**
@@ -311,8 +321,8 @@ function tradePlaces<T>(
 }
 
 /**
- * `entries` by `score`, and by use where that is equal: 居る before 要る. In kana a verb also
- * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る.
+ * `entries` by `score`, and by use where that is equal: 居る before 要る, and in kana 今日 before 京. There a
+ * verb also goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る.
  */
 export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
@@ -320,8 +330,9 @@ export function sortByScoreAndUse<T extends UsedWord>(
   score: (entry: T) => number,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
-  const byUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
-  if (KANJI.test(word)) return byUse;
+  const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
+  if (KANJI.test(word)) return verbsByUse;
+  const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word));
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;
