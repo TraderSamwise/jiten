@@ -3335,7 +3335,21 @@ What was left behind the particles had four causes, and the rules that were ther
 
 And no word behind a particle begins with ん or っ: からだのがんだ is 癌 again, which んだ had taken away.
 
-@@T271@@
+| Automatic mode, places wrong of those tapped        |      Tatoeba |        Books |
+| --------------------------------------------------- | -----------: | -----------: |
+| どうなる and どうなった, 唸る                       | 68 → 0 of 80 | 74 → 0 of 80 |
+| そうなる, 唸る                                      | 17 → 0 of 21 | 47 → 0 of 80 |
+| こうなる, 唸る                                      | 15 → 0 of 17 | 50 → 0 of 80 |
+| どうでした, どうだった and どうでしょう, 腕, 茹だる | 28 → 0 of 80 | 22 → 1 of 80 |
+| はどうする and はどうした, 波動                     | 11 → 2 of 80 | 32 → 6 of 80 |
+| がどうする and がどうした, 画道                     |  7 → 3 of 54 | 19 → 8 of 80 |
+| とはいえない, とは言え                              | 21 → 0 of 21 | 20 → 2 of 21 |
+| だめだった and だめでした, 目立つ, 愛でる           | 19 → 0 of 80 |  6 → 0 of 72 |
+| もむしろ, 揉む                                      | 33 → 0 of 33 |   6 → 0 of 6 |
+| もむだ, 揉む                                        | 15 → 0 of 16 |   5 → 0 of 5 |
+
+とは言えない in kanji is 48 → 0 of 50 in both together. Of the places of the two sections above none that was right is lost, of 3,752 and 10,782, and 99 and 77 more are mended. In running text 38 of 41,822 taps change in 2,400 sentences of Tatoeba, 41 of 72,746 in as many of the books and 7 of
+37,349 in Bocchan, where word mode is the same. All were read, and none is worse. A tap asks no more queries than before, and takes 7.1 ms for 6.7 in Bocchan and 5.2 for 5.0 in Tatoeba, on a busy machine. `yarn check:tap-consistency` stays at 98.4 %.
 
 **What real 唸る and 腕 lose:** ど, そ or こ stands before うなる 517 times in Tatoeba and the books, and no real 唸る was found among them, nor 腕 or 茹でる among the 572 before うでし, うでい, うだっ and うだろ.
 
