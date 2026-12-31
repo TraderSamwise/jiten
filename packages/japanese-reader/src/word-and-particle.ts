@@ -147,8 +147,8 @@ const DAKE_AND_QUESTION =
 /** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
 const RASHII_OR_KEDO =
   /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
-/** ったらしい is a word of its own in 長ったらしい, and not in だったらしい. */
-const PAST_IN_KANA = /[だかあない]った$/;
+/** ったらしい is a word of its own in ながったらしい and みじめったらしい, and not in だったらしい or しまったらしい. */
+const PAST_IN_KANA = /[ぁ-ゖ](?<!なが|いや|にく|きざ|みじめ|びんぼう?)った$/;
 
 /**
  * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
