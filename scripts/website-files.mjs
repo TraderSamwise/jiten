@@ -6,12 +6,16 @@
 import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
+import { audioPacks, PACKS } from "./audio-packs.mjs";
 
 export const WEBSITE = "https://dict.jiten.tokyo";
 const PART_BYTES = 25 * 1024 * 1024;
 const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
 /** The addresses of the version before whose files are still there. */
 const KEPT = "kept.json";
+
+/** The recordings of the audio file in small packs, which only the website has. */
+export const AUDIO_PACKS = "audio-packs";
 
 /** Of what the person who publishes can put right. */
 export class Refusal extends Error {}
@@ -24,27 +28,32 @@ const ADDRESS_IN = {
   "dictionary-strokes.db": (m) => [m.strokes, "url"],
   "dictionary-extended.db": (m) => [m.extended, "url"],
   "dictionary-course.db": (m) => [m.course, "url"],
+  [AUDIO_PACKS]: (m) => [m.audioPacks, "url"],
 };
 
 /** With the content in the name, no address ever has another file than it had. */
-const nameOf = (file, hash) => file.replace(/\.db$/, `.${hash.slice(0, 16)}.db`);
+const nameOf = (file, hash) => file.replace(/(\.db)?$/, `.${hash.slice(0, 16)}$1`);
 const addressOf = (file, hash) => `${WEBSITE}/files/${nameOf(file, hash)}`;
 
 /** The manifest with the website's address of each file. `hashes` has the content of each. */
 export function websiteManifest(manifest, hashes) {
-  const copy = structuredClone(manifest);
+  const copy = { ...structuredClone(manifest), audioPacks: { count: PACKS } };
   for (const [file, placeIn] of Object.entries(ADDRESS_IN)) {
     const [place, key] = placeIn(copy);
-    place[key] = `${addressOf(file, hashes.get(file))}#parts=${PART_BYTES}`;
+    const address = addressOf(file, hashes.get(file));
+    place[key] = file === AUDIO_PACKS ? address : `${address}#parts=${PART_BYTES}`;
   }
   return JSON.stringify(copy, null, 2);
 }
 
 export const partAddresses = (file, hash, sizeBytes) =>
   Array.from(
-    { length: Math.ceil(sizeBytes / PART_BYTES) },
+    { length: file === AUDIO_PACKS ? PACKS : Math.ceil(sizeBytes / PART_BYTES) },
     (_, i) => `${addressOf(file, hash)}.${i}`,
   );
+
+/** What the packs are made of, wherever the other files are. */
+export const packsIn = (assets) => audioPacks(path.join(assets, "dictionary-audio.db"));
 
 function cut(source, target) {
   const from = fs.openSync(source, "r");
@@ -107,8 +116,11 @@ async function keep(urls, dir) {
 /** Everything that the website's host is to have, in `dir`. */
 export async function layOut({ dir, assets, manifest, hashes, before, isUnfinished }) {
   fs.mkdirSync(path.join(dir, "files"), { recursive: true });
-  for (const file of Object.keys(ADDRESS_IN))
-    cut(path.join(assets, file), path.join(dir, "files", nameOf(file, hashes.get(file))));
+  for (const file of Object.keys(ADDRESS_IN)) {
+    const target = path.join(dir, "files", nameOf(file, hashes.get(file)));
+    if (file !== AUDIO_PACKS) cut(path.join(assets, file), target);
+    else [...packsIn(assets)].forEach((pack, i) => fs.writeFileSync(`${target}.${i}`, pack));
+  }
   // For whoever has begun to download them.
   await keep(before ? await addressesToKeep(before, manifest, isUnfinished) : [], dir);
   fs.writeFileSync(path.join(dir, "dict-manifest.json"), manifest);

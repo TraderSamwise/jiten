@@ -19,8 +19,10 @@ import { fileURLToPath } from "url";
 import {
   addressIn,
   ask,
+  AUDIO_PACKS,
   deploy,
   layOut,
+  packsIn,
   partAddresses,
   Refusal,
   requireAccess,
@@ -160,10 +162,21 @@ async function hashOf(chunks) {
 const ANOTHER = "it is another file";
 const NOT_THERE = "the answer is 404";
 
+/** So many packs are asked for at once: one after the other they would take minutes. */
+const AT_ONCE = 16;
+
 /** Joins what the addresses give out. A page of another site reads it only with the header. */
 async function* bodiesOf(urls, isForPages) {
-  for (const url of urls) {
-    const answer = await fetch(url, { cache: "no-store" });
+  const ahead = urls.length > AT_ONCE ? AT_ONCE : 1;
+  const answers = [];
+  for (let i = 0; i < urls.length; i++) {
+    while (answers.length < ahead && i + answers.length < urls.length) {
+      const answer = fetch(urls[i + answers.length], { cache: "no-store" });
+      // It is told of when its turn comes, if one before it does not end this.
+      answer.catch(() => {});
+      answers.push(answer);
+    }
+    const answer = await answers.shift();
     if (!answer.ok) throw new Error(`the answer is ${answer.status}`);
     if (isForPages && answer.headers.get("access-control-allow-origin") !== "*")
       throw new Error("a page could not read it");
@@ -180,9 +193,9 @@ async function whatDiffers(urls, expected, isForPages = false) {
   }
 }
 
-/** Of every file and of the manifest, as they are here. */
+/** Of every file and of the manifest, as they are here, and of the packs that are made of them. */
 async function hashOwnFiles() {
-  const hashes = new Map();
+  const hashes = new Map([[AUDIO_PACKS, await hashOf(packsIn(path.join(ROOT, "assets")))]]);
   for (const file of [...FILES.map(({ file }) => file), MANIFEST])
     hashes.set(file, await hashOf(fs.createReadStream(at(file))));
   return hashes;
@@ -268,8 +281,11 @@ async function requirePublished(file, urls, expected, { isForPages, isNewName } 
     const wrong = await whatDiffers(urls, expected, isForPages);
     if (!wrong) return console.log(`  ✓ ${file}`);
     const isUnknown = !!isNewName && wrong.includes("ENOTFOUND");
-    if (isUnknown ? ++unknown === NAME_ATTEMPTS : attempt === ATTEMPTS)
-      throw new Refusal(`${urls.join(" + ")} is not what was uploaded: ${wrong}.`);
+    if (isUnknown ? ++unknown === NAME_ATTEMPTS : attempt === ATTEMPTS) {
+      const where =
+        urls.length > AT_ONCE ? `${urls[0]} and ${urls.length - 1} more` : urls.join(" + ");
+      throw new Refusal(`${where} is not what was uploaded: ${wrong}.`);
+    }
     if (!isUnknown) console.log(`  (${attempt++}/${ATTEMPTS}) ${file}: ${wrong}`);
     else if (unknown === 1)
       console.log("  The name is new and not known here yet. That can take half an hour...");
@@ -296,9 +312,9 @@ async function manifestOfTheWebsite() {
 
 /** What the website's host is to give out, each with where it does and its content. */
 async function websiteSet(manifest, hashes) {
-  const files = FILES.map(({ file }) => {
-    const urls = partAddresses(file, hashes.get(file), fs.statSync(at(file)).size);
-    return { file, urls, hash: hashes.get(file) };
+  const files = [...FILES.map(({ file }) => file), AUDIO_PACKS].map((file) => {
+    const size = file === AUDIO_PACKS ? 0 : fs.statSync(at(file)).size;
+    return { file, urls: partAddresses(file, hashes.get(file), size), hash: hashes.get(file) };
   });
   const url = `${WEBSITE}/${MANIFEST}`;
   return [...files, { file: MANIFEST, urls: [url], hash: await hashOf([manifest]) }];
