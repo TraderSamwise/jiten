@@ -7,7 +7,7 @@ import { isOfNumber, NUMERAL } from "./numerals";
 const MONTHS = /[ヶケヵカか箇]月$/;
 const MAX_WORD = 5;
 /** Kana that follow a noun, not the kanji of a verb: 必死に, 駄目だった, 慎重さ, 到着いたします, 彼女らしい. */
-const AFTER_NOUN = /^(?:[のがをにはへともでだなさ]|いた[しす]|らし)/;
+export const AFTER_NOUN = /^(?:[のがをにはへともでだなさ]|いた[しす]|らし)/;
 const MAX_OKURIGANA = 6;
 
 const isInKanjiWord = (text: string, at: number) => text[at] === "々" || isKanjiAt(text, at);

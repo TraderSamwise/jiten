@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from "react";
+import React, { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import {
   ClerkProvider,
   useAuth as useClerkAuth,
@@ -10,7 +10,7 @@ import { tokenCache } from "@clerk/clerk-expo/token-cache";
 import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { forgetTursoToken } from "@/lib/turso-token";
-import { storeFlags } from "@/stores/flags";
+import { storeFlags, useFlagsStore } from "@/stores/flags";
 
 export interface AuthState {
   isSignedIn: boolean;
@@ -49,6 +49,7 @@ function useLocalAuth(): AuthState {
 
 function useClerkAuthAdapter(): AuthState {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useClerkAuth();
+  const clerk = useClerk();
   return {
     isSignedIn: isSignedIn ?? false,
     isLoaded: isLoaded ?? false,
@@ -57,7 +58,11 @@ function useClerkAuthAdapter(): AuthState {
       // Before, as on the web Clerk loads the page anew. After, as a sync may have asked again.
       if (userId) await forgetTursoToken(userId);
       await storeFlags([]);
-      await signOut();
+      await signOut().catch(async (err) => {
+        // Clerk can also fail once the account has left.
+        if (userId && clerk.user?.id === userId) await storeFlags(useFlagsStore.getState().account);
+        throw err;
+      });
       if (userId) await forgetTursoToken(userId);
     },
     getToken: async (options) => getToken(options) ?? null,
@@ -99,8 +104,10 @@ export function useAuth(): AuthState {
 /** Safe useUser — returns { user: null } when Clerk is absent or user is not signed in. */
 export function useUser() {
   if (LOCAL_MODE) return { user: null };
+  const clerk = useClerk();
   const { user } = useClerkUser();
-  return { user: user ?? null };
+  // The hook keeps the user it had if the server gives one that is dated earlier.
+  return { user: user ? (clerk.user ?? user) : null };
 }
 
 /**
@@ -111,8 +118,12 @@ export function useUser() {
 export function useIsAccountConfirmed(): boolean {
   if (LOCAL_MODE) return true;
   const { isLoaded } = useClerkAuth();
-  const { client } = useClerk();
-  return !!isLoaded && !!client?.id && client.id !== "client_init";
+  const clerk = useClerk();
+  // Clerk's hooks say nothing if the server only confirms what they said before.
+  const subscribe = useCallback((tell: () => void) => clerk.addListener(tell), [clerk]);
+  const readId = () => clerk.client?.id;
+  const id = useSyncExternalStore(subscribe, readId, readId);
+  return !!isLoaded && !!id && id !== "client_init";
 }
 
 /** Undefined when Clerk is absent or user is not signed in. */

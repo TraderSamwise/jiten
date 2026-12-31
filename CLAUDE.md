@@ -73,7 +73,9 @@ Drive the function with the options the screen passes, not with its defaults, an
 page has it. `resolveFuriganaBatch` was measured with `includeCounters` at its default, which the reader
 never uses with counters off: 991 readings seemed to be lost that no page shows, and a release was held
 for them (JTN-180). The reader also turns digits into full width before it builds a page. A test through
-`useJapaneseReader` finds such a mistake at once.
+`useJapaneseReader` finds such a mistake at once. For taps the screen starts in automatic mode, so count
+`autoLookupWithOffset`, with names, first and word mode second: #261 was counted in word mode, 615 of 637, and
+readers had 462 (JTN-254).
 
 The gate is a tripwire, not the judge: it counts taps that agree with each
 other, and two taps agree perfectly well on a wrong answer, so a junk span that
