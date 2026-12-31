@@ -232,11 +232,11 @@ export async function addImported(
 /** Put a book in the library, or take it out and leave it among the recent ones. */
 export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 | 1) {
   if (!saved) {
-    // Noted for the push filter, unless this device has never begun to sync.
+    // Noted for the push filter, unless no account has ever had the books here.
     await db.runAsync(
       `INSERT OR IGNORE INTO sync_meta (key, value)
        SELECT ? || id, '1' FROM books WHERE id = ? AND saved = 1
-         AND EXISTS (SELECT 1 FROM sync_meta WHERE key = 'remote_schema_version')`,
+         AND EXISTS (SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`,
       [REMOVED_BOOK_KEY, bookId],
     );
   }

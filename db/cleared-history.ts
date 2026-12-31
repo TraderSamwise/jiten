@@ -15,7 +15,6 @@ import {
   COMPARED_VERSION_KEY,
   EPOCH,
   getSyncMeta,
-  LAST_PUSHED_AT_KEY,
   NotStoredError,
   placeholdersFor,
   setSyncMeta,
@@ -97,9 +96,11 @@ export async function noteSessionsAdded(db: WrappedUserDb, at: string, ids: stri
   );
 }
 
-/** The sessions a device that never synced has when it gets its first owner. */
+/** The sessions a device has when its data gets an owner. */
 export async function noteOwnSessions(db: WrappedUserDb) {
-  if ((await getSyncMeta(db, LAST_PUSHED_AT_KEY)) !== null) return;
+  // One put back after a clearing goes by its own id again, as it does on a device that knew
+  // nothing of that. If the account has cleared it too, both give it the same new one.
+  await db.runAsync(`UPDATE OR REPLACE ${SESSIONS} SET id = ${ownId} WHERE ${isSpared}`);
   const rows = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${SESSIONS}`);
   const ids = rows.map((row) => row.id);
   await noteSessionsAdded(db, new Date().toISOString(), ids);
