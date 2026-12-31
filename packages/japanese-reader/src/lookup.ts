@@ -2078,6 +2078,19 @@ interface SelectionOptions {
   extendedDb?: ReaderSqlDb | null;
 }
 
+/**
+ * Where a tap on a drag over one kana is. Alone it says less than its sentence, so a drag answers what a tap has there:
+ * に in 学校に and not ぬ, は in りんごは and not 語派.
+ */
+function oneKanaInItsLine(
+  text: string,
+  { prefix = "", suffix = "" }: { prefix?: string; suffix?: string } = {},
+): { line: string; at: number } | null {
+  const kana = text.trim();
+  if (!/^[ぁ-ゖァ-ヺ]$/.test(kana)) return null;
+  return { line: prefix + text + suffix, at: prefix.length + text.indexOf(kana) };
+}
+
 async function lookupWordsOfSelection(
   text: string,
   dictDb: ReaderSqlDb,
@@ -2093,10 +2106,9 @@ async function lookupWordsOfSelection(
   const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
   const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
-  // One kana says less than its sentence, so it is what a tap has there: に in 学校に and not ぬ, は in りんごは and not 語派.
-  if (/^[ぁ-ゖァ-ヺ]$/.test(trimmed)) {
-    const { extendedDb } = options ?? {};
-    const tapped = await smartLookupWithOffset(surroundings, prefix.length, dictDb, extendedDb);
+  const kana = oneKanaInItsLine(text, options);
+  if (kana) {
+    const tapped = await smartLookupWithOffset(kana.line, kana.at, dictDb, options?.extendedDb);
     tapped.forEach(onResult);
     if (tapped.length > 0) return;
   }
@@ -3858,6 +3870,9 @@ export async function autoSelectionLookup(
   extDb: ReaderSqlDb | null | undefined,
   options?: { prefix?: string; suffix?: string },
 ): Promise<LookupResult[]> {
+  const kana = oneKanaInItsLine(text, options);
+  const tapped = kana ? await autoLookupWithOffset(kana.line, kana.at, dictDb, extDb) : [];
+  if (tapped.length > 0) return tapped;
   const wordResults: LookupResult[] = [];
   await selectionLookup(
     text,

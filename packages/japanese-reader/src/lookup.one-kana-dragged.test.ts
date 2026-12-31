@@ -55,6 +55,18 @@ describe.skipIf(!hasBothDbs)("a drag over one kana", () => {
     expect(await drag(marked, true)).toBe(expected);
   });
 
+  it("is the name that it is in, where a tap asks for names", async () => {
+    const around = { prefix: "トムはメ", suffix: "リーに会った。" };
+    const [found] = await autoSelectionLookup("ア", wrap(dict!), wrap(ext!), around);
+    expect([found.lookupKind, found.matchedText]).toEqual(["name", "メアリー"]);
+  });
+
+  it("stands where it is on its line, with a line break dragged along", async () => {
+    const around = { prefix: "これがりんご", suffix: "次の行" };
+    const [found] = await autoSelectionLookup("は\n", wrap(dict!), wrap(ext!), around);
+    expect(found.matchedText).toBe("は");
+  });
+
   it("leaves a drag over two as it was", async () => {
     expect(await drag("水[には]薬がある。")).toBe("には には");
   });
