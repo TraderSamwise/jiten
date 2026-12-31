@@ -50,7 +50,7 @@ vi.mock("@clerk/clerk-expo", async () => {
       return { isLoaded: true, isSignedIn: !!userId, userId };
     },
     useUser: () => ({ user: null }),
-    useClerk: () => ({ client: { id: "client" } }),
+    useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
     useSignIn: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignIn()),
     useSignUp: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignUp()),
   };
