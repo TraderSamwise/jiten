@@ -310,6 +310,43 @@ describe.skipIf(!hasBothDbs)("what is left beside a word that is whole again", (
   });
 });
 
+describe.skipIf(!hasBothDbs)(
+  "a word in kana that is cut out of others is no piece (JTN-303)",
+  () => {
+    const split = async (text: string) => {
+      const { occurrences } = await analyseHtmlForBookmarks(wrap(dict!), `<p>${text}</p>`);
+      const pieces = [...occurrences.values()].flat();
+      return pieces.map(({ start, length }) => text.slice(start, start + length));
+    };
+
+    it.each([
+      // Not 蟇 がま, 二位 にい, 茹だる うだった, 浜 はま and 旅人 たひと.
+      ["全てがまた動く", ["全て", "が", "また", "動く"]],
+      ["家にいたほうがいい", ["家", "に", "いた", "ほうがいい"]],
+      ["泣き出しそうだった", ["泣き出し", "そう", "だった"]],
+      ["彼はまたひとり言った", ["彼", "は", "また", "ひとり", "言った"]],
+      // The longer word that the table has is of the same two words.
+      ["着なくてはならない", ["着なくて", "は", "ならない"]],
+      ["生きることはできない", ["生きる", "こと", "は", "できない"]],
+      // There is nothing better.
+      ["おわかりですか", ["お", "わかり", "ですか"]],
+    ])("%s", async (text, words) => {
+      expect(await split(text)).toEqual(words);
+    });
+
+    it("has no 角 in 時間がたつのは早い, as a tap has none", async () => {
+      expect(await split("時間がたつのは早い")).not.toContain("つの");
+      const [tapped] = await smartLookupWithOffset(
+        "時間がたつのは早い",
+        5,
+        wrap(dict!),
+        wrap(ext!),
+      );
+      expect(tapped.matchedText).toBe("の");
+    });
+  },
+);
+
 describe.skipIf(!hasBothDbs)("a suffix that the page reads as one is marked (JTN-292)", () => {
   const ruby = (text: string) => text.replace(/(\S+?)《(.+?)》/g, "<ruby>$1<rt>$2</rt></ruby>");
   /** What is marked for every entry that is written `word`, on a page with these readings. */
