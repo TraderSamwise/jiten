@@ -3115,12 +3115,16 @@ function isStemOf(noun: string, { kanji, kana }: ReaderDictEntry): boolean {
 async function longerWord(
   text: string,
   { matchStart = 0, matchedText, deinflectReasons, entries }: LookupResult,
-  { isPart, isWord }: ReturnType<typeof makeWordBoundaries>,
+  { isDearer, isPart, isWord, leavesWords }: ReturnType<typeof makeWordBoundaries>,
   refused: Set<string>,
   walk: () => Promise<LookupResult[]>,
 ): Promise<LookupResult[] | null> {
   const end = matchStart + matchedText.length;
-  const isShort = /^[ぁ-ゖー]{2,}$/.test(matchedText) && isPart(matchStart, end);
+  // さかさ leaves a scrap of さかさま. からい in おしおはからい does not, and is common enough to stand beside はからい.
+  const isShort =
+    /^[ぁ-ゖー]{2,}$/.test(matchedText) &&
+    isPart(matchStart, end) &&
+    (!leavesWords(matchStart, end) || isDearer(matchStart, end, false, !!entries[0]?.common));
   const isStem = deinflectReasons.length === 0 && BEHIND_STEM.test(text.slice(end));
   if (!isShort && !isStem) return null;
   refused.add(`${matchStart}:${matchedText.length}`);
