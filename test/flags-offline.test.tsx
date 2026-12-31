@@ -91,6 +91,19 @@ function loadClerk() {
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const { setTimeout: afterRealTime } = globalThis;
+/** Longer than any machine takes, so that a test whose clock does not wait for it fails on all. */
+const HASH_MS = 60;
+/** The keys that Clerk has the browser hash, which takes real time. */
+let hashes: Promise<unknown>[] = [];
+/** Lets time pass, but not while a key is hashed: the clock of the test would run ahead of it. */
+const pass = (ms: number) =>
+  act(async () => {
+    await Promise.allSettled(hashes);
+    await vi.advanceTimersByTimeAsync(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+
 const unreachable = () => {
   throw new TypeError("Network request failed");
 };
@@ -127,20 +140,24 @@ async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)
       <Shell />
     </AuthProvider>,
   );
-  // Clerk tries again for a while. In steps, as it also waits for the browser to hash a key.
-  for (let step = 0; step < 400 && !seen.isLoaded; step++) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-  }
-  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  // Clerk tries again for a while.
+  for (let step = 0; step < 400 && !seen.isLoaded; step++) await pass(500);
+  await pass(5_000);
   expect(seen.isLoaded).toBe(true);
   return { isOn: seen.isOn, stored: await storage.getItem(KEY) };
 }
 
 beforeEach(() => {
   vi.resetModules();
+  hashes = [];
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  vi.spyOn(crypto.subtle, "digest").mockImplementation((...key) => {
+    const hash = new Promise((resolve) => afterRealTime(resolve, HASH_MS)).then(() =>
+      digest(...key),
+    );
+    hashes.push(hash);
+    return hash;
+  });
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
@@ -207,12 +224,7 @@ it.each([
   expect(h.seen).toMatchObject({ userId: "ann", isConfirmed: false });
   answer = () => json({ response: sameSession.user, client: client(sessions) });
   h.comeBack("active");
-  for (let step = 0; step < 20; step++) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-  }
+  for (let step = 0; step < 20; step++) await pass(500);
   expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
@@ -231,12 +243,7 @@ it.each([
     () => true,
     () => false,
   );
-  for (let step = 0; step < 100; step++) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-  }
+  for (let step = 0; step < 100; step++) await pass(500);
   expect(await isDone).toBe(!userId);
   expect(h.seen).toMatchObject({ userId, isOn: !!userId });
   expect(h.wasGone).toBe(false);
@@ -254,12 +261,7 @@ it("keeps no flags of an account that has left though its sign-out failed", asyn
     path.includes("/sessions") ? json({ errors: [{ code: "x", message: "x" }] }, 401) : failing();
   let hasFailed = false;
   h.signOut().catch(() => (hasFailed = true));
-  for (let step = 0; step < 400; step++) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-  }
+  for (let step = 0; step < 400; step++) await pass(500);
   expect(hasFailed).toBe(true);
   expect(h.seen).toMatchObject({ userId: null, isOn: false });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
