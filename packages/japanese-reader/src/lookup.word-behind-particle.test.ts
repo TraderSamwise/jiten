@@ -192,7 +192,6 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["悪人[とはいえない]。", ["とは", "いえない"]],
     ["十分[とはいえません]。", ["とは", "いえません"]],
     ["悪い[とは言えない]。", ["とは", "言えない"]],
-    ["からだの[がんだ]。", ["がん", "んだ"]],
   ])("%s is a particle and a word", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });

@@ -62,6 +62,7 @@
     "version:sync": "eas-release sync",
     "build:primitive-font": "node scripts/kanji/build-primitive-font.mjs",
     "build:name-freq": "tsx scripts/build-name-frequency.ts",
+    "build:word-costs": "tsx scripts/build-word-costs.ts",
     "sweep:furigana": "tsx scripts/furigana-sweep.ts",
     "sweep:render": "tsx scripts/render-sweep.ts",
     "sweep:tatoeba": "tsx scripts/tatoeba-sweep.ts",
