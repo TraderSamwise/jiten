@@ -3157,10 +3157,18 @@ in kana stays, である and となる, and so does
 
 - a span that is a common word, unless the word behind the particle is on the list `OFTEN_BEHIND_PARTICLE`: なる, ある, いる, もう, どう and some 30 more, the most frequent of Tatoeba's index. Speech leaves particles out, and 俺はなすの苦手, 靴はいて, 薬のんだ？ and 声でかい are 話す, 履く, 飲む and でかい. A word that is
   not common, 鱧 in はむしろ, gives way to any;
-- a basic verb even then, できた and のもう. Only はいる, はいらない and はいります are は and 居る or 要る, 猫はいる and 薬はいらない, but not behind a place, 風呂はいる (`PLACE_TO_ENTER`), and はいった is は and 言った behind a person alone, 彼はいった but 給料はいった.
+- a basic verb even then, できた and のもう. Only はいる, はいらない and はいります are は and 居る or 要る, 猫はいる and 薬はいらない, but not behind a place and what else one enters, 風呂はいる and カフェはいる (`PLACE_TO_ENTER`), and はいった is は and 言った behind a person alone, 彼はいった but 給料はいった.
 
 **No span begins or ends inside らしい, けど or よう behind an ending**, 来た|らしい, ない|けど and つくよ in つくような, and none is an ending with the よう of ように, ような or ようだ if it looks like a noun, 内容, 多様, 供養 (`cutsRashiiOrKedo`, `cutsYou`). The nouns 必要, 重要, 西洋 and
-このないよう stay, and so do あたらしい and にくったらしい. てはい is on the list of several words, as 見てはいけない is no 手配.
+このないよう stay, and so do あたらしい and にくったらしい. いよう stays 居よう behind に, で, まま or 仲良く, 家にいような, and is an adjective and よう in さむいような. てはい is on the list of several words, as 見てはいけない is no 手配.
+
+**Accepted:** speech without particles that reads both ways. はいる is は and いる behind a noun that is not on the list, 塾はいる？ and バイトはいるよ, and はいって is は and いって behind a person, 母はいってるよ. So is これからいようなんて, as からい is an adjective too, and
+もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. 態度でかすぎ is wrong as before, now で and 貸す.
+
+**Still wrong, as before:** a noun in front that ends in kana, はずはない, 香りがいい, 友だちになった and ようになった, as `isParticleBehindNoun` does not know it. はどうする and はどうした, 波動 with する, and うなった in どうなった. The entry of a word that is cut rightly, 吐く for ついた in
+駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに.
+
+**Rejected:** any common word behind the particle may cut a span that is as long. Two readers wrote everyday dialogue before they saw the rule, and there it broke 靴はいて, 薬のんだ, バイクのって, 荷物とどいた and 声でかい, all of which were right. And ないよう on the list of several words: it leaves いよう behind, 居る.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
