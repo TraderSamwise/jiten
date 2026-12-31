@@ -2853,7 +2853,7 @@ on the page as well. The dictionary has some 1,500 words that begin with a kanji
 
 - **What follows the kanji tells them apart** (`mayBeSuffixAndMore`): nothing but particles, たち or ら, or の and a noun, goes on behind a suffix. 下さい, 大いに
   and 生まれ stay, and verbs and phrases that only begin like a particle: 分からない in 意味分からない, 間に合う, 設立間もない and 被害後を絶たない. The first version refused
-  those too, and only a reviewer's sentences showed it, as its count had left out the verbs. 生で and 生もの stay by name.
+  those too, and only a reviewer's sentences showed it, as its count had left out the verbs. 生で, 主に, 然も, 態と and 品もの stay by name.
 - **The kanji has to be the suffix there** (`readingAsSuffix`), one answer for the page, a tap on the lone kanji and one on the expression. The tap then finds 中 and
   には by itself, also from the kana. 人の中の人, 世の中の人 and 昨日君たちに stay, as nothing there takes a suffix.
 - **A pronoun stands by itself**: 彼女時には厳しい is ときには and 僕君たちを きみたち, and 彼女酒強い さけ. Only 側 is a suffix behind it, 彼女側. Of the pronouns of one kanji
@@ -2874,7 +2874,8 @@ a cry in katakana is taken for a noun. Wrong with another word are taps on 章�
 
 **88 everyday sentences** by a reader who had not seen the rule: a tap is right in 82, 73 before, and the furigana in 82, 77 before. One was worse, 僕君たち, and is mended.
 
-**Accepted:** speech that drops a particle behind a noun that is no pronoun, 先生君たちに会いたいって くん and 荷物後でもいい ご. No text here has one. In
+**Accepted:** speech that drops a particle behind a noun that is no pronoun, 先生君たちに会いたいって くん and 荷物後でもいい ご. So are phrases with の and
+kanji only, 授業上の空だった じょう and 女優時の人になった じ. No text here has one. In
 インターネット上では a tap answers ネット上, which cuts the word, but じょう is right.
 
 ### A tap asks the page how 何 is read and where a name ends

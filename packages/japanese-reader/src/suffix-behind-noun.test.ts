@@ -123,6 +123,9 @@ describe("what stands in front of a kanji", () => {
       "生もの",
       "上から目線",
       "時として",
+      "主に",
+      "品もの",
+      "間の抜けた",
     ])
       expect(mayBeSuffixAndMore(word, "")).toBe(false);
     expect(mayBeSuffixAndMore("後で", "も")).toBe(true);
@@ -298,11 +301,19 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["お電話|下さい。", "下さい ください"],
     ["この説明、意味|分からないよ。", "分からない わかる"],
     ["設立|間もない会社だ。", "間もない まもない"],
+    ["夏場|主に売れる。", "主に おもに"],
     ["電車|間に合った？", "間に合った まにあう"],
     ["被害|後を絶たない。", "後を絶たない あとをたたない"],
     ["寒気|大いに減ず。", "大いに おおいに"],
   ])("but is one elsewhere: %s", async (marked, expected) => {
     expect(await tapped(marked)).toEqual([expected, expected]);
+  });
+
+  it("leaves a verb behind a noun whole on the page", async () => {
+    expect(await page("この説明、意味|分からないよ。")).toContain(
+      "<ruby>分<rt>わ</rt></ruby>からない",
+    );
+    expect(await page("設立|間もない会社だ。")).toContain("<ruby>間<rt>ま</rt></ruby>もない");
   });
 
   it("answers the kana behind the suffix by themselves", async () => {
