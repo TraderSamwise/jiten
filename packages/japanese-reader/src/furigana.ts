@@ -169,6 +169,18 @@ export function stripOkurigana(
   return { kanjiPart, reading, kanjiPartLen: kanjiChars.length - okuCount };
 }
 
+/** `text` with `reading` over it, and over the kanji only, as in print: かね over the 金 of お金. */
+function withReading(text: string, reading: string): string {
+  const [kana] = /^[\u3040-\u30ff]*/.exec(text)!;
+  // カ所 is かしょ and ユーザ名 ユーザーめい, so there the reading stays over all of it.
+  const isAsPrinted = reading.startsWith(kana) && /^[^ーん]/.test(reading.slice(kana.length));
+  const front = isAsPrinted ? kana : "";
+  // Marks, a tap on the reading and a long press are about the whole word.
+  const word = front && ` data-front="${front}"`;
+  const [base, above] = [text, reading].map((part) => escapeHtmlText(part.slice(front.length)));
+  return `${front}<ruby${word}>${base}<rt>${above}</rt></ruby>`;
+}
+
 /**
  * What 来る is read as in `surface`: 持ってき over 持って来た. The dictionary form's own
  * reading, 持ってく, is only right in 来る and 来れば.
@@ -1578,7 +1590,7 @@ const NO_KANA_ROW =
 /**
  * Apply furigana map to an HTML string.
  *
- * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>.
+ * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>, without the kana around them.
  * HTML-aware: skips content inside tags, <ruby>, and <rt> elements.
  * Uses longest-first matching (same logic as the WebView processTextNode).
  *
@@ -1690,10 +1702,7 @@ export function applyFuriganaToHtml(
         const reading = pins.get(pinned)!;
         // The empty reading is a pin meaning "nothing here". It still
         // consumes the run, so no shorter surface annotates inside it.
-        out +=
-          reading.length > 0
-            ? `<ruby>${escapeHtmlText(pinned)}<rt>${escapeHtmlText(reading)}</rt></ruby>`
-            : escapeHtmlText(pinned);
+        out += reading.length > 0 ? withReading(pinned, reading) : escapeHtmlText(pinned);
         i = advanceHtmlPastChars(html, i, [...pinned].length);
         blockedVisibleChars = 0;
         continue;
@@ -1816,7 +1825,7 @@ export function applyFuriganaToHtml(
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
             entry.reading;
-          out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
+          out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)
             lone = { base: baseText, start, end: out.length };
         }
@@ -1847,7 +1856,7 @@ export function applyFuriganaToHtml(
       ) {
         const kana = tailChars.slice(tail.kanjiLength).join("");
         const kanji = tailChars.slice(0, tail.kanjiLength).join("");
-        out += `<ruby>${escapeHtmlText(kanji)}<rt>${tail.reading}</rt></ruby>${escapeHtmlText(kana)}`;
+        out += withReading(kanji, tail.reading) + escapeHtmlText(kana);
         i = advanceHtmlPastChars(html, i, tail.length);
         matched = true;
       }

@@ -1,6 +1,12 @@
 import { isKanji } from "../../japanese-reader-core/src/japanese-text";
 import { isDigit } from "./japanese";
-import { isOnVisiblePage, nodeOffsetToAbsolute, resolveCharacterAt, textWalker } from "./text";
+import {
+  isOnVisiblePage,
+  nodeOffsetToAbsolute,
+  resolveCharacterAt,
+  rubyOfFront,
+  textWalker,
+} from "./text";
 import { state } from "./state";
 
 declare const window: Window & {
@@ -96,31 +102,33 @@ export function rubyUnder(element: Element | null): PressedRun | null {
       base += node.textContent ?? "";
     }
   }
-  base = base.trim();
+  // お of お金 has no reading over it, but a pin is for the whole word.
+  const front = ruby.getAttribute("data-front") ?? "";
+  const run = front + base.trim();
+  const currentReading = front + reading.trim();
   // The same two limits the plain-text path enforces. Aozora's 群ルビ puts a
   // whole phrase in one ruby, and a kana base is not a run anybody can pin.
-  const baseChars = [...base];
-  if (baseChars.length === 0 || baseChars.length > MAX_RUN_LENGTH) return null;
-  if (!baseChars.some((ch) => isKanji(ch) || isDigit(ch))) return null;
+  const runChars = [...run];
+  if (runChars.length === 0 || runChars.length > MAX_RUN_LENGTH) return null;
+  if (!runChars.some((ch) => isKanji(ch) || isDigit(ch))) return null;
 
   // -1 means "nowhere to paint": the run is still reported, it just carries no
   // range. Absolute offsets are measured from the page element.
   const canMeasure =
     firstBaseText != null && lastBaseText != null && state.pageEl?.contains(firstBaseText) === true;
   if (!canMeasure) {
-    return { run: base, currentReading: reading.trim(), absStart: -1, absEnd: -1 };
+    return { run, currentReading, absStart: -1, absEnd: -1 };
   }
   // From the first base character to the last, rather than start + length: a
   // mono-ruby base is several nodes, and there can be whitespace between them.
   // Trimmed at each end, so a node of "  杏子 " contributes only its characters.
   const firstText = firstBaseText!.textContent ?? "";
   const lastText = lastBaseText!.textContent ?? "";
-  const absStart = nodeOffsetToAbsolute(
-    firstBaseText!,
-    firstText.length - firstText.trimStart().length,
-  );
+  const absStart =
+    nodeOffsetToAbsolute(firstBaseText!, firstText.length - firstText.trimStart().length) -
+    front.length;
   const absEnd = nodeOffsetToAbsolute(lastBaseText!, lastText.trimEnd().length);
-  return { run: base, currentReading: reading.trim(), absStart, absEnd };
+  return { run, currentReading, absStart, absEnd };
 }
 
 /**
@@ -226,6 +234,12 @@ export function pressTargetAt(x: number, y: number): PressTarget | null {
   charRange.setStart(resolved.node, resolved.offset);
   charRange.setEnd(resolved.node, resolved.offset + 1);
   if (!isOnVisiblePage(charRange.getBoundingClientRect())) return null;
+
+  // On the お of お金 the press is on that word too.
+  const wordRuby = rubyOfFront(resolved.node, resolved.offset);
+  if (wordRuby) {
+    return { ruby: rubyUnder(wordRuby), caretNode: null, caretOffset: 0, caretChar: "" };
+  }
 
   return {
     ruby: null,
