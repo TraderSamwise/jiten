@@ -2918,6 +2918,11 @@ Tatoeba and the books. 31 answers changed, all of them from such a word to か o
 **Time per tap**, 200 taps, both versions turn about, on a machine that was busy: 132.6 queries for a tap in automatic mode, 133.1 before, and 137 ms on average, 147 before. In word mode 72.0 queries, 72.4
 before, and 57 ms, 54 before. No more than the machine's own noise.
 
+**The review of the pull request** found six words more that only begin like what the rules look for, and four are mended by a tighter condition: わらって時には in kana, 何と書類が, where 書く asks for kana
+behind the kanji, について before くれぐれも and いたずらに, and まいとしてがみを, where まい|として asks for a verb in front, 泣くまいとして. Of the 229 places of these in Tatoeba and the books
+three changed, all better: 毎年 in 笑うまいとしながら, 見まいとしながら and 見せまいとしました. The other two are rare and stay: その実行動しない has 実行, and 鴨 in
+池にいるかもに餌を and 蟹 in 岩の下にいるかにも look like いるか and a particle.
+
 **Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both. もの behind a count, ５０人もの,
 is も and の: JTN-287.
 
