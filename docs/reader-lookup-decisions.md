@@ -5936,13 +5936,16 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 | the verb elsewhere, がいるから, 弟はいるか |    103 |                        96 |   0 |                  103 |   0 |
 | 海豚, 「いるかの, そのいるかの             |      6 |                         6 |   6 |                    6 |   6 |
 
-- **It is the dolphin** before の, は, を, が, に, で, だ and も, not かのように, かもしれない and かも知れない, and before お or a kanji where a clause begins, いるかお魚. Else it is the verb.
-- **Behind て, が and も it is the verb**, and so it is with a question word in the clause: 何人いるかを数える. But 何頭のいるかが is the dolphin.
-- **Behind に and で** it is the dolphin only before がいる, が泳ぐ, を見る and の: 海にいるかがいる, 水族館でいるかを見た. Those are of a children's book, the texts
-  have none. んで and いで are of a verb, 飲んでいるかを見る.
+- **It is the dolphin** before の, は, を, が, に, で, だ, も and と泳ぐ or と遊ぶ, not かのように, かもしれない and かもね. Where a clause begins, or behind a space, also before
+  お, a kanji, や, へ, と, さん, くん, たち and ショー, or alone: 「いるか」, いるかさん. Else it is the verb.
+- **Behind て and が it is the verb**, and so it is with a question word in the clause: 何人いるかを数える. いつか, 誰か and どうぶつ ask nothing, and 何頭のいるかが is the
+  dolphin. Behind も it is the dolphin before が and を only, ぼくもいるかがすき.
+- **Behind に and で** it is the dolphin before がいる, が泳ぐ, が見える, がはねる, を見る, にあう, と遊ぶ and の: 海にいるかがいる, 水族館でいるかを見た. んで and いで are of a verb,
+  飲んでいるかを見る. The texts have none of these, a reviewer's sentences and ours do.
 - **The marks** take いるか and いるから as one piece and split it then (`lengthsOfIruKa`), or 人がいるか is cut into がい 害 and るか. With all of N5 to N1 saved
   they change in 69 of 663 sentences, all for the better, いる and から for いるか and ら.
-- **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin.
+- **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin. The dolphin is lost in すいぞくかんでいるかをみた and どうぶつえんでいるかを in kana,
+  いるかってかしこい, はねるいるか。, いるかいるよ and そのいるか、.
 
 ### 来る is read as the form on the page
 

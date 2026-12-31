@@ -92,18 +92,27 @@ const SHOP_OR_NAME = /[やもとでに]$/;
 const SAN_GOES_ON =
   /^(?:さんがい(?!(?:[のはがをにへともでだよね]|な[のら]|から|まで(?!も)|[^\p{L}]|$))|さんがく[るれ]|さんがつ(?:く(?!らい)|か[いうえっまれわ]|い[たて]|き[あそま]|た[えわ]|け(?!っ)|(?:ぶ|れ)(?!ん)|づ))/u;
 
-const ASKS = /(?:[何誰]|だれ|なに|どこ|どう|どれ|どんな|いつ|いくつ)[^、。！？!?「\s]*$/;
+/** A question word in the clause, 何人いるかを数える, and not いつか, 誰か and どうぶつ. */
+const ASKS =
+  /(?:(?:[何誰]|だれ|なに|どこ|いつ)(?!か)|どう(?!ぶつ)|どれ|どんな|いくつ|いくら|なぜ|どの[くぐ]らい)[^、。！？!?「\s]*$/;
+const WITH_DOLPHIN = "と(?:いっしょ|一緒|泳|およ|あそ|遊)";
+/** Behind a place: 海にいるかがいる and 水族館でいるかを見た. */
+const DOLPHIN_BEHIND_PLACE = new RegExp(
+  `^(?:が(?:い[るたてま]|泳|およ|[見み]え|はね|で)|を[見み]|の(?!よう|ごと|如)|に[あさ会]|${WITH_DOLPHIN})`,
+);
+const DOLPHIN = new RegExp(
+  `^(?:[はをがにでだ]|の(?!よう|ごと|如)|も(?![し知わねよな]|[^\\p{L}]|$)|${WITH_DOLPHIN})`,
+  "u",
+);
+const DOLPHIN_IN_FRONT =
+  /^(?:[おやへ\p{Script=Han}]|さん|くん|ちゃん|たち|ショー|と(?![思聞言い])|[、・」]|$)/u;
 
 /** Whether いるか is the dolphin, as in いるかの and 海にいるかがいる, and not いる and か: どこにいるかが, 知っているか and 人がいるから. */
 function isDolphin(before: string, after: string): boolean {
-  if (/[てがも]$/.test(before) || (ASKS.test(before) && !before.endsWith("の"))) return false;
-  if (/[でに]$/.test(before))
-    return (
-      !/[んい]で$/.test(before) && /^(?:が(?:い[るたてま]|泳|およ)|を[見み]|の(?!よう))/.test(after)
-    );
-  if (/^(?:[はをがにでだ]|の(?!よう)|も(?![し知])|と(?:いっしょ|一緒|泳|およ))/.test(after))
-    return true;
-  return !/\p{L}$/u.test(before) && /^[お\p{Script=Han}]/u.test(after);
+  if (/[てが]$/.test(before) || (ASKS.test(before) && !/[のな]$/.test(before))) return false;
+  if (before.endsWith("も")) return /^[がを]/.test(after);
+  if (/[でに]$/.test(before)) return !/[んい]で$/.test(before) && DOLPHIN_BEHIND_PLACE.test(after);
+  return DOLPHIN.test(after) || (!/\p{L}$/u.test(before) && DOLPHIN_IN_FRONT.test(after));
 }
 
 /** How long the words of いるか and いるから are, if they are いる and か or から: for the marks, that keep them in one piece first. */

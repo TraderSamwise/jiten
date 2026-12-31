@@ -259,6 +259,13 @@ describe("several words in kana that the dictionary has as one", () => {
       ["その[いるかの]名前。", ["いるか いるか", "の の"]],
       ["きのう[いるかを]見た。", ["いるか いるか", "を を"]],
       ["「[いるか]お魚でしょうか」", ["いるか いるか"]],
+      ["ぼくも[いるかが]すき。", ["いるか いるか", "が が"]],
+      ["「[いるか]」", ["いるか いるか"]],
+      ["いつか海で[いるかを]見たい。", ["いるか いるか", "を を"]],
+      ["[いるか]さん、こんにちは。", ["いるか いるか"]],
+      ["[いるかと]あそぶ。", ["いるか いるか", "と と"]],
+      ["そこに[いるか]のごとく。", ["いる いる", "か か"]],
+      ["水を飲んで[いるかを]見る。", ["飲んでいる のむ", "か か", "を を"]],
     ])("いるか is the dolphin or the verb in %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
