@@ -49,13 +49,13 @@ export function fullSpelling(word: string): string | null {
 const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９〇%％]$/;
 /** Words in kana that a noun or a name can stand before: 明すごい but 照すごとく, 冷いくら but 冷いくらい. */
 const WORD_IN_KANA =
-  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|い[まか]|なお|くす|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い)|いい[ねよな子])/;
+  /^(?:す(?:っ[かごきぱ]|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|い[まか]|なお|くす|んご|ら(?![しん])|てき|やす|わ(?:[っらるれ]|り(?!に))|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い)|いい[ねよな子])/;
 /**
  * The same behind し and せ, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける.
  * And the end of a noun half in kana, 延しょう and 惑せい.
  */
 const WORD_IN_SHI_OR_SE =
-  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っ(?!ぱ)|だい|ば[らし]|ん[どじぱ]|つこ|あわ|ごと|ら[なず])|せ(?:[いきつ]|ん[ぱせた]|が|っか|めて))/;
+  /^(?:し(?:[ゃゅょ]|か(?![けえねたか])|っ(?!ぱ)|だい|ば[らし]|ん[どじぱ]|つこ|あわ|ごと|ら[なず])|せ(?:[いきつ]|ん[ぱせた]|が|っか|めて))/;
 
 const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
 
@@ -93,7 +93,7 @@ export function isNounInstead(
   }
   // 苦めのコーヒー and 苦めらしい are にがめ, and 苦めて and 苦めらる くるしめ.
   if (word === "苦む" && /^め(?!ら(?!し)|[るてぬず]|た(?!っぷ))/.test(kana)) return true;
-  if (/^(?:ってば|り[んっゃゅょ]|る(?:ん|すば)|れ[んっ])/.test(kana)) return true;
+  if (/^(?:ってば|り[んっゅょ]|る(?:んるん|すば)|れ(?:っ|ん[らしあ]))/.test(kana)) return true;
   // The end of a noun or a name, 宗教って, 古墳群って and 圭助ったら. 立停って is given up for them, and
   // 一歩退って is not, see `nounsEndingIn`.
   return isOnlyShort(word) && TTE.test(kana) && (isBehindKanji || ENDS_IN_NOUN.test(before));

@@ -923,12 +923,15 @@ export async function analyseHtmlForBookmarks(
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string, before: string, after: string): boolean => {
     if (isSeveralWordsInKana(surface)) return true;
-    // 開始 and って, not 始って.
-    const isBehindKanji = isKanjiChar(before) && surface.startsWith("って", 1);
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (!fullSpelling(candidate.word)) return true;
-      return !isBehindKanji && !isNounInstead(candidate, before, surface + after);
+      // 開始 and って, not 始って.
+      const onPage = surface + after;
+      return (
+        !isNounInstead(candidate, before, onPage) &&
+        !nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", ""))
+      );
     });
   };
 
