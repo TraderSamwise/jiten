@@ -143,7 +143,7 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
   });
 
   it("stays where the word that would cut it is itself cut, 山道 by 道場", async () => {
-    const isCut = (text: string) => isNameCutOnPage("牛山", text, wrap(dict!), wrap(ext!));
+    const isCut = (text: string) => isNameCutOnPage("", "牛山", text, wrap(dict!), wrap(ext!));
     expect(await isCut("牛山道場で会う。")).toBe(false);
     expect(await isCut("牛山道を行く。")).toBe(true);
   });
@@ -155,5 +155,59 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
   it("is still found where only names are asked for", async () => {
     const [name] = await nameLookupWithOffset("列車は今出たところだ。", 3, wrap(ext!));
     expect(show(name)).toBe("今出 name いまで");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
+  const kanji = { all: true, chars: new Set<string>() };
+  const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+  const none = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
+  async function rubies(text: string, matchWordLevel = levels, matchAnyKanji = levels) {
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(text, kanji),
+      wrap(dict!),
+      wrap(ext!),
+      { includeNames: true, includeCounters: false },
+    );
+    const { ruleLevels } = defaultReaderFuriganaSettings;
+    const html = applyFuriganaToHtml(text, new Map(Object.entries(found)), kanji, {
+      sourceDefault: true,
+      showNames: true,
+      showCounters: false,
+      ruleLevels: { ...ruleLevels, matchAnyKanji, matchWordLevel },
+    });
+    return [...html.matchAll(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt>/g)].map((m) => `${m[1]} ${m[2]}`);
+  }
+
+  it.each([
+    ["何本もある。", ["何本 なんぼん"]],
+    ["数本ある。", ["数 すう", "本 ほん"]],
+    ["三軒ある。", ["三軒 さんけん"]],
+    ["七歩だ。", ["七歩 ななほ"]],
+    ["二、三間ある。", ["二 に", "三間 さんけん"]],
+    ["三丁目だ。", ["三 さん", "丁目 ちょうめ"]],
+    ["二三年前だ。", ["二三 にさん", "年 ねん", "前 まえ"]],
+  ])("%s has the count", async (text, expected) => {
+    expect(await rubies(text)).toEqual(expected);
+  });
+
+  it.each([
+    ["三枝さんだ。", "三枝 さえぐさ"],
+    ["八木さんだ。", "八木 やぎ"],
+    ["四宮さんだ。", "四宮 しのみや"],
+    ["千代さんだ。", "千代 ちよ"],
+    ["十勝へ。", "十勝 とかち"],
+    ["二戸へ。", "二戸 にと"],
+  ])("%s has the name", async (text, expected) => {
+    expect((await rubies(text))[0]).toBe(expected);
+  });
+
+  it("has the count of a hard word only where the words of its level are shown", async () => {
+    expect(await rubies("何本もある。", levels, none)).toEqual(["何本 なんぼん"]);
+  });
+
+  it("is the count for a tap behind a number too", async () => {
+    expect((await taps("二、[三間]ある。")).join()).not.toContain("name");
+    expect(await taps("[三枝]さんだ。")).toEqual(["三枝 name さえぐさ"]);
   });
 });

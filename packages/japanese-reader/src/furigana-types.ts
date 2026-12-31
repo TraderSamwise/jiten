@@ -46,6 +46,8 @@ export interface FuriganaEntry {
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
+  /** A count in the place of a name: 三丁 gives way to 丁目 in 三丁目, as the name does. */
+  isCountForName?: boolean;
   /** How the count is read where it cannot be the word: 十八番 is おはこ, but 第十八番 is not. */
   asCount?: string;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
