@@ -1,6 +1,7 @@
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
 /** A particle that stands after a noun as it is. Not な and さ, which make 静かな and 早さ. */
 const PARTICLE = "[のがをにはへともやか]";
+const BEHIND_KANJI = new RegExp(`${KANJI}$`, "u");
 const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
@@ -9,9 +10,11 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない".split(
-    " ",
-  ),
+  [
+    "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
+    "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
+    "はどう がどう そうと どうなん こうなん",
+  ].flatMap((words) => words.split(" ")),
 );
 
 export function isSeveralWordsInKana(text: string): boolean {
@@ -33,6 +36,27 @@ export function isCry(word: string, before: string, after: string): boolean {
 
 export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
+}
+
+/**
+ * 何時から and 何時まで, mostly about the hour, なんじ, though the dictionary has いつ first. It is いつ in
+ * 何時からともなく, 何時からか, 何時までも, 何時まで経っても and 何時まで待っても.
+ */
+const HOUR_AND_PARTICLE = /^何時(?:から|まで)(?!も|か(?!か)|とも|た[っつちて]|経|待って?も)/;
+
+export function beginsWithHourAndParticle(text: string): boolean {
+  return HOUR_AND_PARTICLE.test(text);
+}
+
+/** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
+const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
+/** Before these また聞き is mostly the noun. Before all else it is また and 聞く, also 聞きだす in kana. */
+const BEHIND_MATA_NOUN =
+  /^(?:[をのはがで]|だ(?![さしすせそ])|す[るれ]|し|な[んの]|禁止|厳禁|[^\p{L}\p{N}、，]|$)/u;
+
+/** The また聞き that `text` begins with, for `isSeveralWordsHere`. */
+export function mataAndWord(text: string): string | null {
+  return MATA_AND_WORD.exec(text)?.[0] ?? null;
 }
 
 /** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
@@ -70,6 +94,47 @@ export function isSeveralWordsSomewhere(word: string): boolean {
   return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
 }
 
+/** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
+const CUT_BEHIND_LETTER = new Set(["いるか", "さんがい", "さんがく", "さんがつ", "せそう", "うは"]);
+const BEHIND_LETTER = /(?![のはがをにもでとへや])\p{L}$/u;
+/** パンやさん and おにさん end in a letter that is a particle too, so what goes on says it: いる and くる, and not 三階に. */
+const SHOP_OR_NAME = /[やもとでに]$/;
+const SAN_GOES_ON =
+  /^(?:さんがい(?!(?:[のはがをにへともでだよね]|な[のら]|から|まで(?!も)|[^\p{L}]|$))|さんがく[るれ]|さんがつ(?:く(?!らい)|か[いうえっまれわ]|い[たて]|き[あそま]|た[えわ]|け(?!っ)|(?:ぶ|れ)(?!ん)|づ))/u;
+
+/** A question word in the clause, 何人いるかを数える, and not いつか, 誰か and どうぶつ. */
+const ASKS =
+  /(?:(?:[何誰]|だれ|なに|どこ|いつ)(?!か)|どう(?!ぶつ)|どれ|どんな|いくつ|いくら|なぜ|どの[くぐ]らい)[^、。！？!?「\s]*$/;
+const WITH_DOLPHIN = "と(?:いっしょ|一緒|泳|およ|あそ|遊)";
+/** Behind a place: 海にいるかがいる and 水族館でいるかを見た. */
+const DOLPHIN_BEHIND_PLACE = new RegExp(
+  `^(?:が(?:い[るたてま]|泳|およ|[見み]え|はね|で)|を[見み]|の(?!よう|ごと|如)|に[あさ会]|${WITH_DOLPHIN})`,
+);
+const DOLPHIN = new RegExp(
+  `^(?:[はをがにでだ]|の(?!よう|ごと|如)|も(?![し知わねよな]|[^\\p{L}]|$)|${WITH_DOLPHIN})`,
+  "u",
+);
+const DOLPHIN_IN_FRONT =
+  /^(?:[おやへ\p{Script=Han}]|さん|くん|ちゃん|たち|ショー|と(?![思聞言い])|[、・」]|$)/u;
+
+/** Whether いるか is the dolphin, as in いるかの and 海にいるかがいる, and not いる and か: どこにいるかが, 知っているか and 人がいるから. */
+function isDolphin(before: string, after: string): boolean {
+  if (/[てが]$/.test(before) || (ASKS.test(before) && !/[のな]$/.test(before))) return false;
+  if (before.endsWith("も")) return /^[がを]/.test(after);
+  if (/[でに]$/.test(before)) return !/[んい]で$/.test(before) && DOLPHIN_BEHIND_PLACE.test(after);
+  return DOLPHIN.test(after) || (!/\p{L}$/u.test(before) && DOLPHIN_IN_FRONT.test(after));
+}
+
+/** How long the words of いるか and いるから are, if they are いる and か or から: for the marks, that keep them in one piece first. */
+export function lengthsOfIruKa(word: string, before: string, after: string): number[] | null {
+  if (word === "いるから") return [2, 2];
+  return word === "いるか" && !isDolphin(before, after) ? [2, 1] : null;
+}
+
+export function mayBeCutBehindLetter(word: string): boolean {
+  return CUT_BEHIND_LETTER.has(word);
+}
+
 /** Whether a name that begins at `at` is cut out of それに or ことに, れにい out of それにいちいち. */
 export function beginsInsideSoreNi(text: string, at: number): boolean {
   return ["それに", "ことに"].some((word) =>
@@ -77,13 +142,35 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
   );
 }
 
+const SAY_NOT = /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ません|まい(?![ぁ-ん]))/;
+
 /**
  * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
  * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
- * in 安いし、それにおいしい.
+ * in 安いし、それにおいしい. また聞き is one in また聞きの話 and not in また聞き返す.
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  // The dictionary has なんじから, but no なんじまで.
+  if (word === "何時まで") return beginsWithHourAndParticle(word + after);
+  // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
+  if (word === "上さん") return BEHIND_KANJI.test(before);
+  if (word === "いるか") return !isDolphin(before, after);
+  if (mayBeCutBehindLetter(word)) {
+    // Only そう|は|しない. Else ふう|は|ない has はな 花, and ほう|は|すき はす 蓮.
+    if (word === "うは" && !/^し(?:な[いかく]|ま)/.test(after)) return false;
+    const isLetter = BEHIND_LETTER.test(before);
+    // A letter in front is not enough for this one: ことしさんがつに is 三月.
+    if (isLetter && word !== "さんがつ") return true;
+    return (isLetter || SHOP_OR_NAME.test(before)) && SAN_GOES_ON.test(word + after);
+  }
+  // また上 and また木, 股上 and 股木, are written with 股.
+  if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
+  // そうなんだ, そうなんです and そうなんしょ, but そうなんした and そうなんを are 遭難.
+  if (word === "そうなん") return !/^(?:し(?!ょ)|す[るれ]|さ[せれ]|を|事故)/.test(after);
+  // 悪人とはいえない is と, は and a form of 言う, but とはいえなかなか and a sentence that begins with とはいえ are not.
+  if (/^とは[い言]え$/.test(word))
+    return /[\p{L}\p{N}」』）]$/u.test(before) && SAY_NOT.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
@@ -106,13 +193,30 @@ const NAI =
 const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
 /** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
 const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
-const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
-const KOTO_AND_NAI = new RegExp(`^[ただてんいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
+const STARTS_HERE = "^|[^\\p{L}\\p{N}ー]|[のはをもと]";
+/**
+ * The end of a text in front of こと where no verb or adjective ends: たこ in 明石のたことは, けいことは, かいことは. It
+ * is した and 聞いた, 高い and 見たい else, and にた 似た, でた 出た and しがたい are no nouns either.
+ */
+const NOUN_IN_KO = new RegExp(
+  `(?:[あえけせてめれ]い|(?:${STARTS_HERE}|が)(?:た|[かだま]い)|(?:${STARTS_HERE})たい)$`,
+  "u",
+);
+const NOUN_AND_NAI = new RegExp(`^[たい](?:(?:こと|とこ)${NAI_OR_ARU}|こと[はもが])`);
+const KOTO_AND_NAI = new RegExp(
+  `^[ただてんいるうくぐすつぬぶむなの]こと(?:${NAI_OR_ARU}|[はもが])`,
+);
 
-/** Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります. */
+/**
+ * Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります.
+ * こと before は, も and が too: とは out of 言うことは.
+ */
 function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
   if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
-  return [start, end].some((at) => at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)));
+  return [start, end].some(
+    (at) =>
+      at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)) && !NOUN_IN_KO.test(text.slice(0, at - 1)),
+  );
 }
 
 /**
@@ -124,9 +228,147 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
 }
 
+/** だけど where it is one word for certain, and not だけ and どこ, どう or どきどき. */
+const DAKEDO = /^(?:けれど|けど(?:さ|こ[れのこん]|\P{L}|$))/u;
+/** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
+const RASHII_OR_KEDO =
+  /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
+/**
+ * ったらしい is a word of its own in ながったらしい, 嫌味ったらしい and 自慢ったらしい, and not in だったらしい, しまったらしい and
+ * 行ったらしい. Of kanji only those of frequent verbs count.
+ */
+const PAST_AND_RASHII =
+  /(?:[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?)|[行言思帰知持買会合待立経打勝取降乗走入使切作送迷撮習違残売払戻通失終貰歌笑洗酔吸誘戦追奪減困登握蹴写移直治渡回止泊])った$/;
+
+/**
+ * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
+ * it stays, as あたらしい only looks so, but not the ったらしい of だったらしい.
+ */
+function cutsRashiiOrKedo(text: string, start: number, end: number): boolean {
+  const from = Math.max(0, start - 3);
+  for (const match of text.slice(from, end + 3).matchAll(RASHII_OR_KEDO)) {
+    const at = from + match.index;
+    const behind = at + match[0].length;
+    const front = text.slice(0, at);
+    if (/だけ$/.test(front + match[0][0]) && !DAKEDO.test(text.slice(at))) continue;
+    if (start > at && start < behind) return true;
+    if (start < at && end > at && (end < behind || PAST_AND_RASHII.test(front))) return true;
+  }
+  return false;
+}
+
+/**
+ * What stands before いよう, 居よう, in 家にいような, このままいような and 仲良くいような. いよう is the end of an adjective in
+ * さむいような, ながいような, おもいような, ふといような and 言いにくいような.
+ */
+const STANDS_BEFORE_IYOU =
+  /(?:[にでのはっ]|(?<!な)が|(?<!お)も|(?<!ふ)と|(?<![にひ])く|まま|きり)$/;
+
+/** An ending and よう that look like a noun: 内容, 多様, 供養, 徳用, 太陽, 無用, 水曜, 専用 and forms of 居る and 強いる. */
+const ENDING_AND_YOU = /^(?:ない|た|く|とく|い|たい|む|う|しい|すい|せん)よう[ぁ-ゖ]*$/;
+
+/**
+ * Whether a span is an ending and the よう of ように, ような or ようだ, ないよう of 忘れないように, or begins or ends
+ * inside よう, 月夜 つくよ of つくような.
+ */
+function cutsYou(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start);
+  if (/[いたるくぐすつぬぶむうん]よ$/.test(before)) return /^う[にだなで]/.test(text.slice(start));
+  const span = text.slice(start, end);
+  if (/^[ぁ-ゖ]+[いたるくぐすつぬぶむうん]よ$/.test(span) && /^う[にだなで]/.test(text.slice(end)))
+    return true;
+  if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
+    return false;
+  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
+  if (span.startsWith("ない")) return !/(?:[こそあど](?:の|んな)|おなじ|しい)$/.test(before);
+  if (span.startsWith("い")) return /[ぁ-ゖ]$/.test(before) && !STANDS_BEFORE_IYOU.test(before);
+  // うすいような and やすいような, but not らいしゅうすいようで, 水曜.
+  if (span.startsWith("すい")) return /(?:や|(?<!ゅ)う)$/.test(before);
+  if (span.startsWith("せん")) return before.endsWith("ま");
+  return /\p{L}$/u.test(before) && !/(?:の|しい)$/.test(before);
+}
+
+/**
+ * The second letter of どう, そう and こう before なる, でした, でしょう and だった: 唸る in ど|うなる and 腕 in ど|うでした. And
+ * that of だめ, ため, ゆめ, まじめ and 働きづめ before だ and です, 目立つ in だ|めだった, but not in からだ|めだつ and ま|ためだった.
+ */
+const SECOND_LETTER = new RegExp(
+  "(?:(?<=[どそこ])う(?:な[るっりられろ]|で[しい]|だ[っろ])|" +
+    "(?<=[だゆじづ]|(?<!ま)た)め(?:だ(?![つちたて])|で(?!た)))",
+  "y",
+);
+
+function beginsOnSecondLetter(text: string, start: number, end: number): boolean {
+  SECOND_LETTER.lastIndex = start;
+  return end - start > 1 && SECOND_LETTER.test(text);
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
-  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+  return (
+    reachesIntoQuotedPronoun(text, start, end) ||
+    cutsNounBeforeNai(text, start, end) ||
+    cutsRashiiOrKedo(text, start, end) ||
+    cutsYou(text, start, end) ||
+    beginsOnSecondLetter(text, start, end)
+  );
+}
+
+const NOUN_IN_FRONT = new RegExp(
+  `(?:[々㐀-鿿ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９]|${PRONOUN_IN_KANA.source.slice(0, -1)}|[彼女僕俺奴れ]ら|こと|もの|さん|ちゃん)$`,
+);
+
+/** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
+export function isParticleBehindNoun(text: string, at: number): boolean {
+  return /[はがもにでとの]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
+}
+
+/**
+ * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, そう|に. Behind each
+ * of them taps were wrong in Tatoeba or the books, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
+ * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ふと|きがつく, ま|だけが,
+ * ころ|ころと and いま|まにあう are none of them.
+ */
+const WORDS_BEFORE_PARTICLE =
+  "はず|つもり|(?<=^|[^\\p{L}]|[うくぐすつぬぶむるいたなの]|(?<!へ)んだ|(?<![れらたが])いだ)とき|(?<!ろ)ところ|まま(?!にあ)|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
+const WORD_BEFORE_PARTICLE = new RegExp(
+  `(?:(?<=[うくぐすつぬぶむるいただな])の|(?<=[ぁ-ゖ々㐀-鿿])く(?=[はも])|[一二三四五六七八九１-９]つ|` +
+    `([ぁ-ゖ]{2})\\1|${WORDS_BEFORE_PARTICLE})(?=[はがもにでとの])`,
+  "uy",
+);
+const LONGEST_BEFORE_PARTICLE = 4;
+
+/** は and も stand behind other particles and the て of a verb too: では, とは, 行っては. */
+const PARTICLE_BEFORE_HA = /[ぁ-ゑんゔ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-９][でにとへて]$/;
+/** 入る, which stands behind all of these but の as it is, 窓からはいる, 早くはいります and 奥にはいる. */
+const HAIRU = /^はい(?:[るりっれろ]|ら(?!れな))/;
+
+/**
+ * Where the word of kana before a particle at `at` begins, とき in ときはいつも, or -1. Behind で and に that is `at`, as では
+ * and でもありません are words that begin there; 富む in 二人と|も|いない is none.
+ */
+export function startOfKanaBeforeParticle(text: string, at: number): number {
+  const front = text.slice(0, at);
+  if (!front.endsWith("の") && HAIRU.test(text.slice(at))) return -1;
+  for (let start = Math.max(0, at - LONGEST_BEFORE_PARTICLE); start < at; start++) {
+    WORD_BEFORE_PARTICLE.lastIndex = start;
+    if (WORD_BEFORE_PARTICLE.exec(text)?.[0].length === at - start) return start;
+  }
+  if (!/[はも]/.test(text[at] ?? "") || !PARTICLE_BEFORE_HA.test(front)) return -1;
+  return /[でに]$/.test(front) ? at : at - 1;
+}
+
+const KANJI_AND_KANA = /[㐀-鿿][々㐀-鿿]*[ぁ-ゖ]{1,4}(?:[々㐀-鿿]+[ぁ-ゖ]{1,3})?$/;
+
+/**
+ * What may be a noun before the particle at `at`, for the dictionary to say: 待ち合わせ and 合わせ. 早く and 二つ are nouns
+ * there too, but not in 早くはいります and 二つはいる.
+ */
+export function maybeNounsBeforeParticle(text: string, at: number): string[] {
+  if (!/^[はがもにでとの][ぁ-ゖー]{2}/.test(text.slice(at))) return [];
+  const word = KANJI_AND_KANA.exec(text.slice(0, at))?.[0] ?? "";
+  if (/[くつ]$/.test(word) && HAIRU.test(text.slice(at))) return [];
+  return [...word].flatMap((letter, from) => (/[㐀-鿿]/.test(letter) ? [word.slice(from)] : []));
 }
 
 function wordBeforeParticle(text: string): string | null {
@@ -207,4 +449,67 @@ function withoutLongerLookalikes<T extends SpelledWord>(
     if (refusedReadings.some((reading) => entry.kanji[0]?.text.startsWith(reading))) return false;
     return !readings.some(beginsWith) || readings.some((reading) => beginsWith(reading + particle));
   });
+}
+
+/** What may be left of a span behind the word it cuts: は of たは in あなたは. た only as the front of たち. */
+const LEFT_BEHIND_WORD = /^(?:[のがをにはへともやかでただばしなねよ]|から|まで)$/;
+/** Alone in front of a span these are no front of a word: は in はこの, and た in 変ったこと. */
+const NO_FRONT_OF_WORD = /^[のがをにはへともやかでたてきくん]$/;
+/** Words that stand behind others as they are, though those have a form that takes their front: 前に and には. */
+const STANDS_BEHIND_WORDS = /^(?:には|ないで|そうだ|ましょうか|よう.*|[こそあど]んな)$/;
+/** のだ and かな behind a sentence: そう|なんだ, いい|んだ, ない|かな, どこ|かな, and not 盛ん|だ, 静か|な. */
+const ENDS_SENTENCE = new RegExp(
+  "なん[だで]$|[いたるうくぐすつぬぶむな]ん[だで]$|(?:ない|そう|です|ます|ません|ました|でした|でしょう|だろう|" +
+    "いる|だれ|誰|ど(?:こ|れ|ちら|っち)|何処|いつ|なに|何|いく(?:つ|ら))か[なねい]$",
+);
+
+/** Whether `span` can be the end of a word and a particle, たは in あなたは, which only a tap on it can tell. */
+export function mayCutWord(before: string, span: string): boolean {
+  if (!/[\p{L}ー]$/u.test(before) || STANDS_BEHIND_WORDS.test(span)) return false;
+  if (span.length <= 3 && ENDS_SENTENCE.test(before + span)) return false;
+  return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
+}
+
+/** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
+const BEGINS_WITH_WHAT_IS_LEFT = new RegExp(
+  "^(?:から|かもしれない|かな[あぁ]|かな(?=と[思お]|っ)|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
+    "なのに|なので(?![はすし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
+    "ところ(?!ぶ|が[るっり])|とき(?![どめおくづた]|い[たて]|か[れせ]|こえ|がつ))",
+);
+/** Where the letter left is no word, and what it begins is not in the dictionary: ように, でした, ですし. */
+const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?!っき|[ぐごむわ])|た)/;
+
+/**
+ * The word behind `word`, は of あなた|は, if a span that begins at `cutAt` in it cuts it and leaves the particle
+ * `left` behind it. The なう of 好きなうた and the なあ of 大切なあね are no words.
+ */
+export function wordBehindCutWord(
+  word: string,
+  cutAt: number,
+  left: string,
+  after: string,
+): string | null {
+  if (NO_FRONT_OF_WORD.test(word.slice(0, cutAt)) || /^な[うあおく]$/.test(word)) return null;
+  if (!LEFT_BEHIND_WORD.test(left)) return null;
+  const rest = left + after;
+  return BEGINS_WITH_WHAT_IS_LEFT.exec(rest)?.[0] ?? (NO_WORD_IS_LEFT.test(rest) ? null : left);
+}
+
+/** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */
+export function beginsWithEnding(before: string, span: string): boolean {
+  return before.endsWith("っ") && /^[たて]./u.test(span) && span !== "たって";
+}
+
+/**
+ * What 今 is こん before, this term and this tournament, though the dictionary has no word of the two. Not where it
+ * is now that they are on, 今会期中である and 今学期末だ. The list is closed, see reader-lookup-decisions.md.
+ */
+const THIS_PERIOD_OR_EVENT = new RegExp(
+  "^(?:学期|学年|任期|四半期(?!決算)|中間期|[上下]期|(?:事業|会計)年度|大戦(?![略闘争])|大会(?![社議場])|会期|" +
+    "定例会(?![議見])|(?:臨時|通常)国会)(?![中末](?:だ(?![けっ])|です|でしょ|であ[るり]|じゃ|な[のん]|ね|かな|らし|[。！？」』…]|$))",
+);
+
+/** How 今 is read where it is "this" and no word with what follows. The furigana and a tap ask it. */
+export function readingOfThis(word: string, after: string): string | null {
+  return word === "今" && THIS_PERIOD_OR_EVENT.test(after) ? "こん" : null;
 }

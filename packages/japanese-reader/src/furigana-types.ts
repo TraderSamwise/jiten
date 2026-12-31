@@ -39,17 +39,29 @@ export interface FuriganaEntry {
   wordJlpt?: number;
   irregularReading?: boolean;
   isName?: boolean;
+  /** People with a name spelled so were seen so often that it stays before a word, 宮本 in 宮本家. */
+  isNameSeenOften?: boolean;
+  /** A name that can be a given name, 颯太, and not only a surname or a place. */
+  isGivenName?: boolean;
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
+  /** A name that is a number and a counter, and with which hardly anybody was seen: 何本, なにもと. */
+  isRatherCount?: boolean;
   /** How the count is read where it cannot be the word: 十八番 is おはこ, but 第十八番 is not. */
   asCount?: string;
+  /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */
+  asSuffix?: string;
+  /** Whether a word of the dictionary stands by itself, 昨日 and 彼女. Not on names and counts. */
+  frontKind?: "word" | "adverb" | "pronoun";
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */
   isCommonWord?: boolean;
   /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
   isVerbForm?: boolean;
+  /** The word that it is a form of where that has a short spelling, 動す. In 旋動した it is none. */
+  shortSpelling?: string;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";

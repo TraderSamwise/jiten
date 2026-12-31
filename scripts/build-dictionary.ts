@@ -18,6 +18,7 @@ import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
 import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
 import { createEmptyCourseTables } from "./lib/build-course";
 import { buildMiniDb } from "./lib/build-mini";
+import { moveAudioToOwnFile } from "./lib/audio-file";
 
 const KANJIUM_URL =
   "https://raw.githubusercontent.com/mifunetoshiro/kanjium/master/data/source_files/raw/accents.txt";
@@ -49,6 +50,9 @@ const DB_PATH = path.join(OUT_DIR, "dictionary.db");
 // re-download. Mirrors the published manifest.
 const STROKES_VERSION = 4;
 const CACHE_DIR = SHARED_CACHE_DIR;
+
+/** The last step of dict-migrations/ whose result this build contains; `yarn migrate:dict` runs the rest. */
+const LAST_STEP_CONTAINED = 12;
 
 interface JMdictWord {
   id: string;
@@ -146,7 +150,7 @@ async function confirmFullBuild(): Promise<void> {
   const answer = await new Promise<string>((resolve) =>
     rl.question(
       "\n⚠️  FULL REBUILD: This deletes dictionary.db and regenerates EVERYTHING\n" +
-        "   including TTS audio via Google Cloud API (costs $$$).\n" +
+        "   including TTS audio via Google Cloud API if GOOGLE_TTS_API_KEY is set (costs $$$).\n" +
         "   This should almost never be needed. Use 'yarn migrate:dict' instead.\n\n" +
         "   Continue? [y/N] ",
       resolve,
@@ -384,7 +388,7 @@ async function main() {
   // Write dict_meta version table
   db.exec(`CREATE TABLE IF NOT EXISTS dict_meta (key TEXT PRIMARY KEY, value TEXT)`);
   db.prepare("INSERT OR REPLACE INTO dict_meta (key, value) VALUES ('version', ?)").run(
-    String(DICT_VERSION),
+    String(LAST_STEP_CONTAINED),
   );
 
   // Optimize
@@ -399,56 +403,8 @@ async function main() {
   // ─── Split audio into separate DB ───
   console.log("\n20. Splitting audio into separate database...");
   const AUDIO_DB_PATH = path.join(OUT_DIR, "dictionary-audio.db");
-  if (fs.existsSync(AUDIO_DB_PATH)) fs.unlinkSync(AUDIO_DB_PATH);
-
-  // Reopen the main DB to extract audio
   const mainDb = new Database(DB_PATH);
-  const audioDb = new Database(AUDIO_DB_PATH);
-  audioDb.pragma("journal_mode = WAL");
-
-  // Create word_audio table in audio DB
-  audioDb.exec(`
-    CREATE TABLE word_audio (
-      entry_id INTEGER NOT NULL,
-      reading TEXT NOT NULL,
-      audio BLOB NOT NULL,
-      source TEXT NOT NULL,
-      format TEXT NOT NULL,
-      PRIMARY KEY (entry_id, reading)
-    );
-  `);
-
-  // Copy all rows from main DB's word_audio into audio DB
-  const audioRows = mainDb
-    .prepare("SELECT entry_id, reading, audio, source, format FROM word_audio")
-    .all() as {
-    entry_id: number;
-    reading: string;
-    audio: Buffer;
-    source: string;
-    format: string;
-  }[];
-
-  const insertAudioRow = audioDb.prepare(
-    "INSERT INTO word_audio (entry_id, reading, audio, source, format) VALUES (?, ?, ?, ?, ?)",
-  );
-
-  const insertAllAudio = audioDb.transaction(() => {
-    for (const row of audioRows) {
-      insertAudioRow.run(row.entry_id, row.reading, row.audio, row.source, row.format);
-    }
-  });
-  insertAllAudio();
-  console.log(`  ${audioRows.length} audio entries copied to audio DB`);
-
-  // Create index in audio DB
-  audioDb.exec("CREATE INDEX idx_word_audio_entry ON word_audio(entry_id)");
-
-  audioDb.exec("VACUUM");
-  audioDb.close();
-
-  // Drop word_audio from main DB and re-VACUUM
-  mainDb.exec("DROP TABLE word_audio");
+  moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
   mainDb.exec("VACUUM");
   mainDb.close();
 
@@ -512,7 +468,7 @@ async function main() {
     ? JSON.parse(fs.readFileSync(manifestPath, "utf-8"))
     : { version: DICT_VERSION };
   const manifest = {
-    version: DICT_VERSION,
+    version: LAST_STEP_CONTAINED,
     sizeBytes: coreStats.size,
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
@@ -526,6 +482,9 @@ async function main() {
   };
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(`Manifest: ${manifestPath}`);
+  console.log(
+    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, for the steps after it.`,
+  );
 }
 
 main().catch((err) => {

@@ -4,6 +4,7 @@ import type { ReaderSqlDb } from "./backend";
 import { normalizeDigitsToKanji } from "./numerals";
 import { isKanjiNumeralRun } from "./numerals";
 import { hasNameFreqColumn } from "./ext-columns";
+import { fullSpelling } from "./short-okurigana";
 import type {
   ReaderDictEntry,
   ReaderDictKana,
@@ -222,6 +223,7 @@ export async function lookupExactJapanese(
   db: ReaderSqlDb,
   text: string,
 ): Promise<ReaderDictEntry[]> {
+  if (fullSpelling(text)) return (await lookupExactJapaneseMany(db, [text])).get(text) ?? [];
   const hiragana = inHiragana(text);
   const normalized = normalizeDigitsToKanji(text);
   const rows = await db.getAllAsync<{ entry_id: number }>(
@@ -244,7 +246,8 @@ export async function lookupExactJapanese(
  * Exact lookups for many surfaces in one pass. The tap walk asks about a few
  * hundred candidate spellings and the great majority do not exist at all, so
  * asking one at a time spends most of its queries proving absence. Same
- * matching as lookupExactJapanese, one round trip for the lot.
+ * matching as lookupExactJapanese, one round trip for the lot. 始る gives what 始まる does, as if
+ * the dictionary had that spelling too.
  */
 export async function lookupExactJapaneseMany(
   db: ReaderSqlDb,
@@ -257,7 +260,8 @@ export async function lookupExactJapaneseMany(
   const kanjiForms = new Map<string, string[]>();
   const kanaForms = new Map<string, string[]>();
   for (const word of unique) {
-    kanjiForms.set(word, [...new Set([word, normalizeDigitsToKanji(word)])]);
+    const full = fullSpelling(word) ?? word;
+    kanjiForms.set(word, [...new Set([word, normalizeDigitsToKanji(word), full])]);
     kanaForms.set(word, [...new Set([inHiragana(word), word])]);
   }
   const kanjiSurfaces = [...new Set([...kanjiForms.values()].flat())];
@@ -292,10 +296,20 @@ export async function lookupExactJapaneseMany(
   for (const [word, ids] of idsByWord) {
     out.set(
       word,
-      ids.map((id) => byId.get(id)).filter((entry): entry is ReaderDictEntry => !!entry),
+      ids
+        .map((id) => byId.get(id))
+        .filter((entry): entry is ReaderDictEntry => !!entry)
+        .map((entry) => withShortSpelling(entry, word)),
     );
   }
   return out;
+}
+
+function withShortSpelling(entry: ReaderDictEntry, word: string): ReaderDictEntry {
+  const full = fullSpelling(word);
+  const spells = (text: string) => entry.kanji.some((kanji) => kanji.text === text);
+  if (!full || !spells(full) || spells(word)) return entry;
+  return { ...entry, kanji: [...entry.kanji, { text: word, common: false, tags: ["sK"] }] };
 }
 
 /** SQLite caps bound parameters, and a tap can ask about a few hundred surfaces. */
@@ -321,6 +335,20 @@ async function selectEntryIdsBySurface(
     }
   }
   return found;
+}
+
+/** How often people were seen with a name read `kana`, in any spelling. Null where the dictionary cannot tell. */
+export async function timesSeenAsName(db: ReaderSqlDb, kana: string): Promise<number | null> {
+  if (!(await hasNameFreqColumn(db))) return null;
+  try {
+    const row = await db.getFirstAsync<{ seen: number | null }>(
+      "SELECT SUM(name_freq) AS seen FROM names WHERE kana = ?",
+      [kana],
+    );
+    return row?.seen ?? 0;
+  } catch {
+    return null;
+  }
 }
 
 export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<ReaderNameEntry[]> {
@@ -356,6 +384,23 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
       translation: row.translation,
       freq: row.name_freq ?? null,
     }));
+  } catch {
+    return [];
+  }
+}
+
+/** The names spelled like one of `spellings`, those that people were seen with first. None where that fails. */
+export async function namesSpelledAs(
+  db: ReaderSqlDb,
+  spellings: string[],
+): Promise<{ kanji: string; kana: string }[]> {
+  try {
+    const freq = (await hasNameFreqColumn(db)) ? "name_freq IS NULL, name_freq DESC, " : "";
+    return await db.getAllAsync<{ kanji: string; kana: string }>(
+      `SELECT kanji, kana FROM names WHERE kanji IN (${spellings.map(() => "?").join(",")})
+       ORDER BY ${freq}length(kanji) DESC, id`,
+      spellings,
+    );
   } catch {
     return [];
   }

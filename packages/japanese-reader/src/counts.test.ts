@@ -174,6 +174,7 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["一九四|五年に", "一九四五年", "年", "ねん", "せんきゅうひゃくよんじゅうごねん"],
     ["２1|番の", "２1番", "番", "ばん", "にじゅういちばん"],
     ["十二|人目の", "十二人", "人", "にん", "じゅうににん"],
+    ["二|夜の", "二夜", "夜", "や", "にや"],
   ])("%s opens the counter", async (marked, span, kanji, kana, reading) => {
     expect(await tap(marked)).toEqual([span, kanji, kana, reading]);
   });

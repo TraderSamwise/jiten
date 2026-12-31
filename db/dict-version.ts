@@ -16,7 +16,6 @@
  * Used by:
  *   - db/dict-download.ts       (compares DICT_BASE_VERSION against manifest)
  *   - db/dict-client-migrations  (applies migrations from base → DICT_VERSION)
- *   - scripts/build-dictionary.ts (build time — writes base version into manifest)
  *   - scripts/check-dict-version.sh (compares base version against published)
  */
 export const DICT_BASE_VERSION = 23;

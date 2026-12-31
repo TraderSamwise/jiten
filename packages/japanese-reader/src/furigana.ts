@@ -3,7 +3,9 @@ import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
   computeAutoNameConfidence,
+  nameMayOverrideCount,
   nameMayOverrideShorterWord,
+  TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
@@ -16,12 +18,16 @@ import {
 } from "./deinflect";
 import {
   beginsInsideNumber,
+  beginsWithVagueNumber,
   concernsCount,
   countAt,
+  countLikeName,
+  counterAtStart,
   counterBehindNumber,
   countOf,
   endsInsideCount,
   endsInsideNumber,
+  goesOnFromNumber,
   isParticleBehindSuffix,
   type CountOnPage,
   numberBeforeCounter,
@@ -37,12 +43,21 @@ import {
   normalizeDigitsToKanji,
   numberInKanji,
 } from "./numerals";
-import { cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
+import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
+import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
+import {
+  frontOfKanji,
+  kindOfFront,
+  mayBeSuffixAndMore,
+  readingAsSuffix,
+  suffixOfKanji,
+  type FrontKind,
+} from "./suffix-behind-noun";
 import {
   bareKunReadings,
   commonerFirst,
@@ -51,14 +66,18 @@ import {
   nounReadingUsage,
   takesEnding,
   usageOf,
+  USUAL_READING,
   usageOfForm,
   withoutImpossibleForms,
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
 import {
+  beginsWithHourAndParticle,
   isGreeting,
   isSeveralWordsHere,
+  mataAndWord,
+  readingOfThis,
   withoutWordAndParticle,
   wordsInFront,
 } from "./word-and-particle";
@@ -66,6 +85,7 @@ import {
   classifyReaderReadingPattern,
   characterBehind,
   textOfLineBefore,
+  BREAKS_LINE,
   decodeHtmlEntities,
   escapeHtmlText,
   type ReaderReadingPattern,
@@ -166,6 +186,18 @@ export function stripOkurigana(
   return { kanjiPart, reading, kanjiPartLen: kanjiChars.length - okuCount };
 }
 
+/** `text` with `reading` over it, and over the kanji only, as in print: かね over the 金 of お金. */
+function withReading(text: string, reading: string): string {
+  const [kana] = /^[\u3040-\u30ff]*/.exec(text)!;
+  // カ所 is かしょ and ユーザ名 ユーザーめい, so there the reading stays over all of it.
+  const isAsPrinted = reading.startsWith(kana) && /^[^ーん]/.test(reading.slice(kana.length));
+  const front = isAsPrinted ? kana : "";
+  // Marks, a tap on the reading and a long press are about the whole word.
+  const word = front && ` data-front="${front}"`;
+  const [base, above] = [text, reading].map((part) => escapeHtmlText(part.slice(front.length)));
+  return `${front}<ruby${word}>${base}<rt>${above}</rt></ruby>`;
+}
+
 /**
  * What 来る is read as in `surface`: 持ってき over 持って来た. The dictionary form's own
  * reading, 持ってく, is only right in 来る and 来れば.
@@ -227,6 +259,10 @@ interface WordMatch extends DictMatch {
   /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
+  asSuffix?: string;
+  frontKind: FrontKind;
+  /** Of a short spelling, 重る for 重なる: what the dictionary has for the spelling itself, おもる. */
+  asListed?: WordMatch | null;
 }
 
 interface CounterMatch {
@@ -290,16 +326,16 @@ async function batchLookupCounters(
   return result;
 }
 
-/** The kun readings of each of these kanji, as bare kana. */
-async function loadKunReadings(
+/** The readings of each of these kanji. */
+async function loadReadings(
   dictDb: ReaderSqlDb,
   literals: string[],
-): Promise<Map<string, Set<string>>> {
-  const byLiteral = new Map<string, Set<string>>();
+): Promise<Map<string, KanjiInfo>> {
+  const byLiteral = new Map<string, KanjiInfo>();
   if (literals.length === 0) return byLiteral;
   for (let i = 0; i < literals.length; i += BATCH_SIZE) {
     for (const kanji of await getKanjiBatchAsync(dictDb, literals.slice(i, i + BATCH_SIZE))) {
-      byLiteral.set(kanji.literal, bareKunReadings(kanji.readingsKun));
+      byLiteral.set(kanji.literal, kanji);
     }
   }
   return byLiteral;
@@ -314,7 +350,11 @@ async function batchLookup(
   // Phase A: Find which search words exist in the kanji table
   const wordToEntryIds = new Map<string, number[]>();
   const asWritten = [...searchWords, ...searchWords.flatMap(wordsInFront)];
-  const allWords = [...new Set(asWritten.flatMap((word) => [word, wordInNewForms(word) ?? word]))];
+  const allWords = [
+    ...new Set(
+      asWritten.flatMap((word) => [word, wordInNewForms(word) ?? word, fullSpelling(word) ?? word]),
+    ),
+  ];
 
   for (let i = 0; i < allWords.length; i += BATCH_SIZE) {
     const batch = allWords.slice(i, i + BATCH_SIZE);
@@ -329,9 +369,12 @@ async function batchLookup(
     }
   }
 
-  /** 讀者 is in the dictionary as 読者, and 學校 as it is. */
-  const listedAs = (word: string) =>
-    wordToEntryIds.has(word) ? word : (wordInNewForms(word) ?? word);
+  /** 讀者 is in the dictionary as 読者, and 學校 as it is. 集る is たかる too, but 集まる is meant. */
+  const listedAs = (word: string) => {
+    const full = fullSpelling(word);
+    if (full && wordToEntryIds.has(full)) return full;
+    return wordToEntryIds.has(word) ? word : (wordInNewForms(word) ?? word);
+  };
 
   const allIds = new Set<number>();
   for (const ids of wordToEntryIds.values()) {
@@ -449,7 +492,7 @@ async function batchLookup(
   // Phase C: For each search word, pick best entry
   const result = new Map<string, WordMatch>();
 
-  const kunReadingsByLiteral = await loadKunReadings(
+  const readingsByLiteral = await loadReadings(
     dictDb,
     [...wordToEntryIds.keys()].filter((word) => [...word].length === 1 && isKanji(word)),
   );
@@ -516,18 +559,23 @@ async function batchLookup(
     return bestMatch && { ...bestMatch, asWritten: bestNoun?.match };
   };
 
-  for (const written of searchWords) {
-    const word = listedAs(written);
+  const matchFor = (written: string, word: string): WordMatch | null => {
     const onPage = <Match extends DictMatch | null | undefined>(match: Match): Match =>
       match && word !== written && match.kanjiForm === word
         ? { ...match, kanjiForm: written, asWritten: onPage(match.asWritten) }
         : match;
-    const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
-    const kunReadings = kunReadingsByLiteral.get(word);
-    const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
-    const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
+    const listed = (wordToEntryIds.get(word) ?? []).map(spelledAs);
+    const entries = withoutWordAndParticle(word, listed, entriesOf);
+    const readings = readingsByLiteral.get(word);
+    const loneWord =
+      readings && wordOfLoneKanji(entries, word, bareKunReadings(readings.readingsKun));
+    const asSuffix = readings && suffixOfKanji(entries, word, readings)?.kana[0]?.text;
+    const frontKind = kindOfFront(entries);
+    const usual = entries.filter(({ kana }) => kana[0]?.text === USUAL_READING.get(word));
+    const meant = loneWord ? [loneWord] : usual.length > 0 ? usual : entries;
+    const ids = meant.map(({ id }) => id);
     const best = bestMatchOf(word, ids);
-    if (!best) continue;
+    if (!best) return null;
     const withEnding = (candidate: SearchWord) => {
       // Any noun can stand before する, so the usual one is meant there too. A noun has no class.
       const isNoun = (id: number) =>
@@ -541,7 +589,15 @@ async function batchLookup(
         ids.filter((id) => entryKana.get(id)?.includes(kana)),
       );
     const endsCount = entries.some((entry) => entry.common && !isTail(entry));
-    result.set(written, { ...onPage(best), withEnding, readAs, endsCount });
+    return { ...onPage(best), withEnding, readAs, endsCount, asSuffix, frontKind };
+  };
+
+  for (const written of searchWords) {
+    const word = listedAs(written);
+    const match = matchFor(written, word);
+    if (!match) continue;
+    const isShort = word === fullSpelling(written);
+    result.set(written, isShort ? { ...match, asListed: matchFor(written, written) } : match);
   }
 
   return result;
@@ -787,6 +843,8 @@ function shouldConsiderNameFuriganaSurface(surface: string): boolean {
   // 四十三 and 五十八 are given names in JMnedict and numbers everywhere else.
   // A run written only in numerals is a number.
   if (!hasKanjiText(surface) || isKanjiNumeralRun(surface)) return false;
+  // と美 of と美咲 is a name in the table too. It has 14 of this kind, and nobody was seen with one.
+  if (/^[とにので]\p{Script=Han}/u.test(surface)) return false;
   // A kanji followed by a particle is the particle: 花の is the surname Ayano
   // and 水の is Nizuno, but in prose they are 花 and 水 and the の, and the ruby
   // that came out claimed a reading over the kanji that only the name has.
@@ -873,6 +931,12 @@ type ReadingsToTen = Map<string, Promise<string[] | null>>;
 /** By both databases, as either can be replaced: ten lookups for 分 are too many for every slice. */
 const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
 
+/** A book opens without the readings of its counts if the table cannot be read. */
+function withoutCounts<T>(what: string, error: unknown, nothing: T): T {
+  console.warn(`[japanese-reader] no readings for ${what}:`, error);
+  return nothing;
+}
+
 /** The reading of each count, where there is one. */
 async function readCounts(
   counts: Map<string, CountOnPage>,
@@ -894,13 +958,11 @@ async function readCounts(
       known.get(counter) ??
       readingsToTen(count, extDb, (word) => lookupExactJapanese(dictDb, word));
     known.set(counter, toTen);
-    // A book opens without the readings of its counts if the table cannot be read.
     asked.set(
       counter,
       toTen.catch((error) => {
         known.delete(counter);
-        console.warn(`[japanese-reader] no readings for counts with ${counter}:`, error);
-        return null;
+        return withoutCounts(`counts with ${counter}`, error, null);
       }),
     );
   }
@@ -972,6 +1034,11 @@ export async function resolveFuriganaBatch(
     readCounts(counts, dictDb, extendedDb),
   ]);
 
+  const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
+  const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
+    withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
+  );
+
   // Resolve each surface
   const result: Record<string, FuriganaEntry> = {};
   const resolved = new Map<string, FuriganaEntry>();
@@ -985,9 +1052,18 @@ export async function resolveFuriganaBatch(
         return [{ ...candidate, found: listed, isForm: true }];
       }
       const found = listed.withEnding(candidate) ?? listed;
-      return [{ ...candidate, found, isForm: takesEnding(found.typeMask, candidate) }];
+      const isForm = takesEnding(found.typeMask, candidate);
+      // 重た of 重たい is no form of 重る, 重なる, and 始て none of 始る.
+      if (!isForm && listed.asListed !== undefined) {
+        return listed.asListed ? [{ ...candidate, found: listed.asListed, isForm }] : [];
+      }
+      return [{ ...candidate, found, isForm }];
     });
-    const possible = withoutImpossibleForms(candidates, ({ found, isForm, reasons, guessed }) => ({
+    const ofWords = withoutShortRivals(
+      candidates,
+      ({ reasons, found, isForm }) => reasons.length === 0 || (isForm && found.typeMask !== 0),
+    );
+    const possible = withoutImpossibleForms(ofWords, ({ found, isForm, reasons, guessed }) => ({
       takesEnding: isForm,
       inflects: found.typeMask !== 0,
       steps: reasons.length,
@@ -1020,8 +1096,13 @@ export async function resolveFuriganaBatch(
       }
     }
 
+    // 明す, 明かす, cuts neither a phrase nor the name 千明 in 千明すごい, but 重る is おもる too.
+    const isListedCommon = (word: string, match: DictMatch) =>
+      fullSpelling(word) ? !!lookupMap.get(word)?.asListed?.common : match.common;
     const isCommonWord =
-      bestWordMatch?.match.common && bestWordMatch.deinflectedWord === surface ? true : undefined;
+      bestWordMatch?.deinflectedWord === surface && isListedCommon(surface, bestWordMatch.match)
+        ? true
+        : undefined;
     const count = counts.get(surface);
     // 十分 is じゅうぶん, and 四分 in kanji a quarter as often as four minutes.
     const isOtherWord =
@@ -1145,6 +1226,7 @@ export async function resolveFuriganaBatch(
         ? true
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
+    const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
     const chosen = useName ? bestNameMatch : bestWordMatch?.match;
     if (!chosen) continue;
 
@@ -1162,16 +1244,32 @@ export async function resolveFuriganaBatch(
     };
     if (useName) {
       entry.isName = true;
+      if (countOfName) {
+        if (!beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
+        const sightings = nameMatches.map(({ freq }) => freq ?? 0);
+        if (!nameMayOverrideCount(Math.max(...sightings))) entry.isRatherCount = true;
+      }
+      const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
+      if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
+      // Many given names of today are listed without a class, 颯太.
+      if (/given|fem|masc|person|unclass/.test(bestNameMatch.nameType ?? ""))
+        entry.isGivenName = true;
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
+    if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
+      entry.shortSpelling = bestWordMatch.deinflectedWord;
+    }
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
       ({ word, reasons, found, isForm }) =>
-        isForm && found.common && found.typeMask !== 0 && isClearlyVerbForm(word, reasons),
+        isForm &&
+        isListedCommon(word, found) &&
+        found.typeMask !== 0 &&
+        isClearlyVerbForm(word, reasons),
     );
     if (isVerbForm) entry.isVerbForm = true;
     resolved.set(surface, entry);
@@ -1212,6 +1310,9 @@ export async function resolveFuriganaBatch(
     if (lookupMap.get(surface)?.endsCount) entry.endsCount = true;
     const asCount = countReadings.get(surface);
     if (asCount && asCount !== entry.reading) entry.asCount = asCount;
+    const { asSuffix, frontKind } = lookupMap.get(surface) ?? {};
+    if (asSuffix) entry.asSuffix = asSuffix;
+    if (frontKind) entry.frontKind = frontKind;
     result[surface] = entry;
   }
 
@@ -1531,7 +1632,7 @@ const NO_KANA_ROW =
 /**
  * Apply furigana map to an HTML string.
  *
- * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>.
+ * Wraps matched kanji substrings in <ruby>base<rt>reading</rt></ruby>, without the kana around them.
  * HTML-aware: skips content inside tags, <ruby>, and <rt> elements.
  * Uses longest-first matching (same logic as the WebView processTextNode).
  *
@@ -1643,10 +1744,7 @@ export function applyFuriganaToHtml(
         const reading = pins.get(pinned)!;
         // The empty reading is a pin meaning "nothing here". It still
         // consumes the run, so no shorter surface annotates inside it.
-        out +=
-          reading.length > 0
-            ? `<ruby>${escapeHtmlText(pinned)}<rt>${escapeHtmlText(reading)}</rt></ruby>`
-            : escapeHtmlText(pinned);
+        out += reading.length > 0 ? withReading(pinned, reading) : escapeHtmlText(pinned);
         i = advanceHtmlPastChars(html, i, [...pinned].length);
         blockedVisibleChars = 0;
         continue;
@@ -1685,7 +1783,10 @@ export function applyFuriganaToHtml(
       if (/[後間]/.test(ch)) textBefore = visibleTextBefore(html, i);
       const tail =
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
-        (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap));
+        (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
+        (furiganaMap.get(ch)?.asSuffix
+          ? tailOfNoun(textOfLineBefore(html, i), remaining, furiganaMap)
+          : null);
       let longestRejectedSurfaceChars: string[] | null = null;
 
       for (const surface of sortedSurfaces) {
@@ -1702,7 +1803,7 @@ export function applyFuriganaToHtml(
 
         if (!isMatch) continue;
         // 後に, のちに, is ご and に behind 四年. But 生まれ behind 1995年 is longer than 生.
-        if (tail && goesBefore(tail, surfaceChars)) break;
+        if (tail && goesBefore(tail, surfaceChars, remaining)) break;
         // 後日 is no word in 5年後日本.
         if (tail && /[後間]/.test(ch) && isCutByWord(surface, remaining.join(""), furiganaMap))
           continue;
@@ -1714,6 +1815,12 @@ export function applyFuriganaToHtml(
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
         if (isConcerned && !standsBetween(before, surface, textBehind, entry, furiganaMap))
           continue;
+
+        if (entry.shortSpelling) {
+          const word = entry.shortSpelling;
+          const form = { word, reasons: word === surface ? [] : ["inflected"] };
+          if (isNounInstead(form, textOfLineBefore(html, at), textOfLineFrom(html, at))) continue;
+        }
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
           continue;
@@ -1736,12 +1843,37 @@ export function applyFuriganaToHtml(
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
+        // Of 何時から only the 何時, and no 何時か.
+        if (surface.length > 2 && beginsWithHourAndParticle(surface + textBehind)) continue;
+        const mata = mataAndWord(surface);
+        if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
+          continue;
+
+        // No word goes on over markup, so none cuts a name or a word there.
+        const plain = remaining.slice(0, LONGEST_SURFACE);
+        while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
+        if (!entry.isName && isRareWordCutByWord(surface, plain.join(""), furiganaMap)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
             longestRejectedSurfaceChars = surfaceChars;
           }
           continue;
+        }
+        const isCount =
+          (!!entry.asCount || !!entry.isRatherCount) &&
+          isCountHere(
+            textOfLineBefore(html, at),
+            surface,
+            textOfLineFrom(html, at).slice(surface.length),
+            entry,
+          );
+        // 数本 is read as 数 and 本 are.
+        if (isCount && !entry.asCount) continue;
+        if (entry.isName) {
+          const isShown = (word: string, found: FuriganaEntry) =>
+            shouldShowFuriganaForSurface([...word], found, kanjiSet, settings);
+          if (isNameCutByWord(surface, plain.join(""), entry, furiganaMap, isShown)) continue;
         }
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
@@ -1750,11 +1882,13 @@ export function applyFuriganaToHtml(
         else {
           const start = out.length;
           const reading =
-            (before.endsWith("第") ? entry.asCount : null) ??
+            (isCount ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
+            (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
+            readingOfThis(surface, textBehind) ??
             entry.reading;
-          out += `<ruby>${escapeHtmlText(baseText)}<rt>${reading}</rt></ruby>`;
+          out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)
             lone = { base: baseText, start, end: out.length };
         }
@@ -1785,7 +1919,7 @@ export function applyFuriganaToHtml(
       ) {
         const kana = tailChars.slice(tail.kanjiLength).join("");
         const kanji = tailChars.slice(0, tail.kanjiLength).join("");
-        out += `<ruby>${escapeHtmlText(kanji)}<rt>${tail.reading}</rt></ruby>${escapeHtmlText(kana)}`;
+        out += withReading(kanji, tail.reading) + escapeHtmlText(kana);
         i = advanceHtmlPastChars(html, i, tail.length);
         matched = true;
       }
@@ -1830,12 +1964,26 @@ function visibleTextBefore(html: string, at: number): string {
     .slice(-LONGEST_NUMBER);
 }
 
+/** The start of the text from `at` on its line. */
+function textOfLineFrom(html: string, at: number): string {
+  const near = html.slice(at, at + 200);
+  const tags = [...near.matchAll(/<\/?([a-z][a-z0-9]*)/gi)];
+  const end = tags.find(([, name]) => BREAKS_LINE.test(name))?.index;
+  return decodeHtmlEntities(
+    near.slice(0, end).replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]*>?/gi, ""),
+  );
+}
+
 /** What stands behind a count and is read by it, 生 せい in 6年生. */
 interface TailOfCount {
   length: number;
   kanjiLength: number;
   reading: string;
   entry: FuriganaEntry;
+  /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. But 中ごろ is one. */
+  isWithoutKana?: boolean;
+  /** Whether it is the suffix of a noun, which goes before 中の人 in 江戸中の人 too. */
+  isBehindNoun?: boolean;
 }
 
 /** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
@@ -1865,9 +2013,39 @@ function tailOfTime(
   return reading && entry ? { length: 1, kanjiLength: 1, reading, entry } : null;
 }
 
+/** The suffix that a kanji is behind a noun: 中 ちゅう in 会議中に and 君 くん in トム君が. */
+function tailOfNoun(
+  before: string,
+  [char, next, afterNext]: string[],
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): TailOfCount | null {
+  const entry = furiganaMap.get(char);
+  // 荷物後で is 後で, あとで, with a particle dropped in front. But 結婚後でも is ご.
+  if (!entry?.asSuffix || (char === "後" && next === "で" && afterNext !== "も")) return null;
+  const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
+  const reading = readingAsSuffix(before, char, front, entry.asSuffix);
+  if (!reading) return null;
+  return {
+    length: 1,
+    kanjiLength: 1,
+    reading,
+    entry,
+    isBehindNoun: true,
+    isWithoutKana: char === "中",
+  };
+}
+
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
-function goesBefore({ length }: TailOfCount, chars: string[]): boolean {
-  return chars.length <= length || isParticleBehindSuffix(chars.slice(length).join(""));
+function goesBefore(
+  { length, isWithoutKana, isBehindNoun }: TailOfCount,
+  chars: string[],
+  remaining: string[],
+): boolean {
+  const behind = remaining.slice(chars.length).join("");
+  if (isBehindNoun && mayBeSuffixAndMore(chars.join(""), behind)) return true;
+  const kana = chars.slice(length).join("");
+  if (isWithoutKana && /^(?!ごろ|ほど|だるみ)[ぁ-ん]+$/.test(kana)) return true;
+  return chars.length <= length || isParticleBehindSuffix(kana);
 }
 
 /**
@@ -1880,14 +2058,150 @@ function isCutByWord(
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): boolean {
   for (let from = 1; from < word.length; from++)
-    for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
-      const entry = furiganaMap.get(text.slice(from, to));
-      if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
-      if (isParticleBehindSuffix(text.slice(word.length, to))) continue;
-      // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
-      if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
-    }
+    if (isCutFrom(from, word, text, furiganaMap)) return true;
   return false;
+}
+
+function isCutFrom(
+  from: number,
+  word: string,
+  text: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  mayEndAt: (to: number) => boolean = () => true,
+): boolean {
+  for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
+    const entry = furiganaMap.get(text.slice(from, to));
+    if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
+    const behind = text.slice(word.length, to);
+    // 発する does not cut 出発 in 出発する.
+    if (isParticleBehindSuffix(behind) || behind === "する" || !mayEndAt(to)) continue;
+    // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
+    if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
+  }
+  return false;
+}
+
+/** する, すぎる, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
+const GOES_ON_BEHIND_NOUN =
+  /^(?:し|する|すれ|すべ|すぎ|すん|せ[ずぬよ]|達|たち|そう|って(?![るたてきも来行]|な[いか]|い[るたてまな]|ほし))/;
+
+/**
+ * What stands right behind a noun in speech and looks like a verb with its last kanji, which has to reach further:
+ * 磨いた in 歯磨いた does, but not 病みたい in 仮病みたい nor 生まず in 学生まずい.
+ */
+const WORD_BEHIND_NOUN = new RegExp(
+  "^(?:くん(?![だで])|くわし|くよくよ|い(?:な[いかく]|ただ|わく|よいよ|かにも|ろいろ)|みたい|みんな|よい|よく|まず|" +
+    "やすい|ついて|たくさん|たっぷり|たかが|きっと|ちが|すっかり|むしろ|むかつ|か)",
+);
+/**
+ * What goes on behind a verb or adjective of one kana: 書く in 字書くの, 降る in 雨降るらしい and 長い in 気長い話, but not
+ * 書く in 申請書ください, 長い in 番長いる nor 住む in 居住むり.
+ */
+const BEHIND_PLAIN_FORM = new RegExp(
+  "^(?:[^ぁ-ゖ]|$|[のがをにはへともでかなやよねさわぞぜしん]|っ(?!ぱい|つい)|けど|けれ|だけ|だろ|まで|まえ|まま|より|ほど|ほう|" +
+    "くらい|ぐらい|ころ|ごろ|ため|たび|つもり|よう|そう|べき|べし|らし|みた|じゃ|わけ)",
+);
+
+/** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
+function mayBeCutByWord(word: string, text: string): boolean {
+  const behind = text.slice(word.length);
+  return (
+    /^\p{Script=Han}{2,}$/u.test(word) &&
+    /^[\p{Script=Han}ぁ-ゖ]/u.test(behind) &&
+    ![...word].some(isOfNumber) &&
+    !GOES_ON_BEHIND_NOUN.test(behind) &&
+    !AFTER_NOUN.test(behind)
+  );
+}
+
+/**
+ * Whether a word that is not common, the start of `text`, is there only by chance: 今彼 in 今彼女, where 彼女 is
+ * the word. What is left in front of that has to be a word too. 瀕 of 瀕死者 is none, so 死者 does not cut 瀕死.
+ */
+function isRareWordCutByWord(
+  word: string,
+  text: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): boolean {
+  const entry = furiganaMap.get(word);
+  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  if (isPlaceOnlyWhole(word, entry, furiganaMap)) return false;
+  const behind = text.slice(word.length);
+  const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
+  const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
+  const mayEndAt = (to: number) =>
+    to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
+  // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
+  // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
+  const isFront = (length: number) => {
+    const front = furiganaMap.get(word.slice(0, length));
+    return !!front && (length === 1 || !front.isName);
+  };
+  let from = word.length - 1;
+  while (from > 0 && !isFront(from)) from--;
+  return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
+}
+
+/** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
+const NAME_SEEN_OFTEN = 20;
+/** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
+const END_OF_NAME =
+  /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿|岸))/u;
+/** 太って in 颯太って言う is no form of 太る. 飼って in 犬飼ってる is one of 飼う, but 犬飼 is a surname. */
+const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
+const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
+
+const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
+/** 様 as a title, and not in 何本様々 and 二品さまざま. Guests are counted with it too: 三社様 and 四軒様 are no people, as 七世様 is. */
+const PERSON_WITH_SAMA = /^[^名組社人軒校店席室件](?:様(?![々子式相態変])|さま(?![ざよた]))/;
+
+/**
+ * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
+ * was seen with it. But 数枝さん and 七世ちゃん are people.
+ */
+function isCountHere(
+  before: string,
+  surface: string,
+  behind: string,
+  entry: FuriganaEntry,
+): boolean {
+  if (before.endsWith("第")) return !!entry.asCount;
+  const isPerson =
+    TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) ||
+    PROFESSION.test(behind) ||
+    PERSON_WITH_SAMA.test(surface.slice(-1) + behind);
+  if (!entry.isName || isPerson) return false;
+  return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
+}
+
+/** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
+function isNameCutByWord(
+  name: string,
+  text: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  isShown: (word: string, entry: FuriganaEntry) => boolean,
+): boolean {
+  if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
+  if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
+  // Polite for 伝える and 伝わる, and not the name お伝.
+  if (/^お伝(?:え|わり)/.test(text)) return true;
+  if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
+  return isCutByWord(name, text, furiganaMap);
+}
+
+/** 大分 in 大分市 is だいぶ without its 市, and 宮城 in 宮城県 きゅうじょう. But 仙台市内 is 仙台 and 市内. */
+function isPlaceOnlyWhole(
+  word: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  isShown: (word: string, entry: FuriganaEntry) => boolean = () => true,
+): boolean {
+  const stem = PLACE.exec(word)?.[0] ?? "";
+  // 一市 in 一市民 is a given name in the table, and no place as 呉市 is.
+  if (stem === "" || (stem.length === 1 && entry.isGivenName)) return false;
+  const alone = furiganaMap.get(stem);
+  return !alone || !entry.reading.startsWith(alone.reading) || !isShown(stem, alone);
 }
 
 /** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
@@ -1898,6 +2212,116 @@ function isWordOutOfCounter(
 ): boolean {
   return wordsOutOfCounter(counter, behind).some(
     (word) => furiganaMap.get(word)?.endsCount && !isCutByWord(word, counter + behind, furiganaMap),
+  );
+}
+
+/** Not 万引き, 万歳, 万能, 万全, 万事, 億劫, 億万長者 and 兆候. */
+const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能全事])|億(?![劫万])|兆(?!候))/;
+/** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
+const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
+
+/** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
+function readingOfWhat(
+  before: string,
+  behind: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): string | null {
+  if (POWER_OF_TEN.test(behind)) return "なん";
+  const counter = counterAtStart(behind);
+  if (!counter) return null;
+  const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
+  return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
+    ? null
+    : "なん";
+}
+
+/** What a page would have for each word in the first characters of `text`. */
+async function wordsOnPage(
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb | null,
+): Promise<Map<string, FuriganaEntry>> {
+  const near = text.slice(0, LONGEST_SURFACE);
+  const surfaces: string[] = [];
+  for (let from = 0; from < near.length; from++)
+    for (let to = from + 1; to <= near.length; to++) surfaces.push(near.slice(from, to));
+  const options = { includeNames: extendedDb !== null, includeCounters: false };
+  return new Map(Object.entries(await resolveFuriganaBatch(surfaces, dictDb, extendedDb, options)));
+}
+
+const EVERY_LEVEL = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+const EVERY_WORD: ReaderFuriganaSettings = {
+  ...defaultReaderFuriganaSettings,
+  ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: EVERY_LEVEL },
+};
+
+/** For a tap, which has no page: where the word that a page has around `at` begins, and ends with its last kanji. */
+export async function wordOnPageAround(
+  text: string,
+  at: number,
+  dictDb: ReaderSqlDb,
+): Promise<{ start: number; end: number } | null> {
+  let start = Math.max(0, at - LONGEST_SURFACE);
+  const html = escapeHtmlText(text.slice(start, at + LONGEST_SURFACE));
+  const every = { all: true, chars: new Set<string>() };
+  const options = { includeNames: false, includeCounters: false };
+  const surfaces = extractSurfacesFromHtml(html, every);
+  const words = await resolveFuriganaBatch(surfaces, dictDb, null, options);
+  const page = applyFuriganaToHtml(html, new Map(Object.entries(words)), every, EVERY_WORD);
+  const parts = /<ruby(?: data-front="(.*?)")?>(.*?)<rt>.*?<\/rt><\/ruby>|&[a-z#0-9]+;|[^]/gu;
+  for (const [part, front = "", base] of page.matchAll(parts)) {
+    const end = start + (base ?? decodeHtmlEntities(part)).length;
+    if (base && start - front.length < at && at < end) return { start: start - front.length, end };
+    if (start > at) return null;
+    start = end;
+  }
+  return null;
+}
+
+/** `readingOfWhat` for a tap, which has no page. */
+export async function readingOfWhatOnPage(
+  before: string,
+  behind: string,
+  dictDb: ReaderSqlDb,
+): Promise<string | null> {
+  if (!readingOfWhat(before, behind, new Map())) return null;
+  return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
+}
+
+/** `isRareWordCutByWord` for a tap. */
+export async function isRareWordCutOnPage(
+  word: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (!mayBeCutByWord(word, text)) return false;
+  return isRareWordCutByWord(
+    word,
+    text.slice(0, LONGEST_SURFACE),
+    await wordsOnPage(text, dictDb, null),
+  );
+}
+
+/** `isNameCutByWord` and `isCountHere` for a tap: 今出 in 今出たところ. `text` begins with the name. */
+export async function isNameCutOnPage(
+  before: string,
+  name: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb,
+): Promise<boolean> {
+  const mayBeCount = countLikeName(name) !== null;
+  const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
+  if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
+  const words = await wordsOnPage(text, dictDb, extendedDb);
+  const entry = words.get(name);
+  const near = text.slice(0, LONGEST_SURFACE);
+  if (!entry) return false;
+  // 日本国 of 日本国内 is a word to the page, and no name because it is cut.
+  if (!entry.isName) return isRareWordCutByWord(name, near, words);
+  return (
+    isCountHere(before, name, text.slice(name.length), entry) ||
+    isNameCutByWord(name, near, entry, words, () => true)
   );
 }
 
@@ -1930,8 +2354,8 @@ function standsBetween(
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
-  // 年頃, of age, in 2005年頃.
-  if (/^.[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
+  // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
+  if (/^(?!夜中).[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.

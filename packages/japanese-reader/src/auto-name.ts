@@ -35,7 +35,23 @@ export const AUTO_NAME_OVERRIDE_MIN_FREQ = 1;
  */
 export const AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ = 3;
 
+/**
+ * How often people have to be seen with a reading before it beats a shorter word in hiragana. ことは (9) and
+ * まいか (18) are mostly こと and まい on a page, and from たまみ (20) on names begin to be people.
+ */
+export const AUTO_NAME_IN_HIRAGANA_MIN_SEEN = 20;
+/**
+ * What says that a name ends here, from its last character on. Not 君, 様 and 先生, which follow いつも, ことは and
+ * 館 far more often. In ことはちゃんと is the adverb, and in ひまりちゃんと遊ぶ the title.
+ */
+export const TITLE_BEHIND_NAME =
+  /^(?:.(?:さん(?!ざん)|ちゃん(?!と)|くん|氏|殿|市(?![一-龥]))|[^はもと]ちゃんと)/;
+
 const KANJI_NUMERALS = new Set([..."一二三四五六七八九十百千万億〇零壱弐参"]);
+
+export function nameMayOverrideCount(topFreq: number | null | undefined): boolean {
+  return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ;
+}
 
 export function nameMayOverrideShorterWord(
   matchedText: string,
@@ -46,7 +62,7 @@ export function nameMayOverrideShorterWord(
   // Asked before the length shortcut, or 千万人 and 東洋一 ride in on it with
   // no sightings at all.
   if (chars.some((ch) => KANJI_NUMERALS.has(ch))) {
-    return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ;
+    return nameMayOverrideCount(topFreq);
   }
   if (chars.length >= AUTO_NAME_OVERRIDE_MIN_LENGTH) return true;
   return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_MIN_FREQ;
