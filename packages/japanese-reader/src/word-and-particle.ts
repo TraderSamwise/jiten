@@ -90,10 +90,11 @@ const TAKES_SORE_NI = beginsWithAny([
 const SEVERAL_INSIDE_CLAUSE = new Set(
   "ところが ところで すると それに そこで それで 所が 所で ということは".split(" "),
 );
-/** Adverbs that are one word behind these too: 月夜はことに低い, 彼女時には怒る, だから時には and 笑って時には, not 行く時には. */
 const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
-const BEFORE_ADVERB =
-  /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また|から|けれ?ど|だって|ながら|[しるかな]く|て|[ただ]り)$/;
+/** They are one word behind these too: 月夜はことに低い, 彼は時に笑う and 彼女時には怒る. */
+const BEFORE_ADVERB = /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また)$/;
+/** 時には behind these too: だから時には and 笑って時には, not 行く時には and いざって時には, and not 行かないってことに. */
+const BEFORE_TOKI_NI_HA = /(?:から|けれ?ど|だって|ながら|[しるかな]く|(?<![ぁ-ゖ]っ)て|[ただ]り)$/;
 
 /** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
 const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
@@ -232,7 +233,9 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (byContext) return byContext(before, after);
   if (word === "ことに" && TAKES_NI.test(after)) return true;
   if (/[\p{L}\p{N}]$/u.test(before)) {
-    return !ADVERBS_IN_NI.has(word) || !BEFORE_ADVERB.test(before);
+    const isAdverb =
+      BEFORE_ADVERB.test(before) || (word.endsWith("には") && BEFORE_TOKI_NI_HA.test(before));
+    return !ADVERBS_IN_NI.has(word) || !isAdverb;
   }
   if (after.startsWith("、")) return false;
   if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
