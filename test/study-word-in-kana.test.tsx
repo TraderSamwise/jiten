@@ -126,6 +126,30 @@ describe("a card that is typed", () => {
     expect(sides().front).toContain(KANA);
   });
 
+  it("shows them for Enter, and gives up at the next one", async () => {
+    const { db } = await openCard(["english"], ["kana"], typed);
+    const enter = async () => {
+      screen.getByRole("textbox").focus();
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+      await settle();
+    };
+    await enter();
+    expect(sides().front).toBe(`meaning1${KANA}`);
+    expect(has("Pass ↵") || has("Fail ↵")).toBe(false);
+    await enter();
+    expect(has("Fail ↵")).toBe(true);
+    expect(await db.getAllAsync("SELECT 1 FROM practice_events")).toEqual([]);
+  });
+
+  it("has the field on the card in view alone, and the meaning on the next one", async () => {
+    writeInKana(1, 2);
+    await openBench({ mode: "srs", words: 2, list: { front_faces: '["kanji"]', ...typed } });
+    await openStudy();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    const fronts = document.body.textContent!.split("FlagInfo").filter((_, i) => i % 2 === 1);
+    expect(fronts).toEqual([`meaning1${LETTERS}`, "meaning2"]);
+  });
+
   it.each(["srs", "simple_srs"])("has Pass chosen after a right answer (%s)", async (mode) => {
     writeInKana(1);
     const { db, card } = await openCard(["kanji"], ["english"], { ...typed, flashcard_mode: mode });

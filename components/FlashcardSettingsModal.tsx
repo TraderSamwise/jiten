@@ -501,8 +501,8 @@ export function FlashcardSettingsModal({
       </View>
       {inputMode === "typing" ? (
         <Text className="mb-1 text-xs text-muted-foreground">
-          You type the reading of a word. If the front would show it, the card asks with the meaning
-          instead.
+          You type the reading of a word. If the front would show it, the card asks with the kanji
+          or the meaning instead.
         </Text>
       ) : null}
       {inputMode === "cloze" ? (
