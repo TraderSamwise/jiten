@@ -3080,11 +3080,18 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
   return known;
 }
 
-/** Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. */
-function isPhraseAsWritten({ deinflectReasons, entries }: LookupResult): boolean {
+/**
+ * Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. Five letters
+ * do not make one by chance, うそのよう.
+ */
+function isPhraseAsWritten({ deinflectReasons, entries, matchedText }: LookupResult): boolean {
   return (
     deinflectReasons.length === 0 &&
-    entries.some((entry) => isFunctionWord(entry) && (entry.common || isWrittenInKana(entry)))
+    entries.some(
+      (entry) =>
+        isFunctionWord(entry) &&
+        (entry.common || isWrittenInKana(entry) || matchedText.length >= 5),
+    )
   );
 }
 

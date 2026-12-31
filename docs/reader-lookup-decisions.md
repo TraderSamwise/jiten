@@ -3922,7 +3922,7 @@ often each is seen can (JTN-288, 2026-12-31).
 division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
 
 - **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and one letter only if the division has it as a word. Without either the old answer stays.
-- **A word that was not counted is not refused for that alone.** It costs 12 at most, and 15 where it begins inside another word, め of だめだった. A conjunction, particle or expression that the dictionary has as common or as written in kana costs 8, または, てもいい and このため. Adverbs are not among them:
+- **A word that was not counted is not refused for that alone.** It costs 12 at most, and 15 where it begins inside another word, め of だめだった. A conjunction, particle or expression that the dictionary has as common or as written in kana, or that is five letters long, costs 8, または, てもいい and このため. Adverbs are not among them:
   with them なお comes back in お城のような|お住居. One that opens a clause is never refused, それで in それでしょうがなく帰った. A name in kana costs 8 too, ともこ in 昨日ともこと会った.
 - **In a text without kanji a common word costs 8 at most.** Tatoeba has 猫, 箱 and 芋 in kanji, so ねこ, はこ and いも were hardly counted. A reviewer found ね|この in ねこのしっぽ and ね|こと in ねことあそぶ. Of 16,823 common words, set in 21 frames of kana such as その…のなまえ and ぼくも…がすき, 814 in 175,276
   places were refused before this rule and the next, and 116 are now, nearly all short nouns behind しろい.
@@ -3930,16 +3930,16 @@ division cuts through the answer, and the text is more than 3 dearer with the an
 - **Endings are no cut**: たち behind a kanji, ない of くれない, and なんだ and あった before ろう.
 
 **Judged blind.** 90 books of Aozora were drawn from its list, half of them for children, none used before. In 88 of them 300 of 20,516 taps on kana changed. A reviewer who knew nothing of the change was shown 150 of the places with both answers in random order. The new answer was
-the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause, names and common words in a text without kanji were spared, and master got JTN-289, JTN-290 and JTN-293. Of the 300 places 267 are left, and one other
+the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause, names and common words in a text without kanji were spared, and master got JTN-289, JTN-290, JTN-293 and #312. Of the 300 places 257 are left, and one other
 place in these books changes, いう in ばかばかしいうちに, which is うち now. By the same verdicts:
 
 | in 1,000 taps on kana         | better | worse | together |
 | ----------------------------- | -----: | ----: | -------: |
-| stories for children          |   12.3 |   0.8 |    +11.4 |
-| novels                        |   11.5 |   0.6 |    +11.0 |
-| Tatoeba, by its index, 19,819 |    3.5 |   0.2 |     +3.3 |
+| stories for children          |   11.6 |   0.8 |    +10.7 |
+| novels                        |   11.3 |   0.6 |    +10.8 |
+| Tatoeba, by its index, 19,819 |    3.1 |   0.2 |     +2.9 |
 
-Of the 130 sentences that the reviewer wrote before, 101 were right and 103 are, with none lost. `yarn check:tap-consistency` goes from 99.0 to 99.3 % in automatic mode.
+Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are, with none lost. `yarn check:tap-consistency` goes from 99.0 to 99.3 % in automatic mode.
 
 **Words that were not counted** were tapped where they stand in the books: 4,532 taps on 1,600 words, and 1,431 on the letters beside them. 211 of them change, and 19 in an earlier version beside them. Nearly all are cuts. No sound word and no other word with a meaning of its own is lost.
 
