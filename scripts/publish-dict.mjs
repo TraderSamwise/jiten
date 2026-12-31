@@ -1,9 +1,11 @@
 /**
  * Publishes the dictionary files of assets/ that have a new version to the release on
- * TraderSamwise/jiten-data, in the place of those that are there.
+ * TraderSamwise/jiten-data, in the place of those that are there, and the same files, in parts,
+ * to the website's own host.
  *
  * The manifest goes last, once the app's own address has every file as it is here. An app that
  * reads a new version and is given the old file keeps that one as the new version for good.
+ * The website's host takes its files and its manifest at once.
  *
  * Usage: yarn publish:dict
  */
@@ -13,6 +15,14 @@ import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
+import {
+  deploy,
+  layOut,
+  partAddresses,
+  Refusal,
+  WEBSITE,
+  websiteManifest,
+} from "./website-files.mjs";
 
 const REPO = "TraderSamwise/jiten-data";
 const TAG = "v1";
@@ -43,9 +53,6 @@ const FILES = [
 
 const takePublished = (file) =>
   `Take the published one: gh release download ${TAG} --repo ${REPO} --dir assets --pattern ${file} --clobber`;
-
-/** Of what the person who publishes can put right. */
-class Refusal extends Error {}
 
 function readManifest() {
   try {
@@ -122,6 +129,21 @@ function addressOfTheApp() {
   return url.replace(/\/[^/]+$/, "");
 }
 
+/** Under names of their own: the usual ones are often there for another account. */
+function cloudflareAccess() {
+  const access = {
+    token: process.env.JITEN_CLOUDFLARE_API_TOKEN,
+    account: process.env.JITEN_CLOUDFLARE_ACCOUNT_ID,
+  };
+  if (!access.token || !access.account)
+    throw new Refusal(
+      "The website's host needs JITEN_CLOUDFLARE_API_TOKEN and JITEN_CLOUDFLARE_ACCOUNT_ID.",
+    );
+  if (spawnSync("wrangler", ["--version"]).status !== 0)
+    throw new Refusal("The website's host needs wrangler, which does not run here.");
+  return access;
+}
+
 async function hashOf(chunks) {
   const hash = createHash("sha256");
   for await (const chunk of chunks) hash.update(chunk);
@@ -131,18 +153,33 @@ async function hashOf(chunks) {
 const ANOTHER = "it is another file";
 const NOT_THERE = "the answer is 404";
 
-/** What is wrong with the file that the address gives out, or null. */
-async function whatDiffers(url, expected) {
-  try {
+/** Joins what the addresses give out. A page of another site reads it only with the header. */
+async function* bodiesOf(urls, isForPages) {
+  for (const url of urls) {
     const answer = await fetch(url, { cache: "no-store" });
-    if (!answer.ok) return `the answer is ${answer.status}`;
-    return (await hashOf(answer.body)) === expected ? null : ANOTHER;
-  } catch (err) {
-    return `no answer (${err.cause?.message ?? err.message})`;
+    if (!answer.ok) throw new Error(`the answer is ${answer.status}`);
+    if (isForPages && answer.headers.get("access-control-allow-origin") !== "*")
+      throw new Error("a page could not read it");
+    yield* answer.body;
   }
 }
 
-const hashOfOwn = (file) => hashOf(fs.createReadStream(at(file)));
+/** What is wrong with the file that the addresses give out, one after the other, or null. */
+async function whatDiffers(urls, expected, isForPages = false) {
+  try {
+    return (await hashOf(bodiesOf(urls, isForPages))) === expected ? null : ANOTHER;
+  } catch (err) {
+    return err.cause ? `no answer (${err.cause.message})` : err.message;
+  }
+}
+
+/** Of every file and of the manifest, as they are here. */
+async function hashOwnFiles() {
+  const hashes = new Map();
+  for (const file of [...FILES.map(({ file }) => file), MANIFEST])
+    hashes.set(file, await hashOf(fs.createReadStream(at(file))));
+  return hashes;
+}
 
 async function publishedManifest(address) {
   const url = `${address}/${MANIFEST}`;
@@ -161,7 +198,7 @@ async function publishedManifest(address) {
 }
 
 /** Those with a new version. Whatever has none must be what every app has already. */
-async function filesToUpload(address, manifest) {
+async function filesToUpload(address, manifest, hashes) {
   const published = await publishedManifest(address);
   const files = [];
   for (const { file, name, of } of FILES) {
@@ -175,7 +212,7 @@ async function filesToUpload(address, manifest) {
         `${file} is v${version}, and some apps have it as v${taken}. Raise it above.`,
       );
     if (version === before) {
-      const wrong = await whatDiffers(`${address}/${file}`, await hashOfOwn(file));
+      const wrong = await whatDiffers([`${address}/${file}`], hashes.get(file));
       if (wrong === ANOTHER)
         throw new Refusal(
           `${file} is not the published one, though both are v${version}, so no app would fetch it. Give it a version above v${taken} in ${MANIFEST}, or take the published one.`,
@@ -188,17 +225,15 @@ async function filesToUpload(address, manifest) {
     }
     files.push(file);
   }
-  if (files.length === 0) throw new Refusal("Every file is published already.");
   return files;
 }
 
-async function requirePublished(address, file) {
-  const expected = await hashOfOwn(file);
+async function requirePublished(file, urls, expected, isForPages) {
   for (let attempt = 1; ; attempt++) {
-    const wrong = await whatDiffers(`${address}/${file}`, expected);
+    const wrong = await whatDiffers(urls, expected, isForPages);
     if (!wrong) return console.log(`  ✓ ${file}`);
     if (attempt === ATTEMPTS)
-      throw new Refusal(`${address}/${file} is not what was uploaded: ${wrong}.`);
+      throw new Refusal(`${urls.join(" + ")} is not what was uploaded: ${wrong}.`);
     console.log(`  (${attempt}/${ATTEMPTS}) ${file}: ${wrong}`);
     await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
   }
@@ -211,22 +246,83 @@ function upload(files) {
     throw new Refusal(`The upload failed: ${error?.message ?? `gh ended with ${status}`}.`);
 }
 
+/** The manifest that the website's host has now, as text. Null before the first time. */
+async function manifestOfTheWebsite() {
+  const url = `${WEBSITE}/${MANIFEST}`;
+  const answer = await fetch(url, { cache: "no-store" }).catch(() => null);
+  if (!answer || answer.status === 404) return null;
+  if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
+  const text = await answer.text();
+  try {
+    JSON.parse(text);
+  } catch {
+    throw new Refusal(`${url} is not a manifest.`);
+  }
+  return text;
+}
+
+/** What the website's host is to give out, each with where it does and its content. */
+async function websiteSet(manifest, hashes) {
+  const files = FILES.map(({ file }) => {
+    const urls = partAddresses(file, hashes.get(file), fs.statSync(at(file)).size);
+    return { file, urls, hash: hashes.get(file) };
+  });
+  const url = `${WEBSITE}/${MANIFEST}`;
+  return [...files, { file: MANIFEST, urls: [url], hash: await hashOf([manifest]) }];
+}
+
+async function hasAll(set) {
+  for (const { urls, hash } of set) if (await whatDiffers(urls, hash, true)) return false;
+  return true;
+}
+
+/** From the files whose hashes were compared with the published ones, and no others. */
+async function deployForTheWebsite(manifest, hashes, before, access) {
+  const dir = path.join(ROOT, ".cache", "website-files");
+  fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    const assets = path.join(ROOT, "assets");
+    await layOut({ dir, assets, manifest, hashes, before: before && JSON.parse(before) });
+    deploy(dir, access);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 let consequence = "Nothing was uploaded.";
 try {
   const manifest = requireWholeSet();
   const address = addressOfTheApp();
-  console.log(`Comparing with what is published at ${address}...`);
-  const data = await filesToUpload(address, manifest);
-  console.log(`Uploading to ${REPO} release ${TAG}: ${data.join(", ")}`);
-  consequence =
-    "The manifest was not uploaded, so no app takes a new version yet. Put it right, and run this again.";
-  upload(data);
-  console.log("Comparing them there...");
-  for (const file of data) await requirePublished(address, file);
-  console.log("Uploading the manifest...");
-  consequence = "Every other file is in its place. Run this again.";
-  upload([MANIFEST]);
-  await requirePublished(address, MANIFEST);
+  const access = cloudflareAccess();
+  const hashes = await hashOwnFiles();
+  console.log(`Comparing with what is published at ${address} and ${WEBSITE}...`);
+  const data = await filesToUpload(address, manifest, hashes);
+  const forWebsite = websiteManifest(manifest, hashes);
+  const onWebsite = await manifestOfTheWebsite();
+  const set = await websiteSet(forWebsite, hashes);
+  const isOnWebsite = onWebsite === forWebsite && (await hasAll(set));
+  if (data.length === 0 && isOnWebsite) throw new Refusal("Every file is published already.");
+  if (data.length > 0) {
+    console.log(`Uploading to ${REPO} release ${TAG}: ${data.join(", ")}`);
+    consequence =
+      "The manifest was not uploaded, so no app takes a new version yet. Put it right, and run this again.";
+    upload(data);
+    console.log("Comparing them there...");
+    for (const file of data) await requirePublished(file, [`${address}/${file}`], hashes.get(file));
+  }
+  if (!isOnWebsite) {
+    console.log(`Putting every file on ${WEBSITE}, in parts...`);
+    consequence = `The website takes the version that ${WEBSITE}/${MANIFEST} names, phones the one from before. Put it right, and run this again.`;
+    await deployForTheWebsite(forWebsite, hashes, onWebsite, access);
+    console.log("Comparing them there...");
+    for (const { file, urls, hash } of set) await requirePublished(file, urls, hash, true);
+  }
+  if (data.length > 0) {
+    console.log("Uploading the manifest...");
+    consequence = "Every other file is in its place. Run this again.";
+    upload([MANIFEST]);
+    await requirePublished(MANIFEST, [`${address}/${MANIFEST}`], hashes.get(MANIFEST));
+  }
   console.log("✅ Published. Apps take the new versions from now on.");
 } catch (err) {
   if (!(err instanceof Refusal)) throw err;

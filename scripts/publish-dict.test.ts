@@ -33,10 +33,13 @@ const OTHER_AUDIO = audioFile("NEW");
 /** As it was before the course and the audio had a version. */
 const BEFORE = { version: 23, strokes: { version: 3 }, extended: { version: 4 } };
 
+/** Of the parts, so that the audio file has several and the others one. */
+const PART = 5000;
+
 /**
- * Runs a copy of the script in a directory of its own. PATH holds a `gh` that puts the files
- * where a local server, the address of the app, hands them out, so nothing here can reach the
- * real release.
+ * Runs a copy of the script in a directory of its own. PATH holds a `gh` and a `wrangler` that
+ * put the files where a local server hands them out, in place of the address of the app and of
+ * the website's host, so nothing here can reach the real ones.
  */
 describe("publish-dict.mjs", () => {
   let dir: string;
@@ -45,18 +48,37 @@ describe("publish-dict.mjs", () => {
   let steps: string[];
   /** What the address answers for a file, in place of what was uploaded. */
   let answers: Record<string, () => { status: number; body: string | Buffer } | undefined>;
+  /** The same for the website's host, by the beginning of the file's name. */
+  let websiteAnswers: typeof answers;
+  let access: Record<string, string>;
   const at = (...parts: string[]) => path.join(dir, ...parts);
 
   beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(tmpdir(), "publish-dict-"));
-    for (const sub of ["scripts", "assets", "bin", "db", "published"]) fs.mkdirSync(at(sub));
+    for (const sub of ["scripts", "assets", "bin", "db", "published", "website"])
+      fs.mkdirSync(at(sub));
     for (const file of ["scripts/publish-dict.mjs", "db/dict-version.ts"])
       fs.copyFileSync(path.resolve(__dirname, "..", file), at(file));
     fs.symlinkSync(path.resolve(__dirname, "../node_modules"), at("node_modules"));
     steps = [];
     answers = {};
+    websiteAnswers = {};
+    access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
     server = createServer((request, response) => {
       const file = path.basename(request.url!);
+      if (request.url!.startsWith("/website/")) {
+        steps.push(`website ${file.replace(/\.[0-9a-f]{16}/, "")}`);
+        const stored = at(decodeURIComponent(request.url!).slice(1));
+        const answer = Object.keys(websiteAnswers).find((name) => file.startsWith(name));
+        const { status, body } = (answer && websiteAnswers[answer]()) || {
+          status: fs.existsSync(stored) ? 200 : 404,
+          body: fs.existsSync(stored) ? fs.readFileSync(stored) : "",
+        };
+        const headers = fs.existsSync(at("website", "_headers"))
+          ? { "access-control-allow-origin": "*" }
+          : undefined;
+        return response.writeHead(status, headers).end(body);
+      }
       if (file === "uploaded") {
         steps.push(`upload ${decodeURIComponent(request.url!.split("/")[1])}`);
         return response.end();
@@ -70,7 +92,13 @@ describe("publish-dict.mjs", () => {
       response.writeHead(status).end(body);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const website = fs
+      .readFileSync(path.resolve(__dirname, "website-files.mjs"), "utf8")
+      .replace('"https://dict.jiten.tokyo"', `"${address()}/website"`)
+      .replace("25 * 1024 * 1024", String(PART));
+    fs.writeFileSync(at("scripts/website-files.mjs"), website);
     gh("exit 0");
+    wrangler("exit 0");
     settings(`EXPO_PUBLIC_DICT_MANIFEST_URL=${address()}/${MANIFEST}`);
     for (const file of DATA) {
       fs.writeFileSync(at("assets", file), `new ${file}`);
@@ -107,6 +135,24 @@ ${end}
     fs.writeFileSync(at("bin", "gh"), script, { mode: 0o755 });
   }
 
+  /** `wrangler deploy --config <file>`, which puts the whole directory in the place of the last. */
+  function wrangler(end: string) {
+    const script = `#!${process.execPath}
+const fs = require("fs");
+const [, , command, , config] = process.argv;
+if (command === "--version") process.exit(0);
+if (command !== "deploy") process.exit(9);
+const { assets, ...settings } = JSON.parse(fs.readFileSync(config, "utf8"));
+const { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID } = process.env;
+fs.writeFileSync(${JSON.stringify(at("wrangler.json"))},
+  JSON.stringify({ ...settings, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID }));
+(() => { ${end === "exit 0" ? "" : `process.${end.replace(" ", "(")})`} })();
+fs.rmSync(${JSON.stringify(at("website"))}, { recursive: true, force: true });
+fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true });
+`;
+    fs.writeFileSync(at("bin", "wrangler"), script, { mode: 0o755 });
+  }
+
   const sizeOf = (file: string) => fs.statSync(at("assets", file)).size;
   function manifest(changes: object) {
     const part = (name: string, version: number) => ({
@@ -136,7 +182,7 @@ ${end}
         `data:text/javascript,${encodeURIComponent(hurry)}`,
         at("scripts/publish-dict.mjs"),
       ],
-      { env: { NODE_ENV: "test", PATH: at("bin") } },
+      { env: { NODE_ENV: "test", PATH: at("bin"), ...access } },
     );
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
@@ -163,8 +209,20 @@ ${end}
     expect(output).toContain("✅ Published");
     expect(status).toBe(0);
     expect(uploads).toEqual([RAISED, [MANIFEST]]);
-    const looks = [MANIFEST, "dictionary-audio.db", ...RAISED, MANIFEST];
-    expect(steps).toEqual(looks.map((file) => `get ${file}`));
+    const gets = (files: string[]) => files.map((file) => `get ${file}`);
+    const onWebsite = [`website ${MANIFEST}`];
+    expect(steps).toEqual([
+      ...gets([MANIFEST, "dictionary-audio.db"]),
+      ...onWebsite,
+      ...gets(RAISED),
+      ...DATA.flatMap((file) =>
+        file === "dictionary-audio.db"
+          ? [`website ${file}.0`, `website ${file}.1`]
+          : [`website ${file}.0`],
+      ),
+      ...onWebsite,
+      ...gets([MANIFEST]),
+    ]);
     expect(manifestThen).toBe(JSON.stringify(BEFORE));
     for (const file of [...DATA, MANIFEST])
       expect(fs.readFileSync(at("published", file))).toEqual(fs.readFileSync(at("assets", file)));
@@ -306,6 +364,119 @@ ${end}
     await refuses("dictionary-audio.db is v24, and some apps have it as v28.");
     manifest({ audioVersion: 29 });
     expect((await publish()).status).toBe(0);
+  });
+
+  describe("for the website", () => {
+    const onWebsite = () => JSON.parse(fs.readFileSync(at("website", MANIFEST), "utf8"));
+    const addresses = (manifest: ReturnType<typeof onWebsite>): string[] => [
+      ...[manifest.url, manifest.miniUrl, manifest.audioUrl],
+      ...["strokes", "extended", "course"].map((name) => manifest[name].url),
+    ];
+    /** As the app joins them. */
+    const join = (url: string) => {
+      const [file, parts] = url.split("#parts=");
+      expect(Number(parts)).toBe(PART);
+      const name = path.basename(file);
+      const all = fs.readdirSync(at("website", "files")).filter((f) => f.startsWith(name));
+      return Buffer.concat(
+        all.map((_, i) => fs.readFileSync(at("website", "files", `${name}.${i}`))),
+      );
+    };
+
+    it("puts every file there in parts, with a manifest that names them", async () => {
+      expect((await publish()).status).toBe(0);
+      const own = JSON.parse(fs.readFileSync(at("assets", MANIFEST), "utf8"));
+      expect(onWebsite()).toMatchObject(own);
+      expect(addresses(onWebsite()).map(join)).toEqual(
+        DATA.map((file) => fs.readFileSync(at("assets", file))),
+      );
+      expect(new Set(addresses(onWebsite())).size).toBe(DATA.length);
+      expect(JSON.parse(fs.readFileSync(at("wrangler.json"), "utf8"))).toMatchObject({
+        ...{ CLOUDFLARE_API_TOKEN: "secret", CLOUDFLARE_ACCOUNT_ID: "jiten", account_id: "jiten" },
+        routes: [{ custom_domain: true }],
+      });
+      expect(fs.readFileSync(at("website", "_headers"), "utf8")).toBe(
+        "/*\n  Access-Control-Allow-Origin: *\n",
+      );
+      expect(fs.readdirSync(at(".cache"))).toEqual([]);
+      // The phones' manifest names no address, and so none in parts.
+      expect(fs.readFileSync(at("published", MANIFEST), "utf8")).not.toContain("parts");
+    });
+
+    it("keeps the files of the version before, and not those of the one before that", async () => {
+      const names = () => new Set(fs.readdirSync(at("website", "files")));
+      const next = async (version: number) => {
+        fs.writeFileSync(at("assets", "dictionary-extended.db"), `v${version}`.padEnd(PART + 9));
+        manifest({ extended: { version, sizeBytes: PART + 9 } });
+        expect((await publish()).status).toBe(0);
+        return addresses(onWebsite())[4].split("#")[0].split("/").at(-1);
+      };
+      const [first, second, third] = [await next(5), await next(6), await next(7)];
+      expect(names().has(`${first}.0`)).toBe(false);
+      for (const name of [second, third])
+        expect([names().has(`${name}.0`), names().has(`${name}.1`)]).toEqual([true, true]);
+      expect(names().size).toBe(DATA.length + 1 + 1 + 2);
+    });
+
+    it("goes there alone if GitHub has every file", async () => {
+      await publish();
+      fs.rmSync(at("website"), { recursive: true });
+      fs.rmSync(at("uploads.log"));
+      expect(await publish()).toMatchObject({ status: 0, uploads: [] });
+      expect(addresses(onWebsite()).map(join)[2]).toEqual(AUDIO);
+      expect((await publish()).output).toContain("Every file is published already.");
+    });
+
+    it.each([
+      ["another part of the same size", () => ({ status: 200, body: "x".repeat(PART) })],
+      ["a part cut short", () => ({ status: 200, body: AUDIO.subarray(0, PART - 1) })],
+      ["no such part", () => ({ status: 404, body: "" })],
+    ])("keeps the manifest from phones if the host has %s, and mends it", async (_, answer) => {
+      websiteAnswers["dictionary-audio"] = answer;
+      const { status, output, uploads } = await publish();
+      expect({ status, uploads }).toEqual({ status: 1, uploads: [RAISED] });
+      expect(output).toMatch(/dictionary-audio\.\S+\.0 \+ .* is not what was uploaded/);
+      expect(output).toContain("phones the one from before");
+      websiteAnswers = {};
+      expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, RAISED, [MANIFEST]] });
+    });
+
+    it("looks at the files there too, and not at the manifest alone", async () => {
+      await publish();
+      const [part] = fs.readdirSync(at("website", "files")).filter((f) => f.includes("strokes"));
+      fs.rmSync(at("website", "files", part));
+      expect((await publish()).status).toBe(0);
+      expect(fs.existsSync(at("website", "files", part))).toBe(true);
+    });
+
+    it("does not take an answer that a page could not read", async () => {
+      const script = at("scripts", "website-files.mjs");
+      const source = fs.readFileSync(script, "utf8");
+      fs.writeFileSync(script, source.replace('path.join(dir, "_headers")', "`${dir}/x`"));
+      const { status, output } = await publish();
+      expect(status).toBe(1);
+      expect(output).toContain("a page could not read it");
+    });
+
+    it("keeps the manifest from phones if wrangler fails", async () => {
+      wrangler("exit 3");
+      const { status, output, uploads } = await publish();
+      expect({ status, uploads }).toEqual({ status: 1, uploads: [RAISED] });
+      expect(output).toContain("wrangler ended with 3");
+      expect(fs.readdirSync(at(".cache"))).toEqual([]);
+    });
+
+    it("begins nothing without access, or if the host does not say what it has", async () => {
+      access = { CLOUDFLARE_API_TOKEN: "of another account" };
+      await refuses("needs JITEN_CLOUDFLARE_API_TOKEN and JITEN_CLOUDFLARE_ACCOUNT_ID");
+      access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
+      websiteAnswers[MANIFEST] = () => ({ status: 503, body: "" });
+      await refuses("/website/dict-manifest.json answers with 503.");
+      websiteAnswers[MANIFEST] = () => ({ status: 200, body: "<html>" });
+      await refuses("/website/dict-manifest.json is not a manifest.");
+      fs.rmSync(at("bin", "wrangler"));
+      await refuses("needs wrangler");
+    });
   });
 
   it("refuses to begin if the address does not say what is published", async () => {

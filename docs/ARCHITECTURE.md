@@ -2186,13 +2186,13 @@ The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts publish
 
 #### Publishing dictionary updates
 
-After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release (requires `gh` CLI):
+After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release and to [the website's host](#the-websites-host) (requires the `gh` and `wrangler` CLIs, and `JITEN_CLOUDFLARE_API_TOKEN` and `JITEN_CLOUDFLARE_ACCOUNT_ID` in the environment):
 
 ```bash
 yarn publish:dict
 ```
 
-`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
+`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
 
 It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version or has a base below `DICT_BASE_VERSION`, when a size there is not that of the file, when the audio file has no audio, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
 
@@ -2203,6 +2203,21 @@ It uploads nothing when a file is missing, when `assets/dict-manifest.json` lack
 3. `yarn migrate:dict`, if there is a new migration
 
 Each raises the version of what it changed. **To go back**, publish the old content under a higher version: no app takes a lower one.
+
+##### The website's host
+
+A page cannot read GitHub's release files, and the relay that it used for them was refused at random. So the website has files of its own: static assets of the Worker `jiten-dict-files` at Cloudflare, under `dict.jiten.tokyo` (`scripts/website-files.mjs`). On the free plan requests for them have no limit and cost nothing.
+
+- **In parts of 25 MiB**, the most that it takes. Each file's name has the hash of its content, and its address in the manifest ends in `#parts=26214400`, by which the app joins them.
+- **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
+- **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files. If it fails, the host has what it had.
+- **The files of the version before stay** for the length of one version, for whoever is downloading them.
+- **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
+- **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.
+
+If GitHub has every file already, the command goes to the website alone, as it does the first time. The website uses the host once `EXPO_PUBLIC_DICT_MANIFEST_URL` of its own build says `https://dict.jiten.tokyo/dict-manifest.json`. That of phones, in `.env.production`, stays as it is: they cannot read files in parts. A page from before keeps its old address, which goes on working.
+
+##### What apps download
 
 The app downloads the mini DB first (blocking gate), then the full dictionary, the course for who has it, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
 
