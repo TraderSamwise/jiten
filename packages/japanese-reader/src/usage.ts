@@ -170,7 +170,7 @@ export function ownsKanji(entry: UsedWord, kanji: string): boolean {
   return isCommonWordFor(entry, kanji) && !isSuffix(entry) && entry.kanji[0]?.text === kanji;
 }
 
-interface ReadWord extends UsedWord {
+export interface ReadWord extends UsedWord {
   id: number;
   kana: readonly { text: string }[];
 }
