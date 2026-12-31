@@ -2887,14 +2887,14 @@ the rare word:
 
 |                                           | Tatoeba | books |
 | ----------------------------------------- | ------: | ----: |
-| places that change                        |     347 |   222 |
+| places that change                        |     326 |   219 |
 | the page changes                          |     301 |   216 |
-| automatic taps won by the index, and lost | 423, 36 |       |
-| the same in word mode                     | 420, 36 |       |
+| automatic taps won by the index, and lost | 414, 36 |       |
+| the same in word mode                     | 412, 36 |       |
 | drags that change                         |     301 |   215 |
 
-Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither. Of the 134 in Tatoeba in sentences without an index
-5 are worse. A tap makes 137.1 queries for 137.0 and takes 46.2 ms at the median
+Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither, and of the 134 in Tatoeba in sentences without an
+index 5 are worse. They were read before JTN-269, which mends some more: 事故 in 重大事故, where a tap had 大事故. A tap makes 137.1 queries for 137.0 and takes 46.2 ms at the median
 for 45.4, both versions in turn on a busy machine, and 159.4 for 159.2 in lines with four kanji in a row.
 
 **Accepted, by name:**
@@ -2911,8 +2911,6 @@ for 45.4, both versions in turn on a busy machine, and 159.4 for 159.2 in lines 
 - **A common word is not refused**, 今朝 in 今朝食を食べた, 全人 in 全人類 and 今日 in 今日本語を. See the first of the rejected. Nor is one whose entry is common under another
   spelling: 歯磨 in 歯磨いた, 頭痛 in 頭痛い and 金持 in 金持ってる.
 - **スペイン風 in スペイン風煮込み** is the flu, as the dictionary spells it so too, and 今次の電車 has 今次. No word cuts either.
-- **A tap answers with the end of the word before**, 子達 in 男の子達 and 食前 in 朝食前: 555 places in the index of Tatoeba. The page reads from left to right
-  and hardly has it. That is JTN-269.
 - **A kanji left in front can have two readings**, 御 of 御手紙 ご on a tap and お on the page. A drag over 今 alone in 今彼女 answers 今彼, as before.
 
 **何時から and 何時まで** are about the hour now (`beginsWithHourAndParticle`): なんじから is first and いつから second, and 何時まで is 何時 and まで, as the
