@@ -60,6 +60,9 @@ function fitOf(entry: UsedWord, word: string): number {
   return KANJI.test(word) ? Number(isUsualSpelling(entry, word)) : kanaFit(entry);
 }
 
+/** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
+export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 

@@ -18,6 +18,17 @@ const SUFFIX = /^(n-)?suf$/;
 const STANDS_ALONE = /^(adv|adv-to|conj)$/;
 /** Mostly words of their own though tagged as suffixes, 料理場 ば. Each has its reason in the document. */
 const NO_SUFFIX = /[味女男日場袋御表裏重]/;
+/**
+ * What 中 is じゅう all over, 部屋中 and 夏中. No tag of the dictionary marks a place, and behind the other nouns ちゅう is
+ * meant, 休暇中 and 空気中, so these are the ones that the counted texts and a list of everyday sentences have. One
+ * kanji has to stand alone: 開店中, 籠城中 and 越冬中 are ちゅう.
+ */
+const ALL_OVER = new RegExp(
+  "(?:部屋|学校|会社|クラス|屋敷|長屋|公園|病院|台所|近所|家族|ビル|江戸|東京|大阪|京都|" +
+    "アメリカ|ヨーロッパ|イギリス|ドイツ|パリ|ロンドン|(?<![々\\u4e00-\\u9fff])[村城店夏冬])$",
+);
+/** Words of time that 中 is ちゅう behind, though they stand by themselves: 近日中 and 来月中. Not 昨日, in 昨日中に入った. */
+const WITHIN_TIME = /(?:近日|明日|[今来先翌][週月年]|昨年|期間)$/;
 const LONGEST_FRONT = 8;
 
 const isTagged = ({ senses }: ReadWord, tag: RegExp) =>
@@ -77,10 +88,13 @@ const KATAKANA_IN_FRONT = /[ァ-ヺ][ァ-ヺー]*$/;
 const COUNT_IN_KATAKANA = /[0-9０-９〇一二三四五六七八九十百千万億何数幾][ァ-ヺー]+$/;
 /** Units that are no counters in the table of `countOf`. */
 const COUNT_IN_OLD_UNITS = /^[〇一二三四五六七八九十百千万何数幾]+[尺寸段歩丁]$/;
-/** What is a suffix behind a count as well, ２ページ分, 五人中 and 一区間, but not 上 in ５メートル上. */
-const SUFFIX_OF_COUNT = /[分中間]/;
+/** What is a suffix behind a count as well, ２ページ分, 五人中, 一区間 and 百円札, but not 上 in ５メートル上. */
+const SUFFIX_OF_COUNT = /[分中間札]/;
+/** Names of two kanji that end like a time. Those of the first kind are no words, 田中, and the others are, 山中. */
+const NAME_LIKE_TIME = /(?:^|[^々\u4e00-\u9fff])[々\u4e00-\u9fff][中日月秋]$/;
+const NAME_AND_WORD = /^(?:山中|春日|朝日|望月|葉月|皐月|如月|秋月|千秋)$/;
 
-/** What stands right in front of a kanji: a noun, one kanji that is no word there, 木 of 鈴木, a count or an adverb. */
+/** What stands right in front of a kanji: a noun, the end of a name, 木 of 鈴木, a count or an adverb. */
 export type Front = "noun" | "kanji" | "count" | "adverb" | null;
 
 /** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
@@ -101,7 +115,10 @@ export function frontOfKanji(
   if (katakana) return katakana.length > 1 ? "noun" : null;
   const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null);
   if (!word) return null;
-  if (kindOf(word) === "adverb") return "adverb";
+  const isAdverb = kindOf(word) === "adverb";
+  const isName = word.length === 1 ? NAME_LIKE_TIME.test(before) : NAME_AND_WORD.test(word);
+  if (isName) return "kanji";
+  if (isAdverb) return "adverb";
   if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;
   return word.length > 1 ? "noun" : "kanji";
@@ -111,4 +128,11 @@ export function frontOfKanji(
 export function isSuffixBehind(front: Front, kanji: string): boolean {
   if (front === "count") return SUFFIX_OF_COUNT.test(kanji);
   return front === "noun" || (front === "kanji" && kanji === "君");
+}
+
+/** How 中 is read behind a place, a season or a time, where it is neither なか nor what it is behind other nouns. */
+export function readingOfNaka(before: string, front: Front): "じゅう" | "ちゅう" | null {
+  if (ALL_OVER.test(before)) return "じゅう";
+  const isTime = LENGTH_OF_TIME.test(before) || (front === "adverb" && WITHIN_TIME.test(before));
+  return isTime ? "ちゅう" : null;
 }
