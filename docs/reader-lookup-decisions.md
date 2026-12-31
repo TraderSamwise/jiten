@@ -5667,8 +5667,8 @@ and 発明家 and 郵便屋 too if か and や are particles. A rule for a parti
 
 **田中さんがいる is さん, が and いる, and not 三界** (JTN-275). さんがい stands 38 times in Tatoeba and the books, always behind a name, and い begins
 いる, いない, いらっしゃる, いつも, いろいろ, いい or いう. So the letter in front says it, not the verb. さんがい, さんがく and せそう are no nouns behind a
-letter, unless it is one of the particles のはがをにもでとへや (`CUT_BEHIND_LETTER`). さんがい is 三階 only before a particle, です, から, まで or a mark besides:
-うちのさんがいに. The tap, the drag and the marks ask this.
+letter, unless it is one of the particles のはがをにもでとへや (`CUT_BEHIND_LETTER`). Shops and names end in や, も, と, で and に too, so behind these
+what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにもさんがいがある. The tap, the drag and the marks ask this.
 
 | kana                            | places | drags changed | taps changed |
 | ------------------------------- | -----: | ------------: | -----------: |
@@ -5677,9 +5677,12 @@ letter, unless it is one of the particles のはがをにもでとへや (`CUT_B
 | せそう 世相 in 幸せそうに       |     48 |            48 |           86 |
 | うは 右派 in そうはしない       |      3 |             3 |           11 |
 
-- **No tap is worse**, and the page is the same. A drag that begins inside 幸せ, せそうだった, has った left over, as a drag over 幸せそうだった had before.
+- **No tap in those texts is worse**, and the page is the same. A drag that begins inside 幸せ, せそうだった, has った left over, as a drag over 幸せそうだった had before.
 - **うは is refused only before しない and します.** Behind every letter it cost more: ふうはない had 花, and ほうはすき 蓮.
-- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells.
+- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark or a particle, but is lost right behind another word, のぼってさんがいへ.
+  So are 高いさんがく地帯 and 暗いせそう.
+- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
+  are cuts of the same kind and are not on the list.
 
 ### 来る is read as the form on the page
 

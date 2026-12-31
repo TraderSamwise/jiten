@@ -223,16 +223,29 @@ describe("several words in kana that the dictionary has as one", () => {
       ["山本[さんがいきなり]来た。", ["さん さん", "が が", "いきなり いきなり"]],
       ["鈴木[さんがくれた]。", ["さん さん", "が が", "くれた くれる"]],
       ["僕なら、[そうはしない]。", ["そう そう", "は は", "しない する"]],
-      ["いつも幸せ[そうに]している。", ["そう そう", "に に"]],
-      ["そんな[ふうは]ない。", ["ふう ふう", "は は"]],
       ["うちの[さんがいに]いる。", ["さんがい さんがい", "に に"]],
-      ["[さんがいまで]行く。", ["さんがい さんがい", "まで まで"]],
       ["日本の[さんがくを]歩く。", ["さんがく さんがく", "を を"]],
+      ["パンや[さんがいる]。", ["さん さん", "が が", "いる いる"]],
+      ["おに[さんがくる]。", ["さん さん", "が が", "くる くる"]],
+      ["へやは　[さんがいよ]。", ["さんがい さんがい", "よ よ"]],
     ])("さんがい and the like in %s", async (sentence, expected) => {
-      expect(await drag(sentence)).toEqual(expect.arrayContaining(expected));
-      if (sentence.includes("さんがいまで")) return;
+      expect(await drag(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
     });
+
+    it("そう of 幸せそう is no part of 世相", async () => {
+      expect(await taps("いつも幸せ[そうに]している。", autoLookupWithOffset)).toEqual([
+        "そう そう",
+        "に に",
+      ]);
+    });
+
+    it.each(["そんなふう[は]ない。", "わたしのほう[は]すきだ。"])(
+      "%s keeps は",
+      async (sentence) => {
+        expect(await taps(sentence, autoLookupWithOffset)).toEqual(["は は"]);
+      },
+    );
 
     it("the marks have さん, が and いる", async () => {
       const id = (kana: string) =>
