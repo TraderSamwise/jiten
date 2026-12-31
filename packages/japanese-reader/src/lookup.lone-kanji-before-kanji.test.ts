@@ -77,6 +77,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["フットサル|場予約。", "場 じょう"],
     ["グーグル|社製品を使う。", "社 しゃ"],
     ["ウイルス|薬開発。", "薬 やく"],
+    ["開成|高出身だ。", "高 こう"],
     ["スマホ|字小さい。", "字 じ"],
     ["６時|頃起きた。", "頃 ころ"],
   ])("is what is read on behind a noun, or a usual suffix: %s", async (text, expected) => {

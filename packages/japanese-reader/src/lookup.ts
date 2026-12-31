@@ -540,9 +540,15 @@ function affixBeforeKanji(
   const usual = wordOfLoneKanji(entries, kanji, bareKunReadings(readingsKun));
   const isUsualSuffix = usual && suffixes.includes(usual) && !suffixes.some(isSuffix);
   const usualSuffix = isUsualSuffix ? usual : null;
-  if (!isBehindNumber)
-    return usualSuffix && !isTagged(usualSuffix, COUNTER_TAG) ? usualSuffix : null;
   const readOn = entries.filter((entry) => entry.kanji[0]?.text === kanji && isReadOn(entry));
+  if (!isBehindNumber) {
+    // こう in 開成高 is a suffix too, though not a common one.
+    const mayBeRare = readOn.some(
+      (entry) => isTagged(entry, SUFFIX_TAG) && !common.includes(entry),
+    );
+    const isPlain = usualSuffix && !isTagged(usualSuffix, COUNTER_TAG) && !mayBeRare;
+    return isPlain ? usualSuffix : null;
+  }
   return wordBehindNumber({ kanji, common, suffixes, readOn, isReadOn, usualSuffix });
 }
 

@@ -2507,7 +2507,8 @@ this order (`usualWordOfLoneKanjiFirst`):
   not さかずき. It has to be the kanji's own word, 条 じょう and not すじ, 筋. It goes before a suffix that is read kun, 字 じ in 140字以内, not あざ.
   100元 is げん and 20種 しゅ, both by name, as the words tagged as counters are もと, of plants, and くさ.
 - **Behind a noun all is as it was**: what is read on goes first, せん in ブラジル戦先発 and ちゅう in 会議中話す, and the names are not asked. Only the
-  usual word goes before it if it is a suffix as well, まえ in 二年前死んだ and ころ in ６時頃起きた.
+  usual word goes before it if it is a suffix as well, まえ in 二年前死んだ and ころ in ６時頃起きた, but not たか in 開成高出身, as
+  こう is a suffix as well, a rarer one.
 - **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
   kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
   間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
@@ -2532,22 +2533,24 @@ Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither
 
 | Tatoeba, right entry first                     | before |  after | won | lost |
 | ---------------------------------------------- | -----: | -----: | --: | ---: |
-| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,830 | 788 |    5 |
-| the same in automatic mode, as readers have it |  1,034 |  1,798 | 769 |    5 |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,825 | 782 |    4 |
+| the same in automatic mode, as readers have it |  1,034 |  1,793 | 763 |    4 |
 | every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
 | 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
 
-The first two rows are against master with #273, the others are of the first version, without the uncommon counters and 今. The rule was
-shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
-before as well, and 12 are worse: 端渓, 華山, 養源寺 and 高柏寺.
+The first two rows are against master with #273. The others, and the books above, were counted on the first version, which had no
+uncommon counters and no 今, and took suffixes behind a noun by their tags.
+
+In Bocchan 49 of 37,411 taps change in automatic mode and 6 are worse, 端渓 and 高柏寺; in word mode it is 58 and 11, 華山 as well.
 
 Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon
-counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
-change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
+counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were
+tapped too. In automatic mode 273 answers change: 248 are better, 15 worse and 10 neither. No answer covers other characters than
+before, in either set.
 
 120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse. A second reader's sentences found 条, 元,
 弾, 基 and 字 worse than before behind a number, and 等, 戦, 者 and 場 behind a noun, and none of these is now. So 1,181 kanji were tapped behind
-20, behind a noun in katakana and behind 昨日, and every change read: behind the nouns 18 change. The 209 counters of one kanji in the
+20, behind a noun in katakana and behind 昨日, and every change read: behind the nouns 14 change. The 209 counters of one kanji in the
 counter table, behind 12 and 三 each: 266 of 418 have the reading of the table before, 371 after. 袋 behind a number is たい, as in the
 table, and was ふくろ, which is said as well.
 
@@ -2565,10 +2568,10 @@ A tap takes no measurable time more, though the names are asked also where a lon
 - **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
 - **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
 
-In modern sentences the 5 lost are 高関税, 高福祉政策, 仏政府, 三対一 and 二三十分時間. 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
+In modern sentences the 4 lost are 高関税, 高福祉政策, 仏政府 and 三対一. 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
 another name: なが, もと and さと.
 
-Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 金相場, 仏大統領,
+Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 金価格, 仏大統領,
 露大統領, 西英辞典, 金選手, 他大学, 三対一; **a place or compound that the dictionary does not have**, 台南, 店休, 浄閑寺, 江枫, 白先.
 
 **Rejected:**
