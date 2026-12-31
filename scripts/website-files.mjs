@@ -15,7 +15,12 @@ const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
 const KEPT = "kept.json";
 
 /** The recordings of the audio file in small packs, which only the website has. */
-export const AUDIO_PACKS = "audio-packs";
+export const AUDIO_PACKS = `audio-packs-${PACKS}`;
+/** How many there are at an address, or none if it is that of a file in parts. */
+const packsAt = (url) => Number(/\/audio-packs-(\d+)\./.exec(url)?.[1] ?? 0);
+/** So many packs are asked for at once: one after the other they would take minutes. */
+export const AT_ONCE = 16;
+const TRIES = 3;
 
 /** Of what the person who publishes can put right. */
 export class Refusal extends Error {}
@@ -102,12 +107,38 @@ async function addressesToKeep(before, manifest, isUnfinished) {
   return [...all].filter((url) => !manifest.includes(url));
 }
 
+/** Of 1,409 requests one can fail by chance, which must not end a run that has uploaded already. */
+async function askForPack(url) {
+  for (let left = TRIES - 1; ; left--) {
+    const pack = await ask(url).catch((err) => {
+      if (left === 0) throw err;
+      return null;
+    });
+    if (pack || left === 0) return pack;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
 async function keep(urls, dir) {
+  const write = (url, part) =>
+    fs.writeFileSync(path.join(dir, "files", path.basename(url)), Buffer.from(part));
   for (const url of urls) {
-    for (let i = 0; ; i++) {
+    const packs = packsAt(url);
+    for (let i = 0; i < packs; i += AT_ONCE) {
+      const some = Array.from(
+        { length: Math.min(AT_ONCE, packs - i) },
+        (_, n) => `${url}.${i + n}`,
+      );
+      const found = await Promise.all(some.map(askForPack));
+      found.forEach((pack, n) => {
+        if (pack) write(some[n], pack);
+        else console.log(`  ${some[n]} is not there, so it cannot be kept.`);
+      });
+    }
+    for (let i = 0; packs === 0; i++) {
       const part = await ask(`${url}.${i}`);
       if (!part) break;
-      fs.writeFileSync(path.join(dir, "files", path.basename(`${url}.${i}`)), Buffer.from(part));
+      write(`${url}.${i}`, part);
     }
   }
   fs.writeFileSync(path.join(dir, KEPT), JSON.stringify(urls));
@@ -119,7 +150,10 @@ export async function layOut({ dir, assets, manifest, hashes, before, isUnfinish
   for (const file of Object.keys(ADDRESS_IN)) {
     const target = path.join(dir, "files", nameOf(file, hashes.get(file)));
     if (file !== AUDIO_PACKS) cut(path.join(assets, file), target);
-    else [...packsIn(assets)].forEach((pack, i) => fs.writeFileSync(`${target}.${i}`, pack));
+    else {
+      let i = 0;
+      for (const pack of packsIn(assets)) fs.writeFileSync(`${target}.${i++}`, pack);
+    }
   }
   // For whoever has begun to download them.
   await keep(before ? await addressesToKeep(before, manifest, isUnfinished) : [], dir);

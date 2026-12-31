@@ -22,10 +22,11 @@ export function* audioPacks(file, count = PACKS) {
   const db = new Database(file, { readonly: true });
   try {
     const wordsOf = db.prepare(
-      `SELECT entry_id AS id, audio FROM word_audio WHERE entry_id % ? = ? ORDER BY entry_id, reading`,
+      `SELECT entry_id AS id, audio FROM word_audio WHERE entry_id % ? = ? ORDER BY entry_id, rowid`,
     );
     for (let pack = 0; pack < count; pack++) {
-      const words = [...new Map(wordsOf.all(count, pack).map((w) => [w.id, w])).values()];
+      // Of two readings the first, as phones play it.
+      const words = wordsOf.all(count, pack).filter((w, i, all) => w.id !== all[i - 1]?.id);
       yield Buffer.concat([
         uint32(words.length, ...words.flatMap(({ id, audio }) => [id, audio.length])),
         ...words.map(({ audio }) => audio),

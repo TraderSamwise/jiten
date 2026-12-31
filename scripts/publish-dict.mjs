@@ -19,6 +19,7 @@ import { fileURLToPath } from "url";
 import {
   addressIn,
   ask,
+  AT_ONCE,
   AUDIO_PACKS,
   deploy,
   layOut,
@@ -162,25 +163,28 @@ async function hashOf(chunks) {
 const ANOTHER = "it is another file";
 const NOT_THERE = "the answer is 404";
 
-/** So many packs are asked for at once: one after the other they would take minutes. */
-const AT_ONCE = 16;
-
 /** Joins what the addresses give out. A page of another site reads it only with the header. */
 async function* bodiesOf(urls, isForPages) {
   const ahead = urls.length > AT_ONCE ? AT_ONCE : 1;
   const answers = [];
-  for (let i = 0; i < urls.length; i++) {
-    while (answers.length < ahead && i + answers.length < urls.length) {
-      const answer = fetch(urls[i + answers.length], { cache: "no-store" });
-      // It is told of when its turn comes, if one before it does not end this.
-      answer.catch(() => {});
-      answers.push(answer);
+  const rest = new AbortController();
+  try {
+    for (let i = 0; i < urls.length; i++) {
+      while (answers.length < ahead && i + answers.length < urls.length) {
+        const url = urls[i + answers.length];
+        const answer = fetch(url, { cache: "no-store", signal: rest.signal });
+        // Its failure counts when its turn comes, and would end the script before that.
+        answer.catch(() => {});
+        answers.push(answer);
+      }
+      const answer = await answers.shift();
+      if (!answer.ok) throw new Error(`the answer is ${answer.status}`);
+      if (isForPages && answer.headers.get("access-control-allow-origin") !== "*")
+        throw new Error("a page could not read it");
+      yield* answer.body;
     }
-    const answer = await answers.shift();
-    if (!answer.ok) throw new Error(`the answer is ${answer.status}`);
-    if (isForPages && answer.headers.get("access-control-allow-origin") !== "*")
-      throw new Error("a page could not read it");
-    yield* answer.body;
+  } finally {
+    rest.abort();
   }
 }
 

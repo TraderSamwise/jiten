@@ -13,6 +13,17 @@ export const packOf = ({ url, count }: AudioPacks, entryId: number) => `${url}.$
 
 const FIELD = 4;
 
+/** Whether the lengths that it names add up to its own. */
+export function isWholePack(pack: ArrayBuffer): boolean {
+  if (pack.byteLength < FIELD) return false;
+  const view = new DataView(pack);
+  const words = view.getUint32(0, true);
+  let length = FIELD + words * 2 * FIELD;
+  if (length > pack.byteLength) return false;
+  for (let i = 0; i < words; i++) length += view.getUint32(FIELD * (2 * i + 2), true);
+  return length === pack.byteLength;
+}
+
 /** The MP3 of a word, or null if the pack has none. */
 export function recordingIn(pack: ArrayBuffer, entryId: number): ArrayBuffer | null {
   const view = new DataView(pack);

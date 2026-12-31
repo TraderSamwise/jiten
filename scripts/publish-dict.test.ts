@@ -7,7 +7,8 @@ import { tmpdir } from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DICT_BASE_VERSION, FIRST_AUDIO_VERSION } from "../db/dict-version";
-import { packOf, recordingIn } from "../lib/audio-packs";
+import { isWholePack, packOf, recordingIn } from "../lib/audio-packs";
+import { audioPacks } from "./audio-packs.mjs";
 
 const DATA = [
   "dictionary.db",
@@ -260,7 +261,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
           ? [`website ${file}.0`, `website ${file}.1`]
           : [`website ${file}.0`],
       ),
-      ...Array.from({ length: PACKS }, (_, i) => `website audio-packs.${i}`),
+      ...Array.from({ length: PACKS }, (_, i) => `website audio-packs-${PACKS}.${i}`),
       ...onWebsite,
       ...gets([MANIFEST]),
     ]);
@@ -483,13 +484,46 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         expect(packs()).toHaveLength(2 * PACKS);
       });
 
+      it("are all kept, though a request for them fails now and then", async () => {
+        cutInto(40);
+        expect((await publish()).status).toBe(0);
+        const before = packs();
+        fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
+        manifest({ audioVersion: 29 });
+        const failures: Record<number, { status: number; body: string }> = {
+          5: { status: 0, body: "" },
+          10: { status: 404, body: "" },
+        };
+        let request = 0;
+        websiteAnswers["audio-packs"] = () => failures[request++];
+        expect((await publish()).status).toBe(0);
+        expect(packs()).toHaveLength(80);
+        expect(packs()).toEqual(expect.arrayContaining(before));
+      });
+
+      it("have the first of two readings, as phones play it, and none in an empty pack", () => {
+        const db = new Database(at("two.db"));
+        db.exec(`CREATE TABLE word_audio (entry_id INTEGER, reading TEXT, audio BLOB);
+          INSERT INTO word_audio VALUES (4, 'わ', CAST('first' AS BLOB)), (4, 'あ', CAST('second' AS BLOB))`);
+        db.close();
+        const [empty, pack] = [...audioPacks(at("two.db"), 3)].map(
+          (bytes) => new Uint8Array(bytes).buffer,
+        );
+        expect(Buffer.from(recordingIn(pack, 4)!).toString()).toBe("first");
+        expect([recordingIn(empty, 4), isWholePack(empty), isWholePack(pack)]).toEqual([
+          null,
+          true,
+          true,
+        ]);
+      });
+
       it("are read back, many at once, and mended if one is not there", async () => {
         cutInto(40);
         let left = 1;
         websiteAnswers["audio-packs"] = () => (left-- > 0 ? { status: 404, body: "" } : undefined);
         const { status, output } = await publish();
         expect({ status, count: packs().length }).toEqual({ status: 0, count: 40 });
-        expect(output).toContain("(1/36) audio-packs: the answer is 404");
+        expect(output).toContain("(1/36) audio-packs-40: the answer is 404");
         fs.rmSync(at("website", "files", packs()[30]));
         websiteAnswers["audio-packs"] = () => undefined;
         expect((await publish()).status).toBe(0);
@@ -497,7 +531,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         websiteAnswers["audio-packs"] = () => ({ status: 200, body: "x" });
         const wrong = await publish();
         expect(wrong.status).toBe(1);
-        expect(wrong.output).toMatch(/audio-packs\.\S+\.0 and 39 more is not what was uploaded/);
+        expect(wrong.output).toMatch(/audio-packs-40\.\S+\.0 and 39 more is not what was uploaded/);
       });
     });
 
