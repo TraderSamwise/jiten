@@ -2530,14 +2530,20 @@ Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither
 | every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
 | 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
 
-The rule was shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
+The first two rows are against master with #273, the others are of the first version, without the uncommon counters and 今. The rule was
+shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
 before as well, and 12 are worse: 端渓, 華山, 養源寺 and 高柏寺.
 
-Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon counters. The first row was seen by the
-rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
+Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon
+counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
 change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
 
 120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse.
+
+**Before a word that older books write with a kana less**, 今始る, a kanji alone is what it is before 始まる. The 159 such words that begin
+with a kanji, in two forms each behind 12 kanji: 22 of 3,816 differ, most by a name, 朝加, or a whole word, 人懐かしい. 時明す, 後明す,
+間明す, 後静る and 朝晴す are read as a name begins, as `beginsInflected` does not know the short spelling. The word behind answers
+as before in all.
 
 A tap takes no measurable time more, though the names are asked also where a longer word wins in the end.
 
