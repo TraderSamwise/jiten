@@ -29,11 +29,9 @@ manifest.course ??= { version: COURSE_VERSION, sizeBytes: fs.statSync(COURSE).si
 const strokes = new Database(STROKES, { fileMustExist: true });
 const hadCourse = emptyStrokesOfCourse(strokes, COURSE);
 strokes.close();
-if (hadCourse)
-  manifest.strokes = {
-    ...manifest.strokes,
-    version: manifest.strokes.version + 1,
-    sizeBytes: fs.statSync(STROKES).size,
-  };
+const sizeBytes = fs.statSync(STROKES).size;
+// The size tells of a run that broke off between the two.
+if (hadCourse || manifest.strokes.sizeBytes !== sizeBytes)
+  manifest.strokes = { ...manifest.strokes, version: manifest.strokes.version + 1, sizeBytes };
 fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2));
 console.log(`Manifest: course v${manifest.course.version}, strokes v${manifest.strokes.version}`);

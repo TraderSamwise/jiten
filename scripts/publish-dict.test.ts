@@ -250,10 +250,26 @@ ${end}
 
   it("refuses a file that changed and kept its version, or went back to one", async () => {
     fs.writeFileSync(at("assets", "dictionary-audio.db"), "NEW dictionary-audio.db");
-    await refuses("dictionary-audio.db is not the published one, though both are v23");
+    await refuses(
+      "dictionary-audio.db is not the published one, though both are v23",
+      "Give it a version above v23",
+    );
     manifest({ extended: { version: 3, sizeBytes: sizeOf("dictionary-extended.db") } });
     fs.writeFileSync(at("assets", "dictionary-audio.db"), "new dictionary-audio.db");
     await refuses("dictionary-extended.db is v3, and v4 is published");
+  });
+
+  it("refuses new audio with a number that apps have stored for the one before", async () => {
+    // They stored the dictionary's version with it.
+    fs.writeFileSync(at("published", MANIFEST), JSON.stringify({ ...BEFORE, version: 28 }));
+    for (const file of ["dictionary.db", "dictionary-mini.db"])
+      fs.copyFileSync(at("assets", file), at("published", file));
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), "NEW dictionary-audio.db");
+    await refuses("Give it a version above v28");
+    manifest({ audioVersion: 24 });
+    await refuses("dictionary-audio.db is v24, and some apps have it as v28.");
+    manifest({ audioVersion: 29 });
+    expect((await publish()).status).toBe(0);
   });
 
   it("refuses to begin if the address does not say what is published", async () => {

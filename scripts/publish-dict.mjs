@@ -120,7 +120,10 @@ async function publishedManifest(address) {
     throw new Refusal(`${url} does not answer (${err.cause?.message ?? err.message}).`);
   });
   // As an upload that broke off leaves it.
-  if (answer.status === 404) return {};
+  if (answer.status === 404) {
+    console.log(`  No ${MANIFEST} there, so the versions are not compared with it.`);
+    return {};
+  }
   if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
   return answer.json().catch(() => {
     throw new Refusal(`${url} is not a manifest.`);
@@ -131,15 +134,21 @@ async function publishedManifest(address) {
 async function filesToUpload(address, manifest) {
   const published = await publishedManifest(address);
   const files = [];
-  for (const { file, of } of FILES) {
+  for (const { file, name, of } of FILES) {
     const [[version], [before]] = [of(manifest), of(published)];
+    // Apps from before the audio had its own version stored the dictionary's with it.
+    const taken = name === "audio" ? Math.max(before, published.version ?? 0) : before;
     if (version < before)
       throw new Refusal(`${file} is v${version}, and v${before} is published. No app goes back.`);
+    if (version > before && version <= taken)
+      throw new Refusal(
+        `${file} is v${version}, and some apps have it as v${taken}. Raise it above.`,
+      );
     if (version === before) {
       const wrong = await whatDiffers(`${address}/${file}`, await hashOfOwn(file));
       if (wrong === ANOTHER)
         throw new Refusal(
-          `${file} is not the published one, though both are v${version}, so no app would fetch it. Raise its version in ${MANIFEST}, or take the published one.`,
+          `${file} is not the published one, though both are v${version}, so no app would fetch it. Give it a version above v${taken} in ${MANIFEST}, or take the published one.`,
         );
       if (wrong && wrong !== NOT_THERE) throw new Refusal(`${address}/${file}: ${wrong}.`);
       if (!wrong) {
