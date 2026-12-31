@@ -94,7 +94,7 @@ jmdict_id,kanji,reading,waller_level,freq_rank,freq_level,audit_level,reason
 1012940,やり取り,やりとり,,1944,4,3,Everyday word
 1264100,言い切る,いいきる,,1946,4,2,Everyday word
 1228230,吸い込む,すいこむ,,1984,4,3,Everyday word
-1392680,前回,ぜんかい,,1987,4,4,Made of basic words and understood from them
+1392680,前回,ぜんかい,,1987,4,3,Goes with 次回 and with 今回 of N3
 1320350,室内,しつない,,2010,4,3,Abstract or formal word of news and work
 1166560,一方的,いっぽうてき,,2036,4,2,Abstract or formal word of news and work
 1528570,民,たみ,,2046,4,1,"Word of written stories, rare in speech"
@@ -323,7 +323,7 @@ jmdict_id,kanji,reading,waller_level,freq_rank,freq_level,audit_level,reason
 1221750,気のせい,きのせい,,3494,4,3,Everyday word
 1548400,頼りない,たよりない,,3496,4,2,Made of basic words and understood from them
 1014340,,アイドル,,3498,4,3,Loanword of everyday life
-1985310,四人,よにん,,3506,4,4,Made of basic words and understood from them
+1985310,四人,よにん,,3506,4,5,First weeks: goes with 三人 of N5
 1334890,十二,じゅうに,,3508,4,4,Made of basic words and understood from them
 1153260,圧倒,あっとう,,3511,4,2,Abstract or formal word of news and work
 1402670,送り込む,おくりこむ,,3515,4,2,Word of news reports
@@ -501,3 +501,529 @@ jmdict_id,kanji,reading,waller_level,freq_rank,freq_level,audit_level,reason
 1001870,お見舞い,おみまい,4,,,4,Visit to someone ill: everyday word
 1621470,都,と,4,,,3,"The Metropolis of Tokyo: met in addresses, not alone"
 1604135,お祭り,おまつり,4,,,4,Festival: the usual form of 祭り in speech
+1529520,無い,ない,,7,5,5,Grammar or set phrase
+2136890,,とする,,17,5,3,Grammar or set phrase
+1217730,顔,かお,,20,5,5,Everyday word
+1008340,,である,,22,5,4,Grammar or set phrase
+2823770,では無い,ではない,,28,5,5,Grammar or set phrase
+2016410,,みたい,,33,5,4,Grammar or set phrase
+1013240,,らしい,,38,5,4,Grammar or set phrase
+1009660,に依る,による,,84,5,3,Grammar or set phrase
+2100900,,となる,,88,5,3,Grammar or set phrase
+1004590,事になる,ことになる,,102,5,4,Grammar or set phrase
+1217700,頑張る,がんばる,,145,5,4,Everyday word
+1004540,事がある,ことがある,,156,5,4,Grammar or set phrase
+2097940,でも無い,でもない,,185,5,3,Grammar or set phrase
+1004550,ことが出来る,ことができる,,187,5,4,Grammar or set phrase
+1449190,当然,とうぜん,,196,5,3,Abstract or formal word of news and work
+2036870,お願い,おねがい,,204,5,5,Everyday word
+1013130,様になる,ようになる,,210,5,4,Grammar or set phrase
+2026790,しか無い,しかない,,226,5,3,Grammar or set phrase
+1604580,見つめる,みつめる,,232,5,3,"Common in speech, but beyond the basics"
+1191080,可能性,かのうせい,,241,5,3,Abstract or formal word of news and work
+1189170,何度,なんど,,244,5,4,Everyday word
+1320230,失礼,しつれい,,274,5,4,Everyday word
+1013120,様にする,ようにする,,278,5,4,Grammar or set phrase
+2215340,事にする,ことにする,,287,5,4,Grammar or set phrase
+1497610,父,ちち,,340,5,5,Everyday word
+1012790,やって来る,やってくる,,354,5,4,Made of basic words and understood from them
+1514990,母,はは,,377,5,5,Everyday word
+1589320,思い,おもい,,423,5,4,Everyday word
+1317340,自ら,みずから,,450,5,2,Abstract or formal word of news and work
+1066710,,スーパー,,458,5,5,Loanword of everyday life
+1301000,三人,さんにん,,499,5,5,Everyday word
+1315710,持ってくる,もってくる,,529,5,4,Made of basic words and understood from them
+1327230,手に入れる,てにいれる,,547,5,3,"Common in speech, but beyond the basics"
+2160680,方がいい,ほうがいい,,579,5,4,Grammar or set phrase
+1499730,風,ふう,,629,5,3,Grammar or set phrase
+1580650,人々,ひとびと,,645,5,4,Made of basic words and understood from them
+1587590,今まで,いままで,,700,5,4,Made of basic words and understood from them
+2585220,事がない,ことがない,,765,5,4,Grammar or set phrase
+1415190,大量,たいりょう,,844,5,3,Abstract or formal word of news and work
+2836285,抑える,おさえる,,850,5,2,Abstract or formal word of news and work
+1396390,全力,ぜんりょく,,853,5,3,"Common in speech, but beyond the basics"
+2106890,その様,そのよう,,867,5,4,Grammar or set phrase
+1011710,,ほら,,893,5,4,Everyday word
+1163420,一緒に,いっしょに,,896,5,5,Everyday word
+1416220,達,たち,,951,5,4,Grammar or set phrase
+1591050,気がつく,きがつく,,974,5,4,Everyday word
+1491520,不可能,ふかのう,,1018,5,3,Abstract or formal word of news and work
+1179810,応える,こたえる,,1081,5,3,Abstract or formal word of news and work
+1585410,儘,まま,,1106,5,4,Grammar or set phrase
+1166600,一本,いっぽん,,1107,5,4,Made of basic words and understood from them
+1345930,傷つける,きずつける,,1115,5,2,"Word of written stories, rare in speech"
+2772730,難い,にくい,,1164,5,4,Grammar or set phrase
+1255940,件,けん,,1181,5,3,Abstract or formal word of news and work
+1483160,彼奴,あいつ,,1190,5,3,Casual speech
+1008030,,つい,,1244,5,3,"Common in speech, but beyond the basics"
+1294180,最大,さいだい,,1254,5,3,Abstract or formal word of news and work
+1163700,一人で,ひとりで,,1290,5,5,Everyday word
+1469800,乃,の,,1372,5,5,Grammar or set phrase
+2028920,,は,,1374,5,5,Grammar or set phrase
+2028990,,に,,1377,5,5,Grammar or set phrase
+2028930,,が,,1379,5,5,Grammar or set phrase
+2029010,,を,,1382,5,5,Grammar or set phrase
+2028980,,で,,1384,5,5,Grammar or set phrase
+2028940,,も,,1388,5,5,Grammar or set phrase
+2089020,,だ,,1389,5,5,Grammar or set phrase
+1002980,,から,,1390,5,5,Grammar or set phrase
+1606620,我が,わが,,1391,5,2,Abstract or formal word of news and work
+2029090,,よ,,1393,5,5,Grammar or set phrase
+2028970,,か,,1396,5,5,Grammar or set phrase
+2029080,,ね,,1403,5,5,Grammar or set phrase
+2029110,,な,,1406,5,4,Grammar or set phrase
+2086960,,って,,1408,5,4,Grammar or set phrase
+2849387,,のだ,,1410,5,4,Grammar or set phrase
+1628500,,です,,1413,5,5,Grammar or set phrase
+2215430,,には,,1418,5,4,Grammar or set phrase
+1928670,,だろう,,1431,5,4,Grammar or set phrase
+1004200,,けど,,1434,5,4,Grammar or set phrase
+2029100,,わ,,1438,5,4,Grammar or set phrase
+1525680,迄,まで,,1442,5,5,Grammar or set phrase
+2086640,,し,,1443,5,4,Grammar or set phrase
+1009470,,なら,,1446,5,4,Grammar or set phrase
+1922760,と言う,という,,1447,5,4,Grammar or set phrase
+2149890,人,にん,,1454,5,5,Everyday word
+2028950,,とは,,1463,5,3,Grammar or set phrase
+2089060,,なんて,,1465,5,3,Grammar or set phrase
+2028960,,や,,1467,5,5,Grammar or set phrase
+1013110,様に,ように,,1471,5,4,Grammar or set phrase
+1459640,乍ら,ながら,,1473,5,4,Grammar or set phrase
+2029000,,へ,,1477,5,5,Grammar or set phrase
+1264330,言い方,いいかた,,1480,4,4,Made of basic words and understood from them
+2029130,,ぞ,,1483,4,3,Casual speech
+1520330,防御,ぼうぎょ,,1484,4,2,"Word of written stories, rare in speech"
+1009610,,にも,,1489,4,4,Grammar or set phrase
+1203280,他に,ほかに,,1492,4,4,Grammar or set phrase
+1008530,,とか,,1501,4,4,Grammar or set phrase
+2029120,,さ,,1503,4,4,Grammar or set phrase
+1009980,,のに,,1504,4,4,Grammar or set phrase
+1378720,生み出す,うみだす,,1507,4,2,Abstract or formal word of news and work
+1315700,持っていく,もっていく,,1528,4,4,Made of basic words and understood from them
+2457920,,ですか,,1530,4,5,First weeks: です and か of N5
+1009970,,ので,,1534,4,4,Grammar or set phrase
+1266890,己,おのれ,,1540,4,1,"Word of written stories, rare in speech"
+1002940,,かな,,1542,4,4,Grammar or set phrase
+2667510,,よね,,1547,4,4,Grammar or set phrase
+1166710,一枚,いちまい,,1549,4,4,Made of basic words and understood from them
+1547510,翌日,よくじつ,,1555,4,3,Everyday word
+1008590,,として,,1560,4,3,Grammar or set phrase
+2122310,,え,,1562,4,4,Grammar or set phrase
+1008420,,でしょう,,1568,4,4,Grammar or set phrase
+1005460,,しか,,1574,4,4,Grammar or set phrase
+1327220,手に入る,てにはいる,,1575,4,3,"Common in speech, but beyond the basics"
+2140410,,なのだ,,1581,4,4,Grammar or set phrase
+1632180,,とも,,1586,4,2,Grammar or set phrase
+2004390,下,もと,,1588,4,3,Grammar or set phrase
+2021030,摂る,とる,,1597,4,2,"A spelling for writing, of a word that is known by another"
+2101420,顔を出す,かおをだす,,1609,4,3,"Common in speech, but beyond the basics"
+1323030,謝罪,しゃざい,,1629,4,2,Abstract or formal word of news and work
+2819990,じゃ無いか,じゃないか,,1633,4,3,Grammar or set phrase
+1010240,許り,ばかり,,1641,4,4,Grammar or set phrase
+1132620,,メール,,1643,4,4,Loanword of everyday life
+2825982,,だろうか,,1658,4,4,Grammar or set phrase
+1310500,上手く行く,うまくいく,,1663,4,3,"Common in speech, but beyond the basics"
+2728330,,よりも,,1680,4,4,Grammar or set phrase
+1009600,に取って,にとって,,1682,4,3,Grammar or set phrase
+1002260,お世話になる,おせわになる,,1684,4,4,Grammar or set phrase
+1612850,熟す,こなす,,1690,4,2,"Common in speech, but beyond the basics"
+1394680,そう言う,そういう,,1693,4,4,Grammar or set phrase
+2143350,,かも,,1699,4,3,Casual speech
+1004410,,こそ,,1702,4,3,Grammar or set phrase
+1979920,貴方,あんた,,1705,4,3,Casual speech
+2683060,,なんです,,1712,4,4,Grammar or set phrase
+1009780,に就いて,について,,1713,4,3,Grammar or set phrase
+1011430,可き,べき,,1727,4,3,Grammar or set phrase
+1373200,数日,すうじつ,,1736,4,3,Everyday word
+1421510,地面,じめん,,1741,4,3,Everyday word
+1001200,,おい,,1742,4,3,Casual speech
+2084840,年,ねん,,1745,4,4,Everyday word
+1289630,困惑,こんわく,,1758,4,2,Abstract or formal word of news and work
+1008920,どう言う,どういう,,1759,4,4,Grammar or set phrase
+1007400,,だったら,,1762,4,3,Grammar or set phrase
+1245050,具体的,ぐたいてき,,1763,4,3,Abstract or formal word of news and work
+1338820,出現,しゅつげん,,1772,4,2,Abstract or formal word of news and work
+1611580,本当に,ほんとうに,,1781,4,4,Everyday word
+1268780,互いに,たがいに,,1791,4,3,Grammar or set phrase
+1002800,,かしら,,1792,4,3,Casual speech
+2837492,,そうです,,1798,4,5,First weeks: the answer to ですか
+1445640,奴,やつ,,1805,4,3,Casual speech
+1416860,誰も,だれも,,1812,4,4,Grammar or set phrase
+1579780,主人,しゅじん,,1819,4,4,Everyday word
+1922770,３０,さんじゅう,,1820,4,4,Everyday word
+1429740,長,ちょう,,1825,4,2,Abstract or formal word of news and work
+1008050,序でに,ついでに,,1826,4,3,Grammar or set phrase
+1524230,魔法,まほう,,1829,4,3,"Known from stories and games, and met in speech as well"
+1378560,生き残る,いきのこる,,1830,4,3,"Common in speech, but beyond the basics"
+1008120,,つつ,,1839,4,2,Grammar or set phrase
+1420110,男女,だんじょ,,1857,4,3,Abstract or formal word of news and work
+1579070,此奴,こいつ,,1861,4,3,Casual speech
+1161310,一回,いっかい,,1864,4,4,Made of basic words and understood from them
+2537250,,しようとする,,1866,4,3,Grammar or set phrase
+2825978,,でしょうか,,1867,4,4,Grammar or set phrase
+1586390,足元,あしもと,,1869,4,3,Everyday word
+1004320,こう言う,こういう,,1873,4,4,Grammar or set phrase
+1580700,人数,にんずう,,1877,4,3,Everyday word
+1542730,夕食,ゆうしょく,,1881,4,3,Everyday word
+1008600,,としても,,1882,4,3,Grammar or set phrase
+1163270,一週間,いっしゅうかん,,1887,4,4,Made of basic words and understood from them
+1264610,限り,かぎり,,1891,4,3,Grammar or set phrase
+1290900,左手,ひだりて,,1905,4,4,Made of basic words and understood from them
+1097870,,バイト,,1916,4,4,Loanword of everyday life
+1311300,私たち,わたしたち,,1921,4,5,First weeks: we
+2861111,為す,なす,,1922,4,2,"Word of written stories, rare in speech"
+1484370,被害者,ひがいしゃ,,1932,4,3,Abstract or formal word of news and work
+1435920,帝国,ていこく,,1948,4,2,"Word of fantasy, court or war, which novels and anime overstate"
+1612700,その物,そのもの,,1950,4,2,Grammar or set phrase
+2246510,無さそう,なさそう,,1955,4,4,Made of basic words and understood from them
+2830519,自分で,じぶんで,,1958,4,4,Made of basic words and understood from them
+1006950,抑,そもそも,,1971,4,2,Abstract or formal word of news and work
+1354770,乗り越える,のりこえる,,1979,4,3,"Common in speech, but beyond the basics"
+1165730,一発,いっぱつ,,1995,4,3,"Common in speech, but beyond the basics"
+1315860,時には,ときには,,1998,4,3,Grammar or set phrase
+1005120,,さえ,,2003,4,3,Grammar or set phrase
+2827091,,すら,,2012,4,1,Grammar or set phrase
+1357220,拭う,ぬぐう,,2013,4,2,"Word of written stories, rare in speech"
+1180360,押し付ける,おしつける,,2021,4,2,"Common in speech, but beyond the basics"
+1541040,有難うございます,ありがとうございます,,2022,4,4,Grammar or set phrase
+1491820,不機嫌,ふきげん,,2029,4,2,"Common in speech, but beyond the basics"
+1853490,心から,こころから,,2030,4,3,"Common in speech, but beyond the basics"
+1009240,どの様,どのよう,,2047,4,4,Grammar or set phrase
+1428390,朝食,ちょうしょく,,2048,4,3,Everyday word
+1610980,何故か,なぜか,,2053,4,3,"Common in speech, but beyond the basics"
+1009800,に対して,にたいして,,2054,4,3,Grammar or set phrase
+1583190,半年,はんとし,,2065,4,4,Made of basic words and understood from them
+1008930,,どうしたの,,2072,4,4,Grammar or set phrase
+1409610,体調,たいちょう,,2077,4,3,Everyday word
+1592410,食らう,くらう,,2079,4,2,"Word of written stories, rare in speech"
+1361140,振り,ぶり,,2081,4,3,Grammar or set phrase
+1447690,東京,とうきょう,,2084,4,4,Everyday word
+2017770,,かい,,2098,4,4,Casual speech
+2087300,か如何か,かどうか,,2107,4,4,Grammar or set phrase
+1611750,見た目,みため,,2115,4,3,Everyday word
+1259660,見捨てる,みすてる,,2122,4,2,"Word of written stories, rare in speech"
+1500840,復讐,ふくしゅう,,2124,4,2,"Word of written stories, rare in speech"
+2234750,訳じゃない,わけじゃない,,2137,4,3,Grammar or set phrase
+1491830,不気味,ぶきみ,,2139,4,2,"Word of written stories, rare in speech"
+1012960,やり方,やりかた,,2140,4,4,Made of basic words and understood from them
+1191750,家,け,,2142,4,3,Grammar or set phrase
+1551310,立ち去る,たちさる,,2144,4,2,"Word of written stories, rare in speech"
+1003500,,キラキラ,,2153,4,3,"Common in speech, but beyond the basics"
+1197610,画面,がめん,,2154,4,3,Everyday word
+1591250,奇跡,きせき,,2158,4,3,"Common in speech, but beyond the basics"
+1432930,通り,どおり,,2162,4,3,Grammar or set phrase
+1538960,只今,ただいま,,2163,4,4,Grammar or set phrase
+1458770,内側,うちがわ,,2164,4,3,"Common in speech, but beyond the basics"
+1337520,祝福,しゅくふく,,2181,4,2,Abstract or formal word of news and work
+2098290,内,ない,,2188,4,3,Grammar or set phrase
+1270210,お陰で,おかげで,,2195,4,4,Grammar or set phrase
+1292400,再開,さいかい,,2202,4,2,Abstract or formal word of news and work
+1452510,同時に,どうじに,,2203,4,3,"Common in speech, but beyond the basics"
+2143090,目が覚める,めがさめる,,2212,4,3,Everyday word
+1721330,最終的,さいしゅうてき,,2215,4,3,Abstract or formal word of news and work
+1595970,制御,せいぎょ,,2218,4,2,Abstract or formal word of news and work
+1102140,,パパ,,2219,4,3,Loanword of everyday life
+1324350,若者,わかもの,,2220,4,3,Everyday word
+1508560,閉じ込める,とじこめる,,2226,4,2,"Word of written stories, rare in speech"
+1489610,表示,ひょうじ,,2229,4,3,Abstract or formal word of news and work
+2109610,あり得ない,ありえない,,2231,4,3,"Common in speech, but beyond the basics"
+2008670,,そうですね,,2233,4,5,First weeks: goes with そうです
+2012540,動き出す,うごきだす,,2234,4,3,Made of basic words and understood from them
+2135520,乍らも,ながらも,,2236,4,2,Grammar or set phrase
+1198770,会長,かいちょう,,2239,4,3,"Word for a thing or person of daily life, but not a basic one"
+1216120,陥る,おちいる,,2240,4,2,"Word of written stories, rare in speech"
+1000440,あの人,あのひと,,2283,4,4,Made of basic words and understood from them
+1318620,自分自身,じぶんじしん,,2297,4,3,Made of basic words and understood from them
+1223650,起き上がる,おきあがる,,2301,4,3,Made of basic words and understood from them
+2858616,,それじゃ,,2327,4,4,Grammar or set phrase
+1402480,走り出す,はしりだす,,2347,4,3,Made of basic words and understood from them
+1004820,これ迄,これまで,,2348,4,3,Made of basic words and understood from them
+1554840,力,りょく,,2354,4,3,Grammar or set phrase
+1328080,手足,てあし,,2356,4,3,Made of basic words and understood from them
+1297300,作り出す,つくりだす,,2360,4,3,Made of basic words and understood from them
+1612030,申し訳ありません,もうしわけありません,,2375,4,3,Grammar or set phrase
+1590550,悲しみ,かなしみ,,2380,4,3,Made of basic words and understood from them
+1315590,持ち込む,もちこむ,,2382,4,3,Made of basic words and understood from them
+1426090,仲良く,なかよく,,2383,4,3,Everyday word
+2057560,訳ではない,わけではない,,2387,4,3,Grammar or set phrase
+1581960,弟子,でし,,2388,4,2,"Word of written stories, rare in speech"
+1373750,寸前,すんぜん,,2389,4,2,"Word of written stories, rare in speech"
+2084000,,になると,,2395,4,3,Grammar or set phrase
+2210140,,まい,,2406,4,2,Grammar or set phrase
+2027100,何れ丈,どれだけ,,2409,4,3,Grammar or set phrase
+1593980,散々,さんざん,,2410,4,2,"Word of written stories, rare in speech"
+1609270,色んな,いろんな,,2415,4,4,Everyday word
+1328210,手渡す,てわたす,,2416,4,3,Made of basic words and understood from them
+1009990,,のみ,,2420,4,3,Grammar or set phrase
+1612810,お手伝い,おてつだい,,2423,4,4,Everyday word
+1009810,に対する,にたいする,,2425,4,3,Grammar or set phrase
+1264890,個人的,こじんてき,,2429,4,3,Abstract or formal word of news and work
+1527150,未だ未だ,まだまだ,,2435,4,4,Everyday word
+2108590,,とく,,2442,4,3,Casual speech
+1316690,次第に,しだいに,,2459,4,3,Abstract or formal word of news and work
+1008510,と言うもの,というもの,,2460,4,3,Grammar or set phrase
+1164050,一斉に,いっせいに,,2471,4,2,Abstract or formal word of news and work
+1318260,自宅,じたく,,2473,4,3,Everyday word
+1222400,気絶,きぜつ,,2476,4,2,"Word of written stories, rare in speech"
+1631830,癖に,くせに,,2477,4,3,Grammar or set phrase
+1853530,真の,しんの,,2478,4,2,Abstract or formal word of news and work
+1188650,何回,なんかい,,2498,4,4,Made of basic words and understood from them
+1188980,何者,なにもの,,2500,4,2,"Word of written stories, rare in speech"
+1368740,人たち,ひとたち,,2519,4,4,Made of basic words and understood from them
+1452340,同行,どうこう,,2521,4,2,Abstract or formal word of news and work
+2038160,誰にも,だれにも,,2537,4,4,Grammar or set phrase
+1593910,晒す,さらす,,2538,4,1,"Word of written stories, rare in speech"
+1612790,可笑しな,おかしな,,2542,4,4,Everyday word
+1264740,個,こ,,2550,4,4,Grammar or set phrase
+1162170,一見,いっけん,,2561,4,2,Abstract or formal word of news and work
+1511690,片手,かたて,,2562,4,3,"Common in speech, but beyond the basics"
+1980660,身につける,みにつける,,2563,4,3,"Common in speech, but beyond the basics"
+2834812,,ぜ,,2564,4,3,Casual speech
+1238420,興味深い,きょうみぶかい,,2586,4,3,"Common in speech, but beyond the basics"
+1528160,魅力的,みりょくてき,,2587,4,3,Abstract or formal word of news and work
+1305950,使い方,つかいかた,,2599,4,4,Made of basic words and understood from them
+2110850,二度と,にどと,,2601,4,3,Grammar or set phrase
+1259950,見当たる,みあたる,,2607,4,2,"Common in speech, but beyond the basics"
+1011900,,ボロボロ,,2610,4,3,"Common in speech, but beyond the basics"
+1165880,一般的,いっぱんてき,,2615,4,3,Abstract or formal word of news and work
+1539180,優雅,ゆうが,,2617,4,1,"Word of written stories, rare in speech"
+1377530,正体,しょうたい,,2619,4,2,"Common in speech, but beyond the basics"
+1535390,目撃,もくげき,,2621,4,2,Word of news reports
+1235240,共有,きょうゆう,,2626,4,2,Abstract or formal word of news and work
+1751200,精神的,せいしんてき,,2631,4,3,Abstract or formal word of news and work
+1259880,見張る,みはる,,2644,4,2,"Word of written stories, rare in speech"
+1215400,間近,まぢか,,2650,4,2,"Word of written stories, rare in speech"
+1009740,に関して,にかんして,,2652,4,3,Grammar or set phrase
+1204860,各,かく,,2655,4,3,Abstract or formal word of news and work
+1543890,余りに,あまりに,,2657,4,3,Grammar or set phrase
+1409540,体重,たいじゅう,,2661,4,3,Everyday word
+1238090,脅威,きょうい,,2670,4,1,Abstract or formal word of news and work
+1009550,に於いて,において,,2675,4,3,Grammar or set phrase
+1317650,自己紹介,じこしょうかい,,2677,4,4,Everyday word
+1012550,,もしもし,,2686,4,4,Everyday word
+1184320,下す,くだす,,2695,4,2,Abstract or formal word of news and work
+2026640,,にしても,,2701,4,2,Grammar or set phrase
+1379870,精一杯,せいいっぱい,,2719,4,3,"Common in speech, but beyond the basics"
+1310100,支援,しえん,,2733,4,2,Abstract or formal word of news and work
+2020680,時,じ,,2735,4,4,Everyday word
+1573370,躊躇,ちゅうちょ,,2739,4,1,"Word of written stories, rare in speech"
+1007070,それ等,それら,,2752,4,3,Grammar or set phrase
+1225490,疑い,うたがい,,2767,4,3,Made of basic words and understood from them
+1257810,捲る,めくる,,2769,4,3,"Common in speech, but beyond the basics"
+1461420,二階,にかい,,2775,4,4,Made of basic words and understood from them
+1315600,持ち出す,もちだす,,2787,4,3,Made of basic words and understood from them
+1472610,敗北,はいぼく,,2788,4,2,Abstract or formal word of news and work
+1386430,説教,せっきょう,,2791,4,2,"Common in speech, but beyond the basics"
+1316470,次回,じかい,,2803,4,3,Everyday word
+1291170,差し込む,さしこむ,,2805,4,2,"Common in speech, but beyond the basics"
+1289160,今頃,いまごろ,,2811,4,3,Everyday word
+1268000,鼓動,こどう,,2818,4,1,"Word of written stories, rare in speech"
+1347680,将軍,しょうぐん,,2832,4,2,"Word of fantasy, court or war, which novels and anime overstate"
+2067900,間,かん,,2838,4,3,Grammar or set phrase
+1010320,薔薇薔薇,バラバラ,,2839,4,3,"Common in speech, but beyond the basics"
+1439170,天使,てんし,,2840,4,3,"Known from stories and games, and met in speech as well"
+2842661,お店,おみせ,,2848,4,5,"The usual form of 店 of N5 in speech, as お酒 is"
+1002640,お返し,おかえし,,2849,4,3,"Common in speech, but beyond the basics"
+1154370,暗闇,くらやみ,,2850,4,3,"Common in speech, but beyond the basics"
+1414300,大声,おおごえ,,2851,4,3,"Common in speech, but beyond the basics"
+1272870,光栄,こうえい,,2877,4,2,"Common in speech, but beyond the basics"
+1606800,割り,わり,,2881,4,3,Grammar or set phrase
+1180590,横たわる,よこたわる,,2882,4,2,"Word of written stories, rare in speech"
+1632160,,となると,,2883,4,2,Grammar or set phrase
+2092660,,たる,,2886,4,1,Abstract or formal word of news and work
+1348880,少しずつ,すこしずつ,,2888,4,4,Made of basic words and understood from them
+1452950,同然,どうぜん,,2889,4,1,Abstract or formal word of news and work
+1523110,本日,ほんじつ,,2890,4,3,Abstract or formal word of news and work
+1491570,不快,ふかい,,2901,4,2,Abstract or formal word of news and work
+1162980,一時的,いちじてき,,2905,4,3,Abstract or formal word of news and work
+2009290,中でも,なかでも,,2921,4,3,Grammar or set phrase
+1462470,二人とも,ふたりとも,,2927,4,4,Made of basic words and understood from them
+1259640,見失う,みうしなう,,2931,4,2,"Word of written stories, rare in speech"
+1464700,日本人,にほんじん,,2939,4,5,First weeks: to say who one is
+1244340,苦しみ,くるしみ,,2944,4,3,Made of basic words and understood from them
+1430100,長年,ながねん,,2945,4,3,"Common in speech, but beyond the basics"
+1441850,伝う,つたう,,2948,4,2,"Word of written stories, rare in speech"
+2037700,機,き,,2952,4,2,Abstract or formal word of news and work
+1524660,毎に,ごとに,,2958,4,3,Grammar or set phrase
+2097680,,だい,,2968,4,4,Casual speech
+1006200,す可き,すべき,,2973,4,3,Grammar or set phrase
+1001970,お仕舞い,おしまい,,2975,4,3,Grammar or set phrase
+2026850,今すぐ,いますぐ,,2979,4,4,Made of basic words and understood from them
+1483980,秘める,ひめる,,2981,4,1,"Word of written stories, rare in speech"
+1232360,拒む,こばむ,,2994,4,1,"Word of written stories, rare in speech"
+1609470,母さん,かあさん,,2999,4,4,Made of basic words and understood from them
+2029070,,なり,,3004,4,1,Grammar or set phrase
+1425050,中途半端,ちゅうとはんぱ,,3011,4,2,"Common in speech, but beyond the basics"
+1420450,知り合う,しりあう,,3013,4,3,"Common in speech, but beyond the basics"
+1008850,と言えば,といえば,,3020,4,3,Grammar or set phrase
+1605230,持ち主,もちぬし,,3028,4,3,"Word for a thing or person of daily life, but not a basic one"
+1219970,幾つか,いくつか,,3033,4,4,Made of basic words and understood from them
+1013100,,ようこそ,,3036,4,4,Grammar or set phrase
+2216900,この前,このまえ,,3040,4,4,Made of basic words and understood from them
+1478730,判明,はんめい,,3053,4,2,Word of news reports
+1451760,同じく,おなじく,,3059,4,3,Grammar or set phrase
+1391630,煽る,あおる,,3073,4,1,"Word of written stories, rare in speech"
+1437680,徹底的,てっていてき,,3075,4,3,Abstract or formal word of news and work
+1521420,僕たち,ぼくたち,,3080,4,4,Made of basic words and understood from them
+1247310,君たち,きみたち,,3087,4,4,Made of basic words and understood from them
+1254810,結婚式,けっこんしき,,3088,4,4,Everyday word
+1415400,第二,だいに,,3089,4,3,Grammar or set phrase
+1217820,顔色,かおいろ,,3105,4,3,Everyday word
+1017070,,アドバイス,,3108,4,3,Loanword of everyday life
+1310870,死者,ししゃ,,3116,4,3,Abstract or formal word of news and work
+1405770,族,ぞく,,3118,4,2,Abstract or formal word of news and work
+1228040,休日,きゅうじつ,,3127,4,3,Everyday word
+1365330,親父,おやじ,,3137,4,3,Casual speech
+2029050,,たら,,3140,4,4,Grammar or set phrase
+1257730,懸命,けんめい,,3153,4,2,Abstract or formal word of news and work
+1003550,,ぎこちない,,3162,4,1,"Word of written stories, rare in speech"
+1391930,繊細,せんさい,,3163,4,2,"Common in speech, but beyond the basics"
+1007360,,だけでなく,,3164,4,3,Grammar or set phrase
+1495580,ついて行く,ついていく,,3172,4,4,Everyday word
+1459820,馴染む,なじむ,,3175,4,2,"Common in speech, but beyond the basics"
+2013800,,ちゃう,,3178,4,3,Casual speech
+1458510,内緒,ないしょ,,3189,4,3,"Common in speech, but beyond the basics"
+1529750,無関係,むかんけい,,3198,4,3,"Common in speech, but beyond the basics"
+2009330,抜き,ぬき,,3206,4,2,Grammar or set phrase
+1407860,多数,たすう,,3210,4,3,Abstract or formal word of news and work
+1610490,父さん,とうさん,,3213,4,4,Made of basic words and understood from them
+1478060,罰,ばつ,,3232,4,3,Abstract or formal word of news and work
+1007270,度に,たびに,,3264,4,3,Grammar or set phrase
+1605620,やり直す,やりなおす,,3268,4,3,"Common in speech, but beyond the basics"
+1602500,吹き出す,ふきだす,,3270,4,2,"Word of written stories, rare in speech"
+2005890,やる気,やるき,,3277,4,3,"Common in speech, but beyond the basics"
+1414410,大騒ぎ,おおさわぎ,,3298,4,3,"Common in speech, but beyond the basics"
+1000390,あっという間に,あっというまに,,3301,4,3,"Common in speech, but beyond the basics"
+1334590,十五,じゅうご,,3303,4,4,Everyday word
+2607690,,よし,,3319,4,3,Casual speech
+1556040,類,るい,,3326,4,2,Abstract or formal word of news and work
+1270040,後半,こうはん,,3327,4,3,Everyday word
+1445650,奴隷,どれい,,3333,4,2,"Word of written stories, rare in speech"
+1576280,一年,いちねん,,3338,4,4,Made of basic words and understood from them
+1161070,一員,いちいん,,3342,4,2,Abstract or formal word of news and work
+2006560,宛,ずつ,,3349,4,4,Grammar or set phrase
+2154810,,さよなら,,3370,4,4,Grammar or set phrase
+1524150,魔女,まじょ,,3383,4,3,"Known from stories and games, and met in speech as well"
+1202260,皆様,みなさま,,3394,4,3,"Word for a thing or person of daily life, but not a basic one"
+1372120,水面,すいめん,,3402,4,2,"Word of written stories, rare in speech"
+2084030,然うすれば,そうすれば,,3404,4,4,Grammar or set phrase
+1004140,,ぐるぐる,,3422,4,3,"Common in speech, but beyond the basics"
+1505420,文字通り,もじどおり,,3424,4,2,Grammar or set phrase
+1116400,,プレイ,,3430,4,3,Loanword of everyday life
+1021680,,イベント,,3434,4,3,Loanword of everyday life
+1588130,打ち明ける,うちあける,,3448,4,2,"Common in speech, but beyond the basics"
+1378840,生涯,しょうがい,,3452,4,2,Abstract or formal word of news and work
+1169210,引き裂く,ひきさく,,3458,4,2,"Word of written stories, rare in speech"
+1293240,再度,さいど,,3463,4,2,Abstract or formal word of news and work
+1413350,大規模,だいきぼ,,3472,4,2,Abstract or formal word of news and work
+1389880,専門,せんもん,,3499,4,4,Everyday word
+1215640,間抜け,まぬけ,,3503,4,2,"Common in speech, but beyond the basics"
+1290680,些細,ささい,,3504,4,2,"Common in speech, but beyond the basics"
+1037710,,カップル,,3505,4,3,Loanword of everyday life
+1495160,不愉快,ふゆかい,,3507,4,2,"Common in speech, but beyond the basics"
+1471430,破滅,はめつ,,3513,4,1,"Word of written stories, rare in speech"
+1570620,罠,わな,,3522,4,2,"Word of written stories, rare in speech"
+1203520,外見,がいけん,,3525,4,2,Abstract or formal word of news and work
+1530880,無謀,むぼう,,3537,4,1,"Word of written stories, rare in speech"
+1281490,荒れる,あれる,,3544,4,2,"Common in speech, but beyond the basics"
+1511810,片方,かたほう,,3545,4,3,"Common in speech, but beyond the basics"
+1381420,青ざめる,あおざめる,,3546,4,2,"Word of written stories, rare in speech"
+1218140,企む,たくらむ,,3551,4,1,"Word of written stories, rare in speech"
+1491790,不器用,ぶきよう,,3560,4,2,"Common in speech, but beyond the basics"
+1043760,,クッキー,,3569,4,4,Loanword of everyday life
+1604830,向こう側,むこうがわ,,3576,4,3,Made of basic words and understood from them
+1249910,兄さん,にいさん,,3580,4,4,Made of basic words and understood from them
+1289840,懇願,こんがん,,3594,4,1,"Word of written stories, rare in speech"
+1468870,年上,としうえ,,3596,4,3,Everyday word
+1531030,無理やり,むりやり,,3597,4,2,"Common in speech, but beyond the basics"
+1305210,仕草,しぐさ,,3602,4,2,"Word of written stories, rare in speech"
+1394010,前方,ぜんぽう,,3605,4,2,Abstract or formal word of news and work
+1416850,誰でも,だれでも,,3610,4,4,Grammar or set phrase
+1354230,上品,じょうひん,,3614,4,3,"Common in speech, but beyond the basics"
+1168910,引き継ぐ,ひきつぐ,,3617,4,2,Abstract or formal word of news and work
+1211370,堪能,たんのう,,3619,4,1,"Word of written stories, rare in speech"
+2231160,お互いに,おたがいに,,3623,4,3,Grammar or set phrase
+1069720,,スタッフ,,3624,4,3,Loanword of everyday life
+1310000,指名,しめい,,3627,4,2,Abstract or formal word of news and work
+1189100,何人,なんにん,,3631,4,5,First weeks: question word with the counter 人 of N5
+1589410,重み,おもみ,,3636,4,2,Abstract or formal word of news and work
+1189250,何年,なんねん,,3637,4,4,Everyday word
+1009250,どの位,どのくらい,,3639,4,4,Grammar or set phrase
+1226620,却下,きゃっか,,3643,4,1,Abstract or formal word of news and work
+1535250,目を通す,めをとおす,,3661,4,2,Grammar or set phrase
+1908750,ほんの少し,ほんのすこし,,3663,4,3,"Common in speech, but beyond the basics"
+1229180,救出,きゅうしゅつ,,3676,4,2,Word of news reports
+1278600,広大,こうだい,,3680,4,2,Abstract or formal word of news and work
+1450870,頭上,ずじょう,,3685,4,2,"Word of written stories, rare in speech"
+1505800,聞き取る,ききとる,,3689,4,3,Made of basic words and understood from them
+1323350,蛇,へび,,3691,4,3,Everyday word
+1328710,狩り,かり,,3692,4,2,"Word of written stories, rare in speech"
+1594750,習得,しゅうとく,,3699,4,2,Abstract or formal word of news and work
+1610620,お気に入り,おきにいり,,3700,4,3,"Common in speech, but beyond the basics"
+1162370,一口,ひとくち,,3703,4,3,"Common in speech, but beyond the basics"
+1327840,手助け,てだすけ,,3705,4,3,"Common in speech, but beyond the basics"
+1001770,お客様,おきゃくさま,,3710,4,4,Everyday word
+1259360,見下す,みくだす,,3721,4,2,"Common in speech, but beyond the basics"
+1560940,狼,おおかみ,,3724,4,2,"Word of written stories, rare in speech"
+1437060,摘む,つむ,,3726,4,2,"Word of written stories, rare in speech"
+1483140,彼氏,かれし,,3741,4,3,"Word for a thing or person of daily life, but not a basic one"
+1553650,両者,りょうしゃ,,3759,4,2,Abstract or formal word of news and work
+2010000,,ゆったり,,3761,4,2,"Common in speech, but beyond the basics"
+1373250,数百,すうひゃく,,3763,4,3,Made of basic words and understood from them
+1464530,日本語,にほんご,,3775,4,5,First weeks: the name of what is learnt
+2170870,何処にも,どこにも,,3776,4,4,Grammar or set phrase
+1286930,国内,こくない,,3779,4,3,Abstract or formal word of news and work
+1307870,子供たち,こどもたち,,3792,4,4,Made of basic words and understood from them
+1307640,姉さん,ねえさん,,3818,4,4,Made of basic words and understood from them
+2083570,中,じゅう,,3820,4,4,Grammar or set phrase
+1140590,,リーダー,,3825,4,3,Loanword of everyday life
+1400330,早朝,そうちょう,,3827,4,3,Everyday word
+1243150,金髪,きんぱつ,,3834,4,3,"Word for a thing or person of daily life, but not a basic one"
+1516570,放課後,ほうかご,,3847,4,3,Everyday word
+1386930,絶頂,ぜっちょう,,3855,4,1,"Word of written stories, rare in speech"
+1352860,上機嫌,じょうきげん,,3864,4,2,"Common in speech, but beyond the basics"
+1612200,汚れ,よごれ,,3871,4,3,Made of basic words and understood from them
+1371830,水着,みずぎ,,3883,4,3,Everyday word
+1318910,自力,じりき,,3889,4,2,Abstract or formal word of news and work
+1777250,定期的,ていきてき,,3891,4,3,Abstract or formal word of news and work
+1312590,試練,しれん,,3894,4,1,Abstract or formal word of news and work
+2008960,,チラリ,,3905,4,2,"Word of written stories, rare in speech"
+1609800,最大限,さいだいげん,,3909,4,2,Abstract or formal word of news and work
+1611010,何十,なんじゅう,,3916,4,3,Everyday word
+1308305,市場,しじょう,,3917,4,4,"Stays: at N3 the page would read it いちば, of N3 and the rarer"
+1563960,傲慢,ごうまん,,3918,4,1,"Word of written stories, rare in speech"
+1606630,わが国,わがくに,,3924,4,2,Abstract or formal word of news and work
+1226550,詰め込む,つめこむ,,3931,4,2,"Common in speech, but beyond the basics"
+1578075,脅かす,おびやかす,,3956,4,4,"Stays, though it is harder: below N4 the page would read it おどかす, the rarer"
+1264350,言うまでもない,いうまでもない,,3964,4,2,Grammar or set phrase
+2600500,その辺,そのへん,,3970,4,3,Everyday word
+1262950,幻想,げんそう,,3972,4,2,"Word of written stories, rare in speech"
+1413610,大嫌い,だいきらい,,3982,4,4,Everyday word
+1429690,飛び上がる,とびあがる,,3984,4,3,Made of basic words and understood from them
+1200330,怪物,かいぶつ,,3985,4,2,"Word of written stories, rare in speech"
+1147870,,ロボット,,3986,4,3,Loanword of everyday life
+2134860,如何にもならない,どうにもならない,,3991,4,2,Grammar or set phrase
+1326930,取り返す,とりかえす,,3997,4,2,"Common in speech, but beyond the basics"
+1156120,委員長,いいんちょう,,4002,4,3,"Word for a thing or person of daily life, but not a basic one"
+1009670,に依ると,によると,,4004,4,3,Grammar or set phrase
+1499310,部員,ぶいん,,4018,4,3,"Word for a thing or person of daily life, but not a basic one"
+2066670,何人か,なんにんか,,4026,4,4,Made of basic words and understood from them
+2096190,,ひょっとして,,4034,4,3,"Common in speech, but beyond the basics"
+1610600,些か,いささか,,4044,4,1,"Word of written stories, rare in speech"
+1212490,感嘆,かんたん,,4071,4,1,"Word of written stories, rare in speech"
+1257720,懸念,けねん,,4073,4,1,Abstract or formal word of news and work
+1360140,寝室,しんしつ,,4078,4,3,Everyday word
+1583670,侮る,あなどる,,4095,4,1,"Word of written stories, rare in speech"
+1444910,途端に,とたんに,,4102,4,3,Grammar or set phrase
+1000220,明白,めいはく,,4105,4,2,Abstract or formal word of news and work
+1123840,,ボス,,4106,4,3,Loanword of everyday life
+1551440,立ち直る,たちなおる,,4108,4,2,"Common in speech, but beyond the basics"
+1378600,生き返る,いきかえる,,4110,4,3,"Common in speech, but beyond the basics"
+1578330,研究所,けんきゅうじょ,,4117,4,3,Abstract or formal word of news and work
+1363390,真意,しんい,,4123,4,1,Abstract or formal word of news and work
+1013310,,わくわく,,4132,4,3,"Common in speech, but beyond the basics"
+1514310,歩き回る,あるきまわる,,4140,4,3,Made of basic words and understood from them
+1535580,目的地,もくてきち,,4141,4,3,Abstract or formal word of news and work
+1175170,駅前,えきまえ,,4153,4,4,Everyday word
+1223970,軌跡,きせき,,6994,3,1,Locus or tracks: written word; it came before 奇跡 for きせき
+1306000,使者,ししゃ,,5717,3,1,Messenger: written word; it came before 死者 for ししゃ
