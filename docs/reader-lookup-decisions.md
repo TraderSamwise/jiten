@@ -2926,6 +2926,32 @@ three changed, all better: 毎年 in 笑うまいとしながら, 見まいと�
 **Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both. もの behind a count, ５０人もの,
 is も and の: JTN-287.
 
+### A phrase that is cut leaves its letters to no word from the side
+
+2026-12-31, a mend of the section above. Once ところを is two words, い, と and こ of あぶないところを spell いとこ 従兄弟, and a tap answered it. The count of JTN-290 had looked only at the first letter of
+each phrase. This time every letter of every phrase that it newly cuts was tapped before and after, 7,712 places in Tatoeba and the books, and each answer read that begins in front of the phrase or
+ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. The wrong ones are refused by the same two lists, `WORD_THAT_IS_CUT` and `NO_WORD_BEGINS`:
+
+- いとこ and かなとこ 金床 before ろ, あぶないところ and 静かなところ, also without を, where they were wrong before;
+- しね 死ね in 仕事だしね and 忙しいしね, but not 早くしね; けだし 蓋し in だけだし and わけだし; しな 品 in わけだしなあ;
+- おか 丘 and かげ 影 in のおかげです. おかげだ had them before, since おかげ is not marked as common and おか is;
+- はな 花 in これはなんですか, and のです on its ん; なんで in なんですって;
+- たとい 仮令 in 会えたということは, ばい 倍 in 行けばいい, いか in いいから, 或る時 in 時間があるときには, 尊き たとき in 出たときには, 意図 in 泣くまいとした;
+- うそ in もうそれで, くそ in とにかくそれは, 過疎 in かそれ, 猛虎 in もうここに, もうす 申す in もうすぐ, てくだ 手管 in きてください;
+- 途に就く in ジャケットについている and あとについて.
+
+| places where a letter answered such a word | places | before JTN-290 | with it | now |
+| ------------------------------------------ | -----: | -------------: | ------: | --: |
+| いところ, a letter with いとこ             |    591 |            211 |     229 |   0 |
+| なところ, a letter with かなとこ           |    342 |             10 |      10 |   0 |
+| おかげ, a letter with おか or かげ         |    347 |             48 |      88 |   5 |
+
+The new conditions themselves were checked the same way: of 2,084 places where one of them applies, as varied as the texts have them, 649 answers changed. All were read. Two were worse, それですっかり and
+あとですっかり, and are mended, and a reader found five more, おととい|うちに, 母がある時こう言った, お加減 in kana, うそのように behind も and いからーめん, mended too.
+
+**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. **Left:** かお in 人達だかおわかり, のけ in 物のけ,
+のに in クラスのものについていけない and ものを in ものをもって.
+
 ### An expression does not begin with the suffix of the word in front
 
 2026-12-31, JTN-284. A tap on 中 in 空気中には answered the expression 中には, なかには, and so did 時には in 試合時には, 君たち in 小林君たち and 中の人 in 江戸中の人, the last two
