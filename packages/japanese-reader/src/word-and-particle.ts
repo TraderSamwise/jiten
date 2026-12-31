@@ -141,14 +141,13 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
 }
 
-/** だけ and a question, これだけどうしても, and not だけど and これ. */
-const DAKE_AND_QUESTION =
-  /^けど(?:こ(?![れのこんう])|う(?![れまちえごけそらみつ])|れ|ん(?!と)|の|ちら|っち)/;
+/** だけど where it is one word for certain, and not だけ and どこ, どう or どきどき. */
+const DAKEDO = /^(?:けれど|けど(?:さ|こ[れのこん]|\P{L}|$))/u;
 /** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
 const RASHII_OR_KEDO =
   /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
-/** ったらしい is a word of its own in ながったらしい and みじめったらしい, and not in だったらしい or しまったらしい. */
-const PAST_IN_KANA = /[ぁ-ゖ](?<!なが|いや|にく|きざ|みじめ|びんぼう?)った$/;
+/** ったらしい is a word of its own in ながったらしい, いやみったらしい and the like, and not in だったらしい or しまったらしい. */
+const PAST_IN_KANA = /[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|びんぼう?)った$/;
 
 /**
  * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
@@ -160,7 +159,7 @@ function cutsRashiiOrKedo(text: string, start: number, end: number): boolean {
     const at = from + match.index;
     const behind = at + match[0].length;
     const front = text.slice(0, at);
-    if (front.endsWith("だ") && DAKE_AND_QUESTION.test(text.slice(at))) continue;
+    if (front.endsWith("だ") && !DAKEDO.test(text.slice(at))) continue;
     if (start > at && start < behind) return true;
     if (start < at && end > at && (end < behind || PAST_IN_KANA.test(front))) return true;
   }
@@ -182,8 +181,11 @@ function cutsYou(text: string, start: number, end: number): boolean {
     return true;
   if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
     return false;
-  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
+  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not. いよう is 居よう behind
+  // a particle and at the start, 家にいような, and the end of an adjective in さむいような.
   if (span.startsWith("ない")) return !/[こそあど]の$/.test(before);
+  if (/^す?い/.test(span)) return /[ぁ-ゖ]$/.test(before) && !/[にでともはがのっ]$/.test(before);
+  if (span.startsWith("せん")) return before.endsWith("ま");
   return /\p{L}$/u.test(before) && !/(?:の|しい)$/.test(before);
 }
 

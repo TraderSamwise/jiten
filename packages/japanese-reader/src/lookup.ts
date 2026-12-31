@@ -2783,8 +2783,17 @@ const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
 /** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
 const isBasicVerb = (entry: ReaderDictEntry) => (entry.jlptLevel ?? 0) >= 4 && entryInflects(entry);
 
-/** Behind these はいる is 入る without its に, and not は and いる: 風呂はいる, but 猫はいる. */
-const PLACE_TO_ENTER = /(?:風呂|湯|プール|トイレ|部屋|教室|店|会社|部活|布団|(?<![㐀-鿿])中)$/;
+/** Behind a place はいる is 入る, 風呂はいる, and はいった is は and 言った only behind a person: 給料はいった. */
+const PLACE_TO_ENTER =
+  /(?:風呂|湯|温泉|海|プール|トイレ|部屋|家|教室|学校|大学|店内?|会社|病院|車|部活|布団|館|(?<![㐀-鿿])中)$/;
+const PERSON =
+  /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|さん|ちゃん|くん|さま|様)$/;
+
+/** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
+function isHaAndIru(span: string, before: string): boolean {
+  if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
+  return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
+}
 
 /**
  * The words that go before a common word as long as they and the particle, counted in reader-lookup-decisions.md: なる
@@ -2906,11 +2915,12 @@ async function tapOnce(
     tapCandidateStartsMidKanjiRun(text, start) &&
     end < (await wordBehindParticle(start + 1)).end;
   // As long as the word behind the particle: になった is に and なった, but である, となる and できた are one. にない is
-  // no 煮ない, nor はこう a form of 履く.
+  // no 煮ない, nor はこう 履こう where the sentence goes on.
   const isOneWord = async (start: number, span: string, isUsual: boolean) => {
-    if (span === "にない" || span === "はこう") return false;
+    if (span === "にない") return false;
+    if (span === "はこう" && /^(?![よかぜとね])\p{L}/u.test(text.slice(start + 3))) return false;
     const isBasicHere = ({ word }: TapCandidate, entry: ReaderDictEntry) =>
-      isBasicVerb(entry) && (word !== "はいる" || PLACE_TO_ENTER.test(text.slice(0, start)));
+      isBasicVerb(entry) && (word !== "はいる" || !isHaAndIru(span, text.slice(0, start)));
     const forms = deinflect(span);
     await prefetch(forms.map(({ word }) => word));
     for (const form of forms) {
