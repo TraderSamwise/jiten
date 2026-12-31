@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
@@ -187,6 +188,40 @@ describe("seedDefaultListsIfNeeded", () => {
       "SELECT value FROM app_flags WHERE key = 'default_vocab_lists_seeded_v2'",
     );
     expect(flag).toBeTruthy();
+  });
+
+  describe.each([
+    ["the website", () => createTestDb()],
+    ["a phone", () => createNativeTestDb()],
+  ])("on %s", (_, makeUserDb) => {
+    test.each([
+      ["the level of its own", true, { "N5 Kanji": "日", "N3 Kanji": "机英" }],
+      ["the level by words, before version 29", false, { "N5 Kanji": "日机", "N4 Kanji": "英" }],
+    ])("lists kanji by %s", async (_, hasColumn, expected) => {
+      const userDb = makeUserDb();
+      const dict = new Database(":memory:");
+      dict.exec(`CREATE TABLE entries (id INTEGER, common INTEGER, priority INTEGER, jlpt_level INTEGER);
+        CREATE TABLE kanji_characters (literal TEXT, grade INTEGER, jlpt_level INTEGER, frequency_rank INTEGER);
+        INSERT INTO kanji_characters VALUES ('日', NULL, 5, 1), ('机', NULL, 5, 2), ('英', NULL, 4, 3), ('嬉', NULL, NULL, 4);`);
+      if (hasColumn)
+        dict.exec(`ALTER TABLE kanji_characters ADD COLUMN jlpt_list_level INTEGER;
+          UPDATE kanji_characters SET jlpt_list_level = CASE literal WHEN '日' THEN 5 WHEN '嬉' THEN NULL ELSE 3 END`);
+      const dictDb = {
+        getAllAsync: async (sql: string, params: unknown[] = []) =>
+          dict.prepare(sql).all(...params),
+      } as unknown as SQLite.SQLiteDatabase;
+      await seedDefaultListsIfNeeded(userDb, dictDb);
+      const made = await userDb.getAllAsync<{ name: string; kanji: string }>(
+        `SELECT l.name, group_concat(e.kanji_literal, '') AS kanji FROM lists l
+         JOIN (SELECT * FROM list_entries ORDER BY position) e ON e.list_id = l.id
+         WHERE l.name LIKE 'JLPT%' GROUP BY l.id`,
+      );
+      expect(Object.fromEntries(made.map((l) => [l.name.replace("JLPT ", ""), l.kanji]))).toEqual(
+        expected,
+      );
+      dict.close();
+      userDb.close();
+    });
   });
 
   test("is idempotent — second call returns false", async () => {

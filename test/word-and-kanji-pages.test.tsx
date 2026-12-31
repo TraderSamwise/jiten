@@ -339,6 +339,19 @@ describe("a kanji page", () => {
     expect(text()).toContain("This kanji could not be loaded.");
   });
 
+  it("shows the level that it is listed by, and before version 29 that by words", async () => {
+    addKanji("机");
+    dict.exec("UPDATE kanji_characters SET jlpt_level = 5");
+    await open(<KanjiDetail literal="机" />);
+    expect(text()).toContain("JLPT N5");
+    cleanup();
+    dict.exec(`ALTER TABLE kanji_characters ADD COLUMN jlpt_list_level INTEGER;
+      UPDATE kanji_characters SET jlpt_list_level = 3`);
+    await open(<KanjiDetail literal="机" />);
+    expect(text()).toContain("JLPT N3");
+    expect(text()).not.toContain("N5");
+  });
+
   it("heads each word with a spelling that has the kanji", async () => {
     addKanji("永");
     addWord(1, ["長い", "永い"], 3);

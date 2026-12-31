@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
@@ -208,16 +209,19 @@ async function seedDefaultLists(
   return seeded;
 }
 
-const readKanjiLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
+async function readKanjiLists(dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> {
+  const level = await listLevelIn(dictDb);
+  return Promise.all(
     KANJI_LIST_DEFS.map(async ({ name, column, value }) => ({
       name,
       rows: await dictDb.getAllAsync<{ literal: string }>(
-        `SELECT literal FROM kanji_characters WHERE ${column} = ? ORDER BY frequency_rank IS NULL, frequency_rank`,
+        `SELECT literal FROM kanji_characters WHERE ${column === "grade" ? column : level} = ?
+         ORDER BY frequency_rank IS NULL, frequency_rank`,
         [value],
       ),
     })),
   );
+}
 
 const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
   Promise.all(
