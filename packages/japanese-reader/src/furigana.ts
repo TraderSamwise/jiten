@@ -43,7 +43,7 @@ import {
   normalizeDigitsToKanji,
   numberInKanji,
 } from "./numerals";
-import { cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
+import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
@@ -72,6 +72,7 @@ import {
   type Usage,
 } from "./usage";
 import {
+  beginsWithHourAndParticle,
   isGreeting,
   isSeveralWordsHere,
   mataAndWord,
@@ -1841,9 +1842,16 @@ export function applyFuriganaToHtml(
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
+        // Of 何時から only the 何時, and no 何時か.
+        if (surface.length > 2 && beginsWithHourAndParticle(surface + textBehind)) continue;
         const mata = mataAndWord(surface);
         if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
           continue;
+
+        // No word goes on over markup, so none cuts a name or a word there.
+        const plain = remaining.slice(0, LONGEST_SURFACE);
+        while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
+        if (!entry.isName && isRareWordCutByWord(surface, plain.join(""), furiganaMap)) continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
@@ -1862,9 +1870,6 @@ export function applyFuriganaToHtml(
         // 数本 is read as 数 and 本 are.
         if (isCount && !entry.asCount) continue;
         if (entry.isName) {
-          // No word goes on over markup, so none cuts a name there.
-          const plain = remaining.slice(0, LONGEST_SURFACE);
-          while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
           const isShown = (word: string, found: FuriganaEntry) =>
             shouldShowFuriganaForSurface([...word], found, kanjiSet, settings);
           if (isNameCutByWord(surface, plain.join(""), entry, furiganaMap, isShown)) continue;
@@ -2044,16 +2049,88 @@ function isCutByWord(
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): boolean {
   for (let from = 1; from < word.length; from++)
-    for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
-      const entry = furiganaMap.get(text.slice(from, to));
-      if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
-      const behind = text.slice(word.length, to);
-      // 発する does not cut 出発 in 出発する.
-      if (isParticleBehindSuffix(behind) || behind === "する") continue;
-      // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
-      if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
-    }
+    if (isCutFrom(from, word, text, furiganaMap)) return true;
   return false;
+}
+
+function isCutFrom(
+  from: number,
+  word: string,
+  text: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  mayEndAt: (to: number) => boolean = () => true,
+): boolean {
+  for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
+    const entry = furiganaMap.get(text.slice(from, to));
+    if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
+    const behind = text.slice(word.length, to);
+    // 発する does not cut 出発 in 出発する.
+    if (isParticleBehindSuffix(behind) || behind === "する" || !mayEndAt(to)) continue;
+    // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
+    if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
+  }
+  return false;
+}
+
+/** する, すぎる, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
+const GOES_ON_BEHIND_NOUN =
+  /^(?:し|する|すれ|すべ|すぎ|すん|せ[ずぬよ]|達|たち|そう|って(?![るたてきも来行]|な[いか]|い[るたてまな]|ほし))/;
+
+/**
+ * What stands right behind a noun in speech and looks like a verb with its last kanji, which has to reach further:
+ * 磨いた in 歯磨いた does, but not 病みたい in 仮病みたい nor 生まず in 学生まずい.
+ */
+const WORD_BEHIND_NOUN = new RegExp(
+  "^(?:くん(?![だで])|くわし|くよくよ|い(?:な[いかく]|ただ|わく|よいよ|かにも|ろいろ)|みたい|みんな|よい|よく|まず|" +
+    "やすい|ついて|たくさん|たっぷり|たかが|きっと|ちが|すっかり|むしろ|むかつ|か)",
+);
+/**
+ * What goes on behind a verb or adjective of one kana: 書く in 字書くの, 降る in 雨降るらしい and 長い in 気長い話, but not
+ * 書く in 申請書ください, 長い in 番長いる nor 住む in 居住むり.
+ */
+const BEHIND_PLAIN_FORM = new RegExp(
+  "^(?:[^ぁ-ゖ]|$|[のがをにはへともでかなやよねさわぞぜしん]|っ(?!ぱい|つい)|けど|けれ|だけ|だろ|まで|まえ|まま|より|ほど|ほう|" +
+    "くらい|ぐらい|ころ|ごろ|ため|たび|つもり|よう|そう|べき|べし|らし|みた|じゃ|わけ)",
+);
+
+/** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
+function mayBeCutByWord(word: string, text: string): boolean {
+  const behind = text.slice(word.length);
+  return (
+    /^\p{Script=Han}{2,}$/u.test(word) &&
+    /^[\p{Script=Han}ぁ-ゖ]/u.test(behind) &&
+    ![...word].some(isOfNumber) &&
+    !GOES_ON_BEHIND_NOUN.test(behind) &&
+    !AFTER_NOUN.test(behind)
+  );
+}
+
+/**
+ * Whether a word that is not common, the start of `text`, is there only by chance: 今彼 in 今彼女, where 彼女 is
+ * the word. What is left in front of that has to be a word too. 瀕 of 瀕死者 is none, so 死者 does not cut 瀕死.
+ */
+function isRareWordCutByWord(
+  word: string,
+  text: string,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): boolean {
+  const entry = furiganaMap.get(word);
+  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  if (isPlaceOnlyWhole(word, entry, furiganaMap)) return false;
+  const behind = text.slice(word.length);
+  const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
+  const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
+  const mayEndAt = (to: number) =>
+    to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
+  // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
+  // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
+  const isFront = (length: number) => {
+    const front = furiganaMap.get(word.slice(0, length));
+    return !!front && (length === 1 || !front.isName);
+  };
+  let from = word.length - 1;
+  while (from > 0 && !isFront(from)) from--;
+  return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
 /** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
@@ -2100,14 +2177,22 @@ function isNameCutByWord(
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
-  // 仙台市内 is 仙台 and 市内. But without its 市 the 大分 in 大分市内 is だいぶ.
-  const stem = PLACE.exec(name)?.[0] ?? "";
-  const alone = furiganaMap.get(stem);
-  const keepsReading = !!alone && entry.reading.startsWith(alone.reading) && isShown(stem, alone);
-  // 一市 in 一市民 is a given name in the table, and no place as 呉市 is.
-  const isPlace = stem.length > 1 || (stem !== "" && !entry.isGivenName);
-  if (isPlace && !keepsReading) return false;
+  if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
   return isCutByWord(name, text, furiganaMap);
+}
+
+/** 大分 in 大分市 is だいぶ without its 市, and 宮城 in 宮城県 きゅうじょう. But 仙台市内 is 仙台 and 市内. */
+function isPlaceOnlyWhole(
+  word: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  isShown: (word: string, entry: FuriganaEntry) => boolean = () => true,
+): boolean {
+  const stem = PLACE.exec(word)?.[0] ?? "";
+  // 一市 in 一市民 is a given name in the table, and no place as 呉市 is.
+  if (stem === "" || (stem.length === 1 && entry.isGivenName)) return false;
+  const alone = furiganaMap.get(stem);
+  return !alone || !entry.reading.startsWith(alone.reading) || !isShown(stem, alone);
 }
 
 /** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
@@ -2121,8 +2206,8 @@ function isWordOutOfCounter(
   );
 }
 
-/** Not 万引き, 万歳, 万能, 億劫, 億万長者 and 兆候. */
-const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能])|億(?![劫万])|兆(?!候))/;
+/** Not 万引き, 万歳, 万能, 万全, 万事, 億劫, 億万長者 and 兆候. */
+const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能全事])|億(?![劫万])|兆(?!候))/;
 /** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
 const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
 
@@ -2194,6 +2279,20 @@ export async function readingOfWhatOnPage(
   return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
 }
 
+/** `isRareWordCutByWord` for a tap. */
+export async function isRareWordCutOnPage(
+  word: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (!mayBeCutByWord(word, text)) return false;
+  return isRareWordCutByWord(
+    word,
+    text.slice(0, LONGEST_SURFACE),
+    await wordsOnPage(text, dictDb, null),
+  );
+}
+
 /** `isNameCutByWord` and `isCountHere` for a tap: 今出 in 今出たところ. `text` begins with the name. */
 export async function isNameCutOnPage(
   before: string,
@@ -2208,7 +2307,9 @@ export async function isNameCutOnPage(
   const words = await wordsOnPage(text, dictDb, extendedDb);
   const entry = words.get(name);
   const near = text.slice(0, LONGEST_SURFACE);
-  if (!entry?.isName) return false;
+  if (!entry) return false;
+  // 日本国 of 日本国内 is a word to the page, and no name because it is cut.
+  if (!entry.isName) return isRareWordCutByWord(name, near, words);
   return (
     isCountHere(before, name, text.slice(name.length), entry) ||
     isNameCutByWord(name, near, entry, words, () => true)
