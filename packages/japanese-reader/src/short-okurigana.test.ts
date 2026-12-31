@@ -244,6 +244,13 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     expect(top.entries[0].kana[0].text).toBe("はじまる");
   });
 
+  it("answers a drag over the end of a noun with the noun", async () => {
+    const drag = async (prefix: string, text: string, suffix: string) =>
+      (await autoSelectionLookup(text, wrap(dict!), wrap(ext!), { prefix, suffix }))[0];
+    expect(await drag("理由を説", "明す", "る")).toMatchObject({ matchedText: "説明する" });
+    expect(await drag("確", "固た", "る証拠")).toMatchObject({ matchedText: "確固" });
+  });
+
   const marked = async (text: string, word: string, reading: string) => {
     const { entry_id } = dict!
       .prepare(

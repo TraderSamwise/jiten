@@ -246,7 +246,8 @@ function entriesADragMayAnswer(
   const after = onPage.slice(word.length);
   if (isSeveralWordsHere(word, before, after)) return [];
   return entriesMeantHere(word, entries, before, after).filter(
-    (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
+    (entry) =>
+      (!isOnlyShort(word) && !neverInflects(entry)) || entryAdmitsTapInflection(candidate, entry),
   );
 }
 
@@ -1756,7 +1757,11 @@ async function lookupWordsOfSelection(
     readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1));
   const isOneWord =
     [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
-  const found = isOneWord ? await lookupOnce(trimmed) : [];
+  const asWritten = { word: trimmed, reasons: [] };
+  const isPartOfNoun =
+    fullSpelling(trimmed) !== null &&
+    (await isEndOfNoun(asWritten, prefix, trimmed + suffix, lookupOnce));
+  const found = isOneWord && !isPartOfNoun ? await lookupOnce(trimmed) : [];
   const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
