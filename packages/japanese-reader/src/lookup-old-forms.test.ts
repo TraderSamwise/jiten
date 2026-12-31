@@ -85,12 +85,8 @@ describe("which of the two answers a tap gets", () => {
           ? answer(written[0], 0, { lookupKind: "name" })
           : answer(spelled[0], 0, { lookupKind: "word" }),
       ]);
-    const [word] = await tapOn("數が", "数が");
-    expect([word.lookupKind, ...word.alternateResults!.map((r) => r.lookupKind)]).toEqual([
-      "word",
-      "word",
-      "name",
-    ]);
+    const kinds = (await tapOn("數が", "数が")).map(({ lookupKind }) => lookupKind);
+    expect(kinds).toEqual(["word", "name"]);
     expect((await tapOn("眞さん", "真さん"))[0].lookupKind).toBe("name");
   });
 
@@ -157,6 +153,7 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["は眞の力", "眞の", "しんの"],
     ["は數が多い", "數", "かず"],
     ["は眞さんだ", "眞", "まこと"],
+    ["は眞樣だ", "眞", "まこと"],
   ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
     const [top] = await autoLookupWithOffset(text, 1, wrap(dict!), wrap(ext!));
     expect(top.matchedText).toBe(span);

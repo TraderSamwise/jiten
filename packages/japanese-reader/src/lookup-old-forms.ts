@@ -56,12 +56,8 @@ export async function tapInOldForms(
   const isBeforeTitle = TITLE.test(
     text.slice((before.matchStart ?? tapOffset) + before.matchedText.length),
   );
-  if (isWordForName && reach >= 0 && !isBeforeTitle) {
-    if (after.matchStart !== before.matchStart || reach > 0) return onPage;
-    const variants = [...(after.alternateResults ?? [after]), before];
-    return [{ ...after, alternateResults: variants }, ...onPage.slice(1)];
-  }
-  // 樂しみ rather than 樂, and 靜か rather than 靜, but 眞 and の are no 真の.
+  if (isWordForName && reach >= 0 && !isBeforeTitle) return [...onPage, before];
+  // 靜か rather than 靜, but 眞 and の are no 真の where 眞 is a word.
   const isWithNo = after.matchedText.endsWith("の");
   return reach > 0 && !isWithNo && after.lookupKind !== "name" ? onPage : asWritten;
 }

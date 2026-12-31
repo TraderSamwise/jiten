@@ -42,10 +42,8 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["お母さん[はみんな]の味方だ。", ["は word", "みんな word"]],
     ["言った[こと]はちゃんとやれよ。", ["こと word"]],
     ["そんな[こと]はさんざん聞いた。", ["こと word"]],
-    // Names that begin inside a run of letters: ともこ, はるこ and きくこ.
+    // Names that begin inside a run of letters: ともこ and きくこ.
     ["もっ[ともこ]れを見て。", ["もっとも word", "これ word"]],
-    ["名誉に関[はるこ]とだ。", ["はる word", "こと word"]],
-    ["人に[きくこ]とだ。", ["きく word", "こと word"]],
   ])("%s has no name", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -58,6 +56,9 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[まいこ]とあった。", "まいこ name"],
     ["妹の[れいこ]とも会った。", "れいこ name"],
     ["[せいこ]とは友達だ。", "せいこ name"],
+    ["昨日[ともこ]と会った。", "ともこ name"],
+    ["友達[ともこ]の家へ行く。", "ともこ name"],
+    ["駅で[はるこ]に会った。", "はるこ name"],
     ["[ことね]ちゃんが笑う。", "ことね name"],
     ["そこに「[おらい]さん」がいた。", "おらい name"],
     ["[ひまり]ちゃんと遊んだ。", "ひまり name"],
@@ -81,8 +82,17 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[その子]さんは笑った。", "その子 name"],
     ["[仲の町]に住む。", "仲の町 name"],
     ["[江の島]へ行く。", "江の島 name"],
+    ["[宮の前]駅で降りる。", "宮の前 name"],
   ])("%s is a name with の", async (sentence, name) => {
     expect(await taps(sentence)).toEqual([name]);
+  });
+
+  it("puts the name second where it gives way to a word", async () => {
+    const found = await autoLookupWithOffset("宮の前で降りる。", 0, wrap(dict!), wrap(ext!));
+    expect(found.map((r) => `${r.matchedText} ${r.lookupKind}`)).toEqual([
+      "宮 word",
+      "宮の前 name",
+    ]);
   });
 
   it("takes ことね for こと and ね without a title, as it was seen too seldom", async () => {

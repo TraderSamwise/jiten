@@ -48,13 +48,15 @@ export const TITLE_BEHIND_NAME =
   /^(?:.(?:さん(?!ざん)|ちゃん(?!と)|くん|氏|殿|市(?![一-龥]))|[^はもと]ちゃんと)/;
 
 /** A title right behind a name. 君 and 様 count here, where the name is no いつも but その子 or 眞. */
-export const TITLE = /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま|[君様氏殿])/;
+export const TITLE = /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま|先生|[君様樣氏殿嬢孃])/;
+/** What stands behind the name of a place, 宮の前駅 and 宮の下温泉. */
+const KIND_OF_PLACE = /^(?:駅|町|村|市|温泉|公園|神社|ホテル)/;
 
 /** その子, この絵, 家の前 and 丘の上: a name of somebody or some place too, but two or three words on a page. */
 const WORDS_WITH_NO = /^(?:[そこあど]の[一-龥]|[一-龥]の[上前後中下間横隣外側目日木巣刃])$/;
 
 export function isWordsWithNo(name: string, after: string): boolean {
-  return WORDS_WITH_NO.test(name) && !TITLE.test(after);
+  return WORDS_WITH_NO.test(name) && !TITLE.test(after) && !KIND_OF_PLACE.test(after);
 }
 
 const KANJI_NUMERALS = new Set([..."一二三四五六七八九十百千万億〇零壱弐参"]);
