@@ -10,16 +10,21 @@ import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_VERSION } from "./dict-version";
 import { CORRECT_JLPT_LEVELS_SQL } from "./jlpt-level-corrections";
 
-/** Level by entry, as the list in the repository has it. */
-const LISTED = new Map(
+const readData = (file: string) =>
   fs
-    .readFileSync(path.resolve(__dirname, "../data/jlpt-words.csv"), "utf-8")
+    .readFileSync(path.resolve(__dirname, "../data", file), "utf-8")
     .trim()
     .split("\n")
     .slice(1)
-    .map(parseCsvLine)
-    .map(([id, , , level]) => [Number(id), Number(level)]),
-);
+    .map(parseCsvLine);
+
+const LIST = readData("jlpt-words.csv");
+/** Level by entry, as the list in the repository has it. */
+const LISTED = new Map(LIST.map(([id, , , level]) => [Number(id), Number(level)]));
+
+/** Words whose level is that of the list only from dictionary 28 on. Goes with that version. */
+const NOT_YET = new Set(readData("jlpt-audit-frequency.csv").map(([id]) => Number(id)));
+const isAsListed = (id: number, level?: number) => NOT_YET.has(id) || LISTED.get(id) === level;
 
 const STONE = 1382440;
 const KOKU = 1382450;
@@ -34,6 +39,29 @@ describe("the list of JLPT levels", () => {
     ["２０", "にじゅう", 1462000, 4, "has the level of ３０, though it has no count"],
   ])("%s %s", (_kanji, _reading, id, level) => {
     expect(LISTED.get(id)).toBe(level);
+  });
+
+  it.each([
+    ["部隊", "ぶたい", 1499430, 2],
+    ["兵", "へい", 2067560, 2],
+    ["陛下", "へいか", 1508740, 1],
+    ["棟", "むね", 1448350, 1],
+    ["コンビニ", "", 1053280, 5],
+    ["迷う", "まよう", 1532710, 4],
+    ["お酒", "おさけ", 1329015, 5],
+  ])("%s %s is as it was read, not as novels have it", (_kanji, _reading, id, level) => {
+    expect(LISTED.get(id)).toBe(level);
+  });
+
+  it("has a word that only frequency put in N5 or N4 among the kept ones, and nowhere else", () => {
+    const from = (wanted: string) => LIST.filter(([, , , , , source]) => source === wanted);
+    expect(from("frequency").filter(([, , , level]) => Number(level) > 3)).toEqual([]);
+    const kept = readData("jlpt-frequency-kept.csv").map(([id, , , , level]) => [id, level]);
+    expect(from("kept").map(([id, , , level]) => [id, level])).toEqual(kept);
+  });
+
+  it("has no level for a mix-up in the published list, これ as the interjection", () => {
+    expect([2216120, 2216210, 2784220, 1394730].filter((id) => LISTED.has(id))).toEqual([]);
   });
 });
 
@@ -69,7 +97,7 @@ describe("the corrected JLPT levels", () => {
   function expectCorrected() {
     const set = levels();
     expect(set.size).toBe(303 + 1);
-    expect([...set].filter(([id, level]) => LISTED.get(id) !== level)).toEqual([]);
+    expect([...set].filter(([id, level]) => !isAsListed(id, level))).toEqual([]);
     expect([STONE, KOKU, MINUTE].map((id) => set.get(id))).toEqual([4, 3, 5]);
     expect(kanji()).toEqual({ 石: 4, 緯: 2, 水: 5 });
   }
@@ -108,7 +136,7 @@ describe.skipIf(!hasDictDb)("the JLPT levels of the built dictionary", () => {
         .raw()
         .all() as [number, number][],
     );
-    expect([...LISTED].filter(([id, level]) => words.get(id) !== level)).toEqual([]);
+    expect([...LISTED.keys()].filter((id) => !isAsListed(id, words.get(id)))).toEqual([]);
 
     const easiest = new Map<string, number>();
     const spellings = db

@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい".split(
     " ",
   ),
 );
@@ -141,9 +141,74 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
 }
 
+/** だけど where it is one word for certain, and not だけ and どこ, どう or どきどき. */
+const DAKEDO = /^(?:けれど|けど(?:さ|こ[れのこん]|\P{L}|$))/u;
+/** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
+const RASHII_OR_KEDO =
+  /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
+/**
+ * ったらしい is a word of its own in ながったらしい, 嫌味ったらしい and 自慢ったらしい, and not in だったらしい, しまったらしい and
+ * 行ったらしい. Of kanji only those of frequent verbs count.
+ */
+const PAST_AND_RASHII =
+  /(?:[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?)|[行言思帰知持買会合待立経打勝取降乗走入使切作送迷撮習違残売払戻通失終貰歌笑洗酔吸誘戦追奪減困登握蹴写移直治渡回止泊])った$/;
+
+/**
+ * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
+ * it stays, as あたらしい only looks so, but not the ったらしい of だったらしい.
+ */
+function cutsRashiiOrKedo(text: string, start: number, end: number): boolean {
+  const from = Math.max(0, start - 3);
+  for (const match of text.slice(from, end + 3).matchAll(RASHII_OR_KEDO)) {
+    const at = from + match.index;
+    const behind = at + match[0].length;
+    const front = text.slice(0, at);
+    if (/だけ$/.test(front + match[0][0]) && !DAKEDO.test(text.slice(at))) continue;
+    if (start > at && start < behind) return true;
+    if (start < at && end > at && (end < behind || PAST_AND_RASHII.test(front))) return true;
+  }
+  return false;
+}
+
+/**
+ * What stands before いよう, 居よう, in 家にいような, このままいような and 仲良くいような. いよう is the end of an adjective in
+ * さむいような, ながいような, おもいような, ふといような and 言いにくいような.
+ */
+const STANDS_BEFORE_IYOU =
+  /(?:[にでのはっ]|(?<!な)が|(?<!お)も|(?<!ふ)と|(?<![にひ])く|まま|きり)$/;
+
+/** An ending and よう that look like a noun: 内容, 多様, 供養, 徳用, 太陽, 無用, 水曜, 専用 and forms of 居る and 強いる. */
+const ENDING_AND_YOU = /^(?:ない|た|く|とく|い|たい|む|う|しい|すい|せん)よう[ぁ-ゖ]*$/;
+
+/**
+ * Whether a span is an ending and the よう of ように, ような or ようだ, ないよう of 忘れないように, or begins or ends
+ * inside よう, 月夜 つくよ of つくような.
+ */
+function cutsYou(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start);
+  if (/[いたるくぐすつぬぶむうん]よ$/.test(before)) return /^う[にだなで]/.test(text.slice(start));
+  const span = text.slice(start, end);
+  if (/^[ぁ-ゖ]+[いたるくぐすつぬぶむうん]よ$/.test(span) && /^う[にだなで]/.test(text.slice(end)))
+    return true;
+  if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
+    return false;
+  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
+  if (span.startsWith("ない")) return !/(?:[こそあど](?:の|んな)|おなじ|しい)$/.test(before);
+  if (span.startsWith("い")) return /[ぁ-ゖ]$/.test(before) && !STANDS_BEFORE_IYOU.test(before);
+  // うすいような and やすいような, but not らいしゅうすいようで, 水曜.
+  if (span.startsWith("すい")) return /(?:や|(?<!ゅ)う)$/.test(before);
+  if (span.startsWith("せん")) return before.endsWith("ま");
+  return /\p{L}$/u.test(before) && !/(?:の|しい)$/.test(before);
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
-  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+  return (
+    reachesIntoQuotedPronoun(text, start, end) ||
+    cutsNounBeforeNai(text, start, end) ||
+    cutsRashiiOrKedo(text, start, end) ||
+    cutsYou(text, start, end)
+  );
 }
 
 const NOUN_IN_FRONT = new RegExp(
@@ -152,7 +217,7 @@ const NOUN_IN_FRONT = new RegExp(
 
 /** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
 export function isParticleBehindNoun(text: string, at: number): boolean {
-  return /[はがもにでと]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
+  return /[はがもにでとの]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
 }
 
 function wordBeforeParticle(text: string): string | null {

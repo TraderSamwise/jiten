@@ -69,8 +69,11 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   // ATTACH the full DB and copy common entries + kanji tables
   miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
-  // Copy common entries and their associated data
-  miniDb.exec(`INSERT INTO entries SELECT * FROM source.entries WHERE common = 1`);
+  // Copy common entries and their associated data, and お酒, which only has a level: the JLPT
+  // lists of a new user are made from this file.
+  miniDb.exec(
+    `INSERT INTO entries SELECT * FROM source.entries WHERE common = 1 OR jlpt_level IS NOT NULL`,
+  );
   miniDb.exec(
     `INSERT INTO kanji SELECT * FROM source.kanji WHERE entry_id IN (SELECT id FROM entries)`,
   );
