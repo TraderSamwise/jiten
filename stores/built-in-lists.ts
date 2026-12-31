@@ -4,6 +4,8 @@ import type { WrappedUserDb } from "@/db/user-db";
 interface BuiltInListsState {
   /** The database whose built-in lists are known to be complete. */
   madeIn: WrappedUserDb | null;
+  /** Also those of the course. */
+  withCourse: boolean;
   /** Goes up when they are to be made anew. */
   clears: number;
   /** Goes up when they are gone themselves, and not only what says that they were made. */
@@ -12,6 +14,7 @@ interface BuiltInListsState {
 
 export const useBuiltInListsStore = create<BuiltInListsState>(() => ({
   madeIn: null,
+  withCourse: false,
   clears: 0,
   deletions: 0,
 }));

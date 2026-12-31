@@ -1,13 +1,16 @@
 /** What the app is told when the AI does not answer. Nothing real is called. */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ verifyToken: vi.fn() }));
+const h = vi.hoisted(() => ({ verifyToken: vi.fn(), getUser: vi.fn(), crowdStoryFor: vi.fn() }));
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
-vi.mock("@clerk/backend", () => ({ verifyToken: h.verifyToken }));
+vi.mock("@clerk/backend", () => ({
+  verifyToken: h.verifyToken,
+  createClerkClient: () => ({ users: { getUser: h.getUser } }),
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 vi.mock("./lib/kanji-lore", () => ({
   glyphOriginFor: async () => null,
-  crowdStoryFor: async () => null,
+  crowdStoryFor: h.crowdStoryFor,
 }));
 
 import { allowUncountedAi } from "../api/_shared/rate-limit";
@@ -42,6 +45,8 @@ beforeEach(() => {
   vi.stubEnv("TURSO_QUOTA_DB_URL", "");
   allowUncountedAi();
   h.verifyToken.mockReset().mockResolvedValue({ sub: "user" });
+  h.getUser.mockReset().mockResolvedValue({ publicMetadata: {} });
+  h.crowdStoryFor.mockReset().mockResolvedValue("a crowd story");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("CLERK_SECRET_KEY", "key");
   vi.stubEnv("OPENAI_API_KEY", "key");
@@ -107,4 +112,25 @@ test("a blank sentence does not cost the user the others", async () => {
   vi.stubGlobal("fetch", async () => Response.json({ output_text: JSON.stringify(result) }));
   const response = await app.request(...request("/api/words/example-sentences", { word: "猫" }));
   expect(await response.json()).toEqual({ result: { examples: [example("猫だ")] } });
+});
+
+test("a story of the crowd is only for an account with the course", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let sent = "";
+  vi.stubGlobal("fetch", async (_: string, { body }: { body: string }) => {
+    sent = body;
+    return Response.json({ output_text: JSON.stringify({ story: "A cat." }) });
+  });
+  const write = async () => {
+    const body = { kanji: "猫", keyword: "cat", primitives: [] };
+    const response = await app.request(...request("/api/kanji/mnemonic", body));
+    expect(await response.json()).toMatchObject({ story: "A cat." });
+    return sent.includes("a crowd story");
+  };
+  expect(await write()).toBe(false);
+  h.getUser.mockRejectedValue(new Error("no answer"));
+  expect(await write()).toBe(false);
+  h.getUser.mockResolvedValue({ publicMetadata: { flags: { rtk: true } } });
+  expect(await write()).toBe(true);
+  expect(h.getUser).toHaveBeenLastCalledWith("user");
 });
