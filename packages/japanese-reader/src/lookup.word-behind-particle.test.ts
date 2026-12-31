@@ -276,6 +276,8 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["火を[けそう]。", ["けそう"]],
     ["すごく[からそう]だ。", ["からそう"]],
     ["来る[かどうか]わからない。", ["かどうか"]],
+    ["工場が[かどうする]。", ["かどうする"]],
+    ["機械は[かどうしている]。", ["かどうしている"]],
     ["本を置いて[おこう]。", ["おこう"]],
     ["赤い[じどうしゃ]が走る。", ["じどうしゃ"]],
     ["いろんな[とどうふけん]がある。", ["とどうふけん"]],
@@ -284,11 +286,11 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["先に食べ[とこう]。", ["とこう"]],
     ["早く[かこう]よ。", ["かこう"]],
     ["思いっきり[なこう]。", ["なこう"]],
-    ["赤い[たいそうふく]を着る。", ["たいそうふく"]],
+    ["赤い[たいそうふく]を着る。", ["たいそうふく", "ふくを着る"]],
     ["楽しい[たいそう]だ。", ["たいそう"]],
     ["ご飯[だそう]か。", ["だそう"]],
   ])("%s keeps its word before う", async (sentence, words) => {
-    expect((await taps(sentence))[0]).toEqual(words[0]);
+    expect(await taps(sentence)).toEqual(words);
   });
 
   it.each(["嫌味", "自慢"])("%sったらしい is as it was", async (noun) => {

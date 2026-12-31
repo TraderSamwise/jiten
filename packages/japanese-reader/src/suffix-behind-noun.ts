@@ -69,8 +69,11 @@ export function suffixOfKanji<T extends ReadWord>(
   return suffixes.find(isRareSuffix) ?? counter?.find(isRareSuffix) ?? null;
 }
 
-/** What a word in front is: one that stands by itself, 昨日, 結局 and 彼女, so that a word follows, or any other. */
-export type FrontKind = "word" | "adverb" | "pronoun";
+/**
+ * What a word in front is: one that stands by itself, 昨日, 結局 and 彼女, so that a word follows, one that is not marked
+ * common, 山中, or any other.
+ */
+export type FrontKind = "word" | "rare" | "adverb" | "pronoun";
 
 export function kindOfFront(entries: readonly Pick<ReadWord, "common" | "senses">[]): FrontKind {
   const isUsually = (tags: RegExp) =>
@@ -80,7 +83,8 @@ export function kindOfFront(entries: readonly Pick<ReadWord, "common" | "senses"
         senses.some(({ partOfSpeech }) => partOfSpeech?.some((tag) => tags.test(tag))),
     );
   if (isUsually(STANDS_ALONE)) return "adverb";
-  return isUsually(/^pn$/) ? "pronoun" : "word";
+  if (isUsually(/^pn$/)) return "pronoun";
+  return entries.some(({ common }) => common) ? "word" : "rare";
 }
 
 /** A length of time or an age. What follows is settled by the counts, ご in 三日後. */
@@ -95,44 +99,104 @@ const COUNT_IN_KATAKANA = /[0-9０-９〇一二三四五六七八九十百千万
 const COUNT_IN_OLD_UNITS = /^[〇一二三四五六七八九十百千万何数幾]+[尺寸段歩丁]$/;
 /** What is a suffix behind a count as well, ２ページ分, 五人中, 一区間 and 百円札, but not 上 in ５メートル上. */
 const SUFFIX_OF_COUNT = /[分中間札]/;
-/** Names of two kanji that end like a time. Those of the first kind are no words, 田中, and the others are, 山中. */
-const NAME_LIKE_TIME = /(?:^|[^々\u4e00-\u9fff])[々\u4e00-\u9fff][中日月秋]$/;
-const NAME_AND_WORD = /^(?:山中|春日|朝日|望月|葉月|皐月|如月|秋月|千秋)$/;
 
-/** What stands right in front of a kanji: a noun, the end of a name, 木 of 鈴木, a count, an adverb or a pronoun. */
-export type Front = "noun" | "kanji" | "count" | "adverb" | "pronoun" | null;
+/** What stands right in front of a kanji: a noun, a count, an adverb or a pronoun. For 君 a name is a noun too. */
+export type Front = "noun" | "count" | "adverb" | "pronoun" | null;
 
 /** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
-export function wordsInFrontOfKanji(before: string): string[] {
+function wordsInFrontOfKanji(before: string): string[] {
   if (!/[々\u4e00-\u9fff\u3400-\u4dbf]$/.test(before)) return [];
   const longest = Math.min(LONGEST_FRONT, before.length);
   return Array.from({ length: longest }, (_, i) => before.slice(i - longest));
 }
 
-export function frontOfKanji(before: string, kindOf: (word: string) => FrontKind | null): Front {
+type KindOf = (word: string) => FrontKind | null;
+
+/** The words that decide what stands in front of `kanji`. For 君 also those that end one kanji before. */
+export function wordsAskedInFront(before: string, kanji: string): string[] {
+  const inFront = wordsInFrontOfKanji(before);
+  return kanji === "君" ? [...inFront, ...wordsInFrontOfKanji(before.slice(0, -1))] : inFront;
+}
+
+const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
+
+/** Names that stay names though a word may reach across their front: 本朝 in 山本朝日 and 晩春 in 昨晩春日. */
+const DAY_OR_MONTH_AS_NAME = /(?:[春朝]日|[秋望葉水如皐観]月)$/;
+
+/** Whether a common word reaches across the front of the last two kanji: 旅行 in 旅行中 and 出産 in 出産日. */
+function isWordAcross(before: string, kindOf: KindOf): boolean {
+  if (!/\p{Script=Han}{3}$/u.test(before) || DAY_OR_MONTH_AS_NAME.test(before)) return false;
+  const across = kindOf(before.slice(-3, -1));
+  return across !== null && across !== "rare";
+}
+
+/**
+ * Whether a name ends like a time: two kanji that are in no word together, 田中, or in one that is not common, 山中 and
+ * 越前. 正月, 元日 and 食後 are common, and so are three names.
+ */
+function isNameLikeTime(before: string, word: string, kindOf: KindOf): boolean {
+  if (word.length === 1) return /[中日月秋末]/.test(word) && TWO_KANJI.test(before);
+  if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word) || isWordAcross(before, kindOf)) return false;
+  return kindOf(word) === "rare" || /^(?:望月|野中|朝日)$/.test(word);
+}
+
+/** 吾 is one too, but mostly the end of a name, 健吾君. */
+const isPronoun = (word: string, kind: FrontKind | null) =>
+  kind === "pronoun" && (word.length > 1 || /[僕俺私彼誰]/.test(word));
+
+/** What 君 is きみ behind, tagged as an adverb or not: 今君, 皆君, 食事前君, 晩ご飯何君が and 本当君は. But not 健次君. */
+const BEFORE_KIMI = /(?:(?<!\p{Script=Han})次|[今昔昼皆又亦只前後末何数幾]|最初|本当|唯一)$/u;
+/** Adverbs of one kanji that are given names. */
+const NAME_AND_ADVERB = /^[誠純実真凛凜直尚]$/;
+
+/**
+ * 君 is くん behind any kanji, as names are in no dictionary of words, 浩之, or end in a word that is another one there,
+ * 健一 and 竹内. But not behind what stands alone, 昨日君, or a number that no other kanji is in front of, 二十君.
+ */
+function frontOfKun(before: string, word: string, kindOf: KindOf): Front {
+  if (isNameLikeTime(before, word, kindOf)) return "noun";
+  if (BEFORE_KIMI.test(before) || TIME_OR_MEASURE.test(before)) return "adverb";
+  const kind = kindOf(word);
+  if (isPronoun(word, kind)) return "pronoun";
+  const mayEndName = word.length === 1 && /\p{Script=Han}.$/u.test(before);
+  if (kind === "adverb" && !mayEndName && !NAME_AND_ADVERB.test(word)) return "adverb";
+  if (countOf(word)) return null;
+  const beforeNumber = [...before].reverse().find((char) => !isOfNumber(char)) ?? "";
+  return /\p{Script=Han}/u.test(beforeNumber) ? "noun" : null;
+}
+
+export function frontOfKanji(before: string, kanji: string, kindOf: KindOf): Front {
+  const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null) ?? "";
+  const kind = kindOf(word);
+  if (kanji === "君" && /\p{Script=Han}$/u.test(before) && !LENGTH_OF_TIME.test(before))
+    return frontOfKun(before, word, kindOf);
   if (isOfNumber(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
   // One katakana is a particle in old texts, 二時ノ間ニ.
   const [katakana = ""] = KATAKANA_IN_FRONT.exec(before) ?? [];
   if (COUNT_IN_KATAKANA.test(before)) return "count";
   if (katakana) return katakana.length > 1 ? "noun" : null;
-  const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null);
   if (!word) return null;
-  const kind = kindOf(word);
-  const isName = word.length === 1 ? NAME_LIKE_TIME.test(before) : NAME_AND_WORD.test(word);
-  if (isName) return "kanji";
+  if (/^[中日月秋]$/.test(word) && TWO_KANJI.test(before)) return null;
   if (kind === "adverb") return "adverb";
   if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;
-  // 吾 is one too, but mostly the end of a name, 健吾君.
-  if (kind === "pronoun" && (word.length > 1 || /[僕俺私彼誰]/.test(word))) return "pronoun";
-  return word.length > 1 ? "noun" : "kanji";
+  if (isPronoun(word, kind)) return "pronoun";
+  return word.length > 1 ? "noun" : null;
 }
 
-/** Whether a kanji is a suffix behind `front`. Behind the last kanji of a name only 君 is, 鈴木君. */
+/** 郎君, 夫君 and 遊君 are words, but the name goes before 君 in 太郎君, 和夫君 and 小鳥遊君. Not in 御夫君. */
+const END_OF_NAME_AND_KUN = /(?!御)\p{Script=Han}[郎夫二美人明大忠仁遊]君$/u;
+
+/** Whether a word is only the end of a name and 君, or a name one and 君: nobody was seen with ひろきみ for 博君. */
+export function isNameAndKun(before: string, word: string, isName = false): boolean {
+  if (word.length !== 2 || word[1] !== "君") return false;
+  return isName ? !/[淀犬]/.test(word) : END_OF_NAME_AND_KUN.test(before + word);
+}
+
 function isSuffixBehind(front: Front, kanji: string): boolean {
   if (front === "count") return SUFFIX_OF_COUNT.test(kanji);
   if (front === "pronoun") return kanji === "側";
-  return front === "noun" || (front === "kanji" && kanji === "君");
+  return front === "noun";
 }
 
 /** How 中 is read behind a place, a season or a time, where it is neither なか nor what it is behind other nouns. */
