@@ -290,7 +290,7 @@ export function beginsWithEnding(before: string, span: string): boolean {
  */
 const THIS_PERIOD_OR_EVENT = new RegExp(
   "^(?:学期|学年|任期|四半期(?!決算)|中間期|[上下]期|(?:事業|会計)年度|大戦(?![略闘争])|大会(?![社議場])|会期|" +
-    "定例会(?![議見])|(?:臨時|通常)国会)(?![中末](?:だ|です|でし|であ|じゃ|な[のん]|[。！？]|$))",
+    "定例会(?![議見])|(?:臨時|通常)国会)(?![中末](?:だ(?![けっ])|です|でしょ|であ[るり]|じゃ|な[のん]|ね|かな|らし|[。！？」』…]|$))",
 );
 
 /** How 今 is read where it is "this" and no word with what follows. The furigana and a tap ask it. */

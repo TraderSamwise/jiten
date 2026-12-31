@@ -64,6 +64,8 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["100|元札を出した。", "元 げん"],
     ["花が20|種植えてある。", "種 しゅ"],
     ["ぶどうを二|房買った。", "房 ふさ"],
+    ["140|字以内で書け。", "字 じ"],
+    ["うちは二|猫飼っている。", "猫 ねこ"],
   ])("is a suffix or a counter behind a noun or a number: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
   });
@@ -105,6 +107,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["国会は|今会期中である。", "今 いま"],
     ["|今学期末だから忙しい。", "今 いま"],
     ["|今大会中止を決めた。", "今 こん"],
+    ["|今大会中だけで三得点を挙げた。", "今 こん"],
     ["|今学期末で退職する。", "今 こん"],
     ["|今四半期決算の締めだ。", "今 いま"],
     ["|今大会社に勤めている。", "今 いま"],

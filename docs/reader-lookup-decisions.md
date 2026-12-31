@@ -2501,9 +2501,9 @@ this order (`usualWordOfLoneKanjiFirst`):
 
 - **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, behind a number or a noun a suffix, 中 in
   会議中話す, and else a prefix, 数 in 数羽飛ぶ. Only where that spelling of it is common, so こん is none and 今出発 has いま. Behind a
-  number a word that is read on need not be common, a counter first: ２杯飲む is はい, not さかずき, and 20種植える しゅ. It has to be the
-  kanji's own word, 条 じょう and not すじ, 筋, 基 き and not もと, 元. 100元 is げん and 20種 しゅ, both by name, as the words tagged as
-  counters are もと, of plants, and くさ.
+  number a word that is read on, by the readings of the kanji, need not be common, a counter first: ２杯飲む is はい, not さかずき. It
+  has to be the kanji's own word, 条 じょう and not すじ, 筋, 基 き and not もと, 元. It goes before a suffix that is read kun, 字 じ in
+  140字以内, not あざ. 100元 is げん and 20種 しゅ, both by name, as the words tagged as counters are もと, of plants, and くさ.
 - **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
   kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
   間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
@@ -2528,8 +2528,8 @@ Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither
 
 | Tatoeba, right entry first                     | before |  after | won | lost |
 | ---------------------------------------------- | -----: | -----: | --: | ---: |
-| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,828 | 788 |    7 |
-| the same in automatic mode, as readers have it |  1,034 |  1,796 | 769 |    7 |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,830 | 788 |    5 |
+| the same in automatic mode, as readers have it |  1,034 |  1,798 | 769 |    5 |
 | every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
 | 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
 
@@ -2542,8 +2542,9 @@ counters. The first row was seen by the rule's author, so half of all places in 
 change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
 
 120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse. A second reader's sentences found 条, 元,
-弾 and 基 worse than before, hence the kanji's own word. The 209 counters of one kanji in the counter table, behind 12 and 三 each: 229 of
-418 have the reading of the table before, 343 after. Of the counters only 腰 is lost. 袋 is たい, as in the table, and was ふくろ, which is said as well.
+弾, 基 and 字 worse than before, hence the kanji's own word and its own readings. The 209 counters of one kanji in the counter table,
+behind 12 and 三 each: 266 of 418 have the reading of the table before, 381 after, and none is lost. All 1,181 common kanji and
+counters behind 20: 119 change, read one by one. 袋 is たい, as in the table, and was ふくろ, which is said as well, and 棟 is むね, was とう.
 
 **Before a word that older books write with a kana less**, 今始る, a kanji alone is what it is before 始まる. The 159 such words that begin
 with a kanji, in two forms each behind 12 kanji: 22 of 3,816 differ, most by a name, 朝加, or a whole word, 人懐かしい. 時明す, 後明す,
@@ -2559,7 +2560,7 @@ A tap takes no measurable time more, though the names are asked also where a lon
 - **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
 - **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
 
-In modern sentences 2 of the 7 lost are 高, 高関税, and 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
+In modern sentences the 5 lost are 高関税, 高福祉政策, 仏政府, 三対一 and 二三十分時間. 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
 another name: なが, もと and さと.
 
 Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 仏大統領,
@@ -2571,7 +2572,7 @@ Also worse in modern sentences, a few each: **a prefix that is not marked as com
 **Rejected:**
 
 - **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
-- **No word as a counter that is a noun first**, for 元: 房, 冠 and 腰 lose ふさ, かんむり and こし.
+- **No word as a counter that is a noun first**, for 元: バナナ二房 loses ふさ.
 - **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
 - **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
 - **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.

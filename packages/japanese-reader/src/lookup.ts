@@ -474,11 +474,12 @@ function affixBeforeKanji(
   entries: ReaderDictEntry[],
   kanji: string,
   before: string,
-  kunReadings: ReadonlySet<string>,
+  { readingsOn, readingsKun }: NonNullable<KanjiReadingRecord>,
 ): ReaderDictEntry | null {
   const has = (tag: RegExp) => (entry: ReaderDictEntry) =>
     entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
-  const isReadOn = ({ kana }: ReaderDictEntry) => !kunReadings.has(kana[0]?.text ?? "");
+  const onReadings = new Set(readingsOn.map((reading) => toHiragana(reading)));
+  const isReadOn = ({ kana }: ReaderDictEntry) => onReadings.has(toHiragana(kana[0]?.text ?? ""));
   const pick = (some: ReaderDictEntry[]) => some.find(isReadOn) ?? some[0] ?? null;
   const common = entries.filter((entry) => isCommonWordFor(entry, kanji));
   const isCounted = isOfNumber(before.slice(-1));
@@ -492,16 +493,18 @@ function affixBeforeKanji(
   const counter = isCounted && pick(common.filter(isCounter));
   if (counter) return counter;
   const suffixes = common.filter(has(/^(n-)?suf$/));
-  const usual = wordOfLoneKanji(entries, kanji, kunReadings);
+  const usual = wordOfLoneKanji(entries, kanji, bareKunReadings(readingsKun));
   if (usual && suffixes.includes(usual) && !suffixes.some(isSuffix)) return usual;
-  if (suffixes.length > 0 || !isCounted) return pick(suffixes);
+  if (!isCounted) return pick(suffixes);
   // 条 is a rare spelling of すじ, which is common, and じょう is its own word.
   const own = entries.filter((entry) => entry.kanji[0]?.text === kanji);
   const read = own.filter(isReadOn);
   return (
+    suffixes.find(isReadOn) ??
     common.find(isReadOn) ??
     read.find(isCounter) ??
     read[0] ??
+    suffixes[0] ??
     own.find(isCounter) ??
     common[0] ??
     null
@@ -581,7 +584,7 @@ async function usualWordOfLoneKanjiFirst(params: {
     const asThis = readingOfThis(matchedText, after);
     const rather =
       (asThis && entries.find(({ kana }) => kana[0]?.text === asThis)) ||
-      affixBeforeKanji(entries, matchedText, before, kunReadings) ||
+      affixBeforeKanji(entries, matchedText, before, record) ||
       (extDb && (await wordInName(entries, matchedText, after, dictDb, extDb)));
     if (rather) return [rather, ...entries.filter((entry) => entry !== rather)];
   }
