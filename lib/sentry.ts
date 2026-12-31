@@ -12,12 +12,14 @@ import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { env } from "./env";
 import { APP_VERSION } from "./version";
 
-/** For each device, and the same error once. */
+/** For each device. The same error counts once. */
 export const MAX_REPORTS_A_DAY = 10;
 const REPORTS_KEY = "jiten_error_reports";
 const MAX_CAUSES = 3;
 const MAX_FRAMES = 30;
 const LONGEST_LINE = 300;
+/** Some hold a whole book. */
+const LONGEST_MESSAGE = 1000;
 
 /** Where an error was caught. A new place has to be named here. */
 export const TAGS = {
@@ -81,13 +83,13 @@ export const KNOWN_WORDS = [
   /createSyncAccessHandle/,
   /Access Handles cannot be created/,
   /Invalid VFS state/,
+  /JSON Parse error/,
+  /is not valid JSON/,
   /Error code \d{1,3}\b/,
   /HTTP(?: status)? \d{3}\b/,
   /Minified React error #\d{1,3}\b/,
   /Maximum update depth exceeded/,
   /Maximum call stack size exceeded/,
-  /JSON Parse error/,
-  /is not valid JSON/,
   /Cannot read propert/,
   /is not an object/,
   /is not a function/,
@@ -108,17 +110,18 @@ interface Frame {
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
-/**
- * The file of a frame, if it is the app's. Phones run one, whose path names the installation, and
- * which has no ending on Android after an update. Frames of Hermes itself have a name only.
- */
-function fileOf(path: string): string | null {
-  if (Platform.OS !== "web") return path.includes("/") ? "app:///main.jsbundle" : null;
-  const [, file] = /\/_expo\/static\/js\/web\/([\w-]{1,40}-[0-9a-f]{32}\.js)$/.exec(path) ?? [];
-  return file ? `app:///${file}` : null;
-}
+/** Where the app's own bundle lies: that of the build, and that of an update. */
+const ON_PHONES =
+  /^ {4}at (?:async )?(.+) \((?:address at )?(?:index\.android\.bundle|.*\/main\.jsbundle|.*\/\.expo-internal\/[\w.-]+):(\d{1,9}):(\d{1,9})\)$/;
+/** `at name (file:1:2)` of Chrome, or `name@file:1:2`. */
+const ON_THE_WEBSITE =
+  /[@( ]https?:\/\/[\w.:-]+\/_expo\/static\/js\/web\/[^/]*-([0-9a-f]{32})\.js:(\d{1,9}):(\d{1,9})\)?$/;
 
-/** Reads `at name (address at file:1:2)` of Hermes, `at name (file:1:2)` of Chrome and `name@file:1:2`. */
+/**
+ * The lines of a stack that are in the app's code. No name of a file, as its path names the
+ * installation, and on the website none of a function: they are minified there, and Chrome puts
+ * in the key under which a function is kept.
+ */
 function framesOf(stack: string, message: string): Frame[] {
   // The message comes first in most of them, and can have lines that look like a stack.
   const lines = (/:\d+:\d+/.test(message) ? stack.split(message).join("\n") : stack).split("\n");
@@ -126,18 +129,14 @@ function framesOf(stack: string, message: string): Frame[] {
   for (const line of lines) {
     if (frames.length === MAX_FRAMES) break;
     if (line.length > LONGEST_LINE) continue;
-    const [, before, line_, column] = /^(.*):(\d{1,9}):(\d{1,9})\)?$/.exec(line.trim()) ?? [];
-    if (!before) continue;
-    const filename = fileOf(before);
-    if (!filename) continue;
-    // On the web names are minified, and Chrome puts in the key under which a function is kept.
-    const [, name] =
-      (Platform.OS !== "web" && /^at (?:async )?([A-Za-z_$][\w$]{0,60}) \(/.exec(before)) || [];
+    const isWeb = Platform.OS === "web";
+    const [, name, lineno, colno] = (isWeb ? ON_THE_WEBSITE : ON_PHONES).exec(line) ?? [];
+    if (!lineno) continue;
     frames.push({
-      filename,
-      ...(name ? { function: name } : {}),
-      lineno: Number(line_),
-      colno: Number(column),
+      filename: isWeb ? `app:///${name}.js` : "app:///main.jsbundle",
+      ...(!isWeb && /^[A-Za-z_$][\w$]{0,60}$/.test(name) ? { function: name } : {}),
+      lineno: Number(lineno),
+      colno: Number(colno),
     });
   }
   return frames.reverse();
@@ -145,12 +144,13 @@ function framesOf(stack: string, message: string): Frame[] {
 
 function describe(err: unknown) {
   const { name, message, stack } = (err ?? {}) as Partial<Record<keyof Error, unknown>>;
-  const words = textOf(message) || textOf(err);
+  const words = (textOf(message) || textOf(err)).slice(0, LONGEST_MESSAGE);
   const known = KNOWN_WORDS.map((pattern) => pattern.exec(words)?.[0]).find(Boolean);
+  const frames = framesOf(textOf(stack), textOf(message));
   return {
     type: NAMES.has(textOf(name)) ? textOf(name) : "Error",
     value: known ?? "(not sent)",
-    stacktrace: { frames: framesOf(textOf(stack), textOf(message)) },
+    ...(frames.length > 0 ? { stacktrace: { frames } } : {}),
   };
 }
 
@@ -164,7 +164,7 @@ function withCauses(err: unknown): unknown[] {
   return all;
 }
 
-function reportOf(err: unknown, tags: Tags) {
+function reportOf(errors: unknown[], tags: Tags) {
   const known = Object.entries(TAGS).flatMap(([key, values]) => {
     const value = tags[key as keyof Tags];
     return value && (values as readonly string[]).includes(value) ? [[key, value]] : [];
@@ -182,14 +182,14 @@ function reportOf(err: unknown, tags: Tags) {
     contexts:
       Platform.OS === "web" ? {} : { os: { name: Platform.OS, version: `${Platform.Version}` } },
     // Sentry wants the first cause first.
-    exception: { values: withCauses(err).map(describe).reverse() },
+    exception: { values: errors.map(describe).reverse() },
     // Else it would take the internet address from the connection.
     sdk: { name: "jiten", version: "1", settings: { infer_ip: "never" } },
   };
 }
 
 const addressOf = (dsn: string) => {
-  const [, server, key, project] = /^(https?:\/\/)(\w+)@([\w.:-]+\/\d+)$/.exec(dsn) ?? [];
+  const [, server, key, project] = /^(https?:\/\/)(\w+)@([\w.:-]+\/\d+)\/?$/.exec(dsn.trim()) ?? [];
   if (!server) return null;
   const [host, id] = project.split("/");
   return `${server}${host}/api/${id}/envelope/?sentry_key=${key}&sentry_version=7`;
@@ -208,12 +208,19 @@ async function readReported(day: string): Promise<string[]> {
   }
 }
 
-/** A device that cannot keep the count sends nothing: a page that loads again and again would. */
-async function send(address: string, day: string, error: string, report: { event_id: string }) {
+/**
+ * Counts an error, and says whether it is to be sent. A device that cannot keep the count sends
+ * nothing: a page that loads again and again would send without end.
+ */
+async function count(day: string, error: string): Promise<boolean> {
   const reported = await readReported(day);
-  if (reported.length >= MAX_REPORTS_A_DAY || reported.includes(error)) return;
+  if (reported.length >= MAX_REPORTS_A_DAY || reported.includes(error)) return false;
   await AsyncStorage.setItem(REPORTS_KEY, JSON.stringify({ day, errors: [...reported, error] }));
-  await fetch(address, {
+  return true;
+}
+
+const send = (address: string, report: { event_id: string }) =>
+  fetch(address, {
     method: "POST",
     body: [{ event_id: report.event_id }, { type: "event" }, report]
       .map((part) => JSON.stringify(part))
@@ -224,24 +231,36 @@ async function send(address: string, day: string, error: string, report: { event
     // The page may be about to load again because of this very error.
     keepalive: true,
   });
-}
 
 let handled = { day: "", errors: new Set<string>() };
-let sending = Promise.resolve();
+/** A failed query is reported where it fails, and is thrown on to whoever asked for it. */
+const reported = new WeakSet<object>();
+let counting = Promise.resolve();
 
 /** Reports an error. Nothing of what it says is sent, so what matters has to be in a tag. */
 export function captureException(err: unknown, { tags = {} }: { tags?: Tags } = {}) {
   try {
     const address = env.SENTRY_DSN && !__DEV__ ? addressOf(env.SENTRY_DSN) : null;
     if (!address) return;
-    const report = reportOf(err, tags);
-    const error = JSON.stringify([report.tags, report.exception.values]);
     const day = today();
     if (handled.day !== day) handled = { day, errors: new Set() };
-    if (handled.errors.size >= MAX_REPORTS_A_DAY || handled.errors.has(error)) return;
+    if (handled.errors.size >= MAX_REPORTS_A_DAY || isClosedUserDbConnectionError(err)) return;
+    const errors = withCauses(err);
+    const objects = errors.filter((one) => typeof one === "object" && one !== null) as object[];
+    if (objects.some((one) => reported.has(one))) return;
+    objects.forEach((one) => reported.add(one));
+
+    const report = reportOf(errors, tags);
+    const error = JSON.stringify([report.tags, report.exception.values]);
+    if (handled.errors.has(error)) return;
     handled.errors.add(error);
     // One after the other, so that each counts those before it.
-    sending = sending.then(() => send(address, day, error, report)).catch(() => {});
+    counting = counting
+      .then(() => count(day, error))
+      .then((isNew) => {
+        if (isNew) send(address, report).catch(() => {});
+      })
+      .catch(() => {});
   } catch {
     // An error that cannot even be read must not cause another one.
   }
@@ -259,18 +278,25 @@ interface WithHermes {
 /** Listens for the errors that `GlobalErrorHandler` does not get. */
 export function initSentry() {
   if (!env.SENTRY_DSN || __DEV__) return;
+  if (!addressOf(env.SENTRY_DSN)) {
+    console.warn("[Sentry] No error is reported: the DSN cannot be read.");
+    return;
+  }
   if (Platform.OS === "web") {
     window.addEventListener("error", ({ error }) => {
       if (error) captureException(error, { tags: { type: "uncaught" } });
+    });
+    window.addEventListener("unhandledrejection", ({ reason }) => {
+      // Once there is a page, `GlobalErrorHandler` hears of them, and knows which are none.
+      if (window.onunhandledrejection) return;
+      captureException(reason, { tags: { type: "unhandled_rejection" } });
     });
     return;
   }
   // React Native does this in development only.
   (globalThis as WithHermes).HermesInternal?.enablePromiseRejectionTracker?.({
     allRejections: true,
-    onUnhandled: (_id, reason) => {
-      if (isClosedUserDbConnectionError(reason)) return;
-      captureException(reason, { tags: { type: "unhandled_rejection" } });
-    },
+    onUnhandled: (_id, reason) =>
+      captureException(reason, { tags: { type: "unhandled_rejection" } }),
   });
 }

@@ -33,6 +33,9 @@ const PRIVATE = [
   "eyJtoken",
   "ncode.syosetu.com",
   "DEVICE",
+  "1234",
+  "911",
+  "451",
 ];
 
 const post = vi.fn(async (_address: string, _request: RequestInit) => new Response("{}"));
@@ -109,8 +112,11 @@ it("sends exactly this", async () => {
   });
 });
 
-const FAKE = `at mysecret (address at ${BUNDLE}:1:1)`;
+const FAKE = `at mysecret (address at ${BUNDLE}:1234:5678)`;
 const FAKE_WEB = `at mysecret (${ENTRY}:1:1)`;
+/** An error whose message was changed, so that its stack still has another one. */
+const changed = (before: string) =>
+  thrown("x", {}, `Error: ${before}\n    at save (${BUNDLE}:1:1)`);
 it.each<[string, () => unknown]>([
   ["a parameter of a query", () => thrown("Failed query: insert\nparams: 秘密 mysecret")],
   ["what was searched for", () => thrown("no such column: mysecret")],
@@ -135,6 +141,15 @@ it.each<[string, () => unknown]>([
     "the page of a script in it",
     () => thrown("x", {}, "mysecret@https://jiten.tokyo/reader/user_2abc?q=秘密:1:1"),
   ],
+  ["a stack of another message", () => changed("mysecret 10:1234:5678")],
+  ["a line of it like a path", () => changed("a\nat mysecret (秘密/x:1234:5678)")],
+  [
+    "one like the website's",
+    () => changed(`a\nmysecret/_expo/static/js/web/mysecret-${"0a".repeat(16)}.js:1:1`),
+  ],
+  ["a name like a stack", () => thrown("x", { name: "a\nat user_2abc (/x:1234:5678)" })],
+  ["numbers in what is no JSON", () => thrown(`"Error code 911 HTTP 451" is not valid JSON`)],
+  ["what was thrown together", () => new AggregateError([thrown("mysecret")], "秘密")],
   ["a rejection with a string", () => "秘密 mysecret"],
   [
     "a rejection with an object",
@@ -150,8 +165,11 @@ it.each<[string, () => unknown]>([
     await settle();
   }
   expect(sent().length).toBeGreaterThan(1);
-  for (const [address, { body }] of post.mock.calls)
-    for (const text of PRIVATE) expect(`${address} ${decodeURI(String(body))}`).not.toContain(text);
+  for (const [address, { body }] of post.mock.calls) {
+    // Without the random id and the time, which can have any number in them.
+    const text = decodeURI(String(body)).replace(/"event_id":"[0-9a-f]{32}"|"timestamp":\d+/g, "");
+    for (const secret of PRIVATE) expect(`${address} ${text}`).not.toContain(secret);
+  }
 });
 
 /** Whoever adds a text here must not let the user's words in with it. */
@@ -169,7 +187,7 @@ it("reads a stack of Hermes, on Android too, where an update has no ending", asy
     at anonymous (address at /data/user/0/tokyo.jiten.mobile/files/.expo-internal/0a1b:1:9)
     at next (native)
     at tryCallOne (address at InternalBytecode.js:1:1180)
-    at async load (address at assets://index.android.bundle:1:7)`;
+    at async load (address at index.android.bundle:1:7)`;
   captureException(thrown("x", {}, stack));
   await settle();
   expect(sent()[0].event.exception.values[0].stacktrace.frames).toEqual([
@@ -184,7 +202,7 @@ it("names the app's file on the website, and no function", async () => {
   captureException(thrown("x", {}, stack));
   captureException(thrown("y is not a function", {}, `save@${ENTRY}:7:8`));
   await settle();
-  const file = `app:///entry-${"0a".repeat(16)}.js`;
+  const file = `app:///${"0a".repeat(16)}.js`;
   const frames = sent().map(({ event }) => event.exception.values[0].stacktrace.frames);
   expect(frames).toEqual([
     [{ filename: file, lineno: 5, colno: 6 }],
@@ -194,6 +212,31 @@ it("names the app's file on the website, and no function", async () => {
 });
 
 const different = (n: number) => thrown("x", {}, `Error: x\n    at save (${BUNDLE}:1:${n})`);
+
+it("reports an error once, whoever else hears of it, alone or as a cause", async () => {
+  const { captureException } = await start();
+  const err = different(1);
+  captureException(err, { tags: { type: "database" } });
+  captureException(err, { tags: { type: "unhandled_rejection" } });
+  captureException(thrown("Failed query", { cause: err }), { tags: { type: "sync" } });
+  await settle();
+  expect(sent().map(({ event }) => event.tags.type)).toEqual(["database"]);
+});
+
+it("reads a DSN that was pasted with a space and a slash", async () => {
+  env.SENTRY_DSN = ` ${DSN}/ `;
+  (await start()).captureException(different(1));
+  await settle();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("does not wait for a request that gets no answer", async () => {
+  const { captureException } = await start();
+  post.mockReturnValueOnce(new Promise(() => {}));
+  for (let i = 0; i < 5; i++) captureException(different(i));
+  await settle();
+  expect(post).toHaveBeenCalledTimes(5);
+});
 
 it("sends an error in a loop once, and ten different ones a day, also over new starts", async () => {
   for (let launch = 0; launch < 4; launch++) {
@@ -253,7 +296,10 @@ it.each([
   const { captureException, initSentry } = await start();
   const track = vi.fn();
   vi.stubGlobal("HermesInternal", { enablePromiseRejectionTracker: track });
-  if (dsn !== "https://sentry.io") initSentry();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  initSentry();
+  expect(warn).toHaveBeenCalledTimes(dsn === "https://sentry.io" ? 1 : 0);
+  warn.mockRestore();
   captureException(different(1));
   await settle();
   expect(post).not.toHaveBeenCalled();
@@ -267,6 +313,7 @@ it("hears of a rejection that nobody handled on a phone, but not of a database t
   (await start()).initSentry();
   const [{ onUnhandled }] = track.mock.calls[0];
   onUnhandled(1, new Error("Null connection: the account has changed"));
+  expect(() => onUnhandled(3, Object.create(null))).not.toThrow();
   onUnhandled(2, thrown("no such table: mysecret"));
   await settle();
   expect(sent().map(({ event }) => [event.tags.type, event.exception.values[0].value])).toEqual([
@@ -283,6 +330,17 @@ it("hears of an uncaught error on the website", async () => {
   await settle();
   expect(sent()).toHaveLength(1);
   expect(sent()[0].event.tags).toEqual({ type: "uncaught", platform: "web" });
+
+  const reject = () =>
+    page.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: thrown("y") }));
+  reject();
+  await settle();
+  expect(sent()[1].event.tags).toEqual({ type: "unhandled_rejection", platform: "web" });
+  // The app's own handler is there.
+  Object.assign(page, { onunhandledrejection: () => {} });
+  reject();
+  await settle();
+  expect(sent()).toHaveLength(2);
 });
 
 /** The SDK would collect addresses, console lines, taps, sessions and crashes by itself. */

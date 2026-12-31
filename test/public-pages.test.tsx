@@ -75,7 +75,7 @@ describe("the policy", () => {
   /** What is in a report is held by lib/sentry.test.ts. */
   it("says what an error report has, and what not", () => {
     expect(text).toContain("search for or open is not in them, and neither is your account");
-    expect(text).toContain("A device sends at most ten a day");
+    expect(text).toContain("A device sends about ten a day at most");
     expect(MAX_REPORTS_A_DAY).toBe(10);
   });
 
