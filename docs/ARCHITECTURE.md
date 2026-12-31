@@ -2207,12 +2207,18 @@ cd assets && gh release download v1 --repo TraderSamwise/jiten-data --pattern 'd
 #### Full rebuild from scratch (almost never needed)
 
 ```bash
-yarn build:db
+yarn build:db      # the words and kanji from their sources: version 12
+yarn migrate:dict  # the steps after 12: levels, the keywords and lessons of the course, the origins of kanji
 ```
 
-> **WARNING**: This deletes the entire dictionary and regenerates everything from scratch, including TTS audio via Google Cloud API which costs real money (`GOOGLE_TTS_API_KEY` env var required). It takes 5-10+ minutes and should not be run without explicit instruction.
->
-> You almost certainly want `yarn migrate:dict` instead. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
+> **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
+
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for version 28](#jlpt-levels).
+
+- **It needs the `sqlite3` command**, and says so before it changes anything.
+- **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
+- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
+- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
 
 #### Principle: always patch, never rebuild
 

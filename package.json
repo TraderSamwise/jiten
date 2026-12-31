@@ -29,6 +29,7 @@
     "preweb": "yarn build:webviews",
     "preios": "yarn build:webviews",
     "preandroid": "yarn build:webviews",
+    "prepublish:dict": "node scripts/require-audio.mjs",
     "pretypecheck": "yarn build:webviews",
     "serve:dev": "npx tsx --env-file-if-exists=.env server/dev.ts",
     "publish:dict": "./scripts/publish-dict.sh",
