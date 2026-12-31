@@ -45,7 +45,13 @@ import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
-import { frontOfKanji, isSuffixBehind, standsAlone, suffixOfKanji } from "./suffix-behind-noun";
+import {
+  frontOfKanji,
+  isNameAndKun,
+  isSuffixBehind,
+  standsAlone,
+  suffixOfKanji,
+} from "./suffix-behind-noun";
 import {
   bareKunReadings,
   commonerFirst,
@@ -1778,6 +1784,11 @@ export function applyFuriganaToHtml(
           continue;
 
         const entry = furiganaMap.get(surface)!;
+        if (
+          surface.endsWith("君") &&
+          isNameAndKun(textOfLineBefore(html, at), surface, entry.isName)
+        )
+          continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
@@ -1973,7 +1984,8 @@ function tailOfNoun(
   const entry = furiganaMap.get(char);
   // 荷物後で is 後で, あとで, with a particle dropped in front.
   if (!entry?.asSuffix || (char === "後" && next === "で")) return null;
-  const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
+  const kindOf = (word: string) => furiganaMap.get(word)?.frontKind ?? null;
+  const front = frontOfKanji(before, kindOf, char);
   if (!isSuffixBehind(front, char)) return null;
   return { length: 1, kanjiLength: 1, reading: entry.asSuffix, entry };
 }

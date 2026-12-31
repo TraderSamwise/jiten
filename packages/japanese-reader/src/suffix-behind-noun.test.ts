@@ -11,7 +11,7 @@ import {
   resolveFuriganaBatch,
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
-import { frontOfKanji, isSuffixBehind } from "./suffix-behind-noun";
+import { frontOfKanji, isNameAndKun, isSuffixBehind } from "./suffix-behind-noun";
 import type { LookupResult } from "./types";
 
 const open = (path: string): ReaderSqlDb => {
@@ -43,7 +43,7 @@ describe("what stands in front of a kanji", () => {
     ["新しいスマホ", "noun"],
     ["勤務時間", "noun"],
     ["昨日", "adverb"],
-    ["鈴木", "kanji"],
+    ["鈴木", null],
     ["その日", null],
     ["三時間", null],
     ["３ヶ月", null],
@@ -65,13 +65,56 @@ describe("what stands in front of a kanji", () => {
     expect(front(before)).toBe(expected);
   });
 
-  it("is a noun in front of a suffix, and a name only before 君", () => {
+  it("is a noun in front of a suffix", () => {
     expect(isSuffixBehind("noun", "店")).toBe(true);
     expect(isSuffixBehind("adverb", "店")).toBe(false);
-    expect(isSuffixBehind("kanji", "君")).toBe(true);
-    expect(isSuffixBehind("kanji", "店")).toBe(false);
+    expect(isSuffixBehind(null, "店")).toBe(false);
     expect(isSuffixBehind("count", "分")).toBe(true);
     expect(isSuffixBehind("count", "上")).toBe(false);
+  });
+});
+
+describe("what stands in front of 君", () => {
+  const words: Record<string, "word" | "adverb"> = {
+    昨日: "adverb",
+    万一: "adverb",
+    内: "adverb",
+    誠: "adverb",
+    今: "adverb",
+    之: "word",
+    一: "word",
+    五: "word",
+    三人: "word",
+    学校: "word",
+  };
+  const front = (before: string) => frontOfKanji(before, (word) => words[word] ?? null, "君");
+
+  it.each([
+    ["は隆", "noun"],
+    ["浩之", "noun"],
+    ["竹内", "noun"],
+    ["健一", "noun"],
+    ["は誠", "noun"],
+    ["昨日", "adverb"],
+    ["万一", "adverb"],
+    ["は今", "adverb"],
+    ["食事前", "adverb"],
+    ["その日", "adverb"],
+    ["は五", null],
+    ["三人", null],
+    ["三時間", null],
+    ["ある", null],
+  ])("%s", (before, expected) => {
+    expect(front(before)).toBe(expected);
+  });
+
+  it("begins no word with the end of a name", () => {
+    expect(isNameAndKun("太", "郎君")).toBe(true);
+    expect(isNameAndKun("、", "郎君")).toBe(false);
+    expect(isNameAndKun("御", "夫君")).toBe(false);
+    expect(isNameAndKun("学生", "諸君")).toBe(false);
+    expect(isNameAndKun("", "博君", true)).toBe(true);
+    expect(isNameAndKun("", "淀君", true)).toBe(false);
   });
 });
 
@@ -115,6 +158,10 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["ダイエット|中なの？", "ちゅう"],
     ["トム|君が来た。", "くん"],
     ["佐藤|君、宿題やった？", "くん"],
+    ["一太郎|君は笑った。", "くん"],
+    ["健二|君が来た。", "くん"],
+    ["純|君と話した。", "くん"],
+    ["今日は博|君と話した。", "くん"],
     ["予算|内でおさめる。", "ない"],
     ["勤務時間|内に終える。", "ない"],
     ["経営者|側の意見だ。", "がわ"],

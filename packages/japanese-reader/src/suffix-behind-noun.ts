@@ -19,6 +19,7 @@ const STANDS_ALONE = /^(adv|adv-to|conj)$/;
 /** Mostly words of their own though tagged as suffixes, 料理場 ば. Each has its reason in the document. */
 const NO_SUFFIX = /[味女男日場袋御表裏重]/;
 const LONGEST_FRONT = 8;
+const NUMBER_AT_END = /[0-9０-９〇一二三四五六七八九十百千万億何数數幾]+$/;
 
 const isTagged = ({ senses }: ReadWord, tag: RegExp) =>
   senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
@@ -80,8 +81,8 @@ const COUNT_IN_OLD_UNITS = /^[〇一二三四五六七八九十百千万何数�
 /** What is a suffix behind a count as well, ２ページ分, 五人中 and 一区間, but not 上 in ５メートル上. */
 const SUFFIX_OF_COUNT = /[分中間]/;
 
-/** What stands right in front of a kanji: a noun, one kanji that is no word there, 木 of 鈴木, a count or an adverb. */
-export type Front = "noun" | "kanji" | "count" | "adverb" | null;
+/** What stands right in front of a kanji: a noun, a count or an adverb. For 君 a name is a noun, and a time an adverb. */
+export type Front = "noun" | "count" | "adverb" | null;
 
 /** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
 export function wordsInFrontOfKanji(before: string): string[] {
@@ -90,10 +91,28 @@ export function wordsInFrontOfKanji(before: string): string[] {
   return Array.from({ length: longest }, (_, i) => before.slice(i - longest));
 }
 
-export function frontOfKanji(
-  before: string,
-  kindOf: (word: string) => "word" | "adverb" | null,
-): Front {
+type KindOf = (word: string) => "word" | "adverb" | null;
+
+/** No name ends so, and 君 behind it is きみ: 今君, 食事前君, 本当君は and 俺君が好きだ. */
+const NO_NAME = /(?:(?<!\p{Script=Han})[今昔皆次昼春夏秋冬俺僕私彼]|[前後末]|最初|本当)$/u;
+
+/**
+ * 君 is くん behind any kanji, as names are in no dictionary of words, 浩之, or end in a word that is another one there,
+ * 健一 and 竹内. But not behind what stands alone, 昨日君, or a number that no kanji is in front of.
+ */
+function frontOfKun(before: string, kindOf: KindOf): Front {
+  const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null) ?? "";
+  if (NO_NAME.test(before) || TIME_OR_MEASURE.test(before)) return "adverb";
+  if (word.length > 1) return kindOf(word) === "adverb" ? "adverb" : countOf(word) ? null : "noun";
+  return isOfNumber(before.slice(-1)) && !/\p{Script=Han}$/u.test(before.replace(NUMBER_AT_END, ""))
+    ? null
+    : "noun";
+}
+
+/** What stands in front of `kanji`, which only matters if that is 君. */
+export function frontOfKanji(before: string, kindOf: KindOf, kanji = ""): Front {
+  if (kanji === "君" && /\p{Script=Han}$/u.test(before) && !LENGTH_OF_TIME.test(before))
+    return frontOfKun(before, kindOf);
   if (isOfNumber(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
   // One katakana is a particle in old texts, 二時ノ間ニ.
   const [katakana = ""] = KATAKANA_IN_FRONT.exec(before) ?? [];
@@ -104,11 +123,20 @@ export function frontOfKanji(
   if (kindOf(word) === "adverb") return "adverb";
   if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;
-  return word.length > 1 ? "noun" : "kanji";
+  return word.length > 1 ? "noun" : null;
 }
 
-/** Whether a kanji is a suffix behind `front`. Behind the last kanji of a name only 君 is, 鈴木君. */
+/** Whether a kanji is a suffix behind `front`. */
 export function isSuffixBehind(front: Front, kanji: string): boolean {
   if (front === "count") return SUFFIX_OF_COUNT.test(kanji);
-  return front === "noun" || (front === "kanji" && kanji === "君");
+  return front === "noun";
+}
+
+/** 郎君, 夫君 and 二君 are words, but the name goes before 君 in 太郎君, 和夫君 and 健二君. Not in 御夫君. */
+const END_OF_NAME_AND_KUN = /(?!御)\p{Script=Han}[郎夫二美人明大忠仁]君$/u;
+
+/** Whether a word or a name in the dictionary is only what ends in front of 君. As a name 博君 was seen of nobody, 淀君 was. */
+export function isNameAndKun(before: string, word: string, isName = false): boolean {
+  if (word.length !== 2 || word[1] !== "君") return false;
+  return isName ? word !== "淀君" : END_OF_NAME_AND_KUN.test(before.slice(-1) + word);
 }

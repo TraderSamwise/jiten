@@ -60,6 +60,7 @@ import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
+  isNameAndKun,
   isSuffixBehind,
   standsAlone,
   suffixOfKanji,
@@ -642,13 +643,14 @@ async function wordInName(
 }
 
 /** What stands in front of a kanji alone, by the dictionary. */
-async function frontOnPage(before: string, dictDb: ReaderSqlDb): Promise<Front> {
+async function frontOnPage(before: string, kanji: string, dictDb: ReaderSqlDb): Promise<Front> {
   const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
-  return frontOfKanji(before, (word) => {
+  const kindOf = (word: string) => {
     const spelledSo = words.get(word) ?? [];
     if (spelledSo.length === 0) return null;
     return standsAlone(spelledSo) ? "adverb" : "word";
-  });
+  };
+  return frontOfKanji(before, kindOf, kanji);
 }
 
 /**
@@ -678,7 +680,8 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
   const suffix = suffixOfKanji(entries, matchedText, record);
-  const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  const front =
+    suffix || isBeforeKanji ? await frontOnPage(params.before, matchedText, dictDb) : null;
   if (suffix && isSuffixBehind(front, matchedText))
     return [suffix, ...entries.filter((entry) => entry !== suffix)];
   // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
@@ -3187,6 +3190,7 @@ async function tapOnce(
         if (guessed && literalMatched) continue;
         const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
         if (isSeveralWordsHere(candidate.word, before, after)) continue;
+        if (isNameAndKun(before, candidate.word)) continue;
         let entries = await lookupOnce(candidate.word);
         entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
@@ -3453,7 +3457,9 @@ async function autoTapOnce(
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb
       ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts, (name, start) =>
-          isNameCutOnPage(name, text.slice(start), dictDb, extDb),
+          isNameAndKun("", name, true)
+            ? Promise.resolve(true)
+            : isNameCutOnPage(name, text.slice(start), dictDb, extDb),
         )
       : Promise.resolve([]),
   ]);
