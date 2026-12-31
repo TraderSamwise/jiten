@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   /** Whether the build has Apple's sheet. Those before it can get this code over the air. */
   hasSheet: true,
   timesLoaded: 0,
+  /** Whether Clerk's server has answered since the page was loaded. */
+  isConfirmed: true,
   signIn: undefined as any,
   signUp: undefined as any,
   setActive: undefined as any,
@@ -62,7 +64,11 @@ vi.mock("@/lib/native-guard", () => ({
 }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ replace: (to: string) => h.replace(to) }) }));
-vi.mock("@/lib/auth", () => ({ withClerk: (Page: React.ComponentType) => Page }));
+vi.mock("@/lib/auth", () => ({
+  withClerk: (Page: React.ComponentType) => Page,
+  useAuth: () => ({ isSignedIn: false }),
+  useIsAccountConfirmed: () => h.isConfirmed,
+}));
 vi.mock("expo-apple-authentication", () => {
   h.timesLoaded++;
   return {
@@ -113,6 +119,7 @@ beforeEach(async () => {
   Object.assign(h, {
     platform: "ios",
     hasSheet: true,
+    isConfirmed: true,
     setActive: vi.fn(async () => {}),
     replace: vi.fn(),
     apple: vi.fn(async () => ({ identityToken: "token" })),
@@ -403,6 +410,30 @@ describe("the website", () => {
     await sees("Clerk's words");
     await press("Back to Sign In");
     expect(h.replace).toHaveBeenCalledWith("/sign-in");
+  });
+
+  it.each(["needs_first_factor", "needs_new_password"])(
+    "says to use the password if Clerk wants to be sure whose the account is (%s)",
+    async (status) => {
+      await comeBack({ status, first_factor_verification: null });
+      await sees(/already an account with this email address/);
+      await sees("Back to Sign In");
+    },
+  );
+
+  it("says so if there is no answer about the sign-in", async () => {
+    h.isConfirmed = false;
+    render(<SsoCallbackScreen />);
+    await sees(/did not go through/);
+    await press("Back to Sign In");
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
+
+  it("does not wait for good if Clerk does not load", async () => {
+    h.signIn = () => undefined;
+    render(<SsoCallbackScreen />);
+    await sees(/has not loaded yet/);
+    await sees("Back to Sign In");
   });
 
   it("goes to the sign-in if nobody asked for anything", async () => {

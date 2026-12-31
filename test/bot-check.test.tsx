@@ -10,6 +10,7 @@ import { startClerk } from "./clerk-server";
 const h = vi.hoisted(() => ({ signIn: undefined as any, signUp: undefined as any }));
 
 import * as clerkExpo from "@clerk/clerk-expo";
+import * as auth from "@/lib/auth";
 import SignUpScreen from "@/app/sign-up";
 import SsoCallbackScreen from "@/app/sso-callback";
 
@@ -40,6 +41,7 @@ beforeEach(async () => {
   );
   h.signUp = clerk.client!.signUp;
   h.signIn = clerk.client!.signIn;
+  vi.spyOn(auth, "useAuth").mockReturnValue({ ...auth.useAuth(), isSignedIn: false });
   vi.spyOn(clerkExpo, "useSignIn").mockImplementation(
     () => ({ isLoaded: true, signIn: h.signIn, setActive: async () => {} }) as any,
   );

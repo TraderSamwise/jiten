@@ -160,6 +160,7 @@ vi.mock("@/lib/auth", () => {
   return {
     useAuth: () => auth,
     useUser: () => ({}),
+    useIsAccountConfirmed: () => true,
     useAccountDeletion: () => h.accountDeletion,
     withClerk: (Page: unknown) => Page,
   };

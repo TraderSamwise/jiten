@@ -119,5 +119,10 @@ export async function sessionFromProvider(signIn: SignIn, signUp: SignUp): Promi
   }
   if (error?.code === "oauth_access_denied") return null;
   if (error) throw new SignInError(clerkErrorMessage({ errors: [error] }, "Sign in failed"));
+  // Clerk wants to be sure whose the account with this address is.
+  if (["needs_first_factor", "needs_new_password"].includes(signIn.status ?? ""))
+    throw new SignInError(
+      "There is already an account with this email address. Please sign in with the address and your password, or choose “Forgot password?” on the sign-in page.",
+    );
   throw new Error(`Clerk wants something else: ${signIn.status}, ${status}`);
 }
