@@ -1116,7 +1116,7 @@ const isCommonNaAdjective = (entry: ReaderDictEntry) => entry.common && hasPos(e
  * noun only a word usually in kana wins, しまいに and not なべに, or a cry that stands alone: ははは！ is no 母は.
  */
 function isMoreThanItsFront(
-  { entries: [word] }: LookupResult,
+  { matchedText: wordText, entries: [word] }: LookupResult,
   { matchedText: frontText, entries: fronts }: LookupResult,
   after: string,
 ): boolean {
@@ -1124,8 +1124,10 @@ function isMoreThanItsFront(
   const isMarked = (mark: RegExp) => word.senses.some(({ misc }) => mark.test(misc ?? ""));
   if (!hasPos(word, /^(adv|conj|int)$/) || hasPos(word, /^prt$/) || hasPos(front, /^pn$/))
     return false;
+  // さくやさん is a name, and not 昨夜.
+  if (TITLE_BEHIND_NAME.test(wordText.slice(-1) + after)) return false;
   const isInterjection = hasPos(word, /^int$/);
-  const isAlone = !/^[\p{L}\p{N}ー「『]/u.test(after);
+  const isAlone = /^(?:$|[\s、。，．！？!?…‥―—～〜・」』）])/.test(after);
   if (isInterjection && hasPos(word, /^exp$/)) return isAlone;
   if (word.common || isMarked(/\buk\b/)) return true;
   if (hasPos(front, /^(adv|conj|int|exp|prt|adj-pn)$/) || fronts.some(isCommonNaAdjective))
