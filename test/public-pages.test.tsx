@@ -72,6 +72,27 @@ describe("the policy", () => {
     for (const name of services.split(" ")) expect(text).toContain(name);
   });
 
+  /** What the iPhone app declares to Apple. Another kind needs its place in both. */
+  it("says all that the app declares to Apple", () => {
+    const SAID: Record<string, string> = {
+      EmailAddress: "Clerk keeps your email address",
+      UserID: "the id of your account",
+      CoarseLocation: "the city and country",
+      OtherUserContent: "the books and articles you saved to your library, with their text",
+      ProductInteraction: "a summary of each practice session",
+      OtherUsageData: "our server counts the requests of your account",
+      DeviceID: "a random number that stands for this installation",
+      CrashData: "it can also send the text of that error",
+    };
+    const config = readFileSync(path.join(__dirname, "..", "app.config.js"), "utf8");
+    const declared = [...config.matchAll(/LINKED_DATA = \[([^\]]*)\]/g)].flatMap(([, list]) =>
+      [...list.matchAll(/^\s*"(\w+)"/gm)].map(([, type]) => type),
+    );
+    expect(declared.sort()).toEqual(Object.keys(SAID).sort());
+    for (const type of declared) expect(text).toContain(SAID[type]);
+    expect(text).toContain("It does not ask for your location, contacts, camera or photos");
+  });
+
   /** What is in a report is held by lib/sentry.test.ts. */
   it("says what an error report has, and what not", () => {
     expect(text).toContain("search for or open is not in them, and neither is your account");

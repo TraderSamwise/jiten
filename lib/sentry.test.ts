@@ -346,6 +346,7 @@ it("hears of an uncaught error on the website", async () => {
 /** The SDK would collect addresses, console lines, taps, sessions and crashes by itself. */
 it("leaves Sentry's own code out of the app", () => {
   const ROOT = path.resolve(__dirname, "..");
+  expect(readFileSync(path.join(ROOT, "package.json"), "utf8")).not.toContain("@sentry/");
   const files = ["app", "components", "db", "hooks", "lib", "packages", "stores"].flatMap(
     (folder) =>
       readdirSync(path.join(ROOT, folder), { recursive: true, encoding: "utf8" })

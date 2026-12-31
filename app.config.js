@@ -1,30 +1,30 @@
 const { APP_VERSION } = require("./lib/version.ts");
 
 /**
- * This app's Sentry, under names nothing else on the machine uses.
- *
- * A native build's upload target is pinned when this config is evaluated, and
- * the plugin used to be a bare string - so it read the generic SENTRY_ORG /
- * SENTRY_PROJECT / SENTRY_AUTH_TOKEN, which on a laptop shared with another
- * product belong to that product. A local build would then push this app's
- * debug files into somebody else's organisation.
- *
- * No prefixed variables, no plugin: this app has no Sentry organisation of its
- * own yet, and the alternative to uploading nothing is uploading elsewhere.
+ * What leaves an iPhone and is kept, by us or by a service, as `public/privacy.html` says it. This
+ * comes with the native build, so whatever an update over the air adds needs a new build first.
+ * App Store Connect asks the same.
  */
-const SENTRY_ORG = process.env.JITEN_SENTRY_ORG;
-const SENTRY_PROJECT = process.env.JITEN_SENTRY_PROJECT;
-const SENTRY_PLUGIN =
-  SENTRY_ORG && SENTRY_PROJECT
-    ? [
-        "@sentry/react-native/expo",
-        {
-          organization: SENTRY_ORG,
-          project: SENTRY_PROJECT,
-          url: process.env.SENTRY_URL || "https://sentry.io",
-        },
-      ]
-    : null;
+const LINKED_DATA = [
+  "EmailAddress",
+  "UserID",
+  "CoarseLocation", // The city of a sign-in, which Clerk works out from the internet address.
+  "OtherUserContent", // Lists, notes, saved books and articles, and what the AI is asked.
+  "ProductInteraction", // Study progress, practice sessions, places in books.
+  "OtherUsageData", // How many requests an account made.
+];
+/** What expo-updates sends when it asks for an update. */
+const UNLINKED_DATA = [
+  "DeviceID", // The number of the installation.
+  "CrashData", // The text of the error that stopped the app before, if there was one.
+];
+
+const collected = (isLinked) => (type) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: isLinked,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+});
 
 module.exports = {
   expo: {
@@ -44,8 +44,10 @@ module.exports = {
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
+        // Never shown, as nothing asks for them. Apple refuses an upload without it, since
+        // expo-file-system has code that can read them.
         NSPhotoLibraryUsageDescription:
-          "Allow $(PRODUCT_NAME) to access your photo library for saving and sharing content.",
+          "Jiten does not use your photos. A component it is built with can read files from them.",
         LSApplicationQueriesSchemes: [
           "midori",
           "shirabelookup",
@@ -54,6 +56,14 @@ module.exports = {
           "googletranslate",
           "claude",
           "chatgpt",
+        ],
+      },
+      privacyManifests: {
+        NSPrivacyTracking: false,
+        NSPrivacyTrackingDomains: [],
+        NSPrivacyCollectedDataTypes: [
+          ...LINKED_DATA.map(collected(true)),
+          ...UNLINKED_DATA.map(collected(false)),
         ],
       },
     },
@@ -80,7 +90,6 @@ module.exports = {
       fallbackToCacheTimeout: 30000,
     },
     plugins: [
-      ...(SENTRY_PLUGIN ? [SENTRY_PLUGIN] : []),
       "expo-router",
       "expo-updates",
       "./plugins/with-pod-deployment-target",
