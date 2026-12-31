@@ -15,7 +15,12 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
-import { analyseHtmlForBookmarks, matchBookmarksInHtml, segmentRun } from "./bookmarks";
+import {
+  analyseHtmlForBookmarks,
+  matchBookmarksInHtml,
+  paintedBookmarkSpans,
+  segmentRun,
+} from "./bookmarks";
 import { smartLookupWithOffset } from "./lookup";
 
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
@@ -225,5 +230,54 @@ describe.skipIf(!hasBothDbs)("a saved word that the page has in old forms", () =
     ["戰後の樣子を見た。", "子", []],
   ])("in %s, %s", async (text, word, painted) => {
     expect(await paintedFor(text, word)).toEqual(painted);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a word is not cut by a longer piece beside it (JTN-295)", () => {
+  /** Saves the word in brackets as a tap there finds it, and reports the marks that touch it. */
+  async function marksOn(marked: string): Promise<string[]> {
+    const at = marked.indexOf("[");
+    const text = marked.replace(/[[\]]/g, "");
+    const end = marked.indexOf("]") - 1;
+    const [top] = await smartLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: "test",
+      hasEntryId: (id) => top.entries[0].id === id,
+    });
+    return paintedBookmarkSpans(text, placements)
+      .filter((span) => span.start < end && at < span.end)
+      .map(({ surface }) => surface);
+  }
+
+  it.each([
+    // A phrase may not begin inside a compound.
+    "明日は[天気]がいいです。",
+    "午前中彼に[電話]をして話した。",
+    "もう少し[時間]がないのだ。",
+    "[囚人]たちは脱獄を試みた。",
+    // Kana may not begin inside a form.
+    "７時半までに[寝なければ]ならない。",
+    "早く見て[来た]まえ。",
+    "悪魔が[話した]んだ。",
+    "この世に[怖い]ものなんてない。",
+    // Nothing may end inside a compound.
+    "警察はその[事故]を調査した。",
+    "この次のお[手紙]で知らせる。",
+    "ご[用件]は何ですか。",
+    "浜につくのに、２[時間]かかった。",
+  ])("%s", async (marked) => {
+    expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
+  });
+
+  it.each([
+    "[その時]彼は来た。",
+    "[３年]後に戦争が始まった。",
+    "[毎朝]励みになる。",
+    "毎朝[散歩]をする。",
+    "[台所]で料理をした。",
+    "彼は[しばらくの間]歩きつづけた。",
+    "早く[食べ]てもいいですか。",
+  ])("%s stays", async (marked) => {
+    expect(await marksOn(marked)).toEqual([/\[(.*)\]/.exec(marked)![1]]);
   });
 });

@@ -14,8 +14,10 @@ import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
+import { counterAtStart } from "./counts";
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
+import { NUMERAL } from "./numerals";
 import { comparableReading } from "./old-kana";
 import {
   fullSpelling,
@@ -364,6 +366,19 @@ function isGrammaticalisedKana(surface: string): boolean {
   );
 }
 
+/** What `segmentRun` asks of a surface besides whether it is a word. */
+export interface KnownSurfaces {
+  /** Whether it is a form of a verb or an adjective, 寝なければ. */
+  isForm: (surface: string) => boolean;
+  /** Whether it is a common word as it is written, 事故. */
+  isCommon: (surface: string) => boolean;
+}
+
+const NOTHING_KNOWN: KnownSurfaces = { isForm: () => false, isCommon: () => false };
+
+/** How many kana an ending has at most before the split need not look for it, なければ. */
+const LONGEST_ENDING = 5;
+
 /**
  * Split a run into words, left to right, by the split that explains the most
  * characters with the fewest words.
@@ -383,6 +398,7 @@ function isGrammaticalisedKana(surface: string): boolean {
 export function segmentRun(
   run: string[],
   isWord: (surface: string, before: string, after: string) => boolean,
+  known: KnownSurfaces = NOTHING_KNOWN,
 ): number[] {
   const n = run.length;
   // Joined once: slicing the array and joining per candidate is most of the
@@ -411,7 +427,44 @@ export function segmentRun(
   const nextKanji = new Array<number>(n + 1).fill(n);
   for (let i = n - 1; i >= 0; i--) nextKanji[i] = isKanjiChar(run[i]) ? i : nextKanji[i + 1];
 
+  const kanjiRunStart = new Array<number>(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    if (kanjiRunEnd[i] !== -1)
+      kanjiRunStart[i] = i > 0 && kanjiRunEnd[i - 1] !== -1 ? kanjiRunStart[i - 1] : i;
+  }
+  const isCompound = (from: number, to: number) =>
+    to - from > 1 && isWord(text.slice(from, to), run[from - 1] ?? "", text.slice(to, to + 4));
+
+  /** 気がいい may not begin inside 天気, nor 話をする inside 電話. 励み does in 毎朝励み, as 励 is no word. */
+  const isPhraseInCompound = (i: number) =>
+    kanjiRunStart[i] !== -1 &&
+    kanjiRunStart[i] < i &&
+    isWord(text.slice(i, kanjiRunEnd[i]), "", "") &&
+    isCompound(kanjiRunStart[i], kanjiRunEnd[i]);
+
+  /** なければならない may not begin inside 寝なければ, nor たまえ inside 来た, but てもいい does behind 食べ. */
+  const isInsideForm = (i: number) => {
+    if (i === 0 || kanjiRunEnd[i] !== -1 || kanjiRunEnd[i - 1] === -1) return false;
+    const from = kanjiRunStart[i - 1];
+    if (known.isForm(text.slice(from, i))) return false;
+    for (let to = i + 1; to <= Math.min(n, i + LONGEST_ENDING) && kanjiRunEnd[to - 1] === -1; to++)
+      if (known.isForm(text.slice(from, to))) return true;
+    return false;
+  };
+
+  /** その事 may not end inside 事故, nor 御用 inside 用件. A count does, ３年 in ３年後, but not ２時 in ２時間. */
+  const endsInsideCompound = (i: number, end: number) => {
+    if (end >= n || kanjiRunEnd[end] === -1 || kanjiRunEnd[end - 1] === -1) return false;
+    if (kanjiRunEnd[i] !== -1 && run[i] !== "御") return false;
+    const from = kanjiRunEnd[i] === -1 ? kanjiRunStart[end] : i + 1;
+    const compound = text.slice(from, kanjiRunEnd[end]);
+    if (from >= end || (NUMERAL.test(run[i]) && counterAtStart(compound) !== compound))
+      return false;
+    return known.isCommon(compound);
+  };
+
   for (let i = n - 1; i >= 0; i--) {
+    const [mayNotLeaveCompound, mayNotBegin] = [isPhraseInCompound(i), isInsideForm(i)];
     // A word may begin part-way through a run of kanji — 大学生活 is 大学 +
     // 生活 — and it may trail off into its own okurigana — 毎朝励み is 毎朝 +
     // 励み. What it may not do is reach on into the NEXT kanji, because that
@@ -426,6 +479,10 @@ export function segmentRun(
       if (i + length > mayNotReachPast) continue;
       const piece = text.slice(i, i + length);
       const size = count[i + length] - count[i];
+      if (size > 1) {
+        if (mayNotBegin || (mayNotLeaveCompound && i + length > kanjiRunEnd[i])) continue;
+        if (endsInsideCompound(i, i + length)) continue;
+      }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
         score = size * size;
@@ -517,6 +574,7 @@ function confirmRuns(
   nounsInsteadOf: (surface: string, before: string, onPage: string) => readonly string[],
   partsOfPhrase: (token: string, before: string) => PhrasePart[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
+  known: KnownSurfaces,
 ): Map<string, RunOccurrence[]> {
   const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
@@ -564,7 +622,7 @@ function confirmRuns(
     let at = 0;
     const isWordHere = (piece: string, before: string, after: string) =>
       isWord(piece, before || inFront, after);
-    const lengths = segmentRun(chars, isWordHere);
+    const lengths = segmentRun(chars, isWordHere, known);
     let from = 0;
     const words = lengths.flatMap((length) => {
       const end = from + length;
@@ -1109,7 +1167,24 @@ export async function analyseHtmlForBookmarks(
     }));
   };
 
-  const occurrences = confirmRuns(html, runs, isWord, nounsInsteadOf, partsOfPhrase, refusedAt);
+  const known: KnownSurfaces = {
+    isForm: (surface) =>
+      readingsOf(surface).some(
+        ({ reasons, entries: all }) =>
+          (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) && all.some(entryInflects),
+      ),
+    isCommon: (surface) =>
+      (wordRows.get(surface) ?? []).some((row) => commonEntryIds.has(row.entryId)),
+  };
+  const occurrences = confirmRuns(
+    html,
+    runs,
+    isWord,
+    nounsInsteadOf,
+    partsOfPhrase,
+    refusedAt,
+    known,
+  );
 
   return {
     wordRows,
