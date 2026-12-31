@@ -63,7 +63,7 @@ about 97 of 100 taps there, and in about 91 of 100 in 450 taps of older books an
 | too short                         |            2.2 | いなくなった 無くなる, るつぼ 壺                  |
 | もの "because" for 物             |            2.0 | mended, JTN-287                                   |
 | a noun for the form of a verb     |            2.0 | いただき 頂, 息子があり 蟻                        |
-| a name                            |            1.6 | その子 そのこ, 家の前. About 13 in books          |
+| a name                            |            1.6 | その子 and 家の前, mended, JTN-293. 13 in books   |
 | another reading of the kanji      |            1.2 | １日 ついたち, 運転が下手 したて                  |
 | a form that is not known          |            0.4 | 買わねば, mended, JTN-287                         |
 
@@ -3013,10 +3013,34 @@ runs a page of 1,000 characters took 108 ms and 110 before.
 
 **Still wrong:**
 
-- **昨日田中君 and 先輩田中君**, as before: 田中 is in no word, and behind another kanji its 中 looks like the one of 授業中. So are 竹中 and 美月 there. Alone they are くん.
 - **きみ behind a noun with its particle dropped**, その話君にした and 先生君のこと褒めてた: all 14 of the reader's lines that are still wrong. It has the shape of 山田君 and バカ君.
 - **裕貴君 and 大貴君** are 貴君, きくん, on a tap and on a page with names off, as before: 貴君 is a word that stands behind a kanji in the books, 私貴君.
 - **A saved 夫君 is marked in 和夫君**, and in name mode, where a reader asks for names only, 博君 is found as before.
+
+#### 田中 behind another kanji
+
+2026-12-31, JTN-291. 田中君 was くん alone and きみ in 昨日田中君 and 先輩田中君, as 田中 is in no word and its 中 looked like the one of 授業中 there. None of the texts has one, but they are everyday
+speech. `isNameInNoWord` now goes by name behind other kanji:
+
+- **田中**, also in 部下田中君, though 下田 is a word, but not in 秋田中 and 早稲田中, all over a place, by the kanji in front of 田, for eight places.
+- **Ten more surnames in 中 and the given names in 月**, by the kanji they begin with, if no word ends right in front of the last one: 竹中, 畑中, 浜中 and 美月, 菜月. With 田中 these are
+  90 % of the people with a surname in 中 that is in no word.
+
+| 君 is くん, by the rule                               |       before |        after |
+| ----------------------------------------------------- | -----------: | -----------: |
+| 39 surnames in 中 behind 32 everyday words            | 189 of 1,248 | 539 of 1,248 |
+| 20 names in 月 behind the same words                  |   254 of 640 |   472 of 640 |
+| 300 surnames before 3,000 given names, 900,000 in all |      894,354 |      895,550 |
+
+No name is lost. In 100 lines by a reader who had not seen the rule 42 have くん, 41 right and 12 before, and in 58 君 is "you", 57 right before and after.
+
+**Rejected:**
+
+- **Any two kanji in no word are a name if a common word ends in front of them.** It needs no list, but a noun may be in no word as well, 合唱祭, 受験期 and 推活, or be one kanji, 塾, so 合唱祭中君は and
+  今日塾中君の were くん. A sweep over the words of the dictionary does not show that.
+- **All surnames in 中**: 川中, 谷中, 森中 and 沖中 are also 隅田川中, 世田谷中, 一晩森中 and 帰沖中.
+
+**Accepted, by name:** 今朝畑中君を, if the fields are meant, 向日葵畑中君 and 来広中君; other places in 田 and 浜, 梅田中君, 池田中君, 豊田中君 and 長浜中君, all over 梅田, as the code names eight places only. 油田中 and 水田中 count as the name. **Still wrong:** 部下山中君, as 下山 is a word, and rarer names, 昨日川中君 and 昨日深月君.
 
 ### A tap asks the page how 何 is read and where a name ends
 
@@ -3578,6 +3602,44 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
+
+### A name gives way where its letters are other words
+
+2026-12-31, JTN-293. With names on, a tap in その子 answered the name そのこ, 家の前 いえのまえ, 數 かずさき, and もっともこれは the name ともこ. Of 289,826 taps
+in books, children's stories and Tatoeba 5,414 answer with a name first. All were labelled:
+
+| per 1,000 taps   | names first | meant | a part of one | not meant | not meant, now |
+| ---------------- | ----------: | ----: | ------------: | --------: | -------------: |
+| books            |        27.2 |  22.2 |           1.9 |       3.1 |            2.4 |
+| children's books |         4.4 |   3.3 |           0.1 |       1.0 |            0.8 |
+| Tatoeba          |         8.6 |   7.2 |           0.6 |       0.8 |            0.2 |
+
+A second judge, who did not see the labels, agreed on 93 of 100, half of them from "not meant". Three rules take 158 of the 608 wrong names away (6 more, 働 in 働かねば, went with JTN-287) and one of the
+4,436 right ones, 樂 in 山樂や永徳. **The name is then second on the card, never gone.**
+
+- **その, この, あの or どの and a kanji, or a kanji, の and a common second one** (`WORDS_WITH_NO`): その子, 家の前, 丘の上, 栗の木. 119 of 130. Not before a title, その子さん, nor before a kind
+  of place, 宮の前駅. The second kanji are a list, as 江の島, 仲の町 and 一の宮 are names.
+- **An old form alone, where its new form is a common word** (`tapInOldForms`): 數 is かず, 邊 へん, and 眞の しんの. 21 of 36. This reverses what the section on old forms had decided for 眞.
+- **A name in hiragana that is cut out of two words** (`isNameAcrossWords`): ま|たかの, where また crosses its first edge, and もっ|ともこ|れは, where これ crosses its last. 18 of 70.
+
+In running text 40 of 118,258 taps change, 18 in 2,400 sentences of Tatoeba and 22 in 2,400 of books, and 11 in the whole of Bocchan. All 51 were read, and all are better: 栗の木 and 岩の上
+are words, and もっとも|この熱さ is no ともこ. A tap makes as many queries as before and takes 6.9 ms for 6.7 at the median in Bocchan and 4.6 for 4.4 in Tatoeba.
+
+**Accepted:** 竹の下, 鵜の木 and 鷹の巣 are words first where they are places, unless a title or 駅, 町, 村, 市, 温泉, 公園, 神社 or ホテル follows. A person 眞, 澤 or 豐 without a title is second too.
+
+**Left for its own change:** 200 of the 444 that remain are one kanji before kana where no word is found, most of them a verb in old spelling, 救 in 救ふ and 思 in 思ひ. There is no word to give
+way to before those forms are known. 與 in 與へ is one of them.
+
+**Still wrong:** a kanji out of a longer word (67 taps), a name inside a compound (51), letters of two words where a particle could follow the name, ともよ in 浅山ともよく (52), and a name in katakana
+that is a thing (26). The other 48 are of several kinds.
+
+**Rejected:**
+
+- **Any word that crosses the last edge of the name.** With a particle behind it nearly every name makes one: かに 蟹 in 昨日あやかに会った, みな in 友達まゆみなら, こと in ともことは. Of 5,532 made-up places
+  with 40 names it lost 537. Now only れ, り, る, ぶ, っ and ういう behind the name count, and it loses none.
+- **Any word that crosses the first edge.** では in 駅で|はるこ and しみ in わたし|みなこ are such words. Only adverbs, conjunctions and pronouns count, and not behind a particle.
+- **An old form whose new one is no common word.** 惠 めぐみ and 榮 さかえ are people, and would be 恵 え and 栄 はやし.
+- **The name gone from the card.** 眞の顔 may be a person's, and nothing on the page tells.
 
 ### A name in hiragana has to have been seen
 
@@ -5370,9 +5432,12 @@ answer is taken where it has an old form in it and
 - there was none,
 - or it has two kanji or more, and reaches further than what the page spells, or as far
   where the page spells only a name, さわやま at 澤山,
-- or it has one kanji and the kana behind it, 樂しみ and 靜か. Not with の: 眞の stays 眞
-  まこと, where 真の is しんの, and 當の stays 當, though 当の is a word. 眞に is しんに now, and
-  three authors' places have まことに.
+- or it has one kanji and the kana behind it, 樂しみ and 靜か. Not with の where the page spells
+  a word: 當の stays 當, though 当の is a word. 眞に is しんに now, and three authors' places have
+  まことに,
+- or, since JTN-293, it is a common word where the page spells only a name of the same letters,
+  數 かず and not かずさき, or of those before の, 眞の しんの. The name is second on the card,
+  and first before a title, 眞さん.
 
 The walk is as it was, and a text without such a form is asked for once. In 100 text
 files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
@@ -5386,8 +5451,11 @@ files of Aozora, 781 old kanji and 5,772 other characters, evenly chosen:
 
 The measure is what a tap on the new spelling answers today. Of 774 taps, 763 agree with words only and 698 with names too. What does not:
 
-- **A name over a lone kanji stays**, 63 with names: 傳 でん and not 伝 つて, 眞 まこと and
-  not 真 しん.
+- **A name over a lone kanji stays** if the new form is no common word: 傳 でん and not 伝 つて,
+  與 あたえ and not 与 むた. Until JTN-293 all did, 63 with names, 眞 まこと too. That is reversed for a
+  common word: in the 5,414 taps of JTN-293 眞 stood alone 10 times and was the word each time,
+  never a person. The card of 真 has the reading まこと too, which authors write, and the name is
+  one tap away. The reading over 眞 on the page is not changed and stays まこと.
 - **A word that reaches as far stays**: 花瓣 かべん and not 花弁 はなびら. So does 實に at the 實
   of 現實に, though a tap on 現 finds 現實.
 - **Old kana is not touched**: 歸つた with a large つ, 相爭ふ. That is 10 of the 30.

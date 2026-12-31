@@ -42,6 +42,8 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["お母さん[はみんな]の味方だ。", ["は word", "みんな word"]],
     ["言った[こと]はちゃんとやれよ。", ["こと word"]],
     ["そんな[こと]はさんざん聞いた。", ["こと word"]],
+    // Names that begin inside a run of letters.
+    ["もっ[ともこ]れを見て。", ["もっとも word", "これ word"]],
   ])("%s has no name", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -54,6 +56,13 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[まいこ]とあった。", "まいこ name"],
     ["妹の[れいこ]とも会った。", "れいこ name"],
     ["[せいこ]とは友達だ。", "せいこ name"],
+    ["昨日[ともこ]と会った。", "ともこ name"],
+    ["友達[ともこ]の家へ行く。", "ともこ name"],
+    ["駅で[はるこ]に会った。", "はるこ name"],
+    ["昨日[あやか]に会った。", "あやか name"],
+    ["昨日[あすか]も来たよ。", "あすか name"],
+    ["友達[まゆみ]なら知ってる。", "まゆみ name"],
+    ["友達[ともこ]まで泣いた。", "ともこ name"],
     ["[ことね]ちゃんが笑う。", "ことね name"],
     ["そこに「[おらい]さん」がいた。", "おらい name"],
     ["[ひまり]ちゃんと遊んだ。", "ひまり name"],
@@ -62,6 +71,32 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[うきは]市は福岡にある。", "うきは name"],
   ])("%s has one on its first character", async (sentence, name) => {
     expect((await taps(sentence))[0]).toBe(name);
+  });
+
+  it.each([
+    ["[その子]は笑った。", ["その word", "子 word"]],
+    ["私は[その絵]を見た。", ["その word", "絵 word"]],
+    ["[家の前]で待つ。", ["家 word", "の word", "前 word"]],
+    ["[栗の木]がある。", ["栗 word", "の word", "木 word"]],
+  ])("%s is words with の and no name", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
+  it.each([
+    ["[その子]さんは笑った。", "その子 name"],
+    ["[仲の町]に住む。", "仲の町 name"],
+    ["[江の島]へ行く。", "江の島 name"],
+    ["[宮の前]駅で降りる。", "宮の前 name"],
+  ])("%s is a name with の", async (sentence, name) => {
+    expect(await taps(sentence)).toEqual([name]);
+  });
+
+  it("puts the name second where it gives way to a word", async () => {
+    const found = await autoLookupWithOffset("宮の前で降りる。", 0, wrap(dict!), wrap(ext!));
+    expect(found.map((r) => `${r.matchedText} ${r.lookupKind}`)).toEqual([
+      "宮 word",
+      "宮の前 name",
+    ]);
   });
 
   it("takes ことね for こと and ね without a title, as it was seen too seldom", async () => {
