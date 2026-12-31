@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useDatabase } from "@/db/provider";
@@ -65,7 +66,7 @@ function AfterPreparing({
   if (canOpen || isOpen) return children;
   const preparing = (
     <View className="flex-1 items-center justify-center bg-background">
-      <PreparingLists {...lists} />
+      {lacksCourse ? <CourseNotReady /> : <PreparingLists {...lists} />}
     </View>
   );
   if (hasHeader) return preparing;

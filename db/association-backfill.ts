@@ -9,15 +9,15 @@ import { BACKFILL_FLAG, rebuildAllAssociations } from "./primitive-associations"
  */
 export async function runAssociationBackfill(
   userDb: WrappedUserDb,
-  strokesDb: SQLite.SQLiteDatabase | null,
+  courseDb: SQLite.SQLiteDatabase | null,
 ): Promise<void> {
-  if (!strokesDb) return;
+  if (!courseDb) return;
   const done = await userDb.getFirstAsync<{ value: string }>(
     "SELECT value FROM app_flags WHERE key = ?",
     [BACKFILL_FLAG],
   );
   if (done) return;
-  await rebuildAllAssociations(userDb, strokesDb);
+  await rebuildAllAssociations(userDb, courseDb);
   await userDb.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [
     BACKFILL_FLAG,
   ]);

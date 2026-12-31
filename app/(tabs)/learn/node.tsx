@@ -11,6 +11,7 @@ import { MeetFrame } from "@/components/rtk/MeetFrame";
 import { LoadFailed } from "@/components/LoadFailed";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { CustomHeaderScreen } from "@/components/CustomHeaderScreen";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
@@ -23,7 +24,7 @@ import {
   loadPrimitivesForFrames,
   loadSimilarForFrames,
   loadStrokesForFrames,
-  loadUnitFrames,
+  unitFrames as framesOfUnit,
 } from "@/db/rtk-frames";
 import { awardCrown, getNodeProgress, markNodeSeen } from "@/db/rtk-progress";
 import type { KanjiPrimitive, StrokePath } from "@/db/types";
@@ -58,11 +59,11 @@ import { dayResetHourAtom } from "@/stores/settings";
 
 const pieceCache = new WeakMap<object, AssemblePiece[]>();
 
-async function decoyPieces(strokesDb: Parameters<typeof loadDecoyPieces>[0]) {
-  const cached = pieceCache.get(strokesDb);
+async function decoyPieces(courseDb: Parameters<typeof loadDecoyPieces>[0]) {
+  const cached = pieceCache.get(courseDb);
   if (cached) return cached;
-  const loaded = await loadDecoyPieces(strokesDb);
-  pieceCache.set(strokesDb, loaded);
+  const loaded = await loadDecoyPieces(courseDb);
+  pieceCache.set(courseDb, loaded);
   return loaded;
 }
 
@@ -295,15 +296,15 @@ function ClozeStep({
   onDone: () => void;
   onUnaskable: () => void;
 }) {
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db;
   const { mnemonic, keyword, loaded } = useKanjiMnemonic(frame.literal);
   const [synonyms, setSynonyms] = useState<string[]>([]);
   const shown = keyword ?? frame.keyword;
 
   useEffect(() => {
-    if (!strokesDb || !shown) return;
+    if (!courseDb || !shown) return;
     let current = true;
-    getSynonymsForKeywordAsync(strokesDb, shown)
+    getSynonymsForKeywordAsync(courseDb, shown)
       .then((loaded) => {
         if (current) setSynonyms(loaded);
       })
@@ -313,7 +314,7 @@ function ClozeStep({
     return () => {
       current = false;
     };
-  }, [strokesDb, shown]);
+  }, [courseDb, shown]);
 
   // Until the note is read, `mnemonic` is null because nothing has been read —
   // and the drill would decide it has no story to cloze and skip itself.
@@ -341,16 +342,9 @@ function ClozeStep({
 
 export default function LearnNodeScreen() {
   const { unit, node } = useLocalSearchParams<{ unit?: string; node?: string }>();
-  const { dictDb, strokesDb, backgroundStatus } = useDatabase();
+  const { dictDb, strokesDb, course } = useDatabase();
   const userDb = useUserDb();
   const goBack = useSafeGoBack("/learn/rtk");
-  // The strokes tier opens in the background, and the primitives come with it.
-  // Generation does not need them — the server has the glyph origin and the
-  // crowd's hook — but it is worth the wait while they are actually coming.
-  const strokesState = backgroundStatus.find((item) => item.key === "strokes")?.state;
-  const strokesArriving =
-    !strokesDb &&
-    (strokesState === "pending" || strokesState === "downloading" || strokesState === "importing");
   const { markDirty } = useSync();
   // Held by the runner, not the step: the story cache and the node-ahead
   // prefetch have to outlive the frame that asked for the first story.
@@ -393,7 +387,7 @@ export default function LearnNodeScreen() {
   const lastResult = useRef<boolean | null>(null);
 
   useEffect(() => {
-    if (!ref || !dictDb || !userDb) return;
+    if (!ref || !course || !userDb) return;
     let current = true;
     // Clear first, so a param change cannot drill one node against another's frames.
     setFrames(null);
@@ -404,9 +398,10 @@ export default function LearnNodeScreen() {
     setPrimitives(new Map());
     setSimilar(new Map());
     setStrokes(new Map());
-    Promise.all([loadUnitFrames(dictDb, ref.unit), getNodeProgress(userDb, ref)])
-      .then(([unit, progress]) => {
+    getNodeProgress(userDb, ref)
+      .then((progress) => {
         if (!current) return;
+        const unit = framesOfUnit(course.frames, ref.unit);
         const loaded = splitUnitIntoNodes(unit)[ref.node] ?? [];
         setUnitFrames(unit);
         setFrames(loaded);
@@ -420,19 +415,31 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [dictDb, userDb, ref, attempt]);
+  }, [course, userDb, ref, attempt]);
 
   // All five decompositions up front: a story for the frame after this one
   // cannot be written without them.
   useEffect(() => {
+    if (!course || !frames?.length) return;
+    let current = true;
+    const literals = frames.map((frame) => frame.literal);
+    loadPrimitivesForFrames(course.db, literals)
+      .catch((err) => {
+        console.warn("[learn] could not load the decompositions", err);
+        return new Map<string, KanjiPrimitive[]>(literals.map((literal) => [literal, []]));
+      })
+      .then((byLiteral) => {
+        if (current) setPrimitives(byLiteral);
+      });
+    return () => {
+      current = false;
+    };
+  }, [course, frames]);
+
+  useEffect(() => {
     if (!strokesDb || !frames?.length) return;
     let current = true;
     const literals = frames.map((frame) => frame.literal);
-    loadPrimitivesForFrames(strokesDb, literals)
-      .then((byLiteral) => {
-        if (current) setPrimitives(byLiteral);
-      })
-      .catch((err) => console.warn("[learn] could not load the decompositions", err));
     loadStrokesForFrames(strokesDb, literals)
       .then((byLiteral) => {
         if (current) setStrokes(byLiteral);
@@ -446,11 +453,12 @@ export default function LearnNodeScreen() {
   // The option pool for the choice drills: each frame's lookalikes, plus the
   // whole unit for the handful of frames that have none.
   useEffect(() => {
-    if (!dictDb || !frames?.length || !ref) return;
+    if (!dictDb || !course || !frames?.length || !ref) return;
     let current = true;
     Promise.all([
       loadSimilarForFrames(
         dictDb,
+        course.frames,
         frames.map((frame) => frame.literal),
       ),
       loadGlyphOrigins(
@@ -472,10 +480,10 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [dictDb, frames, ref]);
+  }, [dictDb, course, frames, ref]);
 
-  // The strokes tier is a download, and may never arrive. Without it there are
-  // no components to tap, so the step leaves the pass instead of spinning.
+  // The strokes tier is a download, and may never arrive. Without it there is
+  // nothing to write after, so the step leaves the pass instead of spinning.
   const everHadStrokes = useRef(false);
   useEffect(() => {
     if (strokesDb) everHadStrokes.current = true;
@@ -487,16 +495,16 @@ export default function LearnNodeScreen() {
     if (strokesDb || everHadStrokes.current || !session) return;
     setSession((current) => {
       if (!current) return current;
-      return dropStep(dropStep(current, "assemble"), "write");
+      return dropStep(current, "write");
     });
   }, [strokesDb, session]);
 
   // Every identifiable component, once, as the assemble drill's decoys. The 868
   // rows never change, so the read is paid once per database rather than per node.
   useEffect(() => {
-    if (!strokesDb) return;
+    if (!course) return;
     let current = true;
-    decoyPieces(strokesDb)
+    decoyPieces(course.db)
       .then((loaded) => {
         if (current) setPieces(loaded);
       })
@@ -506,7 +514,7 @@ export default function LearnNodeScreen() {
     return () => {
       current = false;
     };
-  }, [strokesDb]);
+  }, [course]);
 
   /**
    * The crown, and the cards. Only once something was actually answered — a
@@ -725,6 +733,17 @@ export default function LearnNodeScreen() {
     );
   }
 
+  if (!course && !frames) {
+    return (
+      <CustomHeaderScreen>
+        {header}
+        <Centred>
+          <CourseNotReady />
+        </Centred>
+      </CustomHeaderScreen>
+    );
+  }
+
   if (!frames || !session) {
     return (
       <CustomHeaderScreen>
@@ -795,7 +814,7 @@ export default function LearnNodeScreen() {
           onDone={onSeen}
         />
       ) : item?.step === "assemble" && (!pieces || !primitives.has(item.frame.literal)) ? (
-        strokesDb ? (
+        course ? (
           <Centred>
             <ActivityIndicator size="large" />
           </Centred>
@@ -839,7 +858,7 @@ export default function LearnNodeScreen() {
           primitives={primitives.get(item.frame.literal) ?? []}
           glyphOrigin={glyphOrigins.get(item.frame.literal) ?? null}
           generation={generation}
-          canGenerate={!strokesArriving}
+          canGenerate={primitives.has(item.frame.literal)}
           onGenerate={onGenerate}
           onKeywordStored={onKeywordStored}
           onDone={onDone}

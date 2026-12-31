@@ -172,7 +172,7 @@ The command downloads the Waller CSVs and frequency data (cached in `.cache/`), 
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [dictionary 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
 
 ## License
 
@@ -203,19 +203,20 @@ Notes:
 - **Source data is proprietary** (RTK app / Heisig keywords). The raw DB is not
   committed; only this derived artifact is.
 
-## Strokes-tier augmentation (`kanji_primitives`, `primitives`, `keyword_synonyms`)
+## The course file (`dictionary-course.db`)
 
-`yarn build:strokes-primitives` folds the RTK decomposition (`kanji_primitives`,
-`primitives`) into `assets/dictionary-strokes.db`, and `yarn build:keyword-synonyms`
-adds a `keyword_synonyms(keyword, synonym)` map — WordNet synonyms for every RTK
-keyword (e.g. `house → home, dwelling`). This lets the semantic auto-linker match a
-user's story words against a kanji's primitive keywords **offline**, without the
-117MB extended tier. Both run automatically inside `yarn build:db`. Synonyms are
-intentionally broad (no gloss-vocab filter) since they are matched against arbitrary
-user wording.
+The number, keyword and lesson of each kanji (`frames`), the RTK decomposition
+(`kanji_primitives`, `primitives`) and a `keyword_synonyms(keyword, synonym)` map: WordNet
+synonyms for every RTK keyword (e.g. `house → home, dwelling`). With the map the semantic
+auto-linker matches a user's story words against a kanji's primitive keywords **offline**,
+without the 117MB extended tier. Synonyms are intentionally broad (no gloss-vocab filter)
+since they are matched against arbitrary user wording.
 
-After running either, the rebuilt strokes DB **and** `dict-manifest.json`
-(`strokes.version` + `sizeBytes`) must be published together.
+`yarn build:course` made the file out of the dictionary and the strokes database, which had
+these before. From then on patch it: `yarn build:course-primitives` puts
+`rtk-primitives.json` into it anew, and `yarn build:keyword-synonyms` the synonyms. After
+either, the file **and** `dict-manifest.json` (`course.version` + `sizeBytes`) must be
+published together.
 
 ---
 

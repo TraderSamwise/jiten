@@ -14,6 +14,9 @@ import { COURSE_RTK, unitSpan, type PathSummary } from "@/lib/rtk-course";
 
 const h = vi.hoisted(() => ({
   push: vi.fn(),
+  retry: vi.fn(),
+  backgroundStatus: [] as object[],
+  courseDownload: null as { sizeBytes: number; startNow: () => void } | null,
   path: {
     summary: null as PathSummary | null,
     unavailable: false,
@@ -24,7 +27,21 @@ vi.mock("expo-router", () => ({ useRouter: () => ({ push: h.push }) }));
 
 vi.mock("@/hooks/useRtkPath", () => ({ useRtkPath: () => h.path }));
 
+vi.mock("@/db/provider", () => ({
+  useDatabase: () => ({
+    backgroundStatus: h.backgroundStatus,
+    courseDownload: h.courseDownload,
+    retryBackgroundDownloads: h.retry,
+  }),
+}));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
+
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Pressable: ({
     children,
     onPress,
@@ -101,11 +118,33 @@ describe("the Learn hub", () => {
     expect(screen.queryByText("Continue")).toBeNull();
   });
 
-  it("says the dictionary is missing rather than offering a dead Continue", () => {
+  it.each([
+    ["pending", "The course is being downloaded."],
+    ["downloading", "The course is being downloaded."],
+    ["deferred", "The course will be downloaded once you are on Wi-Fi."],
+    ["error", "The course could not be downloaded."],
+  ])("says how far the course is rather than offering a dead Continue (%s)", (state, line) => {
     h.path = { summary: null, unavailable: true };
+    h.backgroundStatus = [{ key: "course", state }];
+    h.courseDownload = null;
     render(<LearnHome />);
-    expect(screen.getByText(/needs the dictionary/)).toBeTruthy();
+    expect(screen.getByText(line)).toBeTruthy();
+    fireEvent.click(screen.queryByText("Try again") ?? document.body);
+    expect(h.retry).toHaveBeenCalledTimes(state === "error" ? 1 : 0);
     expect(screen.queryByText("Continue")).toBeNull();
+  });
+
+  it("offers to fetch the course now to who waits for Wi-Fi, with its size", () => {
+    h.path = { summary: null, unavailable: true };
+    h.backgroundStatus = [{ key: "course", state: "deferred" }];
+    h.courseDownload = { sizeBytes: 4751360, startNow: vi.fn() };
+    render(<LearnHome />);
+    fireEvent.click(screen.getByText("Download now (4.8 MB)"));
+    expect(h.courseDownload.startNow).toHaveBeenCalledOnce();
+    cleanup();
+    h.backgroundStatus = [{ key: "course", state: "downloading" }];
+    render(<LearnHome />);
+    expect(screen.queryByText(/Download now/)).toBeNull();
   });
 
   it("drops Continue once every crown is earned", () => {

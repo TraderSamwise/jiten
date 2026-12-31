@@ -24,13 +24,8 @@ export type DownloadStatus =
   | { state: "ready"; opensAtNextStart?: boolean }
   | { state: "error"; message: string; update?: DictManifest };
 
-export interface ExtendedManifest {
-  version: number;
-  sizeBytes: number;
-  url?: string; // derived from manifest base if absent
-}
-
-export interface StrokesManifest {
+/** Of a file with a version of its own. */
+export interface PartManifest {
   version: number;
   sizeBytes: number;
   url?: string; // derived from manifest base if absent
@@ -46,8 +41,10 @@ export interface DictManifest {
   miniCompressedSizeBytes?: number;
   audioSizeBytes?: number;
   audioUrl?: string;
-  strokes?: StrokesManifest;
-  extended?: ExtendedManifest;
+  strokes?: PartManifest;
+  extended?: PartManifest;
+  /** For the flag `rtk`. */
+  course?: PartManifest;
 }
 
 export interface BackgroundDownloadItem {
@@ -138,14 +135,9 @@ export async function fetchManifest(): Promise<DictManifest> {
     data.audioUrl = `${base}/dictionary-audio.db`;
   }
 
-  // Derive strokes DB URL from manifest base
-  if (data.strokes && !data.strokes.url) {
-    data.strokes.url = `${base}/dictionary-strokes.db`;
-  }
-
-  // Derive extended DB URL from manifest base
-  if (data.extended && !data.extended.url) {
-    data.extended.url = `${base}/dictionary-extended.db`;
+  for (const part of ["strokes", "extended", "course"] as const) {
+    const info = data[part];
+    if (info && !info.url) info.url = `${base}/dictionary-${part}.db`;
   }
 
   return data;
@@ -184,15 +176,15 @@ export async function deleteDownloadedData(): Promise<void> {
     FULL_DB_KEY,
     AUDIO_VERSION_KEY,
     OLD_AUDIO_VERSION_KEY,
-    EXT_VERSION_KEY,
-    STROKES_VERSION_KEY,
+    ...Object.values(PARTS).map(({ versionKey }) => versionKey),
   ]);
   if (Platform.OS === "web") {
     forgetNotStored();
     return changeStored((store) => store.clear());
   }
   const failed: string[] = [];
-  for (const name of [DB_NAME, FULL_DB_NAME, AUDIO_DB_NAME, EXT_DB_NAME, STROKES_DB_NAME]) {
+  const parts = Object.values(PARTS).map(({ filename }) => filename);
+  for (const name of [DB_NAME, FULL_DB_NAME, AUDIO_DB_NAME, ...parts]) {
     await deleteDbFile(name).catch((err) => {
       console.warn(`[DB] Could not delete ${name}:`, err);
       failed.push(name);
@@ -650,102 +642,91 @@ export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteData
   return openStoredWebDb("dictionary-audio", "audio");
 }
 
-// ─── Extended DB support ───
+// ─── The files with a version of their own ───
 
-const EXT_VERSION_KEY = "ext-db-version";
-const EXT_DB_NAME = "dictionary-extended.db";
+const PARTS = {
+  strokes: {
+    label: "Stroke data",
+    versionKey: "strokes-db-version",
+    storageKey: "dictionary-strokes",
+    filename: "dictionary-strokes.db",
+  },
+  extended: {
+    label: "Extended data",
+    versionKey: "ext-db-version",
+    storageKey: "dictionary-extended",
+    filename: "dictionary-extended.db",
+  },
+  course: {
+    label: "Course",
+    versionKey: "course-db-version",
+    storageKey: "dictionary-course",
+    filename: "dictionary-course.db",
+  },
+};
 
-export async function isExtendedReady(version: number): Promise<boolean> {
-  const v = await AsyncStorage.getItem(EXT_VERSION_KEY);
-  if (v === null || parseInt(v, 10) < version) return false;
-  return hasStoredDbPayload("dictionary-extended", EXT_DB_NAME);
+function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyof typeof PARTS]) {
+  const isStored = async (isGood: (version: number) => boolean) => {
+    const version = await AsyncStorage.getItem(versionKey);
+    return version !== null && isGood(parseInt(version, 10))
+      ? hasStoredDbPayload(storageKey, filename)
+      : false;
+  };
+  return {
+    isReady: (version: number) => isStored((installed) => installed >= version),
+    isInstalled: () => isStored(() => true),
+    /** `setVersion()` afterwards makes it count. */
+    async download(
+      url: string,
+      sizeBytes: number,
+      onProgress?: (progress: number) => void,
+    ): Promise<void> {
+      if (Platform.OS === "web") {
+        await storeDbBytes(await fetchChunks(label, url, sizeBytes, onProgress), storageKey);
+      } else {
+        await installDbFile({ label, url, sizeBytes, filename, onProgress });
+      }
+    },
+    setVersion: (version: number) => AsyncStorage.setItem(versionKey, String(version)),
+    async open(): Promise<import("expo-sqlite").SQLiteDatabase> {
+      if (Platform.OS !== "web") return openDbFile(filename);
+      const db = await openStoredWebDb(storageKey, label);
+      if (!db) throw new Error(`${label} missing`);
+      return db;
+    },
+    /** The version first, so that what is half deleted does not count as installed. */
+    async remove(): Promise<void> {
+      await AsyncStorage.removeItem(versionKey);
+      if (Platform.OS !== "web") return deleteDbFile(filename);
+      if (!(await webDbBytesExist(storageKey))) return;
+      await changeStored((store) =>
+        store.delete(IDBKeyRange.bound(`${storageKey}:`, `${storageKey}:\uffff`)),
+      );
+    },
+  };
 }
 
-export async function hasInstalledExtendedDb(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(EXT_VERSION_KEY);
-  if (v === null) return false;
-  return hasStoredDbPayload("dictionary-extended", EXT_DB_NAME);
-}
+export const {
+  isReady: isStrokesReady,
+  isInstalled: hasInstalledStrokesDb,
+  download: downloadStrokesDb,
+  setVersion: setStrokesVersion,
+  open: openStrokesDb,
+} = handle(PARTS.strokes);
 
-export async function downloadExtendedDb(
-  url: string,
-  sizeBytes: number,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  if (Platform.OS === "web") {
-    const chunks = await fetchChunks("Extended data", url, sizeBytes, onProgress);
-    await storeDbBytes(chunks, "dictionary-extended");
-  } else {
-    await installDbFile({
-      label: "Extended data",
-      url,
-      sizeBytes,
-      filename: EXT_DB_NAME,
-      onProgress,
-    });
-  }
-}
+export const {
+  isReady: isExtendedReady,
+  isInstalled: hasInstalledExtendedDb,
+  download: downloadExtendedDb,
+  setVersion: setExtendedVersion,
+  open: openExtendedDb,
+} = handle(PARTS.extended);
 
-export async function setExtendedVersion(version: number): Promise<void> {
-  await AsyncStorage.setItem(EXT_VERSION_KEY, String(version));
-}
-
-/** Load extended DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
-export async function loadWebExtendedDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  return openStoredWebDb("dictionary-extended", "extended");
-}
-
-// ─── Strokes DB support ───
-
-const STROKES_VERSION_KEY = "strokes-db-version";
-const STROKES_DB_NAME = "dictionary-strokes.db";
-
-export async function isStrokesReady(version: number): Promise<boolean> {
-  const v = await AsyncStorage.getItem(STROKES_VERSION_KEY);
-  if (v === null || parseInt(v, 10) < version) return false;
-  return hasStoredDbPayload("dictionary-strokes", STROKES_DB_NAME);
-}
-
-export async function hasInstalledStrokesDb(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(STROKES_VERSION_KEY);
-  if (v === null) return false;
-  return hasStoredDbPayload("dictionary-strokes", STROKES_DB_NAME);
-}
-
-export async function downloadStrokesDb(
-  url: string,
-  sizeBytes: number,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  if (Platform.OS === "web") {
-    const chunks = await fetchChunks("Stroke data", url, sizeBytes, onProgress);
-    await storeDbBytes(chunks, "dictionary-strokes");
-  } else {
-    await installDbFile({
-      label: "Stroke data",
-      url,
-      sizeBytes,
-      filename: STROKES_DB_NAME,
-      onProgress,
-    });
-  }
-}
-
-export async function setStrokesVersion(version: number): Promise<void> {
-  await AsyncStorage.setItem(STROKES_VERSION_KEY, String(version));
-}
-
-/** Open the strokes database. */
-export async function openStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase> {
-  if (Platform.OS === "web") {
-    const db = await loadWebStrokesDb();
-    if (!db) throw new Error("Strokes data missing");
-    return db;
-  }
-  return openDbFile(STROKES_DB_NAME);
-}
-
-/** Load strokes DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
-export async function loadWebStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  return openStoredWebDb("dictionary-strokes", "strokes");
-}
+export const {
+  isReady: isCourseReady,
+  isInstalled: hasInstalledCourseDb,
+  download: downloadCourseDb,
+  setVersion: setCourseVersion,
+  open: openCourseDb,
+  remove: removeCourseDb,
+} = handle(PARTS.course);

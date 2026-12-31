@@ -115,7 +115,7 @@ describe("what is on the path", () => {
     expect(perLesson).toHaveLength(PATH_UNIT_COUNT);
     expect(perLesson.reduce((a, b) => a + b, 0)).toBe(PATH_FRAME_COUNT);
 
-    // What db/rtk-frames.ts loadUnitShapes does with the same counts.
+    // What db/rtk-frames.ts unitShapes does with the same counts.
     const nodeTotal = perLesson.reduce((n, count) => n + nodesInUnit(count), 0);
     expect(nodeTotal).toBe(461);
 

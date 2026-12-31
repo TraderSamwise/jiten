@@ -32,6 +32,12 @@ const dictDownloadMocks = vi.hoisted(() => ({
   downloadStrokesDb: vi.fn(),
   setStrokesVersion: vi.fn(),
   openStrokesDb: vi.fn(),
+  isCourseReady: vi.fn(),
+  hasInstalledCourseDb: vi.fn(),
+  downloadCourseDb: vi.fn(),
+  setCourseVersion: vi.fn(),
+  openCourseDb: vi.fn(),
+  removeCourseDb: vi.fn(async () => {}),
 }));
 
 const extendedDownloadMocks = vi.hoisted(() => ({
@@ -72,8 +78,7 @@ vi.mock("react-native", async () => {
 });
 
 vi.mock("./dict-download", () => dictDownloadMocks);
-vi.mock("./extended-download", () => extendedDownloadMocks);
-vi.mock("./extended-db", () => extendedDbMocks);
+vi.mock("./extended-download", () => ({ ...extendedDownloadMocks, ...extendedDbMocks }));
 vi.mock("./web-lock", async (importActual) => ({
   ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {

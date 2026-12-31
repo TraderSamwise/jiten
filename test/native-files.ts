@@ -9,6 +9,8 @@ import Database from "better-sqlite3";
 export const device = {
   root: "",
   onWifi: true,
+  /** Until then nobody can say whether it is. */
+  askedForNetwork: Promise.resolve(),
   /** The bytes that still fit on it. */
   free: Infinity,
   /** What the server has, by the name of the file. */
@@ -74,6 +76,7 @@ export const fileSystem = {
 const wrap = (raw: Database.Database) => ({
   execAsync: async (sql: string) => void raw.exec(sql),
   getFirstAsync: async (sql: string) => raw.prepare(sql).get() ?? null,
+  getAllAsync: async (sql: string) => raw.prepare(sql).all(),
   closeAsync: async () => {
     device.open = device.open.filter((each) => each.raw !== raw);
     raw.close();
