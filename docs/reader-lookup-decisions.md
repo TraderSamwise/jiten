@@ -2244,6 +2244,34 @@ A pin on 家 is not used in 江本家 any more, since 本家 begins before it, a
 knows no name that was seen often: until the new one is there, 宮本家 has 本家. A name that begins inside a word is another matter
 and is not changed.
 
+#### A name does not begin with a particle, and お伝え is no お伝
+
+JTN-258: と美咲 had と美 とみ, a name of the table, and 咲 さき behind it. 美咲 is no common word, so `isNameCutByWord` cannot say it. But the names are few:
+14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. With
+は there are three, は津江 and the like, which no text has, and with が, も, を, へ and って none. The 14 are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
+
+お伝えください had おでん, from the name お伝, and お伝わり as well. Both are named in `isNameCutByWord`. お伝は stays a name. A rule for every stem behind お was tried and
+left out: it changed nothing else in the texts and read お七という as なな and お岩がきた as いわ, from 岩がき.
+
+| names on                      | places with such a name | really a name | places changed, with お伝え |
+| ----------------------------- | ----------------------- | ------------- | --------------------------- |
+| all of Tatoeba, 249,030 lines | 129                     | 0             | 181                         |
+| 25,393 lines of books         | 34                      | 0             | 40                          |
+
+Each of the 221 was read, and none is worse. 122 of them are の村 のむら, where only the の over the kanji was wrong. The texts have few names of today: of 82 of those と and で
+broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing changes.
+
+**Left as they are:**
+
+- 陽斗 reads ひと. The table has あきと, はると, ひと and ひなと without a count, and only ひと has a class, which goes first. No rule can tell that はると is
+  meant: that needs counts of names of today.
+- 日本山岳会 has 日本山, as in the table above. It is in two lines of all the texts.
+- な子 in 真面目な子 and その子 are names of the table too. The reading is the same, なこ and そのこ.
+- か乃愛 in とか乃愛 has か乃 かの.
+- 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
+
+**Accepted:** all 14 are lost, among them the given names と志, と志子, と志江, と女子, と美, に子, に奈, の利, で実 and で美.
+
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
 海外へ赴任した**ため**だった answered したため — 認む, "to write down", in its
