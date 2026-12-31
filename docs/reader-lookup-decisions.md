@@ -2966,7 +2966,8 @@ ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. Th
 The new conditions themselves were checked the same way: of 2,084 places where one of them applies, as varied as the texts have them, 649 answers changed. All were read. Two were worse, それですっかり and
 あとですっかり, and are mended, and a reader found five more, おととい|うちに, 母がある時こう言った, お加減 in kana, うそのように behind も and いからーめん, mended too.
 
-**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. **Left:** かお in 人達だかおわかり, のけ in 物のけ and ものを in ものをもって.
+**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. 太い in ふというどん is kept, but not where another kana stands in front, あのふというどん, as とうふという
+and ぎふという have the same letters. **Left:** かお in 人達だかおわかり, のけ in 物のけ and ものを in ものをもって, and 鴨 in 池にかもしれっと混じって, which looks like かもしれない.
 
 ### An expression does not begin with the suffix of the word in front
 
@@ -3929,17 +3930,18 @@ against two fixed. The cheap variants are worse: weighting the token linearly
 instead loses あぐらをかいた and もてあまし, which are the same shape and are
 right.
 
-敷きこんで stays wrong, pinned as `knownRed` in the fixture with あぐらをかいた
-beside it as the case that rules the cheap fixes out.
+敷きこんで stayed wrong, pinned as `knownRed` in the fixture with あぐらをかいた
+beside it as the case that rules the cheap fixes out. **It is right since JTN-295**: no kana may begin
+inside a form, and きこんで begins inside 敷き ("A word that no mark reached").
 
 **It is a dictionary gap, and that is checkable.** The same shape with the
 compound present is right:
 
-| text       | compound in JMdict | きこんで painted |
-| ---------- | ------------------ | ---------------- |
-| 敷きこんで | no 敷き込む        | **yes**          |
-| 書きこんで | 書き込む           | no               |
-| 持ちこんで | 持ち込む           | no               |
+| text       | compound in JMdict | きこんで painted   |
+| ---------- | ------------------ | ------------------ |
+| 敷きこんで | no 敷き込む        | yes, until JTN-295 |
+| 書きこんで | 書き込む           | no                 |
+| 持ちこんで | 持ち込む           | no                 |
 
 So nothing here needs a cleverer rule; it needs the entry. What it also
 exposed is the cost of confirmation not being positional: put 敷きこんで and
@@ -4540,6 +4542,43 @@ because the page's segmentation reads 年の差 as the word. The 年 inside
 is how that run segments. The rule — the characters have to be a word HERE —
 is the one that was already decided; positions are what finally enforce it.
 
+### A word that no mark reached
+
+2026-12-31, JTN-295. A saved 天気 had no mark in 天気がいい, 事故 none in その事故 and 寝る none in 寝なければならない. The split takes the pieces with the largest sum of squared lengths, so a long
+piece wins that cuts the word beside it: 天|気がいい, その事|故, 寝|なければならない. Counted first: every word with kanji that a tap finds in 6,000 lines of Tatoeba and the books, 31,580, was saved
+alone, and its mark looked for. 2.7% and 3.1% had none with furigana off, 2.9% and 4.0% with it on. Many of these are no loss, a longer word that is marked, a phrase that a tap takes together, or
+御 and 大 in a name. Where the index of Tatoeba has the word and nothing longer is marked, it was 1.4% and 1.6%.
+
+Three conditions in `segmentRun`, and no second way to divide:
+
+- **A phrase may not begin inside a common compound**: 気がいい inside 天気, 話をする inside 電話, 女のこ inside 彼女. A verb or adjective with its own endings may, 食べた in 朝食べた and 行って in
+  先行って, or 朝食 and 先行 would win there, but not 人らしい in 旅人らしい.
+- **Kana may not begin inside a form** of a verb or adjective: なければならない inside 寝なければ, たまえ inside 来た, いもの inside 怖い, and not behind the
+  stem, 帰ら|なければならない, or the last kanji of a run, 毎日寝なければ. 話して in 電話して is no such form, as 電話 is a common word. This mends 敷きこんで too, where 着込む was marked.
+- **Nothing in kana, or with 御, may end inside a common compound**: その事 inside 事故, お手 inside 手紙, 御用 inside 用件. A count may, ３年 in ３年後, but not ２時 in ２時間.
+
+What is left beside the word is divided anew, and there がな, はな and のこ looked like words, 時間|がな|いの|だ. They are none before ない and こと.
+
+| 3,000 lines, 15,569 words with kanji                                  |  before |   after |
+| --------------------------------------------------------------------- | ------: | ------: |
+| no mark for the word, furigana off                                    |     448 |     317 |
+| no mark for the word, furigana on                                     |     550 |     418 |
+| of the 3,846 that the index has, no mark and nothing longer, off / on | 50 / 61 | 21 / 32 |
+
+134 words won their mark and two lost it, 上がり目 in 上がり目だった and 否み in 否みようもなく. **Every place that a saved word could mark** was compared on those lines too: 39,015 before and 39,079 after, 460 new and 396
+gone. All new ones that the index does not have were read. They are the words that had been cut and what stands beside them. 自分のこと and 本がない were cut as のこ and がな before as well. One was wrong, 安い本は|ないで|すか, and is
+mended with 脛 in 熱はないで|すね. The furigana do not change, `yarn sweep:render` has 0 of 100 chunks changed.
+
+A page of 3,000 letters takes 2% to 6% longer to divide and mark, 288 ms and 304 with furigana on, and a paragraph of 9,000 letters no longer than before.
+
+**With furigana on**, JTN-292: 君 in 小林君たち, 時 in 会議時には and 中 in 戦争中には had no mark, as the piece is 君たち, きみたち, and the page says くん. Where the page shows a reading that the piece
+has not, and the first kanji can be a suffix there, it is taken apart. That is 24 places in 82,000 lines, and nothing is lost.
+
+**Accepted:** a phrase that is saved itself, なければならない, ねばならない, ずにはいられない or てもいい, has no mark any more where it takes the ending of the verb, 帰ら|なければならない, though a tap on な there still
+answers it. The verb has the mark, 帰らなければ, which has none otherwise. 分かった in kana has none in 本当のことがわかったんだ, as in 理由がわかったんだ before.
+
+**Left:** compounds that the dictionary does not have so, 起き上って and 御家老, counts in kanji, 十年|間, and words that a word in kana cuts, はご|飯 in しまいにはご飯.
+
 ### Saving a word shows it before it is written
 
 Bookmarking in the reader got slow when highlighting learned to read the
@@ -4652,17 +4691,18 @@ against two fixed. The cheap variants are worse: weighting the token linearly
 instead loses あぐらをかいた and もてあまし, which are the same shape and are
 right.
 
-敷きこんで stays wrong, pinned as `knownRed` in the fixture with あぐらをかいた
-beside it as the case that rules the cheap fixes out.
+敷きこんで stayed wrong, pinned as `knownRed` in the fixture with あぐらをかいた
+beside it as the case that rules the cheap fixes out. **It is right since JTN-295**: no kana may begin
+inside a form, and きこんで begins inside 敷き ("A word that no mark reached").
 
 **It is a dictionary gap, and that is checkable.** The same shape with the
 compound present is right:
 
-| text       | compound in JMdict | きこんで painted |
-| ---------- | ------------------ | ---------------- |
-| 敷きこんで | no 敷き込む        | **yes**          |
-| 書きこんで | 書き込む           | no               |
-| 持ちこんで | 持ち込む           | no               |
+| text       | compound in JMdict | きこんで painted   |
+| ---------- | ------------------ | ------------------ |
+| 敷きこんで | no 敷き込む        | yes, until JTN-295 |
+| 書きこんで | 書き込む           | no                 |
+| 持ちこんで | 持ち込む           | no                 |
 
 So nothing here needs a cleverer rule; it needs the entry. What it also
 exposed is the cost of confirmation not being positional: put 敷きこんで and
