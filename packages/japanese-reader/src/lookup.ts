@@ -3547,9 +3547,12 @@ async function isSeldomName(
   return seen !== null && seen < AUTO_NAME_IN_HIRAGANA_MIN_SEEN;
 }
 
+/** Letters that begin no particle and hardly a word, so that they belong to what is in front of them: ともこ|れは. */
+const GOES_ON_BEHIND_NAME = /^(?:[れりるぶ]|っ(?!て)|ういう)/;
+
 /**
- * Whether a name in hiragana that begins inside a run of letters is cut out of two words, もっ|ともこ|れは and ま|たかの. と and
- * の behind it prove nothing: 昨日|はるこ|と会った and 友達|はるこ|の家 are names, though こと and この cross their edge too.
+ * Whether a name in hiragana that begins inside a run of letters is cut out of two words, もっ|ともこ|れは and ま|たかの. A
+ * particle behind it proves nothing: 昨日|あやか|に会った and 友達|はるこ|と are names, though かに and こと cross their edge too.
  */
 async function isNameAcrossWords(
   text: string,
@@ -3562,9 +3565,10 @@ async function isNameAcrossWords(
   const [front, after] = [text.slice(0, start), text.slice(end)];
   if (!/[ぁ-ゖ一-龥]$/.test(front) || /[のはがとやもで]$/.test(front)) return false;
   if (TITLE.test(after)) return false;
+  const goesOn = GOES_ON_BEHIND_NAME.test(after);
   const [intoBack, intoFront]: string[][] = [[], []];
   for (let inside = start + 1; inside < end; inside++) {
-    for (let to = end + 1; to <= Math.min(text.length, end + 3) && !/^[との]/.test(after); to++)
+    for (let to = end + 1; goesOn && to <= Math.min(text.length, end + 3); to++)
       intoBack.push(text.slice(inside, to));
     for (let from = Math.max(0, start - 3); from < start; from++)
       intoFront.push(text.slice(from, inside));

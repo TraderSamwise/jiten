@@ -42,7 +42,7 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["お母さん[はみんな]の味方だ。", ["は word", "みんな word"]],
     ["言った[こと]はちゃんとやれよ。", ["こと word"]],
     ["そんな[こと]はさんざん聞いた。", ["こと word"]],
-    // Names that begin inside a run of letters: ともこ and きくこ.
+    // Names that begin inside a run of letters.
     ["もっ[ともこ]れを見て。", ["もっとも word", "これ word"]],
   ])("%s has no name", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
@@ -59,6 +59,10 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["昨日[ともこ]と会った。", "ともこ name"],
     ["友達[ともこ]の家へ行く。", "ともこ name"],
     ["駅で[はるこ]に会った。", "はるこ name"],
+    ["昨日[あやか]に会った。", "あやか name"],
+    ["昨日[あすか]も来たよ。", "あすか name"],
+    ["友達[まゆみ]なら知ってる。", "まゆみ name"],
+    ["友達[ともこ]まで泣いた。", "ともこ name"],
     ["[ことね]ちゃんが笑う。", "ことね name"],
     ["そこに「[おらい]さん」がいた。", "おらい name"],
     ["[ひまり]ちゃんと遊んだ。", "ひまり name"],
