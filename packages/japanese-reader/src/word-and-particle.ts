@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか".split(
     " ",
   ),
 );
@@ -98,6 +98,63 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   );
 }
 
+const PRONOUN_IN_KANA =
+  /(?:[こそあど]れ|だれ|(?<![そど])ここ|[そど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|おまえ|わたし|あたし|おれ|ぼく|きみ|かれ|(?<!あ)やつ|うち|たち)$/;
+
+const NAI =
+  "な(?:い(?!だ(?![ろっけ]))|か[っろれ]|[くけ]|さ[そげするいっ]|し(?:[にでのだ]|(?![ぁ-ん])))|ね[えぇー]";
+const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
+/** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
+const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
+const STARTS_HERE = "^|[^\\p{L}\\p{N}ー]|[のはをもと]";
+/**
+ * The end of a text in front of こと where no verb or adjective ends: たこ in 明石のたことは, けいことは, かいことは. It
+ * is した and 聞いた, 高い and 見たい else, and にた 似た, でた 出た and しがたい are no nouns either.
+ */
+const NOUN_IN_KO = new RegExp(
+  `(?:[あえけせてめれ]い|(?:${STARTS_HERE}|が)(?:た|[かだま]い)|(?:${STARTS_HERE})たい)$`,
+  "u",
+);
+const NOUN_AND_NAI = new RegExp(`^[たい](?:(?:こと|とこ)${NAI_OR_ARU}|こと[はもが])`);
+const KOTO_AND_NAI = new RegExp(
+  `^[ただてんいるうくぐすつぬぶむなの]こと(?:${NAI_OR_ARU}|[はもが])`,
+);
+
+/**
+ * Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります.
+ * こと before は, も and が too: とは out of 言うことは.
+ */
+function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
+  if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
+  return [start, end].some(
+    (at) =>
+      at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)) && !NOUN_IN_KO.test(text.slice(0, at - 1)),
+  );
+}
+
+/**
+ * Whether a span from `start` to `end` runs into the って behind a pronoun: これって is no form of 凝る. Of all verbs
+ * only 操る, あやつって, has a stem that ends in one.
+ */
+function reachesIntoQuotedPronoun(text: string, start: number, end: number): boolean {
+  const quote = text.indexOf("って", start + 1);
+  return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
+}
+
+/** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
+export function runsAcrossWords(text: string, start: number, end: number): boolean {
+  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+}
+
+const NOUN_IN_FRONT = new RegExp(
+  `(?:[々㐀-鿿ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９]|${PRONOUN_IN_KANA.source.slice(0, -1)}|[彼女僕俺奴れ]ら|こと|もの|さん|ちゃん)$`,
+);
+
+/** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
+export function isParticleBehindNoun(text: string, at: number): boolean {
+  return /[はがもにでと]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
+}
+
 function wordBeforeParticle(text: string): string | null {
   return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
 }
@@ -176,4 +233,53 @@ function withoutLongerLookalikes<T extends SpelledWord>(
     if (refusedReadings.some((reading) => entry.kanji[0]?.text.startsWith(reading))) return false;
     return !readings.some(beginsWith) || readings.some((reading) => beginsWith(reading + particle));
   });
+}
+
+/** What may be left of a span behind the word it cuts: は of たは in あなたは. た only as the front of たち. */
+const LEFT_BEHIND_WORD = /^(?:[のがをにはへともやかでただばしなねよ]|から|まで)$/;
+/** Alone in front of a span these are no front of a word: は in はこの, and た in 変ったこと. */
+const NO_FRONT_OF_WORD = /^[のがをにはへともやかでたてきくん]$/;
+/** Words that stand behind others as they are, though those have a form that takes their front: 前に and には. */
+const STANDS_BEHIND_WORDS = /^(?:には|ないで|そうだ|ましょうか|よう.*|[こそあど]んな)$/;
+/** のだ and かな behind a sentence: そう|なんだ, いい|んだ, ない|かな, どこ|かな, and not 盛ん|だ, 静か|な. */
+const ENDS_SENTENCE = new RegExp(
+  "なん[だで]$|[いたるうくぐすつぬぶむな]ん[だで]$|(?:ない|そう|です|ます|ません|ました|でした|でしょう|だろう|" +
+    "いる|だれ|誰|ど(?:こ|れ|ちら|っち)|何処|いつ|なに|何|いく(?:つ|ら))か[なねい]$",
+);
+
+/** Whether `span` can be the end of a word and a particle, たは in あなたは, which only a tap on it can tell. */
+export function mayCutWord(before: string, span: string): boolean {
+  if (!/[\p{L}ー]$/u.test(before) || STANDS_BEHIND_WORDS.test(span)) return false;
+  if (span.length <= 3 && ENDS_SENTENCE.test(before + span)) return false;
+  return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
+}
+
+/** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
+const BEGINS_WITH_WHAT_IS_LEFT = new RegExp(
+  "^(?:から|かもしれない|かな[あぁ]|かな(?=と[思お]|っ)|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
+    "なのに|なので(?![はすし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
+    "ところ(?!ぶ|が[るっり])|とき(?![どめおくづた]|い[たて]|か[れせ]|こえ|がつ))",
+);
+/** Where the letter left is no word, and what it begins is not in the dictionary: ように, でした, ですし. */
+const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?!っき|[ぐごむわ])|た)/;
+
+/**
+ * The word behind `word`, は of あなた|は, if a span that begins at `cutAt` in it cuts it and leaves the particle
+ * `left` behind it. The なう of 好きなうた and the なあ of 大切なあね are no words.
+ */
+export function wordBehindCutWord(
+  word: string,
+  cutAt: number,
+  left: string,
+  after: string,
+): string | null {
+  if (NO_FRONT_OF_WORD.test(word.slice(0, cutAt)) || /^な[うあおく]$/.test(word)) return null;
+  if (!LEFT_BEHIND_WORD.test(left)) return null;
+  const rest = left + after;
+  return BEGINS_WITH_WHAT_IS_LEFT.exec(rest)?.[0] ?? (NO_WORD_IS_LEFT.test(rest) ? null : left);
+}
+
+/** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */
+export function beginsWithEnding(before: string, span: string): boolean {
+  return before.endsWith("っ") && /^[たて]./u.test(span) && span !== "たって";
 }

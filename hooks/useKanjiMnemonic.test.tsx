@@ -6,7 +6,7 @@ import { createTestDb } from "@/test/test-db";
 
 let userDb: WrappedUserDb;
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => userDb }));
-vi.mock("@/db/provider", () => ({ useDatabase: () => ({ strokesDb: null }) }));
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ course: null }) }));
 const markDirty = vi.fn();
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({ markDirty }) }));
 

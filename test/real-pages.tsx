@@ -120,6 +120,10 @@ vi.mock("expo-router", () => {
   };
   return {
     router,
+    Redirect: ({ href }: { href: string }) => {
+      React.useEffect(() => void h.visited.push(href), [href]);
+      return null;
+    },
     useRouter: () => router,
     useNavigation: () => navigation,
     useLocalSearchParams: () => h.params,
@@ -221,7 +225,7 @@ function dictionary() {
     CREATE TABLE pitch_accents (entry_id INTEGER, reading TEXT, pitch_number INTEGER);
     CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, grade INTEGER, stroke_count INTEGER,
       frequency_rank INTEGER, jlpt_level INTEGER, meanings TEXT, readings_on TEXT,
-      readings_kun TEXT, heisig_index INTEGER, heisig_keyword TEXT, nanori TEXT, glyph_origin TEXT);
+      readings_kun TEXT, heisig_index INTEGER, nanori TEXT, glyph_origin TEXT);
     CREATE TABLE kanji_radicals (literal TEXT, radical TEXT);
     CREATE TABLE kanji_similarity (literal TEXT, similar TEXT, score REAL, rank INTEGER);
     INSERT INTO kanji_characters (literal, grade, stroke_count, meanings) VALUES
@@ -248,6 +252,21 @@ function dictionary() {
 }
 
 export type UserDb = ReturnType<typeof createTestDb>;
+
+/** The course as the database provider gives it with its flag: 猫, with one primitive. */
+export function setCourse(isThere: boolean) {
+  const db = new Database(":memory:");
+  db.exec(`
+    CREATE TABLE primitives (id INTEGER, keyword TEXT, display_glyph TEXT, real_glyph TEXT,
+      strokes INTEGER);
+    CREATE TABLE kanji_primitives (literal TEXT, position INTEGER, glyph TEXT,
+      primitive_id INTEGER, keyword TEXT, is_primitive INTEGER);
+    INSERT INTO primitives (id, keyword) VALUES (7, 'flowers');
+    INSERT INTO kanji_primitives VALUES ('猫', 0, NULL, 7, 'flowers', 1);
+  `);
+  const frames = new Map([["猫", { index: 244, keyword: "pussycat", lesson: 10 }]]);
+  h.databases = { ...h.databases, course: isThere ? { frames, db: queries(db) } : null };
+}
 
 /** The databases of a test: one list with the four words of the dictionary, and a book. */
 export async function openDatabases(): Promise<UserDb> {

@@ -10,6 +10,7 @@ import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { confirm, alert } from "@/lib/confirm";
 import { reasonOf } from "@/lib/reason-of";
+import { useFeature } from "@/stores/flags";
 
 const CATEGORY_KEYS = Object.keys(DATA_CATEGORIES);
 
@@ -24,7 +25,13 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
   const [deleting, setDeleting] = useState(false);
 
-  const allDataSelected = CATEGORY_KEYS.every((k) => selected.has(k));
+  // Without the course its progress is not named, and goes only along with all the rest.
+  const hasRtk = useFeature("rtk");
+  const shownKeys = CATEGORY_KEYS.filter((key) => key !== "course" || hasRtk);
+  const allDataSelected = shownKeys.every((k) => selected.has(k));
+  const chosen = new Set(
+    allDataSelected ? CATEGORY_KEYS : shownKeys.filter((key) => selected.has(key)),
+  );
 
   function toggleCategory(key: string) {
     setSelected((prev) => {
@@ -45,7 +52,7 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
 
   async function handleDelete() {
     if (!userDb) return;
-    if (selected.size === 0) return;
+    if (chosen.size === 0) return;
 
     const proceed = await confirm(
       "Delete Data?",
@@ -55,7 +62,7 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
 
     setDeleting(true);
     try {
-      await deleteSelectedData(userDb, tursoClient, selected);
+      await deleteSelectedData(userDb, tursoClient, chosen);
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
       // Sync soft-deletes to remote
@@ -82,7 +89,7 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
             variant="destructive"
             label={deleting ? "Deleting..." : "Delete"}
             onPress={handleDelete}
-            disabled={deleting || selected.size === 0}
+            disabled={deleting || chosen.size === 0}
           />
         </View>
       }
@@ -96,7 +103,7 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       <Separator className="my-1" />
 
       {/* Data categories */}
-      {CATEGORY_KEYS.map((key) => (
+      {shownKeys.map((key) => (
         <View key={key} className="flex-row items-center justify-between py-2">
           <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
           <Switch value={selected.has(key)} onValueChange={() => toggleCategory(key)} />

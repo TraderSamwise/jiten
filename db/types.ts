@@ -93,11 +93,8 @@ export interface KanjiCharacter {
   nanori: string[];
   radicalClassical: number | null;
   radicalNelson: number | null;
-  heisigIndex: number | null;
   unicodeCodepoint: string;
   strokePaths: StrokePath[];
-  heisigKeyword: string | null;
-  heisigLesson: number | null;
   /** Wiktionary's account of where the glyph came from; null before dict v25. */
   glyphOrigin: string | null;
 }

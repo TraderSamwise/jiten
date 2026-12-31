@@ -1,4 +1,4 @@
-import { answersOf, cardsIn, isWordIn, singleList } from "./list-scope";
+import { answersOf, cardsIn, EVERY_LIST, isWordIn, singleList } from "./list-scope";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
@@ -216,12 +216,23 @@ export async function getTopConfusionPairs(
       [listId, listId, limit],
     );
   }
+  // A pair does not say where it was mixed up, but each time does. Its count can be another
+  // device's, so it is at least that of the times here.
   return userDb.getAllAsync<ConfusionPairResult>(
     `SELECT entry_id_a as entryIdA, entry_id_b as entryIdB,
             kanji_literal_a as kanjiLiteralA, kanji_literal_b as kanjiLiteralB,
-            confusion_type as confusionType, confusion_count as confusionCount,
+            confusion_type as confusionType,
+            CASE WHEN left_out > 0 THEN MAX(confusion_count - left_out, counted)
+              ELSE confusion_count END as confusionCount,
             last_confused_at as lastConfusedAt
-     FROM confusion_pairs WHERE deleted_at IS NULL ORDER BY confusion_count DESC LIMIT ?`,
+     FROM confusion_pairs LEFT JOIN (
+       SELECT entry_id_a as a, entry_id_b as b, kanji_literal_a as kanji_a,
+              kanji_literal_b as kanji_b, confusion_type as type,
+              SUM(${answersOf().clause}) as counted, SUM(NOT (${answersOf().clause})) as left_out
+       FROM confusion_events GROUP BY 1, 2, 3, 4, 5
+     ) ON a = entry_id_a AND b = entry_id_b AND type = confusion_type
+       AND kanji_a IS kanji_literal_a AND kanji_b IS kanji_literal_b
+     WHERE deleted_at IS NULL AND confusionCount > 0 ORDER BY confusionCount DESC LIMIT ?`,
     [limit],
   );
 }
@@ -353,7 +364,8 @@ export async function getCurrentStreak(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<StreakInfo> {
-  const answers = answersOf(listId);
+  // A day with the course was a day of study also while it is off.
+  const answers = listId ? answersOf(listId) : EVERY_LIST;
   // A clock that was ahead dated some after today: they count once their day is there.
   const tomorrow = getDayStartISO(shiftDay(getLogicalToday(resetHour), 1), resetHour);
   const days = await userDb.getAllAsync<{ shift: number | null; first: string; last: string }>(
@@ -741,7 +753,7 @@ export function practiceModeLabel(mode: string): string {
     case "rtk_write":
       return "RTK Write";
     case "rtk_cloze":
-      return "RTK Cloze";
+      return "Cloze";
     default:
       return mode;
   }

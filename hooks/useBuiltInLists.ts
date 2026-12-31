@@ -3,6 +3,7 @@ import { InteractionManager } from "react-native";
 import { useFocusEffect } from "expo-router";
 import type * as SQLite from "expo-sqlite";
 import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
+import type { Frames } from "@/db/course";
 import { useDatabase } from "@/db/provider";
 import { reportStorageFull } from "@/db/storage-full";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -17,11 +18,12 @@ import { useListsStore } from "@/stores/lists";
 async function prepare(
   userDb: WrappedUserDb,
   dictDb: SQLite.SQLiteDatabase | null,
+  frames: Frames | null,
   onMaking: () => void,
 ) {
   const { clears } = useBuiltInListsStore.getState();
   try {
-    const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb, onMaking));
+    const seeded = dictDb && (await seedDefaultListsIfNeeded(userDb, dictDb, frames, onMaking));
     if (seeded) await useBookmarkStore.getState().load(userDb);
   } finally {
     await useListsStore.getState().load(userDb);
@@ -32,7 +34,7 @@ async function prepare(
     throw new Error("The last update of the app is not finished. Restart the app first.");
   // If they were cleared meanwhile, the open page asks again.
   if (useBuiltInListsStore.getState().clears === clears)
-    useBuiltInListsStore.setState({ madeIn: userDb });
+    useBuiltInListsStore.setState({ madeIn: userDb, withCourse: !!frames });
 }
 
 export interface BuiltInLists {
@@ -50,8 +52,11 @@ export interface BuiltInLists {
  */
 export function useBuiltInLists(isNeeded = true): BuiltInLists {
   const userDb = useUserDb();
-  const { dictDb } = useDatabase();
-  const isReady = useBuiltInListsStore((s) => s.madeIn !== null && s.madeIn === userDb);
+  const { dictDb, course } = useDatabase();
+  const frames = course?.frames ?? null;
+  const isReady = useBuiltInListsStore(
+    (s) => s.madeIn !== null && s.madeIn === userDb && (s.withCourse || !frames),
+  );
   const [isMaking, setIsMaking] = useState(false);
   const clears = useBuiltInListsStore((s) => s.clears);
   const [failure, setFailure] = useState<string | null>(null);
@@ -64,7 +69,7 @@ export function useBuiltInLists(isNeeded = true): BuiltInLists {
       const run = async () => {
         setFailure(null);
         try {
-          await prepare(userDb, dictDb, () => isCurrent && setIsMaking(true));
+          await prepare(userDb, dictDb, frames, () => isCurrent && setIsMaking(true));
         } catch (err) {
           // On its way to another account or window, which starts anew.
           if (!isCurrent || isClosedUserDbConnectionError(err)) return;
@@ -80,7 +85,7 @@ export function useBuiltInLists(isNeeded = true): BuiltInLists {
         task.cancel();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- the last two run it again
-    }, [userDb, dictDb, isReady, isNeeded, clears, attempt]),
+    }, [userDb, dictDb, frames, isReady, isNeeded, clears, attempt]),
   );
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);

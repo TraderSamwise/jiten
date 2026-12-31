@@ -1,29 +1,11 @@
-/**
- * Tests for source furigana helpers used in the ebook reader.
- *
- * These helpers live in [bookId].tsx but are pure functions,
- * so we duplicate the logic here for unit testing.
- */
+/** Tests for the source furigana helpers of the ebook reader. */
 import { describe, it, expect } from "vitest";
+import { hasFuriganaActive } from "../packages/japanese-reader/src/furigana-active";
 import { stripRubyTags } from "../packages/japanese-reader/src/furigana";
 import type {
   FuriganaMatchLevel,
   ReaderFuriganaRule,
 } from "../packages/japanese-reader/src/furigana-types";
-
-// ── Duplicated helpers (same logic as [bookId].tsx) ──
-
-function hasFuriganaActive(
-  sourceDefault: boolean,
-  showNames: boolean,
-  showCounters: boolean,
-  ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
-  bookHasSource: boolean,
-): boolean {
-  if (bookHasSource && sourceDefault) return true;
-  if (showNames || showCounters) return true;
-  return Object.values(ruleLevels).some((levels) => Object.values(levels).some(Boolean));
-}
 
 // ── Helpers ──
 
@@ -52,6 +34,10 @@ const anyKanjiN3Only: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, bool
 // ── Tests ──
 
 describe("hasFuriganaActive", () => {
+  it("returns true when a reading is pinned, whatever else is off", () => {
+    expect(hasFuriganaActive(false, false, false, noRuleLevels, false, true)).toBe(true);
+  });
+
   describe("book WITH source furigana", () => {
     const hasSource = true;
 

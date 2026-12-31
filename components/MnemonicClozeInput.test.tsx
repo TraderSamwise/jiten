@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   synonyms: [] as string[],
-  strokesDb: {} as object | null,
+  course: { db: {} } as object | null,
   getSynonyms: vi.fn(),
 }));
 
@@ -53,7 +53,7 @@ vi.mock("@/components/MnemonicText", () => ({
   MnemonicText: ({ mnemonic }: { mnemonic?: string | null }) => <span>{`SHOWN:${mnemonic}`}</span>,
 }));
 
-vi.mock("@/db/provider", () => ({ useDatabase: () => ({ strokesDb: h.strokesDb }) }));
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ course: h.course }) }));
 
 vi.mock("@/db/kanji-search", () => ({
   getSynonymsForKeywordAsync: (...args: unknown[]) => {
@@ -88,7 +88,7 @@ function answer(text: string) {
 
 beforeEach(() => {
   h.synonyms = [];
-  h.strokesDb = {};
+  h.course = { db: {} };
   h.getSynonyms.mockClear();
 });
 
@@ -157,7 +157,7 @@ describe("the cloze front", () => {
   });
 
   it("still asks when the synonym tier is missing", () => {
-    h.strokesDb = null;
+    h.course = null;
     const onComplete = mount();
     expect(h.getSynonyms).not.toHaveBeenCalled();
     answer("parent");

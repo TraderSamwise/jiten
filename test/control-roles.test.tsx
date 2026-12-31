@@ -35,6 +35,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
 import type { DictEntry } from "@/db/types";
+import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 import { useSearchStore } from "@/stores/search";
 import { readerBookmarkHighlightsAtom } from "@/stores/settings";
@@ -127,6 +128,7 @@ describe("a shared control", () => {
 });
 
 it("the flashcard settings say what is chosen, and name their switches", async () => {
+  useFlagsStore.setState({ account: ["rtk"] });
   await openPage(<FlashcardSettingsModal visible onClose={() => {}} listId="l" />);
   expect(chosen()).toEqual(["Sequential", "Kanji", "Meaning", "Normal"]);
   await pressKey(button("Simple SRS"), " ");

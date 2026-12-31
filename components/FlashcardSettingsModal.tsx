@@ -9,6 +9,7 @@ import { SwitchRow } from "@/components/ui/switch-row";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { changeList } from "@/lib/study-place";
+import { useFeature } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -18,6 +19,7 @@ import {
 import { alert } from "@/lib/confirm";
 import { requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
+import { withoutKeyword } from "@/lib/card-faces";
 import { validSteps } from "@/lib/learning-steps";
 import type { CardFace, FlashcardMode, WordList } from "@/db/types";
 import { DEFAULT_NEW_PER_SESSION } from "@/stores/simple-srs";
@@ -108,11 +110,17 @@ export function FlashcardSettingsModal({
   const [newPerSessionText, setNewPerSessionText] = useState("");
   const [hasKanjiEntries, setHasKanjiEntries] = useState(false);
 
+  // The keyword is the course's, and the cloze asks for it. Without the course a list keeps
+  // them for when it is back, unless something else is chosen meanwhile.
+  const hasRtk = useFeature("rtk");
+  const shownFaces = (faces: CardFace[]) => (hasRtk ? [...faces] : withoutKeyword(faces));
+  const faceOptions = FACE_OPTIONS.filter(({ key }) => key !== "keyword" || hasRtk);
+
   const inputMode = voiceMode
     ? "voice"
     : typingMode
       ? "typing"
-      : mnemonicCloze
+      : mnemonicCloze && hasRtk
         ? "cloze"
         : "normal";
 
@@ -127,8 +135,8 @@ export function FlashcardSettingsModal({
   useEffect(() => {
     if (visible && list) {
       setMode(list.flashcardMode);
-      setFrontFaces([...list.frontFaces]);
-      setBackFaces([...list.backFaces]);
+      setFrontFaces(shownFaces(list.frontFaces));
+      setBackFaces(shownFaces(list.backFaces));
       setAutoPlayAudio(list.autoPlayAudio);
       setConfusionDetection(list.confusionDetection !== false);
       setVoiceMode(list.voiceMode ?? false);
@@ -138,7 +146,7 @@ export function FlashcardSettingsModal({
       setRelearningStepsText(list.relearningSteps ? list.relearningSteps.join(", ") : "");
       setNewPerSessionText(list.newPerSession != null ? String(list.newPerSession) : "");
     }
-  }, [visible, list]);
+  }, [visible, list, hasRtk]);
 
   useEffect(() => {
     if (!visible || !userDb || !listId) return;
@@ -213,15 +221,20 @@ export function FlashcardSettingsModal({
       }
     }
 
+    const arrEq = (a: unknown[] | null | undefined, b: unknown[] | null | undefined) =>
+      JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+    const [front, back] = [
+      { chosen: frontFaces, stored: list?.frontFaces },
+      { chosen: backFaces, stored: list?.backFaces },
+    ].map(({ chosen, stored }) => (stored && arrEq(chosen, shownFaces(stored)) ? stored : chosen));
+
     // Detect noop — skip save + reload if nothing changed. Always run through the
     // UPDATE in setup mode so configured=1 gets written and we navigate to study.
     if (list && !onStartStudy) {
-      const arrEq = (a: unknown[] | null | undefined, b: unknown[] | null | undefined) =>
-        JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
       const unchanged =
         mode === list.flashcardMode &&
-        arrEq(frontFaces, list.frontFaces) &&
-        arrEq(backFaces, list.backFaces) &&
+        arrEq(front, list.frontFaces) &&
+        arrEq(back, list.backFaces) &&
         autoPlayAudio === list.autoPlayAudio &&
         confusionDetection === (list.confusionDetection !== false) &&
         voiceMode === (list.voiceMode ?? false) &&
@@ -241,8 +254,8 @@ export function FlashcardSettingsModal({
         "UPDATE lists SET flashcard_mode = ?, front_faces = ?, back_faces = ?, auto_play_audio = ?, confusion_detection = ?, voice_mode = ?, typing_mode = ?, mnemonic_cloze = ?, learning_steps = ?, relearning_steps = ?, new_per_session = ?, configured = 1, updated_at = ? WHERE id = ?",
         [
           mode,
-          JSON.stringify(frontFaces),
-          JSON.stringify(backFaces),
+          JSON.stringify(front),
+          JSON.stringify(back),
           autoPlayAudio ? 1 : 0,
           confusionDetection ? 1 : 0,
           voiceMode ? 1 : 0,
@@ -259,8 +272,8 @@ export function FlashcardSettingsModal({
     const updates: Partial<WordList> = {
       configured: true,
       flashcardMode: mode,
-      frontFaces,
-      backFaces,
+      frontFaces: front,
+      backFaces: back,
       autoPlayAudio,
       confusionDetection,
       voiceMode,
@@ -373,7 +386,7 @@ export function FlashcardSettingsModal({
       {/* Front faces */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Front</Text>
       <View role="group" accessibilityLabel="Front" className="flex-row flex-wrap gap-2 mb-4">
-        {FACE_OPTIONS.map(({ key, label }) => {
+        {faceOptions.map(({ key, label }) => {
           const disabled = (key === "mnemonic" || key === "keyword") && !hasKanjiEntries;
           return (
             <Choice
@@ -391,7 +404,7 @@ export function FlashcardSettingsModal({
       {/* Back faces */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Back</Text>
       <View role="group" accessibilityLabel="Back" className="flex-row flex-wrap gap-2 mb-4">
-        {FACE_OPTIONS.map(({ key, label }) => {
+        {faceOptions.map(({ key, label }) => {
           const disabled = (key === "mnemonic" || key === "keyword") && !hasKanjiEntries;
           return (
             <Choice
@@ -476,13 +489,15 @@ export function FlashcardSettingsModal({
           className="flex-1"
         />
         {/* Only a kanji card has a mnemonic to blank. */}
-        <Choice
-          label="Cloze"
-          selected={inputMode === "cloze"}
-          onPress={() => setInputMode("cloze")}
-          disabled={!hasKanjiEntries}
-          className="flex-1"
-        />
+        {hasRtk && (
+          <Choice
+            label="Cloze"
+            selected={inputMode === "cloze"}
+            onPress={() => setInputMode("cloze")}
+            disabled={!hasKanjiEntries}
+            className="flex-1"
+          />
+        )}
       </View>
       {inputMode === "cloze" ? (
         <Text className="mb-1 text-xs text-muted-foreground">

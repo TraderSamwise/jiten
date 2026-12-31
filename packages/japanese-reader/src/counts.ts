@@ -165,6 +165,11 @@ export function endsInsideNumber(span: string, after: string): boolean {
   return /[0-9０-９]$/.test(span) && /^[0-9０-９]/.test(after) && ![...span].every(isOfNumber);
 }
 
+/** ５０ in ５００ and １５ in １５００. What ends with the number is a part of it, 500 of 1500, and so is one digit. */
+export function stopsInsideDigits(span: string, after: string): boolean {
+  return /^[0-9０-９]{2,}$/.test(span) && /^[0-9０-９]/.test(after);
+}
+
 /** 中3, the third year of middle school, in 50人中3人: a word that ends inside a count. */
 export function endsInsideCount(text: string, start: number, end: number): boolean {
   if (!NUMERAL.test(text.slice(start + 1, end))) return false;

@@ -9,6 +9,7 @@ import {
   updateAssociationsForNote,
   getAssociationsForWordAsync,
 } from "./primitive-associations";
+import { runAssociationBackfill } from "./association-backfill";
 import { createPrimitivesTable } from "../test/strokes-schema";
 
 /** Adapt better-sqlite3 to the expo-sqlite async methods these helpers use. */
@@ -41,6 +42,7 @@ beforeEach(() => {
   userRaw.exec(`
     CREATE TABLE user_kanji_notes (literal TEXT PRIMARY KEY, mnemonic TEXT, keyword TEXT, updated_at TEXT, deleted_at TEXT);
     CREATE TABLE primitive_note_assoc (literal TEXT NOT NULL, word TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (literal, word, target));
+    CREATE TABLE app_flags (key TEXT PRIMARY KEY, value TEXT);
     INSERT INTO user_kanji_notes (literal, mnemonic, deleted_at) VALUES
       ('宣', 'I proclaim in my home', NULL),
       ('安', 'a woman relaxing at home', NULL);
@@ -144,9 +146,13 @@ describe("updateAssociationsForNote", () => {
   it("does not wipe existing rows when strokesDb is unavailable", async () => {
     await rebuildAllAssociations(userDb, strokesDb);
     // Editing 宣 while the strokes tier isn't loaded must NOT destroy its associations.
+    userRaw.exec("UPDATE user_kanji_notes SET mnemonic = 'some new text' WHERE literal = '宣'");
     await updateAssociationsForNote(userDb, null, "宣", "some new text");
     const home = await getAssociationsForWordAsync(userDb, "home");
     expect(home.get("p51")).toBe(2); // both 宣 and 安 still counted
+    // And its new text is taken in once the primitives are there.
+    await runAssociationBackfill(userDb, strokesDb);
+    expect((await getAssociationsForWordAsync(userDb, "text")).size).toBeGreaterThan(0);
   });
 });
 
