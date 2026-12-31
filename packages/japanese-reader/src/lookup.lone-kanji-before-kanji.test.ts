@@ -40,6 +40,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["それは|君次第だ。", "君 きみ"],
     ["明日の|朝八時に来て。", "朝 あさ"],
     ["|私個人としては", "私 わたし"],
+    ["|金払うのは俺だ。", "金 かね"],
     ["|其時、汽笛が鳴った。", "其 それ"],
   ])("is the usual word: %s", async (text, expected) => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
@@ -68,6 +69,29 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["うちは二|猫飼っている。", "猫 ねこ"],
   ])("is a suffix or a counter behind a noun or a number: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["ブラジル|戦先発。", "戦 せん"],
+    ["バス|等公共交通機関。", "等 など"],
+    ["フットサル|場予約。", "場 じょう"],
+    ["グーグル|社製品を使う。", "社 しゃ"],
+    ["ウイルス|薬開発。", "薬 やく"],
+    ["スマホ|字小さい。", "字 じ"],
+    ["６時|頃起きた。", "頃 ころ"],
+  ])("is what is read on behind a noun, or a usual suffix: %s", async (text, expected) => {
+    expect(await tap(text)).toBe(expected);
+  });
+
+  it.each([
+    ["十数|棟が全壊した。", "棟 とう"],
+    ["何|枚を見る。", "枚 まい"],
+    ["十数|年が過ぎた。", "年 ねん"],
+    ["二三|人が来た。", "人 にん"],
+    ["二|棟全焼した。", "二棟 とう"],
+  ])("is the counter that the page has, behind any number: %s", async (text, expected) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+      expect(await tap(text, lookup)).toBe(expected);
   });
 
   it.each([
@@ -125,7 +149,8 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["国会は今会期中である。", "いま"],
     ["今場所を探している。", "いま"],
     ["今出発する。", "いま"],
-  ])("has the same reading over it on the page: %s", async (text, expected) => {
+    ["マンション何棟建つ。", "とう", "棟"],
+  ])("has the same reading over it on the page: %s", async (text, expected, kanjiRead = "今") => {
     const all = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
     const kanji = { all: true, chars: new Set<string>() };
     const settings = {
@@ -138,7 +163,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     const shown = { includeNames: settings.showNames, includeCounters: settings.showCounters };
     const found = await resolveFuriganaBatch(surfaces, dict, ext, shown);
     const page = applyFuriganaToHtml(html, new Map(Object.entries(found)), kanji, settings);
-    expect(page).toContain(`<ruby>今<rt>${expected}</rt></ruby>`);
+    expect(page).toContain(`<ruby>${kanjiRead}<rt>${expected}</rt></ruby>`);
   });
 
   it("does without the names", async () => {
@@ -184,7 +209,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
       return found.map(show);
     };
     expect(await drag("今出発する")).toEqual(["今 いま", "出発する しゅっぱつ"]);
-    expect(await drag("中話す", "会議")).toContain("中 ちゅう");
+    expect(await drag("条違反だ", "憲法第九")).toContain("条 じょう");
     expect((await drag("関羽は笑った"))[0]).toBe("関 かん");
   });
 });

@@ -399,6 +399,7 @@ function scoreSingleKanjiEntryForTap(
   entry: ReaderDictEntry,
   literal: string,
   kanjiRecord: NonNullable<KanjiReadingRecord>,
+  context: "before_kana" | "before_kanji",
 ): number {
   const score = 0;
   if (!entry.kanji.some((kanji) => kanji.text === literal)) return score;
@@ -413,8 +414,13 @@ function scoreSingleKanjiEntryForTap(
       kanjiByLiteral,
     });
     let patternScore = 0;
-    if (pattern === "mostly_kunyomi") patternScore += 180;
-    else if (pattern === "mostly_onyomi") patternScore -= 120;
+    if (context === "before_kana") {
+      if (pattern === "mostly_kunyomi") patternScore += 180;
+      else if (pattern === "mostly_onyomi") patternScore -= 120;
+    } else {
+      if (pattern === "mostly_onyomi") patternScore += 180;
+      else if (pattern === "mostly_kunyomi") patternScore -= 120;
+    }
     if (pattern === "mixed_on_kun") patternScore += 20;
     else if (pattern === "irregular") patternScore -= 40;
     if (kana.text.length >= 3) patternScore += 20;
@@ -436,7 +442,10 @@ async function maybeSortSingleKanjiTapEntries(params: {
   if (entries.length <= 1) return entries;
   const chars = [...matchedText];
   if (chars.length !== 1 || !isKanjiChar(chars[0])) return entries;
-  if (!isKanaChar(text[start + matchedText.length])) return entries;
+  const nextChar = text[start + matchedText.length];
+  const isSuffixPlace = isKanjiChar(nextChar) && isBehindNoun(text.slice(0, start));
+  const context = isKanaChar(nextChar) ? "before_kana" : isSuffixPlace ? "before_kanji" : null;
+  if (!context) return entries;
 
   const literal = chars[0];
   if (!kanjiCache.has(literal)) {
@@ -451,7 +460,7 @@ async function maybeSortSingleKanjiTapEntries(params: {
   const sortContext: EntrySortContext = { matchedText, after };
   const score = (entry: ReaderDictEntry) =>
     scoreEntryForMatchedSurface(entry, sortContext) +
-    scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord);
+    scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord, context);
 
   return [...entries].sort((a, b) => score(b) - score(a));
 }
@@ -459,16 +468,57 @@ async function maybeSortSingleKanjiTapEntries(params: {
 /** Mostly in kanji or katakana: し for 氏 in ブラウン氏は, but まと for 的 in この的を. */
 const ENDS_A_NOUN = /[\u30a0-\u30ff\u3005\u4e00-\u9fff\u3400-\u4dbf]$/;
 
+/** Not a number. A kanji alone behind a noun is mostly a suffix, 戦 in ブラジル戦先発. */
+const isBehindNoun = (before: string) => ENDS_A_NOUN.test(before) && !isOfNumber(before.slice(-1));
+
 /** A suffix needs a noun in front of it, and a counter a number: 歳 is さい in 5歳, but とし in いい歳. */
 function standsAfter(entry: ReaderDictEntry, before: string): boolean {
   if (isSuffix(entry)) return ENDS_A_NOUN.test(before);
   return !isOnlyCounter(entry) || NUMERAL.test(before.slice(-1));
 }
 
+const isTagged = ({ senses }: ReaderDictEntry, tag: RegExp) =>
+  senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
+const COUNTER_TAG = /^ctr$/;
+const SUFFIX_TAG = /^(n-)?suf$/;
+
+/** What a kanji can be behind a number and in no word with what follows. */
+interface CountedKanji {
+  kanji: string;
+  common: ReaderDictEntry[];
+  suffixes: ReaderDictEntry[];
+  /** The kanji's own words that are read on: 条 is じょう, and only a rare spelling of すじ, 筋. */
+  readOn: ReaderDictEntry[];
+  isReadOn: (entry: ReaderDictEntry) => boolean;
+  /** The usual word where it is a suffix as well, まえ in 二年前死んだ. */
+  usualSuffix: ReaderDictEntry | null;
+}
+
+/** A counter, and else what is read on: 杯 はい, 字 じ and 島 とう. */
+function wordBehindNumber(word: CountedKanji): ReaderDictEntry | null {
+  const { kanji, common, suffixes, readOn, isReadOn, usualSuffix } = word;
+  // 100元 is げん and 20種 しゅ, but their counters are もと, of plants, and くさ.
+  const isCounter = (entry: ReaderDictEntry) =>
+    !/[元種]/.test(kanji) && isTagged(entry, COUNTER_TAG);
+  const counters = common.filter(isCounter);
+  return (
+    counters.find(isReadOn) ??
+    counters[0] ??
+    usualSuffix ??
+    suffixes.find(isReadOn) ??
+    common.find(isReadOn) ??
+    readOn.find(isCounter) ??
+    readOn[0] ??
+    suffixes[0] ??
+    common[0] ??
+    null
+  );
+}
+
 /**
- * The affix that a kanji is before another kanji and in no word with it, by the dictionary's tags: a counter
- * or a suffix behind a number or a noun, 中 in 会議中話す, and else a prefix, 数 in 数羽飛ぶ. Of two it is
- * the one read on, だい and not おお, unless the usual word is a suffix as well, まえ in 二年前死んだ.
+ * The affix that a kanji is before another kanji and in no word with it, by the dictionary's tags: behind a
+ * number a counter, behind a noun the usual word if it is a suffix as well, まえ in 二年前死んだ, and else a
+ * prefix, 数 in 数羽飛ぶ. Of two prefixes it is the one read on, だい and not おお.
  */
 function affixBeforeKanji(
   entries: ReaderDictEntry[],
@@ -476,39 +526,24 @@ function affixBeforeKanji(
   before: string,
   { readingsOn, readingsKun }: NonNullable<KanjiReadingRecord>,
 ): ReaderDictEntry | null {
-  const has = (tag: RegExp) => (entry: ReaderDictEntry) =>
-    entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
   const onReadings = new Set(readingsOn.map((reading) => toHiragana(reading)));
   const isReadOn = ({ kana }: ReaderDictEntry) => onReadings.has(toHiragana(kana[0]?.text ?? ""));
-  const pick = (some: ReaderDictEntry[]) => some.find(isReadOn) ?? some[0] ?? null;
   const common = entries.filter((entry) => isCommonWordFor(entry, kanji));
-  const isCounted = isOfNumber(before.slice(-1));
-  if (!isCounted && !ENDS_A_NOUN.test(before)) {
-    return pick(
-      common.filter(({ senses }) => /^(n-)?pref$/.test(senses[0]?.partOfSpeech?.[0] ?? "")),
-    );
+  const isBehindNumber = isOfNumber(before.slice(-1));
+  if (!isBehindNumber && !isBehindNoun(before)) {
+    const isPrefix = ({ senses }: ReaderDictEntry) =>
+      /^(n-)?pref$/.test(senses[0]?.partOfSpeech?.[0] ?? "");
+    const prefixes = common.filter(isPrefix);
+    return prefixes.find(isReadOn) ?? prefixes[0] ?? null;
   }
-  // 100元 is げん and 20種 しゅ, but their counters are もと, of plants, and くさ.
-  const isCounter = (entry: ReaderDictEntry) => !/[元種]/.test(kanji) && has(/^ctr$/)(entry);
-  const counter = isCounted && pick(common.filter(isCounter));
-  if (counter) return counter;
-  const suffixes = common.filter(has(/^(n-)?suf$/));
+  const suffixes = common.filter((entry) => isTagged(entry, SUFFIX_TAG));
   const usual = wordOfLoneKanji(entries, kanji, bareKunReadings(readingsKun));
-  if (usual && suffixes.includes(usual) && !suffixes.some(isSuffix)) return usual;
-  if (!isCounted) return pick(suffixes);
-  // 条 is a rare spelling of すじ, which is common, and じょう is its own word.
-  const own = entries.filter((entry) => entry.kanji[0]?.text === kanji);
-  const read = own.filter(isReadOn);
-  return (
-    suffixes.find(isReadOn) ??
-    common.find(isReadOn) ??
-    read.find(isCounter) ??
-    read[0] ??
-    suffixes[0] ??
-    own.find(isCounter) ??
-    common[0] ??
-    null
-  );
+  const isUsualSuffix = usual && suffixes.includes(usual) && !suffixes.some(isSuffix);
+  const usualSuffix = isUsualSuffix ? usual : null;
+  if (!isBehindNumber)
+    return usualSuffix && !isTagged(usualSuffix, COUNTER_TAG) ? usualSuffix : null;
+  const readOn = entries.filter((entry) => entry.kanji[0]?.text === kanji && isReadOn(entry));
+  return wordBehindNumber({ kanji, common, suffixes, readOn, isReadOn, usualSuffix });
 }
 
 /** Whether a common verb or adjective begins with the first kanji of `text`, in a form of two to five characters. */
@@ -580,13 +615,21 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
+  const asCounter = counterBehindNumber(before, matchedText);
+  const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
+  const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
+  if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
     const asThis = readingOfThis(matchedText, after);
     const rather =
       (asThis && entries.find(({ kana }) => kana[0]?.text === asThis)) ||
       affixBeforeKanji(entries, matchedText, before, record) ||
-      (extDb && (await wordInName(entries, matchedText, after, dictDb, extDb)));
+      (extDb &&
+        !isBehindNoun(before) &&
+        (await wordInName(entries, matchedText, after, dictDb, extDb)));
     if (rather) return [rather, ...entries.filter((entry) => entry !== rather)];
+    // What is read on goes first there, by the pattern of its reading.
+    if (isBehindNoun(before)) return entries;
   }
   const usual = wordOfLoneKanji(entries, matchedText, kunReadings);
   if (!usual?.common || !standsAfter(usual, before)) return entries;
