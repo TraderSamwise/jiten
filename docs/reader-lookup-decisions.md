@@ -5945,7 +5945,8 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **The marks** take いるか and いるから as one piece and split it then (`lengthsOfIruKa`), or 人がいるか is cut into がい 害 and るか. With all of N5 to N1 saved
   they change in 69 of 663 sentences, all for the better, いる and から for いるか and ら.
 - **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin. The dolphin is lost in すいぞくかんでいるかをみた and どうぶつえんでいるかを in kana,
-  いるかってかしこい, はねるいるか。, いるかいるよ and そのいるか、.
+  いるかってかしこい, はねるいるか。, いるかいるよ, そのいるか、 and あのいるかも、, as も before a mark or before ね, よ, な and わ is of いるかも "may be there". A drag over
+  いるか of いつかいるかとおよぎたい has 蛙.
 
 ### 来る is read as the form on the page
 
