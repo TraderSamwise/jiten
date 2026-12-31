@@ -85,12 +85,41 @@ export function isSeveralWordsSomewhere(word: string): boolean {
 }
 
 /** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
-const CUT_BEHIND_LETTER = new Set(["さんがい", "さんがく", "さんがつ", "せそう", "うは"]);
+const CUT_BEHIND_LETTER = new Set(["いるか", "さんがい", "さんがく", "さんがつ", "せそう", "うは"]);
 const BEHIND_LETTER = /(?![のはがをにもでとへや])\p{L}$/u;
 /** パンやさん and おにさん end in a letter that is a particle too, so what goes on says it: いる and くる, and not 三階に. */
 const SHOP_OR_NAME = /[やもとでに]$/;
 const SAN_GOES_ON =
   /^(?:さんがい(?!(?:[のはがをにへともでだよね]|な[のら]|から|まで(?!も)|[^\p{L}]|$))|さんがく[るれ]|さんがつ(?:く(?!らい)|か[いうえっまれわ]|い[たて]|き[あそま]|た[えわ]|け(?!っ)|(?:ぶ|れ)(?!ん)|づ))/u;
+
+/** A question word in the clause, 何人いるかを数える, and not いつか, 誰か and どうぶつ. */
+const ASKS =
+  /(?:(?:[何誰]|だれ|なに|どこ|いつ)(?!か)|どう(?!ぶつ)|どれ|どんな|いくつ|いくら|なぜ|どの[くぐ]らい)[^、。！？!?「\s]*$/;
+const WITH_DOLPHIN = "と(?:いっしょ|一緒|泳|およ|あそ|遊)";
+/** Behind a place: 海にいるかがいる and 水族館でいるかを見た. */
+const DOLPHIN_BEHIND_PLACE = new RegExp(
+  `^(?:が(?:い[るたてま]|泳|およ|[見み]え|はね|で)|を[見み]|の(?!よう|ごと|如)|に[あさ会]|${WITH_DOLPHIN})`,
+);
+const DOLPHIN = new RegExp(
+  `^(?:[はをがにでだ]|の(?!よう|ごと|如)|も(?![し知わねよな]|[^\\p{L}]|$)|${WITH_DOLPHIN})`,
+  "u",
+);
+const DOLPHIN_IN_FRONT =
+  /^(?:[おやへ\p{Script=Han}]|さん|くん|ちゃん|たち|ショー|と(?![思聞言い])|[、・」]|$)/u;
+
+/** Whether いるか is the dolphin, as in いるかの and 海にいるかがいる, and not いる and か: どこにいるかが, 知っているか and 人がいるから. */
+function isDolphin(before: string, after: string): boolean {
+  if (/[てが]$/.test(before) || (ASKS.test(before) && !/[のな]$/.test(before))) return false;
+  if (before.endsWith("も")) return /^[がを]/.test(after);
+  if (/[でに]$/.test(before)) return !/[んい]で$/.test(before) && DOLPHIN_BEHIND_PLACE.test(after);
+  return DOLPHIN.test(after) || (!/\p{L}$/u.test(before) && DOLPHIN_IN_FRONT.test(after));
+}
+
+/** How long the words of いるか and いるから are, if they are いる and か or から: for the marks, that keep them in one piece first. */
+export function lengthsOfIruKa(word: string, before: string, after: string): number[] | null {
+  if (word === "いるから") return [2, 2];
+  return word === "いるか" && !isDolphin(before, after) ? [2, 1] : null;
+}
 
 export function mayBeCutBehindLetter(word: string): boolean {
   return CUT_BEHIND_LETTER.has(word);
@@ -114,6 +143,7 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
   if (word === "上さん") return BEHIND_KANJI.test(before);
+  if (word === "いるか") return !isDolphin(before, after);
   if (mayBeCutBehindLetter(word)) {
     // Only そう|は|しない. Else ふう|は|ない has はな 花, and ほう|は|すき はす 蓮.
     if (word === "うは" && !/^し(?:な[いかく]|ま)/.test(after)) return false;
