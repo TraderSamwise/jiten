@@ -11,9 +11,11 @@ import {
   AUTO_NAME_OVERRIDE_MIN_LENGTH,
   AUTO_NAME_ONLY_WITH_EXACT_WORD_CONFIDENCE,
   computeAutoNameConfidence,
+  isWordsWithNo,
   AUTO_NAME_IN_HIRAGANA_MIN_SEEN,
   nameMayOverrideShorterWord,
   shouldShowBothAutoResults,
+  TITLE,
   TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
@@ -3601,6 +3603,42 @@ async function isSeldomName(
   return seen !== null && seen < AUTO_NAME_IN_HIRAGANA_MIN_SEEN;
 }
 
+/** Letters that begin no particle and hardly a word, so that they belong to what is in front of them: ともこ|れは. */
+const GOES_ON_BEHIND_NAME = /^(?:[れりるぶ]|っ(?!て)|ういう)/;
+
+/**
+ * Whether a name in hiragana that begins inside a run of letters is cut out of two words, もっ|ともこ|れは and ま|たかの. A
+ * particle behind it proves nothing: 昨日|あやか|に会った and 友達|はるこ|と are names, though かに and こと cross their edge too.
+ */
+async function isNameAcrossWords(
+  text: string,
+  name: LookupResult,
+  dictDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (!/^[ぁ-ゖー]{2,4}$/.test(name.matchedText)) return false;
+  const start = name.matchStart ?? 0;
+  const end = start + name.matchedText.length;
+  const [front, after] = [text.slice(0, start), text.slice(end)];
+  if (!/[ぁ-ゖ一-龥]$/.test(front) || /[のはがとやもで]$/.test(front)) return false;
+  if (TITLE.test(after)) return false;
+  const goesOn = GOES_ON_BEHIND_NAME.test(after);
+  const [intoBack, intoFront]: string[][] = [[], []];
+  for (let inside = start + 1; inside < end; inside++) {
+    for (let to = end + 1; goesOn && to <= Math.min(text.length, end + 3); to++)
+      intoBack.push(text.slice(inside, to));
+    for (let from = Math.max(0, start - 3); from < start; from++)
+      intoFront.push(text.slice(from, inside));
+  }
+  const found = await lookupExactJapaneseMany(dictDb, [...intoBack, ...intoFront]);
+  const isThere = (words: string[], isMeant: (entry: ReaderDictEntry) => boolean) =>
+    words.some((word) => found.get(word)?.some((entry) => entry.common && isMeant(entry)));
+  const isAdverb = (entry: ReaderDictEntry) => hasFirstTag(entry, /^(?:adv|conj|pn)/);
+  return (
+    isThere(intoFront, isAdverb) ||
+    isThere(intoBack, (entry) => isWrittenInKana(entry) || isAdverb(entry) || isBasicVerb(entry))
+  );
+}
+
 async function autoTapOnce(
   text: string,
   tapOffset: number,
@@ -3644,21 +3682,33 @@ async function autoTapOnce(
     (await spanCutsAWord(text, topName.matchStart, topName.matchedText.length, (words) =>
       lookupExactJapaneseMany(dictDb, words),
     ));
-  const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const asScored = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  const givesWay =
+    asScored[0]?.lookupKind === "name" &&
+    wordResults.length > 0 &&
+    (isWordsWithNo(
+      topName.matchedText,
+      text.slice((topName.matchStart ?? 0) + topName.matchedText.length),
+    ) ||
+      (await isNameAcrossWords(text, topName, dictDb)));
+  const chosen = givesWay ? wordResults.map(asWordLookupResult) : asScored;
+  // The name that gives way stays second on the card.
+  const second = givesWay ? [asNameLookupResult(topName)] : [];
   if (closedStarts.length === 0) {
     const closed = await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries);
     if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, closed);
   }
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
-  if (suffix) return [suffix];
+  if (suffix) return [suffix, ...second];
   const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
-  if (cut) return [(await naOfAdjective(text, tapOffset, cut, dictDb, extDb, caches)) ?? cut];
+  if (cut)
+    return [(await naOfAdjective(text, tapOffset, cut, dictDb, extDb, caches)) ?? cut, ...second];
   if (chosen[0]?.lookupKind === "name") return chosen;
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
   const particle =
     (await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches)) ??
     (await naOfAdjective(text, tapOffset, chosen[0], dictDb, extDb, caches));
-  return particle ? [particle] : chosen;
+  return [...(particle ? [particle] : chosen), ...second];
 }
 
 export async function autoSelectionLookup(
