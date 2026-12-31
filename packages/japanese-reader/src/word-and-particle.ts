@@ -1,3 +1,4 @@
+import { endsInsideDivision, joinsSumAndSuru } from "./counts";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -513,7 +514,9 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     endsInsideEverydayWord(text, start, end) ||
     isNoWordHere(text, start, end) ||
     beginsOnLastLetters(text, start, end) ||
-    cutsNebari(text, start, end)
+    cutsNebari(text, start, end) ||
+    endsInsideDivision(text.slice(start, end), text.slice(end)) ||
+    joinsSumAndSuru(text, start, end)
   );
 }
 

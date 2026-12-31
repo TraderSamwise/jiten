@@ -4170,6 +4170,28 @@ A selection of exactly ５０ in ５００ still answers ５０ first and ５０
 
 **Not taken: no digit of such a number answers.** １５００円, ３６５日 and １９４５ then have nothing at all, and a drag over ２０００ is empty.
 
+### ６割る２ has no 割 "tenth", ３００円しない no 市内, and 一文字 is no count
+
+Three things that look like a count (JTN-299).
+
+- **割 before る or れ** is of 割る or 割れる: a number is divided there. The page had ６割[ろくわり]る２, and a tap on 割 answered ６割.
+  It is 割[わ]る now, for taps, drags and the page (`endsInsideDivision`), and the number is read as before a counter, 四[よん]割[わ]る.
+- **する behind a sum** is a word of its own, "costs" (`joinsSumAndSuru`). ３００円しない was found as a form of 円, as 勉強しない is of 勉強, so a
+  tap on しない answered 円, and a drag over ３００円しない went on with 市内, over ３００円した with 下 and over ３００円します with 知る.
+- **一文字 in kanji** is いちもんじ, a straight line, with counters on too (`WORDS_LIKE_COUNTS`). The counter table has ひともじ for it since it
+  has 文字. All 14 in the books are the word, 真一文字に and 一文字笠 among them. １文字 in digits stays a count.
+
+Measured on all 26 sentences of Tatoeba and the books that have one of these, at each character, names and counters off and on: 42 taps, 48 drags and
+22 pages changed. In 900 other sentences with a number, 円 or 割, none of 63,842 taps, 5,621 drags and 3,600 pages did.
+
+**Accepted, by name:** a tap on the 4 of 4割る6 answers し, as on any 4 that stands alone. A drag that begins inside the verb, ４万円し<ました>,
+answers 知る, ない 市内 and た alone 下. It was 円 before, as wrong, and nobody is known to select so. 一文字ずつ, one character at a time, is いちもんじ too. It is in none of the texts.
+
+**Left out:** 割 before っ, as ３割って多い is a quotation and 茶碗を２割った no way to write it. And no rule for every counter that is a word: 四位, 七段 and
+三筋 are right as counts, and 53 spellings of the table are another word in the dictionary.
+
+**Not done:** する behind other counts, 一時間しない and 二回した, still answers the count on the tap.
+
 ### 2時 is two o'clock before it is a four-hour watch
 
 Where two words are written like one count, the headword spelling decided: 二時 is the
