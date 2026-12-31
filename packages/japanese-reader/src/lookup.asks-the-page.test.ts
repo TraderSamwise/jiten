@@ -1,4 +1,4 @@
-/** What a tap leaves to the functions that write the furigana: なん for 何 (JTN-259) and names cut by a word (JTN-260). */
+/** What a tap leaves to the functions of the page: なん for 何 (JTN-259), names and rare words that a word cuts (JTN-260, 261). */
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -49,8 +49,8 @@ async function taps(sentence: string, lookup = autoLookupWithOffset) {
   return [...found];
 }
 
-/** The reading over the first ruby of the page, and what it stands over. */
-async function firstRuby(text: string) {
+/** Each ruby of the page, what it stands over and the reading. */
+async function rubies(text: string) {
   const all = { all: true, chars: new Set<string>() };
   const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
   const surfaces = extractSurfacesFromHtml(text, all);
@@ -62,8 +62,9 @@ async function firstRuby(text: string) {
     ...defaultReaderFuriganaSettings,
     ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
   });
-  const [, base, reading] = /<ruby[^>]*>([^<]*)<rt>([^<]*)<\/rt>/.exec(page)!;
-  return `${base} ${reading}`;
+  return [...page.matchAll(/<ruby[^>]*>([^<]*)<rt>([^<]*)<\/rt>/g)].map(
+    ([, base, reading]) => `${base} ${reading}`,
+  );
 }
 
 describe.skipIf(!hasBothDbs)("a tap on 何", () => {
@@ -78,6 +79,7 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
     ["[何]本気になってるの？", "何 なに"],
     ["[何]台所でしてるの？", "何 なに"],
     ["[何]億劫がってるの？", "何 なに"],
+    ["[何]万全の準備してるの？", "何 なに"],
     ["[何]倍増えましたか。", "何 なん"],
     ["[何]円高ですか。", "何 なん"],
     ["[何時]に来ますか。", "何時 なんじ"],
@@ -85,7 +87,7 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
   ])("reads %s as the page does", async (sentence, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
       expect(await taps(sentence, lookup)).toEqual([expected]);
-    expect(await firstRuby(sentence.replace(/[[\]]/g, ""))).toBe(expected);
+    expect((await rubies(sentence.replace(/[[\]]/g, "")))[0]).toBe(expected);
   });
 
   it.each([
@@ -106,6 +108,24 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
   it("keeps いつ as the second answer to 何時", async () => {
     const [top] = await smartLookupWithOffset("何時に来ますか。", 0, wrap(dict!), wrap(ext!));
     expect(top.entries.slice(0, 2).map(({ kana }) => kana[0].text)).toEqual(["なんじ", "いつ"]);
+  });
+
+  it.each([
+    ["会議は[何時から]ですか。", ["何時から なんじから"], "何時 なんじ"],
+    ["銀行は[何時まで]開いていますか。", ["何時 なんじ", "まで まで"], "何時 なんじ"],
+    ["[何時までも]待っている。", ["何時までも いつまでも"], "何時 いつ"],
+    ["[何時まで]待っても来ない。", ["何時まで いつまで"], "何時 いつ"],
+    ["[何時でも]いいよ。", ["何時でも いつでも"], "何時 いつ"],
+    ["[何時か]行きたい。", ["何時か いつか"], "何時 いつ"],
+  ])("tells the hour from いつ: %s", async (sentence, expected, reading) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
+      expect(await taps(sentence, lookup)).toEqual(expected);
+    expect(await rubies(sentence.replace(/[[\]]/g, ""))).toContain(reading);
+  });
+
+  it("keeps いつから as the second answer to 何時から", async () => {
+    const [top] = await smartLookupWithOffset("何時からですか。", 0, wrap(dict!), wrap(ext!));
+    expect(top.entries.map(({ kana }) => kana[0].text)).toEqual(["なんじから", "いつから"]);
   });
 
   it("is the same in a drag", async () => {
@@ -155,5 +175,43 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
   it("is still found where only names are asked for", async () => {
     const [name] = await nameLookupWithOffset("列車は今出たところだ。", 3, wrap(ext!));
     expect(show(name)).toBe("今出 name いまで");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a rare word that ends inside a common one", () => {
+  it.each([
+    ["[今彼女]と会う。", ["今 いま", "彼女 かのじょ"]],
+    ["[今風呂]に入ってる。", ["今 いま", "風呂 ふろ"]],
+    ["[日本文化]に触れた。", ["日本 にほん", "文化 ぶんか"]],
+    ["[字書]くの上手だね。", ["字 じ", "書く かく"]],
+    ["[新税法案]を論じた。", ["新税 しんぜい", "法案 ほうあん"]],
+  ])("is none: %s", async (sentence, expected) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
+      expect(await taps(sentence, lookup)).toEqual(expected);
+    const words = await rubies(sentence.replace(/[[\]]/g, ""));
+    expect(words[0].split(" ")[0]).toBe(expected[0].split(" ")[0]);
+  });
+
+  it.each([
+    ["[級友]たちと遊ぶ。", "級友 きゅうゆう"],
+    ["寮の[門限]って何時？", "門限 もんげん"],
+    ["[阿母]さんが来た。", "阿母 あぼ"],
+    // 瀕 alone is no word.
+    ["[瀕死]者が出た。", "瀕死 ひんし"],
+    // 今晩 is common, and stays though 晩ご飯 is as well.
+    ["[今晩]ご飯を作る。", "今晩 こんばん"],
+  ])("stays: %s", async (sentence, expected) => {
+    expect((await taps(sentence))[0]).toBe(expected);
+    expect(await rubies(sentence.replace(/[[\]]/g, ""))).toContain(expected);
+  });
+
+  it("is the same in a drag", async () => {
+    const found: string[] = [];
+    await selectionLookup("今彼女", wrap(dict!), (result) => found.push(show(result)), {
+      prefix: "",
+      suffix: "と会う",
+      extendedDb: wrap(ext!),
+    });
+    expect(found).toEqual(["今 いま", "彼女 かのじょ"]);
   });
 });

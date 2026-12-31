@@ -35,6 +35,16 @@ export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
 
+/**
+ * 何時から and 何時まで, mostly about the hour, なんじ, though the dictionary has いつ first. It is いつ in
+ * 何時からともなく, 何時からか, 何時までも, 何時まで経っても and 何時まで待っても.
+ */
+const HOUR_AND_PARTICLE = /^何時(?:から|まで)(?!も|か(?!か)|とも|た[っつちて]|経|待って?も)/;
+
+export function beginsWithHourAndParticle(text: string): boolean {
+  return HOUR_AND_PARTICLE.test(text);
+}
+
 /** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
 const MATA_AND_WORD = /^また(?:聞き|貸し|借り|上|木)/;
 /** Before these また聞き is mostly the noun. Before all else it is また and 聞く, also 聞きだす in kana. */
@@ -95,6 +105,8 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  // The dictionary has なんじから, but no なんじまで.
+  if (word === "何時まで") return beginsWithHourAndParticle(word + after);
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;

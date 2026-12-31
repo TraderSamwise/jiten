@@ -54,7 +54,7 @@ import {
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
-import { isNameCutOnPage, readingOfWhatOnPage } from "./furigana";
+import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
@@ -86,6 +86,7 @@ import {
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
+  beginsWithHourAndParticle,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -374,7 +375,10 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
   if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
   // いつ is 何時 only as a rare spelling. The furigana has なんじ as well.
-  if (context.matchedText === "何時" && entry.kana[0]?.text === "なんじ") score += 10;
+  const isHour =
+    context.matchedText === "何時" ||
+    (context.matchedText === "何時から" && beginsWithHourAndParticle("何時から" + context.after));
+  if (isHour && entry.kana[0]?.text.startsWith("なんじ")) score += 10;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
@@ -3177,7 +3181,11 @@ async function tapOnce(
         if (beginsWithEnding(before, substr)) entries = entries.filter(isExpression);
         if (entries.length > 0) {
           isCut ??=
-            (await cutsWordHere(start, start + len)) || (await isNounAndNo(start, start + len));
+            (await cutsWordHere(start, start + len)) ||
+            (await isNounAndNo(start, start + len)) ||
+            (candidate.reasons.length === 0 &&
+              !entries.some((entry) => isCommonWordFor(entry, substr)) &&
+              (await isRareWordCutOnPage(substr, text.slice(start), dictDb)));
           if (isCut) {
             const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
             for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
