@@ -3651,11 +3651,35 @@ marked at 思ふ, as it is at 思った.
 - What begins another word is one: 会は|ずっと, 声は|りっぱ, お通|ひとり, 敵|ふたり, 赤|きつね, 今|きめる, 大変|うるさい.
 - し is an ending only where no other follows, not in 新しい, 楽しみ or 勉強して.
 
-ALL_NUMBERS
+Measured at every place that the new forms can reach, in all 249,030 sentences of Tatoeba and in 5.4 million letters of books, most of them of today:
 
-**Accepted:** the first answer to a tap on the kanji of a verb that is not common stays the kanji, 厭 in 厭ふ, while the page has いと over it. 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
+|                                                   |         Tatoeba |           books |
+| ------------------------------------------------- | --------------: | --------------: |
+| taps at these places                              |          20,960 |          12,826 |
+| of them changed                                   |             387 |           2,834 |
+| readings on the page changed                      |             113 |           1,008 |
+| forms marked for their saved word, before and now | 3,679 and 3,719 | 1,448 and 1,963 |
+| drags over the form, changed                      |     65 of 5,169 |    730 of 3,176 |
 
-**Left out:** ～ん, 結ばん and 迎へん, which has to be told from today's 行かん first. つ for っ, 思つた and 言つて. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
+In Tatoeba no へ or は that is a particle became a verb. All its changes were read, and one sentence is worse, ひと言ふた言. The changes in the books were read word by word, and
+some 150 in their place. On the page 給 is たま for きゅう 149 times, and 思 おも where it had nothing. Page and tap agree but for 13 places, see below. Of the 5,414 taps of the next section 82 more lose a
+name that was not meant, and no right one goes.
+
+`deinflect` asks only the rules that end in the last letter of the word now, with the same answers for 2.5 million spans. With the new rules in the old way it took 40 % longer than before, 1.1 ms a tap and
+77 ms for the marks of a page. Now it takes a seventh of the time. Measured in turns with master on a busy machine, at the median:
+
+|                            |  before |     now |
+| -------------------------- | ------: | ------: |
+| a tap in the books         | 19.6 ms | 19.1 ms |
+| a tap in Tatoeba           | 13.3 ms | 13.0 ms |
+| furigana for 3,000 letters |  871 ms |  786 ms |
+| marks for 3,000 letters    |  669 ms |  550 ms |
+
+`yarn sweep:render` has 1 of 100 chunks of Bocchan changed, ひさ over 久し振. GATE
+
+**Accepted:** the first answer to a tap on the kanji of a verb that is not common stays the kanji, 厭 in 厭ふ, while the page has いと over it (13 places). 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
+
+**Left out:** ～ん, 結ばん and 迎へん, which has to be told from today's 行かん first. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
 
 **Rejected:**
 
