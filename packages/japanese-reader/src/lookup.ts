@@ -3998,7 +3998,8 @@ export async function decomposeWord(
       let best: Hit | null = null;
 
       for (const candidate of deinflect(substr)) {
-        if (candidate.word === word) continue;
+        // 咲き of 咲き乱れる is no 咲い, わらい.
+        if (candidate.word === word || isOlderForm(candidate)) continue;
         const entries = await lookupExactJapanese(dictDb, candidate.word);
         if (entries.length > 0) {
           const isCommon = entries.some((e) => e.common);

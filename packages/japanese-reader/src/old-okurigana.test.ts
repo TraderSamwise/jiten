@@ -11,7 +11,7 @@ import {
   extractSurfacesFromHtml,
   resolveFuriganaBatch,
 } from "./furigana";
-import { autoLookupWithOffset, autoSelectionLookup } from "./lookup";
+import { autoLookupWithOffset, autoSelectionLookup, decomposeWord } from "./lookup";
 import { inKanaOfToday, isNoOlderForm } from "./old-okurigana";
 
 describe("the kana of today", () => {
@@ -247,6 +247,14 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["大人しか入れない。", "大人", "おとな", ["大人"]],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
+  });
+
+  it("is no part of a word of today", async () => {
+    const entry = (await autoLookupWithOffset("咲き乱れる", 0, wrap(dict!), wrap(ext!)))[0]
+      .entries[0];
+    const parts = await decomposeWord(entry, wrap(dict!));
+    const words = parts.map(({ entries: [first] }) => first.kanji[0]?.text ?? first.kana[0].text);
+    expect(words).not.toContain("笑い");
   });
 
   it("answers a drag with it, and one inside 勉強した with that", async () => {
