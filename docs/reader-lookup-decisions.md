@@ -3123,7 +3123,7 @@ a phrase can still pass for a name, あるの in あるのちゃんと見た and
 A span that began on a particle got the points for the start of a run in kana, and the word behind it was charged for a start inside. So taps in 彼女はいつも answered はい, in 彼はとても 鳩,
 in 私はこの 箱, in 人がいる 害 and in 彼はまだ 浜, in both modes and since long before.
 
-Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
+Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`findWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
 expression or an adverb itself: には, でした, にとって, もう, とても. The rule for こと before ない and ある covers は, も and が behind it too:
 behind an ending of a verb, る, た, い, な and so on (`KOTO_AND_NAI`), no longer span begins on its と, とは out of 言うことは, and behind た and い none ends on its こ, たこ out of 〜したことは.
 
@@ -3139,10 +3139,24 @@ the books 828 taps change, and nearly all of the 436 and more that were read are
 
 **Accepted:** without a particle a word can begin on such a letter, 去年がんで亡くなった. The last letter of a noun can be drawn to the particle, とは in ロバートはとても and 前に in １５０年前に.
 
-**Still wrong, as before:** a word that is as long as the one behind the particle, which the rule does not ask about. Among the 200 most frequent pairs these are はどう (波動), にあった (似合う), がよく (我欲),
-はたいてい (叩く), はそう, がいい and がよい. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
+**Still wrong, as before:** a word that is as long as the one behind the particle, はどう (波動), see the next section. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
 
 **Rejected:** the longer word may be any common one. Then 生姜 cuts でしょうが and 互い 先生がたがいる. And only words of three letters: は and この, まだ, いる, ない are the most frequent of all.
+
+### になった is に and なった, and 終わったらしい no たら
+
+Two causes were left behind the faults that everyday sentences have most. A span may be as long as the word behind the particle: 担う in 医者になった, 食む in 彼はもう, 農地 in 今日のうちに, 似合う in 中にあった. And a span
+in kana ran over the ending of a verb: 内容 in 忘れないように, 終わったら and しい in 終わったらしい, 池 in 安いけど.
+
+**Behind a noun a span also gives way to a word that ends where it ends.** の is a particle there too, and basic verbs and adjectives (JLPT N5 and N4) count although the dictionary has them in kanji, よい, くる and つく. A phrase, a particle or an adverb
+in kana stays, である and となる, and so does
+
+- a span that is a common word, unless the word behind the particle is on the list `OFTEN_BEHIND_PARTICLE`: なる, ある, いる, もう, どう and some 30 more, the most frequent of Tatoeba's index. Speech leaves particles out, and 俺はなすの苦手, 靴はいて, 薬のんだ？ and 声でかい are 話す, 履く, 飲む and でかい. A word that is
+  not common, 鱧 in はむしろ, gives way to any;
+- a basic verb even then, できた and のもう. Only はいる, はいらない and はいります are は and 居る or 要る, 猫はいる and 薬はいらない, but not behind a place, 風呂はいる (`PLACE_TO_ENTER`), and はいった is は and 言った behind a person alone, 彼はいった but 給料はいった.
+
+**No span begins or ends inside らしい, けど or よう behind an ending**, 来た|らしい, ない|けど and つくよ in つくような, and none is an ending with the よう of ように, ような or ようだ if it looks like a noun, 内容, 多様, 供養 (`cutsRashiiOrKedo`, `cutsYou`). The nouns 必要, 重要, 西洋 and
+このないよう stay, and so do あたらしい and にくったらしい. てはい is on the list of several words, as 見てはいけない is no 手配.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
