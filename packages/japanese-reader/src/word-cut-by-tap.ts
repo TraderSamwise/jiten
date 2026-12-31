@@ -19,10 +19,11 @@ interface CutWord {
 }
 
 const LONGEST_CUT_OFF = 6;
+const KANJI_AT_START = /^\p{Script=Han}+/u;
 
 /** The words that would be cut if the answer is right, by their place alone. */
 function wordsCutByAnswer(text: string, start: number, answer: string): CutWord[] {
-  const [kanji = ""] = /^\p{Script=Han}+/u.exec(answer) ?? [];
+  const [kanji = ""] = KANJI_AT_START.exec(answer) ?? [];
   const [before] = /[\p{Script=Han}ぁ-ゖァ-ヺー]*$/u.exec(text.slice(0, start))!;
   const words: CutWord[] = [];
   for (let from = start - Math.min(before.length, LONGEST_CUT_OFF); from < start; from++) {
@@ -77,8 +78,13 @@ export async function startsInsideWordOfPage(
   if (!answer?.matchStart) return [];
   const { matchStart, matchedText, lookupKind, entries } = answer;
   const words = wordsCutByAnswer(text, matchStart, matchedText);
-  await prefetch(words.map(({ word }) => word));
-  const isCommonAnswer = lookupKind !== "name" && !!entries[0]?.common;
+  if (words.length === 0) return [];
+  // 人気がある is not marked common, but its word 人気 is.
+  const [kanji] = KANJI_AT_START.exec(matchedText)!;
+  await prefetch([kanji, ...words.map(({ word }) => word)]);
+  const isCommonAnswer =
+    lookupKind !== "name" &&
+    (!!entries[0]?.common || (await lookupOnce(kanji)).some(isCommonAs(kanji)));
   const meant: CutWord[] = [];
   for (const word of words)
     if (await isRatherMeant(word, text, isCommonAnswer, lookupOnce)) meant.push(word);

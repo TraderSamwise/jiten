@@ -56,6 +56,7 @@ describe.skipIf(!hasBothDbs)("a word that begins inside the word before it", () 
   it.each([
     ["楽しい高校生[活]だった", "生活"],
     ["駐車場[所]を探す", "場所"],
+    ["日本人[気]がある", "人気がある"],
     ["泰軒[先]生が来た", "先生"],
     ["この間[違]いを直す", "間違い"],
     ["全人[類]の夢", "人類"],
