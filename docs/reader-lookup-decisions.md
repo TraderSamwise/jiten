@@ -6606,7 +6606,7 @@ word is second in all of them. 振り came later, from the review: of 40 places 
 
 **Counted by reading what stands in front**, in all of Tatoeba and the books. The index of Tatoeba is no judge here: it has どおり for one 時刻通り and とおり for the next. 通り stands alone 683 times. Behind a
 kanji that is no number it is どおり in all but three places, 昨日通りで twice and 今朝通りで, whatever the word: 昔, 旧, 例年 and 元々 as well as 銀座, 希望 and 片町, which is in no dictionary. The same behind katakana.
-Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ and 言いつけ. 振り stands alone 86 times, most of them a form of 振る.
+Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ, 言いつけ, 云い付け and 筋書き. 振り stands alone 86 times, most of them a form of 振る.
 
 So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap and a drag ask the same:
 
