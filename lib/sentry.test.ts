@@ -346,7 +346,9 @@ it("hears of an uncaught error on the website", async () => {
 /** The SDK would collect addresses, console lines, taps, sessions and crashes by itself. */
 it("leaves Sentry's own code out of the app", () => {
   const ROOT = path.resolve(__dirname, "..");
-  expect(readFileSync(path.join(ROOT, "package.json"), "utf8")).not.toContain("@sentry/");
+  const packages = readdirSync(path.join(ROOT, "packages")).map((name) => `packages/${name}`);
+  for (const folder of [".", ...packages])
+    expect(readFileSync(path.join(ROOT, folder, "package.json"), "utf8")).not.toContain("@sentry/");
   const files = ["app", "components", "db", "hooks", "lib", "packages", "stores"].flatMap(
     (folder) =>
       readdirSync(path.join(ROOT, folder), { recursive: true, encoding: "utf8" })
@@ -354,6 +356,8 @@ it("leaves Sentry's own code out of the app", () => {
         .map((file) => path.join(ROOT, folder, file)),
   );
   expect(files.length).toBeGreaterThan(300);
+  for (const file of readdirSync(ROOT).filter((name) => /\.[jt]sx?$/.test(name)))
+    files.push(path.join(ROOT, file));
   for (const file of files)
     expect(readFileSync(file, "utf8"), file).not.toMatch(
       /(?:from|import|require)[ (]*["']@sentry\//,

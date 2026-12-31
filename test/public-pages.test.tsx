@@ -4,6 +4,7 @@
 import React from "react";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
+import { getConfig } from "expo/config";
 import { getTransformedRoutes } from "@vercel/routing-utils";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +67,7 @@ it("leaves every other address to the app", () => {
 
 describe("the policy", () => {
   const text = read("/privacy").body.textContent.replace(/\s+/g, " ");
+  const ios = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp.ios!;
 
   it("names every service that gets data", () => {
     const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
@@ -74,24 +76,41 @@ describe("the policy", () => {
 
   /** What the iPhone app declares to Apple. Another kind needs its place in both. */
   it("says all that the app declares to Apple", () => {
-    const SAID: Record<string, string> = {
+    const LINKED = {
       EmailAddress: "Clerk keeps your email address",
       UserID: "the id of your account",
       CoarseLocation: "the city and country",
       OtherUserContent: "the books and articles you saved to your library, with their text",
       ProductInteraction: "a summary of each practice session",
       OtherUsageData: "our server counts the requests of your account",
+      OtherDataTypes: "the kind of device and the browser",
+    };
+    const UNLINKED = {
       DeviceID: "a random number that stands for this installation",
       CrashData: "it can also send the text of that error",
       OtherDiagnosticData: "Reports of errors, if they are switched on in the version you use",
     };
-    const config = readFileSync(path.join(__dirname, "..", "app.config.js"), "utf8");
-    const declared = [...config.matchAll(/LINKED_DATA = \[([^\]]*)\]/g)].flatMap(([, list]) =>
-      [...list.matchAll(/^\s*"(\w+)"/gm)].map(([, type]) => type),
-    );
-    expect(declared.sort()).toEqual(Object.keys(SAID).sort());
-    for (const type of declared) expect(text).toContain(SAID[type]);
+    const declared = (types: object, linked: boolean) =>
+      Object.keys(types).map((type) => ({
+        NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+        NSPrivacyCollectedDataTypeLinked: linked,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+      }));
+    expect(ios.privacyManifests).toEqual({
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: [...declared(LINKED, true), ...declared(UNLINKED, false)],
+    });
+    for (const said of Object.values({ ...LINKED, ...UNLINKED })) expect(text).toContain(said);
+  });
+
+  /** Apple refuses an upload without the text, as expo-file-system could read photos. */
+  it("says of photos what the app tells iOS", () => {
     expect(text).toContain("It does not ask for your location, contacts, camera or photos");
+    const told = ios.infoPlist?.NSPhotoLibraryUsageDescription;
+    expect(told).toContain("Jiten does not use your photos.");
+    expect(readFileSync(path.join(ROOT, "ios/jiten/Info.plist"), "utf8")).toContain(told);
   });
 
   /** What is in a report is held by lib/sentry.test.ts. */

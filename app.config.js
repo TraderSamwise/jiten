@@ -1,8 +1,8 @@
 const { APP_VERSION } = require("./lib/version.ts");
 
 /**
- * What leaves an iPhone and is kept, by us or by a service, as `public/privacy.html` says it. This
- * comes with the native build, so whatever an update over the air adds needs a new build first.
+ * What leaves an iPhone and is kept, by us or by a service, as `public/privacy.html` says it. It
+ * comes with the native build, so it has to name what a later update over the air is to send too.
  * App Store Connect asks the same.
  */
 const LINKED_DATA = [
@@ -12,6 +12,7 @@ const LINKED_DATA = [
   "OtherUserContent", // Lists, notes, saved books and articles, and what the AI is asked.
   "ProductInteraction", // Study progress, practice sessions, places in books.
   "OtherUsageData", // How many requests an account made.
+  "OtherDataTypes", // The internet address, the kind of device and the browser of a sign-in.
 ];
 const UNLINKED_DATA = [
   "DeviceID", // The number of the installation, which expo-updates sends to ask for an update.
