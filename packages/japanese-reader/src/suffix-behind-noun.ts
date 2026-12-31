@@ -104,7 +104,7 @@ const SUFFIX_OF_COUNT = /[分中間札]/;
 export type Front = "noun" | "count" | "adverb" | "pronoun" | null;
 
 /** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
-export function wordsInFrontOfKanji(before: string): string[] {
+function wordsInFrontOfKanji(before: string): string[] {
   if (!/[々\u4e00-\u9fff\u3400-\u4dbf]$/.test(before)) return [];
   const longest = Math.min(LONGEST_FRONT, before.length);
   return Array.from({ length: longest }, (_, i) => before.slice(i - longest));
@@ -112,21 +112,35 @@ export function wordsInFrontOfKanji(before: string): string[] {
 
 type KindOf = (word: string) => FrontKind | null;
 
-/** The two kanji of which the second begins a word of two at the end, 旅行 in 旅行中. */
-export const wordAcross = (before: string): string =>
-  /\p{Script=Han}{3}$/u.test(before) ? before.slice(-3, -1) : "";
+/** The words that decide what stands in front of `kanji`. For 君 also those that end one or two kanji before. */
+export function wordsAskedInFront(before: string, kanji: string): string[] {
+  const ends = kanji === "君" ? [0, 1, 2] : [0];
+  return ends.flatMap((less) => wordsInFrontOfKanji(before.slice(0, before.length - less)));
+}
 
 const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
 
+const isCommonKind = (kind: FrontKind | null) => kind !== null && kind !== "rare";
+
+/**
+ * Whether a common word reaches across the front of the last two kanji, which are then no name: 旅行 in 旅行中 and 出産
+ * in 出産日. 晩春 does not in 昨晩春日, as 昨晩 is a word. 中 and 前 stand behind too many words for that, 高校生活中.
+ */
+function isWordAcross(before: string, kindOf: KindOf): boolean {
+  if (!/\p{Script=Han}{3}$/u.test(before) || !isCommonKind(kindOf(before.slice(-3, -1))))
+    return false;
+  const inFront = wordsInFrontOfKanji(before.slice(0, -2));
+  const isBehindWord = inFront.some((word) => word.length > 1 && isCommonKind(kindOf(word)));
+  return !(isBehindWord && /[日月秋]$/.test(before));
+}
+
 /**
  * Whether a name ends like a time: two kanji that are in no word together, 田中, or in one that is not common, 山中 and
- * 越前. 正月, 元日 and 食後 are common, and so are three names. 行中 is no name in 旅行中, as 旅行 is the word there.
+ * 越前. 正月, 元日 and 食後 are common, and so are three names.
  */
 function isNameLikeTime(before: string, word: string, kindOf: KindOf): boolean {
   if (word.length === 1) return /[中日月秋末]/.test(word) && TWO_KANJI.test(before);
-  if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word)) return false;
-  const across = /[中前後末]$/.test(word) ? kindOf(wordAcross(before)) : null;
-  if (across !== null && across !== "rare") return false;
+  if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word) || isWordAcross(before, kindOf)) return false;
   return kindOf(word) === "rare" || /^(?:望月|野中|朝日)$/.test(word);
 }
 

@@ -2888,7 +2888,8 @@ stands in front of 君 is decided in one place (`frontOfKun`), and `readingAsSuf
   behind a pronoun, 俺君 and 彼女君, and behind a few that have no such tag, 皆, 何, 本当 and what ends in 前, 後 or 末: 食事前君.
 - **A name that ends like a time** (`isNameLikeTime`) is two kanji that are in no word together, 田中 and 広末, or in one that is not common, 山中, 春日, 村中 and 越前.
   元日, 正月 and 食後 are common. 望月, 野中 and 朝日 are too, so they are in the code by name. 行中 is a rare word too, but in 旅行中君 the common 旅行 reaches
-  across its front (`wordAcross`), and it is a time. This takes the place of the two lists of JTN-276.
+  across its front (`isWordAcross`), and it is a time. So are 産日 and 出産 in 出産日君. In 昨晩春日君 晩春 reaches across too, but a word ends in front of 春日, so before
+  日, 月 and 秋 that does not count. This takes the place of the two lists of JTN-276.
 - **No word begins with the end of a name** (`isNameAndKun`): 郎君, 夫君, 二君, 美君, 人君, 明君, 大君, 忠君, 仁君 and 遊君, ten of the 39 words of one kanji and 君, are none
   behind another kanji but 御. 主君, 諸君 and 貴君 stay in 御主君 and 学生諸君. A drag asks the same.
 - **博君 is no name, ひろきみ**, on a page with names on or on a tap. The table has 49 of one kanji and 君, and none has a count of people. 淀君 and 犬君, いぬき in the
@@ -2911,7 +2912,7 @@ No other kanji changes but behind 千秋, which is a noun like others now: 千�
 143.6 queries it made and takes 7.4 ms in the median, before and after, and a page makes the same 24 queries. In the quieter of two
 runs a page of 1,000 characters took 108 ms and 110 before.
 
-**Accepted, by name:** 日本一君が好き and 学年一君, as 健一君 has the same shape; 越後君, whose 越後 is common; 前月君に, 別日君と and other times that are not marked common; 課長大前君, where 長大 is a word; 昔明君がいた and
+**Accepted, by name:** 日本一君が好き and 学年一君, as 健一君 has the same shape; 越後君, whose 越後 is common; 前月君に, 別日君と and other times that are not marked common; 課長大前君, where 長大 is a word; 結婚式日君, where 結婚 ends in front of the rare 式日; 昔明君がいた and
 日本国大君, now 明 and くん, and so 先日夫君を and 忠臣二君に; 或日君が; 名前君 and 男前君, now きみ for the sake of 食事前君; 去年夏君と, where 夏 is taken for the name; the uncommon names 忠君, 仁君, 明君, 大君 and 辻君 with nothing in front, which are words.
 
 **Still wrong:**

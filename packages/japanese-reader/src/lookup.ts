@@ -69,8 +69,7 @@ import {
   mayBeSuffixAndMore,
   readingAsSuffix,
   suffixOfKanji,
-  wordAcross,
-  wordsInFrontOfKanji,
+  wordsAskedInFront,
   type Front,
 } from "./suffix-behind-noun";
 import { startsInsideWordOfPage } from "./word-cut-by-tap";
@@ -658,10 +657,7 @@ async function wordInName(
 async function frontOnPage(written: string, kanji: string, dictDb: ReaderSqlDb): Promise<Front> {
   // 會議 in 會議中 is 会議, as on a page.
   const before = inNewForms(written);
-  const words = await lookupExactJapaneseMany(dictDb, [
-    ...wordsInFrontOfKanji(before),
-    wordAcross(before),
-  ]);
+  const words = await lookupExactJapaneseMany(dictDb, wordsAskedInFront(before, kanji));
   const kindOf = (word: string) => {
     const spelledSo = words.get(word) ?? [];
     return spelledSo.length > 0 ? kindOfFront(spelledSo) : null;
