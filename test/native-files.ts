@@ -14,6 +14,8 @@ export const device = {
   /** What the server has, by the name of the file. */
   served: {} as Record<string, Buffer>,
   downloads: [] as string[],
+  /** The status of its next answers, before it gives what it has. */
+  refusals: [] as number[],
   whileDownloading: async () => {},
   undeletable: "",
   open: [] as { name: string; options: string; db: unknown; raw: { close(): void } }[],
@@ -52,6 +54,11 @@ export const fileSystem = {
       const bytes = device.served[path.basename(url)];
       device.downloads.push(path.basename(url));
       await device.whileDownloading();
+      const status = device.refusals.shift();
+      if (status) {
+        fs.writeFileSync(local(uri), "<html>Too many requests</html>");
+        return { status, headers: { "Retry-After": "300" } };
+      }
       if (bytes.length > device.free) throw new Error("write failed: ENOSPC");
       fs.writeFileSync(local(uri), bytes);
       return { status: 200 };
