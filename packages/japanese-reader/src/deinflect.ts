@@ -583,7 +583,7 @@ const RULES: DeinflectRule[] = [
     typeIn: RAW,
     typeOut: SURU,
     reason: "negative conditional",
-    stem: /^(?!.*[そこど]う$)/,
+    stem: /^(?!.*(?:[そこど]う|も|いに|さきに)$)/,
     guess: true,
   },
 

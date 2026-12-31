@@ -2764,7 +2764,13 @@ async function naOfAdjective(
   const behind = text.slice(tapOffset + 1);
   // 高そうな and 降りそうな go on, and 今度話そうな。 does not: that one is "let us".
   const looksSo = front.matchedText.endsWith("そう");
-  if (looksSo && !/^\p{L}/u.test(behind)) return null;
+  if (
+    looksSo &&
+    !/^(?!と(?![きこ])|[っよぁ])[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(
+      behind,
+    )
+  )
+    return null;
   // 心配するな is found under 心配.
   if (!looksSo && front.deinflectReasons.length > 0) return null;
   const isAdjective = looksSo || hasPos(word, /^adj-na$/);

@@ -328,7 +328,10 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
 
 /** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */
 function cutsNebari(text: string, start: number, end: number): boolean {
-  return /ねば$/.test(text.slice(start, end)) && /^(?:かり|[りるっつ]|ねば)/.test(text.slice(end));
+  return (
+    /ねば$/.test(text.slice(start, end)) &&
+    /^(?:かり|[りるっ]|つ[くいき]|ねば)/.test(text.slice(end))
+  );
 }
 
 const NOUN_IN_FRONT = new RegExp(

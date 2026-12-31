@@ -6121,7 +6121,7 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
   ふみ and 尽 つ for ことごと, and a tap has 行かねば for 行 and か. ね of 行かねばならない begins that phrase, as in なければならない, but behind a longer verb or phrase, 取り戻さねばならない,
   ね and ば are of the verb and only ならない is left, in 148 of 898 taps.
 
-**Accepted:** もの。 at the end of a clause behind a plain verb or かった is 物 where the particle is meant, some 15 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主
+**Accepted:** もの。 at the end of a clause behind a plain verb, かった or だった is 物 where the particle is meant, some 15 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主
 on し, one place. A command before a kanji, もう帰りな兄ちゃん, and 皆な in old books, みんな, have だ. **Not here:** 変なやつ is still 納屋, a cut, 話してな and 食べなよ have "don't", もん is no particle, and
 ～ざる is not known.
 
