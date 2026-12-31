@@ -2244,6 +2244,34 @@ A pin on 家 is not used in 江本家 any more, since 本家 begins before it, a
 knows no name that was seen often: until the new one is there, 宮本家 has 本家. A name that begins inside a word is another matter
 and is not changed.
 
+#### A name does not begin with a particle, and お伝え is no お伝
+
+JTN-258: と美咲 had と美 とみ, a name of the table, and 咲 さき behind it. 美咲 is no common word, so `isNameCutByWord` cannot say it. But the names are few:
+14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. With
+は there are three, は津江 and the like, which no text has, and with が, も, を, へ and って none. The 14 are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
+
+お伝えください had おでん, from the name お伝, and お伝わり as well. Both are named in `isNameCutByWord`. お伝は stays a name. A rule for every stem behind お was tried and
+left out: it changed nothing else in the texts and read お七という as なな and お岩がきた as いわ, from 岩がき.
+
+| names on                      | places with such a name | really a name | places changed, with お伝え |
+| ----------------------------- | ----------------------- | ------------- | --------------------------- |
+| all of Tatoeba, 249,030 lines | 129                     | 0             | 181                         |
+| 25,393 lines of books         | 34                      | 0             | 40                          |
+
+Each of the 221 was read, and none is worse. 122 of them are の村 のむら, where only the の over the kanji was wrong. The texts have few names of today: of 82 of those と and で
+broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing changes.
+
+**Left as they are:**
+
+- 陽斗 reads ひと. The table has あきと, はると, ひと and ひなと without a count, and only ひと has a class, which goes first. No rule can tell that はると is
+  meant: that needs counts of names of today.
+- 日本山岳会 has 日本山, as in the table above. It is in two lines of all the texts.
+- な子 in 真面目な子 and その子 are names of the table too. The reading is the same, なこ and そのこ.
+- か乃愛 in とか乃愛 has か乃 かの.
+- 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
+
+**Accepted:** all 14 are lost, among them the given names と志, と志子, と志江, と女子, と美, に子, に奈, の利, で実 and で美.
+
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
 海外へ赴任した**ため**だった answered したため — 認む, "to write down", in its
@@ -3127,7 +3155,7 @@ a phrase can still pass for a name, あるの in あるのちゃんと見た and
 A span that began on a particle got the points for the start of a run in kana, and the word behind it was charged for a start inside. So taps in 彼女はいつも answered はい, in 彼はとても 鳩,
 in 私はこの 箱, in 人がいる 害 and in 彼はまだ 浜, in both modes and since long before.
 
-Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
+Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`findWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
 expression or an adverb itself: には, でした, にとって, もう, とても. The rule for こと before ない and ある covers は, も and が behind it too:
 behind an ending of a verb, る, た, い, な and so on (`KOTO_AND_NAI`), no longer span begins on its と, とは out of 言うことは, and behind た and い none ends on its こ, たこ out of 〜したことは.
 
@@ -3143,10 +3171,52 @@ the books 828 taps change, and nearly all of the 436 and more that were read are
 
 **Accepted:** without a particle a word can begin on such a letter, 去年がんで亡くなった. The last letter of a noun can be drawn to the particle, とは in ロバートはとても and 前に in １５０年前に.
 
-**Still wrong, as before:** a word that is as long as the one behind the particle, which the rule does not ask about. Among the 200 most frequent pairs these are はどう (波動), にあった (似合う), がよく (我欲),
-はたいてい (叩く), はそう, がいい and がよい. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
+**Still wrong, as before:** a word that is as long as the one behind the particle, はどう (波動), see the next section. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
 
 **Rejected:** the longer word may be any common one. Then 生姜 cuts でしょうが and 互い 先生がたがいる. And only words of three letters: は and この, まだ, いる, ない are the most frequent of all.
+
+### になった is に and なった, and 終わったらしい no たら
+
+Two causes were left behind the faults that everyday sentences have most. A span may be as long as the word behind the particle: 担う in 医者になった, 食む in 彼はもう, 農地 in 今日のうちに, 似合う in 中にあった. And a span
+in kana ran over the ending of a verb: 内容 in 忘れないように, 終わったら and しい in 終わったらしい, 池 in 安いけど.
+
+**Behind a noun a span also gives way to a word that ends where it ends.** の is a particle there too, and basic verbs and adjectives (JLPT N5 and N4) count although the dictionary has them in kanji, よい, くる and つく. A phrase, a particle or an adverb
+in kana stays, である and となる, and so does
+
+- a span that is a common word, unless the word behind the particle is on the list `OFTEN_BEHIND_PARTICLE`: なる, ある, いる, もう, どう and some 30 more, the most frequent of Tatoeba's index. Speech leaves particles out, and 俺はなすの苦手, 靴はいて, 薬のんだ？ and 声でかい are 話す, 履く, 飲む and でかい. A word that is
+  not common, 鱧 in はむしろ, gives way to any;
+- a basic verb even then, できた and のもう. Only はいる, はいらない and はいります are は and 居る or 要る, 猫はいる and 薬はいらない, but not behind a place and what else one enters, 風呂はいる and カフェはいる (`PLACE_TO_ENTER`), and はいった is は and 言った behind a person alone, 彼はいった but 給料はいった.
+
+**No span begins or ends inside らしい, けど or よう behind an ending**, 来た|らしい, ない|けど and つくよ in つくような, and none is an ending with the よう of ように, ような or ようだ if it looks like a noun, 内容, 多様, 供養 (`cutsRashiiOrKedo`, `cutsYou`). The nouns 必要, 重要, 西洋 and
+このないよう stay, and so do あたらしい and にくったらしい. いよう stays 居よう behind に, で, まま or 仲良く, 家にいような, and is an adjective and よう in さむいような. てはい is on the list of several words, as 見てはいけない is no 手配.
+
+| Automatic mode                                                                  |        before |           now |
+| ------------------------------------------------------------------------------- | ------------: | ------------: |
+| になった and になって behind a noun, な answers 担う, Tatoeba (of 1,807 places) |     79 of 120 |             0 |
+| the same in the books (of 2,056)                                                |     87 of 120 |             0 |
+| the same in Bocchan                                                             |      13 of 17 |             0 |
+| はもう (食む), places wrong of 425 in Tatoeba                                   |           382 |      about 16 |
+| ないよう (内容)                                                                 |           191 |      about 14 |
+| のうち (農地), of 153                                                           |           149 |      about 27 |
+| にあった (似合う), of 146                                                       |           134 |      about 10 |
+| はどう (波動), of 330                                                           |           289 |     about 205 |
+| はない (花), of 790                                                             |           174 |     about 174 |
+| がいい, がよい and がよく, of 392                                               |           280 |     about 105 |
+| はいい (廃位), of 122                                                           |            78 |      about 20 |
+| はいけない (手配), of 403                                                       |            77 |       about 0 |
+| A tap, median and slowest 5 %, Bocchan                                          | 6.6 / 19.9 ms | 6.9 / 19.6 ms |
+| the same, Tatoeba                                                               | 4.7 / 51.0 ms | 5.0 / 47.0 ms |
+
+The places are those of Tatoeba's index, and "about" is reckoned from a sample. Of 2,391 places that were wrong, 1,050 are mended, and of 2,409 that were right one is lost, 私たち[は]やむなく, 千早. In running text 219 of 41,496 taps change in 2,400 sentences of Tatoeba,
+409 of 75,821 in as many of the books and 209 of 37,349 in Bocchan, where word mode is the same. Nearly all are better; worse are うち|から in お弟子のうちから, 力, and ことのできぬ, 殿. A tap asks 90.9 queries as before in Bocchan, and 81.5 for 81.2 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %.
+
+**Accepted:** speech without particles that reads both ways. はいる is は and いる behind a noun that is not on the list, 塾はいる？ and バイトはいるよ, and はいって is は and いって behind a person, 母はいってるよ. So is これからいようなんて, as からい is an adjective too, and
+もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. 態度でかすぎ is wrong as before, now で and 貸す.
+
+**Still wrong, as before:** a noun in front that ends in kana, はずはない, 香りがいい, 友だちになった and ようになった, as `isParticleBehindNoun` does not know it. はどうする and はどうした, 波動 with する, and うなった in どうなった. The entry of a word that is cut rightly, 吐く for ついた in
+駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに.
+
+**Rejected:** any common word behind the particle may cut a span that is as long. Two readers wrote everyday dialogue before they saw the rule, and there it broke 靴はいて, 薬のんだ, バイクのって, 荷物とどいた and 声でかい, all of which were right. And ないよう on the list of several words: it leaves いよう behind, 居る.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

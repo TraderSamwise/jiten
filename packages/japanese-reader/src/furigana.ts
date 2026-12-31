@@ -807,6 +807,8 @@ function shouldConsiderNameFuriganaSurface(surface: string): boolean {
   // 四十三 and 五十八 are given names in JMnedict and numbers everywhere else.
   // A run written only in numerals is a number.
   if (!hasKanjiText(surface) || isKanjiNumeralRun(surface)) return false;
+  // と美 of と美咲 is a name in the table too. It has 14 of this kind, and nobody was seen with one.
+  if (/^[とにので]\p{Script=Han}/u.test(surface)) return false;
   // A kanji followed by a particle is the particle: 花の is the surname Ayano
   // and 水の is Nizuno, but in prose they are 花 and 水 and the の, and the ruby
   // that came out claimed a reading over the kanji that only the name has.
@@ -1981,6 +1983,8 @@ function isNameCutByWord(
 ): boolean {
   if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
+  // Polite for 伝える and 伝わる, and not the name お伝.
+  if (/^お伝(?:え|わり)/.test(text)) return true;
   // 仙台市内 is 仙台 and 市内. But without its 市 the 大分 in 大分市内 is だいぶ.
   const stem = PLACE.exec(name)?.[0] ?? "";
   const alone = furiganaMap.get(stem);

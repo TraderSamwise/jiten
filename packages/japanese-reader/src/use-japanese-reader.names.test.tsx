@@ -63,6 +63,12 @@ const WORDS = [
   ["沿い", "ぞい", "suf"],
   ["吉い", "よい", "adj-i"],
   ["太る", "ふとる", "v5r"],
+  ["美", "び", "n"],
+  ["村", "むら", "n"],
+  ["伝える", "つたえる", "v1"],
+  ["伝わる", "つたわる", "v5r"],
+  // Not the name お七 in お七という.
+  ["七つ", "ななつ", "num"],
   ["人達", "ひとたち", "n"],
   ["市内", "しない", "n"],
   ["内", "うち", "n"],
@@ -83,6 +89,14 @@ const NAMES: [string, string, number | null, string?][] = [
   ["颯太", "そうた", null, "unclass"],
   ["悠人", "ゆうと", 11, "given"],
   ["本持", "もともち", null],
+  ["美咲", "みさき", 98, "fem"],
+  ["と美", "とみ", null, "fem"],
+  ["の村", "のむら", null],
+  ["で美", "でみ", null, "fem"],
+  ["に奈", "にな", null, "fem"],
+  ["奈々", "なな", 69, "fem"],
+  ["お伝", "おでん", 1, "fem"],
+  ["お七", "おしち", null, "given"],
   ["横浜", "よこはま", null, "place"],
   ["横浜市", "よこはまし", null, "place"],
   ["中区", "なかく", null, "place"],
@@ -173,6 +187,8 @@ describe("the furigana of names in the reader", () => {
     ["本持ってきた", "本 ほん, 持 も"],
     ["今見ると", "今 いま, 見 み"],
     ["横浜市民は", "横浜 よこはま, 市民 しみん"],
+    ["お伝えください", "伝 つた"],
+    ["お伝わりです", "伝 つた"],
     ["一市民は", "一 いち, 市民 しみん"],
   ])("a name gives way to a word that it ends in, %s", async (text, ruby) => {
     expect(await rubyOn(text, settings(true, true))).toBe(ruby);
@@ -180,6 +196,11 @@ describe("the furigana of names in the reader", () => {
 
   it.each([
     ["今出さんは", "今出 いまで"],
+    ["颯太と美咲は", "颯太 そうた, 美咲 みさき"],
+    ["颯太で美咲に", "颯太 そうた, 美咲 みさき"],
+    ["颯太に奈々が", "颯太 そうた, 奈々 なな"],
+    ["お伝は", "お伝 おでん"],
+    ["お七という", "お七 おしち"],
     ["今出は", "今出 いまで"],
     ["純吉さんは", "純吉 じゅんきち"],
     ["颯太って誰", "颯太 そうた"],
@@ -199,6 +220,10 @@ describe("the furigana of names in the reader", () => {
     ["養老川沿いは", "養老川 ようろうがわ, 沿 ぞ"],
   ])("a right name stays, %s", async (text, ruby) => {
     expect(await rubyOn(text, settings(true, true))).toBe(ruby);
+  });
+
+  it("a name of the table does not begin with a particle", async () => {
+    expect(await rubyOn("村と美の村", settings(true, true))).toBe("村 むら, 美 び, 村 むら");
   });
 
   it("shows neither the name nor the word if only names are on", async () => {

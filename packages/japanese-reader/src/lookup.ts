@@ -1623,6 +1623,7 @@ async function findOkuriganaStarts(
     // Longest first: the word decides how far its own tail runs, and taking the
     // shortest would leave the rest of the tail open to a span that cuts in.
     for (const { end, words } of [...ends].reverse()) {
+      if (runsAcrossWords(text, head, end + 1)) continue;
       let inflects = false;
       for (const candidate of words) {
         const { word, viaSuru } = candidate;
@@ -2788,16 +2789,57 @@ const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
   kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
 const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
   !!senses[0]?.partOfSpeech?.some((tag) => tags.test(tag));
+/** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
+const isBasicVerb = (entry: ReaderDictEntry) => (entry.jlptLevel ?? 0) >= 4 && entryInflects(entry);
+
+/** Behind these はいる is 入る without its に, 風呂はいる and カフェはいる, and not は and 居る. */
+const PLACE_TO_ENTER = new RegExp(
+  "(?:風呂|湯|温泉|海|部屋|家|学校|[大中]学|高校|会社|車|部活|布団|改札|玄関|寺|給料|[店館屋室所部園院]|店内|(?<![㐀-鿿])中|" +
+    "プール|トイレ|ベッド|カフェ|コンビニ|スーパー|スタバ|マック|レストラン|サウナ|ホテル|ジム|サークル|シフト)$",
+);
+/** Behind these はいった is は and 言った, and not in 給料はいった and お客さんはいった. */
+const PERSON =
+  /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|(?<!客)(?:さん|様)|ちゃん|くん|さま)$/;
+
+/** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
+function isHaAndIru(span: string, before: string): boolean {
+  if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
+  return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
+}
 
 /**
- * Where the longest common word ends that begins behind the particle at `start`, いつも in 彼女はいつも, or 0. It is
- * one that is written in kana, not 板 for いた, or an adverb: この, まだ, いる in its forms, and まったく.
+ * The words that go before a common word as long as they and the particle, counted in reader-lookup-decisions.md: なる
+ * before 担う in 医者になった, but not なす before 話す in 俺はなす, nor かい before でかい in 声でかい.
  */
-async function endOfWordBehindParticle(
+const OFTEN_BEHIND_PARTICLE = new Set(
+  (
+    "ない なる ある いる いう いく くる くれる する できる される すぎる やめる つく あく かかる かける いい よい いや " +
+    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい"
+  ).split(" "),
+);
+
+/** なれて is 慣れる and no form of なる, and あってる 合ってる, as ある has none in ている. */
+const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
+  OFTEN_BEHIND_PARTICLE.has(word) &&
+  !reasons.includes("potential") &&
+  !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
+
+interface WordBehindParticle {
+  end: number;
+  /** Whether it goes before a common word too, 担う in になった. */
+  isUsual: boolean;
+}
+const NO_WORD_BEHIND: WordBehindParticle = { end: 0, isUsual: false };
+
+/**
+ * The longest common word that begins behind the particle at `start`, いつも in 彼女はいつも. It is
+ * one that is written in kana, not 板 for いた, a basic verb or an adverb: この, まだ, いる in its forms, まったく.
+ */
+async function findWordBehindParticle(
   text: string,
   start: number,
   { lookupOnce, prefetch }: TapCaches["entries"],
-): Promise<number> {
+): Promise<WordBehindParticle> {
   const kana = /^[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ?? "";
   const words: { end: number; candidate: TapCandidate }[] = [];
   for (let length = kana.length; length >= 2; length--) {
@@ -2808,18 +2850,25 @@ async function endOfWordBehindParticle(
     }
   }
   await prefetch(words.map(({ candidate }) => candidate.word));
-  for (const { end, candidate } of words) {
-    const isThere = (entry: ReaderDictEntry) => {
+  const isThere = async (candidate: TapCandidate) =>
+    (await lookupOnce(candidate.word)).some((entry) => {
       if (!entry.common || !entry.kana.some(({ text }) => text === candidate.word)) return false;
       if (candidate.reasons.length === 0)
-        return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/);
+        return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/) || isBasicVerb(entry);
       return (
-        isWrittenInKana(entry) && entryInflects(entry) && entryAdmitsTapInflection(candidate, entry)
+        (isWrittenInKana(entry) || isBasicVerb(entry)) &&
+        entryInflects(entry) &&
+        entryAdmitsTapInflection(candidate, entry)
       );
-    };
-    if ((await lookupOnce(candidate.word)).some(isThere)) return end;
+    });
+  let end = 0;
+  for (const { end: thisEnd, candidate } of words) {
+    if (end > thisEnd) break;
+    if (!(await isThere(candidate))) continue;
+    if (isOftenBehindParticle(candidate)) return { end: thisEnd, isUsual: true };
+    end = thisEnd;
   }
-  return 0;
+  return { end, isUsual: false };
 }
 
 /** What `smartLookupWithOffset` finds before it asks the next character. */
@@ -2864,18 +2913,49 @@ async function tapOnce(
     return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
   };
   // はい is no word in 彼女はいつも, nor はこ in 私はこの. には, でした, とか, もう and にとって are.
-  const wordEnds = new Map<number, number>();
+  const wordsBehind = new Map<number, WordBehindParticle>();
+  const wordBehindParticle = async (particle: number) => {
+    if (!isParticleBehindNoun(text, particle)) return NO_WORD_BEHIND;
+    const word =
+      wordsBehind.get(particle) ?? (await findWordBehindParticle(text, particle, caches.entries));
+    wordsBehind.set(particle, word);
+    return word;
+  };
+  // 死のう in 九死のうち. No other verb has a form in の.
+  const isNounAndNo = async (start: number, end: number) =>
+    text.slice(start, end) === "死のう" &&
+    tapCandidateStartsMidKanjiRun(text, start) &&
+    end < (await wordBehindParticle(start + 1)).end;
+  // As long as the word behind the particle: になった is に and なった, but である, となる and できた are one. にない is
+  // no 煮ない, nor はこう 履こう where the sentence goes on.
+  const isOneWord = async (start: number, span: string, isUsual: boolean) => {
+    if (span === "にない") return false;
+    if (span === "はこう" && /^(?![よかぜとねっ]|な(?!\p{L}))\p{L}/u.test(text.slice(start + 3)))
+      return false;
+    const isBasicHere = ({ word }: TapCandidate, entry: ReaderDictEntry) =>
+      isBasicVerb(entry) && (word !== "はいる" || !isHaAndIru(span, text.slice(0, start)));
+    const forms = deinflect(span);
+    await prefetch(forms.map(({ word }) => word));
+    for (const form of forms) {
+      const isMeant = (entry: ReaderDictEntry) =>
+        (hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv|aux)/) ||
+          (isUsual ? isBasicHere(form, entry) : entry.common || entry.jlptLevel !== null)) &&
+        entryAdmitsTapInflection(form, entry);
+      if ((await lookupOnce(form.word)).some(isMeant)) return true;
+    }
+    return false;
+  };
   const endsInsideWordBehindParticle = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
-    if (!isParticleBehindNoun(text, start)) return false;
-    const end = wordEnds.get(start) ?? (await endOfWordBehindParticle(text, start, caches.entries));
-    wordEnds.set(start, end);
-    if (end <= start + span.length) return false;
+    const { end, isUsual } = await wordBehindParticle(start);
+    if (end < start + span.length) return false;
+    if (end === start + span.length && (await isOneWord(start, span, isUsual))) return false;
     return !(await lookupOnce(span)).some(
       (entry) =>
         entry.common &&
         entry.kana[0]?.text === span &&
-        hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv)/),
+        (hasFirstTag(entry, /^(?:prt|conj|cop|exp)/) ||
+          (hasFirstTag(entry, /^adv/) && isWrittenInKana(entry))),
     );
   };
   const tapSurfaces = new Set<string>();
@@ -3007,7 +3087,8 @@ async function tapOnce(
         if (particleStarts.has(start)) entries = entries.filter(isFunctionWord);
         if (beginsWithEnding(before, substr)) entries = entries.filter(isExpression);
         if (entries.length > 0) {
-          isCut ??= await cutsWordHere(start, start + len);
+          isCut ??=
+            (await cutsWordHere(start, start + len)) || (await isNounAndNo(start, start + len));
           if (isCut) {
             const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
             for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
