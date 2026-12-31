@@ -161,7 +161,16 @@ const start = (children?: React.ReactNode) =>
       <Probe>{children}</Probe>
     </DatabaseProvider>,
   );
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+/** A while, and until the browser's database has had nothing to do for some turns. */
+const settle = () =>
+  act(async () => {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await pause(60);
+    for (let idle = 0; idle < 5; idle++) {
+      await pause(0);
+      if (ModelIndexedDb.underWay > 0) idle = -1;
+    }
+  });
 const jobs = () =>
   Object.fromEntries(shown.current.backgroundStatus.map(({ key, state }) => [key, state]));
 
@@ -242,6 +251,7 @@ function opensWithoutTheNetwork(
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe(label));
     expect(isShown()).toBe(true);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
   });
 
   it("downloads in the background by a list that comes late", async () => {
@@ -366,6 +376,7 @@ function opensWithoutTheNetwork(
     cleanup();
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe("new mini"));
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
   });
 
   describe("on a first start", () => {
@@ -426,8 +437,12 @@ function opensWithoutTheNetwork(
       await act(async () => list());
       await comeBack();
       expect(shown.current.downloadStatus.state).toBe("downloading");
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
       await act(async () => arrive());
       await waitFor(() => expect(isShown()).toBe(true));
+      // The rest would go on into the next test, and store the full dictionary there.
+      await waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
       expect(device.downloads.filter((file) => file === FILES.mini)).toHaveLength(1);
     });
   });
@@ -732,6 +747,15 @@ class ModelIndexedDb {
   room = Infinity;
   /** Ends the next writes with these. */
   failures: DOMException[] = [];
+  /** Requests and transactions that have not ended. */
+  static underWay = 0;
+  private later(end: () => void) {
+    ModelIndexedDb.underWay++;
+    setTimeout(() => {
+      ModelIndexedDb.underWay--;
+      end();
+    });
+  }
 
   size = (values = this.values) =>
     [...values.values()].reduce<number>(
@@ -747,30 +771,42 @@ class ModelIndexedDb {
 
   private answer(result: unknown) {
     const request: Props = { result };
-    setTimeout(() => request.onsuccess?.());
+    this.later(() => request.onsuccess?.());
     return request;
   }
 
+  /**
+   * What it changes is done as it ends, to what is there by then: with a copy from its beginning
+   * put back, one that only read would undo what another has stored meanwhile.
+   */
   private transaction(writes: boolean) {
     const next = new Map(this.values);
+    const changes: ((values: Map<string, unknown>) => void)[] = [];
+    const change = (each: (values: Map<string, unknown>) => void) => {
+      each(next);
+      changes.push(each);
+    };
     const tx: Props = { error: null, abort: () => (aborted = true) };
     let aborted = false;
     const store = {
       get: (key: string) => this.answer(next.get(key)),
-      put: (value: unknown, key: string) => void next.set(key, value),
-      delete: (key: string | { lower: string; upper: string }) => {
-        for (const each of [...next.keys()])
-          if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
-            next.delete(each);
-      },
-      clear: () => next.clear(),
+      put: (value: unknown, key: string) => change((values) => values.set(key, value)),
+      delete: (key: string | { lower: string; upper: string }) =>
+        change((values) => {
+          for (const each of [...values.keys()])
+            if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
+              values.delete(each);
+        }),
+      clear: () => change((values) => values.clear()),
     };
-    setTimeout(() => {
+    this.later(() => {
       if (aborted) return tx.onabort?.();
       const failure = writes ? this.failures.shift() : undefined;
-      if (!failure && this.size(next) <= this.room) {
+      const after = new Map(this.values);
+      for (const each of changes) each(after);
+      if (!failure && this.size(after) <= this.room) {
         this.values.clear();
-        next.forEach((value, key) => this.values.set(key, value));
+        after.forEach((value, key) => this.values.set(key, value));
         return tx.oncomplete?.();
       }
       // A request that fails ends the transaction, which has no error of its own until then.

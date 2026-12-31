@@ -35,6 +35,17 @@ export function isCry(word: string, before: string, after: string): boolean {
   return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
 }
 
+/** もの behind these gives a reason: 若いんだ, 仕事だ, 知らないんです and 酔っちゃう. But 読んだ and 泳いだ are of a verb. */
+const GIVES_REASON =
+  /(?:[るいたなうくぐすむぶつぬだ]んだ|[^んいツ]だ|です|ます|ません|(?:です|ま)した|(?:ちゃ|じゃ|ちま|じま)う|てない)$/;
+
+/** Whether もの is the particle at the end of a clause, 若いんだもの。 and 困ったものね。, and not 物 as in 起こるもの。 */
+export function isReasonMono(word: string, before: string, after: string): boolean {
+  if (word !== "もの") return false;
+  if (/^ね(?:\P{L}|$)/u.test(after)) return !/[のな]$/.test(before);
+  return /^な?(?:\P{L}|$)/u.test(after) && GIVES_REASON.test(before);
+}
+
 export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
@@ -410,6 +421,53 @@ function endsInsideEverydayWord(text: string, start: number, end: number): boole
   return false;
 }
 
+/**
+ * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Where
+ * a word of everyday kana begins so, the part names what stands before it: 高い|りそう, 早く|かこう and すごく|りこう stay. The
+ * others ask for a letter that is no particle. They were counted, see reader-lookup-decisions.md.
+ */
+const LAST_LETTERS = [
+  // 雨になり|そう, よくなり|そう, わかり|そう, おわり|そう, やっぱり|そう and いきなり|こう.
+  "(?<=[にくうと]な|[かぱまやわ])りそ|(?<=いきな|つま|ぱ)り[どこ]|(?<=やは)り[そどこ]",
+  // たしかに|そう, ために|そう, まさに|そう and ほんとに|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや]|い)に[そどこ]|(?<=ほんと)に[そどこ]",
+  // きっと|そう, わざと|そう, すると|どう and ちょっと|こう, but not やめ|とこう.
+  "(?<=[っざるう])と[そど]|(?<=[ょも]っ|わざ|ふ)とこ",
+  // どうも|そう, それも|そう and 先生も|そう, where いもそう is イモい.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])も[そどこ]|いもそ",
+  // みんな|そう, ふしぎ|そう, だいじ|そう, さえ|そう.
+  "(?<=みん)なそ|(?<=ふし)ぎそ|(?<=だい)じそ|(?<=[さええね])えそ",
+  // 根負けし|そう, しかし|どう, もし|こう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやおい])しそ|(?<=[かも])し[どこ]",
+  // なんか|こう, なかなか|そう and なんか|どう, but not the question 来る|かどうか, nor 機械が|かどうする.
+  "(?<=なん|かな|んだ|どう)か[そこ]|(?<=[ぁ-ゖ])(?<![のはがをにでもへや])かど(?!う(?:か|だか))",
+  // しまい|そう, うまい|そう, いない|そう, しまった|そう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへや])(?:まい|ない|まった)そ",
+  // だから|そう, but not すごく|からそう, and いけ|そう, but not あかり|けそう.
+  "(?<=[ぁ-ゖ])(?<![のはがをにでともへやく])からそ|(?<=[いかろつやさまだ])けそ",
+  // いったい|どう, よさ|そう, 行っていた|そう, 行きたい|そうだ. Not 楽しい|たいそうだ, 体操.
+  "(?<=いった)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれら]|だい)たいそ(?=う[だでな])",
+  // でき|そう, 降ってき|そう, 書き|そう.
+  "(?<=[でてつい々㐀-鿿])きそ",
+  // のだ|そう, 金持ちだ|そうだ, but not ごみ|だそう and 本|だそうか.
+  "(?<=の)だそ|(?<=[ぁ-ゖ々㐀-鿿])だそ(?=う[だでな])",
+  // 合格し|そう and 矢張り|そう.
+  "(?<=[々㐀-鿿])[しり]そ",
+  // What a letter more would make of these: しま|いそう, し|かしこう, い|たそう, なか|なかそう.
+  "(?<=[またな])いそ|(?<=し)かし[そどこ]|(?<=い)たそ|(?<=か)らそ|(?<=なか)なかそ",
+];
+const LAST_LETTERS_AND_SOU = new RegExp(`(?:${LAST_LETTERS.join("|")})う`, "y");
+/** 移動 and する are cut as 移動 is. A longer noun is none of these, 赤い|じどうしゃ and 高い|たいそうふく. */
+const SURU_OR_NOTHING = /^(?:$|し(?![ゃゅょ])|す[るれ]|さ[せれ])/;
+
+/** Whether a span begins on such letters and reaches into the そう: からそ and からそう, but not the から before it. */
+function beginsOnLastLetters(text: string, start: number, end: number): boolean {
+  LAST_LETTERS_AND_SOU.lastIndex = start;
+  const match = LAST_LETTERS_AND_SOU.exec(text);
+  if (!match || end <= start + match[0].length - "そう".length) return false;
+  return SURU_OR_NOTHING.test(text.slice(start + match[0].length, end));
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return (
@@ -419,7 +477,17 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsYou(text, start, end) ||
     beginsOnSecondLetter(text, start, end) ||
     endsInsideEverydayWord(text, start, end) ||
-    isNoWordHere(text, start, end)
+    isNoWordHere(text, start, end) ||
+    beginsOnLastLetters(text, start, end) ||
+    cutsNebari(text, start, end)
+  );
+}
+
+/** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */
+function cutsNebari(text: string, start: number, end: number): boolean {
+  return (
+    /ねば$/.test(text.slice(start, end)) &&
+    /^(?:かり|[りるっ]|つ[くいき]|ねば)/.test(text.slice(end))
   );
 }
 

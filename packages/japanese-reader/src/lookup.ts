@@ -64,11 +64,12 @@ import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
+  isNameAndKun,
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
   suffixOfKanji,
-  wordsInFrontOfKanji,
+  wordsAskedInFront,
   type Front,
 } from "./suffix-behind-noun";
 import { startsInsideWordOfPage } from "./word-cut-by-tap";
@@ -103,6 +104,7 @@ import {
   beginsWithEnding,
   beginsWithHourAndParticle,
   isCry,
+  isReasonMono,
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
@@ -129,7 +131,8 @@ interface EntrySortContext {
   matchedText: string;
   /** The dictionary form that was looked up. */
   word: string;
-  /** What the page has right after the match. */
+  /** What the page has right before and after the match. */
+  before?: string;
   after: string;
   counterHint?: CounterHint | null;
 }
@@ -269,7 +272,7 @@ function entriesADragMayAnswer(
 ): ReaderDictEntry[] {
   const { word } = candidate;
   const after = onPage.slice(word.length);
-  if (isSeveralWordsHere(word, before, after)) return [];
+  if (isSeveralWordsHere(word, before, after) || isNameAndKun(before, word)) return [];
   return entriesMeantHere(word, entries, before, after).filter(
     (entry) =>
       (!isOnlyShort(word) && !neverInflects(entry)) || entryAdmitsTapInflection(candidate, entry),
@@ -399,6 +402,9 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
     if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
+    // もの in kana is 物, as 2,411 times in Tatoeba's index, or else 者.
+    const isReason = isReasonMono(context.matchedText, context.before ?? "", context.after);
+    if (context.matchedText === "もの" && !isReason && entry.kanji[0]?.text === "物") score += 100;
   }
 
   // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
@@ -433,9 +439,10 @@ function sortEntriesForMatchedSurface(
   counterHint?: CounterHint | null,
   /** The dictionary form that was looked up, where `matchedText` is inflected. */
   word = matchedText,
+  before = "",
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
-  const context: EntrySortContext = { matchedText, word, after, counterHint };
+  const context: EntrySortContext = { matchedText, word, before, after, counterHint };
   return sortByScoreAndUse(
     entries,
     word,
@@ -653,15 +660,15 @@ async function wordInName(
 }
 
 /** What stands in front of a kanji alone, by the dictionary. */
-async function frontOnPage(written: string, dictDb: ReaderSqlDb): Promise<Front> {
+async function frontOnPage(written: string, kanji: string, dictDb: ReaderSqlDb): Promise<Front> {
   // 會議 in 會議中 is 会議, as on a page.
   const before = inNewForms(written);
-  const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
-  return frontOfKanji(before, (word) => {
+  const words = await lookupExactJapaneseMany(dictDb, wordsAskedInFront(before, kanji));
+  const kindOf = (word: string) => {
     const spelledSo = words.get(word) ?? [];
-    if (spelledSo.length === 0) return null;
-    return kindOfFront(spelledSo);
-  });
+    return spelledSo.length > 0 ? kindOfFront(spelledSo) : null;
+  };
+  return frontOfKanji(before, kanji, kindOf);
 }
 
 /** The entry that a kanji is as the suffix of `front`, ちゅう for 中 in 会議中に. The page asks `readingAsSuffix` too. */
@@ -692,7 +699,7 @@ async function beginsWithSuffix(
   const [entries, record] = [await lookupOnce(span[0]), await getKanjiAsync(dictDb, span[0])];
   const suffix = record && suffixOfKanji(entries, span[0], record);
   if (!suffix) return false;
-  const front = await frontOnPage(before, dictDb);
+  const front = await frontOnPage(before, span[0], dictDb);
   return suffixBehindFront(before, span[0], front, entries, suffix) !== null;
 }
 
@@ -723,7 +730,8 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
   const possible = suffixOfKanji(entries, matchedText, record);
-  const front = possible || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  const front =
+    possible || isBeforeKanji ? await frontOnPage(params.before, matchedText, dictDb) : null;
   const suffix = suffixBehindFront(params.before, matchedText, front, entries, possible);
   if (suffix) return [suffix, ...entries.filter((entry) => entry !== suffix)];
   // Behind 昨日 and 彼女 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
@@ -1676,6 +1684,9 @@ async function findOkuriganaStarts(
     const ends: { end: number; words: UndoneWord[] }[] = [];
     for (let end = first; end < text.length && end < first + MAX_OKURIGANA; end++) {
       if (!isKanaChar(text[end])) break;
+      // ねばならない is a phrase of its own behind 行か, as なければならない is.
+      if (/ねば$/.test(text.slice(first, end + 1)) && /^な[らりる]/.test(text.slice(end + 1)))
+        continue;
       ends.push({
         end,
         // One inflection step is the word conjugating itself. Two is a chain
@@ -2065,6 +2076,7 @@ async function lookupWordsOfSelection(
           suffix,
           counterHints.get(trimmed),
           word,
+          prefix,
         ),
         deinflectReasons,
       });
@@ -2640,8 +2652,10 @@ export async function smartLookupWithOffset(
     const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
     if (suffix) return [suffix];
     const cut = await wordThatIsCut(written, at, found[0], dictDb, extDb, caches);
-    if (cut) return [cut];
-    const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
+    if (cut) return [(await naOfAdjective(written, at, cut, dictDb, extDb, caches)) ?? cut];
+    const particle =
+      (await particleBeforeWord(written, at, found[0], dictDb, extDb, caches)) ??
+      (await naOfAdjective(written, at, found[0], dictDb, extDb, caches));
     return particle ? [particle] : found;
   });
 }
@@ -2727,6 +2741,48 @@ async function wordThatIsCut(
     deinflectReasons: [],
     matchStart: wordEnd,
   });
+}
+
+/**
+ * The な of 静かな, 面白そうな話 and 予定なのか, which is a form of だ, and not "don't" as in 行くな. That one stands behind
+ * a verb, so the word in front says it.
+ */
+async function naOfAdjective(
+  text: string,
+  tapOffset: number,
+  answer: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<LookupResult | null> {
+  if (answer?.matchedText !== "な" || tapOffset === 0) return null;
+  const [front] = await tapOnce(text, tapOffset - 1, dictDb, extDb, undefined, caches);
+  const start = front?.matchStart ?? tapOffset - 1;
+  if (!front || start + front.matchedText.length !== tapOffset) return null;
+  // が is also 我, which is an adjective.
+  if (/^[ぁ-ゖ]$/.test(front.matchedText)) return null;
+  const [word] = front.entries;
+  if (!word) return null;
+  const behind = text.slice(tapOffset + 1);
+  // 高そうな and 降りそうな go on, and 今度話そうな。 does not: that one is "let us".
+  const looksSo = front.matchedText.endsWith("そう");
+  if (
+    looksSo &&
+    !/^(?!と(?![きこ])|[っよぁ])[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(
+      behind,
+    )
+  )
+    return null;
+  // 心配するな is found under 心配.
+  if (!looksSo && front.deinflectReasons.length > 0) return null;
+  const isAdjective = looksSo || hasPos(word, /^adj-na$/);
+  const isBeforeNoun =
+    (hasFirstTag(word, /^(?:n|n-suf|suf|adj-no)$/) &&
+      /^[のん\p{Script=Han}\p{Script=Katakana}]/u.test(behind)) ||
+    (hasFirstTag(word, /^pn$/) && /^[のん]/.test(behind));
+  if (!isAdjective && !isBeforeNoun) return null;
+  const copula = (await caches.entries.lookupOnce("だ")).find((entry) => hasPos(entry, /^cop$/));
+  return copula ? { ...answer, entries: [copula, ...answer.entries] } : null;
 }
 
 /**
@@ -3235,6 +3291,7 @@ async function tapOnce(
         if (guessed && literalMatched) continue;
         const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
         if (isSeveralWordsHere(candidate.word, before, after)) continue;
+        if (isNameAndKun(before, candidate.word)) continue;
         let entries = await lookupOnce(candidate.word);
         entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled
@@ -3288,6 +3345,7 @@ async function tapOnce(
             text.slice(start + len),
             counterHints.get(substr),
             candidate.word,
+            before,
           );
           sortedEntries = await maybeSortSingleKanjiTapEntries({
             dictDb,
@@ -3537,10 +3595,12 @@ async function autoTapOnce(
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
   if (suffix) return [suffix];
   const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
-  if (cut) return [cut];
+  if (cut) return [(await naOfAdjective(text, tapOffset, cut, dictDb, extDb, caches)) ?? cut];
   if (chosen[0]?.lookupKind === "name") return chosen;
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
-  const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);
+  const particle =
+    (await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches)) ??
+    (await naOfAdjective(text, tapOffset, chosen[0], dictDb, extDb, caches));
   return particle ? [particle] : chosen;
 }
 

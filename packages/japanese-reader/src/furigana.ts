@@ -52,6 +52,7 @@ import { hasNameFreqColumn } from "./ext-columns";
 import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
 import {
   frontOfKanji,
+  isNameAndKun,
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
@@ -1809,6 +1810,11 @@ export function applyFuriganaToHtml(
           continue;
 
         const entry = furiganaMap.get(surface)!;
+        if (
+          surface.endsWith("君") &&
+          isNameAndKun(textOfLineBefore(html, at), surface, entry.isName)
+        )
+          continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
@@ -2022,8 +2028,8 @@ function tailOfNoun(
   const entry = furiganaMap.get(char);
   // 荷物後で is 後で, あとで, with a particle dropped in front. But 結婚後でも is ご.
   if (!entry?.asSuffix || (char === "後" && next === "で" && afterNext !== "も")) return null;
-  const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
-  const reading = readingAsSuffix(before, char, front, entry.asSuffix);
+  const kindOf = (word: string) => furiganaMap.get(word)?.frontKind ?? null;
+  const reading = readingAsSuffix(before, char, frontOfKanji(before, char, kindOf), entry.asSuffix);
   if (!reading) return null;
   return {
     length: 1,
@@ -2310,6 +2316,7 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
+  if (isNameAndKun("", name, true)) return true;
   const mayBeCount = countLikeName(name) !== null;
   const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
   if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
