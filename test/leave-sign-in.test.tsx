@@ -105,7 +105,7 @@ vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoverySignedIn() {} }));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
 vi.mock("@/lib/confirm", () => ({ confirm: async () => true }));
-vi.mock("@/lib/sentry", () => ({ initSentry() {}, setSentryUser() {}, captureException() {} }));
+vi.mock("@/lib/sentry", () => ({ initSentry() {}, captureException() {} }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
   AppState: { addEventListener: () => ({ remove() {} }) },

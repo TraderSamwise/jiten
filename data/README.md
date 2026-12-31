@@ -1,10 +1,10 @@
 # JLPT Word List (Waller + Audit + Frequency)
 
-A JLPT-level classification for **all ~22,575 common JMdict entries**, using three data sources in priority order:
+A JLPT-level classification for **all 22,575 common JMdict entries** and 15 more, using three data sources in priority order:
 
-1. **Manual audit overrides** — human + LLM reviewed corrections to Waller misclassifications
+1. **Manual audit overrides** — human + LLM reviewed corrections, to Waller misclassifications and to levels that came from frequency
 2. **Jonathan Waller's JLPT vocab lists** — community-verified, ~7,738 words
-3. **Frequency-based ranking** — fallback for the remaining ~14,837 words
+3. **Frequency-based ranking** — fallback for the remaining 13,455 words, N3 at the easiest
 
 ## Why a three-layer approach?
 
@@ -12,40 +12,40 @@ Waller's JLPT word lists (~7,738 words after deduplication) are the basis of vir
 
 The audit layer identifies these misclassifications by comparing Waller's levels against corpus frequency data, then manually reviewing each outlier to determine the correct level. Audit overrides are stored in separate CSV files (`jlpt-audit-*.csv`) for full provenance tracking.
 
-Pure frequency-based ranking covers the ~14,837 entries not in Waller's lists, but has inherent corpus biases (fiction/anime over-represents literary vocabulary, under-represents daily-life vocabulary).
+Pure frequency-based ranking covers most entries that are not in Waller's lists, but has inherent corpus biases (fiction/anime over-represents literary vocabulary, under-represents daily-life vocabulary).
 
 ## Files
 
 | File               | Description                                          |
 | ------------------ | ---------------------------------------------------- |
-| `jlpt-words.csv`   | Final combined JLPT classifications (22,575 entries) |
+| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
 | `jlpt-audit-*.csv` | Audit override records with reasoning                |
 
 ## File format
 
 `jlpt-words.csv` — a CSV with columns:
 
-| Column           | Description                                                    |
-| ---------------- | -------------------------------------------------------------- |
-| `jmdict_id`      | JMdict entry sequence ID                                       |
-| `kanji`          | Primary kanji form (empty for kana-only words)                 |
-| `reading`        | Primary kana reading                                           |
-| `jlpt_level`     | Assigned JLPT level (5=N5 easiest, 1=N1 hardest)               |
-| `frequency_rank` | Position in our frequency ranking (1=most frequent)            |
-| `source`         | `waller`, `audit`, or `frequency` — how the level was assigned |
+| Column           | Description                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `jmdict_id`      | JMdict entry sequence ID                                                                                  |
+| `kanji`          | Primary kanji form (empty for kana-only words)                                                            |
+| `reading`        | Primary kana reading                                                                                      |
+| `jlpt_level`     | Assigned JLPT level (5=N5 easiest, 1=N1 hardest)                                                          |
+| `frequency_rank` | Position in our frequency ranking (1=most frequent); empty for a word that JMdict does not mark as common |
+| `source`         | `waller`, `audit`, or `frequency` — how the level was assigned                                            |
 
 `jlpt-audit-*.csv` — audit record files with columns:
 
-| Column         | Description                         |
-| -------------- | ----------------------------------- |
-| `jmdict_id`    | JMdict entry sequence ID            |
-| `kanji`        | Primary kanji form                  |
-| `reading`      | Primary kana reading                |
-| `waller_level` | Original Waller JLPT level          |
-| `freq_rank`    | Position in frequency ranking       |
-| `freq_level`   | What frequency data suggests        |
-| `audit_level`  | Manually determined correct level   |
-| `reason`       | Brief explanation of the assessment |
+| Column         | Description                                                       |
+| -------------- | ----------------------------------------------------------------- |
+| `jmdict_id`    | JMdict entry sequence ID                                          |
+| `kanji`        | Primary kanji form                                                |
+| `reading`      | Primary kana reading                                              |
+| `waller_level` | Original Waller JLPT level, empty if the word is not in his lists |
+| `freq_rank`    | Position in frequency ranking                                     |
+| `freq_level`   | What frequency data suggests                                      |
+| `audit_level`  | Manually determined correct level                                 |
+| `reason`       | Brief explanation of the assessment                               |
 
 ## Methodology
 
@@ -79,7 +79,30 @@ The audit process identified two systematic issues in Waller's data:
 
 A later round, `jlpt-audit-reading.csv`, takes back three judgements that were made for another entry with the same kanji: 分 (ふん) "minute" is N5 and was kept at N1 as a specialized reading, 入る (いる) had been taken for はいる and 難い (かたい) for the suffix -がたい. When an entry is in several files, the last one in alphabetical order counts, also where it returns to Waller's level.
 
-It also sets eight words that are not in Waller's lists and that JPDB counts with another word (ない, クラブ, 男たち) or only in a rare spelling or use (the others): うち "my home" and the auxiliary ない N5, ２０ and 毎 (まい) N4, クラブ, 男たち and 何分 (なんぷん) N3, -気味 (ぎみ) N2.
+#### The words that frequency had put in N5 and N4
+
+Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after Waller and the audit. That gave 1,010 words a basic level that no list gives them, 部隊 and 兵 among them. Measured on the 7,212 words that Waller has, the frequency estimate is two levels or more off for 27%. So all of them were read one by one, as a learner meets them and not by rank, and are in `jlpt-audit-frequency.csv`:
+
+- **First the 484** that the word index of [Tatoeba](https://tatoeba.org/downloads) (CC BY 2.0 FR, used to find them, not copied) has two levels or more harder. エアコン and 迷う stay basic, 部隊, 騎士 and 陛下 do not. With them 殊勝, which came before 首相 for しゅしょう, and two words that go with others.
+- **Then the other 524.** Of these 393 are harder now, 123 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks. With them 軌跡 and 使者, which came before 奇跡 and 死者 in kana.
+- **Where in doubt, one level harder** rather than three. Partners are alike: 前方 and 後方, 可能 and 可能性, 三人 and 四人.
+- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, at N3 市場 しじょう to いちば, and 脅かす おびやかす to おどかす. So ぬし is N3, and the other two stay N4, though 脅かす is harder. They can get their own level once the order no longer goes by it.
+- **The reader takes a verb of N5 or N4 as basic behind a particle** (`isBasicVerb` in `lookup.ts`), and 176 verbs and adjectives are no longer that. In made-up sentences 彼女はなじむ gives はなじ, 鼻血, then. But pages write these in kanji: of 2,325 places in Tatoeba and old books with such a verb in kana behind a particle, two get a wrong word, くだすった and うすれて, and one a better one.
+- **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
+
+`jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+
+#### Everyday words that frequency had made too hard
+
+Novels seldom need 電話番号, 中国語 or 行ってきます, so frequency had them at N2 and N1. In December 2026 **2,340 words were looked at**: 299 that Tatoeba has two levels or more easier, and 2,041 of N2 and N1 in groups that everyday life needs, such as dates, languages, food, school, phones and loanwords. 696 of them are easier now, and 61 others that go with them, 十一 with 十二. These 757 are in `jlpt-audit-frequency.csv` too, with the 123 of the 299 that stay and 7 that stay for the order below.
+
+- **Easier only where a learner clearly meets the word earlier**, and N5 and N4 only for what the first two years teach. Tatoeba alone does not decide: its translated sentences have ドル, ボストン and ポンド far more often than a learner does.
+- **The other 1,516 are looked at, but not settled.** A second reader judged 60 words that were to stay without seeing a level, and put 11 at N3 or easier, 8 of them two levels easier. Six of the 11 have changed since, but among the rest there must be more like them. Of 40 that were to change, the reader had 39 at their new level or one easier. The last was カラー "collar", taken for "colour", and it stays.
+- **Seven would be easier**, but stay because a level also orders words of one spelling: 十四 would come before 重視 for じゅうし, 二回 before 二階, 一軒 before 一件, 菓子屋 before 貸家, １０００ before 一戦, and にんまえ and いちぎょう before ひとまえ and いっこう over 人前 and 一行.
+
+#### Words that JPDB counts with another
+
+`jlpt-audit-reading.csv` also sets eight words that are not in Waller's lists and that JPDB counts with another word (ない, クラブ, 男たち) or only in a rare spelling or use (the others): うち "my home" and the auxiliary ない N5, ２０ and 毎 (まい) N4, クラブ, 男たち and 何分 (なんぷん) N3, -気味 (ぎみ) N2.
 
 The rounds before it saw the `freq_rank` of that time, which was wrong for words that share their kanji with another (see [below](#which-word-a-count-belongs-to)). They have not been repeated with the present ranks.
 
@@ -89,7 +112,7 @@ Of the 7,212 unique Waller entries (after deduplication), 2,673 agree with frequ
 
 ### 3. Fallback: frequency-based ranking
 
-For the ~14,837 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
+For the 13,455 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
 
 1. **JPDB frequency list** (primary signal) — frequency rankings from a corpus of anime, novels, visual novels, and other Japanese media. Lemma-based: all conjugations grouped under dictionary form.
    - Source: [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
@@ -124,18 +147,14 @@ JMdict newspaper frequency is form-based, so verbs/adjectives are systematically
 - **Verbs and adjectives**: pure JPDB frequency rank (JMdict newspaper data ignored)
 - **Nouns and other non-inflectable words**: JPDB as primary, with a bounded penalty for words disproportionately common in fiction vs. general usage
 
-**N5 seed list** (109 words, fallback entries only):
-
-Some universally-basic vocabulary (電車/train, 駅/station, 天気/weather) ranks low in novel frequency because fiction rarely discusses daily-life topics. A small seed list of textbook-standard N5 words is pinned to ensure they land in N5. This only applies to frequency-assigned entries, and to the most frequent entry of a spelling: 米 is こめ, not べい.
-
 **Level assignment** (fallback entries):
 
-Frequency entries are sorted by combined frequency rank and assigned cumulatively to fill remaining slots per level after accounting for Waller + audit entries. Target sizes: N5=800, N4=1,500, N3=3,700, N2=6,000, N1=rest.
+All common entries that Waller does not have are sorted by combined frequency rank. Up to place 3,023 they are N3, up to 6,997 N2, and the rest N1, unless they are in an audit file. Those are counted too, so that an audit moves no other word.
 
 ### Known limitations
 
 - **Novel/media bias in fallback entries**: JPDB over-represents literary and media vocabulary. This only affects frequency-assigned entries, not Waller or audit entries.
-- **Daily-life underrepresentation**: Words common in everyday conversation but rare in fiction are partially mitigated by the N5 seed list.
+- **Daily-life underrepresentation**: Words common in everyday conversation but rare in fiction are too hard. [2,340 of them were looked at](#everyday-words-that-frequency-had-made-too-hard), not all are settled: シュガー and セールス are N1.
 - **No grammar coverage**: JLPT tests grammar patterns as well as vocabulary. This list only covers words.
 - **Audit coverage**: All words with 2+ level disagreement between Waller and frequency have been audited (1,748 words across three rounds). Single-level disagreements (2,791 words) are unaudited — Waller is trusted for these.
 
@@ -151,7 +170,9 @@ yarn build:jlpt
 
 The command downloads the Waller CSVs and frequency data (cached in `.cache/`), loads audit override files from `data/jlpt-audit-*.csv`, and writes `data/jlpt-words.csv`.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. The copy of the list in the jiten-data repository is updated by hand.
+The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
+
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [dictionary 28](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
 
 ## License
 

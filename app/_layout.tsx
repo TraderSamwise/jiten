@@ -23,7 +23,7 @@ import { KeyboardDismissView } from "@/components/KeyboardDismissView";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { useThemeEffect } from "@/lib/theme-effect";
 import { confirm } from "@/lib/confirm";
-import { initSentry, setSentryUser, captureException } from "@/lib/sentry";
+import { initSentry, captureException } from "@/lib/sentry";
 
 import "../global.css";
 
@@ -122,9 +122,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isLoaded) {
       setRecoverySignedIn(!!isSignedIn);
-      setSentryUser(userId ?? null);
     }
-  }, [isLoaded, isSignedIn, userId]);
+  }, [isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || !isLoaded) return;

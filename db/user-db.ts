@@ -45,10 +45,7 @@ function refusedWrite(sql: string): Error {
   const err = new RefusedWriteError();
   console.error("[UserDB] runAsync REFUSED\n  SQL:", sql.slice(0, 200));
   // Not the recovery screen: resetting the database is no cure for a refused row.
-  captureException(err, {
-    tags: { type: "database", refused: "true" },
-    extra: { sql: sql.slice(0, 500) },
-  });
+  captureException(err, { tags: { type: "database", refused: "true" } });
   return err;
 }
 

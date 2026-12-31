@@ -67,8 +67,9 @@ yarn format      # prettier --write .
 
 The dictionary, audio, stroke, and extended databases are **large binaries built from
 upstream open data** — they are not committed to the repo. On first run the app downloads
-prebuilt databases from a release; to build them yourself from source, see
-[`data/README.md`](data/README.md) and the `build:*` scripts in `package.json`.
+prebuilt databases from a release; to build the dictionary yourself from source, see
+[Full rebuild from scratch](docs/ARCHITECTURE.md#full-rebuild-from-scratch-almost-never-needed),
+and for the word list and the other data [`data/README.md`](data/README.md).
 
 Attribution for all bundled data and assets is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

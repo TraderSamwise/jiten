@@ -63,6 +63,8 @@
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Allow $(PRODUCT_NAME) to use the microphone for voice-controlled flashcards.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Jiten does not use your photos. A component it is built with can read files from them.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Allow $(PRODUCT_NAME) to use speech recognition for voice-controlled flashcards.</string>
 	<key>NSUserActivityTypes</key>

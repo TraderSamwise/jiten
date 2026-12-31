@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { Webhook } from "svix";
 
 import { ApiError } from "../../api/_shared/auth";
-import { createDatabase, deleteDatabase } from "../lib/user-database";
+import { createDatabase, deleteDatabase, setting } from "../lib/user-database";
 import { maxBodyBytes } from "../middleware/bodySize";
 import type { AppVariables } from "../types";
 
@@ -24,12 +24,7 @@ export const provisionDbRoute = new Hono<{ Variables: AppVariables }>().post(
   "/api/provision-db",
   maxBodyBytes(MAX_BODY_BYTES),
   async (c) => {
-    const secret = process.env.CLERK_WEBHOOK_SECRET;
-    if (!secret) {
-      console.error("[provision] Missing CLERK_WEBHOOK_SECRET");
-      throw new ApiError(500, "Server misconfigured");
-    }
-
+    const secret = setting("CLERK_WEBHOOK_SECRET");
     const svixId = c.req.header("svix-id");
     const svixTimestamp = c.req.header("svix-timestamp");
     const svixSignature = c.req.header("svix-signature");

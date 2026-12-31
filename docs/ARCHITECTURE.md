@@ -247,18 +247,18 @@ pass to hook, by design.
 
 #### Key modules
 
-| File                                          | Purpose                                                                                   |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                    |
-| `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                          |
-| `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection            |
-| `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position           |
-| `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press            |
-| `packages/reader-webview/src/furigana-pin.ts` | The run a long press is asking about: the ruby's base, or the kanji run around the finger |
-| `packages/reader-webview/src/mouse.ts`        | Click select, drag select, alt-click for context menu                                     |
-| `packages/reader-webview/src/bridge.ts`       | `postMessage` listener: font size changes, scroll-to, highlight, content streaming        |
-| `packages/reader-webview/src/index.ts`        | Initialization: setup content, attach handlers, apply initial scroll                      |
-| `packages/reader-webview/reader.css`          | Vertical writing mode, ruby styling, highlight pseudo-element, page controls              |
+| File                                          | Purpose                                                                                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                                                       |
+| `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                                                             |
+| `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection                                               |
+| `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position                                              |
+| `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press                                               |
+| `packages/reader-webview/src/furigana-pin.ts` | The run a long press is asking about: the ruby's base with the kana in front of its word, or the kanji run around the finger |
+| `packages/reader-webview/src/mouse.ts`        | Click select, drag select, alt-click for context menu                                                                        |
+| `packages/reader-webview/src/bridge.ts`       | `postMessage` listener: font size changes, scroll-to, highlight, content streaming                                           |
+| `packages/reader-webview/src/index.ts`        | Initialization: setup content, attach handlers, apply initial scroll                                                         |
+| `packages/reader-webview/reader.css`          | Vertical writing mode, ruby styling, highlight pseudo-element, page controls                                                 |
 
 ### Content pipeline
 
@@ -341,7 +341,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
    - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
 
-4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. 来る is read as the form on the page (来た → き), not as its dictionary form.
+4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. Kana in front of them are left out too, お金 → かね over 金, by `withReading()`, which names them in `data-front`. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
 5. **Apply to HTML** — `applyFuriganaToHtml()` is a single-pass state machine that:
    - Skips HTML tags, existing `<ruby>` blocks, `<rt>` content
@@ -387,7 +387,7 @@ On tap in the reader:
 3. `smartLookupWithOffset()` finds the best dictionary match around that position, using deinflection for conjugated verbs; `autoLookupWithOffset()` weighs names against it
 4. `selectionLookup()` handles drag-selected text, expanding boundaries to find longer matches
 5. `nameLookup()` searches the extended DB for proper nouns (when name mode is enabled)
-6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者
+6. `tapInOldForms()` (`lookup-old-forms.ts`) asks again for the text in new forms where it has an old one: 讀者 is in the dictionary as 読者. A word that older books write with a kana less, 始る, is looked up as 始まる, from the list in `short-okurigana.ts`; the furigana and the marks of saved words use it too
 7. Result displayed in `DictionaryPopup`; matched text highlighted in reader via bridge message
 
 The scoring that picks _which_ match and _which_ entry — and the furigana
@@ -943,13 +943,24 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **Rows that an earlier release left as they were** are repaired once, if that is certain: words and confusion pairs without a date, which never reached the cloud, get theirs, and the next sync compares everything so that they are sent. The rest does no harm, or cannot be told from what is normal. A list in which no word has a place, for one, is also what a hard sync brings back if the list is from before places, and ranking its words would move the place the user has reached.
 - **A new step** has to be repeatable, and either add one table, column, index or trigger or only change rows. `partAddedBy()` tells which.
 
+## Error reports
+
+`lib/sentry.ts` sends errors to Sentry if `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built or updated, and never in development. The privacy policy says what is in a report; a change here has to be told there first.
+
+- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. Build 26 still has the native half, which nothing starts; from build 27 on the package is gone. A test keeps it out.
+- **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
+- **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well.
+- **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
+- **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. A crash of native code is not, nor an uncaught error on a phone before the first screen, which ends the app: Apple collects those.
+- **Reading a report:** frames have line and column of the bundle. On phones function names are there too; on the website they are minified, so the source map of that build is needed.
+
 ## Privacy policy, support page and credits
 
 `public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
 
-The iPhone app declares the same data to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with a native build, so it also has what a setting can switch on over the air (sign-in with Google, error reports).
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, a build has to go out that declares it. Error reports are declared from build 27 on and the name from Google from build 28 on, though phones do not send them yet. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -2167,14 +2178,36 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 #### JLPT levels
 
-`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary. The built-in JLPT lists of a user are made once (`lib/seed-default-lists.ts`) and do not follow a later change of the levels.
+`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
+
+**Dictionary 28 has to read the list again.** Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of version 28 needs a step after 27 that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+
+**Dictionary 28 also has other levels for kanji.** Up to 27 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+
+| Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
+| ------------------------------ | --: | --: | --: | --: | --: |
+| published, version 23          | 629 | 551 | 570 | 262 | 124 |
+| the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
+| the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
+
+- **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
+- **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
+- **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
+
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary.
+
+#### Word origins
+
+`kanji_characters.glyph_origin` is the "Glyph origin" of the English Wiktionary for the 3,000 kanji of the course, which every kanji page shows. Migration 25 asks for them, one page at a time, for about 13 minutes. Wiktionary turns some requests away; those are tried again, and if any stay without an answer the migration stops and names them, as they would be published as if there were none. Run it again then: what came is kept, as it is written there, in `.cache/wiktionary-glyph-sections.json`. So a change to `lib/wikitext.ts` asks for nothing again.
+
+`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. The server grounds its stories in the same text.
 
 #### jiten-data public repo
 
 The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts published assets:
 
 - **Dictionary releases** — `dictionary.db`, `dictionary-audio.db`, `dictionary-extended.db` published via GitHub Releases. Devices download from here.
-- **[jlpt-words.csv](https://github.com/TraderSamwise/jiten-data/blob/main/jlpt-words.csv)** — frequency-based JLPT word classifications for all 22,575 common JMdict entries. Generated by `yarn build:jlpt` (see `data/README.md` for methodology). Open-source drop-in replacement for Jonathan Waller's JLPT word lists. Canonical copy lives in `data/jlpt-words.csv` in this repo; manually sync to jiten-data when updated.
+- **[jlpt-words.csv](https://github.com/TraderSamwise/jiten-data/blob/main/jlpt-words.csv)** — JLPT word classifications for all 22,575 common JMdict entries and 15 more. Generated by `yarn build:jlpt` (see `data/README.md` for methodology). Open-source drop-in replacement for Jonathan Waller's JLPT word lists. Canonical copy lives in `data/jlpt-words.csv` in this repo; manually sync to jiten-data when updated.
 
 #### Publishing dictionary updates
 
@@ -2219,12 +2252,18 @@ cd assets && gh release download v1 --repo TraderSamwise/jiten-data --pattern 'd
 #### Full rebuild from scratch (almost never needed)
 
 ```bash
-yarn build:db
+yarn build:db      # the words and kanji from their sources: version 12
+yarn migrate:dict  # the steps after 12: levels, the keywords and lessons of the course, the origins of kanji
 ```
 
-> **WARNING**: This deletes the entire dictionary and regenerates everything from scratch, including TTS audio via Google Cloud API which costs real money (`GOOGLE_TTS_API_KEY` env var required). It takes 5-10+ minutes and should not be run without explicit instruction.
->
-> You almost certainly want `yarn migrate:dict` instead. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
+> **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
+
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for version 28](#jlpt-levels).
+
+- **It needs the `sqlite3` command**, and says so before it changes anything.
+- **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
+- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
+- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
 
 #### Principle: always patch, never rebuild
 

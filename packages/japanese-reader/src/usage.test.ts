@@ -124,7 +124,7 @@ describe("which of two words a page more likely means", () => {
       sortByScoreAndUse(entries, word, () => 0).map(({ id }) => id);
     expect(order([yoiNoun, yoi], "よい")).toEqual(["良い", "宵"]);
     expect(order([spring, haru], "はる")).toEqual(["春", "張る"]);
-    expect(order([yoiNoun, spring, yoi], "よい")).toEqual(["宵", "春", "良い"]);
+    expect(order([yoiNoun, spring, yoi], "よい")).toEqual(["春", "宵", "良い"]);
   });
 
   it("keeps a noun in kanji where it is, and takes 居る for a usual spelling", () => {

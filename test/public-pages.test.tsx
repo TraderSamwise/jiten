@@ -4,6 +4,7 @@
 import React from "react";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
+import { getConfig } from "expo/config";
 import { getTransformedRoutes } from "@vercel/routing-utils";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
 import { CLOUD_APPEND_TABLES, LOCAL_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
 import { CREDITS } from "@/lib/credits";
+import { MAX_REPORTS_A_DAY } from "@/lib/sentry";
 import vercel from "@/vercel.json";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -65,10 +67,58 @@ it("leaves every other address to the app", () => {
 
 describe("the policy", () => {
   const text = read("/privacy").body.textContent.replace(/\s+/g, " ");
+  const ios = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp.ios!;
 
   it("names every service that gets data", () => {
     const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
     for (const name of services.split(" ")) expect(text).toContain(name);
+  });
+
+  /** What the iPhone app declares to Apple. Another kind needs its place in both. */
+  it("says all that the app declares to Apple", () => {
+    const LINKED = {
+      EmailAddress: "Clerk keeps your email address",
+      Name: "from Google also your name",
+      UserID: "the id of your account",
+      CoarseLocation: "the city and country",
+      OtherUserContent: "the books and articles you saved to your library, with their text",
+      ProductInteraction: "a summary of each practice session",
+      OtherUsageData: "our server counts the requests of your account",
+      OtherDataTypes: "the kind of device and the browser",
+    };
+    const UNLINKED = {
+      DeviceID: "a random number that stands for this installation",
+      CrashData: "it can also send the text of that error",
+      OtherDiagnosticData: "Reports of errors, if they are switched on in the version you use",
+    };
+    const declared = (types: object, linked: boolean) =>
+      Object.keys(types).map((type) => ({
+        NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+        NSPrivacyCollectedDataTypeLinked: linked,
+        NSPrivacyCollectedDataTypeTracking: false,
+        NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+      }));
+    expect(ios.privacyManifests).toEqual({
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: [...declared(LINKED, true), ...declared(UNLINKED, false)],
+    });
+    for (const said of Object.values({ ...LINKED, ...UNLINKED })) expect(text).toContain(said);
+  });
+
+  /** Apple refuses an upload without the text, as expo-file-system could read photos. */
+  it("says of photos what the app tells iOS", () => {
+    expect(text).toContain("It does not ask for your location, contacts, camera or photos");
+    const told = ios.infoPlist?.NSPhotoLibraryUsageDescription;
+    expect(told).toContain("Jiten does not use your photos.");
+    expect(readFileSync(path.join(ROOT, "ios/jiten/Info.plist"), "utf8")).toContain(told);
+  });
+
+  /** What is in a report is held by lib/sentry.test.ts. */
+  it("says what an error report has, and what not", () => {
+    expect(text).toContain("search for or open is not in them, and neither is your account");
+    expect(text).toContain("A device sends about ten a day at most");
+    expect(MAX_REPORTS_A_DAY).toBe(10);
   });
 
   /** A table that starts or stops to sync has to be told in the policy, and then here. */

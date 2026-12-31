@@ -34,6 +34,7 @@ import {
   type FuriganaEntry,
   type FuriganaKanjiSet,
 } from "./furigana";
+import { hasFuriganaActive, hasInjectedFuriganaActive } from "./furigana-active";
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
@@ -242,38 +243,6 @@ function buildReaderLoadSequence({
   stages.push("generatingPages");
   if (needsFurigana) stages.push("generatingFurigana");
   return stages;
-}
-
-/**
- * Whether the page will carry ruby at all.
- *
- * This decides the line height, the `furigana-active` class and how many
- * characters fit on a page, so a single pinned reading has to count: a page
- * laid out as if it had no ruby clips the one it does have.
- */
-function hasFuriganaActive(
-  sourceDefault: boolean,
-  showNames: boolean,
-  showCounters: boolean,
-  ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
-  bookHasSource: boolean,
-  hasPins = false,
-): boolean {
-  if (hasPins) return true;
-  if (bookHasSource && sourceDefault) return true;
-  if (showNames || showCounters) return true;
-  return Object.values(ruleLevels).some((levels) => Object.values(levels).some(Boolean));
-}
-
-function hasInjectedFuriganaActive(
-  showNames: boolean,
-  showCounters: boolean,
-  ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
-  hasPins = false,
-): boolean {
-  if (hasPins) return true;
-  if (showNames || showCounters) return true;
-  return Object.values(ruleLevels).some((levels) => Object.values(levels).some(Boolean));
 }
 
 /** The databases a page of this book takes readings from, for the settings snapshot. */

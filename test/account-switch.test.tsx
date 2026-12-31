@@ -297,7 +297,6 @@ vi.mock("@/components/DbRecoveryScreen", () => ({
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/lib/sentry", () => ({
   initSentry() {},
-  setSentryUser() {},
   captureException() {},
 }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
@@ -501,13 +500,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       dbErrors: [],
     });
     random = Math.random;
-    await useNewDevice();
+    await takeNewDevice();
     for (const user of USERS) {
       openCloud(user, createMigratedDb());
       await add(h.clouds[user].db, user);
     }
   });
-  async function useNewDevice() {
+  async function takeNewDevice() {
     if (platform === "native") {
       const raw = createMigratedDb();
       h.driver = likeOpSqlite(raw);
@@ -3618,7 +3617,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         setUser(null);
         cleanup();
         await pass(5_000);
-        await useNewDevice();
+        await takeNewDevice();
         const second = { device: h.device, driver: h.driver };
         await restart();
         setUser("ann");
@@ -3706,6 +3705,103 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         }
       },
     );
+
+    /** Another device that has all the first one had, as it was then. */
+    const secondDevice = async () => {
+      const first = { device: h.device, driver: h.driver };
+      setUser(null);
+      cleanup();
+      await pass(5_000);
+      await takeNewDevice();
+      await restart();
+      setUser("ann");
+      await pass(60_000);
+      const second = { device: h.device, driver: h.driver };
+      expect(await held(second.device)).toEqual(await held(first.device));
+      return { first, second };
+    };
+    type Device = Awaited<ReturnType<typeof secondDevice>>["first"];
+    /** Go on with this device, which is still that of the instance before or is not. */
+    async function takeUp(device: Device, isUpdated = false) {
+      cleanup();
+      await pass(5_000);
+      Object.assign(h, device);
+      if (isUpdated) await restart();
+      else await update();
+    }
+    const textIn = async (db: WrappedUserDb) =>
+      (
+        await db.getFirstAsync<{ raw_content: string | null }>(
+          "SELECT raw_content FROM books WHERE id = 'sent' AND deleted_at IS NULL",
+        )
+      )?.raw_content;
+
+    it.each(["with the text", "without it"])(
+      "keeps the text of a book that one device never got, if the one %s signs in first",
+      async (which) => {
+        const { first, second } = await secondDevice();
+        await second.device.runAsync("UPDATE books SET raw_content = NULL WHERE id = 'sent'");
+        const order = which === "with the text" ? [first, second] : [second, first];
+        for (const device of order) {
+          await takeUp(device);
+          await signIn("new-ann");
+        }
+        expect(await textIn(h.clouds["new-ann"].db)).toBe("text of sent");
+        for (const device of [second, first]) {
+          await takeUp(device, true);
+          setUser("new-ann");
+          await pass(60_000);
+          expect(h.questions).toEqual([]);
+          expect(await textIn(device.device)).toBe("text of sent");
+        }
+      },
+    );
+
+    it("does not bring back what was deleted before a second device signed in a week later", async () => {
+      const { first, second } = await secondDevice();
+      await takeUp(first);
+      await signIn("new-ann");
+      const db = h.app.db as WrappedUserDb;
+      for (const { name } of MUTABLE_TABLES) {
+        const key = name === "user_kanji_notes" ? "literal" : "id";
+        const deletion = softDelete(db, name, `${key} = ?`, ["sent"]);
+        await pass(100);
+        await deletion;
+      }
+      h.app.sync.markDirty();
+      await pass(60_000);
+      const left = await held(first.device);
+      expect(left.filter((row) => / sent .* deleted$/.test(row))).toHaveLength(
+        MUTABLE_TABLES.length,
+      );
+      cleanup();
+      await pass(5_000);
+      vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60_000);
+
+      await takeUp(second);
+      await signIn("new-ann");
+      expect(await held(second.device)).toEqual(left);
+      expect(await held(h.clouds["new-ann"].db, true)).toEqual(left);
+    });
+
+    it("leaves the build before all it needs to go on, until somebody signs in", async () => {
+      const notes = () =>
+        h.device.getAllAsync(
+          "SELECT key, value FROM sync_meta WHERE key != 'sync_dirty' ORDER BY key",
+        );
+      await update();
+      const before = await notes();
+      const stored = [...h.storage];
+      const cloud = await held(h.clouds.ann.db, true);
+      setUser(null);
+      await pass(60_000);
+      await fill("meanwhile", new Date().toISOString());
+      await pass(60_000);
+      expect(await notes()).toEqual(before);
+      expect([...h.storage]).toEqual(stored);
+      expect(await held(h.clouds.ann.db, true)).toEqual(cloud);
+      expect(before).toContainEqual({ key: "data_owner", value: "ann" });
+    });
 
     it("asks another account of the new instance as ever, and lets nothing through", async () => {
       await update();
