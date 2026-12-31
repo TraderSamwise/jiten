@@ -2621,13 +2621,31 @@ const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
 const isBasicVerb = (entry: ReaderDictEntry) => (entry.jlptLevel ?? 0) >= 4 && entryInflects(entry);
 
 /** Behind these はいる is 入る without its に, and not は and いる: 風呂はいる, but 猫はいる. */
-const PLACE_TO_ENTER = /(?:風呂|湯|トイレ|部屋|教室|布団|中)$/;
+const PLACE_TO_ENTER = /(?:風呂|湯|プール|トイレ|部屋|教室|店|会社|部活|布団|(?<![㐀-鿿])中)$/;
+
+/**
+ * The words that go before a common word as long as they and the particle, counted in reader-lookup-decisions.md: なる
+ * before 担う in 医者になった, but not なす before 話す in 俺はなす, nor かい before でかい in 声でかい.
+ */
+const OFTEN_BEHIND_PARTICLE = new Set(
+  (
+    "ない なる ある いる いう いく くる くれる する できる される すぎる やめる つく あく かかる かける いい よい いや " +
+    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい"
+  ).split(" "),
+);
+
+/** なれて is 慣れる and no form of なる, and あってる 合ってる, as ある has none in ている. */
+const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
+  OFTEN_BEHIND_PARTICLE.has(word) &&
+  !reasons.includes("potential") &&
+  !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
 
 interface WordBehindParticle {
   end: number;
-  inKana: boolean;
+  /** Whether it goes before a common word too, 担う in になった. */
+  isUsual: boolean;
 }
-const NO_WORD_BEHIND: WordBehindParticle = { end: 0, inKana: false };
+const NO_WORD_BEHIND: WordBehindParticle = { end: 0, isUsual: false };
 
 /**
  * The longest common word that begins behind the particle at `start`, いつも in 彼女はいつも. It is
@@ -2659,8 +2677,10 @@ async function findWordBehindParticle(
         entryAdmitsTapInflection(candidate, entry)
       );
     };
-    const found = (await lookupOnce(candidate.word)).filter(isThere);
-    if (found.length > 0) return { end, inKana: found.some(isWrittenInKana) };
+    if ((await lookupOnce(candidate.word)).some(isThere)) {
+      const sameLength = words.filter((word) => word.end === end);
+      return { end, isUsual: sameLength.some((word) => isOftenBehindParticle(word.candidate)) };
+    }
   }
   return NO_WORD_BEHIND;
 }
@@ -2720,19 +2740,18 @@ async function tapOnce(
     text.slice(start, end) === "死のう" &&
     tapCandidateStartsMidKanjiRun(text, start) &&
     end < (await wordBehindParticle(start + 1)).end;
-  // As long as the word behind the particle: になった is に and なった, but である, となる and はなす 話す are one.
-  // A word in kana goes before a basic verb, にない is に and ない and not 煮ない, but not in でかける and とおる.
-  const isOneWord = async (start: number, span: string, behindIsInKana: boolean) => {
+  // As long as the word behind the particle: になった is に and なった, but である, となる and できた are one. にない is
+  // no 煮ない, nor はこう a form of 履く.
+  const isOneWord = async (start: number, span: string, isUsual: boolean) => {
+    if (span === "にない" || span === "はこう") return false;
     const isBasicHere = ({ word }: TapCandidate, entry: ReaderDictEntry) =>
-      isBasicVerb(entry) &&
-      (word === "はいる"
-        ? PLACE_TO_ENTER.test(text.slice(0, start))
-        : !behindIsInKana || /^[でと]/.test(span));
+      isBasicVerb(entry) && (word !== "はいる" || PLACE_TO_ENTER.test(text.slice(0, start)));
     const forms = deinflect(span);
     await prefetch(forms.map(({ word }) => word));
     for (const form of forms) {
       const isMeant = (entry: ReaderDictEntry) =>
-        (hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv|aux)/) || isBasicHere(form, entry)) &&
+        (hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv|aux)/) ||
+          (isUsual ? isBasicHere(form, entry) : entry.common || entry.jlptLevel !== null)) &&
         entryAdmitsTapInflection(form, entry);
       if ((await lookupOnce(form.word)).some(isMeant)) return true;
     }
@@ -2740,9 +2759,9 @@ async function tapOnce(
   };
   const endsInsideWordBehindParticle = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
-    const { end, inKana } = await wordBehindParticle(start);
+    const { end, isUsual } = await wordBehindParticle(start);
     if (end < start + span.length) return false;
-    if (end === start + span.length && (await isOneWord(start, span, inKana))) return false;
+    if (end === start + span.length && (await isOneWord(start, span, isUsual))) return false;
     return !(await lookupOnce(span)).some(
       (entry) =>
         entry.common &&

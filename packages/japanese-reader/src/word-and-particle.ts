@@ -143,36 +143,48 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
 
 /** だけ and a question, これだけどうしても, and not だけど and これ. */
 const DAKE_AND_QUESTION =
-  /^けど(?:こ(?![れのこんう])|う(?=[しせもやにかな]|い[うた])|れ|ん|の|ちら|っち)/;
-/** What stands behind the ending of a verb or adjective: 来た|らしい, ない|けど, ない|ように. */
-const BEHIND_ENDING = new RegExp(
-  "(?<=[ただ])らし[いくか]|(?<=[いただるくぐすつぬぶむう])(?:けれど|けど)|(?<=[いたるくぐすつぬぶむう])よう(?=[にだなで])",
-  "g",
-);
-/** Words in よう that are written in kana too: 必要, 重要, 同様, and 太陽 and 異様 where nothing is in front. */
-const WORD_IN_YOU = /(?:ひつ|じゅう|どう|(?:^|[^\p{L}]|の)た?い)$/u;
+  /^けど(?:こ(?![れのこんう])|う(?![れまちえごけそらみつ])|れ|ん(?!と)|の|ちら|っち)/;
+/** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
+const RASHII_OR_KEDO =
+  /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
 /** ったらしい is a word of its own in 長ったらしい, and not in だったらしい. */
 const PAST_IN_KANA = /[だかあない]った$/;
 
 /**
- * Whether a span begins or ends inside らしい, けど or よう behind an ending, or runs from the ending into よう:
- * ら of 終わったらしい is no たら, and ないよう before に is not 内容. A span in kana may be a word that only
- * looks so, あたらしい, so one that holds all of らしい or けど stays.
+ * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
+ * it stays, as あたらしい only looks so, but not the ったらしい of だったらしい.
  */
-function cutsWordBehindEnding(text: string, start: number, end: number): boolean {
+function cutsRashiiOrKedo(text: string, start: number, end: number): boolean {
   const from = Math.max(0, start - 3);
-  const inKana = /^[ぁ-ゖー]+$/.test(text.slice(start, end));
-  for (const match of text.slice(from, end + 3).matchAll(BEHIND_ENDING)) {
+  for (const match of text.slice(from, end + 3).matchAll(RASHII_OR_KEDO)) {
     const at = from + match.index;
     const behind = at + match[0].length;
     const front = text.slice(0, at);
-    if (match[0] === "よう" && WORD_IN_YOU.test(front)) continue;
     if (front.endsWith("だ") && DAKE_AND_QUESTION.test(text.slice(at))) continue;
     if (start > at && start < behind) return true;
-    if (start >= at || end <= at) continue;
-    if (match[0] === "よう" ? inKana : end < behind || PAST_IN_KANA.test(front)) return true;
+    if (start < at && end > at && (end < behind || PAST_IN_KANA.test(front))) return true;
   }
   return false;
+}
+
+/** An ending and よう that look like a noun: 内容, 多様, 供養, 徳用, 太陽, 無用, 水曜, 専用 and forms of 居る and 強いる. */
+const ENDING_AND_YOU = /^(?:ない|た|く|とく|い|たい|む|う|しい|すい|せん)よう[ぁ-ゖ]*$/;
+
+/**
+ * Whether a span is an ending and the よう of ように, ような or ようだ, ないよう of 忘れないように, or begins or ends
+ * inside よう, 月夜 つくよ of つくような.
+ */
+function cutsYou(text: string, start: number, end: number): boolean {
+  const before = text.slice(0, start);
+  if (/[いたるくぐすつぬぶむうん]よ$/.test(before)) return /^う[にだなで]/.test(text.slice(start));
+  const span = text.slice(start, end);
+  if (/^[ぁ-ゖ]+[いたるくぐすつぬぶむうん]よ$/.test(span) && /^う[にだなで]/.test(text.slice(end)))
+    return true;
+  if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
+    return false;
+  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
+  if (span.startsWith("ない")) return !/[こそあど]の$/.test(before);
+  return /\p{L}$/u.test(before) && !/(?:の|しい)$/.test(before);
 }
 
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
@@ -180,7 +192,8 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
   return (
     reachesIntoQuotedPronoun(text, start, end) ||
     cutsNounBeforeNai(text, start, end) ||
-    cutsWordBehindEnding(text, start, end)
+    cutsRashiiOrKedo(text, start, end) ||
+    cutsYou(text, start, end)
   );
 }
 
