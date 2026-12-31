@@ -1416,7 +1416,7 @@ On web a download from which nothing comes for 30 seconds fails (`fetchBody()`),
 **A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since the host meant for the website takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
 
 - Each part has to have exactly its length, and the whole has to pass the check of any other file (below). A missing or cut part never passes.
-- If one fails, those before it stay in memory, and the next try goes on at that part. A reload starts over, unless the browser still has them in its own cache.
+- If one fails, those before it stay in memory, and the next try goes on at that part, unless the small and the full dictionary took turns meanwhile: only one of the two is kept. A reload starts over, unless the browser still has them in its own cache.
 - A refused part is asked again by itself, as below.
 - An address without that ending is of a whole file, as in the manifest on GitHub, which phones use. They cannot read one in parts.
 

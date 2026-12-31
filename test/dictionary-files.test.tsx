@@ -105,7 +105,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 import { DICT_BASE_VERSION, DICT_VERSION } from "@/db/dict-version";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
-import { getStoredDictVersion } from "@/db/dict-download";
+import { downloadDictionary, fetchManifest, getStoredDictVersion } from "@/db/dict-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { device, fileSystem, sqlite } from "./native-files";
 
@@ -1043,6 +1043,44 @@ describe("in a browser", () => {
       await act(() => shown.current.startDownload());
       expect((await labels()).dict).toBe("new mini");
       expect(device.downloads).toEqual([`${FILES.mini}.0`, second, ...allOf(FILES.mini).slice(1)]);
+    });
+
+    it("stores the right file if a second try begins while the first goes on", async () => {
+      const list = await fetchManifest();
+      const real = fetch;
+      const waiting: (() => void)[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!url.endsWith(".0")) await new Promise<void>((resolve) => waiting.push(resolve));
+        return real(url);
+      });
+      const tries = [downloadDictionary(list)];
+      await waitFor(() => expect(waiting).toHaveLength(1));
+      tries.push(downloadDictionary(list));
+      await waitFor(() => expect(waiting).toHaveLength(2));
+      const both = Promise.all(tries);
+      for (let i = 0; i < 2 * partsIn(FILES.mini); i++) {
+        waiting.splice(0).forEach((goOn) => goOn());
+        await settle();
+      }
+      await both;
+      expect(Buffer.from(idb.values.get("dictionary:chunk:0") as Uint8Array)).toEqual(
+        device.served[FILES.mini],
+      );
+    });
+
+    it("tells how much has arrived, also of a try that broke off", async () => {
+      const list = await fetchManifest();
+      const size = device.served[FILES.mini].length;
+      const seen: number[] = [];
+      const note = (progress: number) => void seen.push(Math.round(progress * size));
+      const last = `${FILES.mini}.${partsIn(FILES.mini) - 1}`;
+      answers[last] = () => new Response(new Uint8Array(PART + 1));
+      await expect(downloadDictionary(list, note)).rejects.toThrow(/did not arrive whole/);
+      expect(seen).toEqual([0, PART, 2 * PART, size]);
+      answers = {};
+      seen.length = 0;
+      await downloadDictionary(list, note);
+      expect(seen).toEqual([2 * PART, size]);
     });
 
     it("starts over if there is a newer file by then", async () => {

@@ -367,13 +367,14 @@ async function fetchChunks(
   let received = 0;
   const onBytes = (count: number) => {
     received += count;
-    onProgress?.(sizeBytes > 0 ? received / sizeBytes : 0);
+    onProgress?.(sizeBytes > 0 ? Math.min(1, received / sizeBytes) : 0);
   };
   const parts = partsOf(url, sizeBytes);
   if (!parts) return fetchBody(label, url, onBytes);
 
   const before = arrivedParts.get(label);
-  const arrived = before?.url === url ? before.parts : [];
+  // A list of its own, as an earlier try can still be under way in a tree that was replaced.
+  const arrived = before?.url === url ? [...before.parts] : [];
   arrivedParts.set(label, { url, parts: arrived });
   onBytes(sizeOf(arrived.flat()));
   for (const part of parts.slice(arrived.length)) {
