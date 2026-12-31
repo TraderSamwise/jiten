@@ -66,6 +66,17 @@ export function parseListRow(row: any): WordList {
   };
 }
 
+/** One list with its counts, for a page that a link opened before the store has them all. */
+export async function readList(userDb: WrappedUserDb, id: string): Promise<WordList | null> {
+  const row = await userDb.getFirstAsync<object>(
+    `SELECT l.*, COUNT(le.id) as entryCount, COUNT(le.kanji_literal) as kanjiCount
+     FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
+     WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
+    [id],
+  );
+  return row && parseListRow(row);
+}
+
 export const useListsStore = create<ListsState>((set, get) => ({
   lists: [],
   listsLoaded: false,

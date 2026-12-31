@@ -41,7 +41,7 @@ import { getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFeature } from "@/stores/flags";
-import { useListsStore, parseListRow, type ListScrollCache } from "@/stores/lists";
+import { useListsStore, readList, type ListScrollCache } from "@/stores/lists";
 import {
   useListSortMode,
   isDictSort,
@@ -191,18 +191,10 @@ function ListDetailScreen() {
   async function loadListFromDb() {
     if (!userDb || !id) return;
     try {
-      const row = await userDb.getFirstAsync<any>(
-        `SELECT l.*, COUNT(le.id) as entryCount, COUNT(le.kanji_literal) as kanjiCount
-         FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
-         WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
-        [id],
-      );
-      setIsMissing(!row);
+      const found = await readList(userDb, id);
+      setIsMissing(!found);
       setListFailure(null);
-      if (row) {
-        const parsed = parseListRow(row);
-        useListsStore.getState().addList(parsed);
-      }
+      if (found) useListsStore.getState().addList(found);
     } catch (err) {
       setListFailure(describeFailure(err) ?? null);
     }

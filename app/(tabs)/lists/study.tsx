@@ -89,7 +89,7 @@ import { japaneseFontStyle } from "@/lib/japanese-font";
 import { nextSimpleReview, endOfLogicalDayISO, getEndOfLogicalDay } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
 import { useFeature } from "@/stores/flags";
-import { useListsStore, parseListRow } from "@/stores/lists";
+import { useListsStore, readList } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
   flashcardSwipeAnimationAtom,
@@ -1516,11 +1516,9 @@ function StudyScreen() {
   // Fetch list from DB if not in store (e.g. direct navigation, hot-reload)
   useEffect(() => {
     if (storeList || !userDb || !listId) return;
-    userDb
-      .getFirstAsync<any>("SELECT * FROM lists WHERE id = ? AND deleted_at IS NULL", [listId])
-      .then((row: any) => {
-        if (row) {
-          const parsed = parseListRow(row);
+    readList(userDb, listId)
+      .then((parsed) => {
+        if (parsed) {
           setLocalList(parsed);
           // Don't pollute the lists index with ephemeral _smart_/_marked_ lists,
           // and guard against re-running this effect double-appending the same row.
@@ -3434,7 +3432,7 @@ function StudyScreen() {
                 return `\u2190 ${stepsBack} back`;
               })()
             : isSrsMode
-              ? `${completedCount} / ${dueAtStart}${list?.entryCount ? ` (${list.entryCount})` : ""}`
+              ? `${completedCount} / ${dueAtStart}${storeList?.entryCount ? ` (${storeList.entryCount})` : ""}`
               : `${completedCount + 1} / ${cards.length}`}
         </Text>
         {scope.multi ? (
