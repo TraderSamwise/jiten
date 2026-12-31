@@ -2045,8 +2045,8 @@ const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[い�
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
 const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
-/** Guests are counted with 様: 三社様 and 二組様 are no people of that name, as 七世様 is. */
-const PERSON_IN_SAMA = /[^名組社人校店席室件]$/;
+/** 様 as a title, and not in 何本様々 and 二品さまざま. Guests are counted with it too: 三社様 and 四軒様 are no people, as 七世様 is. */
+const PERSON_WITH_SAMA = /^[^名組社人軒校店席室件](?:様(?![々子式相態変])|さま(?![ざよた]))/;
 
 /**
  * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
@@ -2062,7 +2062,7 @@ function isCountHere(
   const isPerson =
     TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) ||
     PROFESSION.test(behind) ||
-    (/^(?:様|さま)/.test(behind) && PERSON_IN_SAMA.test(surface));
+    PERSON_WITH_SAMA.test(surface.slice(-1) + behind);
   if (!entry.isName || isPerson) return false;
   return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
 }

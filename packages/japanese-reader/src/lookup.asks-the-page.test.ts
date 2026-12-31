@@ -226,6 +226,10 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     ["三名様だ。", "三名 さんめい"],
     ["一名様だ。", "一名 いちめい"],
     ["七社様だ。", "七社 ななしゃ"],
+    ["四軒様だ。", "四軒 よんけん"],
+    ["何本様々に咲く。", "何本 なんぼん"],
+    ["何本さまざまに咲く。", "何本 なんぼん"],
+    ["三通様式を変えた。", "三通 さんつう"],
   ])("%s has a person or the guests", async (text, expected) => {
     expect((await rubies(text))[0]).toBe(expected);
   });
