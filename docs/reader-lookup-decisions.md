@@ -5637,8 +5637,8 @@ is a whole line, as another word stands before the は. The tap was right.
 
 A drag shows what the dictionary has for exactly its letters. It does not ask, as a tap does, whether the word at the first letter ends
 earlier (きょう and は), nor whether that letter is a particle (が and いい, which a drag has as 外衣). So きょうは was 教派, and a tap on its は
-said the same. Twelve more kana are on the list `SEVERAL_WORDS_IN_KANA` since JTN-273, by which the tap, the drag and the marks go. In 2,371
-sentences of Tatoeba and the books they stand 2,394 times, and one is the noun, 多額な手当金をもとでに.
+said the same. Twelve more kana are on the list `SEVERAL_WORDS_IN_KANA` since JTN-273, by which the tap, the drag and the marks go. In
+Tatoeba and the books they stand 2,394 times, and one is the noun, 多額な手当金をもとでに.
 
 | kana                   | the entry        | places | drags changed | taps with another first answer |
 | ---------------------- | ---------------- | -----: | ------------: | -----------------------------: |
@@ -5651,11 +5651,17 @@ sentences of Tatoeba and the books they stand 2,394 times, and one is the noun, 
 | きょうは               | 教派             |     34 |            34 |                             34 |
 | なげに                 | 投げ荷           |     19 |            19 |                              8 |
 
+- **Six of the さんが** stand in 上さんが, and the count dragged 上さん there.
+- **くがい 苦界 is on the list too**, or a drag over ぼくがいる is ぼく, 害 and 流る. The texts have it 12 times, in ぼくがいる, おくがいい and the like, and never as 苦界.
+- **Longer drags**, from the word to 3 and 6 letters behind it and from 3 letters before it, change 4,111 times. They are worse at four places, below.
 - **The marks of saved words**, with all of N5 to N1 saved, gain 1,256 in those sentences and lose one, なら in 君ならそうはしない. The page is the same.
 - **村上さん is no 上さん** "landlady", nor are 井上さん and 父上さん (`isSeveralWordsHere`). Every tap on さん had it, but not before が, where 参賀 was
-  in its way. In the books and Tatoeba 上さん stands behind a kanji 16 times and is never the landlady, who is お上さん or 家の上さん.
-- **Accepted:** 内儀さんが帳場 has 参賀帳 on さ and ん. The は of 切り揚げそうにしては has にしては. 元手, 門出 and 駿河 in kana are the last answer of a drag, and none of a tap.
-- **Still wrong, before and after:** そうはしない has 右派, 幸せそうにしている has 世相, and a drag over さんが in 田中さんがいる has 三界.
+  in its way. In the books and Tatoeba 上さん stands behind a kanji 15 times and is never the landlady, who is お上さん or 家の上さん.
+  The marks do not ask this: a saved 上さん is marked in 村上さん, as before.
+- **Accepted:** 内儀さんが帳場 has 参賀帳. The は of 切り揚げそうにしては has にしては. The drags するがためではない, 胡散そうにお庄を and, from inside 父上さん,
+  上さんより lose a word. 時々上さんが, with an adverb in kanji before the landlady, loses her; the texts have none.
+- **The nouns in kana**, 元手, 門出, 駿河 and 参賀, are the last answer of a drag over exactly their letters, and none of a tap or a longer drag.
+- **Still wrong, before and after:** そうはしない has 右派, そうはさせずに 送配, 幸せそうにしている 世相, and 田中さんがいる 三界 by tap and by drag.
 
 **Measured and not built.** A general rule for a word and a particle, for rare nouns, in Tatoeba with its words put in kana: 3,973 places won, 83 lost,
 and 発明家 and 郵便屋 too if か and や are particles. A rule for a particle and a word in a drag, がいい 外衣 and はどう 波動: 580 won, 3 lost in Tatoeba.

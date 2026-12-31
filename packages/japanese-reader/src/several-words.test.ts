@@ -118,6 +118,8 @@ describe("several words in kana that the dictionary has as one", () => {
       ["仕事を[するが]、遅い。", ["する する", "が が"]],
       ["[そうは]思わない。", ["そう そう", "は は"]],
       ["次の[かどで]曲がる。", ["かど かど", "で で"]],
+      ["子供は切[なげに]泣いた。", ["なげ なげ", "に に"]],
+      ["[ぼくが]いるよ。", ["ぼく ぼく", "が が"]],
     ])("a tap in %s", async (sentence, expected) => {
       expect(await taps(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
@@ -188,11 +190,22 @@ describe("several words in kana that the dictionary has as one", () => {
       expect((await drag(sentence))[0]).toBe("ことに ことに");
     });
 
+    it.each([
+      ["[ぼくがいる]よ。", ["ぼく ぼく", "が が", "いる いる"]],
+      ["[ぼくがいっしょに]行く。", ["ぼく ぼく", "が が", "いっしょに いっしょに"]],
+      ["[きょうは雨]だ。", ["きょう きょう", "は は", "雨 あめ"]],
+      ["不安[そうに見える]。", ["そう そう", "に に", "見える みえる"]],
+    ])("a longer drag, %s", async (sentence, expected) => {
+      expect(await drag(sentence)).toEqual(expected);
+    });
+
     it.each(["村上[さん]が", "村上[さん]は", "井上[さん]と", "三上[さん]の", "父上[さん]も"])(
       "%s is no 上さん",
       async (sentence) => {
         expect(await taps(`${sentence}来た。`)).toEqual(["さん さん"]);
         expect(await taps(`${sentence}来た。`, autoLookupWithOffset)).toEqual(["さん さん"]);
+        const onName = sentence.replace(/上\[さん\]/, "[上]さん");
+        expect((await taps(`${onName}来た。`, autoLookupWithOffset))[0]).toMatch(/^.上 /);
       },
     );
 

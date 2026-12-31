@@ -12,7 +12,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 const SEVERAL_WORDS_IN_KANA = new Set(
   [
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
-    "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに",
+    "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
   ].flatMap((words) => words.split(" ")),
 );
 
@@ -97,7 +97,7 @@ export function beginsInsideSoreNi(text: string, at: number): boolean {
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
-  // 村上さん is the name, and 上さん "landlady" stands behind no kanji.
+  // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
   if (word === "上さん") return BEHIND_KANJI.test(before);
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
