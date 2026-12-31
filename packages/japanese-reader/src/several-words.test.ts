@@ -107,6 +107,17 @@ describe("several words in kana that the dictionary has as one", () => {
       ["[それを]やる。", ["それ それ", "を を"]],
       ["ワーナー[さんと]話した。", ["さん さん", "と と"]],
       ["酒が入った[ところから]知恵は出ない。", ["ところ ところ", "から から"]],
+      ["友達の田中[さんが]来た。", ["さん さん", "が が"]],
+      ["彼は不安[そうに]笑った。", ["そう そう", "に に"]],
+      ["実は[そうで]はない。", ["そう そう", "ではない ではない"]],
+      ["黙って見る[のみで]、何もしない。", ["のみ のみ", "で で"]],
+      ["[ぼくが]案内する。", ["ぼく ぼく", "が が"]],
+      ["[かれの]本だ。", ["かれ かれ", "の の"]],
+      ["[きょうは]雨だ。", ["きょう きょう", "は は"]],
+      ["木の[もとで]休む。", ["もと もと", "で で"]],
+      ["仕事を[するが]、遅い。", ["する する", "が が"]],
+      ["[そうは]思わない。", ["そう そう", "は は"]],
+      ["次の[かどで]曲がる。", ["かど かど", "で で"]],
     ])("a tap in %s", async (sentence, expected) => {
       expect(await taps(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
@@ -153,6 +164,12 @@ describe("several words in kana that the dictionary has as one", () => {
     it("a drag over exactly the kana has the words first and the rare word last", async () => {
       expect(await drag("日々の生活の[ことに]。")).toEqual(["こと こと", "に に", "ことに ことに"]);
       expect(await drag("私には[それを]やる")).toEqual(["それ それ", "を を", "それを それを"]);
+      expect(await drag("[きょうは]雨だ。")).toEqual([
+        "きょう きょう",
+        "は は",
+        "きょうは きょうは",
+      ]);
+      expect(await drag("店の[もとで]。")).toEqual(["もと もと", "で で", "もとで もとで"]);
     });
 
     it.each([
@@ -170,6 +187,23 @@ describe("several words in kana that the dictionary has as one", () => {
       expect(await taps(sentence, autoLookupWithOffset)).toContain("ことに ことに");
       expect((await drag(sentence))[0]).toBe("ことに ことに");
     });
+
+    it.each(["村上[さん]が", "村上[さん]は", "井上[さん]と", "三上[さん]の", "父上[さん]も"])(
+      "%s is no 上さん",
+      async (sentence) => {
+        expect(await taps(`${sentence}来た。`)).toEqual(["さん さん"]);
+        expect(await taps(`${sentence}来た。`, autoLookupWithOffset)).toEqual(["さん さん"]);
+      },
+    );
+
+    it.each(["お[上さん]が来た。", "隣の[上さん]が来た。", "[上さん]は元気だ。"])(
+      "%s has the landlady",
+      async (sentence) => {
+        const found = await taps(sentence);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatch(/上さん お?かみさん$/);
+      },
+    );
 
     it("ほう is 方, and not 報", async () => {
       const [ho] = await smartLookupWithOffset("辞書のほうが正しい。", 3, wrap(dict!), wrap(ext!));

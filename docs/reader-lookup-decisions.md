@@ -5571,6 +5571,33 @@ is a whole line, as another word stands before the は. The tap was right.
 - **からだ** 体. It is meant in 12 of 98 places.
 - **A pause in front of the greeting.** It costs 牛肉のや今日は。, the one greeting in the books without a pause.
 
+### きょうは is きょう and は, and not 教派
+
+A drag shows what the dictionary has for exactly its letters. It does not ask, as a tap does, whether the word at the first letter ends
+earlier (きょう and は), nor whether that letter is a particle (が and いい, which a drag has as 外衣). So きょうは was 教派, and a tap on its は
+said the same. Twelve more kana are on the list `SEVERAL_WORDS_IN_KANA` since JTN-273, by which the tap, the drag and the marks go. In 2,371
+sentences of Tatoeba and the books they stand 2,394 times, and one is the noun, 多額な手当金をもとでに.
+
+| kana                   | the entry        | places | drags changed | taps with another first answer |
+| ---------------------- | ---------------- | -----: | ------------: | -----------------------------: |
+| さんが                 | 参賀             |    703 |           697 |                            259 |
+| そうで, そうに, そうは | 総出, 僧尼, 争覇 |  1,293 |         1,293 |                            216 |
+| するが                 | 駿河             |    121 |           121 |                             33 |
+| のみで                 | 飲みで           |     65 |            65 |                             33 |
+| かれの, ぼくが         | 枯れ野, 墨画     |    105 |           105 |                            105 |
+| もとで, かどで         | 元手, 門出       |     54 |            54 |                             36 |
+| きょうは               | 教派             |     34 |            34 |                             34 |
+| なげに                 | 投げ荷           |     19 |            19 |                              8 |
+
+- **The marks of saved words**, with all of N5 to N1 saved, gain 1,256 in those sentences and lose one, なら in 君ならそうはしない. The page is the same.
+- **村上さん is no 上さん** "landlady", nor are 井上さん and 父上さん (`isSeveralWordsHere`). Every tap on さん had it, but not before が, where 参賀 was
+  in its way. In the books and Tatoeba 上さん stands behind a kanji 16 times and is never the landlady, who is お上さん or 家の上さん.
+- **Accepted:** 内儀さんが帳場 has 参賀帳 on さ and ん. 元手, 門出 and 駿河 in kana are the last answer of a drag, and none of a tap.
+- **Still wrong, before and after:** そうはしない has 右派, 幸せそうにしている has 世相, and a drag over さんが in 田中さんがいる has 三界.
+
+**Measured and not built.** A general rule for a word and a particle, for rare nouns, in Tatoeba with its words put in kana: 3,973 places won, 83 lost,
+and 発明家 and 郵便屋 too if か and や are particles. A rule for a particle and a word in a drag, がいい 外衣 and はどう 波動: 580 won, 3 lost in Tatoeba.
+
 ### 来る is read as the form on the page
 
 The reading over a verb was the one of its dictionary form. 来る changes the reading of its kanji as
