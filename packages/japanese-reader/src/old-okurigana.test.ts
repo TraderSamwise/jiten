@@ -113,6 +113,7 @@ describe("whether it is one where it stands", () => {
     ["old spelling", "", "歌ふ", "つうに", true],
     ["old spelling", "", "歌ふ", "るえた", true],
     ["old spelling", "", "思ふ", "たび", false],
+    ["old spelling", "", "思ふ", "といふ", false],
     ["old spelling", "", "歌ひ", "さしぶり", true],
     ["old spelling", "", "笑ひ", "さうな", false],
     ["literary", "", "赤き", "つね", true],
