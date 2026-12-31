@@ -2057,6 +2057,19 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+`bump-ota` sees only the runtime version, which is the build number. What tells native changes
+is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
+with the commit that set the build number, and refuses with the name of each difference:
+
+- the version of every linked native package, also of those only another package asks for
+- the app config as Expo reads it, with its icons, except what only JavaScript, Android or the
+  website reads
+- the files in `plugins/`, the native files in `patches/`, the settings of pods in
+  `package.json` and the iOS settings of the store builds in `eas.json`
+
+It says nothing about a native package that is gone, as an update does without it, nor about the
+share extension, whose script an update leaves as it is on the phone.
+
 The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignored, and
 the app and the page have to match. An OTA bundles this checkout, so both update
 commands rebuild it first. A native build is bundled on the EAS machine, where
