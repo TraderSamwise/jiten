@@ -1997,14 +1997,16 @@ function isCutFrom(
 
 /** する, すぎる, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
 const GOES_ON_BEHIND_NOUN =
-  /^(?:し|する|すれ|すべ|すぎ|せ[ずぬよ]|達|たち|そう|って(?![るたてきも来行]|な[いか]|い[るたてまな]|ほし))/;
+  /^(?:し|する|すれ|すべ|すぎ|すん|せ[ずぬよ]|達|たち|そう|って(?![るたてきも来行]|な[いか]|い[るたてまな]|ほし))/;
 
 /**
  * What stands right behind a noun in speech and looks like a verb with its last kanji, which has to reach further:
  * 磨いた in 歯磨いた does, but not 病みたい in 仮病みたい nor 生まず in 学生まずい.
  */
-const WORD_BEHIND_NOUN =
-  /^(?:くん(?![だで])|い(?:な[いか]|ただ)|みたい|みんな|よい|よく|まず|やすい|ついて|たくさん|いろいろ|きっと|ちが|か)/;
+const WORD_BEHIND_NOUN = new RegExp(
+  "^(?:くん(?![だで])|くわし|くよくよ|い(?:な[いかく]|ただ|わく|よいよ|かにも|ろいろ)|みたい|みんな|よい|よく|まず|" +
+    "やすい|ついて|たくさん|たっぷり|たかが|きっと|ちが|すっかり|むしろ|むかつ|か)",
+);
 /**
  * What goes on behind a verb or adjective of one kana: 書く in 字書くの, 降る in 雨降るらしい and 長い in 気長い話, but not
  * 書く in 申請書ください, 長い in 番長いる nor 住む in 居住むり.
@@ -2035,7 +2037,9 @@ function isRareWordCutByWord(
   text: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): boolean {
-  if (furiganaMap.get(word)?.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  const entry = furiganaMap.get(word);
+  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  if (isPlaceOnlyWhole(word, entry, furiganaMap)) return false;
   const behind = text.slice(word.length);
   const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
   const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
@@ -2068,14 +2072,22 @@ function isNameCutByWord(
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
-  // 仙台市内 is 仙台 and 市内. But without its 市 the 大分 in 大分市内 is だいぶ.
-  const stem = PLACE.exec(name)?.[0] ?? "";
-  const alone = furiganaMap.get(stem);
-  const keepsReading = !!alone && entry.reading.startsWith(alone.reading) && isShown(stem, alone);
-  // 一市 in 一市民 is a given name in the table, and no place as 呉市 is.
-  const isPlace = stem.length > 1 || (stem !== "" && !entry.isGivenName);
-  if (isPlace && !keepsReading) return false;
+  if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
   return isCutByWord(name, text, furiganaMap);
+}
+
+/** 大分 in 大分市 is だいぶ without its 市, and 宮城 in 宮城県 きゅうじょう. But 仙台市内 is 仙台 and 市内. */
+function isPlaceOnlyWhole(
+  word: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  isShown: (word: string, entry: FuriganaEntry) => boolean = () => true,
+): boolean {
+  const stem = PLACE.exec(word)?.[0] ?? "";
+  // 一市 in 一市民 is a given name in the table, and no place as 呉市 is.
+  if (stem === "" || (stem.length === 1 && entry.isGivenName)) return false;
+  const alone = furiganaMap.get(stem);
+  return !alone || !entry.reading.startsWith(alone.reading) || !isShown(stem, alone);
 }
 
 /** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
