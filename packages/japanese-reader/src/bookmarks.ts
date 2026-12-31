@@ -54,6 +54,8 @@ interface VisibleRun {
   chars: string[];
   at: number[];
   ruby: Ruby[];
+  /** The character in front of it in the same block, the ％ of 10％減, or nothing. */
+  inFront: string;
 }
 
 /** A reading that the page shows over some characters of a run. */
@@ -76,6 +78,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   let run: string[] = [];
   let at: number[] = [];
   let ruby: Ruby[] = [];
+  let inFront = "";
   let noteDepth = 0;
   /** Where in the run the characters begin that the next `<rt>` is over, and what it has said so far. */
   let baseStart: number | null = null;
@@ -85,7 +88,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   let i = 0;
 
   const endRun = () => {
-    if (run.length > 0) runs.push({ chars: run, at, ruby });
+    if (run.length > 0) runs.push({ chars: run, at, ruby, inFront });
     run = [];
     at = [];
     ruby = [];
@@ -95,7 +98,10 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   while (i < html.length) {
     const ch = html[i];
     if (ch === "<") {
-      if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) endRun();
+      if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) {
+        endRun();
+        inFront = "";
+      }
       if (html.startsWith("<ruby", i)) {
         baseStart = run.length;
         last = null;
@@ -138,12 +144,14 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       const semi = html.indexOf(";", i);
       if (semi >= 0 && semi - i <= 8) {
         endRun();
+        inFront = "";
         i = semi + 1;
         continue;
       }
     }
     if (!isJapaneseTextAt(html, i)) {
       endRun();
+      inFront = ch;
       i++;
       continue;
     }
@@ -352,7 +360,7 @@ function isGrammaticalisedKana(surface: string): boolean {
  */
 export function segmentRun(
   run: string[],
-  isWord: (surface: string, before: string) => boolean,
+  isWord: (surface: string, before: string, after: string) => boolean,
 ): number[] {
   const n = run.length;
   // Joined once: slicing the array and joining per candidate is most of the
@@ -397,7 +405,7 @@ export function segmentRun(
       const piece = text.slice(i, i + length);
       const size = count[i + length] - count[i];
       let score: number;
-      if (isWord(piece, run[i - 1] ?? "")) score = size * size;
+      if (isWord(piece, run[i - 1] ?? "", run[i + length] ?? "")) score = size * size;
       else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];
@@ -482,7 +490,7 @@ function shownReading(
 function confirmRuns(
   html: string,
   runs: VisibleRun[],
-  isWord: (surface: string, before: string) => boolean,
+  isWord: (surface: string, before: string, after: string) => boolean,
   nounsInsteadOf: (surface: string, before: string, onPage: string) => readonly string[],
   partsOfPhrase: (token: string, before: string) => PhrasePart[],
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
@@ -491,15 +499,19 @@ function confirmRuns(
   const occurrences = new Map<string, RunOccurrence[]>();
   const rubiesOf = new Map<string, Map<number, Ruby>[]>();
   const placesOf = new Map<string, number[][]>();
-  for (const { chars, at, ruby } of runs) {
+  const inFrontOf = new Map<string, string>();
+  for (const { chars, at, ruby, inFront } of runs) {
     const text = chars.join("");
     const byStart = new Map(ruby.map((one) => [one.start, one]));
     rubiesOf.set(text, [...(rubiesOf.get(text) ?? []), byStart]);
     placesOf.set(text, placesOf.get(text) ?? []);
     placesOf.get(text)!.push(at);
+    // 減した stands behind ％ in one place and alone in another: then neither is marked for the verb.
+    inFrontOf.set(text, (inFrontOf.get(text) ?? "") + inFront);
   }
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
+    const inFront = /[A-Za-zＡ-Ｚａ-ｚ0-9%％]/.exec(inFrontOf.get(runText) ?? "")?.[0] ?? "";
     const found: RunOccurrence[] = [];
     const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
@@ -511,7 +523,7 @@ function confirmRuns(
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
       const nounInsteadOf = nounsInsteadOf(
         surface,
-        runText.slice(Math.max(0, start - 2), start),
+        start === 0 ? inFront : runText.slice(Math.max(0, start - 3), start),
         runText.slice(start, start + length + 4),
       );
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
@@ -527,7 +539,9 @@ function confirmRuns(
       found.push({ start, length, standing });
     };
     let at = 0;
-    for (const length of segmentRun(chars, isWord)) {
+    const isWordHere = (piece: string, before: string, after: string) =>
+      isWord(piece, before || inFront, after);
+    for (const length of segmentRun(chars, isWordHere)) {
       const token = runText.slice(at, at + length);
       confirm(at, length);
 
@@ -551,7 +565,7 @@ function confirmRuns(
       if (length > 2 && [...token].every(isKanjiChar)) {
         for (let head = 2; head < length; head++) {
           const start = token.slice(0, head);
-          if ([...start].length > 1 && isWord(start, before)) confirm(at, head);
+          if ([...start].length > 1 && isWord(start, before, "")) confirm(at, head);
         }
       }
 
@@ -903,14 +917,14 @@ export async function analyseHtmlForBookmarks(
     }));
 
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
-  const isWord = (surface: string, before: string): boolean => {
+  const isWord = (surface: string, before: string, after: string): boolean => {
     if (isSeveralWordsInKana(surface)) return true;
     // 開始 and って, not 始って.
     const isBehindKanji = isKanjiChar(before) && surface.startsWith("って", 1);
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (!fullSpelling(candidate.word)) return true;
-      return !isBehindKanji && !isNounInstead(candidate, before, surface);
+      return !isBehindKanji && !isNounInstead(candidate, before, surface + after);
     });
   };
 
@@ -920,7 +934,7 @@ export async function analyseHtmlForBookmarks(
         (candidate) =>
           fullSpelling(candidate.word) !== null &&
           (isNounInstead(candidate, before, onPage) ||
-            nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, ""))),
+            nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", ""))),
       )
       .map(({ word }) => word);
 
@@ -993,7 +1007,7 @@ export async function analyseHtmlForBookmarks(
     let at = 0;
     for (const length of segmentRun(
       token.split(""),
-      (part, inFront) => part !== token && isWord(part, inFront),
+      (part, inFront) => part !== token && isWord(part, inFront, ""),
     )) {
       parts.push(token.slice(at, at + length));
       at += length;
@@ -1004,7 +1018,7 @@ export async function analyseHtmlForBookmarks(
     if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
     if (!PARTICLES_IN_A_PHRASE.has(particle) || (last && !isPart(last))) return [];
     // 話をする behind 電 is cut out of 電話.
-    if (isKanjiChar(before) && isKanjiChar(first[0]) && isWord(before + first, "")) return [];
+    if (isKanjiChar(before) && isKanjiChar(first[0]) && isWord(before + first, "", "")) return [];
 
     const listed = readingsOf(token);
     const phrases = listed.flatMap((candidate) => candidate.entries);

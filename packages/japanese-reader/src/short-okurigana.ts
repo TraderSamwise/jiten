@@ -8,7 +8,7 @@ import { isKanji } from "@tradersamwise/jiten-reader-core";
 const FULL_SPELLINGS = [
   "始まる 加わる 改まる 隔たる 教わる 群がる 繋がる 固まる 刺さる 停まる 授かる 助かる 閉まる 締まる 転がる 伝わる",
   "抜かる 掴まる 摑まる 預かる 埋まる 静まる 鎮まる 拡がる 塞がる 儲かる 叢がる 暖まる",
-  "覚ます 醒ます 慣らす 馴らす 及ぼす 減らす 散らす 照らす 澄ます 晴らす 霽らす 動かす 悩ます 費やす 飛ばす 閉ざす",
+  "覚ます 醒ます 慣らす 馴らす 及ぼす 散らす 照らす 澄ます 晴らす 霽らす 動かす 悩ます 費やす 飛ばす 閉ざす",
   "満たす 充たす 明かす 鳴らす 励ます 墜とす 延ばす 殖やす 漏らす 洩らす 惑わす 溶かす 融かす 熔かす 鎔かす",
   "憐れむ 憫れむ 愍れむ 怪しむ 危ぶむ 苦しむ 惜しむ 吝しむ 悲しむ 哀しむ 膨らむ 脹らむ",
   "確かめる 慥かめる 傷つける 浮かれる 埋もれる 浴びせる 圧さえる 掴まえる 囚われる 聞かせる",
@@ -41,12 +41,18 @@ export function fullSpelling(word: string): string | null {
 
 /** A number, katakana or letters, behind which a kanji ends a noun: 10％減, バス停 and キリスト教. */
 const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％]$/;
-const KANJI_NUMERAL = /[一二三四五六七八九十百千]$/;
-/** Words in kana that a noun or a name can stand before: 明すごい, その後すぐ, 冷いくら but 冷いくらい. */
+const KANJI_NUMERAL = /[〇一二三四五六七八九十百千]$/;
+/** Words in kana that a noun or a name can stand before: 明すごい but 照すごとく, 冷いくら but 冷いくらい. */
 const WORD_IN_KANA =
-  /^(?:す(?:[ごげぐ]|でに|っか|こし|ばら)|せ(?:んぱ|っか)|み(?:たい|んな)|いく[らつ](?!い))/;
-/** The same behind し, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける. */
-const WORD_IN_SHI = /^し(?:か(?![けえねた])|っか|だい)/;
+  /^(?:す(?:ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|でに|っか|こし|ばら|みま|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
+/**
+ * The same behind し and せ, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける.
+ * And the end of a noun half in kana, 延しょう and 惑せい.
+ */
+const WORD_IN_SHI_OR_SE =
+  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っか|だい|ば[らし]|んど)|せ(?:[いきつ]|ん[ぱせ]|っか|めて))/;
+/** 群 and 教 end nouns that no dictionary lists whole, 古墳群 and 天理教. */
+const ENDS_ANY_NOUN = /[群教]/;
 
 const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
 
@@ -69,30 +75,37 @@ export function isNounInstead(
   onPage: string,
 ): boolean {
   if (!mayBeNoun(word)) return false;
-  const kana = onPage.slice([...word][0].length);
+  const [kanji] = onPage;
+  const kana = onPage.slice(kanji.length);
   if (WORD_IN_KANA.test(kana)) return true;
+  const isBehindKanji = isKanji([...before].at(-1) ?? "");
   if (word.endsWith("す")) {
     const isCutOff = reasons.length === 0 && /^[るれ]/.test(onPage.slice(word.length));
-    return (
-      isCutOff ||
-      WORD_IN_SHI.test(kana) ||
-      isKanji([...before].at(-1) ?? "") ||
-      ENDS_IN_NOUN.test(before)
-    );
+    return isCutOff || WORD_IN_SHI_OR_SE.test(kana) || isBehindKanji || ENDS_IN_NOUN.test(before);
   }
-  return kana.startsWith("って") && (ENDS_IN_NOUN.test(before) || KANJI_NUMERAL.test(before));
+  // 苦めのコーヒー is にがめ, and 苦めて くるしめて.
+  if (word === "苦む" && /^め(?![らるてたぬず])/.test(kana)) return true;
+  if (!kana.startsWith("って")) return false;
+  if (isBehindKanji && ENDS_ANY_NOUN.test(kanji)) return true;
+  return ENDS_IN_NOUN.test(before) || KANJI_NUMERAL.test(before);
 }
 
-/** The nouns that the kanji could end, for the dictionary to say: 宗教 at 教って, and まん延 at 延し. */
+/** The longest noun that the dictionary is asked for, 朝令暮改. */
+const LONGEST_NOUN = 4;
+
+/** The nouns that the kanji could end, for the dictionary to say: 宗教 at 教って, 保冷 at 冷い, まん延 at 延し. */
 export function nounsEndingIn(word: string, before: string, onPage: string): string[] {
   if (!mayBeNoun(word)) return [];
   const [kanji] = onPage;
-  if (word.endsWith("す")) {
-    const [kana = ""] = /[ぁ-ん]{1,2}$/.exec(before) ?? [];
-    return [...kana].map((_, i) => kana.slice(i) + kanji);
+  const ends = (front: string) => [...front].map((_, i, all) => all.slice(i).join("") + kanji);
+  if (word.endsWith("す")) return ends(/[ぁ-ん]{1,2}$/.exec(before)?.[0] ?? "");
+  if (!onPage.startsWith("って", kanji.length) && !onPage.startsWith("い", kanji.length)) return [];
+  const front: string[] = [];
+  for (const character of [...before].reverse()) {
+    if (!isKanji(character) || front.length === LONGEST_NOUN - 1) break;
+    front.unshift(character);
   }
-  const inFront = [...before].at(-1) ?? "";
-  return onPage.startsWith("って", kanji.length) && isKanji(inFront) ? [inFront + kanji] : [];
+  return ends(front.join(""));
 }
 
 interface UndoneForm {
