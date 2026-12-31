@@ -2213,7 +2213,7 @@ yarn migrate:dict  # the steps after 12: levels, the keywords and lessons of the
 
 > **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
 
-**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table.
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for version 28](#jlpt-levels).
 
 - **It needs the `sqlite3` command**, and says so before it changes anything.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
