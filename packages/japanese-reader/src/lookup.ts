@@ -118,6 +118,7 @@ import {
   wordsInFront,
   readingOfThis,
 } from "./word-and-particle";
+import { makeWordBoundaries } from "./word-boundaries";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
 
@@ -845,6 +846,7 @@ interface TapCaches {
   kanji: Map<string, KanjiReadingRecord>;
   hints: Map<string, CounterHint | null>;
   readings: Map<string, SpanReadings>;
+  boundaries: Map<string, ReturnType<typeof makeWordBoundaries>>;
 }
 
 /** What a span can be before the dictionary is asked. A number in digits goes between the two. */
@@ -859,6 +861,7 @@ function makeTapCaches(dictDb: ReaderSqlDb): TapCaches {
     kanji: new Map(),
     hints: new Map(),
     readings: new Map(),
+    boundaries: new Map(),
   };
 }
 
@@ -3044,7 +3047,16 @@ async function findWordBehindParticle(
   return { end, isUsual: false };
 }
 
-/** What `smartLookupWithOffset` finds before it asks the next character. */
+function boundariesOf(text: string, { boundaries }: TapCaches) {
+  const known = boundaries.get(text) ?? makeWordBoundaries(text);
+  boundaries.set(text, known);
+  return known;
+}
+
+/**
+ * What `smartLookupWithOffset` finds before it asks the next character. An answer that is cut out of the words of the
+ * page is refused and the next one taken, and kept only if there is no other.
+ */
 async function tapOnce(
   text: string,
   tapOffset: number,
@@ -3052,6 +3064,41 @@ async function tapOnce(
   extDb: ReaderSqlDb | null | undefined,
   precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
   caches: TapCaches,
+): Promise<LookupResult[]> {
+  const boundaries = boundariesOf(text, caches);
+  const refused = new Set<string>();
+  const walk = () =>
+    longestFromTap(text, tapOffset, dictDb, extDb, precomputedOkuriganaStarts, caches, refused);
+  const first = await walk();
+  let doubtful: LookupResult[] | undefined;
+  for (let found = first; found.length > 0; found = await walk()) {
+    const { matchStart = tapOffset, matchedText } = found[0];
+    const end = matchStart + matchedText.length;
+    if (found === first && !boundaries.isCut(matchStart, end)) return found;
+    if (found !== first && !boundaries.crosses(matchStart, end)) {
+      // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.
+      const isDoubtful =
+        boundaries.isPart(matchStart, end) ||
+        (boundaries.joins(matchStart, end) &&
+          !found[0].entries.some((e) => e.common || isFunctionWord(e)));
+      if (!isDoubtful) return found;
+      if (matchedText.length > 1) doubtful ??= found;
+    }
+    if (refused.has(`${matchStart}:${matchedText.length}`)) break;
+    refused.add(`${matchStart}:${matchedText.length}`);
+  }
+  return doubtful ?? first;
+}
+
+/** The best word around a tap, from the longest span to the shortest. */
+async function longestFromTap(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  precomputedOkuriganaStarts: ReadonlySet<number> | undefined,
+  caches: TapCaches,
+  refused: ReadonlySet<string>,
 ): Promise<LookupResult[]> {
   const negativeScopeParticle = await lookupNegativeScopeParticleAtTap(text, tapOffset, dictDb);
   if (negativeScopeParticle) return [asWordLookupResult(negativeScopeParticle)];
@@ -3240,7 +3287,7 @@ async function tapOnce(
       // answer: 死ぬまで has no span starting at its ぬ. Scoring it down is not
       // enough, because the walk stops at the first span two characters longer
       // than the best and a condemned span would still shield the rest.
-      if (okuriganaStarts.has(start)) continue;
+      if (okuriganaStarts.has(start) || refused.has(`${start}:${len}`)) continue;
       const substr = text.slice(start, start + len);
       if (startsInHiraganaAndReachesKatakana(substr, text.slice(start + len, start + len + 2)))
         continue;
@@ -3570,6 +3617,7 @@ async function autoTapOnce(
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
+      !boundariesOf(text, caches).isCut(matchStart ?? 0, (matchStart ?? 0) + matchedText.length) &&
       !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
   const nameResults =
