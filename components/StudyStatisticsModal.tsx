@@ -14,7 +14,7 @@ import type { FlashcardMode } from "@/db/types";
 function describeReset(mode: FlashcardMode): string {
   const reset =
     mode === "add_order"
-      ? "This list starts again from its first word."
+      ? "This list starts again from its first card."
       : "The schedule of this list's cards is reset, so every card goes back to new.";
   return `${reset} Your practice history stays, and with it your streak, past sessions and leeches.\n\nThis cannot be undone.`;
 }

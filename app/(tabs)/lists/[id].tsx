@@ -54,6 +54,7 @@ import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
 import { countNewWordsToday } from "@/db/new-words";
+import { describeCount } from "@/lib/describe-count";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
@@ -63,6 +64,11 @@ import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
 const PAGE_SIZE = 100;
 
 type ListEntryRow = { entry_id: number; kanji_literal: string | null };
+
+const countRows = (rows: ListEntryRow[]) => ({
+  totalCount: rows.length,
+  kanjiCount: rows.filter((r) => r.kanji_literal != null).length,
+});
 
 /** Resolve a page of ListEntryRows into full ListItems */
 async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<ListItem[]> {
@@ -113,7 +119,7 @@ function ListDetailScreen() {
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [{ totalCount, kanjiCount }, setCounts] = useState(() => countRows([]));
   const allRowsRef = useRef<ListEntryRow[]>([]);
   const loadedCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -158,7 +164,7 @@ function ListDetailScreen() {
   const hasRtk = useFeature("rtk");
   // Kept for when the course is back.
   const sortMode = chosenSort === "heisig" && !hasRtk ? "list" : chosenSort;
-  const [hasKanji, setHasKanji] = useState(false);
+  const hasKanji = kanjiCount > 0;
   const sortModes = SORT_ORDER.filter(
     (m) => (hasKanji || !KANJI_ONLY_MODES.includes(m)) && (hasRtk || m !== "heisig"),
   );
@@ -186,7 +192,7 @@ function ListDetailScreen() {
     if (!userDb || !id) return;
     try {
       const row = await userDb.getFirstAsync<any>(
-        `SELECT l.*, COUNT(le.id) as entryCount
+        `SELECT l.*, COUNT(le.id) as entryCount, COUNT(le.kanji_literal) as kanjiCount
          FROM lists l LEFT JOIN list_entries le ON l.id = le.list_id AND le.deleted_at IS NULL
          WHERE l.id = ? AND l.deleted_at IS NULL GROUP BY l.id`,
         [id],
@@ -361,8 +367,7 @@ function ListDetailScreen() {
         allRowsRef.current = cached.allRows;
         loadedCountRef.current = cached.loadedCount;
         isShownRef.current = true;
-        setTotalCount(cached.allRows.length);
-        setHasKanji(cached.allRows.some((r) => r.kanji_literal != null));
+        setCounts(countRows(cached.allRows));
         setItems(cached.items);
         restoredOffsetRef.current = cached.scrollOffset;
         setLoading(false);
@@ -415,7 +420,6 @@ function ListDetailScreen() {
       [id],
     );
     if (gen !== loadGenRef.current) return;
-    const kanjiPresent = rows.some((r) => r.kanji_literal != null);
     if (isDictSort(mode)) {
       rows = await sortRowsByDictKey(dictDb, rows, mode, framesRef.current);
       if (gen !== loadGenRef.current) return;
@@ -428,9 +432,8 @@ function ListDetailScreen() {
 
     if (rows.length === 0) {
       setMoreFailure(null);
-      setHasKanji(false);
       allRowsRef.current = rows;
-      setTotalCount(0);
+      setCounts(countRows(rows));
       isShownRef.current = true;
       setItems([]);
       loadedCountRef.current = 0;
@@ -450,9 +453,8 @@ function ListDetailScreen() {
     const resolved = await resolvePageItems(dictDb, firstPage);
     if (gen !== loadGenRef.current) return;
     setMoreFailure(null);
-    setHasKanji(kanjiPresent);
     allRowsRef.current = rows;
-    setTotalCount(rows.length);
+    setCounts(countRows(rows));
     isShownRef.current = true;
     loadedCountRef.current = firstPage.length;
     setItems(resolved);
@@ -665,7 +667,7 @@ function ListDetailScreen() {
     // The next page starts where the rows on screen end, now one earlier.
     loadedCountRef.current -= rows.slice(0, loadedCountRef.current).filter(isItem).length;
     allRowsRef.current = rest;
-    setTotalCount(rest.length);
+    setCounts(countRows(rest));
     const others = (i: ListItem) => listItemKey(i) !== listItemKey(item);
     setItems((prev) => prev.filter(others));
     setSearchResults((prev) => prev && prev.filter(others));
@@ -804,7 +806,7 @@ function ListDetailScreen() {
             <View className="mb-2">
               <TextInput
                 className="h-10 rounded-lg border border-border bg-background px-3 text-foreground"
-                placeholder={`Search ${totalCount} entries...`}
+                placeholder={`Search ${describeCount(totalCount, kanjiCount)}...`}
                 accessibilityLabel="Search this list"
                 placeholderTextColor="#999"
                 value={search}

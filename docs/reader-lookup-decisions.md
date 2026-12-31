@@ -3960,7 +3960,7 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
   遠いくにから. 早く宿題をだすんだよ is だ and すんだ.
 - 体 stands again in あの辺からだろう, for the sake of なんだろう.
 
-**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, counted before the marks changed in #319, a saved word was marked where the tap answers it in 82 before and in
+**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the furigana ask it. The marks of saved words did not either until JTN-303, see "A saved word is not marked where it is cut out of others". Of the 294 places that changed in Tatoeba and the books, counted before the marks changed in #319, a saved word was marked where the tap answers it in 82 before and in
 116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
 
 **Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
@@ -4651,6 +4651,23 @@ has not, and the first kanji can be a suffix there, it is taken apart. That is 2
 answers it. The verb has the mark, 帰らなければ, which has none otherwise. 分かった in kana has none in 本当のことがわかったんだ, as in 理由がわかったんだ before.
 
 **Left:** compounds that the dictionary does not have so, 起き上って and 御家老, counts in kanji, 十年|間, and words that a word in kana cuts, はご|飯 in しまいにはご飯.
+
+### A saved word is not marked where it is cut out of others
+
+2026-12-31, JTN-303. The split of a page took 蟇 がま out of 全てがまた, 二位 にい out of 家にいた and 茹だる うだった out of 泣き出しそうだった, and a saved one was marked there. A tap no longer answers these since
+JTN-288 ("An answer that is cut out of the words of the page is refused"). Counted first, in 6,000 lines of Tatoeba and the books: of 16,272 places that a saved word in kana of two letters or more
+could mark, the table refuses 784. At about 575 of them the tap answers something else.
+
+`segmentRun` now asks the same function, `isCut`. **It does not only drop the mark**: a refused word counts a trifle less than its letters, so the words beside it win, 全て|が|また and 家|に|いた, and get theirs. One rule more
+than the tap has: a counted word that is a part of a longer form in the table stays, ならない in なければならない and できない in ことはできない, but not うだった in
+そうだった.
+
+On 3,000 lines 707 marks are new and 621 gone, of 39,078. The index of Tatoeba has 165 of the new ones, and none of those that are gone. The new marks of two letters or more that the index does not have were read, some 300, and about 8 are wrong, です|まして in 井筒屋ですまして and 行|っち|ゃ. Of 396 refused places the tap still has the same answer in 10, かかって|いる for かかっている.
+
+It is 3% of the time that a page takes, 36 ms of 1,181 in a profile of nine thousand letters.
+
+**Left:** 絶つ and 立つ in 時間がたつのは have no mark, as がた is a word too, though 角 つの has none any more. はたば in 彼はたばこの, where たばこ was not counted, and があ in はこがある. さる 猿 in おおきなさるがいる is lost to なさる, in a text
+without kanji, where a tap has なさる too.
 
 ### Saving a word shows it before it is written
 

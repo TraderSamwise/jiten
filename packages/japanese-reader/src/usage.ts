@@ -1,5 +1,6 @@
 import { ANY_TYPE_MASK } from "./deinflect";
 import { fullSpelling, isByFullSpelling } from "./short-okurigana";
+import type { ReaderDictSense } from "./types";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
@@ -416,4 +417,36 @@ export function commonerFirst<T extends { reasons: readonly string[] }>(
   usage: (candidate: T) => Usage | null,
 ): T[] {
   return tradePlaces(candidates, ({ reasons }) => reasons.join() || null, usage);
+}
+
+interface Written {
+  common: boolean;
+  kanji: readonly unknown[];
+  senses: readonly Pick<ReaderDictSense, "partOfSpeech" | "misc">[];
+}
+
+/** First of all a particle, a form of だ or an expression, as に就いて. */
+export function isFunctionWord({ senses }: Pick<Written, "senses">): boolean {
+  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
+}
+
+export const isWrittenInKana = ({ kanji, senses }: Pick<Written, "kanji" | "senses">) =>
+  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
+
+/**
+ * Whether a word is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. One that is
+ * seldom so has to be long, and to leave no scraps of the words at its ends, うそのよう.
+ */
+export function isPhraseAsWritten(
+  surface: string,
+  reasons: readonly string[],
+  entries: readonly Written[],
+  leavesWords: () => boolean,
+): boolean {
+  if (reasons.length > 0) return false;
+  const phrases = entries.filter(isFunctionWord);
+  return (
+    phrases.some((entry) => entry.common || isWrittenInKana(entry)) ||
+    (phrases.length > 0 && surface.length >= 5 && leavesWords())
+  );
 }

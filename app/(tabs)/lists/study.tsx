@@ -1878,7 +1878,7 @@ function StudyScreen() {
       continueStudying();
     } catch (err) {
       console.error("could not add new words:", err);
-      alert("Not added", "The new words could not be added. Try again.");
+      alert("Not added", "The new cards could not be added. Try again.");
     }
   }
 
@@ -3356,7 +3356,7 @@ function StudyScreen() {
               : sessionMode === "add_order"
                 ? "You've studied all cards in this list. You can reset your position in settings."
                 : isOfferingMore
-                  ? "No cards are due, and today's new words are done."
+                  ? "No cards are due, and today's new cards are done."
                   : "No cards are due and no new cards remain."}
           </Text>
           {unresolvableCount > 0 && (
@@ -3367,7 +3367,7 @@ function StudyScreen() {
           {isOfferingMore && (
             <Button
               className="mt-4"
-              label={`Study ${moreNewWords} more new word${moreNewWords === 1 ? "" : "s"}`}
+              label={`Study ${moreNewWords} more new card${moreNewWords === 1 ? "" : "s"}`}
               onPress={studyMoreNewWords}
             />
           )}
