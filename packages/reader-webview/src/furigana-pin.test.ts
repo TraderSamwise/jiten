@@ -173,6 +173,28 @@ describe("the run a press reports is also the run it paints", () => {
     expect(pressed).toMatchObject({ run: "その後", absStart: 3, absEnd: 6 });
   });
 
+  it.each([
+    ["<p>それで<span data-press>お</span>", "金", "かね", "お", "お金", 3],
+    ["<p>それで<span data-press>そ</span>の", "後", "あと", "その", "その後", 3],
+    ["<p>それでそ<span data-press>の</span>", "後", "あと", "その", "その後", 3],
+  ])("a press on the kana in front is on the word: %s%s", (before, base, rt, front, run, start) => {
+    const ruby = `<ruby data-front="${front}">${base}<rt>${rt}</rt></ruby>`;
+    expect(pressInPage(`${before}${ruby}は</p>`)).toEqual({
+      run,
+      currentReading: front + rt,
+      absStart: start,
+      absEnd: start + run.length,
+    });
+  });
+
+  it("a press on other kana in front of a word is on none", () => {
+    const ruby = '<ruby data-front="お">金<rt>かね</rt></ruby>';
+    expect(pressInPage(`<p>それ<span data-press>で</span>お${ruby}は</p>`)).toBeNull();
+    expect(
+      pressInPage(`<p>それ<span data-press>で</span><ruby>金<rt>かね</rt></ruby></p>`),
+    ).toBeNull();
+  });
+
   it("reports where a ruby's base is", () => {
     const pressed = pressInPage("<p>それで<ruby data-press>杏子<rt>きょうこ</rt></ruby>は</p>");
     expect(pressed).toMatchObject({ run: "杏子", absStart: 3, absEnd: 5 });

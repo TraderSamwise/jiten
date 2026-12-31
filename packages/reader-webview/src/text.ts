@@ -4,6 +4,8 @@ import { state } from "./state";
 const READINGS = ["RT"];
 /** How much of the text around a drag goes with it. */
 const SELECTION_CONTEXT = 10;
+/** The reader looks up no longer one. */
+const LONGEST_WORD = 10;
 /** An `<rp>` holds the brackets a browser without ruby would show. None here does. */
 const NOT_TEXT = ["RT", "RP"];
 
@@ -32,6 +34,34 @@ function firstVisibleTextNode(root: Node): { node: Node; offset: number } | null
 /** Find the base text node inside a <ruby> element. */
 function rubyBaseText(ruby: Element): { node: Node; offset: number } | null {
   return firstVisibleTextNode(ruby);
+}
+
+/** Where the word of a ruby starts: at the お of お金, which has no reading over it. */
+function startOfRubyWord(ruby: Element): { node: Node; offset: number } | null {
+  const base = rubyBaseText(ruby);
+  let front = ruby.getAttribute("data-front")?.length ?? 0;
+  if (!base || front === 0) return base;
+  const walker = textWalker(state.pageEl!);
+  walker.currentNode = base.node;
+  while (walker.previousNode()) {
+    const { length } = walker.currentNode.textContent!;
+    if (length >= front) return { node: walker.currentNode, offset: length - front };
+    front -= length;
+  }
+  return base;
+}
+
+/** The ruby whose word this character begins, with no reading over it: that of 金 for the お of お金. */
+export function rubyOfFront(node: Node, offset: number): Element | null {
+  const walker = textWalker(state.pageEl!);
+  walker.currentNode = node;
+  let between = node.textContent!.length - offset;
+  while (between <= LONGEST_WORD && walker.nextNode()) {
+    const ruby = walker.currentNode.parentElement!.closest("ruby");
+    if (ruby) return (ruby.getAttribute("data-front")?.length ?? 0) >= between ? ruby : null;
+    between += walker.currentNode.textContent!.length;
+  }
+  return null;
 }
 
 /**
@@ -64,11 +94,11 @@ export function resolveCaretForRuby(
   node: Node,
   offset: number,
 ): { node: Node; offset: number } | null {
-  // Case 1: text node inside <rt> — map to the base text in parent <ruby>
+  // Case 1: text node inside <rt> — map to the start of the word that the reading is for
   if (node.nodeType === Node.TEXT_NODE && isInside(node, READINGS)) {
     let ruby: Node | null = node.parentNode;
     while (ruby && (ruby as Element).tagName !== "RUBY") ruby = ruby.parentNode;
-    if (ruby) return rubyBaseText(ruby as Element);
+    if (ruby) return startOfRubyWord(ruby as Element);
   }
   // Case 2: element node (e.g. <ruby> or <rt> element itself)
   if (node.nodeType === Node.ELEMENT_NODE) {
@@ -78,6 +108,7 @@ export function resolveCaretForRuby(
     else if (tag === "RT") {
       ruby = node.parentElement;
       while (ruby && ruby.tagName !== "RUBY") ruby = ruby.parentElement;
+      return ruby && startOfRubyWord(ruby);
     }
     if (ruby) return rubyBaseText(ruby);
   }
@@ -122,7 +153,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
           if (bookmarkText) return bookmarkText;
         }
         const ruby = el.closest("ruby");
-        if (ruby) return rubyBaseText(ruby);
+        if (ruby) return el.closest("rt") ? startOfRubyWord(ruby) : rubyBaseText(ruby);
       }
     }
     if (node.nodeType === Node.TEXT_NODE) return pastHiddenBrackets(node, offset);
@@ -136,7 +167,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
       if (bookmarkText) return bookmarkText;
     }
     const ruby = el.closest("ruby");
-    if (ruby) return rubyBaseText(ruby);
+    if (ruby) return el.closest("rt") ? startOfRubyWord(ruby) : rubyBaseText(ruby);
   }
   return null;
 }

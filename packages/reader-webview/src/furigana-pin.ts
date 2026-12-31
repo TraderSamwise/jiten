@@ -1,6 +1,12 @@
 import { isKanji } from "../../japanese-reader-core/src/japanese-text";
 import { isDigit } from "./japanese";
-import { isOnVisiblePage, nodeOffsetToAbsolute, resolveCharacterAt, textWalker } from "./text";
+import {
+  isOnVisiblePage,
+  nodeOffsetToAbsolute,
+  resolveCharacterAt,
+  rubyOfFront,
+  textWalker,
+} from "./text";
 import { state } from "./state";
 
 declare const window: Window & {
@@ -228,6 +234,12 @@ export function pressTargetAt(x: number, y: number): PressTarget | null {
   charRange.setStart(resolved.node, resolved.offset);
   charRange.setEnd(resolved.node, resolved.offset + 1);
   if (!isOnVisiblePage(charRange.getBoundingClientRect())) return null;
+
+  // On the お of お金 the press is on that word too.
+  const wordRuby = rubyOfFront(resolved.node, resolved.offset);
+  if (wordRuby) {
+    return { ruby: rubyUnder(wordRuby), caretNode: null, caretOffset: 0, caretChar: "" };
+  }
 
   return {
     ruby: null,
