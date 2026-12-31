@@ -44,10 +44,6 @@ module.exports = {
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
-        // Never shown, as nothing asks for them. Apple refuses an upload without it, since
-        // expo-file-system has code that can read them.
-        NSPhotoLibraryUsageDescription:
-          "Jiten does not use your photos. A component it is built with can read files from them.",
         LSApplicationQueriesSchemes: [
           "midori",
           "shirabelookup",

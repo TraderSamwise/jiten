@@ -1,0 +1,272 @@
+diff --git a/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.h b/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.h
+deleted file mode 100644
+index 156a6af..0000000
+--- a/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.h
++++ /dev/null
+@@ -1,6 +0,0 @@
+-
+-#import <ExpoFileSystem/EXFileSystemHandler.h>
+-
+-@interface EXFileSystemAssetLibraryHandler : NSObject <EXFileSystemHandler>
+-
+-@end
+diff --git a/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.m b/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.m
+deleted file mode 100644
+index e6789a8..0000000
+--- a/node_modules/expo-file-system/ios/Legacy/EXFileSystemAssetLibraryHandler.m
++++ /dev/null
+@@ -1,147 +0,0 @@
+-
+-#import <ExpoFileSystem/EXFileSystemAssetLibraryHandler.h>
+-#import <ExpoFileSystem/NSData+EXFileSystem.h>
+-
+-#import <Photos/Photos.h>
+-
+-@implementation EXFileSystemAssetLibraryHandler
+-
+-+ (void)getInfoForFile:(NSURL *)fileUri
+-           withOptions:(NSDictionary *)options
+-              resolver:(EXPromiseResolveBlock)resolve
+-              rejecter:(EXPromiseRejectBlock)reject
+-{
+-  NSError *error;
+-  PHFetchResult<PHAsset *> *fetchResult = [self fetchResultForUri:fileUri error:&error];
+-  if (error) {
+-    reject(@"E_UNSUPPORTED_ARG", error.description, error);
+-    return;
+-  }
+-  if (fetchResult.count > 0) {
+-    PHAsset *asset = fetchResult[0];
+-    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+-    result[@"exists"] = @(YES);
+-    result[@"isDirectory"] = @(NO);
+-    result[@"uri"] = fileUri;
+-    // Uses required reason API based on the following reason: 3B52.1
+-    result[@"modificationTime"] = @(asset.modificationDate.timeIntervalSince1970);
+-    if (options[@"md5"] || options[@"size"]) {
+-      [[PHImageManager defaultManager] requestImageDataAndOrientationForAsset:asset options:nil resultHandler:^(NSData * _Nullable imageData, NSString * _Nullable dataUTI, CGImagePropertyOrientation orientation, NSDictionary * _Nullable info) {
+-        result[@"size"] = @(imageData.length);
+-        if (options[@"md5"]) {
+-          result[@"md5"] = [imageData md5String];
+-        }
+-        resolve(result);
+-      }];
+-    } else {
+-      resolve(result);
+-    }
+-  } else {
+-    resolve(@{@"exists": @(NO), @"isDirectory": @(NO)});
+-  }
+-}
+-
+-+ (void)copyFrom:(NSURL *)from
+-              to:(NSURL *)to
+-        resolver:(EXPromiseResolveBlock)resolve
+-        rejecter:(EXPromiseRejectBlock)reject
+-{
+-  NSString *toPath = [to.path stringByStandardizingPath];
+-  
+-  // NOTE: The destination-delete and the copy should happen atomically, but we hope for the best for now
+-  NSError *error;
+-  if ([[NSFileManager defaultManager] fileExistsAtPath:toPath]) {
+-    if (![[NSFileManager defaultManager] removeItemAtPath:toPath error:&error]) {
+-      reject(@"E_FILE_NOT_COPIED",
+-             [NSString stringWithFormat:@"File '%@' could not be copied to '%@' because a file already exists at "
+-              "the destination and could not be deleted.", from, to],
+-             error);
+-      return;
+-    }
+-  }
+-
+-  PHFetchResult<PHAsset *> *fetchResult = [self fetchResultForUri:from error:&error];
+-  if (error) {
+-    reject(@"E_UNSUPPORTED_ARG", error.description, error);
+-    return;
+-  }
+-
+-  if (fetchResult.count > 0) {
+-    PHAsset *asset = fetchResult[0];
+-    if (asset.mediaType == PHAssetMediaTypeVideo) {
+-      [[PHImageManager defaultManager] requestAVAssetForVideo:asset options:nil resultHandler:^(AVAsset *asset, AVAudioMix *audioMix, NSDictionary *info) {
+-        if (![asset isKindOfClass:[AVURLAsset class]]) {
+-          reject(@"ERR_INCORRECT_ASSET_TYPE",
+-                 [NSString stringWithFormat:@"File '%@' has incorrect asset type.", from],
+-                 nil);
+-          return;
+-        }
+-       
+-        AVURLAsset* urlAsset = (AVURLAsset*)asset;
+-        NSNumber *size;
+-        [urlAsset.URL getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+-        NSData *data = [NSData dataWithContentsOfURL:urlAsset.URL];
+-         
+-        [EXFileSystemAssetLibraryHandler copyData:data toPath:toPath resolver:resolve rejecter:reject];
+-      }];
+-    } else {
+-      [[PHImageManager defaultManager] requestImageDataAndOrientationForAsset:asset options:nil resultHandler:^(NSData * _Nullable imageData, NSString * _Nullable dataUTI, CGImagePropertyOrientation orientation, NSDictionary * _Nullable info) {
+-        [EXFileSystemAssetLibraryHandler copyData:imageData toPath:toPath resolver:resolve rejecter:reject];
+-      }];
+-    }
+-  } else {
+-    reject(@"E_FILE_NOT_COPIED",
+-           [NSString stringWithFormat:@"File '%@' could not be found.", from],
+-           error);
+-  }
+-}
+-
+-// adapted from RCTImageLoader.m
+-+ (PHFetchResult<PHAsset *> *)fetchResultForUri:(NSURL *)url error:(NSError **)error
+-{
+-  if ([url.scheme caseInsensitiveCompare:@"ph"] == NSOrderedSame) {
+-    // Fetch assets using PHAsset localIdentifier (recommended)
+-    NSString *const localIdentifier = [url.absoluteString substringFromIndex:@"ph://".length];
+-    return [PHAsset fetchAssetsWithLocalIdentifiers:@[localIdentifier] options:nil];
+-  } else if ([url.scheme caseInsensitiveCompare:@"assets-library"] == NSOrderedSame) {
+-#if TARGET_OS_MACCATALYST
+-    static BOOL hasWarned = NO;
+-    if (!hasWarned) {
+-      NSLog(@"assets-library:// URLs have been deprecated and cannot be accessed in macOS Catalyst. Returning nil (future warnings will be suppressed).");
+-      hasWarned = YES;
+-    }
+-    return nil;
+-#elif TARGET_OS_IOS || TARGET_OS_TV
+-    // This is the older, deprecated way of fetching assets from assets-library
+-    // using the "assets-library://" protocol
+-    return [PHAsset fetchAssetsWithALAssetURLs:@[url] options:nil];
+-#elif TARGET_OS_OSX
+-    return nil;
+-#endif
+-  }
+-
+-  NSString *description = [NSString stringWithFormat:@"Invalid URL provided, expected scheme to be either 'ph' or 'assets-library', was '%@'.", url.scheme];
+-  if (error != NULL) {
+-    *error = [[NSError alloc] initWithDomain:NSURLErrorDomain
+-                                        code:NSURLErrorUnsupportedURL
+-                                    userInfo:@{NSLocalizedDescriptionKey: description}];
+-  }
+-  return nil;
+-}
+-
+-
+-+ (void)copyData:(NSData *)data
+-          toPath:(NSString *)path
+-        resolver:(EXPromiseResolveBlock)resolve
+-        rejecter:(EXPromiseRejectBlock)reject
+-{
+-  if ([data writeToFile:path atomically:YES]) {
+-    resolve(nil);
+-  } else {
+-    reject(@"E_FILE_NOT_COPIED",
+-           [NSString stringWithFormat:@"File could not be copied to '%@'.", path],
+-           nil);
+-  }
+-}
+-
+-@end
+diff --git a/node_modules/expo-file-system/ios/Legacy/FileSystemHelpers.swift b/node_modules/expo-file-system/ios/Legacy/FileSystemHelpers.swift
+index 11f1c7d..24b4049 100644
+--- a/node_modules/expo-file-system/ios/Legacy/FileSystemHelpers.swift
++++ b/node_modules/expo-file-system/ios/Legacy/FileSystemHelpers.swift
+@@ -1,9 +1,6 @@
+ // Copyright 2023-present 650 Industries. All rights reserved.
+ 
+ import ExpoModulesCore
+-import Photos
+-
+-private let assetIdentifier = "ph://"
+ 
+ internal func ensureFileDirectoryExists(_ fileUrl: URL) throws {
+   let directoryPath = fileUrl.deletingLastPathComponent()
+@@ -67,44 +64,3 @@ internal func ensurePathPermission(_ appContext: AppContext?, path: String, flag
+     throw flag == .read ? FileNotReadableException(path) : FileNotWritableException(path)
+   }
+ }
+-
+-internal func isPHAsset(path: String) -> Bool {
+-  return path.contains(assetIdentifier)
+-}
+-
+-internal func copyPHAsset(fromUrl: URL, toUrl: URL, with resourceManager: PHAssetResourceManager, promise: Promise) {
+-  if isPhotoLibraryStatusAuthorized() {
+-    if FileManager.default.fileExists(atPath: toUrl.path) {
+-      promise.reject(FileAlreadyExistsException(toUrl.path))
+-      return
+-    }
+-
+-    let identifier = fromUrl.absoluteString.replacingOccurrences(of: assetIdentifier, with: "")
+-
+-    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else {
+-      promise.reject(FailedToFindAssetException(fromUrl.absoluteString))
+-      return
+-    }
+-
+-    let firstResource = PHAssetResource.assetResources(for: asset).first
+-    if let firstResource {
+-      resourceManager.writeData(for: firstResource, toFile: toUrl, options: nil) { error in
+-        if error != nil {
+-          promise.reject(FailedToCopyAssetException(fromUrl.absoluteString))
+-          return
+-        }
+-        promise.resolve()
+-      }
+-    } else {
+-      promise.reject(FailedToCopyAssetException(fromUrl.absoluteString))
+-    }
+-  }
+-}
+-
+-internal func isPhotoLibraryStatusAuthorized() -> Bool {
+-  if #available(iOS 14, tvOS 14, *) {
+-    let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+-    return status == .authorized || status == .limited
+-  }
+-  return PHPhotoLibrary.authorizationStatus() == .authorized
+-}
+diff --git a/node_modules/expo-file-system/ios/Legacy/FileSystemLegacyModule.swift b/node_modules/expo-file-system/ios/Legacy/FileSystemLegacyModule.swift
+index 5604d61..dd887d9 100644
+--- a/node_modules/expo-file-system/ios/Legacy/FileSystemLegacyModule.swift
++++ b/node_modules/expo-file-system/ios/Legacy/FileSystemLegacyModule.swift
+@@ -1,7 +1,6 @@
+ // Copyright 2023-present 650 Industries. All rights reserved.
+ 
+ import ExpoModulesCore
+-import Photos
+ 
+ private let EVENT_DOWNLOAD_PROGRESS = "expo-file-system.downloadProgress"
+ private let EVENT_UPLOAD_PROGRESS = "expo-file-system.uploadProgress"
+@@ -11,7 +10,6 @@ public final class FileSystemLegacyModule: Module {
+     sessionHandler: ExpoAppDelegateSubscriberRepository.getSubscriberOfType(FileSystemBackgroundSessionHandler.self)
+   )
+   private lazy var taskHandlersManager = EXTaskHandlersManager()
+-  private lazy var resourceManager = PHAssetResourceManager()
+ 
+   private lazy var backgroundSession = createUrlSession(type: .background, delegate: sessionTaskDispatcher)
+   private lazy var foregroundSession = createUrlSession(type: .foreground, delegate: sessionTaskDispatcher)
+@@ -46,8 +44,6 @@ public final class FileSystemLegacyModule: Module {
+       switch url.scheme {
+       case "file":
+         EXFileSystemLocalFileHandler.getInfoForFile(url, withOptions: optionsDict, resolver: promise.resolver, rejecter: promise.legacyRejecter)
+-      case "assets-library", "ph":
+-        EXFileSystemAssetLibraryHandler.getInfoForFile(url, withOptions: optionsDict, resolver: promise.resolver, rejecter: promise.legacyRejecter)
+       default:
+         throw UnsupportedSchemeException(url.scheme)
+       }
+@@ -108,18 +104,11 @@ public final class FileSystemLegacyModule: Module {
+     AsyncFunction("copyAsync") { (options: RelocatingOptions, promise: Promise) in
+       let (fromUrl, toUrl) = try options.asTuple()
+ 
+-      if isPHAsset(path: fromUrl.absoluteString) {
+-        copyPHAsset(fromUrl: fromUrl, toUrl: toUrl, with: resourceManager, promise: promise)
+-        return
+-      }
+-
+       try ensurePathPermission(appContext, path: fromUrl.path, flag: .read)
+       try ensurePathPermission(appContext, path: toUrl.path, flag: .write)
+ 
+       if fromUrl.scheme == "file" {
+         EXFileSystemLocalFileHandler.copy(from: fromUrl, to: toUrl, resolver: promise.resolver, rejecter: promise.legacyRejecter)
+-      } else if ["ph", "assets-library"].contains(fromUrl.scheme) {
+-        EXFileSystemAssetLibraryHandler.copy(from: fromUrl, to: toUrl, resolver: promise.resolver, rejecter: promise.legacyRejecter)
+       } else {
+         throw InvalidFileUrlException(fromUrl)
+       }
