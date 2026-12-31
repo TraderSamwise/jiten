@@ -377,8 +377,9 @@ export interface KnownSurfaces {
 
 const NOTHING_KNOWN: KnownSurfaces = { isForm: () => false, isCommon: () => false };
 
-/** Two kana that look like a word before ない and こと: 時間|が|ない is no がな, 大事|は|ない no はな and 彼女|の|こと no のこ. */
-const CUTS_NAI_OR_KOTO = /^(?:[はが]な(?=い|く(?!て?る)|か[っろ]|け[れり])|のこ(?=と))/;
+/** Kana that look like a word around ない and こと: 時間|が|ない is no がな, 大事|は|ない no はな, 彼女|の|こと no のこ and ない|です no ないで. */
+const CUTS_NAI_OR_KOTO =
+  /^(?:ないで(?=す(?![まみむめん]))|[はが]な(?=い|く(?!て?る)|か[っろ]|け[れり])|のこ(?=と))/;
 
 /** How many kana an ending has at most before the split need not look for it, なければ. */
 const LONGEST_ENDING = 5;
@@ -453,7 +454,7 @@ export function segmentRun(
   const startsOfForm = (last: number): number[] => {
     const from = kanjiRunStart[last];
     for (let at = last - 1; at >= Math.max(from, last - 3); at--)
-      if (known.isCommon(text.slice(at, last + 1))) return [from];
+      if (isWord(text.slice(at, last + 1), "", "")) return [from];
     return from === last ? [from] : [from, last];
   };
 
@@ -1059,7 +1060,10 @@ export async function analyseHtmlForBookmarks(
     // Nor is いるか in 人がいるか, which else is cut into がい 害 and るか.
     if (isSeveralWordsInKana(surface) || surface === "いるか") return true;
     if (surface === "いるから") return !/[てで\p{Script=Han}]$/u.test(before);
-    if (surface.length === 2 && CUTS_NAI_OR_KOTO.test(surface + after)) return false;
+    if (surface.length <= 3 && CUTS_NAI_OR_KOTO.exec(surface + after)?.[0] === surface)
+      return false;
+    // 脛 in 熱はないで|すね.
+    if (before === "で" && /^す[かがけねよ]$/.test(surface)) return false;
     if (
       (mataAndWord(surface) || mayBeCutBehindLetter(surface)) &&
       isSeveralWordsHere(surface, before, after)
@@ -1209,13 +1213,19 @@ export async function analyseHtmlForBookmarks(
     }));
   };
 
+  const isFormOf = new Map<string, boolean>();
   const known: KnownSurfaces = {
-    isForm: (surface) =>
-      readingsOf(surface).some(
-        ({ reasons, entries: all }) =>
-          (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) &&
-          all.some((entry) => entryInflects(entry) && !isTagged(entry, ["exp"])),
-      ),
+    isForm: (surface) => {
+      const isForm =
+        isFormOf.get(surface) ??
+        readingsOf(surface).some(
+          ({ reasons, entries: all }) =>
+            (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) &&
+            all.some((entry) => entryInflects(entry) && !isTagged(entry, ["exp"])),
+        );
+      isFormOf.set(surface, isForm);
+      return isForm;
+    },
     isCommon: (surface) =>
       (wordRows.get(surface) ?? []).some((row) => commonEntryIds.has(row.entryId)),
   };
