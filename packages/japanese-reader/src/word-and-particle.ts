@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい".split(
     " ",
   ),
 );
@@ -141,9 +141,47 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
   return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
 }
 
+/** だけ and a question, これだけどうしても, and not だけど and これ. */
+const DAKE_AND_QUESTION =
+  /^けど(?:こ(?![れのこんう])|う(?=[しせもやにかな]|い[うた])|れ|ん|の|ちら|っち)/;
+/** What stands behind the ending of a verb or adjective: 来た|らしい, ない|けど, ない|ように. */
+const BEHIND_ENDING = new RegExp(
+  "(?<=[ただ])らし[いくか]|(?<=[いただるくぐすつぬぶむう])(?:けれど|けど)|(?<=[いたるくぐすつぬぶむう])よう(?=[にだなで])",
+  "g",
+);
+/** Words in よう that are written in kana too: 必要, 重要, 同様, and 太陽 and 異様 where nothing is in front. */
+const WORD_IN_YOU = /(?:ひつ|じゅう|どう|(?:^|[^\p{L}]|の)た?い)$/u;
+/** ったらしい is a word of its own in 長ったらしい, and not in だったらしい. */
+const PAST_IN_KANA = /[だかあない]った$/;
+
+/**
+ * Whether a span begins or ends inside らしい, けど or よう behind an ending, or runs from the ending into よう:
+ * ら of 終わったらしい is no たら, and ないよう before に is not 内容. A span in kana may be a word that only
+ * looks so, あたらしい, so one that holds all of らしい or けど stays.
+ */
+function cutsWordBehindEnding(text: string, start: number, end: number): boolean {
+  const from = Math.max(0, start - 3);
+  const inKana = /^[ぁ-ゖー]+$/.test(text.slice(start, end));
+  for (const match of text.slice(from, end + 3).matchAll(BEHIND_ENDING)) {
+    const at = from + match.index;
+    const behind = at + match[0].length;
+    const front = text.slice(0, at);
+    if (match[0] === "よう" && WORD_IN_YOU.test(front)) continue;
+    if (front.endsWith("だ") && DAKE_AND_QUESTION.test(text.slice(at))) continue;
+    if (start > at && start < behind) return true;
+    if (start >= at || end <= at) continue;
+    if (match[0] === "よう" ? inKana : end < behind || PAST_IN_KANA.test(front)) return true;
+  }
+  return false;
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
-  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+  return (
+    reachesIntoQuotedPronoun(text, start, end) ||
+    cutsNounBeforeNai(text, start, end) ||
+    cutsWordBehindEnding(text, start, end)
+  );
 }
 
 const NOUN_IN_FRONT = new RegExp(
@@ -152,7 +190,7 @@ const NOUN_IN_FRONT = new RegExp(
 
 /** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
 export function isParticleBehindNoun(text: string, at: number): boolean {
-  return /[はがもにでと]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
+  return /[はがもにでとの]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
 }
 
 function wordBeforeParticle(text: string): string | null {
