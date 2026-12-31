@@ -2721,8 +2721,6 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 
 **Still wrong:**
 
-- **何時から, 何時まで, 何時頃, 何時ごろ and 何時か are いつから and so on**, on a tap and on the page. The dictionary has each as a word with いつ, and
-  only 何時から with なんじ as well, in an entry of its own that is second. In Tatoeba 何時から is なんじから in 13 of the 15 places that its index has.
 - **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
   dictionary has 162 more counter rows. **To be counted again with it.**
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
@@ -2735,6 +2733,65 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
   話 in 何話した.
 - **何分 as なんぷん first.** All 15 in Tatoeba are, but some 22 of 29 in the books are なにぶん, 何分よろしく.
 - **To refuse a name only where it would win.** 山田先生 stays 田 then, as 田先 never wins and still ends the walk.
+
+### A rare word gives way to a common one that begins inside it
+
+2026-12-31, JTN-261. 今彼女と会う had 今彼 いまかれ, "present boyfriend", and 女, 日本文化 日本文 and 化, and 雨降ってる 雨降 あめふらし, a sea slug. The page and a tap both
+take the longest word, and names asked already whether the next word cuts them. Now a word does as well (`isRareWordCutByWord`), with
+the same `isCutByWord`: a common word or verb begins inside it and runs on, and is not cut itself. It is asked only where
+
+- **the word is not marked as common**, 今彼 but not 今晩;
+- **it has no number**, as 二時 in 二時間 has rules of its own;
+- **what is left in front is a word**, 今 of 今彼女. 瀕 of 瀕死者 is none;
+- **no する, すぎる, たち, そう, って or particle follows**: 産出しやすい, 級友たち, 門限って, 阿母さん.
+
+Counted in all 249,030 sentences of Tatoeba and in every fifth sentence of the books. The rule can touch 6,398 contexts, and in 705 the reader had
+the rare word:
+
+|                                           | Tatoeba | books |
+| ----------------------------------------- | ------: | ----: |
+| places that change                        |     356 |   235 |
+| the page changes                          |     309 |   223 |
+| automatic taps won by the index, and lost | 419, 36 |       |
+| the same in word mode                     | 426, 36 |       |
+| drags that change                         |     309 |   221 |
+
+Of 100 changes in the books, drawn at random and read, 74 are better, 16 worse and 10 neither. In lines with four kanji in a row a tap makes 159.4 queries
+for 159.2 and takes 43.4 ms at the median for 43.2, both versions in turn on a loaded machine.
+
+**Accepted, by name:**
+
+- **The 18 places that the index calls lost.** Ten are no worse, 楽観|主義者, 平等|主義者, 創造|論者, 近代|科学技術, 火災|警報機, 総|売上高 and 毎|食後. Worse are 赤紫色,
+  東大卒, 英仏語, 吹奏楽隊, 流水中, 空文化 and 所出よう. They have the form of 今彼女: one kanji, and a common word of two.
+- **In the books**: 弾性的, 敵陣中, 晩食後, 農学士, 無電機, 旗本格, 猟奇病, 有明月, 金銀座, 東海道筋, 別所信濃守, 委細かまわず, 乗組ませて and 疝気持. Old prose puts more words of kanji
+  side by side.
+
+**Still wrong:**
+
+- **A common word is not refused**, 今朝 in 今朝食を食べた, 全人 in 全人類 and 今日 in 今日本語を. See the first of the rejected.
+- **スペイン風 in スペイン風煮込み** is the flu, as the dictionary spells it so too, and 今次の電車 has 今次. No word cuts either.
+- **A tap answers with the end of the word before**, 子達 in 男の子達 and 食前 in 朝食前: 555 places in the index of Tatoeba. The page reads from left to right
+  and has none of it. That is JTN-269.
+
+**何時から and 何時まで** are about the hour now (`beginsWithHourAndParticle`): なんじから is first and いつから second, and 何時まで is 何時 and まで, as the
+dictionary has no なんじまで. In Tatoeba's index 何時から is なんじから in 13 of 15 places and 何時まで なんじまで in 6, いつまで in 1 and not told in 3. いつ stays
+in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. Two places in the books are wrong now, 何時から江戸へ and 何時までお芝居を.
+Left as they are:
+
+| phrase   | places | なんじ in Tatoeba            | in the books             |
+| -------- | -----: | ---------------------------- | ------------------------ |
+| 何時か   |     16 | 8 of 9, 今何時か分かりますか | 2 of 7, mostly いつか    |
+| 何時ごろ |     13 | the index has 3, all read so | all 3                    |
+| 何時頃   |      6 | the index has 1 of each      | one has いつごろ over it |
+
+**Rejected:**
+
+- **The same for common words.** It mends 86 places of Tatoeba and breaks 330: 昨日|食べた has 日食, 仕事|がある 事がある, 正午|前 午前, 彼女|のこと 女のこ and 来週|休み 週休. For
+  words with 今 alone it is 9 to 6. A cutter longer than the word, 日曜日 for 毎日, is no better, 10 to 107. **今晩ご飯, 今夏休み, 今期間限定 and 腰痛くて stay so**: 今晩, 今夏, 今期 and
+  腰痛 are common, and none of the four phrases is in a text here.
+- **Any common word over the end, though it is cut itself**, 302 mended and 203 broken, where the rule had 299 and 98 before its exceptions.
+- **To tell 赤紫色 and 東大卒 from 今彼女** by the length of the parts, by what is left behind or by their level. Nothing does, and there is no list of
+  words for it.
 
 ### A particle does not begin a word that the next character knows better
 
@@ -3076,7 +3133,7 @@ phrase begins or ends between two kanji.
 - 他人がましい is 他人, が and まし, and was 人がましい. 抵抗しがたい is し and が, and was 抗しがたい. The dictionary has neither whole.
 - は in ディーラーはこの中古 is 箱, once この中 is refused in 中古, and が in ことがよい人間 通い, once よい人 is.
 
-**Not mended:** a cut between words of kanji only, 今人気 as 今人, and a word that begins in the kana end of another, くま in 夜遅くまで.
+**Not mended:** a cut between words of kanji only, 今人気 as 今人, until JTN-261, and a word that begins in the kana end of another, くま in 夜遅くまで.
 
 **Rejected:**
 

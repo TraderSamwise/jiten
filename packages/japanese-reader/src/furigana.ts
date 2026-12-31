@@ -1993,9 +1993,9 @@ function isCutFrom(
   return false;
 }
 
-/** する, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
+/** する, すぎる, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
 const GOES_ON_BEHIND_NOUN =
-  /^(?:し|する|すれ|すべ|せ[ずぬよ]|達|たち|そう|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
+  /^(?:し|する|すれ|すべ|すぎ|せ[ずぬよ]|達|たち|そう|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 
 /** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
 function mayBeCutByWord(word: string, text: string): boolean {
