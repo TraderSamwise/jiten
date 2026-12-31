@@ -74,6 +74,12 @@ async function main() {
 
   audioDb.close();
 
+  // Another version makes every app download the file again.
+  if (insertCount === 0) {
+    console.log("Nothing was added, so the audio keeps its version.");
+    return;
+  }
+
   // Update manifest with new audio size
   const audioStats = fs.statSync(AUDIO_DB_PATH);
   const manifestPath = path.join(ASSETS_DIR, "dict-manifest.json");
