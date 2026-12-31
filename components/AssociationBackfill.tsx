@@ -5,22 +5,22 @@ import { runAssociationBackfill } from "@/db/association-backfill";
 
 /**
  * Headless: populates the personal primitive-association index once, when both the user
- * DB and the strokes tier are ready. Best-effort — a failure never blocks the app.
+ * DB and the primitives of the course are ready. Best-effort — a failure never blocks the app.
  */
 export function AssociationBackfill() {
   const userDb = useUserDb();
-  const { strokesDb } = useDatabase();
+  const courseDb = useDatabase().course?.db;
 
   useEffect(() => {
-    if (!userDb || !strokesDb) return;
+    if (!userDb || !courseDb) return;
     let cancelled = false;
-    runAssociationBackfill(userDb, strokesDb).catch((e) => {
+    runAssociationBackfill(userDb, courseDb).catch((e) => {
       if (!cancelled) console.warn("[AssociationBackfill] failed:", String(e));
     });
     return () => {
       cancelled = true;
     };
-  }, [userDb, strokesDb]);
+  }, [userDb, courseDb]);
 
   return null;
 }

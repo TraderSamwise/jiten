@@ -61,11 +61,11 @@ async function on<T>(device: Device, work: () => Promise<T>): Promise<T> {
 
 async function addDevice(
   kind: "web" | "native" | "old" = "web",
-  { fastBy = 0, owner = "me" as string | null } = {},
+  { fastBy = 0, owner = "me" as string | null, db: existing = null as WrappedUserDb | null } = {},
 ): Promise<Device> {
   vi.resetModules(); // the engine keeps what it knows of the server by device
   const { sync } = await import("@/db/sync-engine");
-  const db = kind === "native" ? createNativeTestDb() : createTestDb();
+  const db = existing ?? (kind === "native" ? createNativeTestDb() : createTestDb());
   if (owner) await setDataOwner(db, owner);
   let left = 0;
   const client = overNetwork(connect(server, () => left-- <= 0));
@@ -93,7 +93,7 @@ async function practise(device: Device, id: string) {
   pass(2 * MINUTE);
   await on(device, async () => {
     const kind = { sessionId: id, practiceMode: "flashcard" as const };
-    await logPracticeEvent(db, { ...kind, entryId: 1, correct: true });
+    await logPracticeEvent(db, { ...kind, entryId: 1, correct: true, resetHour: 3 });
     await logSessionSummary(db, {
       ...{ ...kind, listId: "l", startedAt, durationMs: 2 * MINUTE },
       ...{ totalItems: 1, correctCount: 1 },
@@ -572,17 +572,51 @@ it("a history restored after a sync that failed reaches the server", async () =>
   await expectEverywhere([a, b], ["old"]);
 });
 
-it("a device that has synced before is not taken for a new one when it signs in", async () => {
-  const [a, b] = [await addDevice(), await addDevice()];
-  await practise(a, "a");
-  await settle(a, b);
-  await clear(a);
-  await a.sync();
-  // What earlier builds noted if the session ended while a question was open.
-  await b.db.runAsync("UPDATE sync_meta SET value = 'local' WHERE key = 'data_owner'");
-  await changeDataOwner(b.db, "me", async () => {});
-  await settle(b, a);
-  await expectEverywhere([a, b], []);
+describe("on devices with a history from an account of another instance", () => {
+  /** As every build before this one noted the owner. The device then goes on with `server`. */
+  const signIn = async ({ db }: Device) => {
+    await db.runAsync("UPDATE sync_meta SET value = 'me' WHERE key = 'data_owner'");
+    await changeDataOwner(db, "me", async () => {});
+    return addDevice("web", { db, owner: null });
+  };
+
+  it("sends all of it, and heeds no clearing that was never sent", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "a");
+    await settle(a, b);
+    await clear(b, { online: false });
+    server = createSyncServer(() => time);
+    const [newA, newB] = [await signIn(a), await signIn(b)];
+    await settle(newB, newA);
+    await expectEverywhere([newA, newB], ["a"]);
+    await clear(newA);
+    await settle(newA, newB);
+    await expectEverywhere([newA, newB], []);
+  });
+
+  it.each(["first", "last"])(
+    "has a session once that was put back, if the device that did not know signs in %s",
+    async (order) => {
+      const [a, b] = [await addDevice(), await addDevice()];
+      await practise(a, "old");
+      await settle(a, b);
+      const file = await backUp(a);
+      await clear(a);
+      await restore(a, file);
+      await a.sync();
+      expect(await a.db.getAllAsync("SELECT id FROM practice_sessions")).toEqual([
+        { id: expect.stringMatching(/^spared:/) },
+      ]);
+      server = createSyncServer(() => time);
+      const devices = [];
+      for (const device of order === "first" ? [b, a] : [a, b]) {
+        devices.push(await signIn(device));
+        await devices[devices.length - 1].sync();
+      }
+      await settle(...devices);
+      await expectEverywhere(devices, ["old"]);
+    },
+  );
 });
 
 describe("after a sync that could not send anything", () => {

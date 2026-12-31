@@ -32,9 +32,54 @@ const DIGIT_TO_KANJI: Record<string, string> = {
   "９": "九",
 };
 
+export const NUMERAL = /[0-9０-９〇一二三四五六七八九十百千万億]/;
+/** 何, 数 and 幾 stand for a digit, 十何人 and 数十人. */
+export const isOfNumber = (char: string) => /[何数數幾]/.test(char) || NUMERAL.test(char);
+
 /** A page writes ３日 as often as 三日, and the dictionaries only carry one. */
 export function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9０-９]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
+}
+
+/** Digits by place as a number is said: 2003 and 二〇〇三 as 二千三. Null for 007. */
+function placesInKanji(run: string, next = ""): string | null {
+  const digits = normalizeDigitsToKanji(run);
+  if (digits.startsWith("〇") || digits.length > 12) return null;
+  let number = "";
+  for (let end = digits.length, power = 0; end > 0; end -= 4, power++) {
+    const group = digits.slice(Math.max(0, end - 4), end);
+    const said = [...group]
+      .map((digit, i) => {
+        const unit = ["", "十", "百", "千"][group.length - 1 - i];
+        if (digit === "〇") return "";
+        return digit === "一" && unit ? unit : digit + unit;
+      })
+      .join("");
+    // 1000万 is いっせんまん, though 1000 is せん and 1500万 せんごひゃくまん.
+    const isCounted = power > 0 || /[万億]/.test(next);
+    const full = isCounted ? said.replace(/^千$/, "一千") : said;
+    if (said) number = full + ["", "万", "億"][power] + number;
+  }
+  return number;
+}
+
+/**
+ * A number in kanji as it is said, however the page writes it: 1,500 and 一五〇〇 as 千五百, 3万 as
+ * 三万. Null if it is none, or may be two: 二三 is two or three, but 一九四五 a year.
+ */
+export function numberInKanji(written: string): string | null {
+  const plain = written.replace(
+    /(?<![0-9０-９,，])[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９,，])/g,
+    (groups) => groups.replace(/[,，]/g, ""),
+  );
+  const number = /^[一二三四五六七八九]{4}$/.test(plain)
+    ? placesInKanji(plain)
+    : plain.replace(
+        /[0-9０-９]+|[一二三四五六七八九]*〇[〇一二三四五六七八九]*/g,
+        (run, at: number) => placesInKanji(run, plain[at + run.length]) ?? "?",
+      );
+  if (!number || /^[万億]|兆/.test(number)) return null;
+  return kanjiNumeralReading(number) === null ? null : number;
 }
 
 const DIGITS: Record<string, string> = {

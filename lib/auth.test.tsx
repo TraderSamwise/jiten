@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
-import { renderHook } from "@testing-library/react";
+import React from "react";
+import { render, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   clerk: { isLoaded: true, isSignedIn: true, userId: "ann" as string | null | undefined },
   signOut: async () => {},
+  env: { CLERK_PUBLISHABLE_KEY: "key" },
+  /** What Clerk is given to keep its session in. */
+  sessions: null as any,
+  secureStore: new Map<string, string>(),
 }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
@@ -14,18 +19,27 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
     removeItem: async (key: string) => void h.storage.delete(key),
   },
 }));
-vi.mock("./env", () => ({ env: { CLERK_PUBLISHABLE_KEY: "key" } }));
-vi.mock("@/lib/env", () => ({ env: { CLERK_PUBLISHABLE_KEY: "key" } }));
-vi.mock("@clerk/clerk-expo/token-cache", () => ({ tokenCache: {} }));
+vi.mock("./env", () => ({ env: h.env }));
+vi.mock("@/lib/env", () => ({ env: h.env }));
+vi.mock("@clerk/clerk-expo/token-cache", () => ({
+  tokenCache: {
+    getToken: async (name: string) => h.secureStore.get(name) ?? null,
+    saveToken: async (name: string, token: string) => {
+      // As expo-secure-store has it.
+      if (!/^[\w.-]+$/.test(name)) throw new Error("Invalid key provided to SecureStore.");
+      h.secureStore.set(name, token);
+    },
+  },
+}));
 vi.mock("@clerk/clerk-expo", () => ({
-  ClerkProvider: () => null,
+  ClerkProvider: (props: any) => ((h.sessions = props.tokenCache), null),
   useUser: () => ({ user: null }),
   useClerk: () => ({}),
   useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => null }),
 }));
 
-import { useAuth } from "./auth";
-import { getTursoToken } from "./turso-token";
+import { AuthProvider, useAuth } from "./auth";
+import { getCloudAccess } from "./turso-token";
 
 const KEY = "turso_token_ann";
 
@@ -57,12 +71,12 @@ it("does not store a token that was asked for before the sign-out", async () => 
   h.storage.delete(KEY);
   let answer!: (response: Response) => void;
   vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
-  const token = getTursoToken("ann", async () => "session", "");
+  const access = getCloudAccess("ann", async () => "session", "");
   await vi.waitFor(() => expect(answer).toBeDefined());
   const { result } = renderHook(() => useAuth());
   await result.current.signOut();
-  answer(new Response(JSON.stringify({ jwt: "late" })));
-  await token;
+  answer(new Response(JSON.stringify({ jwt: "late", url: "libsql://ann" })));
+  await access;
   expect(h.storage.has(KEY)).toBe(false);
 });
 
@@ -77,4 +91,31 @@ it("keeps it while the session is out of reach or ends by itself", async () => {
     rerender();
   }
   expect(h.storage.has(KEY)).toBe(true);
+});
+
+it("keeps a session of Clerk's to the instance that it is from", async () => {
+  const NAME = "__clerk_client_jwt";
+  const setInstance = (host: string) =>
+    (h.env.CLERK_PUBLISHABLE_KEY = `pk_test_${btoa(`${host}$`)}`);
+  // As builds that knew one instance stored it.
+  h.secureStore.set(NAME, "of an older build");
+  render(<AuthProvider>{null}</AuthProvider>);
+  setInstance("some-name-12.clerk.accounts.dev");
+  expect(await h.sessions.getToken(NAME)).toBeNull();
+  await h.sessions.saveToken(NAME, "development");
+  setInstance("clerk.example.com");
+  expect(await h.sessions.getToken(NAME)).toBeNull();
+  await h.sessions.saveToken(NAME, "production");
+  expect(await h.sessions.getToken(NAME)).toBe("production");
+  setInstance("some-name-12.clerk.accounts.dev");
+  expect(await h.sessions.getToken(NAME)).toBe("development");
+});
+
+it("keeps no flags of the account for a start without a connection", async () => {
+  h.storage.set("account-flags", "{}");
+  const { result } = renderHook(() => useAuth());
+  let during = true;
+  h.signOut = async () => void (during = h.storage.has("account-flags"));
+  await result.current.signOut();
+  expect(during).toBe(false);
 });

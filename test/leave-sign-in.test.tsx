@@ -49,6 +49,8 @@ vi.mock("@clerk/clerk-expo", async () => {
       const userId = useSyncExternalStore(h.subscribe, () => h.user);
       return { isLoaded: true, isSignedIn: !!userId, userId };
     },
+    useUser: () => ({ user: null }),
+    useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
     useSignIn: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignIn()),
     useSignUp: () => (h.clerkKey ? { isLoaded: true } : clerk.useSignUp()),
   };
@@ -100,6 +102,7 @@ vi.mock("@/lib/confirm", () => ({ confirm: async () => true }));
 vi.mock("@/lib/sentry", () => ({ initSentry() {}, setSentryUser() {}, captureException() {} }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
+  AppState: { addEventListener: () => ({ remove() {} }) },
   View: passThrough,
   KeyboardAvoidingView: passThrough,
   TextInput: nothing,

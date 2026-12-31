@@ -2,7 +2,7 @@
 
 /** The articles in the library, on each platform: the real screen, cards and database. */
 import React, { useEffect } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
@@ -70,6 +70,7 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
 import LibraryScreen from "@/app/(tabs)/reader/index";
+import { useFlagsStore } from "@/stores/flags";
 
 const add = (id: string, source: string, saved = 1) => {
   const now = new Date().toISOString();
@@ -180,4 +181,17 @@ it("keeps the switch on an iPhone that has no articles", async () => {
   render(library());
   fireEvent.click(await screen.findByText("Articles"));
   expect(screen.getByText(/No articles yet/)).toBeTruthy();
+});
+
+it("offers Syosetu only with its flag, and keeps a saved novel without it", async () => {
+  await add("novel", "syosetu");
+  render(library());
+  await screen.findByTestId("novel");
+  expect(document.body.textContent).not.toMatch(/syosetu/i);
+  tap("novel", "題 novel");
+  expect(h.push).toHaveBeenCalledWith("/reader/novel");
+  act(() => useFlagsStore.setState({ account: ["syosetu"] }));
+  expect(screen.getAllByText(/syosetu/i)).toHaveLength(2);
+  act(() => useFlagsStore.setState({ account: [] }));
+  expect(screen.queryByText(/syosetu/i)).toBeNull();
 });

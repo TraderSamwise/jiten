@@ -1,11 +1,21 @@
 import {
   aozoraXhtmlToText,
   hasAozoraMarkup,
+  noteBlockLines,
+  noteFormatting,
   showAozoraMarkup,
   stripAozoraBoilerplate,
 } from "./aozora-parser";
-import { hasReadings, readLine, shownLength, type Piece, type TextFormat } from "./book-notation";
+import {
+  hasReadings,
+  readLine,
+  shownLength,
+  textOf,
+  type Piece,
+  type TextFormat,
+} from "./book-notation";
 import { keepBookMarkup } from "./html-text";
+import { isInsidePair } from "./japanese-text";
 
 export type BookFormat = TextFormat | "html";
 
@@ -125,10 +135,40 @@ export function storedText(source: string, rawContent: string) {
   const isDownload = source === "aozora";
   const text = isDownload ? aozoraXhtmlToText(rawContent) : rawContent;
   const format: TextFormat = hasAozoraMarkup(text) ? "aozora" : "plain";
-  const strip =
-    format === "aozora" &&
-    (!isDownload || hasAozoraMarkup(aozoraXhtmlToText(rawContent, { gaijiNotes: false })));
-  return { text: strip ? stripAozoraBoilerplate(text) : text, format };
+  return {
+    text: isStripped(source, rawContent, format) ? stripAozoraBoilerplate(text) : text,
+    format,
+  };
+}
+
+function isStripped(source: string, rawContent: string, format: TextFormat): boolean {
+  if (format !== "aozora") return false;
+  if (source !== "aozora") return true;
+  return hasAozoraMarkup(aozoraXhtmlToText(rawContent, { gaijiNotes: false }));
+}
+
+/** What the page shows of a text, a line for each that is not blank. */
+function textShown({ rawText, format, lines }: TextModel): string {
+  return lines
+    .map(({ index }) => {
+      const end = rawText.indexOf("\n", index);
+      const line = rawText.slice(index, end < 0 ? rawText.length : end);
+      return textOf(readLine(line, format as TextFormat));
+    })
+    .join("\n");
+}
+
+/**
+ * A download that is shown as text, with notes on its layout. They are no part of what is
+ * shown, so where they would change that, as before a 《 or after a ※, the text goes without.
+ */
+function withLayout(model: TextModel, rawContent: string): TextModel {
+  const noted = noteFormatting(rawContent);
+  if (noted === rawContent) return model;
+  const text = aozoraXhtmlToText(noted);
+  const isCut = isStripped("aozora", rawContent, model.format as TextFormat);
+  const shown = parseBookContent(isCut ? stripAozoraBoilerplate(text) : text, "aozora");
+  return textShown(shown) === textShown(model) ? shown : model;
 }
 
 /** The text of a book as it is stored, in the form its places are counted in. */
@@ -139,9 +179,10 @@ export function parseStoredBook(source: string, rawContent: string): TextModel {
     return parseBookContent(showAozoraMarkup(storedMarkup(rawContent)), "html");
   // What comes from a web page has each reading marked, so any other bracket is text.
   if (source === "syosetu" || source === "article")
-    return parseBookContent(rawContent, hasReadings(rawContent) ? "marked" : "plain");
+    return parseBookContent(rawContent, hasReadings(rawContent, "marked") ? "marked" : "plain");
   const { text, format } = storedText(source, rawContent);
-  return parseBookContent(text, format);
+  if (source === "aozora") return withLayout(parseBookContent(text, format), rawContent);
+  return parseBookContent(format === "aozora" ? noteBlockLines(text) : text, format);
 }
 
 /** The number of the last line of which this is true, as it is of all before it, or -1. */
@@ -327,6 +368,8 @@ function cutAt(
   if (place >= totalChars) return { index: rawText.length, place: totalChars };
 
   const index = rawIndexOf(model, place);
+  if (isInsidePair(rawText, index))
+    return cutAt(model, edge === "end" ? place + 1 : place - 1, edge, longest);
   if (format === "html") return { index, place };
 
   const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;

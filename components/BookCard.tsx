@@ -3,6 +3,7 @@ import { View, Image } from "react-native";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ProgressBar";
 import type { Book } from "@/db/types";
+import { useFeature } from "@/stores/flags";
 
 interface BookCardProps {
   book: Book;
@@ -18,6 +19,8 @@ function formatDomain(url: string): string {
 }
 
 export const BookCard = React.memo(function BookCard({ book, onPress }: BookCardProps) {
+  const hasSyosetu = useFeature("syosetu");
+  const isSourceShown = book.source !== "article" && (book.source !== "syosetu" || hasSyosetu);
   const progress = book.readComplete
     ? 100
     : book.totalChars > 0
@@ -60,7 +63,7 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
             <CardDescription className="text-xs">{lastRead}</CardDescription>
           </View>
         )}
-        {book.source !== "article" && (
+        {isSourceShown && (
           <View className="rounded-full bg-muted px-2 py-0.5">
             <CardDescription className="text-xs capitalize">{book.source}</CardDescription>
           </View>

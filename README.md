@@ -16,12 +16,12 @@ offline, with optional encrypted cloud sync across devices.
   deinflection for conjugated verbs/adjectives and proper-noun (name) lookup.
 - **Ebook reader** — vertical right-to-left (`vertical-rl`) pagination in a WebView,
   interactive furigana, tap-to-lookup, and streaming pagination for long books.
-  Sources: Aozora Bunko (public-domain literature), Syosetu (web novels), and `.txt` import.
+  Sources: Aozora Bunko (public-domain literature) and `.txt` import.
 - **JLPT-aware furigana** — per-word ruby annotations filtered by the JLPT levels you've
   learned, using a word-level classification of every common JMdict entry.
 - **Study / SRS** — spaced-repetition flashcards (FSRS algorithm) for vocabulary and kanji,
   with custom lists and review statistics.
-- **Kanji tools** — stroke-order, radical search, and primitive-based mnemonic study.
+- **Kanji tools** — stroke-order, radical search, and your own mnemonic stories.
 - **Mini-games** — typing, connection, and two games built on AI-generated sentences:
   Read in Context (type the reading of a word in a sentence) and Fill in the Blank
   (choose which of your words completes a sentence).
@@ -78,12 +78,12 @@ Attribution for all bundled data and assets is in
 Sync and the AI-assisted features are disabled unless you supply your own credentials.
 Nothing is hardcoded — every secret is read from the environment at runtime.
 
-| Feature                                                   | What you need                                                                                                                                                                             |
-| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth + sync                                               | A [Clerk](https://clerk.com) app and a [Turso](https://turso.tech) org (`EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`, `EXPO_PUBLIC_TURSO_ORG`, server-side `CLERK_SECRET_KEY` / `TURSO_API_TOKEN`) |
-| AI mnemonics, reader-explain, example + context sentences | An OpenAI API key on the backend, and a libSQL database for its usage limits (`TURSO_QUOTA_DB_URL` / `TURSO_QUOTA_DB_TOKEN`)                                                              |
-| Pronunciation audio (build)                               | A Google Cloud TTS key (`GOOGLE_TTS_API_KEY`)                                                                                                                                             |
-| Error reporting                                           | A Sentry DSN (`EXPO_PUBLIC_SENTRY_DSN`)                                                                                                                                                   |
+| Feature                                                   | What you need                                                                                                                                                                                                                                       |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth + sync                                               | A [Clerk](https://clerk.com) app and a [Turso](https://turso.tech) org (`EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`, `EXPO_PUBLIC_API_BASE_URL`, server-side `CLERK_SECRET_KEY` / `CLERK_WEBHOOK_SECRET` / `TURSO_ORG` / `TURSO_GROUP` / `TURSO_API_TOKEN`) |
+| AI mnemonics, reader-explain, example + context sentences | An OpenAI API key on the backend, and a libSQL database for its usage limits (`TURSO_QUOTA_DB_URL` / `TURSO_QUOTA_DB_TOKEN`)                                                                                                                        |
+| Pronunciation audio (build)                               | A Google Cloud TTS key (`GOOGLE_TTS_API_KEY`)                                                                                                                                                                                                       |
+| Error reporting                                           | A Sentry DSN (`EXPO_PUBLIC_SENTRY_DSN`)                                                                                                                                                                                                             |
 
 See [Cloud Sync](docs/ARCHITECTURE.md#cloud-sync) in the architecture doc for the full
 backend design. The `api/` and `server/` directories contain the reference backend

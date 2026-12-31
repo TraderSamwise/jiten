@@ -10,6 +10,7 @@ import { captureException } from "@/lib/sentry";
 import { webHeaderStyle } from "@/lib/navigation";
 import { markSessionNavigated } from "@/lib/session-navigation";
 import { SyncButton } from "@/components/SyncButton";
+import { useFeature } from "@/stores/flags";
 
 export { ErrorBoundary } from "@/components/ErrorBoundary";
 
@@ -18,6 +19,7 @@ const isWeb = Platform.OS === "web";
 export default function TabLayout() {
   const userDb = useUserDb();
   const router = useRouter();
+  const hasRtk = useFeature("rtk");
 
   useEffect(() => {
     if (!userDb) return;
@@ -32,7 +34,8 @@ export default function TabLayout() {
     return () => {
       current = false;
     };
-  }, [userDb]);
+    // The lists are others without the course.
+  }, [userDb, hasRtk]);
 
   // Note: the has-navbar body class (web tab bar backdrop) is toggled in
   // AuthGate (_layout.tsx) based on auth state, not here.
@@ -107,6 +110,7 @@ export default function TabLayout() {
           name="learn"
           options={{
             title: "Learn",
+            href: hasRtk ? undefined : null,
             headerShown: false,
             tabBarIcon: ({ color, size }) => <GraduationCap color={color} size={size} />,
           }}

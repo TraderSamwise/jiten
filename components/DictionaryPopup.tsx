@@ -210,12 +210,16 @@ function formatDeinflectReasons(reasons: string[]): string {
 
 /**
  * The chips beside the headword: how the surface was inflected, and — when the
- * entry is spelled differently from the page — what the page actually wrote.
+ * entry is spelled differently from the page — what the page actually wrote. A
+ * count of the entry has its reading there: 18歳 じゅうはっさい.
  */
 function renderMatchMeta(result: LookupResult, entry: DictEntry): React.ReactNode {
   const reasons = result.deinflectReasons;
   const written = pageSpellingNote([...entry.kanji, ...entry.kana], result.matchedText, reasons);
-  if (reasons.length === 0 && !written) return null;
+  const note = result.countReading
+    ? `${result.matchedText} ${result.countReading}`
+    : written && `written ${written}`;
+  if (reasons.length === 0 && !note) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-1.5">
       {reasons.length > 0 && (
@@ -223,9 +227,9 @@ function renderMatchMeta(result: LookupResult, entry: DictEntry): React.ReactNod
           <Text className="text-xs text-muted-foreground">{formatDeinflectReasons(reasons)}</Text>
         </View>
       )}
-      {written && (
+      {note && (
         <View className="rounded-md bg-muted px-2 py-1">
-          <Text className="text-xs text-muted-foreground">{`written ${written}`}</Text>
+          <Text className="text-xs text-muted-foreground">{note}</Text>
         </View>
       )}
     </View>

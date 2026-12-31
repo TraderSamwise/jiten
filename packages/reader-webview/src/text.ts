@@ -1,6 +1,9 @@
+import { isJapanese } from "./japanese";
 import { state } from "./state";
 
 const READINGS = ["RT"];
+/** How much of the text around a drag goes with it. */
+const SELECTION_CONTEXT = 10;
 /** An `<rp>` holds the brackets a browser without ruby would show. None here does. */
 const NOT_TEXT = ["RT", "RP"];
 
@@ -138,6 +141,76 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
   return null;
 }
 
+/**
+ * Whether a rect sits on the column the reader is showing.
+ *
+ * Pagination keeps the neighbouring columns laid out and clipped, so a caret
+ * can resolve to text that is off-screen. The tap handler refuses those for the
+ * same reason: pinning a run nobody can see is pinning the wrong run.
+ */
+export function isOnVisiblePage(rect: DOMRect): boolean {
+  const pageRect = state.pageEl!.getBoundingClientRect();
+  const centre = (rect.left + rect.right) / 2;
+  return centre >= pageRect.left && centre <= pageRect.right;
+}
+
+/** The letter a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
+function letterBefore(node: Node, offset: number): Range | null {
+  const walker = textWalker(state.pageEl!);
+  walker.currentNode = node;
+  let end = offset;
+  while (end === 0) {
+    if (!walker.previousNode()) return null;
+    end = walker.currentNode.textContent!.length;
+  }
+  // Only the end of it, since a text node can be a whole book.
+  const from = Math.max(0, end - 16);
+  const text = walker.currentNode.textContent!.slice(from, end);
+  const start = text.search(/[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u);
+  if (!isJapanese(text, start)) return null;
+  const range = document.createRange();
+  range.setStart(walker.currentNode, from + start);
+  range.setEnd(walker.currentNode, end);
+  return range;
+}
+
+/**
+ * The character under a point, for a tap or a press. A caret is the nearest gap between two,
+ * so over the far half of a character it is the one behind it, which a drag wants. Punctuation
+ * has no word of its own: its far half stays with the one behind it.
+ */
+export function resolveCharacterAt(x: number, y: number): { node: Node; offset: number } | null {
+  const behind = resolveCaretAt(x, y);
+  const caret = document.caretRangeFromPoint(x, y);
+  const node = caret?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return behind;
+  // A long reading hangs over the characters beside its word.
+  if (document.elementFromPoint(x, y)?.closest("rt")) return behind;
+  const letter = letterBefore(node, caret!.startOffset);
+  if (!letter || !isOnVisiblePage(letter.getBoundingClientRect())) return behind;
+  if (distanceTo(letter, x, y) >= distanceTo(characterRange(behind), x, y)) return behind;
+  return { node: letter.startContainer, offset: letter.startOffset };
+}
+
+function characterRange(at: { node: Node; offset: number } | null): Range | null {
+  if (!at || at.offset >= at.node.textContent!.length) return null;
+  const range = document.createRange();
+  range.setStart(at.node, at.offset);
+  range.setEnd(at.node, at.offset + 1);
+  return range;
+}
+
+/**
+ * How far a point is from the middle of a character, if it is level with it and near its line.
+ * Boxes can overlap: that of a word with a long reading, or of a font wider than its line.
+ */
+function distanceTo(character: Range | null, x: number, y: number): number {
+  if (!character) return Infinity;
+  const { left, right, top, bottom, width } = character.getBoundingClientRect();
+  const [dx, dy] = [Math.abs(x - (left + right) / 2), Math.abs(y - (top + bottom) / 2)];
+  return y >= top && y < bottom && dx <= width ? Math.hypot(dx, dy) : Infinity;
+}
+
 function walkerSkipping(root: Node, tags: string[]): TreeWalker {
   return document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node: Node) {
@@ -260,55 +333,107 @@ export function getAbsRangeBounds(absStart: number, absEnd: number): AbsRangeBou
   };
 }
 
-// Extract text between absolute offsets
-export function getAbsText(absStart: number, absEnd: number): string {
-  const walker = textWalker(state.pageEl!);
-  let result = "";
-  let pos = 0;
-  while (walker.nextNode()) {
-    const t = walker.currentNode.textContent!;
-    const nodeEnd = pos + t.length;
-    if (nodeEnd > absStart && pos < absEnd) {
-      const s = Math.max(0, absStart - pos);
-      const e = Math.min(t.length, absEnd - pos);
-      result += t.slice(s, e);
+/** A cut by length can leave half of a kanji such as 𠮟, which would show as a broken character. */
+function withoutHalves(text: string): string {
+  return text.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+}
+
+/** The element whose box a text is in lines of: a paragraph, or a part of one set on its own line. */
+function blockOf(node: Node): Element | null {
+  let element = node.parentElement;
+  while (element && element !== state.pageEl) {
+    if (/^(block|flow-root|list-item|flex|grid|table)/.test(getComputedStyle(element).display)) {
+      return element;
     }
-    pos = nodeEnd;
-    if (pos >= absEnd) break;
+    element = element.parentElement;
   }
-  return result;
+  return element;
 }
 
-// Extract text from position forward, walking through text nodes
-export function getTextFromPosition(
-  startNode: Node,
-  startOffset: number,
-  maxChars: number,
-): string {
-  let text = "";
-  const walker = textWalker(state.pageEl!);
-  walker.currentNode = startNode;
-  text += startNode.textContent!.slice(startOffset);
-  while (text.length < maxChars && walker.nextNode()) {
-    text += walker.currentNode.textContent;
-  }
-  return text.slice(0, maxChars);
+/** The text nodes of `textWalker()`, and each `<br>` and `<hr>` between them. */
+function lineWalker(from: Node): TreeWalker {
+  const walker = document.createTreeWalker(
+    state.pageEl!,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    {
+      acceptNode({ nodeName }: Node) {
+        if (NOT_TEXT.includes(nodeName)) return NodeFilter.FILTER_REJECT;
+        const isWanted = nodeName === "#text" || nodeName === "BR" || nodeName === "HR";
+        return isWanted ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      },
+    },
+  );
+  walker.currentNode = from;
+  return walker;
 }
 
-// Extract text backward from position, walking through preceding text nodes
-export function getTextBeforePosition(
-  startNode: Node,
-  startOffset: number,
-  maxChars: number,
-): string {
-  let text = startNode.textContent!.slice(0, startOffset);
-  const walker = textWalker(state.pageEl!);
-  walker.currentNode = startNode;
-  while (text.length < maxChars && walker.previousNode()) {
-    text = walker.currentNode.textContent + text;
+/**
+ * The text that comes next after a text node, or before it, and the line break that belongs between
+ * the two. There is none where the text has its own, as in the books that Aozora marks up.
+ */
+function besideText(
+  node: Node,
+  way: "nextNode" | "previousNode",
+): { node: Node; lineBreak: "\n" | "" } | null {
+  const walker = lineWalker(node);
+  let isNewLine = false;
+  while (walker[way]()) {
+    const other = walker.currentNode;
+    if (other.nodeType !== Node.TEXT_NODE) isNewLine = true;
+    else if (other.textContent) {
+      const [first, second] = way === "nextNode" ? [node, other] : [other, node];
+      const hasOwn = /\n\s*$/.test(first.textContent!) || /^\s*\n/.test(second.textContent!);
+      isNewLine ||= blockOf(node) !== blockOf(other);
+      return { node: other, lineBreak: isNewLine && !hasOwn ? "\n" : "" };
+    }
   }
-  if (text.length > maxChars) {
-    text = text.slice(text.length - maxChars);
+  return null;
+}
+
+/**
+ * So many characters from a place on, with a line break where the page starts a new line, or a word
+ * would reach from one paragraph into the next. Those are not counted, nor are they in the page.
+ */
+export function getTextFromPosition(node: Node, offset: number, maxChars: number): string {
+  let text = node.textContent!.slice(offset, offset + maxChars);
+  let left = maxChars - text.length;
+  for (let next = besideText(node, "nextNode"); left > 0 && next; ) {
+    const part = next.node.textContent!.slice(0, left);
+    // Only space can stand between two blocks, and one break is enough there.
+    text += (/\n\s*$/.test(text) ? "" : next.lineBreak) + part;
+    left -= part.length;
+    next = besideText(next.node, "nextNode");
   }
-  return text;
+  return withoutHalves(text);
+}
+
+/** The same up to a place. It ends in the line break if the place is where a line starts. */
+export function getTextBeforePosition(node: Node, offset: number, maxChars: number): string {
+  let text = node.textContent!.slice(Math.max(0, offset - maxChars), offset);
+  let left = maxChars - text.length;
+  for (let previous = besideText(node, "previousNode"); left > 0 && previous; ) {
+    const part = previous.node.textContent!.slice(-left);
+    text = part + (/^\s*\n/.test(text) ? "" : previous.lineBreak) + text;
+    left -= part.length;
+    previous = besideText(previous.node, "previousNode");
+  }
+  return withoutHalves(text);
+}
+
+/**
+ * What a drag selected, between two offsets, and the characters around it. One that ends over the
+ * buttons or the page number has an offset past the end of the page.
+ */
+export function getSelectedText(
+  absStart: number,
+  absEnd: number,
+): { text: string; prefix: string; suffix: string } {
+  const first = absoluteToChar(absStart);
+  const last = absoluteToChar(absEnd - 1);
+  if (!first) return { text: "", prefix: "", suffix: "" };
+  return {
+    text: getTextFromPosition(first.node, first.offset, absEnd - absStart),
+    prefix: getTextBeforePosition(first.node, first.offset, SELECTION_CONTEXT),
+    suffix: last ? getTextFromPosition(last.node, last.offset + 1, SELECTION_CONTEXT) : "",
+  };
 }

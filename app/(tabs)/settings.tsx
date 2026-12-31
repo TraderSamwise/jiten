@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { PitchAccent } from "@/components/PitchAccent";
+import { useFeature } from "@/stores/flags";
 import {
   themeAtom,
   showRomajiAtom,
@@ -144,6 +145,9 @@ export default function SettingsScreen() {
   } = useDatabase();
   const userDb = useUserDb();
   const [exportStatus, setExportStatus] = useState<"idle" | "exporting" | "done" | "error">("idle");
+  const hasRtk = useFeature("rtk");
+  /** For what a restore says of the tables: the course is restored without being named. */
+  const isNamed = (table: string) => hasRtk || !table.includes("course_progress");
   const [importStatus, setImportStatus] = useState<"idle" | "importing" | "done" | "error">("idle");
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importProgress, setImportProgress] = useState(0);
@@ -416,7 +420,7 @@ export default function SettingsScreen() {
               size="sm"
               label={syncStatus === "syncing" ? "Syncing..." : "Sync Now"}
               onPress={() => triggerSync(true)}
-              disabled={syncStatus === "syncing"}
+              disabled={syncStatus === "syncing" || syncStatus === "disabled"}
               className="mb-2"
             />
             {lastError && (
@@ -531,7 +535,7 @@ export default function SettingsScreen() {
             {importStatus === "importing" && (
               <View className="mb-2">
                 <ProgressBar percent={importProgress} />
-                {!!importLabel && (
+                {!!importLabel && isNamed(importLabel) && (
                   <Text className="text-xs text-muted-foreground mt-1">{importLabel}</Text>
                 )}
               </View>
@@ -539,13 +543,13 @@ export default function SettingsScreen() {
             {importStatus === "done" && importResult && (
               <Text className="text-xs text-muted-foreground mb-2">
                 {importResult.succeeded.length > 0 &&
-                  `Restored: ${importResult.succeeded.join(", ")}`}
+                  `Restored: ${importResult.succeeded.filter(isNamed).join(", ")}`}
                 {importResult.keptRows > 0 &&
                   `\nKept as they are, already the same or newer here: ${importResult.keptRows} rows`}
                 {importResult.failed.length > 0 &&
                   `\nFailed: ${importResult.failed.map((f) => f.table).join(", ")}`}
-                {importResult.skipped.length > 0 &&
-                  `\nSkipped (empty): ${importResult.skipped.join(", ")}`}
+                {importResult.skipped.filter(isNamed).length > 0 &&
+                  `\nSkipped (empty): ${importResult.skipped.filter(isNamed).join(", ")}`}
               </Text>
             )}
           </>

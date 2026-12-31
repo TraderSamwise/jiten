@@ -137,6 +137,59 @@ describe("generateReaderHtml", () => {
     expect(html).toContain("text-emphasis: filled dot");
   });
 
+  // A wider line puts all text after it off the page grid. Only a browser can measure that.
+  test.each([
+    ["raised and lowered text", "#page sup", "line-height: 0;"],
+    [
+      "text of another size",
+      '#page:not(.furigana-active) span[style*="font-size"]:not(:has(div, p, h1, h2, h3, h4, h5, h6))',
+      "line-height: 0;",
+    ],
+    ["a rule", "#page hr", "margin-left: -2px;"],
+    ["a frame", "#page div.keigakomi", "border: 0 !important;"],
+    ["emphasis dots", ".bouten", "background: radial-gradient("],
+    ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
+    ["a reading in a large heading", "p.o-midashi ruby rt", "font-size: calc(0.5em / 1.17);"],
+    ["dots in a large heading", ".furigana-active p.o-midashi .bouten", "vertical-align: -0.3em;"],
+    ["emphasis dots on a reading", ".furigana-active .bouten ruby", "text-emphasis: none;"],
+  ])("%s adds nothing to the width of a line", (_name, selector, rule) => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf(`\n${selector} {`);
+    expect(start).toBeGreaterThan(-1);
+    expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
+  });
+
+  // The page is in Japanese, where a browser puts an underline on the right by itself.
+  test.each([
+    ["underline_", "right"],
+    ["overline_", "left"],
+  ])("a side line named %s is on the %s, as lines run down", (name, side) => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const rules = html.split("}").filter((rule) => rule.includes(`[class^="${name}" i]`));
+    expect(rules.at(-1)).toContain(`text-underline-position: ${side};`);
+    expect(rules[0]).toContain("text-decoration: underline;");
+    expect(rules[0]).toContain("text-decoration-thickness: 1px;");
+  });
+
+  test.each([
+    ["o", "1.17em"],
+    ["ko", "0.83em"],
+  ])(
+    "a heading of an imported text has the size a browser gives a download's: %s",
+    (name, size) => {
+      const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+      const start = html.lastIndexOf(`\np.${name}-midashi {`);
+      expect(html.slice(start, html.indexOf("}", start))).toContain(`font-size: ${size};`);
+      expect(html).toMatch(/\np\.ko-midashi \{\s*font-weight: bold;/);
+    },
+  );
+
+  test("a word longer than an indented line goes on in the next", () => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    const start = html.indexOf("\n#page {");
+    expect(html.slice(start, html.indexOf("}", start))).toContain("overflow-wrap: break-word;");
+  });
+
   test("includes page-break styling (hidden)", () => {
     const html = generateReaderHtml(sampleContent, {
       fontSize: 22,

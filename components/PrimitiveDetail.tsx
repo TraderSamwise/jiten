@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { DataNotReady } from "@/components/DataNotReady";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
+import type { Frames } from "@/db/course";
 import { useDatabase } from "@/db/provider";
 import { useTabRouter } from "@/lib/navigation";
 import { reasonOf } from "@/lib/reason-of";
@@ -24,17 +25,15 @@ interface PrimitiveDetailProps {
 type Status = "loading" | "no-tier" | "not-found" | "failed" | "ready";
 
 /** Sort kanji by Heisig index (nulls last), then frequency rank (nulls last). */
-function byHeisigThenFrequency(a: KanjiCharacter, b: KanjiCharacter): number {
-  const ha = a.heisigIndex ?? Number.MAX_SAFE_INTEGER;
-  const hb = b.heisigIndex ?? Number.MAX_SAFE_INTEGER;
+const byHeisigThenFrequency = (frames: Frames) => (a: KanjiCharacter, b: KanjiCharacter) => {
+  const last = Number.MAX_SAFE_INTEGER;
+  const [ha, hb] = [a, b].map(({ literal }) => frames.get(literal)?.index ?? last);
   if (ha !== hb) return ha - hb;
-  const fa = a.frequencyRank ?? Number.MAX_SAFE_INTEGER;
-  const fb = b.frequencyRank ?? Number.MAX_SAFE_INTEGER;
-  return fa - fb;
-}
+  return (a.frequencyRank ?? last) - (b.frequencyRank ?? last);
+};
 
 export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
-  const { dictDb, strokesDb, isReady } = useDatabase();
+  const { dictDb, course, isReady } = useDatabase();
   const tabRouter = useTabRouter();
   const [primitive, setPrimitive] = useState<Primitive | null>(null);
   const [kanji, setKanji] = useState<KanjiCharacter[]>([]);
@@ -44,14 +43,15 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
 
   useEffect(() => {
     if (!isReady) return;
-    // The strokes tier carries the primitive tables; it downloads in the background.
-    if (!strokesDb) {
+    // It downloads in the background.
+    const courseDb = course?.db;
+    if (!courseDb) {
       setStatus("no-tier");
       return;
     }
     let cancelled = false;
     setStatus("loading");
-    getPrimitiveAsync(strokesDb, primitiveId)
+    getPrimitiveAsync(courseDb, primitiveId)
       .then(async (prim) => {
         if (cancelled) return;
         if (!prim) {
@@ -60,12 +60,12 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
         }
         setPrimitive(prim);
         try {
-          const literals = await getKanjiUsingPrimitiveAsync(strokesDb, primitiveId);
+          const literals = await getKanjiUsingPrimitiveAsync(courseDb, primitiveId);
           if (cancelled) return;
           const list =
             dictDb && literals.length > 0 ? await getKanjiBatchAsync(dictDb, literals) : [];
           if (cancelled) return;
-          setKanji(list.sort(byHeisigThenFrequency));
+          setKanji(list.sort(byHeisigThenFrequency(course.frames)));
         } catch {
           // Reverse-index/batch hiccup: still show the primitive, just no "appears in" list.
         }
@@ -80,7 +80,7 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
     return () => {
       cancelled = true;
     };
-  }, [strokesDb, dictDb, isReady, primitiveId, attempt]);
+  }, [course, dictDb, isReady, primitiveId, attempt]);
 
   if (status === "loading") {
     return (
@@ -145,20 +145,23 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
             Appears in {kanji.length} kanji
           </Text>
           <View className="flex-row flex-wrap gap-2">
-            {kanji.map((k) => (
-              <Pressable
-                key={k.literal}
-                onPress={() => tabRouter.pushKanji(k.literal)}
-                className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
-              >
-                <Text className="text-xl font-bold text-foreground">{k.literal}</Text>
-                {k.heisigKeyword && (
-                  <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                    {k.heisigKeyword}
-                  </Text>
-                )}
-              </Pressable>
-            ))}
+            {kanji.map((k) => {
+              const keyword = course?.frames.get(k.literal)?.keyword;
+              return (
+                <Pressable
+                  key={k.literal}
+                  onPress={() => tabRouter.pushKanji(k.literal)}
+                  className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
+                >
+                  <Text className="text-xl font-bold text-foreground">{k.literal}</Text>
+                  {keyword && (
+                    <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                      {keyword}
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })}
           </View>
         </Card>
       )}

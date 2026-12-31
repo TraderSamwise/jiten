@@ -1,12 +1,14 @@
 import { createHmac } from "node:crypto";
 import type { MiddlewareHandler } from "hono";
 
+import { OpenAiRefusedError } from "../../api/_shared/openai";
 import {
   consumeDailyUserQuota,
   consumeGlobalDailyQuota,
   countRequest,
   getEndpointCost,
   getUtcDay,
+  giveBackDailyQuota,
   rateLimitHeaders,
   type ApiQuotaEndpoint,
 } from "../../api/_shared/rate-limit";
@@ -19,6 +21,8 @@ import type { AppVariables } from "../types";
 // What the user asked for within a minute is counted first, then the per-user quota, and the
 // service-wide counter last: it is a shared budget, so a request that the caller's own limits
 // already refuse must not spend any of it.
+//
+// What OpenAI turned away is given back for the day, but still counts within the minute.
 export const rateLimit =
   (endpoint: ApiQuotaEndpoint): MiddlewareHandler<{ Variables: AppVariables }> =>
   async (c, next) => {
@@ -27,6 +31,13 @@ export const rateLimit =
     for (const [k, v] of Object.entries(rateLimitHeaders(quota))) c.header(k, v);
     await consumeGlobalDailyQuota(getEndpointCost(endpoint));
     await next();
+    if (!(c.error instanceof OpenAiRefusedError)) return;
+    try {
+      await giveBackDailyQuota(c.get("userId"), quota);
+      c.header("X-RateLimit-Remaining", String(quota.remaining + quota.cost));
+    } catch (err) {
+      console.error("[quota] Could not give back what a refused request cost:", err);
+    }
   };
 
 /** For the sync's token. Runs after authMiddleware. */

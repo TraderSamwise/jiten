@@ -38,7 +38,7 @@ const MAX_GLOBAL_DAILY_LIMIT = 1_000_000;
 const REQUEST_LIMITS = {
   /** In units, so 20 of the larger requests. The app sends them one after the other. */
   ai: { limit: 40, seconds: 60 },
-  /** A device asks once a week, and twice a minute while a new account's database is made. */
+  /** A device asks once a week, and twice a minute for as long as it gets none. */
   tursoToken: { limit: 60, seconds: 600 },
   /** What Vercel answers from its own copy is not counted. A school can share an address. */
   proxy: { limit: 300, seconds: 600 },
@@ -321,6 +321,30 @@ export async function consumeGlobalDailyQuota(units: number): Promise<GlobalQuot
 
   if (used === null) throw new GlobalQuotaExceededError(limit, resetAt);
   return { limit, used, resetAt };
+}
+
+/** Take a request that the AI turned away off the day it was charged to, for the user and for all. */
+export async function giveBackDailyQuota(
+  userId: string,
+  { cost, resetAt }: DailyQuotaResult,
+): Promise<void> {
+  if (!isQuotaDbConfigured()) return;
+  // Not today's: the day can have ended while the AI was asked.
+  const day = getUtcDay(new Date((resetAt - 1) * 1000));
+  const db = getClient();
+  await withLimit(
+    Promise.all([
+      db.execute({
+        sql: `UPDATE ${USER_TABLE} SET count = count - :cost WHERE user_id = :user_id AND day = :day`,
+        args: { user_id: userId, day, cost },
+      }),
+      db.execute({
+        sql: `UPDATE ${GLOBAL_TABLE} SET count = count - :cost WHERE day = :day`,
+        args: { day, cost },
+      }),
+    ]),
+    TIMEOUT_MS,
+  );
 }
 
 // The four X-RateLimit-* headers as strings, for the Hono middleware (c.header()).

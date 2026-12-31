@@ -49,7 +49,16 @@ describe("searchNames", () => {
       [null, "ジョン", "John"],
       [null, "オブライエン", "O'Brien"],
       [null, "シンプソン", "Simpson"],
+      ["𠮷倉", "よしくら", "Yoshikura"],
+      ["山﨑", "やまざき", "Yamazaki"],
     ]);
+  });
+
+  test.each([
+    ["𠮷", "𠮷倉"],
+    ["山﨑", "山﨑"],
+  ])("finds the names that begin with %s", async (query, name) => {
+    expect((await searchNames(db, query)).map(({ kanji }) => kanji)).toEqual([name]);
   });
 
   test.each(["すずき", "suzuki", "SUZUKI"])(

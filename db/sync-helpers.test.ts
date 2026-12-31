@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb, withStatements } from "@/test/test-db";
-import { changeDataOwner } from "./data-owner";
+import type { WrappedUserDb } from "./user-db";
+import { changeDataOwner, setDataOwner } from "./data-owner";
 import {
   CLOUD_APPEND_TABLES,
   DATA_CATEGORIES,
@@ -26,6 +27,28 @@ describe("sync helper table contracts", () => {
       "confusion_events",
       "game_scores",
     ]);
+  });
+
+  it("forgets all about an earlier cloud when data gets an owner, whatever is noted", async () => {
+    for (const signIn of [
+      (db: WrappedUserDb) => setDataOwner(db, "ann"),
+      (db: WrappedUserDb) => changeDataOwner(db, "ann", async () => {}),
+    ]) {
+      const db = createTestDb();
+      await db.runAsync(
+        "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann'), ('remote_schema_version', '99'), ('of a later release', 'y')",
+      );
+      await signIn(db);
+      const { value } = (await db.getFirstAsync<{ value: string }>(
+        "SELECT value FROM sync_meta WHERE key = 'data_owner'",
+      ))!;
+      expect(value).toBe("ann@");
+      const keys = await db.getAllAsync<{ key: string }>("SELECT key FROM sync_meta");
+      expect(keys.filter(({ key }) => !["data_owner", "last_change_stored"].includes(key))).toEqual(
+        [],
+      );
+      db.close();
+    }
   });
 
   it("wipes every table there is before another account comes in", async () => {

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   databases: {
     dictDb: null as unknown,
-    strokesDb: null as unknown,
+    course: null as { frames: Map<string, Frame>; db: unknown } | null,
     extendedDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
     isReady: true,
@@ -97,6 +97,7 @@ import { KanjiDetail } from "@/components/KanjiDetail";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { PrimitiveDetail } from "@/components/PrimitiveDetail";
 import { WordDetail } from "@/components/WordDetail";
+import type { Frame } from "@/db/course";
 import { getPrimitivesForKanjiAsync } from "@/db/kanji-search";
 
 let dict: Database.Database;
@@ -140,7 +141,7 @@ function addPrimitives(
       .prepare("INSERT INTO kanji_primitives VALUES (?, ?, ?, ?, ?, 0)")
       .run(literal, position, glyph ?? null, id ?? null, keyword),
   );
-  h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+  h.databases = { ...h.databases, course: { frames: new Map(), db: adapter(strokes) } };
 }
 /** The chips below a heading, or null without it. */
 function section(title: string) {
@@ -198,7 +199,7 @@ beforeEach(() => {
   answer = Promise.resolve();
   h.databases = {
     dictDb: adapter(dict),
-    strokesDb: null,
+    course: null,
     extendedDb: adapter(extended),
     backgroundStatus: [],
     isReady: true,
@@ -221,6 +222,12 @@ describe("a word page", () => {
     release();
     await settle();
     expect(text()).toContain("猫");
+  });
+
+  it("has each kanji of the word on its own, as the link that it is, 𠮟 and 﨑 too", async () => {
+    addWord(1, ["山﨑𠮟る"]);
+    await open(<WordDetail entryId={1} />);
+    for (const kanji of ["山", "﨑", "𠮟"]) expect(screen.getByText(kanji).textContent).toBe(kanji);
   });
 
   it("says that the full dictionary will have an entry that the small one lacks", async () => {
@@ -448,7 +455,7 @@ describe("the parts of a kanji", () => {
     expect(section("Primitive Elements")).toEqual(["food (old)", "lack"]);
     cleanup();
 
-    const primitives = await getPrimitivesForKanjiAsync(h.databases.strokesDb as never, "飲");
+    const primitives = await getPrimitivesForKanjiAsync(h.databases.course!.db as never, "飲");
     await open(<PrimitiveChips primitives={primitives} />);
     expect(text()).toBe("food (old)lack");
   });
@@ -588,7 +595,7 @@ describe("a counter page", () => {
 
 it("a primitive's page counts one stroke as one", async () => {
   strokes.exec("UPDATE primitives SET strokes = 1");
-  h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+  h.databases = { ...h.databases, course: { frames: new Map(), db: adapter(strokes) } };
   await open(<PrimitiveDetail primitiveId={7} />);
   expect(text()).toContain("· 1 stroke");
   expect(text()).not.toContain("strokes");
@@ -601,7 +608,7 @@ it("a primitive's page shows every kanji it is in", async () => {
       .prepare("INSERT INTO kanji_primitives (literal, position, primitive_id) VALUES (?, 0, 7)")
       .run(literal);
   }
-  h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+  h.databases = { ...h.databases, course: { frames: new Map(), db: adapter(strokes) } };
   await open(<PrimitiveDetail primitiveId={7} />);
   expect(text()).toContain("Appears in 165 kanji");
   for (const literal of someKanji(165)) expect(text()).toContain(literal);

@@ -20,6 +20,13 @@ describe("kanjiRunAt", () => {
     expect(kanjiRunAt(text, 13)).toBe("杏子");
   });
 
+  it("holds a kanji of two code units, and a variant", () => {
+    expect(kanjiRunAt("昼は𠮷野家で", 2)).toBe("𠮷野家");
+    expect(kanjiRunAt("昼は𠮷野家で", 4)).toBe("𠮷野家");
+    expect(kanjiRunAt("山﨑さん", 0)).toBe("山﨑");
+    expect(kanjiRunAt("😀人", 0)).toBe("");
+  });
+
   it("stops at kana on either side", () => {
     expect(kanjiRunAt(text, 6)).toBe("敷");
     expect(kanjiRunAt("毎朝ウォーキングに励み", 1)).toBe("毎朝");
@@ -214,6 +221,14 @@ describe("pressedRunAt", () => {
    * bookmark highlighting wraps them in spans, furigana wraps kanji in ruby.
    * Reading only the pressed text node reports half a word.
    */
+  it("marks both halves of a kanji of two code units", () => {
+    expect(pressOn("<p>子を<span data-press>𠮟</span>る</p>")).toMatchObject({
+      run: "𠮟",
+      absStart: 2,
+      absEnd: 4,
+    });
+  });
+
   it("reads a run that a bookmark span has split in two", () => {
     expect(
       pressOn('<p><span class="bookmarked-word">杏</span><span data-press>子</span>は</p>'),

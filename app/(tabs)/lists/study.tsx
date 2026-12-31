@@ -28,6 +28,7 @@ import {
   getFaceText,
   getKanjiFaceText,
   resolveKeywordFace,
+  withoutKeyword,
   shownFaces,
   sortFaces,
 } from "@/lib/card-faces";
@@ -87,6 +88,7 @@ import { formatInterval as formatDueInterval } from "@/lib/format-interval";
 import { japaneseFontStyle } from "@/lib/japanese-font";
 import { nextSimpleReview, endOfLogicalDayISO, getEndOfLogicalDay } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
+import { useFeature } from "@/stores/flags";
 import { useListsStore, parseListRow } from "@/stores/lists";
 import {
   flashcardFlipAnimationAtom,
@@ -95,7 +97,7 @@ import {
   dayResetHourAtom,
 } from "@/stores/settings";
 import { markForReview, removeMark, unmarkForReview } from "@/lib/review-marks";
-import { isEphemeralListId } from "@/lib/smart-review";
+import { isEphemeralListId, listFlaggedIn } from "@/lib/smart-review";
 import { getDayStartISO, getLogicalToday, sqlDayExpr } from "@/lib/day-boundary";
 import {
   shouldCheckConfusion,
@@ -566,10 +568,15 @@ const StudyCardView = React.memo(
     const screenWidth = useContainerWidth();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
-    // row's own keyword rather than hiding the face until they arrive.
+    // course's keyword rather than hiding the face until they arrive.
+    const { course } = useDatabase();
+    const hasRtk = useFeature("rtk");
     const keywordText =
-      item.kind === "kanji"
-        ? resolveKeywordFace(mnemonicData.primaryKeywords[0], item.kanji.heisigKeyword)
+      item.kind === "kanji" && hasRtk
+        ? resolveKeywordFace(
+            mnemonicData.primaryKeywords[0],
+            course?.frames.get(item.kanji.literal)?.keyword,
+          )
         : "";
     function canRenderFace(face: CardFace): boolean {
       if (face === "keyword") return !!keywordText;
@@ -664,7 +671,7 @@ const StudyCardView = React.memo(
           <View className="items-center gap-2">
             <MnemonicText
               mnemonic={mnemonicData.mnemonic}
-              selfKeyword={mnemonicData.primaryKeywords[0] ?? null}
+              selfKeyword={mnemonicData.self}
               primitives={mnemonicData.primitives}
               className="text-base text-foreground text-center px-4"
               numberOfLines={opts?.numberOfLines}
@@ -1177,7 +1184,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, audioDb, course } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty, noteClock } = useSync();
@@ -1186,6 +1193,8 @@ function StudyScreen() {
   const setLists = useListsStore((s) => s.setLists);
   const [localList, setLocalList] = useState<typeof storeList>(undefined);
   const list = storeList ?? localList;
+  const hasRtk = useFeature("rtk");
+  const isCloze = hasRtk && !!list?.mnemonicCloze;
   const flipAnimationEnabled = useAtomValue(flashcardFlipAnimationAtom);
   const swipeAnimationEnabled = useAtomValue(flashcardSwipeAnimationAtom);
   const buttonAnimationEnabled = useAtomValue(flashcardButtonAnimationAtom);
@@ -1369,7 +1378,7 @@ function StudyScreen() {
   }, [cursor, displayItem, menuVisible, settingsVisible, statsVisible, confusedWordsVisible]);
 
   const summaryModeRef = useRef(askedMode);
-  summaryModeRef.current = () => (list?.mnemonicCloze ? "rtk_cloze" : askedMode());
+  summaryModeRef.current = () => (isCloze ? "rtk_cloze" : askedMode());
 
   /** Once for the answers given so far, whether the session is done or was left. */
   async function storeSummary() {
@@ -1386,7 +1395,7 @@ function StudyScreen() {
     try {
       await logSessionSummary(drizzleDb, {
         sessionId,
-        listId,
+        listId: listFlaggedIn(list) ?? listId,
         practiceMode,
         startedAt,
         durationMs,
@@ -2096,14 +2105,17 @@ function StudyScreen() {
     if (correct) sessionRef.current.correct++;
     if (!drizzleDb || !listId) return null;
     const id = generateId();
+    const word =
+      item.kind === "entry"
+        ? { entryId: item.entry.id, kanjiLiteral: null }
+        : { entryId: 0, kanjiLiteral: item.kanji.literal };
     logPracticeEvent(drizzleDb, {
       id,
-      ...(item.kind === "entry"
-        ? { entryId: item.entry.id }
-        : { entryId: 0, kanjiLiteral: item.kanji.literal }),
+      ...word,
       // The card's own list, not the screen's: a scoped session spans many.
-      listId: item.srsCard?.listId ?? listId,
+      listId: listFlaggedIn(list, word) ?? item.srsCard?.listId ?? listId,
       practiceMode: askedMode(),
+      resetHour: dayResetHour,
       correct,
       responseMs: revealTimeRef.current > 0 ? Date.now() - revealTimeRef.current : null,
       sessionId: sessionRef.current.id,
@@ -2651,6 +2663,7 @@ function StudyScreen() {
       card.id,
     ]);
 
+    const confusedIn = listFlaggedIn(list, card) ?? card.listId ?? listId;
     const recording: Promise<RecordedConfusion | null>[] = [];
     if (results.length > 0) {
       setConfusedFailedEntry(entry);
@@ -2665,7 +2678,8 @@ function StudyScreen() {
             { entryId: entry.id },
             { entryId: result.entry.id },
             "visual_kanji",
-            card.listId ?? listId,
+            dayResetHour,
+            confusedIn,
             "flashcard",
           ).catch(() => null),
         );
@@ -2686,7 +2700,8 @@ function StudyScreen() {
           { entryId: entry.id },
           { entryId: mr.entry.id },
           "meaning",
-          card.listId ?? listId,
+          dayResetHour,
+          confusedIn,
           "flashcard",
         ).catch(() => null),
       );
@@ -3217,8 +3232,10 @@ function StudyScreen() {
   }
 
   // --- Card content config ---
-  const frontFaces = sortFaces(list?.frontFaces ?? ["kanji"]);
-  const backFaces = sortFaces(list?.backFaces ?? ["english"]);
+  // Until the course is there the meaning asks too, as a card without its front shows the kanji.
+  const shown = (faces: CardFace[]) => sortFaces(course ? faces : withoutKeyword(faces));
+  const frontFaces = shown(list?.frontFaces ?? ["kanji"]);
+  const backFaces = shown(list?.backFaces ?? ["english"]);
 
   const isSimpleSrs = sessionMode === "simple_srs";
   const isFsrsMode = sessionMode === "srs";
@@ -3484,7 +3501,7 @@ function StudyScreen() {
                       isListening={isCursor && isListening}
                       typingMode={isCursor && !!list?.typingMode}
                       voiceMode={isCursor && !!list?.voiceMode}
-                      mnemonicCloze={isCursor && !!list?.mnemonicCloze}
+                      mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)
                         ? {}
                         : {
@@ -3498,6 +3515,7 @@ function StudyScreen() {
                               const entryId = item.kind === "entry" ? item.entry.id : 0;
                               const kanjiLiteral =
                                 item.kind === "kanji" ? item.kanji.literal : null;
+                              const flaggedIn = item.srsCard?.listId ?? listId ?? null;
                               const key = `${entryId}-${kanjiLiteral ?? ""}`;
                               const since = flagged.get(key);
                               if (since) {
@@ -3511,6 +3529,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
+                                    flaggedIn,
                                     dayResetHour,
                                     new Date(since),
                                   );
@@ -3523,7 +3542,7 @@ function StudyScreen() {
                                     drizzleDb,
                                     entryId,
                                     kanjiLiteral,
-                                    studyCard.item.srsCard?.listId ?? listId ?? null,
+                                    flaggedIn,
                                     dayResetHour,
                                   );
                               }

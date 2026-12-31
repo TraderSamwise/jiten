@@ -19,8 +19,11 @@ import * as DictionaryStart from "@/app/(tabs)/dictionary/index";
 import * as Lists from "@/app/(tabs)/lists/_layout";
 import * as Study from "@/app/(tabs)/lists/study";
 import * as Kanji from "@/app/(tabs)/lists/kanji/[literal]";
+import { useFlagsStore } from "@/stores/flags";
 
 window.router = router;
+// The cloze is the course's.
+useFlagsStore.setState({ account: ["rtk"] });
 const Empty = { default: () => <main>Empty</main> };
 const modules = {
   "./_layout.tsx": { default: Stack, unstable_settings: { initialRouteName: "(tabs)" } },

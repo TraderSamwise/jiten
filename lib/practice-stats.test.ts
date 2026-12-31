@@ -19,8 +19,14 @@ import { getLogicalToday } from "./day-boundary";
 let db: WrappedUserDb & { close: () => void };
 
 beforeEach(() => {
+  // The clock stands still, so that no day ends between a test's answer and its question.
+  vi.useFakeTimers({ toFake: ["Date"] });
   if (db) db.close();
   db = createTestDb();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -332,9 +338,9 @@ describe("getDailyActivity", () => {
   test("groups events by day", async () => {
     // Use today and yesterday so they fall within the date('now', ...) window
     const today = new Date();
-    today.setUTCHours(12, 0, 0, 0);
+    today.setHours(12, 0, 0, 0);
     const yesterday = new Date(today);
-    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    yesterday.setDate(yesterday.getDate() - 1);
 
     await insertPracticeEvent(1001, true, today.toISOString(), { responseMs: 1000 });
     await insertPracticeEvent(1002, false, today.toISOString(), { responseMs: 2000 });
@@ -343,7 +349,7 @@ describe("getDailyActivity", () => {
     const activity = await getDailyActivity(db, null, 90);
     expect(activity).toHaveLength(2);
 
-    const todayStr = today.toISOString().slice(0, 10);
+    const todayStr = getLogicalToday(0);
     const todayActivity = activity.find((d) => d.day === todayStr);
     expect(todayActivity).toBeTruthy();
     expect(todayActivity!.reviews).toBe(2);
@@ -633,17 +639,12 @@ describe("an answer that took hours", () => {
 });
 
 describe("getCurrentStreak", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("returns zero streak when no events", async () => {
     const streak = await getCurrentStreak(db);
     expect(streak).toMatchObject({ current: 0, longest: 0 });
   });
 
   test("single day of practice gives streak of 1", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-06-15T12:00:00Z"));
 
     await insertPracticeEvent(1001, true, "2025-06-15T10:00:00Z");
@@ -654,7 +655,6 @@ describe("getCurrentStreak", () => {
   });
 
   test("counts consecutive days including today", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-06-15T12:00:00Z"));
 
     await insertPracticeEvent(1001, true, "2025-06-13T12:00:00Z");
@@ -667,7 +667,6 @@ describe("getCurrentStreak", () => {
   });
 
   test("streak breaks on gap day", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-06-15T12:00:00Z"));
 
     await insertPracticeEvent(1001, true, "2025-06-11T12:00:00Z"); // 4 days ago
@@ -682,7 +681,6 @@ describe("getCurrentStreak", () => {
   });
 
   test("current streak is 0 when last activity was days ago", async () => {
-    vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-06-15T12:00:00Z"));
 
     await insertPracticeEvent(1001, true, "2025-06-01T12:00:00Z");
@@ -699,9 +697,10 @@ describe("getCurrentStreak", () => {
 
 describe("getDayReviewEvents", () => {
   test("returns events for a specific day", async () => {
-    await insertPracticeEvent(1001, true, "2025-01-15T10:00:00Z", { practiceMode: "flashcard" });
-    await insertPracticeEvent(1002, false, "2025-01-15T14:00:00Z", { practiceMode: "typing_game" });
-    await insertPracticeEvent(1003, true, "2025-01-16T10:00:00Z");
+    const at = (day: number, hour: number) => new Date(2025, 0, day, hour).toISOString();
+    await insertPracticeEvent(1001, true, at(15, 0), { practiceMode: "flashcard" });
+    await insertPracticeEvent(1002, false, at(15, 23), { practiceMode: "typing_game" });
+    await insertPracticeEvent(1003, true, at(16, 0));
 
     const events = await getDayReviewEvents(db, "2025-01-15");
     expect(events).toHaveLength(2);

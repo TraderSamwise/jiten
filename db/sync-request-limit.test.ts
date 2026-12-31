@@ -17,7 +17,7 @@ import { createTursoClient } from "./turso-client";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
-vi.mock("@/lib/env", () => ({ env: { TURSO_ORG: "org" } }));
+vi.mock("@/lib/env", () => ({ env: {} }));
 
 let server: Database.Database;
 let devices: ReturnType<typeof createTestDb>[];
@@ -46,7 +46,8 @@ async function addDevice() {
   const db = createTestDb();
   await setDataOwner(db, "me");
   devices.push(db);
-  const turso = createTursoClient("me", "token", async () => "token");
+  const access = { jwt: "token", url: "libsql://me-org.example" };
+  const turso = createTursoClient(access, async () => access);
   return { db, turso, sync: () => over(sync(db, turso, { userId: "me" })) };
 }
 

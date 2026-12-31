@@ -1,5 +1,6 @@
 import * as SQLite from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
+import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import {
   deinflect,
   entryAdmitsInflection,
@@ -199,22 +200,8 @@ async function expandWithSynonyms(
 
 // ─── Input classification ───
 
-function hasJapanese(input: string): boolean {
-  for (const ch of input) {
-    const c = ch.codePointAt(0)!;
-    if (
-      (c >= 0x3040 && c <= 0x309f) || // hiragana
-      (c >= 0x30a0 && c <= 0x30ff) || // katakana
-      (c >= 0x4e00 && c <= 0x9fff) || // CJK unified
-      (c >= 0x3400 && c <= 0x4dbf) || // CJK ext A
-      (c >= 0xf900 && c <= 0xfaff) || // CJK compat
-      (c >= 0x3000 && c <= 0x303f) // CJK symbols
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
+/** With kana, kanji, or a sign that is typed among them, such as 々 and 。 */
+const isInJapanese = (text: string) => hasJapanese(text) || /[\u3000-\u303f]/.test(text);
 
 /** Longer than anything there is to find; wanakana overflows the stack on a pasted chapter. */
 const MAX_QUERY_LENGTH = 200;
@@ -234,7 +221,7 @@ function dropOuterQuotes(text: string): string {
 export function normalizeQuery(query: string): string {
   // One character can become eighteen, so the result is cut as well.
   const text = dropOuterQuotes(trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'")));
-  if (!hasJapanese(text)) return text;
+  if (!isInJapanese(text)) return text;
   return (
     text.replace(/^[\s「『【（(〜~・]+|[\s」』】）)（(。、．，.,！!？?…：:；;・]+$/g, "") || text
   );
@@ -1150,7 +1137,7 @@ async function collectMatches(
 ): Promise<{ japanese: ScoredEntry[]; english: ScoredEntry[]; isJapanese: boolean }> {
   const text = normalizeQuery(query);
   if (!text) return { japanese: [], english: [], isJapanese: false };
-  if (hasJapanese(text)) {
+  if (isInJapanese(text)) {
     const raw = trimQuery(query);
     let japanese = await searchJapanese(db, text, limit, raw, list);
     japanese = await addDictionaryForms(db, [text], japanese, JAPANESE_SCORES[2]);

@@ -4,6 +4,131 @@ const PARTICLE = "[のがをにはへともやか]";
 const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
+/**
+ * One word in the dictionary, and several on a page: ほうが 邦画 is ほう and が. The list is closed, each was
+ * counted, see reader-lookup-decisions.md.
+ */
+const SEVERAL_WORDS_IN_KANA = new Set(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない".split(
+    " ",
+  ),
+);
+
+export function isSeveralWordsInKana(text: string): boolean {
+  return SEVERAL_WORDS_IN_KANA.has(text);
+}
+
+/** Whether `withoutWordAndParticle` may have something to take away from `text`. */
+export function mayBeSeveralWords(text: string): boolean {
+  return (
+    isSeveralWordsSomewhere(text) || isSeveralWordsInKana(text) || wordsInFront(text).length > 0
+  );
+}
+
+/** Whether ほう is all of its clause, and so the cry 「ほう、そうか」. Not ゆきの ほう が, nor the reading in 方（ほう）. */
+export function isCry(word: string, before: string, after: string): boolean {
+  if (word !== "ほう" || /(?:[\p{L}\p{N}][ \t\u00a0\u3000]*|[（(])$/u.test(before)) return false;
+  return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
+}
+
+export function isGreeting(word: string): boolean {
+  return /^今[日晩]は$/.test(word);
+}
+
+/** Behind a space a straight quote or a dash opens something, 今日は "特別"な日だ. */
+const ENDS_CLAUSE = /^(?:[”"…―—]|[ \t\u00a0\u3000]*(?:[。．！？!?」』）)】〕］》〉\r\n]|$))/;
+
+const beginsWithAny = (words: string[]) => new RegExp(`^(?:${words.join("|")})`);
+
+/** Verbs that take に, 全力でことに当たる and 新しいことに挑む. ことに当時は, ことに当たり前だ and ことにのぞましい are 殊に. */
+const TAKES_NI = beginsWithAny([
+  "当た(?!り[がはのを前年])|当[っる]|当り(?![がはのを前年])|あた(?:[るれろっ]|ら(?!し)|り(?!まえ|[がはのを]))",
+  "臨[まみむめん]|のぞ(?:[むめん]|み(?!が)|ま(?![しれ]))|挑(?:[まみむめん]|戦(?![的者]))",
+  "対[しすせ]|従[わいうえおっ]|際し|処[しす]|触れ(?!合)|ふれ[たてるま]|つけて",
+  "取り?組(?!み方)|とりく[まみむめん]|取り?かか|とりかか|立ち?向か|たちむか|備え(?![がの])|そなえ(?!が)",
+  "かか(?:[るっれろ]|わ|り(?!が)|ら[なず])|関わ(?!りが)|及[ばびぶべん]|およ[ばびぶべん]",
+]);
+
+/** The particles は and も, and not はじめて, はっきり, もう or もし. */
+const HA_OR_MO = "は(?!じめ|っき|や[くい、]|た(?:と|し(?!か)))|も(?![うしちっとは])";
+const GOES_ON_FROM_THERE = beginsWithAny([HA_OR_MO, "の"]);
+
+/** What それ and に go on with at the start of a sentence too, それについて and それに気づく. それに昨夜は is "besides". */
+const TAKES_SORE_NI = beginsWithAny([
+  HA_OR_MO,
+  "もとづ|すら(?!す)|さえ|つ(?:いて|け[てま]|れ|づ)|続い|次い|就い?て|よ(?:っ[てた]|[りる])|し[てたよ]|しま[しす]",
+  "いたし|致し|対[しす]|たい[しす]|関[しす]|反し|加[えう]|比べ|くらべ|引き?[かく比]|ひき[かく]|気[づ付]|気が[つ付]",
+  "違い|ちがい|相違|応じ|答え|従[いうっ]|乗っ|決め",
+]);
+
+/** One word where a clause begins, and elsewhere several: 行ったところ|が and 恋をする|と. */
+const SEVERAL_INSIDE_CLAUSE = new Set(["ところが", "ところで", "すると", "それに", "そこで"]);
+/** Adverbs that are one word behind は, が, に, も, で and を too: 月夜はことに低い, 彼は時に笑う. */
+const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに"]);
+
+export function isSeveralWordsSomewhere(word: string): boolean {
+  return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
+}
+
+/** Whether a name that begins at `at` is cut out of それに or ことに, れにい out of それにいちいち. */
+export function beginsInsideSoreNi(text: string, at: number): boolean {
+  return ["それに", "ことに"].some((word) =>
+    [1, 2].some((n) => text.startsWith(word, at - n) && at >= n),
+  );
+}
+
+/**
+ * Whether `word` is several where it stands, and not the one it is listed as. 今日は is a greeting where it is all
+ * of its clause, 「今日は。」. そこで and それに are mostly several behind a comma too, 家を建て、そこで暮らす, but not
+ * in 安いし、それにおいしい.
+ */
+export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
+  if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  if (!isSeveralWordsSomewhere(word)) return false;
+  if (word === "ことに" && TAKES_NI.test(after)) return true;
+  if (/[\p{L}\p{N}]$/u.test(before)) {
+    return !ADVERBS_IN_NI.has(word) || !/(?:[はがにもでを]|しかし|そして)$/.test(before);
+  }
+  if (after.startsWith("、")) return false;
+  if (word === "そこで") return /[、，]$/.test(before) || GOES_ON_FROM_THERE.test(after);
+  return (
+    word === "それに" &&
+    ((/[、，]$/.test(before) && !/[いるただうくすつぬむぶぐ]し[、，]$/.test(before)) ||
+      TAKES_SORE_NI.test(after))
+  );
+}
+
+const PRONOUN_IN_KANA =
+  /(?:[こそあど]れ|だれ|(?<![そど])ここ|[そど]こ|いつ|[こそあど]っち|みんな|なに|なん|あなた|あんた|おまえ|わたし|あたし|おれ|ぼく|きみ|かれ|(?<!あ)やつ|うち|たち)$/;
+
+const NAI =
+  "な(?:い(?!だ(?![ろっけ]))|か[っろれ]|[くけ]|さ[そげするいっ]|し(?:[にでのだ]|(?![ぁ-ん])))|ね[えぇー]";
+const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
+/** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
+const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
+const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
+const KOTO_AND_NAI = new RegExp(`^[ただてんいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
+
+/** Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります. */
+function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
+  if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
+  return [start, end].some((at) => at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)));
+}
+
+/**
+ * Whether a span from `start` to `end` runs into the って behind a pronoun: これって is no form of 凝る. Of all verbs
+ * only 操る, あやつって, has a stem that ends in one.
+ */
+function reachesIntoQuotedPronoun(text: string, start: number, end: number): boolean {
+  const quote = text.indexOf("って", start + 1);
+  return quote >= 0 && quote < end && PRONOUN_IN_KANA.test(text.slice(0, quote));
+}
+
+/** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
+export function runsAcrossWords(text: string, start: number, end: number): boolean {
+  return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+}
+
 function wordBeforeParticle(text: string): string | null {
   return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
 }
@@ -47,6 +172,7 @@ export function withoutWordAndParticle<T extends SpelledWord>(
   entries: T[],
   entriesOf: (word: string) => readonly SpelledWord[],
 ): T[] {
+  if (isSeveralWordsInKana(text)) return [];
   if (entries.length === 0 || entries.some((entry) => spelledCommonly(entry, text))) return entries;
   const before = wordBeforeParticle(text);
   if (before === null) return withoutLongerLookalikes(text, entries, entriesOf);

@@ -11,16 +11,25 @@ import type { WrappedUserDb } from "@/db/user-db";
 /** Has SQLite's `now` follow the clock that a test sets, as it does on a device. */
 export function followClock(db: Database.Database): Database.Database {
   const plain = new Database(":memory:");
-  const statements = new Map<number, Database.Statement>();
-  return db.function("strftime", { varargs: true }, (...args: unknown[]) => {
-    if (!statements.has(args.length))
-      statements.set(
-        args.length,
-        plain.prepare(`SELECT strftime(${args.map(() => "?").join(", ")})`).pluck(),
+  // By name, and where the time is among the arguments.
+  for (const [name, at] of [
+    ["strftime", 1],
+    ["date", 0],
+  ] as const) {
+    const statements = new Map<number, Database.Statement>();
+    db.function(name, { varargs: true }, (...args: unknown[]) => {
+      if (!statements.has(args.length))
+        statements.set(
+          args.length,
+          plain.prepare(`SELECT ${name}(${args.map(() => "?").join(", ")})`).pluck(),
+        );
+      const given = args.map((arg, i) =>
+        i === at && arg === "now" ? new Date().toISOString() : arg,
       );
-    const at = args[1] === "now" ? new Date().toISOString() : args[1];
-    return statements.get(args.length)!.get(args[0], at, ...args.slice(2));
-  });
+      return statements.get(args.length)!.get(...given);
+    });
+  }
+  return db;
 }
 
 export function createMigratedDb(): Database.Database {

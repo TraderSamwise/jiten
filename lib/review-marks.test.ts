@@ -73,6 +73,16 @@ describe("markForReview", () => {
     expect(rows).toHaveLength(2);
   });
 
+  test("keeps one mark a day for each list", async () => {
+    for (const listId of ["list-1", "list-2", null, "list-2", null])
+      await markForReview(db, 1001, null, listId, 3);
+    expect(await rawDb.getAllAsync("SELECT list_id FROM review_marks ORDER BY rowid")).toEqual([
+      { list_id: "list-1" },
+      { list_id: "list-2" },
+      { list_id: null },
+    ]);
+  });
+
   test("marks kanji entries separately from word entries", async () => {
     await markForReview(db, 0, "火", "list-1", 3);
     await markForReview(db, 1001, null, "list-1", 3);
@@ -93,10 +103,10 @@ describe("changes made at once", () => {
 
   test("end as the last one says", async () => {
     void markForReview(db, 1001, null, "list-1", 3);
-    await unmarkForReview(db, 1001, null, 3);
+    await unmarkForReview(db, 1001, null, "list-1", 3);
     expect(await stored()).toBe(0);
     void markForReview(db, 1001, null, "list-1", 3);
-    void unmarkForReview(db, 1001, null, 3);
+    void unmarkForReview(db, 1001, null, "list-1", 3);
     await markForReview(db, 1001, null, "list-1", 3);
     expect(await stored()).toBe(1);
   });
@@ -119,20 +129,20 @@ describe("removeMark", () => {
     await markForReview(db, 1002, null, "list-1", 3);
     expect(await removeMark(db, id!)).toBe(new Date().toISOString());
     expect(await removeMark(db, id!)).toBeNull();
-    expect(await isMarkedToday(db, 1002, null, 3)).toBe(true);
+    expect(await isMarkedToday(db, 1002, null, "list-1", 3)).toBe(true);
   });
 });
 
 describe("unmarkForReview", () => {
   test("removes today's mark and returns true", async () => {
     await markForReview(db, 1001, null, "list-1", 3);
-    const result = await unmarkForReview(db, 1001, null, 3);
+    const result = await unmarkForReview(db, 1001, null, "list-1", 3);
     expect(result).toBe(true);
-    expect(await isMarkedToday(db, 1001, null, 3)).toBe(false);
+    expect(await isMarkedToday(db, 1001, null, "list-1", 3)).toBe(false);
   });
 
   test("returns false when no mark exists", async () => {
-    const result = await unmarkForReview(db, 1001, null, 3);
+    const result = await unmarkForReview(db, 1001, null, "list-1", 3);
     expect(result).toBe(false);
   });
 
@@ -148,7 +158,7 @@ describe("unmarkForReview", () => {
     // Insert today's mark
     await markForReview(db, 1001, null, "list-1", 3);
 
-    await unmarkForReview(db, 1001, null, 3);
+    await unmarkForReview(db, 1001, null, "list-1", 3);
 
     const rows = await rawDb.getAllAsync("SELECT * FROM review_marks");
     expect(rows).toHaveLength(1); // old mark remains
@@ -159,17 +169,26 @@ describe("unmarkForReview", () => {
       vi.setSystemTime(new Date(`2026-06-${day}T15:00:00Z`));
       await markForReview(db, 1001, null, "list-1", 3);
     }
-    await unmarkForReview(db, 1001, null, 3, new Date("2026-06-16T20:00:00Z"));
+    await unmarkForReview(db, 1001, null, "list-1", 3, new Date("2026-06-16T20:00:00Z"));
     expect(await rawDb.getAllAsync("SELECT marked_at FROM review_marks")).toEqual([
       { marked_at: "2026-06-15T15:00:00.000Z" },
     ]);
   });
 
+  test("leaves the marks of other lists", async () => {
+    for (const listId of ["list-1", "list-2", null]) await markForReview(db, 0, "火", listId, 3);
+    await unmarkForReview(db, 0, "火", "list-2", 3);
+    await unmarkForReview(db, 0, "火", null, 3);
+    expect(await rawDb.getAllAsync("SELECT list_id FROM review_marks")).toEqual([
+      { list_id: "list-1" },
+    ]);
+  });
+
   test("handles kanji entries", async () => {
     await markForReview(db, 0, "火", "list-1", 3);
-    const result = await unmarkForReview(db, 0, "火", 3);
+    const result = await unmarkForReview(db, 0, "火", "list-1", 3);
     expect(result).toBe(true);
-    expect(await isMarkedToday(db, 0, "火", 3)).toBe(false);
+    expect(await isMarkedToday(db, 0, "火", "list-1", 3)).toBe(false);
   });
 });
 
@@ -177,24 +196,24 @@ describe("unmarkForReview", () => {
 
 describe("isMarkedToday", () => {
   test("returns false when no marks exist", async () => {
-    expect(await isMarkedToday(db, 1001, null, 3)).toBe(false);
+    expect(await isMarkedToday(db, 1001, null, "list-1", 3)).toBe(false);
   });
 
   test("returns true after marking", async () => {
     await markForReview(db, 1001, null, "list-1", 3);
-    expect(await isMarkedToday(db, 1001, null, 3)).toBe(true);
+    expect(await isMarkedToday(db, 1001, null, "list-1", 3)).toBe(true);
   });
 
   test("returns false for different entry", async () => {
     await markForReview(db, 1001, null, "list-1", 3);
-    expect(await isMarkedToday(db, 2002, null, 3)).toBe(false);
+    expect(await isMarkedToday(db, 2002, null, "list-1", 3)).toBe(false);
   });
 
   test("distinguishes kanji vs word entries", async () => {
     await markForReview(db, 0, "火", "list-1", 3);
-    expect(await isMarkedToday(db, 0, "火", 3)).toBe(true);
-    expect(await isMarkedToday(db, 0, "水", 3)).toBe(false);
-    expect(await isMarkedToday(db, 0, null, 3)).toBe(false);
+    expect(await isMarkedToday(db, 0, "火", "list-1", 3)).toBe(true);
+    expect(await isMarkedToday(db, 0, "水", "list-1", 3)).toBe(false);
+    expect(await isMarkedToday(db, 0, null, "list-1", 3)).toBe(false);
   });
 });
 

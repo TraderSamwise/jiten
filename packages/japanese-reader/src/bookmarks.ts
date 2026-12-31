@@ -1,25 +1,33 @@
 import {
   type ReaderKanjiCharacter,
   classifyReaderReadingPattern,
+  characterBehind,
+  decodeHtmlEntities,
+  isInsidePair,
+  isJapaneseTextAt,
+  isKanjiAt,
+  wordInNewForms,
 } from "@tradersamwise/jiten-reader-core";
+
+import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
+import { readingOfForm } from "./furigana";
+import { getKanjiBatchAsync } from "./furigana-db";
+import { comparableReading } from "./old-kana";
 import type { ReaderBookmarkMembership } from "./types";
+import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
+import {
+  isGreeting,
+  isSeveralWordsHere,
+  isSeveralWordsInKana,
+  mayBeSeveralWords,
+  withoutWordAndParticle,
+} from "./word-and-particle";
 
 const BATCH_SIZE = 500;
 const MAX_SURFACE_LENGTH = 10;
-
-function isJapaneseTextChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (
-    (code >= 0x3040 && code <= 0x30ff) ||
-    (code >= 0x3400 && code <= 0x4dbf) ||
-    (code >= 0x4e00 && code <= 0x9fff) ||
-    (code >= 0xff10 && code <= 0xff19) ||
-    (code >= 0x0030 && code <= 0x0039)
-  );
-}
 
 /**
  * What a ruby holds besides its text: the reading, and the `<rp>` brackets no
@@ -33,6 +41,9 @@ function closesRubyNote(html: string, at: number): boolean {
   return /^<\/r[tp]>/.test(html.slice(at, at + 5));
 }
 
+/** Dots over a word are for emphasis, 言葉《・・》, and say nothing about how it is read. */
+const HAS_KANA = /[ぁ-ゖァ-ヺ]/;
+
 /**
  * One run of visible Japanese characters, and where each of them starts in
  * the HTML. The indices are what lets a placement be rendered back into the
@@ -41,6 +52,14 @@ function closesRubyNote(html: string, at: number): boolean {
 interface VisibleRun {
   chars: string[];
   at: number[];
+  ruby: Ruby[];
+}
+
+/** A reading that the page shows over some characters of a run. */
+interface Ruby {
+  start: number;
+  length: number;
+  reading: string;
 }
 
 /**
@@ -55,26 +74,52 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   const runs: VisibleRun[] = [];
   let run: string[] = [];
   let at: number[] = [];
+  let ruby: Ruby[] = [];
   let noteDepth = 0;
+  /** Where in the run the characters begin that the next `<rt>` is over, and what it has said so far. */
+  let baseStart: number | null = null;
+  let reading: string | null = null;
+  /** The reading before, in the same `<ruby>`. */
+  let last: Ruby | null = null;
   let i = 0;
 
   const endRun = () => {
-    if (run.length > 0) runs.push({ chars: run, at });
+    if (run.length > 0) runs.push({ chars: run, at, ruby });
     run = [];
     at = [];
+    ruby = [];
+    baseStart = null;
   };
 
   while (i < html.length) {
     const ch = html[i];
     if (ch === "<") {
       if (html.startsWith("</p>", i) || html.startsWith("</div>", i)) endRun();
+      if (html.startsWith("<ruby", i)) {
+        baseStart = run.length;
+        last = null;
+      }
+      if (html.startsWith("</ruby>", i)) baseStart = null;
       if (opensRubyNote(html, i)) {
+        if (html.startsWith("<rt", i)) reading = "";
         const close = html.indexOf(">", i);
         i = close >= 0 ? close + 1 : i + 1;
         noteDepth++;
         continue;
       }
       if (closesRubyNote(html, i)) {
+        if (reading !== null && baseStart !== null) {
+          const said = decodeHtmlEntities(reading).replace(/\s/g, "");
+          if (HAS_KANA.test(said) && run.length > baseStart) {
+            last = { start: baseStart, length: run.length - baseStart, reading: said };
+            ruby.push(last);
+          } else if (HAS_KANA.test(said) && last && last.start + last.length === baseStart) {
+            // <rb>東</rb><rb>京</rb><rt>とう</rt><rt>きょう</rt>
+            last.reading += said;
+          }
+          baseStart = run.length;
+        }
+        reading = null;
         i += 5;
         noteDepth = Math.max(0, noteDepth - 1);
         continue;
@@ -84,6 +129,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       continue;
     }
     if (noteDepth > 0) {
+      if (reading !== null) reading += ch;
       i++;
       continue;
     }
@@ -95,7 +141,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         continue;
       }
     }
-    if (!isJapaneseTextChar(ch)) {
+    if (!isJapaneseTextAt(html, i)) {
       endRun();
       i++;
       continue;
@@ -128,24 +174,31 @@ type BookmarkSurfaceRow = {
 type KanjiFormRow = {
   entry_id: number;
   text: string;
+  common: number;
   tags: string | null;
 };
 
-type KanjiCharacterRow = {
-  literal: string;
-  readings_on: string | null;
-  readings_kun: string | null;
-};
-
-type EntryCommonRow = {
+type EntryRow = {
   id: number;
   common: number;
+  jlpt_level: number | null;
 };
 
-type SensePosRow = {
+type SenseRow = {
   entry_id: number;
   part_of_speech: string | null;
+  misc: string | null;
 };
+
+/** What `usage.ts` asks about an entry. */
+interface PageEntry {
+  id: number;
+  common: boolean;
+  jlptLevel: number | null;
+  kanji: { text: string; common: boolean }[];
+  kana: { text: string }[];
+  senses: { partOfSpeech: string[]; misc: string | null }[];
+}
 
 /** `senses.part_of_speech` and `kanji.tags` are both JSON arrays of tags. */
 function readPosTags(raw: string | null): string[] {
@@ -160,9 +213,9 @@ function readPosTags(raw: string | null): string[] {
   }
 }
 
+/** Or half of one, as the runs are read by code unit and hold no other pairs. */
 function isKanjiChar(ch: string): boolean {
-  const code = ch.charCodeAt(0);
-  return (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf);
+  return ch[0] === "々" || /^[\ud840-\udfff]/.test(ch) || isKanjiAt(ch, 0);
 }
 
 /** A one-character stretch that is no word at all still has to be crossed. */
@@ -234,40 +287,12 @@ const GRAMMATICALISED_KANA: ReadonlySet<string> = new Set([
  * over た+から, 高/だか over だ+か. Those need the line read as a whole, which
  * is the analyzer the tap side is waiting for too.
  */
-async function findOnyomiOnlyKanaReadings(
-  dictDb: ReaderSqlDb,
+function findOnyomiOnlyKanaReadings(
+  kanjiByLiteral: Map<string, ReaderKanjiCharacter>,
   wordRows: Map<string, { entryId: number; via: "kanji" | "kana" }[]>,
   entryIdsWithKanji: ReadonlySet<number>,
   entryKanjiForms: ReadonlyMap<number, string[]>,
-): Promise<Set<string>> {
-  const literals = new Set<string>();
-  for (const [, rows] of wordRows) {
-    for (const { entryId, via } of rows) {
-      if (via !== "kana" || !entryIdsWithKanji.has(entryId)) continue;
-      for (const form of entryKanjiForms.get(entryId) ?? []) {
-        for (const ch of form) if (isKanjiChar(ch)) literals.add(ch);
-      }
-    }
-  }
-  const kanjiByLiteral = new Map<string, ReaderKanjiCharacter>();
-  const all = [...literals];
-  for (let i = 0; i < all.length; i += BATCH_SIZE) {
-    const batch = all.slice(i, i + BATCH_SIZE);
-    const ph = batch.map(() => "?").join(",");
-    const rows = await dictDb.getAllAsync<KanjiCharacterRow>(
-      `SELECT literal, readings_on, readings_kun FROM kanji_characters WHERE literal IN (${ph})`,
-      batch,
-    );
-    for (const row of rows) {
-      kanjiByLiteral.set(row.literal, {
-        literal: row.literal,
-        readingsOn: readPosTags(row.readings_on),
-        readingsKun: readPosTags(row.readings_kun),
-        nanori: [],
-      });
-    }
-  }
-
+): Set<string> {
   const onyomiOnly = new Set<string>();
   for (const [reading, rows] of wordRows) {
     for (const { entryId, via } of rows) {
@@ -286,6 +311,8 @@ async function findOnyomiOnlyKanaReadings(
   }
   return onyomiOnly;
 }
+
+const PARTICLES_IN_A_PHRASE = new Set("はがをもにでとのへや");
 
 /**
  * A formal noun carrying a case particle is still grammar: ことに in
@@ -325,8 +352,11 @@ function isGrammaticalisedKana(surface: string): boolean {
 export function segmentRun(run: string[], isWord: (surface: string) => boolean): number[] {
   const n = run.length;
   // Joined once: slicing the array and joining per candidate is most of the
-  // cost of the pass, and a run holds no surrogate pairs to misalign.
+  // cost of the pass.
   const text = run.join("");
+  /** How many characters are before each code unit: 𠮟 is one, though two units long. */
+  const count = new Array<number>(n + 1).fill(0);
+  for (let i = 0; i < n; i++) count[i + 1] = count[i] + (isInsidePair(text, i + 1) ? 0 : 1);
   const best = new Array<number>(n + 1).fill(Number.NEGATIVE_INFINITY);
   const take = new Array<number>(n + 1).fill(1);
   best[n] = 0;
@@ -361,9 +391,10 @@ export function segmentRun(run: string[], isWord: (surface: string) => boolean):
     for (let length = Math.min(MAX_SURFACE_LENGTH, n - i); length >= 1; length--) {
       if (i + length > mayNotReachPast) continue;
       const piece = text.slice(i, i + length);
+      const size = count[i + length] - count[i];
       let score: number;
-      if (isWord(piece)) score = length * length;
-      else if (length === 1) score = UNKNOWN_CHAR_SCORE;
+      if (isWord(piece)) score = size * size;
+      else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];
       if (total > best[i]) {
@@ -378,22 +409,64 @@ export function segmentRun(run: string[], isWord: (surface: string) => boolean):
   return lengths;
 }
 
+/** A surface as it stands in one or more places, with all that can decide which word it is there. */
+interface Standing {
+  surface: string;
+  /** No noun in front and no kanji or number beside it, so that a lone kanji is a word of its own. */
+  alone: boolean;
+  /**
+   * The readings that the page shows over all of it, more than one where the text stands again. In a
+   * phrase that has none, the one that the dictionary gives it.
+   */
+  shown: readonly string[];
+  /** `entryId\0word` for each entry that it cannot be here. */
+  refused: ReadonlySet<string>;
+}
+
+/** A word or the particle of a phrase, with its reading there: 間 is ま in 間に合う. */
+interface PhrasePart {
+  text: string;
+  reading: string | null;
+}
+
 /** Where in its run a confirmable surface sits. Offsets are UTF-16 units. */
 interface RunOccurrence {
   start: number;
   length: number;
-  surface: string;
+  standing: Standing;
+}
+
+const KANJI_OR_NUMBER = /[々㐀-䶿一-鿿豈-\ufaff\ud840-\udfff0-9０-９]/;
+/** Kana in front too: 中 is ちゅう in ダイエット中. */
+const KATAKANA = /[ァ-ヺー-ヿ]/;
+
+/** The reading shown over a piece of a run, or null where a kanji in it has none of its own. */
+function shownReading(
+  chars: string[],
+  ruby: ReadonlyMap<number, Ruby>,
+  start: number,
+  length: number,
+): string | null {
+  if (ruby.size === 0) return null;
+  let reading = "";
+  for (let at = start; at < start + length; ) {
+    const note = ruby.get(at);
+    if (note ? at + note.length > start + length : KANJI_OR_NUMBER.test(chars[at])) return null;
+    reading += note?.reading ?? chars[at];
+    at += note?.length ?? 1;
+  }
+  return toHiragana(reading);
 }
 
 /**
  * Where the page actually says a word, as opposed to where its characters
  * could spell one.
  *
- * A bookmark is painted only at one of these. Three shapes count: the word
+ * A bookmark is painted only at one of these. Four shapes count: the word
  * itself; the noun a suru verb was built from, because that is the bookmark
- * the reader saved (勧誘 in 勧誘される); and the leading half of an all-kanji
+ * the reader saved (勧誘 in 勧誘される); the leading half of an all-kanji
  * compound, because 岩盤浴 contains the word 岩盤 while 欲しかった does not
- * contain 欲し.
+ * contain 欲し; and the words of a phrase, 雨 and 降った in 雨が降った.
  *
  * Keyed by the run's text rather than by a position on the page: `segmentRun`
  * is a pure function of the run, so the same characters always segment the
@@ -401,27 +474,63 @@ interface RunOccurrence {
  * trusting that two different scanners counted to the same number.
  */
 function confirmRuns(
+  html: string,
   runs: VisibleRun[],
   isWord: (surface: string) => boolean,
-): { confirmed: Set<string>; occurrences: Map<string, RunOccurrence[]> } {
-  const confirmed = new Set<string>();
+  partsOfPhrase: (token: string, before: string) => PhrasePart[],
+  refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
+): Map<string, RunOccurrence[]> {
+  const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
-  for (const { chars: run } of runs) {
-    const runText = run.join("");
-    if (occurrences.has(runText)) continue;
+  const rubiesOf = new Map<string, Map<number, Ruby>[]>();
+  const placesOf = new Map<string, number[][]>();
+  for (const { chars, at, ruby } of runs) {
+    const text = chars.join("");
+    const byStart = new Map(ruby.map((one) => [one.start, one]));
+    rubiesOf.set(text, [...(rubiesOf.get(text) ?? []), byStart]);
+    placesOf.set(text, placesOf.get(text) ?? []);
+    placesOf.get(text)!.push(at);
+  }
+  for (const [runText, rubies] of rubiesOf) {
+    const chars = runText.split("");
     const found: RunOccurrence[] = [];
+    const confirm = (start: number, length: number, listedReading: string | null = null) => {
+      const surface = runText.slice(start, start + length);
+      const [before = "", after = ""] = [chars[start - 1], chars[start + length]];
+      // The run ends before the mark that says so, and 今日は、 is the same run as 今日は。 is.
+      const isToday = (at: number[]) =>
+        isSeveralWordsHere(surface, "", characterBehind(html, at[start + length - 1] + 1));
+      if (isGreeting(surface) && placesOf.get(runText)!.some(isToday)) return;
+      const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
+      const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
+      const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
+      const shown = onPage.length > 0 || listedReading === null ? onPage : [listedReading];
+      const key = [surface, alone, ...shown].join("\u0000");
+      let standing = standings.get(key);
+      if (!standing) {
+        const known = { surface, alone, shown };
+        standing = { ...known, refused: refusedAt(known) };
+        standings.set(key, standing);
+      }
+      found.push({ start, length, standing });
+    };
     let at = 0;
-    for (const length of segmentRun(run, isWord)) {
-      const token = run.slice(at, at + length).join("");
-      confirmed.add(token);
-      found.push({ start: at, length, surface: token });
+    for (const length of segmentRun(chars, isWord)) {
+      const token = runText.slice(at, at + length);
+      confirm(at, length);
 
       for (const { word, reasons } of deinflect(token)) {
         if (!reasons.includes(SURU_NOUN_REASON)) continue;
-        if (token.startsWith(word) && word.length < token.length) {
-          confirmed.add(word);
-          found.push({ start: at, length: word.length, surface: word });
-        }
+        if (token.startsWith(word) && word.length < token.length) confirm(at, word.length);
+      }
+
+      // 人の子 before 供 is cut out of 子供, and holds no 子.
+      const goesOn = isKanjiChar(token.slice(-1)) && isKanjiChar(chars[at + length] ?? "");
+      let inside = at;
+      const before = /.$/su.exec(runText.slice(0, at))?.[0] ?? "";
+      for (const { text, reading } of goesOn ? [] : partsOfPhrase(token, before)) {
+        confirm(inside, text.length, reading);
+        inside += text.length;
       }
 
       // From two characters, never one: a single bookmarked kanji would
@@ -429,10 +538,8 @@ function confirmRuns(
       // 弱虫, 数 in 数学, 病 in 病気 — which is the noise this is here to stop.
       if (length > 2 && [...token].every(isKanjiChar)) {
         for (let head = 2; head < length; head++) {
-          const prefix = token.slice(0, head);
-          if (!isWord(prefix)) continue;
-          confirmed.add(prefix);
-          found.push({ start: at, length: head, surface: prefix });
+          const start = token.slice(0, head);
+          if ([...start].length > 1 && isWord(start)) confirm(at, head);
         }
       }
 
@@ -440,7 +547,7 @@ function confirmRuns(
     }
     occurrences.set(runText, found);
   }
-  return { confirmed, occurrences };
+  return occurrences;
 }
 
 /** The spans to paint inside one visible run, disjoint and left to right. */
@@ -448,6 +555,11 @@ export interface BookmarkRunPlacements {
   run: string;
   /** `[start, length]` pairs in UTF-16 units from the start of the run. */
   spans: [number, number][];
+}
+
+/** The same with the saved words that each span is painted for. */
+export interface BookmarkPlacements extends BookmarkRunPlacements {
+  words: BookmarkSurfaceProvenance[][];
 }
 
 /**
@@ -460,21 +572,23 @@ export interface BookmarkRunPlacements {
  */
 function placeAccepted(
   occurrences: Map<string, RunOccurrence[]>,
-  accepted: ReadonlySet<string>,
-): BookmarkRunPlacements[] {
-  const placements: BookmarkRunPlacements[] = [];
+  accepted: ReadonlyMap<Standing, BookmarkSurfaceProvenance[]>,
+): BookmarkPlacements[] {
+  const placements: BookmarkPlacements[] = [];
   for (const [run, found] of occurrences) {
     const wanted = found
-      .filter((occurrence) => accepted.has(occurrence.surface))
+      .filter((occurrence) => accepted.has(occurrence.standing))
       .sort((a, b) => a.start - b.start || b.length - a.length);
     const spans: [number, number][] = [];
+    const words: BookmarkSurfaceProvenance[][] = [];
     let painted = 0;
-    for (const occurrence of wanted) {
-      if (occurrence.start < painted) continue;
-      spans.push([occurrence.start, occurrence.length]);
-      painted = occurrence.start + occurrence.length;
+    for (const { start, length, standing } of wanted) {
+      if (start < painted) continue;
+      spans.push([start, length]);
+      words.push(accepted.get(standing)!);
+      painted = start + length;
     }
-    if (spans.length > 0) placements.push({ run, spans });
+    if (spans.length > 0) placements.push({ run, spans, words });
   }
   return placements;
 }
@@ -506,7 +620,7 @@ export interface BookmarkMatch {
   /** Why each surface is painted — the bookmarked entry and the path to it. */
   provenance: Map<string, BookmarkSurfaceProvenance[]>;
   /** Where to paint, per visible run. */
-  placements: BookmarkRunPlacements[];
+  placements: BookmarkPlacements[];
 }
 
 const noMatch = (): BookmarkMatch => ({ provenance: new Map(), placements: [] });
@@ -533,7 +647,6 @@ export interface BookmarkAnalysis {
   entryIdsWithKanji: Set<number>;
   /** `entryId\0reading` for each kana reading that is purely Sino-Japanese. */
   onyomiOnlyKanaReadings: Set<string>;
-  confirmed: Set<string>;
   occurrences: Map<string, RunOccurrence[]>;
 }
 
@@ -544,7 +657,6 @@ const emptyAnalysis = (): BookmarkAnalysis => ({
   commonEntryIds: new Set(),
   entryIdsWithKanji: new Set(),
   onyomiOnlyKanaReadings: new Set(),
-  confirmed: new Set(),
   occurrences: new Map(),
 });
 
@@ -568,12 +680,15 @@ export async function analyseHtmlForBookmarks(
   >();
   // The same walk from the other side: what each candidate could be. The
   // segmentation needs this to ask whether a stretch of the page is a word.
-  const surfaceCandidates = new Map<string, { word: string; entryMask: number }[]>();
+  const surfaceCandidates = new Map<
+    string,
+    { word: string; reasons: string[]; entryMask: number }[]
+  >();
   for (const candidate of candidates) {
     for (const { word, reasons, entryMask } of deinflect(candidate)) {
       const seenForSurface = surfaceCandidates.get(candidate);
-      if (seenForSurface) seenForSurface.push({ word, entryMask });
-      else surfaceCandidates.set(candidate, [{ word, entryMask }]);
+      if (seenForSurface) seenForSurface.push({ word, reasons, entryMask });
+      else surfaceCandidates.set(candidate, [{ word, reasons, entryMask }]);
       const found = wordToSurfaces.get(word);
       // A noun that takes する keeps its own extent: 勧誘される is marked on 勧誘,
       // because the word saved was the noun and the conjugation is not part of
@@ -601,7 +716,7 @@ export async function analyseHtmlForBookmarks(
   // Which entries each candidate word belongs to. Unfiltered by bookmark:
   // the segmentation below has to know what IS a word, not only what is
   // saved, and these are the same rows the bookmark filter used to consume.
-  const wordRows = new Map<string, { entryId: number; via: "kanji" | "kana" }[]>();
+  let wordRows = new Map<string, { entryId: number; via: "kanji" | "kana" }[]>();
   const allEntryIds = new Set<number>();
   const noteRow = (text: string, entryId: number, via: "kanji" | "kana") => {
     allEntryIds.add(entryId);
@@ -609,8 +724,10 @@ export async function analyseHtmlForBookmarks(
     if (found) found.push({ entryId, via });
     else wordRows.set(text, [{ entryId, via }]);
   };
-  for (let i = 0; i < words.length; i += BATCH_SIZE) {
-    const batch = words.slice(i, i + BATCH_SIZE);
+  const inNewForms = new Map(words.map((word) => [word, wordInNewForms(word)]));
+  const spellings = [...new Set([...words, ...[...inNewForms.values()].flatMap((w) => w ?? [])])];
+  for (let i = 0; i < spellings.length; i += BATCH_SIZE) {
+    const batch = spellings.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const [kanjiRows, kanaRows] = await Promise.all([
       dictDb.getAllAsync<BookmarkSurfaceRow>(
@@ -625,6 +742,12 @@ export async function analyseHtmlForBookmarks(
     for (const row of kanjiRows) noteRow(row.text, row.entry_id, "kanji");
     for (const row of kanaRows) noteRow(row.text, row.entry_id, "kana");
   }
+  /** 讀者 is in the dictionary as 読者, and what the dictionary says of that spelling holds for it. */
+  const listedAs = new Map<string, string>();
+  for (const [word, inUse] of inNewForms) {
+    if (inUse && wordRows.has(inUse) && !wordRows.has(word)) listedAs.set(word, inUse);
+  }
+  for (const [word, inUse] of listedAs) wordRows.set(word, wordRows.get(inUse)!);
 
   // The part of speech of every entry any candidate reached. Any sense
   // licensing the inflection is enough: 勉強 is n,vs, and asking every sense
@@ -632,22 +755,26 @@ export async function analyseHtmlForBookmarks(
   // mapped once, because `exp` alone means "no class is recorded" and that is
   // only true of a whole entry — 違う has three v5u senses and one exp.
   const entryIdList = [...allEntryIds];
-  const tagsByEntry = new Map<number, string[]>();
+  const entries = new Map<number, PageEntry>();
+  for (const id of entryIdList) {
+    entries.set(id, { id, common: false, jlptLevel: null, kanji: [], kana: [], senses: [] });
+  }
   for (let i = 0; i < entryIdList.length; i += BATCH_SIZE) {
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
-    const senseRows = await dictDb.getAllAsync<SensePosRow>(
-      `SELECT entry_id, part_of_speech FROM senses WHERE entry_id IN (${ph})`,
+    const senseRows = await dictDb.getAllAsync<SenseRow>(
+      `SELECT entry_id, part_of_speech, misc FROM senses WHERE entry_id IN (${ph}) ORDER BY entry_id, id`,
       batch,
     );
     for (const row of senseRows) {
-      const tags = tagsByEntry.get(row.entry_id);
-      if (tags) tags.push(...readPosTags(row.part_of_speech));
-      else tagsByEntry.set(row.entry_id, readPosTags(row.part_of_speech));
+      const partOfSpeech = readPosTags(row.part_of_speech);
+      entries.get(row.entry_id)?.senses.push({ partOfSpeech, misc: row.misc });
     }
   }
   const entryTypeMasks = new Map<number, number>();
-  for (const [entryId, tags] of tagsByEntry) entryTypeMasks.set(entryId, posTagsToTypeMask(tags));
+  for (const { id, senses } of entries.values()) {
+    entryTypeMasks.set(id, posTagsToTypeMask(senses.flatMap(({ partOfSpeech }) => partOfSpeech)));
+  }
 
   // Which entries the dictionary marks common. Used below to ask whether a
   // run of kana is already an ordinary word as it stands.
@@ -655,11 +782,16 @@ export async function analyseHtmlForBookmarks(
   for (let i = 0; i < entryIdList.length; i += BATCH_SIZE) {
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
-    const rows = await dictDb.getAllAsync<EntryCommonRow>(
-      `SELECT id, common FROM entries WHERE id IN (${ph})`,
+    const rows = await dictDb.getAllAsync<EntryRow>(
+      `SELECT id, common, jlpt_level FROM entries WHERE id IN (${ph})`,
       batch,
     );
-    for (const row of rows) if (row.common) commonEntryIds.add(row.id);
+    for (const row of rows) {
+      const entry = entries.get(row.id)!;
+      entry.common = Boolean(row.common);
+      entry.jlptLevel = row.jlpt_level;
+      if (row.common) commonEntryIds.add(row.id);
+    }
   }
 
   // Which bookmarked entries the dictionary really writes in kanji. An entry
@@ -673,10 +805,11 @@ export async function analyseHtmlForBookmarks(
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const rows = await dictDb.getAllAsync<KanjiFormRow>(
-      `SELECT entry_id, text, tags FROM kanji WHERE entry_id IN (${ph})`,
+      `SELECT entry_id, text, common, tags FROM kanji WHERE entry_id IN (${ph}) ORDER BY entry_id, id`,
       batch,
     );
     for (const row of rows) {
+      entries.get(row.entry_id)?.kanji.push({ text: row.text, common: Boolean(row.common) });
       const tags = readPosTags(row.tags);
       if (tags.includes("rK") || tags.includes("sK")) continue;
       entryIdsWithKanji.add(row.entry_id);
@@ -686,23 +819,174 @@ export async function analyseHtmlForBookmarks(
     }
   }
 
-  const onyomiOnlyKanaReadings = await findOnyomiOnlyKanaReadings(
-    dictDb,
+  // How the entries are read that the page may spell with kanji.
+  const spelledIds = [
+    ...new Set(
+      [...wordRows.values()].flatMap((rows) =>
+        rows.filter(({ via }) => via === "kanji").map(({ entryId }) => entryId),
+      ),
+    ),
+  ];
+  for (let i = 0; i < spelledIds.length; i += BATCH_SIZE) {
+    const batch = spelledIds.slice(i, i + BATCH_SIZE);
+    const ph = batch.map(() => "?").join(",");
+    const rows = await dictDb.getAllAsync<BookmarkSurfaceRow>(
+      `SELECT entry_id, text FROM kana WHERE entry_id IN (${ph}) ORDER BY entry_id, id`,
+      batch,
+    );
+    for (const { entry_id, text } of rows) entries.get(entry_id)?.kana.push({ text });
+  }
+
+  const literals = new Set<string>();
+  for (const [word, rows] of wordRows) {
+    if ([...word].length === 1 && isKanjiChar(word)) literals.add(word);
+    for (const { entryId, via } of rows) {
+      if (via !== "kana" || !entryIdsWithKanji.has(entryId)) continue;
+      for (const form of entryKanjiForms.get(entryId) ?? []) {
+        for (const ch of form) if (isKanjiChar(ch)) literals.add(ch);
+      }
+    }
+  }
+  const kanjiByLiteral = new Map<string, ReaderKanjiCharacter>();
+  const allLiterals = [...literals];
+  for (let i = 0; i < allLiterals.length; i += BATCH_SIZE) {
+    const batch = await getKanjiBatchAsync(dictDb, allLiterals.slice(i, i + BATCH_SIZE));
+    for (const kanji of batch) kanjiByLiteral.set(kanji.literal, kanji);
+  }
+
+  const onyomiOnlyKanaReadings = findOnyomiOnlyKanaReadings(
+    kanjiByLiteral,
     wordRows,
     entryIdsWithKanji,
     entryKanjiForms,
   );
 
-  const isWord = (surface: string): boolean => {
-    for (const { word, entryMask } of surfaceCandidates.get(surface) ?? []) {
-      for (const { entryId } of wordRows.get(word) ?? []) {
-        if (entryAdmitsInflection(entryMask, entryTypeMasks.get(entryId) ?? 0)) return true;
+  // 彼の is 彼 and の on a page, though the dictionary has it as a spelling of あの.
+  const allRows = wordRows;
+  const entriesOf = (word: string) =>
+    (allRows.get(word) ?? []).map(({ entryId }) => entries.get(entryId)!);
+  wordRows = new Map(
+    [...allRows].map(([word, rows]) => {
+      if (!mayBeSeveralWords(word)) return [word, rows];
+      const listed = listedAs.get(word) ?? word;
+      const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
+      return [word, rows.filter(({ entryId }) => kept.has(entries.get(entryId)!))];
+    }),
+  );
+
+  /** What a surface can be, each word with those of its entries that take the inflection. */
+  const readingsOf = (surface: string) =>
+    (surfaceCandidates.get(surface) ?? []).map(({ word, reasons, entryMask }) => ({
+      word,
+      reasons,
+      entries: (wordRows.get(word) ?? [])
+        .filter(({ entryId }) => entryAdmitsInflection(entryMask, entryTypeMasks.get(entryId) ?? 0))
+        .map(({ entryId }) => entries.get(entryId)!),
+    }));
+
+  // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
+  const isWord = (surface: string): boolean =>
+    isSeveralWordsInKana(surface) ||
+    readingsOf(surface).some((candidate) => candidate.entries.length > 0);
+
+  const refusedAt = ({ surface, alone, shown }: Omit<Standing, "refused">): Set<string> => {
+    const refused = new Set<string>();
+    if (![...surface].some(isKanjiChar)) return refused;
+    const candidates = readingsOf(surface);
+    const loneKanji = alone && [...surface].length === 1 ? kanjiByLiteral.get(surface) : undefined;
+    const kunReadings = loneKanji ? bareKunReadings(loneKanji.readingsKun) : null;
+    const meant = candidates.map(({ word, entries: all }) =>
+      entriesMeantBy(all, listedAs.get(word) ?? word, kunReadings),
+    );
+    const readingsBy = ({ word, entries: all }: (typeof candidates)[number]) =>
+      all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(surface, word, text)));
+    const known = new Set(candidates.flatMap(readingsBy).map((own) => own && toHiragana(own)));
+    candidates.forEach(({ word, reasons, entries: all }, i) => {
+      for (const entry of all) {
+        const readings = readingsBy({ word, reasons, entries: [entry] });
+        const isReadAs = (reading: string) =>
+          readings.some(
+            (own) =>
+              own === null ||
+              toHiragana(own) === reading ||
+              (!known.has(reading) && comparableReading(own) === comparableReading(reading)),
+          );
+        // The page says which word it is where it shows a reading. Elsewhere the usual one is meant.
+        const isRefused =
+          shown.length > 0
+            ? !shown.every(isReadAs)
+            : !meant[i].includes(entry) ||
+              candidates.some(
+                (other, j) =>
+                  other.word !== word &&
+                  reasons.length > 0 &&
+                  other.reasons.join() === reasons.join() &&
+                  meant[j].some((rival) =>
+                    isClearlyFormOf(
+                      { entry: rival, word: listedAs.get(other.word) ?? other.word },
+                      { entry, word: listedAs.get(word) ?? word },
+                    ),
+                  ),
+              );
+        if (isRefused) refused.add(`${entry.id}\u0000${word}`);
       }
-    }
-    return false;
+    });
+    return refused;
   };
 
-  const { confirmed, occurrences } = confirmRuns(runs, isWord);
+  const isTagged = (entry: PageEntry, tags: readonly string[]) =>
+    entry.senses.some(({ partOfSpeech }) => partOfSpeech.some((tag) => tags.includes(tag)));
+
+  /**
+   * The words of a dictionary entry that is a phrase: a word and a particle, それ|は, and one more word,
+   * 雨|が|降る. もっとも and すると are words of their own though they look so, and 茶の間 is a compound.
+   */
+  const partsOfPhrase = (token: string, before: string): PhrasePart[] => {
+    const parts: string[] = [];
+    let at = 0;
+    for (const length of segmentRun(token.split(""), (part) => part !== token && isWord(part))) {
+      parts.push(token.slice(at, at + length));
+      at += length;
+    }
+    if (isSeveralWordsInKana(token)) return parts.map((text) => ({ text, reading: null }));
+    const [first, particle, last] = parts;
+    const isPart = (part: string) => part.length > 1 || isKanjiChar(part);
+    if (parts.length < 2 || parts.length > 3 || !isPart(first)) return [];
+    if (!PARTICLES_IN_A_PHRASE.has(particle) || (last && !isPart(last))) return [];
+    // 話をする behind 電 is cut out of 電話.
+    if (isKanjiChar(before) && isKanjiChar(first[0]) && isWord(before + first)) return [];
+
+    const listed = readingsOf(token);
+    const phrases = listed.flatMap((candidate) => candidate.entries);
+    const isExpression = phrases.some((entry) => isTagged(entry, ["exp"]));
+    if (![...token].some(isKanjiChar)) {
+      const isWordOfItsOwn = phrases.some((entry) => isTagged(entry, ["adv", "conj"]));
+      // それを and ここに are listed as a conjunction and an adverb. いつも is no いつ.
+      const isPronounWithCase =
+        particle !== "も" &&
+        readingsOf(first).some(({ entries: all }) => all.some((entry) => isTagged(entry, ["pn"])));
+      if (!isPronounWithCase && (isWordOfItsOwn || !isExpression)) return [];
+    }
+    if (last && !isExpression && !phrases.some(entryInflects)) return [];
+
+    // 今日は is listed as the greeting, こんにちは, and mostly is none.
+    const readings = new Set(
+      phrases.some((entry) => isTagged(entry, ["int"]))
+        ? []
+        : listed.flatMap(({ word, entries: all }) =>
+            all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(token, word, text))),
+          ),
+    );
+    const [reading] = readings;
+    const around = readings.size === 1 && reading ? toHiragana(reading).split(particle) : [];
+    const isClear = around.length === 2;
+    return parts.map((text, i) => ({
+      text,
+      reading: isClear && i !== 1 ? around[i / 2] : null,
+    }));
+  };
+
+  const occurrences = confirmRuns(html, runs, isWord, partsOfPhrase, refusedAt);
 
   return {
     wordRows,
@@ -711,7 +995,6 @@ export async function analyseHtmlForBookmarks(
     commonEntryIds,
     entryIdsWithKanji,
     onyomiOnlyKanaReadings,
-    confirmed,
     occurrences,
   };
 }
@@ -736,7 +1019,6 @@ export function matchAnalysedBookmarks(
     commonEntryIds,
     entryIdsWithKanji,
     onyomiOnlyKanaReadings,
-    confirmed,
     occurrences,
   } = analysis;
 
@@ -754,12 +1036,20 @@ export function matchAnalysedBookmarks(
       (row) => row.entryId !== entryId && commonEntryIds.has(row.entryId),
     );
 
+  const standingsOf = new Map<string, Set<Standing>>();
+  for (const { standing } of [...occurrences.values()].flat()) {
+    const found = standingsOf.get(standing.surface);
+    if (found) found.add(standing);
+    else standingsOf.set(standing.surface, new Set([standing]));
+  }
+
   const provenance = new Map<string, BookmarkSurfaceProvenance[]>();
-  const record = (surface: string, entry: BookmarkSurfaceProvenance) => {
-    const found = provenance.get(surface);
-    if (found) found.push(entry);
-    else provenance.set(surface, [entry]);
-  };
+  const accepted = new Map<Standing, BookmarkSurfaceProvenance[]>();
+  const record = <K>(
+    into: Map<K, BookmarkSurfaceProvenance[]>,
+    key: K,
+    entry: BookmarkSurfaceProvenance,
+  ) => into.set(key, [...(into.get(key) ?? []), entry]);
 
   for (const [text, rows] of wordRows) {
     for (const { entryId, via } of rows) {
@@ -788,14 +1078,19 @@ export function matchAnalysedBookmarks(
           continue;
         }
         if (!entryAdmitsInflection(typeMask, entryMask)) continue;
-        // And the characters have to be a word HERE, not merely somewhere.
-        if (!confirmed.has(surface)) continue;
-        record(surface, { entryId, word: text, reasons, via });
+        // And the characters have to be a word HERE, not merely somewhere, and this one.
+        const standings = [...(standingsOf.get(surface) ?? [])].filter(
+          ({ refused }) => !refused.has(`${entryId}\u0000${text}`),
+        );
+        if (standings.length === 0) continue;
+        const why = { entryId, word: text, reasons, via };
+        record(provenance, surface, why);
+        for (const standing of standings) record(accepted, standing, why);
       }
     }
   }
 
-  return { provenance, placements: placeAccepted(occurrences, new Set(provenance.keys())) };
+  return { provenance, placements: placeAccepted(occurrences, accepted) };
 }
 
 export async function matchBookmarksInHtml(
@@ -808,8 +1103,8 @@ export async function matchBookmarksInHtml(
 }
 
 /**
- * Why each surface is painted. The placements are what says WHERE, so this
- * answers a tap, never a painter.
+ * Why each surface is painted anywhere on the page. A place of its own can be
+ * painted for fewer words, and `placements` say which.
  */
 export async function explainBookmarkedWordSurfacesInHtml(
   dictDb: ReaderSqlDb,
@@ -829,10 +1124,13 @@ export interface ContainedBookmark {
   entryIds: number[];
 }
 
-interface PaintedSpan {
+interface PaintedSpan<P> {
   start: number;
   end: number;
   surface: string;
+  placement: P;
+  /** Which of the placement's spans it is. */
+  index: number;
 }
 
 /**
@@ -846,12 +1144,12 @@ function textRuns(text: string): { run: string; start: number }[] {
   const runs: { run: string; start: number }[] = [];
   let at = 0;
   while (at < text.length) {
-    if (!isJapaneseTextChar(text[at])) {
+    if (!isJapaneseTextAt(text, at)) {
       at++;
       continue;
     }
     let end = at;
-    while (end < text.length && isJapaneseTextChar(text[end])) end++;
+    while (end < text.length && isJapaneseTextAt(text, end)) end++;
     runs.push({ run: text.slice(at, end), start: at });
     at = end;
   }
@@ -863,27 +1161,25 @@ function textRuns(text: string): { run: string; start: number }[] {
  *
  * This mirrors `findMatches` in `packages/reader-webview/src/bookmarks.ts` —
  * same runs, same offsets — because that is what the device does with the
- * placements. `bookmarks.painter-parity.test.ts` pins the two together; the
- * webview is standalone by design and shares no code.
+ * placements. `bookmarks.painter-parity.test.ts` pins the two together. They
+ * share the check of what ends a run, and nothing else.
  */
-export function paintedBookmarkSpans(
+export function paintedBookmarkSpans<P extends BookmarkRunPlacements>(
   text: string,
-  placements: Iterable<BookmarkRunPlacements>,
-): PaintedSpan[] {
-  const byRun = new Map<string, [number, number][]>();
-  for (const placement of placements) byRun.set(placement.run, placement.spans);
+  placements: Iterable<P>,
+): PaintedSpan<P>[] {
+  const byRun = new Map<string, P>();
+  for (const placement of placements) byRun.set(placement.run, placement);
   if (byRun.size === 0) return [];
 
-  const spans: PaintedSpan[] = [];
+  const spans: PaintedSpan<P>[] = [];
   for (const { run, start } of textRuns(text)) {
-    for (const [at, length] of byRun.get(run) ?? []) {
-      if (length <= 0 || at + length > run.length) continue;
-      spans.push({
-        start: start + at,
-        end: start + at + length,
-        surface: run.slice(at, at + length),
-      });
-    }
+    const placement = byRun.get(run);
+    placement?.spans.forEach(([at, length], index) => {
+      if (length <= 0 || at + length > run.length) return;
+      const surface = run.slice(at, at + length);
+      spans.push({ start: start + at, end: start + at + length, surface, placement, index });
+    });
   }
   return spans;
 }
@@ -905,28 +1201,19 @@ export function bookmarksInsideSpan(
   run: string,
   spanStart: number,
   spanEnd: number,
-  provenance: ReadonlyMap<string, BookmarkSurfaceProvenance[]>,
-  placements: Iterable<BookmarkRunPlacements>,
+  placements: Iterable<BookmarkPlacements>,
 ): ContainedBookmark[] {
-  if (provenance.size === 0 || spanEnd <= spanStart) return [];
+  if (spanEnd <= spanStart) return [];
   const contained: ContainedBookmark[] = [];
-  for (const span of paintedBookmarkSpans(run, placements)) {
-    if (span.start < spanStart || span.end > spanEnd) continue;
+  for (const { start, end, surface, placement, index } of paintedBookmarkSpans(run, placements)) {
+    if (start < spanStart || end > spanEnd) continue;
     // One surface can stand for several words — group by the word, because
     // that is what the lookup shows.
     const byWord = new Map<string, ContainedBookmark>();
-    for (const entry of provenance.get(span.surface) ?? []) {
-      const found = byWord.get(entry.word);
-      if (found) {
-        if (!found.entryIds.includes(entry.entryId)) found.entryIds.push(entry.entryId);
-      } else {
-        byWord.set(entry.word, {
-          surface: span.surface,
-          word: entry.word,
-          reasons: entry.reasons,
-          entryIds: [entry.entryId],
-        });
-      }
+    for (const { entryId, word, reasons } of placement.words[index]) {
+      const found = byWord.get(word);
+      if (!found) byWord.set(word, { surface, word, reasons, entryIds: [entryId] });
+      else if (!found.entryIds.includes(entryId)) found.entryIds.push(entryId);
     }
     contained.push(...byWord.values());
   }
@@ -1079,7 +1366,7 @@ export function applyBookmarkHighlightsToHtml(
       i = next;
       continue;
     }
-    if (noteDepth > 0 || !isJapaneseTextChar(ch)) {
+    if (noteDepth > 0 || !isJapaneseTextAt(html, i)) {
       out += ch;
       i++;
       continue;

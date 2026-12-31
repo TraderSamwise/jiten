@@ -69,6 +69,11 @@ export function shownFaces(
   return [fallbacks.find(canRender) ?? "kanji"];
 }
 
+/** The faces to show: the keyword is the course's, and without it the meaning stands there. */
+export function withoutKeyword(faces: CardFace[]): CardFace[] {
+  return [...new Set(faces.map((face) => (face === "keyword" ? "english" : face)))];
+}
+
 /** The learner's own keyword if they set one, else Heisig's. */
 export function resolveKeywordFace(
   userKeyword: string | null | undefined,
@@ -109,10 +114,8 @@ export function getKanjiFaceText(kanji: KanjiCharacter, face: CardFace): string 
       return [...kanji.readingsOn, ...kanji.readingsKun].join("、");
     case "english":
       return kanji.meanings.join(", ");
-    // Heisig's keyword is the fallback; the learner's override reaches the
-    // screen through user_kanji_notes, which this row does not carry.
+    // Both are rendered by the screen, from the course and the kanji's notes.
     case "keyword":
-      return kanji.heisigKeyword ?? "";
     case "mnemonic":
       return "";
   }

@@ -156,7 +156,8 @@ module.exports = {
       typedRoutes: true,
     },
     extra: {
-      router: {},
+      // The page `/_sitemap` would name every page, also those that a flag hides.
+      router: { sitemap: false },
       eas: {
         projectId: "cfa88854-7b95-457e-a330-fd7a1ea55da1",
       },

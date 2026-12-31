@@ -1,7 +1,34 @@
-import { AI_UNUSABLE, AI_TOO_SLOW } from "../../lib/ai-errors";
+import { AI_TOO_SLOW, AI_UNAVAILABLE, AI_UNUSABLE } from "../../lib/ai-errors";
 import { ApiError } from "./auth";
 
 const AI_FAILED = "The AI could not answer. Try again in a moment.";
+
+/**
+ * The codes of a 429 that lasts until someone changes the account, unlike `rate_limit_exceeded`.
+ * https://developers.openai.com/api/docs/guides/error-codes and, for the last, /guides/rate-limits
+ */
+const LASTING_REFUSALS = new Set([
+  "insufficient_quota",
+  "credit_balance_exhausted",
+  "organization_spend_limit_exceeded",
+  "project_spend_limit_exceeded",
+  "api_key_spend_limit_exceeded",
+  "organization_usage_limit_exceeded",
+  "billing_not_active",
+]);
+
+/** OpenAI did not take the request, whatever was in it, so the user is not charged for it. */
+export class OpenAiRefusedError extends ApiError {
+  readonly name = "OpenAiRefusedError";
+
+  constructor(
+    status: number,
+    message: string,
+    readonly code?: "ai_unavailable",
+  ) {
+    super(status, message);
+  }
+}
 
 interface OpenAIResponseContent {
   type?: string;
@@ -46,6 +73,27 @@ function extractOutputText(response: OpenAIResponseBody): string | null {
     }
   }
   return null;
+}
+
+function errorOf(logPrefix: string, status: number, body: string): ApiError {
+  let error: { code?: unknown; type?: unknown } | undefined;
+  try {
+    error = JSON.parse(body)?.error;
+  } catch {
+    // Not from the API itself, such as the error page of a host.
+  }
+  // The type is the broader of the two, and can be the only one that names the reason.
+  const isLasting =
+    status === 429 && [error?.code, error?.type].some((name) => LASTING_REFUSALS.has(String(name)));
+  const reason = isLasting
+    ? "OpenAI refused: out of credit or at a spending limit"
+    : "OpenAI error";
+  console.error(`[${logPrefix}] ${reason}`, status, body.slice(0, 500));
+  if (isLasting) return new OpenAiRefusedError(503, AI_UNAVAILABLE, "ai_unavailable");
+  // Any other status can be the fault of what was asked, which must not be free to repeat.
+  return status === 429 || status === 503
+    ? new OpenAiRefusedError(502, AI_FAILED)
+    : new ApiError(502, AI_FAILED);
 }
 
 /** `fetch` and reading its answer fail the same two ways: out of time, or out of reach. */
@@ -110,9 +158,7 @@ export async function createStructuredJson({
   });
 
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    console.error(`[${logPrefix}] OpenAI error`, response.status, body.slice(0, 500));
-    throw new ApiError(502, AI_FAILED);
+    throw errorOf(logPrefix, response.status, await response.text().catch(() => ""));
   }
 
   const data = (await response.json().catch((err) => {

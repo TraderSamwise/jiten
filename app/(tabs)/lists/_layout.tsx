@@ -1,5 +1,6 @@
 import React from "react";
 import { Stack } from "expo-router";
+import { guardPages } from "@/components/FeatureGuard";
 import { SafeBackButton, webHeaderStyle } from "@/lib/navigation";
 
 export { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -7,6 +8,8 @@ export { ErrorBoundary } from "@/components/ErrorBoundary";
 const backButton = ({ tintColor }: { tintColor?: string }) => (
   <SafeBackButton fallback="/lists" tintColor={tintColor} />
 );
+
+const PageLayout = guardPages({ "primitive/[id]": "rtk" }, "/lists");
 
 // Navigation perf pattern for heavy screens (study, typing-game, connect-game):
 //
@@ -25,7 +28,10 @@ const backButton = ({ tintColor }: { tintColor?: string }) => (
 // Apply this to any new screen with complex UI or heavy data loading.
 export default function ListsLayout() {
   return (
-    <Stack screenOptions={{ headerLeft: backButton, headerStyle: webHeaderStyle }}>
+    <Stack
+      screenLayout={PageLayout}
+      screenOptions={{ headerLeft: backButton, headerStyle: webHeaderStyle }}
+    >
       <Stack.Screen name="index" options={{ title: "Lists", headerLeft: () => null }} />
       <Stack.Screen name="[id]" options={{ title: "List" }} />
       <Stack.Screen name="word/[id]" options={{ title: "Word" }} />

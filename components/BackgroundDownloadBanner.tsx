@@ -8,7 +8,7 @@ import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useAuth } from "@/lib/auth";
-import { getDataOwner } from "@/db/data-owner";
+import { hasHadOwner } from "@/db/data-owner";
 import { useUserDb } from "@/db/user-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
 
@@ -53,9 +53,9 @@ export function BackgroundDownloadBanner() {
     if (!isLoaded || isSignedIn || !userDb) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    getDataOwner(userDb)
-      .then((owner) => {
-        if (cancelled || !owner) return;
+    hasHadOwner(userDb)
+      .then((had) => {
+        if (cancelled || !had) return;
         setShowSignedOut(true);
         timer = setTimeout(() => setShowSignedOut(false), 30_000);
       })

@@ -27,7 +27,11 @@ afterEach(() => fs.rmSync(copy, { recursive: true }));
 
 /** What the check says to a release with these settings, and none of this machine's. */
 function check(...lines: string[]) {
-  const settings = ["EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_made_up", ...lines].join("\n");
+  const settings = [
+    "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_made_up",
+    "EXPO_PUBLIC_API_BASE_URL=https://jiten.example.test",
+    ...lines,
+  ].join("\n");
   fs.writeFileSync(path.join(copy, ".env.production"), settings);
   const { status, stderr } = spawnSync(process.execPath, ["scripts/check-release-env.js"], {
     cwd: copy,

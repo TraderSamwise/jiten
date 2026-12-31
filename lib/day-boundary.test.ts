@@ -1,5 +1,12 @@
-import { describe, test, expect } from "vitest";
-import { getDayLabel, getDayStartISO, getLogicalToday, shiftDay, sqlDayExpr } from "./day-boundary";
+import { describe, test, expect, vi } from "vitest";
+import {
+  countDays,
+  getDayLabel,
+  getDayStartISO,
+  getLogicalToday,
+  shiftDay,
+  sqlDayExpr,
+} from "./day-boundary";
 
 describe("getDayLabel", () => {
   test.each([
@@ -16,6 +23,11 @@ describe("getDayLabel", () => {
   });
 });
 
+test("a damaged date is no day, and no error either", () => {
+  expect(getDayLabel(new Date(""), 3)).toContain("NaN");
+  expect(countDays(new Date(""), new Date(), 3)).toBeNaN();
+});
+
 test("shiftDay moves over the end of a month", () => {
   expect(shiftDay("2026-02-28", 1)).toBe("2026-03-01");
   expect(shiftDay("2026-03-01", -1)).toBe("2026-02-28");
@@ -30,5 +42,9 @@ test("sqlDayExpr goes by the device's clock too", () => {
 });
 
 test("getLogicalToday is the label of the current time", () => {
-  expect(getLogicalToday(3)).toBe(getDayLabel(new Date(), 3));
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 7, 2, 59) });
+  expect(getLogicalToday(3)).toBe("2026-03-06");
+  vi.setSystemTime(new Date(2026, 2, 7, 3));
+  expect(getLogicalToday(3)).toBe("2026-03-07");
+  vi.useRealTimers();
 });
