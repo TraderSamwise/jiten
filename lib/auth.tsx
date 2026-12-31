@@ -49,6 +49,7 @@ function useLocalAuth(): AuthState {
 
 function useClerkAuthAdapter(): AuthState {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useClerkAuth();
+  const clerk = useClerk();
   return {
     isSignedIn: isSignedIn ?? false,
     isLoaded: isLoaded ?? false,
@@ -58,8 +59,8 @@ function useClerkAuthAdapter(): AuthState {
       if (userId) await forgetTursoToken(userId);
       await storeFlags([]);
       await signOut().catch(async (err) => {
-        // The account is still here, and so are its flags.
-        await storeFlags(useFlagsStore.getState().account);
+        // Clerk can also fail once the account has left.
+        if (userId && clerk.user?.id === userId) await storeFlags(useFlagsStore.getState().account);
         throw err;
       });
       if (userId) await forgetTursoToken(userId);

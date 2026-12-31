@@ -95,14 +95,14 @@ const unreachable = () => {
   throw new TypeError("Network request failed");
 };
 const failing = () => json({ errors: [{ code: "internal", message: "x" }] }, 500);
-type Answer = () => Response;
+type Answer = (path: string) => Response;
 
 /** With what the server answers when it is asked for the client, and for the app's settings. */
 async function start(ofClient: Answer, ofSettings: Answer = () => json(settings)) {
   vi.stubGlobal("fetch", async (to: unknown) => {
     const path = String(to);
-    if (path.includes("/environment")) return ofSettings();
-    const answer = ofClient();
+    if (path.includes("/environment")) return ofSettings(path);
+    const answer = ofClient(path);
     return path.includes("/tokens") ? json({ jwt }) : answer;
   });
   h.Clerk = loadClerk();
@@ -203,7 +203,7 @@ it.each([
   document.cookie = `__session=${jwt}`;
   document.cookie = `__client_uat=${seconds}`;
   let answer: Answer = failing;
-  await start(() => answer());
+  await start((path) => answer(path));
   expect(h.seen).toMatchObject({ userId: "ann", isConfirmed: false });
   answer = () => json({ response: sameSession.user, client: client(sessions) });
   h.comeBack("active");
@@ -224,7 +224,7 @@ it.each([
 ])("keeps the app on the screen if a sign-out %s", async (_, answer, userId) => {
   openOn("phone");
   let ofClient: Answer = () => json({ response: client([sameSession]) });
-  await start(() => ofClient());
+  await start((path) => ofClient(path));
   h.wasGone = false;
   ofClient = answer;
   const isDone = h.signOut().then(
@@ -242,4 +242,26 @@ it.each([
   expect(h.wasGone).toBe(false);
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
+});
+
+it("keeps no flags of an account that has left though its sign-out failed", async () => {
+  openOn("browser");
+  document.cookie = `__session=${jwt}`;
+  document.cookie = `__client_uat=${seconds}`;
+  let answer: Answer = failing;
+  expect(await start((path) => answer(path))).toEqual({ isOn: true, stored: STORED });
+  answer = (path) =>
+    path.includes("/sessions") ? json({ errors: [{ code: "x", message: "x" }] }, 401) : failing();
+  let hasFailed = false;
+  h.signOut().catch(() => (hasFailed = true));
+  for (let step = 0; step < 400; step++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+  }
+  expect(hasFailed).toBe(true);
+  expect(h.seen).toMatchObject({ userId: null, isOn: false });
+  const { default: storage } = await import("@react-native-async-storage/async-storage");
+  expect(await storage.getItem(KEY)).toBeNull();
 });
