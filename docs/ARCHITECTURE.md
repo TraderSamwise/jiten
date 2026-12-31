@@ -947,7 +947,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 `lib/sentry.ts` sends errors to Sentry if `EXPO_PUBLIC_SENTRY_DSN` is set when the app is built or updated, and never in development. The privacy policy says what is in a report; a change here has to be told there first.
 
-- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. The package stays installed because build 26 has its native half; nothing starts it. A test keeps it out of the app's code.
+- **It does not use Sentry's SDK.** The SDK adds the address of the page, console lines, requests, the text of what was tapped and the account, and on iOS a native half reports crashes and app starts by itself, past every filter in JavaScript. Build 26 still has the native half, which nothing starts; from build 27 on the package is gone. A test keeps it out.
 - **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
 - **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well.
 - **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
@@ -959,6 +959,8 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 `public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, though phones do not send them yet. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -1412,6 +1414,8 @@ The download queue runs sequentially in priority order:
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
 On web a download from which nothing comes for 30 seconds fails (`fetchChunks()`), so that it can be tried again.
+
+A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 

@@ -131,7 +131,7 @@ export function bundleApp(): Promise<Script> {
     tsconfig: path.join(ROOT, "tsconfig.json"),
     logLevel: "error",
     plugins: [stubs],
-    external: ["expo-*", "@sentry/*"],
+    external: ["expo-*"],
     define: {
       "process.env.NODE_ENV": '"production"',
       __DEV__: "false",

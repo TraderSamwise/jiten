@@ -1,3 +1,4 @@
+import { endsInsideDivision, joinsSumAndSuru } from "./counts";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -403,7 +404,7 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
  */
 const WORD_THAT_IS_CUT = new RegExp(
   "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
-    "(?<!ま)で(?:す(?=[かがよけの]|って|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
+    "(?<!ま|おかげ)で(?:す(?=[かがよけの]|って|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
     "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
     "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=(?:[ぁ-ゖ](?<![はがもにでのをとへや])|[見出来得寝居似])まい)とし(?:[たて]|ながら|まし)|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]|" +
     // いとこ in あぶない|ところ, 金床 in 静かな|ところ and 丘 in の|おかげ.
@@ -513,7 +514,9 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     endsInsideEverydayWord(text, start, end) ||
     isNoWordHere(text, start, end) ||
     beginsOnLastLetters(text, start, end) ||
-    cutsNebari(text, start, end)
+    cutsNebari(text, start, end) ||
+    endsInsideDivision(text.slice(start, end), text.slice(end)) ||
+    joinsSumAndSuru(text, start, end)
   );
 }
 

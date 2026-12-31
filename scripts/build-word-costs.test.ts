@@ -48,6 +48,13 @@ describe("makeWordCosts", () => {
     expect([...costs.keys()].sort()).toEqual(["これ", "の", "は"]);
   });
 
+  it("leaves out a sentence under every id that it has", () => {
+    const indices = ["1", "2", "3"].map((id) => `${id}\t0\tゆめ`).join("\n");
+    const sentences = "1\tjpn\t夢\n2\tjpn\t夢\n3\tjpn\t夢だ";
+    expect(makeWordCosts(indices, sentences)).toContain("ゆめ");
+    expect(makeWordCosts(indices, sentences, new Set(["1"]))).toBe("");
+  });
+
   it("counts a sentence once that is there twice", () => {
     const rows = "1\t0\tゆめ\n1\t0\tゆめ";
     expect(makeWordCosts(rows, "1\tjpn\t夢")).toBe("");
