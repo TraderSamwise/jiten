@@ -2004,6 +2004,33 @@ function isNameCutByWord(
   return isCutByWord(name, text, furiganaMap);
 }
 
+/** `isNameCutByWord` for a tap, which has no page: 今出 in 今出たところ. `text` begins with the name. */
+export async function isNameCutOnPage(
+  name: string,
+  text: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (
+    !/^\p{Script=Han}{2,}$/u.test(name) ||
+    !/^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length))
+  )
+    return false;
+  const near = text.slice(0, LONGEST_SURFACE);
+  const surfaces = new Set([name, name.slice(0, -1)]);
+  for (let from = 1; from < name.length; from++)
+    for (let to = from + 1; to <= near.length; to++) surfaces.add(near.slice(from, to));
+  const found = await resolveFuriganaBatch([...surfaces], dictDb, extendedDb, {
+    includeNames: true,
+    includeCounters: false,
+  });
+  const entry = found[name];
+  return (
+    !!entry?.isName &&
+    isNameCutByWord(name, near, entry, new Map(Object.entries(found)), () => true)
+  );
+}
+
 /** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
 function isWordOutOfCounter(
   counter: string,
