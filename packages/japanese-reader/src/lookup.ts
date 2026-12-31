@@ -411,10 +411,12 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
     if (context.matchedText === "もの" && !isReason && entry.kanji[0]?.text === "物") score += 100;
   }
 
-  // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
-  const isKanaWord = context.word.length > 1 && !hasKanji(context.matchedText);
+  // ほん and 通り with no number are first 本 a book and とおり, though they count too. One kana, て of 持つて, is seldom 手.
+  const mayBeNoCount =
+    context.word.length > 1 &&
+    !(hasKanji(context.matchedText) && [...context.matchedText].some(isOfNumber));
   const isCounter =
-    isKanaWord && !context.counterHint ? isFirstACounter(entry) : isCounterEntry(entry);
+    mayBeNoCount && !context.counterHint ? isFirstACounter(entry) : isCounterEntry(entry);
   if (isCounter) {
     score -= 240;
     if (context.counterHint && isCounterSurfaceMatch(entry, context.counterHint)) {

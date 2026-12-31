@@ -63,6 +63,21 @@ function fitOf(entry: UsedWord, word: string): number {
 /** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
 export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
 
+/**
+ * Where a tap keeps the order of the dictionary and does not go by the reading over the word. That is one step of a
+ * JLPT level or two away from the other here, and in sentences it loses or either is right: 市場へ買物に is いちば.
+ * And 一一 is eleven, and not 一々.
+ */
+const KEEPS_ORDER: ReadonlySet<string> = new Set([
+  "故郷",
+  "寒気",
+  "何分",
+  "何方",
+  "相対",
+  "市場",
+  "一一",
+]);
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
@@ -138,8 +153,8 @@ function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
 
 /**
  * How likely the furigana over `word`, a common noun in kanji, is the reading of `entry`: へた and
- * not したて for 下手. Only for readings: a tap shows both words, and keeps their order, except for
- * a lone kanji. Null for what inflects. The level counts step by step here: 出来 でき is N3 and しゅったい N2.
+ * not したて for 下手. A tap shows both words, and asks it which is first. Null for what inflects.
+ * The level counts step by step here: 出来 でき is N3 and しゅったい N2.
  */
 export function nounReadingUsage(entry: UsedWord, word: string): Usage | null {
   if (!entry.common || !KANJI.test(word) || isVerbOrAdjective(entry)) return null;
@@ -335,6 +350,23 @@ function tradePlaces<T>(
   return ordered;
 }
 
+/** `sorted` with the noun first that the furigana over `word` reads, とおり and not どおり, if none scores higher. */
+function asOnPage<T extends UsedWord>(
+  sorted: readonly T[],
+  word: string,
+  score: (entry: T) => number,
+): T[] {
+  const [first] = sorted;
+  let likeliest = first;
+  for (const entry of sorted) {
+    if (score(entry) !== score(first)) continue;
+    const usage = nounReadingUsage(entry, word);
+    const best = nounReadingUsage(likeliest, word);
+    if (usage && best && compareUsage(usage, best) > 0) likeliest = entry;
+  }
+  return likeliest === first ? [...sorted] : [likeliest, ...sorted.filter((e) => e !== likeliest)];
+}
+
 /**
  * `entries` by `score`, and by use where that is equal: 居る before 要る, and in kana 今日 before 京. There a verb also
  * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る. What a short
@@ -352,7 +384,11 @@ export function sortByScoreAndUse<T extends UsedWord>(
     const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
     return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
   }
-  if (KANJI.test(word)) return verbsByUse;
+  if (KANJI.test(word)) {
+    // Before する it can be the other, 心中する しんじゅうする, and a lone kanji has `wordOfLoneKanji`.
+    const keepsOrder = hasSuru || [...word].length === 1 || KEEPS_ORDER.has(word);
+    return keepsOrder ? verbsByUse : asOnPage(verbsByUse, word, score);
+  }
   const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word, hasSuru));
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
