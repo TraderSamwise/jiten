@@ -539,9 +539,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Audio download first (smaller, immediately useful)
       try {
-        // The audio has the dictionary's version, and comes with it if there is an update.
+        // Newer audio comes with the dictionary, if there is an update of that.
         const awaitsUpdate = !!m && (await checkForUpdate(m)) && (await hasInstalledAudioDb());
-        if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m.version))) {
+        if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m))) {
           await fetchFile("audio", (onProgress) => downloadAudio(m, onProgress));
           // Whatever is open predates the file just written.
           delete optionalOpensRef.current.audio;

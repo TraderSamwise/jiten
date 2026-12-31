@@ -1386,7 +1386,7 @@ The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later; see [the course file](#the-course-file)
-3. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
+3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 
@@ -2027,8 +2027,9 @@ below, which additionally gate on `DICT_BASE_VERSION`.
 ### Dictionary Database
 
 ```bash
-yarn migrate:dict  # Apply incremental dictionary migrations (the normal workflow)
-yarn publish:dict  # Upload dictionary assets to GitHub release
+yarn migrate:dict   # Apply incremental dictionary migrations (the normal workflow)
+yarn build:counters # Take the counters of jiten-data into the extended data
+yarn publish:dict   # Upload dictionary assets to GitHub release
 ```
 
 The dictionary lives in `assets/` as six database files plus a manifest:
@@ -2041,14 +2042,14 @@ The dictionary lives in `assets/` as six database files plus a manifest:
   person, built by `yarn build:name-freq` from `data/name-frequency.tsv` — see
   [data/README.md](../data/README.md) for its sources, limits and how to
   regenerate it, and [reader-lookup-decisions.md](reader-lookup-decisions.md)
-  for how the reader uses it. Extended DB version **4**.
+  for how the reader uses it. Also the counters, see [below](#counters).
 - `dictionary-strokes.db` — stroke order (~10MB)
 - `dictionary-course.db` — the kanji course (~5MB), for accounts with [its flag](#without-the-course-rtk)
 - `dict-manifest.json` — version, file sizes (full + mini + compressed), and download URLs
 
 #### The course file
 
-`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moved them there, once, out of the dictionary and the strokes database, and checked every row. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
+`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moves them there out of the dictionary and the strokes database, and checks every row. If the file is there already, as once it is published, it only empties the strokes database. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
 
 It downloads in the background like the strokes and the extended data (`PARTS` in `db/dict-download.ts`, `takePart()` in `db/provider.tsx`), by the same rules for Wi-Fi, versions and what breaks off, and with these of its own:
 
@@ -2092,7 +2093,7 @@ Client devices compare their local version against both constants:
 
 Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
 
-A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
+A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). Its button names all that the update downloads: the mini and the full dictionary, and the audio if that is newer (`sizeOfUpdate()`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
 On web the copy that an update or the full dictionary replaces is not closed, as a query may still be reading it. It takes memory until the next reload.
 
@@ -2118,7 +2119,7 @@ There are two types of dictionary updates:
 
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
-3. Run `yarn publish:dict` to upload to GitHub (publishes all six files)
+3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
 If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Version 28, which empties the columns of the course, is one of these. Run `yarn build:course` before it.
@@ -2169,9 +2170,23 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 yarn publish:dict
 ```
 
-The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+`scripts/publish-dict.mjs` uploads the six files, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
+
+It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, or when a size there is not that of the file, and says which. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+
+**Before it, in this order**, with the published files and manifest in `assets/` (`gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern 'dict*'`) and jiten-data cloned beside this repo:
+
+1. `yarn build:counters`, if the counters changed
+2. `yarn build:course`, until the strokes database is without the course
+3. `yarn migrate:dict`, if there is a new migration
+
+Each raises the version of what it changed. **To go back**, publish the old content under a higher version: no app takes a lower one.
 
 The app downloads the mini DB first (blocking gate), then the full dictionary, the course for who has it, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
+
+#### Counters
+
+`counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
 
 #### Building extended data
 

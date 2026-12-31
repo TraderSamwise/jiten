@@ -147,7 +147,15 @@ const FILES = {
   extended: "dictionary-extended.db",
   course: "dictionary-course.db",
 };
-const manifest = { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1, course: 1 };
+const PUBLISHED = {
+  version: DICT_VERSION,
+  audioVersion: DICT_VERSION as number | undefined,
+  audio: 1,
+  strokes: 1,
+  extended: 1,
+  course: 1,
+};
+const manifest = { ...PUBLISHED };
 const setStored = (entries: Record<string, string | number>) =>
   Promise.all(Object.entries(entries).map(([key, v]) => AsyncStorage.setItem(key, String(v))));
 const shown = { current: null as unknown as ReturnType<typeof useDatabase> };
@@ -191,7 +199,7 @@ beforeEach(async () => {
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
-  Object.assign(manifest, { version: DICT_VERSION, audio: 1, strokes: 1, extended: 1, course: 1 });
+  Object.assign(manifest, PUBLISHED);
   useFlagsStore.setState({ account: [] });
   storage._clear();
   vi.stubGlobal("fetch", async (url: string) => {
@@ -208,10 +216,11 @@ beforeEach(async () => {
       });
       return new Response(body);
     }
-    const { version, audio, strokes, extended, course } = manifest;
+    const { version, audioVersion, audio, strokes, extended, course } = manifest;
     return Response.json({
       version,
       sizeBytes: 1,
+      audioVersion,
       audioSizeBytes: audio,
       strokes: { version: strokes, sizeBytes: 1 },
       extended: { version: extended, sizeBytes: 1 },
@@ -536,8 +545,8 @@ function opensWithoutTheNetwork(
     expect(await getStoredDictVersion()).toBe(DICT_VERSION + 1);
   });
 
-  it("downloads the full dictionary and the audio of an update only with the update", async () => {
-    manifest.version = DICT_VERSION + 1;
+  it("downloads the full dictionary and newer audio of an update only with the update", async () => {
+    Object.assign(manifest, { version: DICT_VERSION + 1, audioVersion: DICT_VERSION + 1 });
     startApp();
     act(() => shown.current.triggerBackgroundDownloads());
     await waitFor(() => expect(jobs().extended).toBe("ready"));
@@ -549,6 +558,26 @@ function opensWithoutTheNetwork(
     await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
     expect(shown.current.downloadStatus.state).toBe("ready");
     await settle();
+  });
+
+  it.each([
+    ["23, as it was published", "audio-db-version", 23, 23],
+    ["23, and the manifest names no version of it", "audio-db-version", 23, undefined],
+    ["the dictionary's, by a build before it had its own", "audio-db-version", 28, 23],
+    ["25, by one of the first builds", "dict-audio-version", 25, 23],
+  ])("leaves the audio stored as %s, in an update", async (_, key, version, audioVersion) => {
+    await AsyncStorage.removeItem("audio-db-version");
+    await setStored({ [key]: version });
+    Object.assign(manifest, { version: DICT_VERSION + 1, audioVersion });
+    startApp();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    await act(() => shown.current.startDownload());
+    await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    await settle();
+    expect(device.downloads).not.toContain(FILES.audio);
+    expect((await labels()).audio).toBe("old audio");
   });
 
   it("takes an update with the full dictionary, if that was still to come", async () => {
@@ -816,7 +845,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
   it.each([DICT_BASE_VERSION, DICT_VERSION - 1, DICT_VERSION])(
     "keeps the audio that an earlier build stored as version %i",
     async (version) => {
-      manifest.version = DICT_BASE_VERSION;
+      Object.assign(manifest, { version: DICT_BASE_VERSION, audioVersion: undefined });
       await AsyncStorage.removeItem("audio-db-version");
       await setStored({ "dict-audio-version": version });
       start();
@@ -826,7 +855,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect((await labels()).audio).toBe("old audio");
 
       // What is published next may have the number that such a build kept for the one before.
-      manifest.version = DICT_BASE_VERSION + 1;
+      manifest.audioVersion = DICT_BASE_VERSION + 1;
       await comeBack();
       cleanup();
       start();
@@ -967,7 +996,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await comeBack();
       await waitFor(() => expect(jobs().audio).toBe("ready"));
       device.free = 500_000;
-      manifest.version++;
+      manifest.audioVersion = ++manifest.version;
       await comeBack();
       cleanup();
       await setStored({ "dict-db-version": manifest.version });

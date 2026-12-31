@@ -8,6 +8,7 @@
 import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
+import { FIRST_AUDIO_VERSION } from "../../db/dict-version";
 import { generateTts } from "./generate-tts";
 
 const ASSETS_DIR = path.resolve(__dirname, "..", "..", "assets");
@@ -77,10 +78,12 @@ async function main() {
   const audioStats = fs.statSync(AUDIO_DB_PATH);
   const manifestPath = path.join(ASSETS_DIR, "dict-manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+  manifest.audioVersion =
+    Math.max(manifest.audioVersion ?? FIRST_AUDIO_VERSION, manifest.version) + 1;
   manifest.audioSizeBytes = audioStats.size;
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(
-    `Updated manifest audioSizeBytes: ${audioStats.size} (${(audioStats.size / 1024 / 1024).toFixed(1)} MB)`,
+    `Manifest: audio v${manifest.audioVersion}, ${audioStats.size} bytes (${(audioStats.size / 1024 / 1024).toFixed(1)} MB)`,
   );
 }
 

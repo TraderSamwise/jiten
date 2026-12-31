@@ -514,6 +514,7 @@ async function main() {
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
     miniCompressedSizeBytes: miniResult.compressedSizeBytes,
+    audioVersion: DICT_VERSION,
     audioSizeBytes: audioStats.size,
     strokes: {
       version: STROKES_VERSION,

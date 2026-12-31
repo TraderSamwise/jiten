@@ -21,3 +21,10 @@
  */
 export const DICT_BASE_VERSION = 23;
 export const DICT_VERSION = 27;
+
+/**
+ * The audio from before it had a version of its own, and that of a manifest that names none.
+ * Apps from then store the dictionary's version with it, so changed audio takes a number above
+ * those of the audio and of every dictionary published before it.
+ */
+export const FIRST_AUDIO_VERSION = 23;
