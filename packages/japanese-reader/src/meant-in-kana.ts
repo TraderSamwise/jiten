@@ -37,8 +37,7 @@ const WORDS: Readonly<Record<string, readonly Meaning<string>[]>> = {
   おさえる: [{ meant: "押さえる" }],
   たつ: [{ meant: "経つ", before: LENGTH_OF_TIME }],
   ひく: [{ meant: "引く" }],
-  // Not 皮をむく and すりむく.
-  むく: [{ meant: "向く", before: /(?:^|(?<!皮を|かわを|すり|擦り).)$/s }],
+  むく: [{ meant: "向く" }],
   // 否 opens a sentence.
   いや: [{ meant: "嫌", before: /[はがも]$/ }],
   よき: [{ meant: "良き" }],

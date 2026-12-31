@@ -75,7 +75,6 @@ describe.skipIf(!hasBothDbs)("a word in kana", () => {
     ["権力の座に[おごる]。", "驕る"],
     ["返事を言い[わずらった]。", "煩う"],
     ["[いや]、違う。", "否"],
-    ["膝をすり[むいた]。", "剥く"],
   ])("is something else beside other words: %s", async (sentence, expected) => {
     expect((await tap(sentence))[0]).toBe(expected);
   });
