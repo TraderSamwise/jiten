@@ -2284,7 +2284,8 @@ counter, and 783 of them won on a page, 724 of these seen less than three times.
 - **A name seen three times or more stays**, but behind a number it is the count as well, 二、三間 and 四五間 (`isCountHere`). Over a comma the numbers have to
   follow each other, or 八代 in 浩一、八代 would be one. A tap asks the same by `isNameCutOnPage`.
 - **A title says that it is a person:** 七世ちゃん, 健二、三枝さん and 健三、四元監督. The titles are those of `TITLE_BEHIND_NAME`, 先生, 監督 and a few more, and 様 and さま,
-  七世様, but not where guests are counted, 一名様, 二組様 and 七社様.
+  七世様, but not where guests are counted, 一名様, 二組様 and 七社様. 三口様 and 五間様
+  are names yet.
 - **A line break ends what stands in front**, on the page as for a tap: the 三間 of 二、`<br>`三間 is the name.
 - **Left out** are 勝 and 戸 up to ten, as 十勝, 二戸, 五戸 and 九戸 are places, and 枝, 子 and 宿, as
   数枝, 七七子 and 三宿 are names, and 男 behind 数, 幾 and pairs. 六男 is ろくなん (`countLikeName`).
