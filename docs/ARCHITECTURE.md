@@ -2194,7 +2194,7 @@ yarn publish:dict
 
 `scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no app takes anything; run it again.
 
-It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, when a size there is not that of the file, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version or has a base below `DICT_BASE_VERSION`, when a size there is not that of the file, when the audio file has no audio, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
 
 **Before it, in this order**, with the published files and manifest in `assets/` (`gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern 'dict*' --clobber`) and jiten-data cloned beside this repo:
 
@@ -2251,7 +2251,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 
 - **`migrate:dict` needs `dictionary-course.db`** in `assets/`, as step 28 compares it before it takes the course out of the dictionary. Take the published file: a build from scratch does not make one.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
-- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
+- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
 - **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
 
 #### Principle: always patch, never rebuild

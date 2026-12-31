@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import { spawn } from "child_process";
 import * as fs from "fs";
 import { createServer, type Server } from "http";
@@ -5,7 +6,7 @@ import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FIRST_AUDIO_VERSION } from "../db/dict-version";
+import { DICT_BASE_VERSION, FIRST_AUDIO_VERSION } from "../db/dict-version";
 
 const DATA = [
   "dictionary.db",
@@ -18,6 +19,17 @@ const DATA = [
 const MANIFEST = "dict-manifest.json";
 /** All of them but the audio, which stays as it is. */
 const RAISED = DATA.filter((file) => file !== "dictionary-audio.db");
+/** An audio file, told from another of the same size by its text. */
+function audioFile(text: string, rows = 1): Buffer {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE word_audio (audio TEXT)");
+  for (let row = 0; row < rows; row++) db.prepare("INSERT INTO word_audio VALUES (?)").run(text);
+  const file = db.serialize();
+  db.close();
+  return file;
+}
+const AUDIO = audioFile("new");
+const OTHER_AUDIO = audioFile("NEW");
 /** As it was before the course and the audio had a version. */
 const BEFORE = { version: 23, strokes: { version: 3 }, extended: { version: 4 } };
 
@@ -32,13 +44,15 @@ describe("publish-dict.mjs", () => {
   /** What happens, in order. */
   let steps: string[];
   /** What the address answers for a file, in place of what was uploaded. */
-  let answers: Record<string, () => { status: number; body: string } | undefined>;
+  let answers: Record<string, () => { status: number; body: string | Buffer } | undefined>;
   const at = (...parts: string[]) => path.join(dir, ...parts);
 
   beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(tmpdir(), "publish-dict-"));
-    for (const sub of ["scripts", "assets", "bin", "published"]) fs.mkdirSync(at(sub));
-    fs.copyFileSync(path.resolve(__dirname, "publish-dict.mjs"), at("scripts", "publish-dict.mjs"));
+    for (const sub of ["scripts", "assets", "bin", "db", "published"]) fs.mkdirSync(at(sub));
+    for (const file of ["scripts/publish-dict.mjs", "db/dict-version.ts"])
+      fs.copyFileSync(path.resolve(__dirname, "..", file), at(file));
+    fs.symlinkSync(path.resolve(__dirname, "../node_modules"), at("node_modules"));
     steps = [];
     answers = {};
     server = createServer((request, response) => {
@@ -50,7 +64,7 @@ describe("publish-dict.mjs", () => {
       const stored = at("published", file);
       const { status, body } = answers[file]?.() ?? {
         status: fs.existsSync(stored) ? 200 : 404,
-        body: fs.existsSync(stored) ? fs.readFileSync(stored, "utf8") : "",
+        body: fs.existsSync(stored) ? fs.readFileSync(stored) : "",
       };
       steps.push(`get ${file}`);
       response.writeHead(status).end(body);
@@ -62,7 +76,8 @@ describe("publish-dict.mjs", () => {
       fs.writeFileSync(at("assets", file), `new ${file}`);
       fs.writeFileSync(at("published", file), `old ${file}`);
     }
-    fs.writeFileSync(at("published", "dictionary-audio.db"), "new dictionary-audio.db");
+    for (const place of ["assets", "published"])
+      fs.writeFileSync(at(place, "dictionary-audio.db"), AUDIO);
     fs.rmSync(at("published", "dictionary-course.db"));
     fs.writeFileSync(at("published", MANIFEST), JSON.stringify(BEFORE));
     manifest({});
@@ -241,6 +256,27 @@ ${end}
     await refuses(`no version for: ${names}\n`);
   });
 
+  it("refuses a dictionary older than the app needs, as yarn build:db alone makes it", async () => {
+    manifest({ version: DICT_BASE_VERSION - 1 });
+    // Without a manifest there it is not the published version that stops it.
+    fs.rmSync(at("published", MANIFEST));
+    await refuses(
+      `The dictionary is v${DICT_BASE_VERSION - 1}, and the app needs v${DICT_BASE_VERSION}.`,
+    );
+    manifest({ version: DICT_BASE_VERSION });
+    expect((await publish()).status).toBe(0);
+  });
+
+  it.each([
+    ["without audio", audioFile("", 0), "has no audio in it"],
+    ["that is no database", Buffer.from("Not Found"), "cannot be read"],
+  ])("refuses an audio file %s", async (_, file, message) => {
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), file);
+    manifest({ audioVersion: 29 });
+    await refuses(`dictionary-audio.db ${message}`, "Take the published one:");
+    expect(steps).toEqual([]);
+  });
+
   it("takes audio without a version for the first there was", async () => {
     manifest({ audioVersion: undefined });
     const source = fs.readFileSync(path.resolve(__dirname, "publish-dict.mjs"), "utf8");
@@ -249,13 +285,13 @@ ${end}
   });
 
   it("refuses a file that changed and kept its version, or went back to one", async () => {
-    fs.writeFileSync(at("assets", "dictionary-audio.db"), "NEW dictionary-audio.db");
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
     await refuses(
       "dictionary-audio.db is not the published one, though both are v23",
       "Give it a version above v23",
     );
     manifest({ extended: { version: 3, sizeBytes: sizeOf("dictionary-extended.db") } });
-    fs.writeFileSync(at("assets", "dictionary-audio.db"), "new dictionary-audio.db");
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), AUDIO);
     await refuses("dictionary-extended.db is v3, and v4 is published");
   });
 
@@ -264,7 +300,7 @@ ${end}
     fs.writeFileSync(at("published", MANIFEST), JSON.stringify({ ...BEFORE, version: 28 }));
     for (const file of ["dictionary.db", "dictionary-mini.db"])
       fs.copyFileSync(at("assets", file), at("published", file));
-    fs.writeFileSync(at("assets", "dictionary-audio.db"), "NEW dictionary-audio.db");
+    fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
     await refuses("Give it a version above v28");
     manifest({ audioVersion: 24 });
     await refuses("dictionary-audio.db is v24, and some apps have it as v28.");

@@ -7,6 +7,7 @@
  *
  * Usage: yarn publish:dict
  */
+import Database from "better-sqlite3";
 import { spawnSync } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
@@ -40,6 +41,9 @@ const FILES = [
   })),
 ];
 
+const takePublished = (file) =>
+  `Take the published one: gh release download ${TAG} --repo ${REPO} --dir assets --pattern ${file} --clobber`;
+
 /** Of what the person who publishes can put right. */
 class Refusal extends Error {}
 
@@ -51,6 +55,27 @@ function readManifest() {
   }
 }
 
+/** The oldest dictionary that the app opens. One from `yarn build:db` alone is below it. */
+function baseVersion() {
+  const source = fs.readFileSync(path.join(ROOT, "db/dict-version.ts"), "utf8");
+  return Number(/^export const DICT_BASE_VERSION = (\d+);$/m.exec(source)[1]);
+}
+
+/** Of a build without GOOGLE_TTS_API_KEY that found no file to keep. */
+function requireAudio() {
+  const file = "dictionary-audio.db";
+  let db, wrong;
+  try {
+    db = new Database(at(file), { readonly: true });
+    if (!db.prepare("SELECT 1 FROM word_audio LIMIT 1").get()) wrong = "has no audio in it";
+  } catch (err) {
+    wrong = `cannot be read (${err.message})`;
+  } finally {
+    db?.close();
+  }
+  if (wrong) throw new Refusal(`${file} ${wrong}. ${takePublished(file)}`);
+}
+
 /** The manifest, if it speaks of every file as it is here. */
 function requireWholeSet() {
   const missing = FILES.filter(({ file }) => !fs.existsSync(at(file)));
@@ -60,7 +85,7 @@ function requireWholeSet() {
         .map(({ file, name }) =>
           name === "course"
             ? `${file} is missing. Make it: yarn build:course`
-            : `${file} is missing. Take the published one: gh release download ${TAG} --repo ${REPO} --dir assets --pattern ${file}`,
+            : `${file} is missing. ${takePublished(file)}`,
         )
         .join("\n"),
     );
@@ -72,11 +97,16 @@ function requireWholeSet() {
       `${MANIFEST} has no version for: ${names}\nRestore each, with the version and the size of the file being published.`,
     );
   }
+  if (manifest.version < baseVersion())
+    throw new Refusal(
+      `The dictionary is v${manifest.version}, and the app needs v${baseVersion()}. Run yarn migrate:dict.`,
+    );
   for (const { file, of } of FILES) {
     const { size } = fs.statSync(at(file));
     if (of(manifest)[1] !== size)
       throw new Refusal(`${file} has ${size} bytes, and ${MANIFEST} says ${of(manifest)[1]}.`);
   }
+  requireAudio();
   return manifest;
 }
 
