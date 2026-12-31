@@ -2792,11 +2792,14 @@ const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
 /** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
 const isBasicVerb = (entry: ReaderDictEntry) => (entry.jlptLevel ?? 0) >= 4 && entryInflects(entry);
 
-/** Behind a place はいる is 入る, 風呂はいる, and はいった is は and 言った only behind a person: 給料はいった. */
-const PLACE_TO_ENTER =
-  /(?:風呂|湯|温泉|海|プール|トイレ|部屋|家|教室|学校|大学|店内?|会社|病院|車|部活|布団|館|(?<![㐀-鿿])中)$/;
+/** Behind these はいる is 入る without its に, 風呂はいる and カフェはいる, and not は and 居る. */
+const PLACE_TO_ENTER = new RegExp(
+  "(?:風呂|湯|温泉|海|部屋|家|学校|大学|会社|病院|車|部活|布団|改札|玄関|公園|寺|給料|[店館屋室所]|店内|(?<![㐀-鿿])中|" +
+    "プール|トイレ|ベッド|カフェ|コンビニ|スーパー|スタバ|マック|レストラン|サウナ|ホテル|ジム|サークル|シフト)$",
+);
+/** Behind these はいった is は and 言った, and not in 給料はいった and お客さんはいった. */
 const PERSON =
-  /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|さん|ちゃん|くん|さま|様)$/;
+  /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|(?<!客)(?:さん|様)|ちゃん|くん|さま)$/;
 
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
@@ -2927,7 +2930,8 @@ async function tapOnce(
   // no 煮ない, nor はこう 履こう where the sentence goes on.
   const isOneWord = async (start: number, span: string, isUsual: boolean) => {
     if (span === "にない") return false;
-    if (span === "はこう" && /^(?![よかぜとね])\p{L}/u.test(text.slice(start + 3))) return false;
+    if (span === "はこう" && /^(?![よかぜとねっ]|な(?!\p{L}))\p{L}/u.test(text.slice(start + 3)))
+      return false;
     const isBasicHere = ({ word }: TapCandidate, entry: ReaderDictEntry) =>
       isBasicVerb(entry) && (word !== "はいる" || !isHaAndIru(span, text.slice(0, start)));
     const forms = deinflect(span);

@@ -147,7 +147,8 @@ const DAKEDO = /^(?:けれど|けど(?:さ|こ[れのこん]|\P{L}|$))/u;
 const RASHII_OR_KEDO =
   /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
 /** ったらしい is a word of its own in ながったらしい, いやみったらしい and the like, and not in だったらしい or しまったらしい. */
-const PAST_IN_KANA = /[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|びんぼう?)った$/;
+const PAST_AND_RASHII =
+  /\p{L}(?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?|[長嫌憎女]|惨め|未練|貧乏|気障)った$/u;
 
 /**
  * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
@@ -159,12 +160,19 @@ function cutsRashiiOrKedo(text: string, start: number, end: number): boolean {
     const at = from + match.index;
     const behind = at + match[0].length;
     const front = text.slice(0, at);
-    if (front.endsWith("だ") && !DAKEDO.test(text.slice(at))) continue;
+    if (/だけ$/.test(front + match[0][0]) && !DAKEDO.test(text.slice(at))) continue;
     if (start > at && start < behind) return true;
-    if (start < at && end > at && (end < behind || PAST_IN_KANA.test(front))) return true;
+    if (start < at && end > at && (end < behind || PAST_AND_RASHII.test(front))) return true;
   }
   return false;
 }
+
+/**
+ * What stands before いよう, 居よう, in 家にいような, このままいような and 仲良くいような. いよう is the end of an adjective in
+ * さむいような, ながいような, おもいような, ふといような and 言いにくいような.
+ */
+const STANDS_BEFORE_IYOU =
+  /(?:[にでのはっ]|(?<!な)が|(?<!お)も|(?<!ふ)と|(?<![にひ])く|まま|きり)$/;
 
 /** An ending and よう that look like a noun: 内容, 多様, 供養, 徳用, 太陽, 無用, 水曜, 専用 and forms of 居る and 強いる. */
 const ENDING_AND_YOU = /^(?:ない|た|く|とく|い|たい|む|う|しい|すい|せん)よう[ぁ-ゖ]*$/;
@@ -181,10 +189,11 @@ function cutsYou(text: string, start: number, end: number): boolean {
     return true;
   if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
     return false;
-  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not. いよう is 居よう behind
-  // a particle and at the start, 家にいような, and the end of an adjective in さむいような.
-  if (span.startsWith("ない")) return !/[こそあど]の$/.test(before);
-  if (/^す?い/.test(span)) return /[ぁ-ゖ]$/.test(before) && !/[にでともはがのっ]$/.test(before);
+  // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
+  if (span.startsWith("ない")) return !/(?:[こそあど](?:の|んな)|おなじ)$/.test(before);
+  if (span.startsWith("い")) return /[ぁ-ゖ]$/.test(before) && !STANDS_BEFORE_IYOU.test(before);
+  // うすいような and やすいような, but not らいしゅうすいようで, 水曜.
+  if (span.startsWith("すい")) return /(?:や|(?<!ゅ)う)$/.test(before);
   if (span.startsWith("せん")) return before.endsWith("ま");
   return /\p{L}$/u.test(before) && !/(?:の|しい)$/.test(before);
 }
