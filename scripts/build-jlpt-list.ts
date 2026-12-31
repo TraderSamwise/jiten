@@ -14,8 +14,7 @@
  * - Waller entries keep their Waller-assigned JLPT level (unless overridden by audit)
  * - Audit overrides are applied after Waller assignment
  * - Non-Waller entries are sorted by combined frequency rank: the first are N3, the next N2 and
- *   the rest N1, unless an audit says otherwise. Frequency gives no word N5 or N4 any more; the
- *   524 that had it and were not read are in data/jlpt-frequency-kept.csv.
+ *   the rest N1, unless an audit says otherwise. N5 and N4 come from Waller or an audit alone.
  */
 
 import * as fs from "fs";
@@ -23,12 +22,11 @@ import * as path from "path";
 import { loadJMdictFrequencies } from "./lib/jmdict-freq";
 import { loadNovelFrequencies, matchNovelFrequencies, type EntryForms } from "./lib/novel-freq";
 import { CACHE_DIR } from "./lib/download";
-import { loadJlptVocab, downloadJlptCsvs, parseCsvLine } from "./lib/jlpt";
+import { loadJlptVocab, downloadJlptCsvs } from "./lib/jlpt";
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(PROJECT_ROOT, "data");
 const CSV_PATH = path.join(OUT_DIR, "jlpt-words.csv");
-const KEPT_PATH = path.join(OUT_DIR, "jlpt-frequency-kept.csv");
 
 /**
  * Load all audit override files (data/jlpt-audit-*.csv): the levels that differ from Waller's by
@@ -65,12 +63,6 @@ function loadAudits(): { overrides: Map<number, number>; audited: Set<number> } 
   }
 
   return { overrides, audited };
-}
-
-/** The levels that frequency gave until December 2026 and that nobody has read (data/README.md). */
-function loadKept(): Map<number, number> {
-  const [, ...lines] = fs.readFileSync(KEPT_PATH, "utf-8").trim().split("\n");
-  return new Map(lines.map(parseCsvLine).map(([id, , , , level]) => [Number(id), Number(level)]));
 }
 
 /**
@@ -131,7 +123,7 @@ interface RankedEntry {
   combinedRank: number;
   jlptLevel: number;
   glosses: string;
-  source: "waller" | "frequency" | "audit" | "kept";
+  source: "waller" | "frequency" | "audit";
 }
 
 // JMdict nf ranks massively undercount inflectable words because nf is form-based
@@ -370,13 +362,10 @@ async function main() {
   // 6. Assign JLPT levels — Waller primary, frequency fallback
   console.log("\n6. Assigning JLPT levels...");
 
-  const kept = loadKept();
   rankedEntries
     .filter((entry) => !wallerLevels.has(entry.id))
     .forEach((entry, place) => {
-      const byFrequency = FREQUENCY_LEVELS.find(({ upTo }) => place < upTo)?.level ?? 1;
-      entry.jlptLevel = kept.get(entry.id) ?? byFrequency;
-      entry.source = kept.has(entry.id) ? "kept" : "frequency";
+      entry.jlptLevel = FREQUENCY_LEVELS.find(({ upTo }) => place < upTo)?.level ?? 1;
     });
 
   console.log("\n   Loading audit overrides...");
@@ -422,7 +411,7 @@ async function main() {
   console.log(`   ${auditApplied} entries overridden by audit`);
 
   const byId = new Map(rankedEntries.map((entry) => [entry.id, entry]));
-  const lost = [...audited, ...kept.keys()].filter((id) => !byId.get(id)?.jlptLevel);
+  const lost = [...audited].filter((id) => !byId.get(id)?.jlptLevel);
   if (lost.length > 0) throw new Error(`Audited, but without a level: ${lost.join(", ")}`);
 
   // 7. Generate CSV
@@ -454,7 +443,7 @@ async function main() {
 
   const wallerCount = rankedEntries.filter((e) => e.source === "waller").length;
   const auditCount = rankedEntries.filter((e) => e.source === "audit").length;
-  const freqCount = rankedEntries.length - wallerCount - auditCount;
+  const freqCount = rankedEntries.filter((e) => e.source === "frequency").length;
 
   console.log("Distribution:");
   for (const level of [5, 4, 3, 2, 1]) {

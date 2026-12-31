@@ -4,7 +4,7 @@ A JLPT-level classification for **all 22,575 common JMdict entries** and 15 more
 
 1. **Manual audit overrides** — human + LLM reviewed corrections, to Waller misclassifications and to basic levels that came from frequency
 2. **Jonathan Waller's JLPT vocab lists** — community-verified, ~7,738 words
-3. **Frequency-based ranking** — fallback for the remaining 14,868 words, by now N3 at the easiest
+3. **Frequency-based ranking** — fallback for the remaining 14,344 words, N3 at the easiest
 
 ## Why a three-layer approach?
 
@@ -16,11 +16,10 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File                      | Description                                                                  |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| `jlpt-words.csv`          | Final combined JLPT classifications (22,590 entries)                         |
-| `jlpt-audit-*.csv`        | Audit override records with reasoning                                        |
-| `jlpt-frequency-kept.csv` | N5 and N4 words that have their level from frequency and were not read (524) |
+| File               | Description                                          |
+| ------------------ | ---------------------------------------------------- |
+| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
+| `jlpt-audit-*.csv` | Audit override records with reasoning                |
 
 ## File format
 
@@ -33,7 +32,7 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 | `reading`        | Primary kana reading                                                                                      |
 | `jlpt_level`     | Assigned JLPT level (5=N5 easiest, 1=N1 hardest)                                                          |
 | `frequency_rank` | Position in our frequency ranking (1=most frequent); empty for a word that JMdict does not mark as common |
-| `source`         | `waller`, `audit`, `frequency` or `kept` (in `jlpt-frequency-kept.csv`) — how the level was assigned      |
+| `source`         | `waller`, `audit`, or `frequency` — how the level was assigned                                            |
 
 `jlpt-audit-*.csv` — audit record files with columns:
 
@@ -82,12 +81,15 @@ A later round, `jlpt-audit-reading.csv`, takes back three judgements that were m
 
 #### The words that frequency had put in N5 and N4
 
-Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after Waller and the audit. That gave 1,010 words a basic level that no list gives them, 部隊 and 兵 among them. Measured on the 7,212 words that Waller has, the frequency estimate is two levels or more off for 27%, and Tatoeba's for 19%. So the words were compared with their rank in the word index of [Tatoeba](https://tatoeba.org/downloads) (CC BY 2.0 FR, used to find them, not copied):
+Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after Waller and the audit. That gave 1,010 words a basic level that no list gives them, 部隊 and 兵 among them. Measured on the 7,212 words that Waller has, the frequency estimate is two levels or more off for 27%. So all of them were read one by one, as a learner meets them and not by rank, and are in `jlpt-audit-frequency.csv`:
 
-- **`jlpt-audit-frequency.csv`**: the 484 that Tatoeba has two levels or more harder were read one by one, as a learner meets them and not by rank alone. エアコン and 迷う stay basic, 部隊, 騎士 and 陛下 do not. Where in doubt, one level harder rather than three, and none became easier. With them 殊勝, which came before 首相 for しゅしょう, and 仕方がない and 連れて行く, to go with 仕方ない and 連れてくる. A second reader judged 100 of the words without seeing a level: 53 were the same and 47 one apart, before their corrections were taken in.
-- **`jlpt-frequency-kept.csv`**: the other 524 were not read and keep their level, with the source `kept`. Tatoeba and the novels are within one level of each other, which counts as agreement here as it does for Waller. Still, some look too easy, such as 傲慢, 帝国 and 可能性, and some do not go with a word that was read: 前方 is N4 and 後方 N2. To correct one, take it out of this file and put it into an audit file.
+- **First the 484** that the word index of [Tatoeba](https://tatoeba.org/downloads) (CC BY 2.0 FR, used to find them, not copied) has two levels or more harder. エアコン and 迷う stay basic, 部隊, 騎士 and 陛下 do not. With them 殊勝, which came before 首相 for しゅしょう, and two words that go with others.
+- **Then the other 524.** Of these 394 are harder now, 122 stay, and 8 are easier, each with its reason: 日本語 and 日本人 are of the first weeks.
+- **Where in doubt, one level harder** rather than three. Partners are alike: 前方 and 後方, 可能 and 可能性, 三人 and 四人.
+- **A level also orders words of one spelling.** At N2 主 ぬし lost its furigana to しゅ, and at N3 市場 しじょう to いちば. So ぬし is N3 and しじょう stays N4.
+- **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
-The first file also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+The file also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
 
 #### Words that JPDB counts with another
 
@@ -138,7 +140,7 @@ JMdict newspaper frequency is form-based, so verbs/adjectives are systematically
 
 **Level assignment** (fallback entries):
 
-All common entries that Waller does not have are sorted by combined frequency rank. Up to place 3,023 they are N3, up to 6,997 N2, and the rest N1, unless they are in an audit file or among the kept ones. Those are counted too, so that an audit moves no other word.
+All common entries that Waller does not have are sorted by combined frequency rank. Up to place 3,023 they are N3, up to 6,997 N2, and the rest N1, unless they are in an audit file. Those are counted too, so that an audit moves no other word.
 
 ### Known limitations
 
