@@ -33,6 +33,13 @@ describe("nouns that score the same", () => {
     expect(order([cry, word("ああ", 5, null, "adv")], "ああ")).toEqual(["嗚呼", "ああ"]);
   });
 
+  it("go by which of them takes する, where it is behind them", () => {
+    const words = [word("減少", 3), word("現象", 4)];
+    words[0].senses[0].partOfSpeech.push("vs");
+    expect(order(words, "げんしょう")).toEqual(["現象", "減少"]);
+    expect(sortByScoreAndUse(words, "げんしょう", () => 0, true)[0].text).toBe("減少");
+  });
+
   it("keep their place among verbs", () => {
     const words = [
       word("春", 5),
@@ -70,13 +77,14 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     ["あめは飲めない。", "雨"],
     ["うえを見る。", "上"],
     ["ぜんぶ食べた。", "全部"],
+    ["げんしょうした。", "減少"],
   ])("%s is first %s", async (text, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset]) {
       const before = "彼は来た。";
       const [found] = await lookup(before + text, before.length, dict, ext);
       expect(spelled(found.entries)[0]).toBe(expected);
     }
-    const noun = text.split(/[はがを食]/)[0];
+    const noun = text.split(/[はがを食。]/)[0];
     const dragged: ReaderDictEntry[][] = [];
     await selectionLookup(noun, dict, ({ entries }) => dragged.push(entries), {
       suffix: text.slice(noun.length),

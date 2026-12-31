@@ -82,11 +82,14 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
 
 /**
  * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
- * せんせい. Null in kanji, where a tap keeps the order of the dictionary, and for what is no noun: なんて and ああ.
+ * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null in kanji, where a tap
+ * keeps the order of the dictionary, and for what is no noun: なんて and ああ.
  */
-function nounInKanaUsage(entry: UsedWord, word: string): Usage | null {
-  const isNoun = entry.senses[0]?.partOfSpeech?.some((tag) => NOUN.test(tag));
-  return isNoun && !KANJI.test(word) && !isVerbOrAdjective(entry) ? [entry.jlptLevel ?? 0] : null;
+function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
+  const isTagged = (tags: RegExp) =>
+    entry.senses[0]?.partOfSpeech?.some((tag) => tags.test(tag)) ?? false;
+  if (KANJI.test(word) || isVerbOrAdjective(entry) || !isTagged(NOUN)) return null;
+  return [Number(isInflected && isTagged(/^vs$/)), entry.jlptLevel ?? 0];
 }
 
 /**
@@ -328,11 +331,14 @@ export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
   word: string,
   score: (entry: T) => number,
+  isInflected = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
   if (KANJI.test(word)) return verbsByUse;
-  const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word));
+  const byUse = tradePlaces(verbsByUse, score, (entry) =>
+    nounInKanaUsage(entry, word, isInflected),
+  );
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;

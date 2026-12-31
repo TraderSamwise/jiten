@@ -381,7 +381,12 @@ function sortEntriesForMatchedSurface(
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
   const context: EntrySortContext = { matchedText, after, counterHint };
-  return sortByScoreAndUse(entries, word, (entry) => scoreEntryForMatchedSurface(entry, context));
+  return sortByScoreAndUse(
+    entries,
+    word,
+    (entry) => scoreEntryForMatchedSurface(entry, context),
+    word !== matchedText,
+  );
 }
 
 function scoreSingleKanjiEntryForTap(
