@@ -2644,7 +2644,7 @@ Every first word in kana that can change, in automatic mode, and in word mode th
 | the books, read by word    |           about 316 |                       |     3 |
 
 The 11 are good either way, 7 of them いっしょに. Among the sentences without an index ばかに in ばかにばかって言われたくねえよ is worse. In the changed sentences no other tap changes but one, か of
-あんなに|かかと, which had なにか, and two drags, both better.
+あんなに|かかと, which had なにか, and one drag over the same words, which is better.
 
 - **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
   "a little" and たかがとぶ 鷹が "only", しまいに 姉妹に "in the end", and a name しずか or はるか with に is the adverb. ははは with a comma or a
