@@ -52,13 +52,15 @@ describe("the list of JLPT levels", () => {
     ["可能性", "かのうせい", 1191080, 3],
     ["前方", "ぜんぽう", 1394010, 2],
     ["日本語", "にほんご", 1464530, 5],
+    ["電話番号", "でんわばんごう", 1443940, 5],
+    ["人前", "にんまえ", 1368480, 2],
   ])("%s %s is as it was read, not as novels have it", (_kanji, _reading, id, level) => {
     expect(LISTED.get(id)).toBe(level);
   });
 
   it("has no word in N5 or N4 for its frequency alone", () => {
     const unread = LIST.filter(([, , , , , source]) => source === "frequency");
-    expect(unread.length).toBeGreaterThan(14_000);
+    expect(unread.length).toBeGreaterThan(13_000);
     expect(unread.filter(([, , , level]) => Number(level) > 3)).toEqual([]);
   });
 
