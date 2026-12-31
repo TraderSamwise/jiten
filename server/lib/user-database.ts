@@ -14,8 +14,9 @@ const TOKEN_LIFETIME = "7d";
 const nameOf = (userId: string) =>
   `user-${createHash("sha256").update(userId).digest("hex").slice(0, 32)}`;
 
-function setting(name: string): string {
-  const value = process.env[name];
+export function setting(name: string): string {
+  // A line break at the end, as a paste can leave it, breaks the address and the webhook's secret.
+  const value = process.env[name]?.trim();
   if (value) return value;
   console.error(`[user-database] Missing ${name}`);
   throw new ApiError(500, "Server misconfigured");

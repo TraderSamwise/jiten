@@ -246,6 +246,14 @@ describe("what the sign-in service says", () => {
     expect(databases.size).toBe(1);
   });
 
+  it("does not mind a line break at the end of a setting", async () => {
+    for (const name of ["TURSO_ORG", "TURSO_GROUP", "TURSO_API_TOKEN", "CLERK_WEBHOOK_SECRET"])
+      vi.stubEnv(name, `${process.env[name]}\n`);
+    expect(await created()).toBe(200);
+    const { url } = await (await access("ann")).json();
+    expect(url).toMatch(/^libsql:\/\/user-[0-9a-f]{32}-org\.turso\.io$/);
+  });
+
   it("does nothing that is not signed, names nobody or is about something else", async () => {
     await created();
     asked.length = 0;
