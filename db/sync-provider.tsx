@@ -10,6 +10,7 @@ import {
 } from "./db-errors";
 import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
+import { addStudiedWords } from "@/lib/studied-words";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getTursoToken } from "@/lib/turso-token";
@@ -192,6 +193,9 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
   userDbRef.current = userDb;
+  const { dictDb, triggerBackgroundDownloads } = useDatabase();
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const isRealUser = userId !== "local" && isSyncEnabled();
   const [syncStatus, setSyncStatus] = useState<SyncContextType["syncStatus"]>(
     isRealUser ? "idle" : "disabled",
@@ -722,12 +726,16 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
           beforeClearing,
           onProgress: setSyncProgress,
           onLabel: setSyncLabel,
-          onPullApplied: async (pulledRows) => {
+          onPullApplied: async (pulledRows, tables) => {
             pulledRowsAppliedDuringSync = pulledRows;
             setLastPullAt(new Date().toISOString());
             await noteRemovedBooks(userDb, turso).catch((err) =>
               console.warn("[SyncProvider] Noting removed books failed:", err),
             );
+            if (dictDbRef.current && tables.has("srs_cards"))
+              await addStudiedWords(userDb, dictDbRef.current).catch((err) =>
+                console.warn("[SyncProvider] Adding studied words to the lists failed:", err),
+              );
             await hydrateUserStores(userDb);
           },
         });
@@ -819,7 +827,6 @@ export function SyncProvider({ userId, onSignOut, getToken, children }: SyncProv
 
   // Start background downloads (audio, extended DB) after initial sync completes.
   // This ensures sync data is available before large downloads begin.
-  const { triggerBackgroundDownloads } = useDatabase();
   const bgDownloadsTriggered = useRef(false);
 
   useEffect(() => {

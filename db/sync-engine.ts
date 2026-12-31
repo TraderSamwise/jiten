@@ -43,7 +43,8 @@ export interface SyncOptions {
   beforeClearing?: boolean;
   onProgress?: (progress: number) => void;
   onLabel?: (label: string) => void;
-  onPullApplied?: (pulledRows: number) => void | Promise<void>;
+  /** With the tables of which the server had newer rows. */
+  onPullApplied?: (pulledRows: number, tables: ReadonlySet<string>) => void | Promise<void>;
 }
 
 type Row = Record<string, any>;
@@ -774,6 +775,7 @@ export async function sync(
     const known = found?.version ?? Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
     onLabel?.("Downloading...");
     const wanted = [...pull.values()].reduce((n, keys) => n + keys.length, 0);
+    const pulledTables = new Set([...pull].flatMap(([name, keys]) => (keys.length ? [name] : [])));
     let done = 0;
     for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
       const keys = pull.get(table.name) ?? [];
@@ -790,7 +792,7 @@ export async function sync(
       run.pulled += merged.length;
     }
     log(`pulled ${run.pulled} rows`);
-    if (run.pulled > 0) await onPullApplied?.(run.pulled);
+    if (run.pulled > 0) await onPullApplied?.(run.pulled, pulledTables);
     onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.

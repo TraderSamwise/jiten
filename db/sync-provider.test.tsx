@@ -553,7 +553,7 @@ describe("SyncProvider", () => {
         `INSERT INTO books (id, title, source, saved, created_at, updated_at)
          VALUES ('book', 'book', 'import', 0, '2026', '2026')`,
       );
-      await args[2].onPullApplied(1);
+      await args[2].onPullApplied(1, new Set());
       noted = await db.getFirstAsync("SELECT key FROM sync_meta WHERE key LIKE 'removed_book:%'");
       return { ok: true, pulled: 1, pushed: 0 };
     });
@@ -576,7 +576,7 @@ describe("SyncProvider", () => {
 
   it("tells the pages of rows it has pulled before it goes on", async () => {
     mockSync.mockImplementation(async (...args: any[]) => {
-      await args[2].onPullApplied(1);
+      await args[2].onPullApplied(1, new Set());
       return new Promise(() => {});
     });
     const { result } = renderHook(() => useSync(), { wrapper: createWrapper() });
