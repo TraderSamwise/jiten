@@ -48,6 +48,7 @@ import { useRecount } from "@/hooks/useRecount";
 import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
 import { reasonOf } from "@/lib/reason-of";
+import { spellingOf } from "@/lib/word-spelling";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -236,7 +237,7 @@ function StatsScreen() {
     if (kanjiLiteral) return kanjiLiteral;
     const entry = entryMap.get(entryId);
     if (entry) {
-      return entry.kanji[0]?.text || entry.kana[0]?.text || `#${entryId}`;
+      return spellingOf(entry).text || `#${entryId}`;
     }
     return `#${entryId}`;
   }

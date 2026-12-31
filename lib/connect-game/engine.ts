@@ -1,4 +1,6 @@
 import type { DictEntry } from "@/db/types";
+import { getTargetReading } from "@/lib/typing-utils";
+import { kanjiSpellingOf } from "@/lib/word-spelling";
 import type { SpeedPreset } from "@/stores/settings";
 import type {
   Bubble,
@@ -68,15 +70,12 @@ interface BubbleItem {
 function bubbleItems(entry: DictEntry, enabledKinds: Set<BubbleKind>): BubbleItem[] {
   const items: BubbleItem[] = [];
 
-  // Kanji (use first kanji text if available)
-  if (enabledKinds.has("kanji") && entry.kanji.length > 0) {
-    items.push({ kind: "kanji", text: entry.kanji[0].text });
-  }
+  // A word in kana has none, or two bubbles would say the same.
+  const kanji = kanjiSpellingOf(entry);
+  if (enabledKinds.has("kanji") && kanji) items.push({ kind: "kanji", text: kanji });
 
-  // Reading (first kana)
-  if (enabledKinds.has("reading") && entry.kana.length > 0) {
-    items.push({ kind: "reading", text: entry.kana[0].text });
-  }
+  const reading = getTargetReading(entry);
+  if (enabledKinds.has("reading") && reading) items.push({ kind: "reading", text: reading });
 
   // Meaning (first English gloss, truncated)
   if (enabledKinds.has("meaning")) {
