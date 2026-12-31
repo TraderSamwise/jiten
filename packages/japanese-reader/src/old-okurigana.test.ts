@@ -239,6 +239,10 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["新しいカメラを買った。", "新しい", "あたらしい", ["新しい"]],
     ["楽しそうだね。", "楽しい", "たのしい", ["楽しそう"]],
     ["若し雨なら", "若い", "わかい", []],
+    // Inside a phrase of the dictionary.
+    ["まだ記憶に新しい。", "新しい", "あたらしい", ["新しい"]],
+    ["環境に優しい車", "優しい", "やさしい", ["優しい"]],
+    ["雲行きが怪しくなった。", "怪しい", "あやしい", ["怪しく"]],
     ["今日の会はない。", "会う", "あう", []],
     ["助言はない。", "言う", "いう", []],
     // The words behind it are not taken for its end.
@@ -254,7 +258,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
       .entries[0];
     const parts = await decomposeWord(entry, wrap(dict!));
     const words = parts.map(({ entries: [first] }) => first.kanji[0]?.text ?? first.kana[0].text);
-    expect(words).not.toContain("笑い");
+    expect(words).toEqual(["咲く", "乱れる"]);
   });
 
   it("answers a drag with it, and one inside 勉強した with that", async () => {

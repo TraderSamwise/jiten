@@ -1191,7 +1191,7 @@ export async function analyseHtmlForBookmarks(
     let at = 0;
     for (const length of segmentRun(
       token.split(""),
-      (part, inFront) => part !== token && isWord(part, inFront, ""),
+      (part, inFront, after) => part !== token && isWord(part, inFront, after),
     )) {
       parts.push(token.slice(at, at + length));
       at += length;
