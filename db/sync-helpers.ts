@@ -113,7 +113,7 @@ export const CLOUD_APPEND_TABLES = LOCAL_APPEND_TABLES.filter(
 /**
  * Check if user has any meaningful local data (lists, cards, books, notes).
  * Course rows count only once a crown is earned: merely opening a node writes
- * one, and that must not make a first sign-in ask about merging.
+ * one, and that must not make a new user's first sign-in ask about merging.
  */
 export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
   const row = await db.getFirstAsync<{ n: number }>(
@@ -141,7 +141,17 @@ export const SESSIONS_CLEARED_HERE_KEY = "sessions_cleared_here";
 /** `sync_meta` key: sessions from a backup or from before the first sign-in, until the next sync. */
 export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
 
-/** The owner stays noted: data that is left, or comes back, is still theirs. */
+/**
+ * Forget all that is noted of the account's cloud: what it has, and what it has yet to hear.
+ * The owner stays noted: data that is left, or comes back, is still theirs.
+ */
+export const forgetCloud = (db: WrappedUserDb, kept = "FALSE") =>
+  db.runAsync(`DELETE FROM sync_meta WHERE key NOT IN (?, ?, ?) AND (${kept}) IS NOT TRUE`, [
+    DATA_OWNER_KEY,
+    STORED_KEY,
+    UNSENT_QUEUED_KEY,
+  ]);
+
 async function clearTables(
   db: WrappedUserDb,
   tables: readonly { name: string }[],
@@ -154,11 +164,7 @@ async function clearTables(
       `DELETE FROM ${name}${kept[name] ? ` WHERE (${kept[name]}) IS NOT TRUE` : ""}`,
     );
   // Nothing that an earlier build failed to send is left either.
-  await db.runAsync(
-    `DELETE FROM sync_meta
-     WHERE key NOT IN (?, ?, ?) AND (${kept.sync_meta ?? "FALSE"}) IS NOT TRUE`,
-    [DATA_OWNER_KEY, STORED_KEY, UNSENT_QUEUED_KEY],
-  );
+  await forgetCloud(db, kept.sync_meta);
 }
 
 /**
@@ -267,7 +273,7 @@ export const DATA_CATEGORIES: Record<
 async function noteHistoryCleared(db: WrappedUserDb, at: string) {
   await db.runAsync(
     `INSERT OR REPLACE INTO sync_meta (key, value)
-     SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value != 'local')`,
+     SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sync_meta WHERE key = ?)`,
     [SESSIONS_CLEARED_HERE_KEY, at, DATA_OWNER_KEY],
   );
 }

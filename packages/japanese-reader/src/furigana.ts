@@ -26,6 +26,7 @@ import {
   counterBehindNumber,
   countOf,
   endsInsideCount,
+  endsInsideDivision,
   endsInsideNumber,
   goesOnFromNumber,
   isParticleBehindSuffix,
@@ -711,6 +712,9 @@ function scoreFuriganaWordMatch(
   return score;
 }
 
+/** Counts by their spelling, though a book means the word: 一文字に is in a straight line. 1文字 is a count. */
+const WORDS_LIKE_COUNTS = new Set(["一文字"]);
+
 /**
  * Counter readings are a generated number × counter cross-product, so they
  * exist for spellings nobody writes — 一種 is いっしゅ, not the 種/くさ "counter
@@ -725,6 +729,7 @@ function counterContradictedByCommonWord(
 ): boolean {
   const counterMatch = counterLookupMap.get(surface);
   if (!counterMatch || !bestWordMatch) return false;
+  if (WORDS_LIKE_COUNTS.has(surface)) return true;
   const { match, deinflectedWord } = bestWordMatch;
   if (!match.common || deinflectedWord !== surface || match.kanjiForm !== surface) return false;
   return counterMatch.kanaForm !== match.kanaForm;
@@ -2359,7 +2364,7 @@ function standsBetween(
   }
   const text = before + surface + behind;
   const [start, end] = [before.length, before.length + surface.length];
-  if (endsInsideNumber(surface, behind)) return false;
+  if (endsInsideNumber(surface, behind) || endsInsideDivision(surface, behind)) return false;
   // 第二 in 第二回, but not in 第二本部 and 日本一 not in 日本一人気. In 同一種類 一 is of the word anyway.
   if (endsInsideCount(text, start, end) && !/^[同統均単]一$/.test(surface)) {
     const inside = countAt(text, end - 1)!;
