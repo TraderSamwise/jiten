@@ -64,9 +64,9 @@ import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
-  isSuffixBehind,
-  readingOfNaka,
-  standsAlone,
+  kindOfFront,
+  mayBeSuffixAndMore,
+  readingAsSuffix,
   suffixOfKanji,
   wordsInFrontOfKanji,
   type Front,
@@ -660,8 +660,40 @@ async function frontOnPage(written: string, dictDb: ReaderSqlDb): Promise<Front>
   return frontOfKanji(before, (word) => {
     const spelledSo = words.get(word) ?? [];
     if (spelledSo.length === 0) return null;
-    return standsAlone(spelledSo) ? "adverb" : "word";
+    return kindOfFront(spelledSo);
   });
+}
+
+/** The entry that a kanji is as the suffix of `front`, ちゅう for 中 in 会議中に. The page asks `readingAsSuffix` too. */
+function suffixBehindFront(
+  before: string,
+  kanji: string,
+  front: Front,
+  entries: ReaderDictEntry[],
+  suffix: ReaderDictEntry | null,
+): ReaderDictEntry | null {
+  const own = suffix?.kana[0]?.text;
+  const reading = readingAsSuffix(before, kanji, front, own);
+  if (!reading || reading === own) return reading ? suffix : null;
+  return entries.find(({ kana }) => kana[0]?.text === reading) ?? null;
+}
+
+/** Whether a span is an expression that begins with the suffix of the word in front, 中の人 in 江戸中の人. */
+async function beginsWithSuffix(
+  text: string,
+  start: number,
+  span: string,
+  dictDb: ReaderSqlDb,
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  const before = text.slice(0, start);
+  if (!mayBeSuffixAndMore(span, text.slice(start + span.length)) || !ENDS_A_NOUN.test(before))
+    return false;
+  const [entries, record] = [await lookupOnce(span[0]), await getKanjiAsync(dictDb, span[0])];
+  const suffix = record && suffixOfKanji(entries, span[0], record);
+  if (!suffix) return false;
+  const front = await frontOnPage(before, dictDb);
+  return suffixBehindFront(before, span[0], front, entries, suffix) !== null;
 }
 
 /**
@@ -690,16 +722,14 @@ async function usualWordOfLoneKanjiFirst(params: {
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
-  const suffix = suffixOfKanji(entries, matchedText, record);
-  const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
-  const nakaHere = matchedText === "中" ? readingOfNaka(params.before, front) : null;
-  const asNaka = nakaHere && entries.find(({ kana }) => kana[0]?.text === nakaHere);
-  if (asNaka) return [asNaka, ...entries.filter((entry) => entry !== asNaka)];
-  if (suffix && isSuffixBehind(front, matchedText))
-    return [suffix, ...entries.filter((entry) => entry !== suffix)];
-  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
+  const possible = suffixOfKanji(entries, matchedText, record);
+  const front = possible || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  const suffix = suffixBehindFront(params.before, matchedText, front, entries, possible);
+  if (suffix) return [suffix, ...entries.filter((entry) => entry !== suffix)];
+  // Behind 昨日 and 彼女 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
   // ちゅう and 比較的小範囲 しょう.
-  const beginsNextWord = isBeforeKanji && front === "adverb" && !/[上中小]/.test(matchedText);
+  const standsAlone = front === "adverb" || front === "pronoun";
+  const beginsNextWord = isBeforeKanji && standsAlone && !/[上中小]/.test(matchedText);
   const before = beginsNextWord ? "" : params.before;
   if (isBeforeKanji) {
     const readHere =
@@ -2013,10 +2043,10 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  // 後に is ご and に behind 二日, though the drag spells のちに.
+  // 後に is ご and に behind 二日 and 帰国, though the drag spells のちに.
   const isSuffixOfTime =
-    isParticleBehindSuffix(trimmed.slice(1)) &&
-    (await readingBehindTimeOrNoun(prefix, trimmed[0], trimmed.slice(1), dictDb)) !== null;
+    (readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1))) ||
+    (await beginsWithSuffix(prefix + trimmed + suffix, prefix.length, trimmed, dictDb, lookupOnce));
   const isOneWord =
     [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
   const asWritten = { word: trimmed, reasons: [] };
@@ -2281,7 +2311,7 @@ async function lookupWordsOfSelection(
       // 数年間 where the selection begins at 間, but 間 behind 三日: the tap knows 日間 from 年間.
       if (tap && (tap.matchStart ?? at) < at && (await expandsIntoPrefix())) continue;
       const answer = tap?.matchStart === at ? tap : (await longestMatch())?.results[0];
-      const ofTime = await suffixBehindTime(surroundings, at, answer, lookupOnce, dictDb);
+      const ofTime = await suffixBehindTime(surroundings, at, answer, lookupOnce);
       // に behind 後 is a word by itself: にど is no word in 後にどんな. But には and にも are.
       const withNi = /^後に(?![はも])/.exec(surroundings.slice(at))?.[0];
       const particle =
@@ -2291,7 +2321,6 @@ async function lookupWordsOfSelection(
               at + 1,
               { ...ofTime, matchedText: withNi, matchStart: at },
               lookupOnce,
-              dictDb,
             )
           : null;
       for (const result of [ofTime, particle]) {
@@ -2608,7 +2637,7 @@ export async function smartLookupWithOffset(
       const others = starts ?? (await okuriganaStartsForTap(written, at, dictDb));
       found = await tapOnce(written, at, dictDb, extDb, new Set([...others, ...closed]), caches);
     }
-    const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce, dictDb);
+    const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
     if (suffix) return [suffix];
     const cut = await wordThatIsCut(written, at, found[0], dictDb, extDb, caches);
     if (cut) return [cut];
@@ -2617,29 +2646,16 @@ export async function smartLookupWithOffset(
   });
 }
 
-/** How 後 is read before a particle, and 間: ご in 二日後に and 帰国後に, but not in 荷物後で, where 後で is the word. */
-async function readingBehindTimeOrNoun(
-  before: string,
-  char: string,
-  behind: string,
-  dictDb: ReaderSqlDb,
-): Promise<string | null> {
-  const ofTime = readingBehindTime(before, char);
-  if (ofTime || char !== "後" || !behind || behind === "で") return ofTime;
-  return isSuffixBehind(await frontOnPage(before, dictDb), char) ? "ご" : null;
-}
-
 /**
  * 後 ご and 間 かん right behind a length of time, where the answer was のち, あいだ or 月間 for 六ヶ月間,
  * and the particle behind them, に for のちに. A longer word stays, 後半 and 間隔, and so do 二日間 and
- * 年間, which are read so. Behind a noun only のちに is divided so, in 帰国後に.
+ * 年間, which are read so.
  */
 async function suffixBehindTime(
   text: string,
   at: number,
   answer: LookupResult | undefined,
   lookupOnce: LookupWord,
-  dictDb: ReaderSqlDb,
 ): Promise<LookupResult | null> {
   const { matchedText = text.charAt(at), matchStart = at, entries: [found] = [] } = answer ?? {};
   const answerWith = async (word: string, start: number, reading?: string) => {
@@ -2656,14 +2672,12 @@ async function suffixBehindTime(
   };
   const behind = matchedText.slice(1);
   if (matchStart < at && isParticleBehindSuffix(behind)) {
-    const front = text.slice(0, matchStart);
-    const isSuffix = await readingBehindTimeOrNoun(front, matchedText[0], behind, dictDb);
+    const isSuffix = readingBehindTime(text.slice(0, matchStart), matchedText[0]);
     return isSuffix ? answerWith(behind, matchStart + 1) : null;
   }
-  if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
-  const ofNoun = matchStart === at ? behind : "";
-  const reading = await readingBehindTimeOrNoun(text.slice(0, at), text.charAt(at), ofNoun, dictDb);
+  const reading = readingBehindTime(text.slice(0, at), text.charAt(at));
   if (!reading) return null;
+  if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
   if (matchStart < at) {
     const front = counterBehindNumber(text.slice(0, matchStart), text.slice(matchStart, at));
     const isReadSo = !!front && !!found?.kana[0]?.text.startsWith(front);
@@ -3180,6 +3194,7 @@ async function tapOnce(
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (runsAcrossWords(text, start, start + len)) continue;
       if (await endsInsideWordBehindParticle(start, substr)) continue;
+      if (await beginsWithSuffix(text, start, substr, dictDb, lookupOnce)) continue;
       if (await beginsInsideWordInFront(start, substr)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -3519,13 +3534,7 @@ async function autoTapOnce(
     const closed = await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries);
     if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, closed);
   }
-  const suffix = await suffixBehindTime(
-    text,
-    tapOffset,
-    chosen[0],
-    caches.entries.lookupOnce,
-    dictDb,
-  );
+  const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
   if (suffix) return [suffix];
   const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
   if (cut) return [cut];

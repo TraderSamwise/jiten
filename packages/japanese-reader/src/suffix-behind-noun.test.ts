@@ -11,7 +11,13 @@ import {
   resolveFuriganaBatch,
 } from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
-import { frontOfKanji, isSuffixBehind } from "./suffix-behind-noun";
+import {
+  frontOfKanji,
+  mayBeSuffixAndMore,
+  readingAsSuffix,
+  type Front,
+  type FrontKind,
+} from "./suffix-behind-noun";
 import type { LookupResult } from "./types";
 
 const open = (path: string): ReaderSqlDb => {
@@ -25,7 +31,10 @@ const open = (path: string): ReaderSqlDb => {
 };
 
 describe("what stands in front of a kanji", () => {
-  const words: Record<string, "word" | "adverb"> = {
+  const words: Record<string, FrontKind> = {
+    彼女: "pronoun",
+    僕: "pronoun",
+    吾: "pronoun",
     会議: "word",
     昨日: "adverb",
     その日: "word",
@@ -73,17 +82,53 @@ describe("what stands in front of a kanji", () => {
     ["バックス・ロウ", "noun"],
     ["静かに", null],
     ["", null],
+    ["昨日の彼女", "pronoun"],
+    ["僕", "pronoun"],
+    ["健吾", "kanji"],
   ])("%s", (before, expected) => {
     expect(front(before)).toBe(expected);
   });
 
-  it("is a noun in front of a suffix, and a name only before 君", () => {
-    expect(isSuffixBehind("noun", "店")).toBe(true);
-    expect(isSuffixBehind("adverb", "店")).toBe(false);
-    expect(isSuffixBehind("kanji", "君")).toBe(true);
-    expect(isSuffixBehind("kanji", "店")).toBe(false);
-    expect(isSuffixBehind("count", "分")).toBe(true);
-    expect(isSuffixBehind("count", "上")).toBe(false);
+  it.each<[Front, string, boolean]>([
+    ["noun", "店", true],
+    ["adverb", "店", false],
+    ["kanji", "君", true],
+    ["kanji", "店", false],
+    ["count", "分", true],
+    ["count", "上", false],
+    ["pronoun", "時", false],
+    ["pronoun", "側", true],
+  ])("a %s has the suffix %s behind it: %s", (front, kanji, isSuffix) => {
+    expect(readingAsSuffix("", kanji, front, "読み")).toBe(isSuffix ? "読み" : null);
+  });
+
+  it("a suffix may go on in a particle or たち, and not in okurigana", () => {
+    for (const word of ["中には", "中の人", "時には", "君たち", "側から", "後に"])
+      expect(mayBeSuffixAndMore(word, "")).toBe(true);
+    const words = [
+      "下さい",
+      "大いに",
+      "上がり",
+      "生まれ",
+      "分の",
+      "後で",
+      "分からない",
+      "間に合う",
+    ];
+    for (const word of [
+      ...words,
+      "間もない",
+      "後を絶たない",
+      "生で",
+      "生もの",
+      "上から目線",
+      "時として",
+      "主に",
+      "品もの",
+      "間の抜けた",
+    ])
+      expect(mayBeSuffixAndMore(word, "")).toBe(false);
+    expect(mayBeSuffixAndMore("後で", "も")).toBe(true);
   });
 });
 
@@ -233,6 +278,47 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     expect(await page("箱の|中には何もない。")).toContain("<rt>なか</rt>");
     for (const text of ["来月|中ごろに引っ越す。", "商店街|中ほどにある。", "後半|中だるみした。"])
       expect(await page(text)).toContain("<ruby>中<rt>なか</rt></ruby>");
+  });
+
+  it.each([
+    ["江戸|中の人が知る。", "じゅう"],
+    ["服役|中の人に会う。", "ちゅう"],
+    ["休暇|中には会えない。", "ちゅう"],
+    ["会議|中でも食べる。", "ちゅう"],
+    ["試合|時には雨だった。", "じ"],
+    ["結婚|後でも頼る。", "ご"],
+    ["観客|側から声がした。", "がわ"],
+    ["彼女|側から断った。", "がわ"],
+    ["スミス|家の人に会う。", "け"],
+    ["小林|君たちは来た。", "くん"],
+  ])("is no expression that begins with the suffix of a noun: %s", expectBoth);
+
+  it.each([
+    ["人の|中の人だ。", "中の人 なかのひと"],
+    ["昨日|君たちに会った。", "君たち きみたち"],
+    ["僕|君たちを忘れない。", "君たち きみたち"],
+    ["彼女|時には厳しい。", "時には ときには"],
+    ["お電話|下さい。", "下さい ください"],
+    ["この説明、意味|分からないよ。", "分からない わかる"],
+    ["設立|間もない会社だ。", "間もない まもない"],
+    ["夏場|主に売れる。", "主に おもに"],
+    ["電車|間に合った？", "間に合った まにあう"],
+    ["被害|後を絶たない。", "後を絶たない あとをたたない"],
+    ["寒気|大いに減ず。", "大いに おおいに"],
+  ])("but is one elsewhere: %s", async (marked, expected) => {
+    expect(await tapped(marked)).toEqual([expected, expected]);
+  });
+
+  it("leaves a verb behind a noun whole on the page", async () => {
+    expect(await page("この説明、意味|分からないよ。")).toContain(
+      "<ruby>分<rt>わ</rt></ruby>からない",
+    );
+    expect(await page("設立|間もない会社だ。")).toContain("<ruby>間<rt>ま</rt></ruby>もない");
+  });
+
+  it("answers the kana behind the suffix by themselves", async () => {
+    expect(await tapped("休暇中|には会えない。")).toEqual(["には には", "には には"]);
+    expect(await tapped("江戸中の|人が知る。")).toEqual(["人 ひと", "人 ひと"]);
   });
 
   it("後に is ご and に on a tap behind a noun, as on the page", async () => {

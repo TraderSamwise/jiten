@@ -2791,7 +2791,7 @@ Ten kanji are words behind a noun, though tagged as suffixes, and stay what they
   きよみずでら, 9 places of 217.
 - **Speech that drops its particle behind a noun**: 財布家に忘れた け, 動画音が出ない おん, 荷物上に置いた じょう, 駅前店増えた てん and 彼女酒強い しゅ. In written text this
   is rare, and nothing in the dictionary tells 荷物上 from 地図上. Only 後で is known: 荷物後で is あとで.
-- **中 and 間 behind a count where a particle was dropped**: １０メートル中に入った ちゅう and ５メートル間に柱を立てる かん, in no text here. この際器壁に うつわ, a tap in the
+- **中 and 間 behind a count or a time where a particle was dropped**: 三十分中で待った ちゅう and ５メートル間に柱を立てる かん, in no text here. この際器壁に うつわ, a tap in the
   books.
 - **A cry in katakana is taken for a noun**, キャー人が倒れてる and ドンドン人が増えた じん, and so is a name that is not shown, ゲスト中村さん ちゅう with names off.
 
@@ -2844,7 +2844,39 @@ the list come from them, so this flatters it: without those the tap is 8 better 
   商業家 and 芸能家, stay け, as nothing tells them from 水戸家.
 - **高 こう**: no place alone in the index and no school in the other texts. たか of 桐蔭高 is tagged as a suffix too, 生産高.
 - **場 じょう**: する does not tell 水泳場 and 発着場 from 料理場 and 工事場, ば. ダンス場 is there once.
-- **中には on a tap** stays the expression, なかには, in 休暇中には, where the page has ちゅう: 7 in Tatoeba's index. So does 町中, まちなか first.
+- **町中** is まちなか first, as in the dictionary.
+
+### An expression does not begin with the suffix of the word in front
+
+2026-12-31, JTN-284. A tap on 中 in 空気中には answered the expression 中には, なかには, and so did 時には in 試合時には, 君たち in 小林君たち and 中の人 in 江戸中の人, the last two
+on the page as well. The dictionary has some 1,500 words that begin with a kanji that can be a suffix and go on in kana.
+
+- **What follows the kanji tells them apart** (`mayBeSuffixAndMore`): nothing but particles, たち or ら, or の and a noun, goes on behind a suffix. 下さい, 大いに
+  and 生まれ stay, and verbs and phrases that only begin like a particle: 分からない in 意味分からない, 間に合う, 設立間もない and 被害後を絶たない. The first version refused
+  those too, and only a reviewer's sentences showed it, as its count had left out the verbs. 生で, 主に, 然も, 態と and 品もの stay by name.
+- **The kanji has to be the suffix there** (`readingAsSuffix`), one answer for the page, a tap on the lone kanji and one on the expression. The tap then finds 中 and
+  には by itself, also from the kana. 人の中の人, 世の中の人 and 昨日君たちに stay, as nothing there takes a suffix.
+- **A pronoun stands by itself**: 彼女時には厳しい is ときには and 僕君たちを きみたち, and 彼女酒強い さけ. Only 側 is a suffix behind it, 彼女側. Of the pronouns of one kanji
+  僕, 俺, 私, 彼 and 誰 count, as 吾 is mostly the end of a name, 健吾君.
+- **三人分の and テニスボール大の** stay expressions, as they are read alike. 後で stays あとで, but 結婚後でも is ご.
+- 後に in 帰国後に needs no rule of its own any more.
+
+Counted at every place in all of Tatoeba and the books where a kanji that is the suffix of the word in front begins a word of the dictionary or a form of one, with kana
+that may go on behind a suffix: 468, each once, verbs too.
+
+|                                   | changed | better | wrong before and after | read alike | worse |
+| --------------------------------- | ------: | -----: | ---------------------: | ---------: | ----: |
+| taps on the kanji, automatic mode |      82 |     72 |                      8 |          1 |     1 |
+| furigana, names off               |      46 |     43 |                      2 |          0 |     1 |
+
+By expression: 中には, 中にも and 中でも 30, 君たち and 君ら 13, 時には and 時の 12, 上は and 上では 7, 中の人 5, 家の人 4 and 側から 4. The one that is worse is ドウモ君らしい, as
+a cry in katakana is taken for a noun. Wrong with another word are taps on 章太郎君たち, where 郎君 cuts the name, and 伊吹山の家, a name.
+
+**88 everyday sentences** by a reader who had not seen the rule: a tap is right in 82, 73 before, and the furigana in 82, 77 before. One was worse, 僕君たち, and is mended.
+
+**Accepted:** speech that drops a particle behind a noun that is no pronoun, 先生君たちに会いたいって くん and 荷物後でもいい ご. So are phrases with の and
+kanji only, 授業上の空だった じょう and 女優時の人になった じ. No text here has one. In
+インターネット上では a tap answers ネット上, which cuts the word, but じょう is right.
 
 ### A tap asks the page how 何 is read and where a name ends
 
