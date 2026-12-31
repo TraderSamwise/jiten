@@ -227,6 +227,10 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     }
   });
 
+  it("leaves the end of 重たい as it was", async () => {
+    expect(await tap("この鞄は重たすぎる。", 7)).toMatchObject({ matchedText: "すぎる" });
+  });
+
   it("leaves the kana behind what is no form of it a word of its own", async () => {
     const ending = async (text: string, kana: string) => await tap(text, text.indexOf(kana));
     expect(await ending("同じ仏の教ながら違う。", "ながら")).toMatchObject({

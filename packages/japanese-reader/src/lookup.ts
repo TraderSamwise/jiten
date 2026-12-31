@@ -73,7 +73,13 @@ import {
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
-import { fullSpelling, isNounInstead, nounsEndingIn, withoutShortRivals } from "./short-okurigana";
+import {
+  fullSpelling,
+  isNounInstead,
+  isOnlyShort,
+  nounsEndingIn,
+  withoutShortRivals,
+} from "./short-okurigana";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -1420,7 +1426,7 @@ async function findOkuriganaStarts(
           continue;
         let entries = await lookupOnce(word);
         // 始て is no form of 始る, and its て a word of its own.
-        if (fullSpelling(word)) {
+        if (isOnlyShort(word)) {
           entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
         }
         if (entries.some((entry) => entryInflects(entry) || (viaSuru && entryTakesSuru(entry)))) {

@@ -50,11 +50,14 @@ const WORD_IN_SHI = /^し(?:か(?![けえねた])|っか|だい)/;
 
 const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
 
-/** Whether only the context tells `word` from a noun. The other words of 集る were there before. */
-function mayBeNoun(word: string): boolean {
+/** Whether the spelling is that of no other word, as that of 集る is. */
+export function isOnlyShort(word: string): boolean {
   const full = fullSpellings.get(word);
-  return !!full && isOfOneKanji(word) && !ALSO_ANOTHER_WORD.includes(full);
+  return !!full && !ALSO_ANOTHER_WORD.includes(full);
 }
+
+/** Whether only the context tells `word` from a noun. */
+const mayBeNoun = (word: string) => isOnlyShort(word) && isOfOneKanji(word);
 
 /**
  * Whether what looks like a form of a short spelling is a noun with する or って, or stands before a word
