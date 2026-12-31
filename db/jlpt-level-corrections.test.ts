@@ -49,15 +49,17 @@ describe("the list of JLPT levels", () => {
     ["コンビニ", "", 1053280, 5],
     ["迷う", "まよう", 1532710, 4],
     ["お酒", "おさけ", 1329015, 5],
+    ["可能性", "かのうせい", 1191080, 3],
+    ["前方", "ぜんぽう", 1394010, 2],
+    ["日本語", "にほんご", 1464530, 5],
   ])("%s %s is as it was read, not as novels have it", (_kanji, _reading, id, level) => {
     expect(LISTED.get(id)).toBe(level);
   });
 
-  it("has a word that only frequency put in N5 or N4 among the kept ones, and nowhere else", () => {
-    const from = (wanted: string) => LIST.filter(([, , , , , source]) => source === wanted);
-    expect(from("frequency").filter(([, , , level]) => Number(level) > 3)).toEqual([]);
-    const kept = readData("jlpt-frequency-kept.csv").map(([id, , , , level]) => [id, level]);
-    expect(from("kept").map(([id, , , level]) => [id, level])).toEqual(kept);
+  it("has no word in N5 or N4 for its frequency alone", () => {
+    const unread = LIST.filter(([, , , , , source]) => source === "frequency");
+    expect(unread.length).toBeGreaterThan(14_000);
+    expect(unread.filter(([, , , level]) => Number(level) > 3)).toEqual([]);
   });
 
   it("has no level for a mix-up in the published list, これ as the interjection", () => {

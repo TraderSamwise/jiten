@@ -56,12 +56,6 @@ describe.skipIf(!hasBothDbs)("taps reported from the reader", () => {
     },
     // want おてんば; the span stops one character short of the word.
     "おてんば → おてん": { text: "けっこうおてんばだったんだ", at: "ん", today: "おてん" },
-    // want こう + なった; うなった straddles こう|なった and reaches 唸る.
-    "こうなった → うなった": {
-      text: "こうなったことが不思議なんじゃなく、",
-      at: "な",
-      today: "うなった",
-    },
     // want 揉む; まして starts inside the verb and reaches 況して.
     "揉まして → まして": { text: "若い男に腰揉ましてんだから", at: "ま", today: "まして" },
   };

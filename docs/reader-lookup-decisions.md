@@ -3419,8 +3419,40 @@ Places mended behind the words of the list: きれい 42, はず 31, より 30, 
 **Accepted:** both readings are natural in お知らせはいる and 荷物は全部はいります, which are は and 居る or 要る now. The が of 寝返りができぬ gives 臥する. In kana, 気になる and 気に入る behind と and a verb or
 adjective are 時 and に, だれか見てるときになる and おいしいときにいった, as in そのときになって, which is what the texts have. The のもう of 新しいのもうった is 飲む, as before.
 
-**Still wrong, as before**, counted in all of Tatoeba: 唸る in どうなった (45 of 60 sampled, of 74) and どうなる (59 of 60, of 73), 波動 with する in はどうする (20 of 50) and はどうした (7 of 60, of 256), 揉む in よりもむしろ (33 of 33) and てもむだ (14 of 14), とは言え in とはいえない (21 of 21) and
-目立つ in がだめだった (14 of 18 with がだめ). 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる.
+**Still wrong, as before**, counted in all of Tatoeba: 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる. For どうなった, とはいえない, がだめだった and よりもむしろ see the next section.
+
+### どうなる is どう and なる, and とはいえない no とはいえ
+
+What was left behind the particles had four causes, and the rules that were there could be asked about each:
+
+- **A span that begins on the second letter of どう, そう, こう or だめ** before なる, でした, でしょう, だった and です: 唸る in どうなる, 腕 in どうでした, 茹だる in どうだった, 目立つ in だめだった. `runsAcrossWords` has it now (`DOU_OR_DAME`).
+- **とはいえ and とは言え before ない, なかった and ません** are と, は and 言う, `isSeveralWordsHere`. At the start of a sentence とはいえ is one word whatever follows.
+- **むしろ and むだ** are on the list `OFTEN_BEHIND_PARTICLE`, and a word of that list counts though the dictionary has it in kanji. So よりもむしろ and てもむだ have no 揉む. むだけ and むだろ behind a particle are 飲む and 揉む, 酒のむだろう.
+- **A form of する behind a word of that list** belongs to it: 波動 in は|どう|する, and also 鱧 in 彼はもうしない and 蓮 in 私はそうする.
+
+And no word behind a particle begins with ん or っ: からだのがんだ is 癌 again, which んだ had taken away.
+
+| Automatic mode, places wrong of those tapped        |      Tatoeba |        Books |
+| --------------------------------------------------- | -----------: | -----------: |
+| どうなる and どうなった, 唸る                       | 68 → 0 of 80 | 74 → 0 of 80 |
+| そうなる, 唸る                                      | 17 → 0 of 21 | 47 → 0 of 80 |
+| こうなる, 唸る                                      | 15 → 0 of 17 | 50 → 0 of 80 |
+| どうでした, どうだった and どうでしょう, 腕, 茹だる | 28 → 0 of 80 | 22 → 1 of 80 |
+| はどうする and はどうした, 波動                     | 11 → 2 of 80 | 32 → 6 of 80 |
+| がどうする and がどうした, 画道                     |  7 → 3 of 54 | 19 → 8 of 80 |
+| とはいえない, とは言え                              | 21 → 0 of 21 | 20 → 2 of 21 |
+| だめだった and だめでした, 目立つ, 愛でる           | 19 → 0 of 80 |  6 → 0 of 72 |
+| もむしろ, 揉む                                      | 33 → 0 of 33 |   6 → 0 of 6 |
+| もむだ, 揉む                                        | 15 → 0 of 16 |   5 → 0 of 5 |
+
+とは言えない in kanji is 48 → 0 of 50 in both together. Of the places of the two sections above none that was right is lost, of 3,752 and 10,782, and 99 and 77 more are mended. In running text 38 of 41,822 taps change in 2,400 sentences of Tatoeba, 41 of 72,746 in as many of the books and 7 of
+37,349 in Bocchan, where word mode is the same. All were read, and none is worse. A tap asks no more queries than before, and takes 7.1 ms for 6.7 in Bocchan and 5.2 for 5.0 in Tatoeba, on a busy machine. `yarn check:tap-consistency` stays at 98.4 %.
+
+**What real 唸る and 腕 lose:** ど, そ or こ stands before うなる 517 times in Tatoeba and the books, and no real 唸る was found among them, nor 腕 or 茹でる among the 572 before うでし, うでい, うだっ and うだろ.
+
+**Accepted**, all in kana and not in the texts: ねこうなる, のどうなる and けどうなった lose 唸る without a particle, まだめだまやき 目玉焼き, 水のむだけど and 薬のむだって 飲む. 安全とはいえまい and 無罪とはいえなかろう give 家 for いえ. 言うまでもありません is までも and ありません, where the tap on で gave でもありません before.
+
+**Still wrong, as before:** 波動 and 画道 in はどうしている and がどうしている, see the table. 僧徒 on the と of そうとは言えない. 目立つ in ためだった, ゆめだった and まじめだった (all 19 places in Tatoeba and the books), 童男 in どうなんだ (all 12), 遭難 in そうなんだ and そうなんです (28 of 51), and 揉む in でもむだだ at the start of a sentence.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
@@ -5729,6 +5761,39 @@ is a whole line, as another word stands before the は. The tap was right.
 - **のうち** 農地, with the others. の and う had 能 instead, and no tap was won.
 - **からだ** 体. It is meant in 12 of 98 places.
 - **A pause in front of the greeting.** It costs 牛肉のや今日は。, the one greeting in the books without a pause.
+
+### きょうは is きょう and は, and not 教派
+
+A drag shows what the dictionary has for exactly its letters. It does not ask, as a tap does, whether the word at the first letter ends
+earlier (きょう and は), nor whether that letter is a particle (が and いい, which a drag has as 外衣). So きょうは was 教派, and a tap on its は
+said the same. Twelve more kana are on the list `SEVERAL_WORDS_IN_KANA` since JTN-273, by which the tap, the drag and the marks go. In
+Tatoeba and the books they stand 2,394 times, and one is the noun, 多額な手当金をもとでに.
+
+| kana                   | the entry        | places | drags changed | taps with another first answer |
+| ---------------------- | ---------------- | -----: | ------------: | -----------------------------: |
+| さんが                 | 参賀             |    703 |           697 |                            259 |
+| そうで, そうに, そうは | 総出, 僧尼, 争覇 |  1,293 |         1,293 |                            216 |
+| するが                 | 駿河             |    121 |           121 |                             33 |
+| のみで                 | 飲みで           |     65 |            65 |                             33 |
+| かれの, ぼくが         | 枯れ野, 墨画     |    105 |           105 |                            105 |
+| もとで, かどで         | 元手, 門出       |     54 |            54 |                             36 |
+| きょうは               | 教派             |     34 |            34 |                             34 |
+| なげに                 | 投げ荷           |     19 |            19 |                              8 |
+
+- **Six of the さんが** stand in 上さんが, and the count dragged 上さん there.
+- **くがい 苦界 is on the list too**, or a drag over ぼくがいる is ぼく, 害 and 流る. The texts have it 12 times, in ぼくがいる, おくがいい and the like, and never as 苦界.
+- **Longer drags**, from the word to 3 and 6 letters behind it and from 3 letters before it, change 4,111 times. They are worse at four places, below.
+- **The marks of saved words**, with all of N5 to N1 saved, gain 1,256 in those sentences and lose one, なら in 君ならそうはしない. The page is the same.
+- **村上さん is no 上さん** "landlady", nor are 井上さん and 父上さん (`isSeveralWordsHere`). Every tap on さん had it, but not before が, where 参賀 was
+  in its way. In the books and Tatoeba 上さん stands behind a kanji 15 times and is never the landlady, who is お上さん or 家の上さん.
+  The marks do not ask this: a saved 上さん is marked in 村上さん, as before.
+- **Accepted:** 内儀さんが帳場 has 参賀帳. The は of 切り揚げそうにしては has にしては. The drags するがためではない, 胡散そうにお庄を and, from inside 父上さん,
+  上さんより lose a word. 時々上さんが, with an adverb in kanji before the landlady, loses her; the texts have none.
+- **The nouns in kana**, 元手, 門出, 駿河 and 参賀, are the last answer of a drag over exactly their letters, and none of a tap or a longer drag.
+- **Still wrong, before and after:** そうはしない has 右派, そうはさせずに 送配, 幸せそうにしている 世相, and 田中さんがいる 三界 by tap and by drag.
+
+**Measured and not built.** A general rule for a word and a particle, for rare nouns, in Tatoeba with its words put in kana: 3,973 places won, 83 lost,
+and 発明家 and 郵便屋 too if か and や are particles. A rule for a particle and a word in a drag, がいい 外衣 and はどう 波動: 580 won, 3 lost in Tatoeba.
 
 ### 来る is read as the form on the page
 
