@@ -71,6 +71,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingBehindNoun,
   suffixOfKanji,
   wordsAskedInFront,
   type Front,
@@ -462,7 +463,10 @@ function sortEntriesForMatchedSurface(
     word !== matchedText || SURU_BEHIND.test(after),
     isOfNumber(before.slice(-1)),
   );
-  return hasKanji(matchedText) ? sorted : meantFirst(sorted, word, before, after);
+  if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
+  const asSuffix = readingBehindNoun(matchedText, () => before, after);
+  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
 function scoreSingleKanjiEntryForTap(
