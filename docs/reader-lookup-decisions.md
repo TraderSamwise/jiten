@@ -2721,7 +2721,7 @@ before. 中 ちゅう is 309 of the furigana, 君 98, 上 じょう 44, 内 37, 
 Tatoeba 39 are better and none worse, only 部屋中 is wrong as before; of 40 in the books 29 are better and 3 worse.
 
 In Bocchan 15 of 7,754 readings on the page change and 11 taps in each mode, all to the better but 袱紗包, wrong before and after.
-A tap takes as long as before: 35 ms in the median of 400, 34 on master, and 43 on a kanji alone, 44 on master. So does a page. `yarn sweep:render` changes in 12 of 100 chunks. The marks of
+A tap takes as long as before: 35 ms in the median of 400, 34 on master, and 43 on a kanji alone, 44 on master. So does a page. `yarn sweep:render` changes in 12 of 100 chunks. A drag answers what the tap does: at 213 of the places it cuts the same words as before. The marks of
 saved words do not change: behind a noun a kanji may be any of its common words, so ちゅう is marked in 会議中 if it was saved.
 
 The page looks no further back than its own line, `textOfLineBefore`: 君 in `ダンス<br/>君と踊る` is きみ.
