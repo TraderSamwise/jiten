@@ -82,6 +82,8 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["なんだと！", "なんだと 何だと"],
     ["ははは、そうか。", "ははは ハハハ"],
     ["ははは」", "ははは ハハハ"],
+    ["さくや雨が降った。", "さくや 昨夜"],
+    ["ふつうに話せばいい。", "ふつうに 普通に"],
     ["しかるに彼は驚かない。", "しかるに 然るに"],
   ])("is whole though it ends like a particle: %s", async (text, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
@@ -99,7 +101,11 @@ describe.skipIf(!hasBothDbs)("a word that opens a sentence", () => {
     ["ぼくが行く。", "ぼく 僕"],
     ["ものを考える。", "もの もの"],
     ["ははは元気です。", "はは 母"],
+    ["ははは１０分前に出かけた。", "はは 母"],
     ["なべに水を入れる。", "なべ 鍋"],
+    ["ナベに水を入れる。", "ナベ 鍋"],
+    ["ほんに書いてあった。", "ほん 品"],
+    ["ゆくと川があった。", "ゆく 行く"],
     ["くすりと水を買った。", "くすり 薬"],
     ["ジーンと友達になった。", "ジーン ジーン"],
     ["なんだと思う？", "なんだ なのだ"],

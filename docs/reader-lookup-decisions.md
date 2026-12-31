@@ -2580,21 +2580,23 @@ were counted as lost, are entries of their own, 可哀想に and 一緒に.
 So it does not win over a pronoun. Over a plain noun it wins if the dictionary marks it as common or as usually in kana, しまいに and たかが, or if it
 is a cry with a mark or nothing behind it, ははは！. Without that ははは元気です, 母は in kana, was laughter, なべに 鍋に "as well as" and くすりと 薬と
 a chuckle. Tatoeba and the books write these with kanji, so no count showed it; the reviewer's own sentences did. なんだと and いいか need the
-mark too, for なんだと思う.
+mark too, for なんだと思う. ふつうに and じゆうに win, as 普通 and 自由 are adjectives with な, and さくや 昨夜, as さく is a verb.
 
 Every first word in kana that can change, in automatic mode, and in word mode the same:
 
 | first words that change    | the longer is right | index has the shorter | worse |
 | -------------------------- | ------------------: | --------------------: | ----: |
 | Tatoeba, 154,000 sentences |                  96 |                    11 |     0 |
-| the books, read by word    |           about 319 |                       |     3 |
+| the books, read by word    |           about 316 |                       |     3 |
 
 The 11 are いっしょに (7), ときに (2), まずは and あとで, and good either way. In the changed sentences no other tap changes but one, か of
 あんなに|かかと, which had なにか, and two drags, both better.
 
 - **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
-  "a little" and たかがとぶ 鷹が "only", and a name しずか or はるか with に is the adverb.
-- **Not mended:** こころみに, てんで, たんと, あわや and いまも are cut as before, as they look like なべに to the dictionary.
+  "a little" and たかがとぶ 鷹が "only", しまいに 姉妹に "in the end", and a name しずか or はるか with に is the adverb. ははは with a comma or a
+  space behind it is laughter, though it may be 母は in a book for children.
+- **Not mended:** こころみに, てんで, たんと, あわや, いまも, つぎに, ためしに and なんかいも are cut as before, as they look like なべに to the
+  dictionary. In 154,000 sentences with their first word put in kana つぎに and いまも are the most of them.
 - **Not taken:** what is a particle as well, ものを and ほどに.
 
 ### A verb on a stem lends its class
