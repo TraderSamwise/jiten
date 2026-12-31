@@ -11,6 +11,9 @@ const envTypesPath = path.join(root, "environment.d.ts");
 const envRuntimePath = path.join(root, "lib", "envRuntime.ts");
 const { requiredReleaseEnvKeys, allKnownEnvKeys } = require("../lib/envContract");
 
+/** Where the website has its dictionary: in parts, which only a browser puts together. */
+const WEBSITE_DICT_HOST = /\bdict\.jiten\.tokyo\b/i;
+
 const target = process.argv[2] || "production";
 const profile = target === "production" ? "production" : "testflight";
 
@@ -163,6 +166,20 @@ for (const key of easPublicKeys) {
   if (releaseEnv[key] && releaseEnv[key] !== easEnv[key]) {
     errors.push(
       `${key} differs between ${path.relative(root, envProductionPath)} and eas.json build.${profile}.env`,
+    );
+  }
+}
+
+const manifestKey = "EXPO_PUBLIC_DICT_MANIFEST_URL";
+for (const [place, settings] of [
+  [path.relative(root, envProductionPath), releaseEnv],
+  [path.relative(root, envLocalPath), localEnv],
+  ["the shell", process.env],
+  [`eas.json build.${profile}.env`, easEnv],
+]) {
+  if (WEBSITE_DICT_HOST.test(settings[manifestKey] ?? "")) {
+    errors.push(
+      `${manifestKey} in ${place} is the website's. Its files come in parts, which a phone cannot put together, so it would get no dictionary. Phones need the address in .env.example`,
     );
   }
 }
