@@ -52,10 +52,11 @@ import { hasNameFreqColumn } from "./ext-columns";
 import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
 import {
   frontOfKanji,
-  isSuffixBehind,
-  readingOfNaka,
-  standsAlone,
+  kindOfFront,
+  mayBeSuffixAndMore,
+  readingAsSuffix,
   suffixOfKanji,
+  type FrontKind,
 } from "./suffix-behind-noun";
 import {
   bareKunReadings,
@@ -258,7 +259,7 @@ interface WordMatch extends DictMatch {
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
   asSuffix?: string;
-  frontKind: "word" | "adverb";
+  frontKind: FrontKind;
   /** Of a short spelling, 重る for 重なる: what the dictionary has for the spelling itself, おもる. */
   asListed?: WordMatch | null;
 }
@@ -568,7 +569,7 @@ async function batchLookup(
     const loneWord =
       readings && wordOfLoneKanji(entries, word, bareKunReadings(readings.readingsKun));
     const asSuffix = readings && suffixOfKanji(entries, word, readings)?.kana[0]?.text;
-    const frontKind = standsAlone(entries) ? "adverb" : "word";
+    const frontKind = kindOfFront(entries);
     const usual = entries.filter(({ kana }) => kana[0]?.text === USUAL_READING.get(word));
     const meant = loneWord ? [loneWord] : usual.length > 0 ? usual : entries;
     const ids = meant.map(({ id }) => id);
@@ -1801,7 +1802,7 @@ export function applyFuriganaToHtml(
 
         if (!isMatch) continue;
         // 後に, のちに, is ご and に behind 四年. But 生まれ behind 1995年 is longer than 生.
-        if (tail && goesBefore(tail, surfaceChars)) break;
+        if (tail && goesBefore(tail, surfaceChars, remaining)) break;
         // 後日 is no word in 5年後日本.
         if (tail && /[後間]/.test(ch) && isCutByWord(surface, remaining.join(""), furiganaMap))
           continue;
@@ -1976,6 +1977,8 @@ interface TailOfCount {
   entry: FuriganaEntry;
   /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. But 中ごろ is one. */
   isWithoutKana?: boolean;
+  /** Whether it is the suffix of a noun, which goes before 中の人 in 江戸中の人 too. */
+  isBehindNoun?: boolean;
 }
 
 /** What goes on from the counter behind a count, 生 of 年生 in 6年生 and 間 of 年間: せい and かん. */
@@ -2008,27 +2011,33 @@ function tailOfTime(
 /** The suffix that a kanji is behind a noun: 中 ちゅう in 会議中に and 君 くん in トム君が. */
 function tailOfNoun(
   before: string,
-  [char, next]: string[],
+  [char, next, afterNext]: string[],
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): TailOfCount | null {
   const entry = furiganaMap.get(char);
-  // 荷物後で is 後で, あとで, with a particle dropped in front.
-  if (!entry?.asSuffix || (char === "後" && next === "で")) return null;
+  // 荷物後で is 後で, あとで, with a particle dropped in front. But 結婚後でも is ご.
+  if (!entry?.asSuffix || (char === "後" && next === "で" && afterNext !== "も")) return null;
   const front = frontOfKanji(before, (word) => furiganaMap.get(word)?.frontKind ?? null);
-  const asSuffix = isSuffixBehind(front, char) ? entry.asSuffix : null;
-  const reading = (char === "中" ? readingOfNaka(before, front) : null) ?? asSuffix;
+  const reading = readingAsSuffix(before, char, front, entry.asSuffix);
   if (!reading) return null;
   return {
     length: 1,
     kanjiLength: 1,
     reading,
     entry,
+    isBehindNoun: true,
     isWithoutKana: char === "中",
   };
 }
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
-function goesBefore({ length, isWithoutKana }: TailOfCount, chars: string[]): boolean {
+function goesBefore(
+  { length, isWithoutKana, isBehindNoun }: TailOfCount,
+  chars: string[],
+  remaining: string[],
+): boolean {
+  const behind = remaining.slice(chars.length).join("");
+  if (isBehindNoun && mayBeSuffixAndMore(chars.join(""), behind)) return true;
   const kana = chars.slice(length).join("");
   if (isWithoutKana && /^(?!ごろ|ほど|だるみ)[ぁ-ん]+$/.test(kana)) return true;
   return chars.length <= length || isParticleBehindSuffix(kana);
