@@ -2270,7 +2270,7 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 - か乃愛 in とか乃愛 has か乃 かの.
 - 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
 
-**Accepted:** と志子, と志江, に子 and に奈 are given names in the table and are lost.
+**Accepted:** all 14 are lost, among them the given names と志, と志子, と志江, と女子, と美, に子, に奈, の利, で実 and で美.
 
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
