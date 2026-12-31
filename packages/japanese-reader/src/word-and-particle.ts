@@ -261,6 +261,45 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
   return end - start > 1 && SECOND_LETTER.test(text);
 }
 
+/** Behind a letter of kana that is no particle, nor the お of おりこう: な|りそう is cut, わたしの|りそう is 理想. */
+const INSIDE_WORD = "(?<=[ぁ-ゖ])(?<![のはがをにでともへやお])";
+/**
+ * The last letters of a word that make another one with そう, どう or こう: 理想 out of なり|そう, 移動 out of いったい|どう. Each
+ * mends five places or more in Tatoeba and the books, see reader-lookup-decisions.md.
+ */
+const LAST_LETTERS = [
+  // なり|そう, きっと|そう, たしかに|そう, どうも|そう, みんな|そう, ふしぎ|そう, だいじ|そう.
+  `${INSIDE_WORD}[りとにもなぎじ][そどこ]`,
+  // やはり|そう and ほんとに|そう, whose は and と are no particles.
+  "(?:(?<=やは)り|(?<=ほんと)に)[そどこ]",
+  // 根負けし|そう, しかし|どう, もし|そう.
+  `${INSIDE_WORD}し[そこ]|(?<=[かも])し[そどこ]`,
+  // なかなか|そう and なんか|どう, but not the question 来る|かどうか.
+  `${INSIDE_WORD}(?:か[そこ]|かど(?!う(?:か|だか)))`,
+  // さえ|そう, しまい|そう, いない|そう, しまった|そう.
+  `${INSIDE_WORD}(?:え|まい|ない|まった)そ`,
+  // だから|そう and いけ|そう, but not すごく|からそう and でんき|けそう.
+  `${INSIDE_WORD}(?:(?<!く)から|(?<!き)け)そ`,
+  // いったい|どう, よさ|そう, 行っていた|そう, 会いたい|そう.
+  "(?<=た)いど|(?<=よ)さそ|(?<=[てで])いたそ|(?<=[げりきしべめみけせれらえい])たいそ",
+  // でき|そう, 降ってき|そう, 書き|そう.
+  "(?<=[でてつい々㐀-鿿])きそ",
+  // のだ|そう, 金持ちだ|そうだ, but not げんき|だそう.
+  "(?<=[のん])だそ|(?<=[ぁ-ゖ々㐀-鿿])だそ(?=う[だで])",
+  // 合格し|そう and 矢張り|そう.
+  "(?<=[々㐀-鿿])[しり]そ",
+  // What a letter more would make of these: しま|いそう, し|かしこう, い|たそう, なか|なかそう.
+  "(?<=[またなし])いそ|(?<=し)かし[そどこ]|(?<=い)たそ|(?<=か)らそ|(?<=なか)なかそ",
+];
+const LAST_LETTERS_AND_SOU = new RegExp(`(?:${LAST_LETTERS.join("|")})う`, "y");
+
+/** Whether a span begins on such letters and reaches into the そう: からそ and からそう, but not the から before it. */
+function beginsOnLastLetters(text: string, start: number, end: number): boolean {
+  LAST_LETTERS_AND_SOU.lastIndex = start;
+  const match = LAST_LETTERS_AND_SOU.exec(text);
+  return !!match && end > start + match[0].length - "そう".length;
+}
+
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return (
@@ -268,7 +307,8 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsNounBeforeNai(text, start, end) ||
     cutsRashiiOrKedo(text, start, end) ||
     cutsYou(text, start, end) ||
-    beginsOnSecondLetter(text, start, end)
+    beginsOnSecondLetter(text, start, end) ||
+    beginsOnLastLetters(text, start, end)
   );
 }
 
