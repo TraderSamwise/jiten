@@ -16,7 +16,7 @@
       "node": "24.16.0",
       "ios": {
         "buildConfiguration": "Release",
-        "image": "sdk-54"
+        "image": "macos-tahoe-26.6-xcode-27.2"
       },
       "distribution": "store",
       "autoIncrement": false,
@@ -26,7 +26,7 @@
       "node": "24.16.0",
       "ios": {
         "buildConfiguration": "Release",
-        "image": "sdk-54"
+        "image": "macos-tahoe-26.6-xcode-27.2"
       },
       "android": {
         "image": "latest"
