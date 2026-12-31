@@ -1,6 +1,6 @@
 /** What a tap leaves to the functions that write the furigana: なん for 何 (JTN-259) and names cut by a word (JTN-260). */
 import Database from "better-sqlite3";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
@@ -216,6 +216,43 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     ["二三枝は笑った。", "二三枝 ふみえ"],
   ])("%s has the name of a person or place", async (text, expected) => {
     expect(await rubies(text)).toContain(expected);
+  });
+
+  it.each([
+    ["七世様だ。", "七世 ななせ"],
+    ["七世さまだ。", "七世 ななせ"],
+    ["三社様だ。", "三社 さんしゃ"],
+    ["二組様だ。", "二組 ふたくみ"],
+    ["三名様だ。", "三名 さんめい"],
+    ["一名様だ。", "一名 いちめい"],
+    ["七社様だ。", "七社 ななしゃ"],
+  ])("%s has a person or the guests", async (text, expected) => {
+    expect((await rubies(text))[0]).toBe(expected);
+  });
+
+  it("does not go on from the number of the line before, on the page and for a tap", async () => {
+    expect(await rubies("<p>二、三間ある。</p>")).toContain("三間 さんけん");
+    expect(await rubies("<p>二、<br>三間ある。</p>")).toContain("三間 みま");
+    expect(await taps("二、\n[三間]ある。")).toEqual(["三間 name みま"]);
+  });
+
+  it("is the name where the table of counters cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken: ReaderSqlDb = {
+      ...wrap(ext!),
+      getAllAsync: async <T>(sql: string, params?: unknown[]) => {
+        if (sql.includes("counter_readings")) throw new Error("database disk image is malformed");
+        return wrap(ext!).getAllAsync<T>(sql, params);
+      },
+    };
+    const found = await resolveFuriganaBatch(["何本", "三枝"], wrap(dict!), broken, {
+      includeNames: true,
+      includeCounters: false,
+    });
+    expect(found["何本"].reading).toBe("なにもと");
+    expect(found["三枝"].reading).toBe("さえぐさ");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it("does not hide 丁目 where only words of a level are shown", async () => {

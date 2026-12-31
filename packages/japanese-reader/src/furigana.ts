@@ -920,6 +920,12 @@ type ReadingsToTen = Map<string, Promise<string[] | null>>;
 /** By both databases, as either can be replaced: ten lookups for 分 are too many for every slice. */
 const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
 
+/** A book opens without the readings of its counts if the table cannot be read. */
+function withoutCounts<T>(what: string, error: unknown, nothing: T): T {
+  console.warn(`[japanese-reader] no readings for ${what}:`, error);
+  return nothing;
+}
+
 /** The reading of each count, where there is one. */
 async function readCounts(
   counts: Map<string, CountOnPage>,
@@ -941,13 +947,11 @@ async function readCounts(
       known.get(counter) ??
       readingsToTen(count, extDb, (word) => lookupExactJapanese(dictDb, word));
     known.set(counter, toTen);
-    // A book opens without the readings of its counts if the table cannot be read.
     asked.set(
       counter,
       toTen.catch((error) => {
         known.delete(counter);
-        console.warn(`[japanese-reader] no readings for counts with ${counter}:`, error);
-        return null;
+        return withoutCounts(`counts with ${counter}`, error, null);
       }),
     );
   }
@@ -1020,7 +1024,9 @@ export async function resolveFuriganaBatch(
   ]);
 
   const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
-  const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts);
+  const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
+    withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
+  );
 
   // Resolve each surface
   const result: Record<string, FuriganaEntry> = {};
@@ -1836,7 +1842,14 @@ export function applyFuriganaToHtml(
           }
           continue;
         }
-        const isCount = isCountHere(before, surface, textBehind, entry);
+        const isCount =
+          (!!entry.asCount || !!entry.isRatherCount) &&
+          isCountHere(
+            textOfLineBefore(html, at),
+            surface,
+            textOfLineFrom(html, at).slice(surface.length),
+            entry,
+          );
         // 数本 is read as 数 and 本 are.
         if (isCount && !entry.asCount) continue;
         if (entry.isName) {
@@ -2032,6 +2045,8 @@ const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[い�
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
 const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
+/** Guests are counted with 様: 三社様 and 二組様 are no people of that name, as 七世様 is. */
+const PERSON_IN_SAMA = /[^名組社人校店席室件]$/;
 
 /**
  * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
@@ -2044,7 +2059,10 @@ function isCountHere(
   entry: FuriganaEntry,
 ): boolean {
   if (before.endsWith("第")) return !!entry.asCount;
-  const isPerson = TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) || PROFESSION.test(behind);
+  const isPerson =
+    TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) ||
+    PROFESSION.test(behind) ||
+    (/^(?:様|さま)/.test(behind) && PERSON_IN_SAMA.test(surface));
   if (!entry.isName || isPerson) return false;
   return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
 }
