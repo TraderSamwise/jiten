@@ -234,7 +234,7 @@ describe("several words in kana that the dictionary has as one", () => {
       ["ことし[さんがつに]行く。", ["さんがつ さんがつ", "に に"]],
       ["らいねんの[さんがつから]休む。", ["さんがつ さんがつ", "から から"]],
       ["ことし[さんがつくらい]。", ["さんがつ さんがつ", "くらい くらい"]],
-      ["らいねん[さんがつけっこん]する。", ["さんがつ さんがつ", "けっこんする けっこん"]],
+      ["ことし[さんがつけっこん]する。", ["さんがつ さんがつ", "けっこんする けっこん"]],
     ])("さんがい and the like in %s", async (sentence, expected) => {
       expect(await drag(sentence)).toEqual(expected);
       expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
