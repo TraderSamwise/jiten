@@ -3513,7 +3513,23 @@ five have another wrong answer, 開く on こう in マアこうなんですよ 
 
 **Accepted:** 遭難 in kana before other particles, そうなんのニュース and そうなんが増える, 波動 in kana as games have it, はどうを感じる, and both in brackets, 波動（はどう）, as 邦画（ほうが） before. 目立つ in そのままためだった stays 目立つ, for the sake of またためだって.
 
-**Still wrong, as before:** the letter before そう is drawn to it, 理想 in やっぱりそうなんだ and 塗装 in きっとそう, as in やっぱりそうだ. 目立つ behind other words in め, でたらめだった and 見おさめだった (6 places in all).
+**Still wrong, as before:** 目立つ behind other words in め, でたらめだった and 見おさめだった (6 places in all). For やっぱりそう see the next section.
+
+### なりそう is no 理想, nor is やっぱりそう, and いったいどう no 移動
+
+The last letters of a word made another one with そう, どう or こう behind it: 理想 out of なり|そう, 思想 out of 合格し|そう, 出す out of 病気だ|そうだ, 尼僧 out of たしかに|そう, 塗装 out of きっと|そう, 移動 out of いったい|どう. In Tatoeba and the books そう, どう and こう stand 11,565 times behind a letter of kana. Most
+of the faults were not adverbs but the そう of appearance and hearsay.
+
+**Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of eleven parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
+
+@@T281@@
+
+**Rejected:** to ask only for a letter of kana that is no particle before the span. A word ends on い, な, く and う too, and a reviewer who wrote children's sentences first found じどうしゃ lost in 赤いじどうしゃ, 利口 in すごくりこう, 書こう in 早くかこう and the とこう of 食べとこう. And to ask the dictionary for a word that ends there:
+it finds とぶ in みかんとぶどう and のり in わたしのりそう. Left out were よく|そう (2 places), いうと|そう (2) and ほど|どう (5), which had 帆 instead.
+
+**Accepted**, all in kana: 競う in みんなできそう and 力いっぱいきそう, 消そう without を in いまけそうか, where 化粧 was the answer, 内装 in 新しいないそう, and 体操 in names, おにぎりたいそうだ.
+
+**Still wrong, as before:** 妄想, 猛攻 and 艨艟 in もうそう, もうこう and もうどう (25 places), as もう itself is the word there. 履く in それはこうして, で候 in 自分でそう, 待たす in またそう and 蓮 in 彼はそうして, where the letter is a particle. 姉妹 for しまい in 忘れてしまいそうだ.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
