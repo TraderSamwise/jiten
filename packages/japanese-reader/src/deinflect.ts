@@ -76,6 +76,9 @@ const NAKYA_STEM = new RegExp(`^(?!(?:${NOT_A_STEM})し$|で$)`, "u");
 const V1_STEM =
   /[えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]$/u;
 
+/** The same before ～ねば, where せ behind these is of せねば: そうせねば is no 添う, nor きれいにせねば 似せる. */
+const NEBA_STEM = new RegExp(`^(?!せ$|.*[うにとをがはも]せ$).*${V1_STEM.source}`, "u");
+
 /** The same before れる for られる. In kana only やめれる and its like: あきれる is not 飽きる. */
 const RA_LESS_STEM = new RegExp(
   `^(?=.*[\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]|.+[えけげせぜてでねへべぺめれ]$).*${V1_STEM.source}`,
@@ -571,7 +574,7 @@ const RULES: DeinflectRule[] = [
     typeOut: V1,
     reason: "negative conditional",
     minStem: 1,
-    stem: V1_STEM,
+    stem: NEBA_STEM,
     guess: true,
   },
   {
@@ -580,6 +583,7 @@ const RULES: DeinflectRule[] = [
     typeIn: RAW,
     typeOut: SURU,
     reason: "negative conditional",
+    stem: /^(?!.*[そこど]う$)/,
     guess: true,
   },
 

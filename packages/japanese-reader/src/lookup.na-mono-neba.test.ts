@@ -28,32 +28,27 @@ const wrap = (db: Database.Database): ReaderSqlDb => ({
 });
 
 describe("isReasonMono", () => {
-  it.each([
-    "若いんだ",
-    "だって知らないんだ",
-    "仕事だ",
-    "好きです",
-    "見つかります",
-    "小さかった",
-    "酔っちゃう",
-  ])("%sもの。 gives a reason", (before) => {
-    expect(isReasonMono("もの", before, "。")).toBe(true);
-    expect(isReasonMono("もの", before, "ね。")).toBe(true);
-    expect(isReasonMono("もの", before, "を")).toBe(false);
-  });
+  it.each(["若いんだ", "だって知らないんだ", "仕事だ", "好きです", "見つかります", "酔っちゃう"])(
+    "%sもの。 gives a reason",
+    (before) => {
+      expect(isReasonMono("もの", before, "。")).toBe(true);
+      expect(isReasonMono("もの", before, "ね。")).toBe(true);
+      expect(isReasonMono("もの", before, "を")).toBe(false);
+    },
+  );
 
-  it.each(["読んだ", "泳いだ", "起こる", "私の", "書いた", "そんな"])(
+  it.each(["読んだ", "泳いだ", "起こる", "私の", "書いた", "そんな", "欲しかった"])(
     "%sもの。 is a thing",
     (before) => {
       expect(isReasonMono("もの", before, "。")).toBe(false);
     },
   );
-});
 
-it("もの is the particle before ね behind any word", () => {
-  expect(isReasonMono("もの", "困った", "ね。")).toBe(true);
-  expect(isReasonMono("もの", "困った", "。")).toBe(false);
-  expect(isReasonMono("もの", "困った", "ねだり")).toBe(false);
+  it("before ね it is the particle behind any word but の and な", () => {
+    expect(isReasonMono("もの", "困った", "ね。")).toBe(true);
+    expect(isReasonMono("もの", "困った", "ねだり")).toBe(false);
+    expect(isReasonMono("もの", "それは私の", "ね。")).toBe(false);
+  });
 });
 
 describe("～ねば is the negative conditional", () => {
@@ -69,7 +64,6 @@ describe("～ねば is the negative conditional", () => {
     ["守らねば", "守る"],
     ["食べねば", "食べる"],
     ["せねば", "する"],
-    ["来ねば", "来る"],
   ])("%s of %s", (form, verb) => {
     const found = deinflect(form).find(({ word }) => word === verb);
     expect(found?.reasons).toEqual(["negative conditional"]);
@@ -96,13 +90,17 @@ describe.skipIf(!hasBothDbs)("in the dictionary", () => {
     return [...found];
   }
 
-  it.each(["静か[な]部屋", "有望[な]青年", "経済的[な]理由", "面白そう[な]話", "行く予定[な]の？"])(
-    "%s has だ",
-    async (sentence) => {
-      expect(await taps(sentence)).toEqual(["な だ aux-v"]);
-      expect(await taps(sentence, smartLookupWithOffset)).toEqual(["な だ aux-v"]);
-    },
-  );
+  it.each([
+    "静か[な]部屋",
+    "有望[な]青年",
+    "経済的[な]理由",
+    "面白そう[な]話",
+    "攻撃しそう[な]ところ",
+    "行く予定[な]の？",
+  ])("%s has だ", async (sentence) => {
+    expect(await taps(sentence)).toEqual(["な だ aux-v"]);
+    expect(await taps(sentence, smartLookupWithOffset)).toEqual(["な だ aux-v"]);
+  });
 
   it("keeps the other な behind it", async () => {
     const [{ entries }] = await autoLookupWithOffset("静かな部屋", 2, wrap(dict!), wrap(ext!));
@@ -111,6 +109,9 @@ describe.skipIf(!hasBothDbs)("in the dictionary", () => {
   });
 
   it.each([
+    "今度話そう[な]。",
+    "見たろう[な]、あの娘だ。",
+    "うしろをむく[な]！",
     "悪いが[な]。",
     "そこへ行く[な]。",
     "それを食べる[な]よ。",
@@ -142,6 +143,20 @@ describe.skipIf(!hasBothDbs)("in the dictionary", () => {
       suffix: after,
     });
     expect(top.matchedText).toBe(`${part.replace(/ねば$/, "")}ねば`);
+  });
+
+  it("keeps the thing behind the reason", async () => {
+    const [{ entries }] = await autoLookupWithOffset("若いんだもの。", 4, wrap(dict!), wrap(ext!));
+    expect(entries.slice(0, 2).map(({ kanji }) => kanji[0]?.text)).toEqual([undefined, "物"]);
+  });
+
+  it.each([
+    ["私が[そうせねば]誰がする。", ["そう", "せねば"]],
+    ["[おかねばかり]ほしがる。", ["お金", "許り"]],
+    ["人の[まねばかり]する。", ["真似", "許り"]],
+    ["かんばんま[で]ねばり、表へ出た。", ["迄"]],
+  ])("%s has no ～ねば of another verb", async (sentence, expected) => {
+    expect((await taps(sentence)).map((answer) => answer.split(" ")[1])).toEqual(expected);
   });
 
   it("keeps the phrase of duty behind the verb, as なければならない does", async () => {

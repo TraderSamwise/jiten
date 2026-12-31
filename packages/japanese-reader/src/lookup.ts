@@ -129,7 +129,8 @@ interface EntrySortContext {
   matchedText: string;
   /** The dictionary form that was looked up. */
   word: string;
-  /** What the page has right after the match. */
+  /** What the page has right before and after the match. */
+  before?: string;
   after: string;
   counterHint?: CounterHint | null;
 }
@@ -242,20 +243,17 @@ function neverInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
-/** The cry 「ほう、そうか」 where ほう stands as one, the particle in 若いんだもの。, and else what the dictionary has for `word`. */
+/** The cry 「ほう、そうか」 where ほう stands as one, and else what the dictionary has for `word`. */
 function entriesMeantHere(
   word: string,
   entries: ReaderDictEntry[],
   before: string,
   after: string,
 ): ReaderDictEntry[] {
-  const kind = isCry(word, before, after)
-    ? "int"
-    : isReasonMono(word, before, after)
-      ? "prt"
-      : null;
-  if (!kind) return entries;
-  return entries.filter(({ senses }) => senses.some((sense) => sense.partOfSpeech?.includes(kind)));
+  if (!isCry(word, before, after)) return entries;
+  return entries.filter(({ senses }) =>
+    senses.some((sense) => sense.partOfSpeech?.includes("int")),
+  );
 }
 
 /**
@@ -399,8 +397,9 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
     if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
-    // もの in kana is 物 in all 2,411 of Tatoeba's index. The particle is `isReasonMono`.
-    if (context.matchedText === "もの" && entry.kanji[0]?.text === "物") score += 100;
+    // もの in kana is 物, as 2,411 times in Tatoeba's index, or else 者.
+    const isReason = isReasonMono(context.matchedText, context.before ?? "", context.after);
+    if (context.matchedText === "もの" && !isReason && entry.kanji[0]?.text === "物") score += 100;
   }
 
   // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
@@ -435,9 +434,10 @@ function sortEntriesForMatchedSurface(
   counterHint?: CounterHint | null,
   /** The dictionary form that was looked up, where `matchedText` is inflected. */
   word = matchedText,
+  before = "",
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
-  const context: EntrySortContext = { matchedText, word, after, counterHint };
+  const context: EntrySortContext = { matchedText, word, before, after, counterHint };
   return sortByScoreAndUse(
     entries,
     word,
@@ -2040,6 +2040,7 @@ async function lookupWordsOfSelection(
           suffix,
           counterHints.get(trimmed),
           word,
+          prefix,
         ),
         deinflectReasons,
       });
@@ -2740,13 +2741,19 @@ async function naOfAdjective(
   if (!front || start + front.matchedText.length !== tapOffset) return null;
   // が is also 我, which is an adjective.
   if (/^[ぁ-ゖ]$/.test(front.matchedText)) return null;
+  const [word] = front.entries;
+  if (!word) return null;
+  const behind = text.slice(tapOffset + 1);
+  // 高そうな and 降りそうな go on, and 今度話そうな。 does not: that one is "let us".
+  const looksSo = front.matchedText.endsWith("そう");
+  if (looksSo && !/^\p{L}/u.test(behind)) return null;
   // 心配するな is found under 心配.
-  if (front.deinflectReasons.length > 0 && !front.matchedText.endsWith("そう")) return null;
-  const isAdjective =
-    front.matchedText.endsWith("そう") || front.entries.some((entry) => hasPos(entry, /^adj-na$/));
+  if (!looksSo && front.deinflectReasons.length > 0) return null;
+  const isAdjective = looksSo || hasPos(word, /^adj-na$/);
   const isBeforeNoun =
-    hasFirstTag(front.entries[0], /^(?:n|n-suf|suf|pn|adj-no)$/) &&
-    /^[のん\p{Script=Han}\p{Script=Katakana}]/u.test(text.slice(tapOffset + 1));
+    (hasFirstTag(word, /^(?:n|n-suf|suf|adj-no)$/) &&
+      /^[のん\p{Script=Han}\p{Script=Katakana}]/u.test(behind)) ||
+    (hasFirstTag(word, /^pn$/) && /^[のん]/.test(behind));
   if (!isAdjective && !isBeforeNoun) return null;
   const copula = (await caches.entries.lookupOnce("だ")).find((entry) => hasPos(entry, /^cop$/));
   return copula ? { ...answer, entries: [copula, ...answer.entries] } : null;
@@ -3306,6 +3313,7 @@ async function tapOnce(
             text.slice(start + len),
             counterHints.get(substr),
             candidate.word,
+            before,
           );
           sortedEntries = await maybeSortSingleKanjiTapEntries({
             dictDb,

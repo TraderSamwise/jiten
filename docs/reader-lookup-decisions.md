@@ -6011,17 +6011,19 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 
 2026-12-31, JTN-287, for a tap in both modes and for a drag. ～ねば for the furigana too.
 
-- **な is a form of だ** (`naOfAdjective`), and "don't" stands second. It was first everywhere. The word in front says it: an adjectival noun, 静か, そう as in
-  面白そうな, or a noun before の, ん, a kanji or katakana, 予定なの and 小型な日本. It has to stand uninflected, as 心配する is found under 心配. Behind a verb, い and だ the particle
-  stays, 行くな, 食べるな, 暑いな. About one な in ten changes: 470 of 5,000 in Tatoeba and the books, and all but a few read are right.
-- **もの is 物 first.** Tatoeba's index has 物 for もの in kana 2,411 times, 者 51 times and the particle never. 5,462 of 9,449 taps change.
-- **At the end of a clause もの is the particle** behind だ, です, ます, かった, ちゃう and before ね, 若いんだもの。 and 困ったものね。 (`isReasonMono`). Not behind any verb: there it is mostly
-  物, 真実はいつか現れるもの。, and 読んだもの。 is no んだ.
-- **～ねば is the ～なければ of literary prose**, a guess like ～ぬ, for each row of verbs, する and ichidan. Of 531 places in Tatoeba and the books 1,568 taps change, 行かねば for 行 and か, and 253 pages,
-  行 い for ぎょう, 書 か for ふみ and 尽 つ for ことごと. A tap from the ね of ねばならない on has that phrase, as in なければならない.
+- **な is a form of だ** (`naOfAdjective`), and "don't" stands second. It was first everywhere. The word in front says it, uninflected: an adjectival noun as its first entry, 静か,
+  そう as in 面白そうな where the clause goes on, a noun before の, ん, a kanji or katakana, 予定なの and 小型な日本, and a pronoun before の and ん. Behind a verb, い and だ the
+  particle stays, 行くな, 心配するな, 暑いな, and so it does in 今度話そうな。. About one な in ten changes, 469 of 5,000 in Tatoeba and the books, and all but a few read are right.
+- **もの is 物 first.** Tatoeba's index has 物 for もの in kana 2,411 times, 者 51 times and the particle never. 5,309 of 9,449 taps change.
+- **At the end of a clause もの is the particle** behind だ, です, ます and ちゃう, and before ね but in 私のものね, 若いんだもの。 and 困ったものね。 (`isReasonMono`). 物 is second then. Not behind any
+  verb: there it is mostly 物, 真実はいつか現れるもの。, and 読んだもの。 is no んだ.
+- **～ねば is the ～なければ of literary prose**, a guess like ～ぬ, for each row of verbs, する and ichidan. Of 531 places in Tatoeba and the books 253 pages change, 行 い for ぎょう, 書 か for
+  ふみ and 尽 つ for ことごと, and a tap has 行かねば for 行 and か. ね of 行かねばならない begins that phrase, as in なければならない, but behind a longer verb or phrase, 取り戻さねばならない,
+  ね and ば are of the verb and only ならない is left, in 148 of 898 taps.
 
-**Accepted:** もの。 at the end of a clause behind a plain verb is 物 where the particle is meant, some 10 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主 on し, and
-かんばんまでねばり で for まで, one place each. 皆な in old books, みんな, has だ. **Not here:** 変なやつ is still 納屋, a cut, and ～ざる is not known.
+**Accepted:** もの。 at the end of a clause behind a plain verb or かった is 物 where the particle is meant, some 15 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主
+on し, one place. A command before a kanji, もう帰りな兄ちゃん, and 皆な in old books, みんな, have だ. **Not here:** 変なやつ is still 納屋, a cut, 話してな and 食べなよ have "don't", もん is no particle, and
+～ざる is not known.
 
 ### 来る is read as the form on the page
 

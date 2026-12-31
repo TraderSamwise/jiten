@@ -34,14 +34,14 @@ export function isCry(word: string, before: string, after: string): boolean {
   return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
 }
 
-/** もの behind these is no thing: 若いんだ, 仕事だ, 知らないんです, 痛かった and 酔っちゃう. But 読んだ and 泳いだ are of a verb. */
+/** もの behind these gives a reason: 若いんだ, 仕事だ, 知らないんです and 酔っちゃう. But 読んだ and 泳いだ are of a verb. */
 const GIVES_REASON =
-  /(?:[るいたなうくぐすむぶつぬだ]んだ|[^んいツ]だ|です|ます|ません|(?:です|ま)した|だった|かった|(?:ちゃ|じゃ|ちま|じま)う|てない)$/;
+  /(?:[るいたなうくぐすむぶつぬだ]んだ|[^んいツ]だ|です|ます|ません|(?:です|ま)した|(?:ちゃ|じゃ|ちま|じま)う|てない)$/;
 
 /** Whether もの is the particle at the end of a clause, 若いんだもの。 and 困ったものね。, and not 物 as in 起こるもの。 */
 export function isReasonMono(word: string, before: string, after: string): boolean {
   if (word !== "もの") return false;
-  if (/^ね(?:\P{L}|$)/u.test(after)) return true;
+  if (/^ね(?:\P{L}|$)/u.test(after)) return !/[のな]$/.test(before);
   return /^な?(?:\P{L}|$)/u.test(after) && GIVES_REASON.test(before);
 }
 
@@ -309,8 +309,14 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsNounBeforeNai(text, start, end) ||
     cutsRashiiOrKedo(text, start, end) ||
     cutsYou(text, start, end) ||
-    beginsOnSecondLetter(text, start, end)
+    beginsOnSecondLetter(text, start, end) ||
+    cutsNebari(text, start, end)
   );
+}
+
+/** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */
+function cutsNebari(text: string, start: number, end: number): boolean {
+  return /ねば$/.test(text.slice(start, end)) && /^(?:かり|[りるっつ]|ねば)/.test(text.slice(end));
 }
 
 const NOUN_IN_FRONT = new RegExp(
