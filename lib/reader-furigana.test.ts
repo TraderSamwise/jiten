@@ -214,6 +214,7 @@ describe("applyFuriganaToHtml", () => {
     ],
     // The reading does not begin with the kana as they are printed.
     ["カ所で", "カ所", "かしょ", "<ruby>カ所<rt>かしょ</rt></ruby>で"],
+    ["ユーザ名", "ユーザ名", "ユーザーめい", "<ruby>ユーザ名<rt>ユーザーめい</rt></ruby>"],
     ["をかし気", "をかし気", "おかしげ", "<ruby>をかし気<rt>おかしげ</rt></ruby>"],
   ])("puts the reading over the kanji only, as in print: %s", (text, kanjiPart, reading, page) => {
     const map = makeMap([[kanjiPart, kanjiPart, reading]]);

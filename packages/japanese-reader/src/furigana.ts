@@ -172,9 +172,10 @@ export function stripOkurigana(
 /** `text` with `reading` over it, and over the kanji only, as in print: かね over the 金 of お金. */
 function withReading(text: string, reading: string): string {
   const [kana] = /^[\u3040-\u30ff]*/.exec(text)!;
-  // カ所 is かしょ, so there the reading stays over all of it.
-  const front = reading.startsWith(kana) && reading.length > kana.length ? kana : "";
-  // For a long press, which is about the whole word.
+  // カ所 is かしょ and ユーザ名 ユーザーめい, so there the reading stays over all of it.
+  const isAsPrinted = reading.startsWith(kana) && /^[^ーん]/.test(reading.slice(kana.length));
+  const front = isAsPrinted ? kana : "";
+  // Marks, a tap on the reading and a long press are about the whole word.
   const word = front && ` data-front="${front}"`;
   const [base, above] = [text, reading].map((part) => escapeHtmlText(part.slice(front.length)));
   return `${front}<ruby${word}>${base}<rt>${above}</rt></ruby>`;

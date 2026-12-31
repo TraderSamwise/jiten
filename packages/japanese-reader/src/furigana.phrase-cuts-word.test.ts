@@ -58,12 +58,12 @@ const settings = {
   ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
 };
 
-/** The page with each reading in brackets behind its kanji. */
+/** The page with the reading of each word in brackets behind its kanji. */
 async function page(html: string) {
   const readings = await resolveFuriganaBatch(extractSurfacesFromHtml(html, kanji), dict, null);
   return applyFuriganaToHtml(html, new Map(Object.entries(readings)), kanji, settings).replace(
-    /<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g,
-    "$1($2)",
+    /<ruby(?: data-front="(.*?)")?>(.*?)<rt>(.*?)<\/rt><\/ruby>/g,
+    (_ruby, front = "", kanji, reading) => `${kanji}(${front}${reading})`,
   );
 }
 
@@ -78,12 +78,12 @@ describe("the furigana of a word behind その, な and お", () => {
   });
 
   it.each([
-    ["その事は", "その事(こと)は"],
-    ["お昼食べた", "お昼(ひる)食(た)べた"],
+    ["その事は", "その事(そのこと)は"],
+    ["お昼食べた", "お昼(おひる)食(た)べた"],
     ["お昼食は", "お昼食(ちゅうしょく)は"],
-    ["お腹痛い", "お腹(なか)痛(いた)い"],
-    ["お腹痛くなる", "お腹(なか)痛(いた)くなる"],
-    ["その時計画を", "その時(とき)計画(けいかく)を"],
+    ["お腹痛い", "お腹(おなか)痛(いた)い"],
+    ["お腹痛くなる", "お腹(おなか)痛(いた)くなる"],
+    ["その時計画を", "その時(そのとき)計画(けいかく)を"],
   ])("%s is read as it is meant", async (text, expected) => {
     expect(await page(text)).toBe(expected);
   });

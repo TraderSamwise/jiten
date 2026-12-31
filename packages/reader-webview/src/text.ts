@@ -51,6 +51,12 @@ function startOfRubyWord(ruby: Element): { node: Node; offset: number } | null {
   return base;
 }
 
+/** What a point on a ruby is on: the start of the word on its reading, or else the kanji. */
+function textOfRubyAt(ruby: Element, x: number, y: number): { node: Node; offset: number } | null {
+  const isOnReading = document.elementFromPoint(x, y)?.closest("rt");
+  return isOnReading ? startOfRubyWord(ruby) : rubyBaseText(ruby);
+}
+
 /** The ruby whose word this character begins, with no reading over it: that of 金 for the お of お金. */
 export function rubyOfFront(node: Node, offset: number): Element | null {
   const walker = textWalker(state.pageEl!);
@@ -140,6 +146,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
     const bookmarkRes = resolveCaretForBookmarkWrapper(node, offset);
     if (bookmarkRes) return bookmarkRes;
     // Try ruby resolution first
+    if (node.nodeName === "RUBY") return textOfRubyAt(node as Element, x, y);
     const res = resolveCaretForRuby(node, offset);
     if (res) return res;
     // If offset is at end of text node, caret may have snapped to boundary
@@ -153,7 +160,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
           if (bookmarkText) return bookmarkText;
         }
         const ruby = el.closest("ruby");
-        if (ruby) return el.closest("rt") ? startOfRubyWord(ruby) : rubyBaseText(ruby);
+        if (ruby) return textOfRubyAt(ruby, x, y);
       }
     }
     if (node.nodeType === Node.TEXT_NODE) return pastHiddenBrackets(node, offset);
@@ -167,7 +174,7 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
       if (bookmarkText) return bookmarkText;
     }
     const ruby = el.closest("ruby");
-    if (ruby) return el.closest("rt") ? startOfRubyWord(ruby) : rubyBaseText(ruby);
+    if (ruby) return textOfRubyAt(ruby, x, y);
   }
   return null;
 }

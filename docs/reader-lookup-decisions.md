@@ -3661,9 +3661,9 @@ for the next words. With counters on a broken table still keeps the page from be
 
 A word of the dictionary that begins in kana had its reading over the kana as well: お金 おかね, その時 そのとき, って言う ってい, フランス語 フランスご (JTN-266). In
 print it stands over the kanji, and the kana behind them were left free already, た over 食 in 食べる. Now those in front are too, `withReading` in
-`furigana.ts`, the one place that writes a ruby. This is decided for the look of the page. What is looked up and how a word is read does not change.
+`furigana.ts`, which writes every ruby that the reader adds. This is decided for the look of the page. What is looked up and how a word is read does not change.
 
-- **Only where the reading begins with the kana as printed.** カ所 is かしょ and クモの巣 くものす: there it stays over the whole word.
+- **Only where the reading begins with the kana as printed.** カ所 is かしょ, クモの巣 くものす and ユーザ名 ユーザーめい: there it stays over the whole word.
 - **Kana between two kanji stay under the reading**: お and 茶を入 ちゃをい in お茶を入れる.
 - **The ruby knows its word**, `data-front="お"`, as three things are about the word and not about the kanji:
   - **A mark.** The matcher takes the reading of a word from the page. With かみ over 上 a saved 上がる lost its mark in お上がり, where it is お上 おかみ that is shown.

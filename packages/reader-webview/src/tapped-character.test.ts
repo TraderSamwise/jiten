@@ -161,6 +161,13 @@ describe("the character under a point", () => {
     const caretOfPoint = document.caretRangeFromPoint;
     document.caretRangeFromPoint = () => range;
     expect(characterAt(at(3, 0.5))).toBe("お");
+    // A browser may give the ruby itself.
+    const { x, y } = at(3, 0.5);
+    range.setStart(document.querySelector("ruby")!, 1);
+    document.elementFromPoint = () => document.querySelector("rt");
+    expect(resolveCaretAt(x, y)?.node.textContent).toMatch(/お$/);
+    document.elementFromPoint = () => document.querySelector("ruby");
+    expect(resolveCaretAt(x, y)?.node.textContent).toBe("金");
     document.caretRangeFromPoint = caretOfPoint;
     expect(characterAt(at(3, 0.25))).toBe("金");
     expect(characterAt(at(2, 0.75))).toBe("お");
