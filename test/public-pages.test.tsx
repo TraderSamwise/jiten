@@ -83,6 +83,7 @@ describe("the policy", () => {
       OtherUsageData: "our server counts the requests of your account",
       DeviceID: "a random number that stands for this installation",
       CrashData: "it can also send the text of that error",
+      OtherDiagnosticData: "Reports of errors, if they are switched on in the version you use",
     };
     const config = readFileSync(path.join(__dirname, "..", "app.config.js"), "utf8");
     const declared = [...config.matchAll(/LINKED_DATA = \[([^\]]*)\]/g)].flatMap(([, list]) =>

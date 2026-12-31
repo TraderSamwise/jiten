@@ -13,10 +13,10 @@ const LINKED_DATA = [
   "ProductInteraction", // Study progress, practice sessions, places in books.
   "OtherUsageData", // How many requests an account made.
 ];
-/** What expo-updates sends when it asks for an update. */
 const UNLINKED_DATA = [
-  "DeviceID", // The number of the installation.
-  "CrashData", // The text of the error that stopped the app before, if there was one.
+  "DeviceID", // The number of the installation, which expo-updates sends to ask for an update.
+  "CrashData", // Sent with it: the text of the error that stopped the app before.
+  "OtherDiagnosticData", // Error reports. Off on phones until an update over the air has them.
 ];
 
 const collected = (isLinked) => (type) => ({
