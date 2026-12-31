@@ -2834,6 +2834,9 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
 /** Forms of する, which are too short and too many to be found as the word behind a particle. */
 const NI_AND_SURU = /^にし[てたなま]/;
 
+/** 気がつく, 気がする, 気が済む and 気が合う, いないときがついた, as 時がつく and so on are not said. Not ときがある and ときがたつ. */
+const KI_GA_PHRASE = /^きが(?:つ[いかくけこ]|す[るむまん]|し[たてなま]|あ[うわい])/;
+
 interface WordBehindParticle {
   end: number;
   /** Whether it goes before a common word too, 担う in になった. */
@@ -3024,7 +3027,8 @@ async function tapOnce(
         span,
         (entry, form) =>
           // 意に沿う is none in きれいにそうじする.
-          (isPhraseOrParticle(entry) && (word.front === start || isWrittenInKana(entry))) ||
+          (isPhraseOrParticle(entry) &&
+            (word.front === start || isWrittenInKana(entry) || KI_GA_PHRASE.test(span))) ||
           (!isSureOfFront &&
             span.length > 2 &&
             form.word === span &&
