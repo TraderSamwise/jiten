@@ -195,6 +195,7 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["全部[はいらない]。", ["は", "いらない"]],
     ["一部[はいらない]。", ["は", "いらない"]],
     ["入院[はいります]か。", ["は", "いります"]],
+    ["通院[はいらない]。", ["は", "いらない"]],
   ])("%s stands behind a word that ends in kana too", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -257,6 +258,10 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["奥まで[はいる]。", ["はいる"]],
     ["かばんに全部[はいらない]。", ["はいらない"]],
     ["野球部[はいります]。", ["はいります"]],
+    ["サッカー部[はいりません]か。", ["はいりません"]],
+    ["吹奏楽部[はいらない]？", ["はいらない"]],
+    ["大学院[はいります]。", ["はいります"]],
+    ["病院[はいります]。", ["はいります"]],
     ["全部[はいりました]。", ["はいりました"]],
   ])("%s keeps its word without a particle", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);

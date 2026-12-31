@@ -2803,14 +2803,13 @@ const PLACE_TO_ENTER = new RegExp(
 const PERSON =
   /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|(?<!客)(?:さん|様)|ちゃん|くん|さま)$/;
 
-const NEEDS_NOT_ALL = /(?:^|[^\p{L}]|(?<!に)[はも]|[うれ])[全一]部$|院$/u;
+/** What one needs and does not enter, though it ends like a place: 全部はいらない and 入院はいりますか. Not 荷物が全部はいらない. */
+const IS_NEEDED = /(?:(?:^|[^\p{L}]|(?<!に)[はも]|[うれ])[全一]部|[入退通]院)$/u;
 
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
   if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
-  // 全部はいらない and 入院はいりますか, but not 荷物が全部はいらない, nor テニス部はいる and テニス部はいりませんか.
-  if (/^はい(?:らな|りま[すせ])/.test(span) && NEEDS_NOT_ALL.test(before)) return true;
-  if (/^はいらな/.test(span) && /(?<![全一])部$/.test(before)) return true;
+  if (/^はい(?:らな|りま[すせ])/.test(span) && IS_NEEDED.test(before)) return true;
   return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
 }
 
