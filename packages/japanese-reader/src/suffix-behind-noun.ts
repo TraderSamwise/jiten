@@ -249,7 +249,7 @@ const FORM_OF_TORU =
 /** Behind these 通り is the street, if somebody is on it or comes out to it: 先週通りで and 突然通りに出た, but 昨年通りに. */
 const TIME_OR_ADVERB =
   /(?:[先今来毎][週月年]|去年|昨年|最近|夜中|午[前後]|夕方|当時|この前|突然|結局|一歩|全員|彼女?)$/;
-const ON_THE_STREET = /^(?:[でをへ]|に[出飛])/;
+const ON_THE_STREET = /^(?:[でを]|[にへ][出飛])/;
 
 const LENGTH_BEFORE_BURI =
   /(?:[0-9０-９〇一二三四五六七八九十百千何数半ヵヶカケか](?:日|月|年|週間?|時間|分|年間)|久)$/;
