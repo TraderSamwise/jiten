@@ -114,3 +114,16 @@ it("says the steps that were just set", async () => {
   const [card] = await bench.cards();
   expect(Date.parse(card.due) - Date.parse(card.lastReview!)).toBe(3 * 3_600_000);
 });
+
+it("stores with an answer the clock and the reset hour it was given by", async () => {
+  useStudyClock("2026-05-12T08:30");
+  await setResetHour(5);
+  const bench = await openBench({ mode: "srs", words: 1 });
+  await openStudy();
+  await flip();
+  await press("Pass");
+  // Tokyo is nine hours ahead of Greenwich.
+  expect(await bench.db.getAllAsync("SELECT day_shift FROM practice_events")).toEqual([
+    { day_shift: 4 * 60 },
+  ]);
+});

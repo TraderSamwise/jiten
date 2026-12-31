@@ -3,14 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installLayout, layout, LINE_WIDTH, PAGE_WIDTH } from "../../../test/vertical-layout";
 import {
   alignToTargetChar,
+  animateResetShift,
+  cancelPageAnimation,
+  contractPageForHighlight,
+  holdPlace,
+  layOutOnNextFrame,
   nextPage,
   paginate,
   prependBackSlice,
   prevPage,
   replaceOffscreenContent,
   reportScroll,
+  resetPageShift,
 } from "./pagination";
+import { setupMessageListener } from "./bridge";
 import { state } from "./state";
+
+setupMessageListener();
 
 interface ScrollMessage {
   type: string;
@@ -250,6 +259,113 @@ describe("the end of what is loaded", () => {
       // Two lines of padding, so that the pages turned start where they did.
       expectEndsAfter(2 + 10);
     });
+
+    /** The page that starts with line 1, shown from two lines before the text. */
+    function showShifted() {
+      show(lines(12));
+      alignToTargetChar(PER_LINE);
+      reportScroll();
+      const scrollTo = function (this: Element, to: ScrollToOptions) {
+        this.scrollLeft = to.left!;
+      };
+      Element.prototype.scrollTo = scrollTo as never;
+      for (let shifted = 0; shifted < 3; shifted++) {
+        state.lastShiftTime = 0;
+        expect(contractPageForHighlight()).toBe(true);
+      }
+      expect(firstShown()).toBe(-2);
+    }
+
+    it.each([0, 60, 200])(
+      "arrives at the page, not where a selection shifted it, %i ms after that is let go",
+      (ms) => {
+        vi.useFakeTimers();
+        try {
+          showShifted();
+          if (ms > 0) animateResetShift();
+          vi.advanceTimersByTime(ms);
+          prependBackSlice(lines(7), 7 * PER_LINE);
+          expect(firstShown()).toBe(7 + 1);
+          vi.advanceTimersByTime(200);
+          resetPageShift();
+          expect(firstShown()).toBe(7 + 1);
+          expect(state.reportedPlace).toBe(PER_LINE);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it("is turned to from the page, not from where a selection shifted it", () => {
+      showShifted();
+      nextPage();
+      expect(firstShown()).toBe(1 + PER_PAGE);
+      resetPageShift();
+      expect(firstShown()).toBe(1 + PER_PAGE);
+      showShifted();
+      prevPage();
+      expect(offset()).toBe(0);
+    });
+
+    it("is laid out anew from the page, and turned from there, if a selection shifted it", () => {
+      const frames: (() => void)[] = [];
+      vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
+      showShifted();
+      holdPlace();
+      expect(firstShown()).toBe(1);
+      layout.charsPerLine = 4;
+      layOutOnNextFrame();
+      for (const frame of frames) frame();
+      const first = firstShown();
+      nextPage();
+      expect(firstShown()).toBe(first + PER_PAGE);
+      expect(offset() % PAGE_WIDTH).toBe(0);
+    });
+
+    it.each([
+      // Each word starts with the last character of a line at the edge of the page by then.
+      ["next", 1, 8 * PER_LINE - 1, nextPage, 1 + PER_PAGE],
+      ["previous", 6, 4 * PER_LINE - 1, prevPage, 6 - PER_PAGE],
+    ] as const)(
+      "is where a turn to the %s page goes, though a word tapped meanwhile is highlighted",
+      (_name, opened, word, turn, turnedTo) => {
+        vi.useFakeTimers();
+        try {
+          show(lines(20));
+          alignToTargetChar(opened * PER_LINE);
+          state.pageAnimations = true;
+          Element.prototype.scrollTo = function (this: Element, to: ScrollToOptions) {
+            this.scrollLeft = to.left!;
+          } as never;
+          Range.prototype.getClientRects = function () {
+            return [this.getBoundingClientRect()] as never;
+          };
+          vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frame());
+          state.lastShiftTime = 0;
+          turn();
+          vi.advanceTimersByTime(60);
+          post.mockClear();
+          state.lastTapCharOffset = word;
+          const highlight = { type: "highlight", placementId: 7, start: 0, length: 3 };
+          window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(highlight) }));
+
+          const painted = [...document.querySelectorAll(".highlight")];
+          expect(painted.map((part) => part.textContent).join("")).toBe("字字字");
+          const answers = post.mock.calls.map(([raw]) => JSON.parse(raw as string));
+          expect(answers).toContainEqual(
+            expect.objectContaining({ type: "highlightBounds", placementId: 7 }),
+          );
+          expect(state.shiftOffset).toBe(0);
+          nextPage();
+          vi.advanceTimersByTime(400);
+          expect(firstShown()).toBe(turnedTo + PER_PAGE);
+          expect(offset() % PAGE_WIDTH).toBe(0);
+        } finally {
+          cancelPageAnimation();
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it("moves with the padding before the start", () => {
       show(lines(9));

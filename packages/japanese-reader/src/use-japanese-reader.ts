@@ -6,6 +6,7 @@ import {
   getReaderProgressFlushMode,
   isBookFinished,
   bookTextToHtml,
+  hasReadings,
   parseStoredBook,
   placeNow,
   shipsOwnRuby,
@@ -17,8 +18,7 @@ import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./bac
 import { truncateHtmlAtVisibleChars } from "./html-slice";
 import {
   type BookmarkAnalysis,
-  type BookmarkRunPlacements,
-  type BookmarkSurfaceProvenance,
+  type BookmarkPlacements,
   analyseHtmlForBookmarks,
   bookmarksInsideSpan,
   matchAnalysedBookmarks,
@@ -37,14 +37,12 @@ import {
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
-  autoLookup,
   autoLookupWithOffset,
   autoSelectionLookup,
   nameLookup,
   nameLookupWithOffset,
   okuriganaStartsForTap,
   selectionLookup,
-  smartLookup,
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
@@ -288,10 +286,9 @@ function getReadingSources(
   ruleLevels: Record<ReaderFuriganaRule, Record<FuriganaMatchLevel, boolean>>,
 ): Pick<ReaderTransformSettingsSnapshot, "dictDb" | "extendedDb"> {
   if (shipsOwnRuby(source, rawContent)) return { dictDb: null, extendedDb: null };
-  return {
-    dictDb: hasInjectedFuriganaActive(showNames, showCounters, ruleLevels) ? dictDb : null,
-    extendedDb: showNames || showCounters ? extendedDb : null,
-  };
+  // The readings of counts are in the extended one, whatever the settings for names and counters.
+  const isActive = hasInjectedFuriganaActive(showNames, showCounters, ruleLevels);
+  return { dictDb: isActive ? dictDb : null, extendedDb: isActive ? extendedDb : null };
 }
 
 async function buildInjectedFuriganaKanjiSet(
@@ -502,12 +499,10 @@ export function useJapaneseReader({
   const fontSizeRef = useRef(fontSize);
   const bookmarkMembershipRef = useRef<ReaderBookmarkMembership | null>(bookmarks ?? null);
   /**
-   * Why each painted surface in the current slice is painted. The matcher
-   * works this out anyway and the reader used to keep only the keys; holding
-   * the rest is what lets a tap name the bookmarked word inside its span.
+   * What is painted in the current slice, and for which words. That is what
+   * lets a tap name the bookmarked word inside its span.
    */
-  const bookmarkProvenanceRef = useRef<Map<string, BookmarkSurfaceProvenance[]>>(new Map());
-  const bookmarkPlacementsRef = useRef<BookmarkRunPlacements[]>([]);
+  const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
   /**
    * The matcher's reading of the page it last read, so that saving a word
    * repaints instead of re-reading. Only the HTML can invalidate it: the
@@ -610,9 +605,8 @@ export function useJapaneseReader({
       run: string | null,
       runOffset: number | null,
     ) => {
-      const provenance = bookmarkProvenanceRef.current;
       const top = results[0];
-      if (!dictDb || provenance.size === 0 || !top) return;
+      if (!dictDb || bookmarkPlacementsRef.current.length === 0 || !top) return;
       // Without the run there is nowhere to look the placement up, and a tap
       // that landed on no Japanese character has no bookmark under it anyway.
       if (run === null || runOffset === null) return;
@@ -620,14 +614,13 @@ export function useJapaneseReader({
       // The tap reports offsets in its own clipped window; the placements are
       // offsets in the run. The tapped character is the fixed point of both.
       const start = (top.matchStart ?? tapOffset) - tapOffset + runOffset;
-      // The window fuses paragraphs, so a match can begin outside the run the
-      // tap landed in. Nothing painted there belongs to this word.
+      // A run ends at the first mark, and a word can go on behind one. Nothing
+      // painted outside the run belongs to this word.
       if (start < 0 || start + top.matchedText.length > run.length) return;
       const contained = bookmarksInsideSpan(
         run,
         start,
         start + top.matchedText.length,
-        provenance,
         bookmarkPlacementsRef.current,
       );
       if (contained.length === 0) return;
@@ -817,7 +810,6 @@ export function useJapaneseReader({
       const token = ++bookmarkHighlightRequestRef.current;
       // Dropped first: between a slice swapping and the matcher returning, a
       // tap would otherwise be answered from the slice that just left.
-      bookmarkProvenanceRef.current = new Map();
       bookmarkPlacementsRef.current = [];
       const enabled = readerBookmarkHighlightsRef.current;
       const membership = bookmarkMembershipRef.current;
@@ -838,11 +830,11 @@ export function useJapaneseReader({
       if (bookmarkHighlightRequestRef.current !== token) return;
       bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
 
-      const { provenance, placements } = matchAnalysedBookmarks(analysis, membership);
-      bookmarkProvenanceRef.current = provenance;
+      const { placements } = matchAnalysedBookmarks(analysis, membership);
+      const runs = placements.map(({ run, spans }) => ({ run, spans }));
       bookmarkPlacementsRef.current = placements;
       readerViewRef.current?.postMessage(
-        JSON.stringify({ type: "setBookmarkHighlights", version, runs: placements }),
+        JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
       );
     },
     [dictDb],
@@ -1175,11 +1167,14 @@ export function useJapaneseReader({
   /**
    * Have the open document show this slice, at this position in the book. A
    * repaint does not move the page: it stays where a turn it has yet to report
-   * went, unless what it shows is not where the reader is.
+   * went. If what it shows is not where the reader is, as after a restart, it goes
+   * there and makes the turns it was not listened to for once more.
    */
   const postReload = useCallback(
     (slice: PageSlice, charOffset: number, { repaint = false } = {}) => {
-      const keepPlace = repaint && documentReadyRef.current && sliceRef.current !== null;
+      const isFollowed = sliceRef.current !== null;
+      const keepPlace = repaint && documentReadyRef.current && isFollowed;
+      const repeatTurns = repaint && documentReadyRef.current && !isFollowed;
       sliceRef.current = slice;
       const size = fontSizeRef.current;
       readerViewRef.current?.postMessage(
@@ -1192,6 +1187,7 @@ export function useJapaneseReader({
           loadedEndChar: slice.endChar,
           targetLocalChar: charOffset - slice.startChar,
           keepPlace,
+          repeatTurns,
           lineHeight: slice.hasFurigana ? `${size * 2}px` : `${Math.round(size * 1.5)}px`,
           hasFurigana: slice.hasFurigana,
         }),
@@ -1520,7 +1516,7 @@ export function useJapaneseReader({
           updateReaderLoadStage(activeLoad.token, activeLoad.stages, "parsing");
           const model = parseStoredBook(nextBook.source, rawContent);
           const format = model.format as TextFormat;
-          const hasSource = format !== "plain";
+          const hasSource = hasReadings(model.rawText, format);
           hasSourceFuriganaRef.current = hasSource;
           setHasSourceFurigana(hasSource);
 
@@ -1809,30 +1805,26 @@ export function useJapaneseReader({
               );
             }
           } else {
-            const tapOffset = msg.tapOffset as number | undefined;
+            const tapOffset = msg.tapOffset as number;
             // Name mode walks spans too, so it refuses the same starts a word
             // walk does: without this, 注文したから answers the surname たから
             // from inside 注文した.
             const nameModeStarts =
-              isNameMode && dictDb && tapOffset && tapOffset > 0
+              isNameMode && dictDb && tapOffset > 0
                 ? await okuriganaStartsForTap(text, tapOffset, dictDb)
                 : undefined;
             const results = isNameMode
-              ? tapOffset && tapOffset > 0
+              ? tapOffset > 0
                 ? await nameLookupWithOffset(text, tapOffset, extendedDb!, nameModeStarts)
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
-                ? tapOffset && tapOffset > 0
-                  ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await autoLookup(text, dictDb!, extendedDb)
-                : tapOffset && tapOffset > 0
-                  ? await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
-                  : await smartLookup(text, dictDb!, extendedDb);
+                ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
+                : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
             appendBookmarkedWordsInSpan(
               placementId,
-              tapOffset ?? 0,
+              tapOffset,
               results,
               (msg.run as string | null) ?? null,
               (msg.runOffset as number | null) ?? null,
@@ -1851,8 +1843,8 @@ export function useJapaneseReader({
             // highlight now would wipe it and paint a different word under the
             // open sheet.
             if (results.length > 0 && placementId === highlightPlacementRequestRef.current) {
-              const matchStart = results[0].matchStart ?? (tapOffset || 0);
-              const startDelta = matchStart - (tapOffset || 0);
+              const matchStart = results[0].matchStart ?? tapOffset;
+              const startDelta = matchStart - tapOffset;
               readerViewRef.current?.postMessage(
                 JSON.stringify({
                   type: "highlight",
@@ -2018,8 +2010,10 @@ export function useJapaneseReader({
               return;
             }
             // With no model there is nothing to render again: send it again.
-            if (sliceRef.current) {
-              postReload(sliceRef.current, scrollPosRef.current);
+            const slice = sliceRef.current;
+            if (slice) {
+              sliceRef.current = null;
+              postReload(slice, scrollPosRef.current, { repaint: true });
               return;
             }
             settleForBootSlice();

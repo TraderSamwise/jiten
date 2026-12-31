@@ -1,3 +1,5 @@
+import { ANY_TYPE_MASK } from "./deinflect";
+
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
 /** The same with the classes of old verbs, 得る うる. No rule undoes those. */
@@ -96,6 +98,15 @@ export function isSuffix({ senses }: UsedWord): boolean {
   return SUFFIX.test(senses[0]?.partOfSpeech?.[0] ?? "");
 }
 
+export function isOnlyCounter({ senses }: UsedWord): boolean {
+  return senses[0]?.partOfSpeech?.every((tag) => tag === "ctr") ?? false;
+}
+
+/** A counter or a suffix and nothing else, 年生 or 分間. */
+export function isTail({ senses }: UsedWord): boolean {
+  return senses.every(({ partOfSpeech }) => partOfSpeech?.every((tag) => /^(ctr|suf)$/.test(tag)));
+}
+
 function isCommonSpelling({ kanji }: UsedWord, word: string): boolean {
   return kanji.some(({ text, common }) => common && text === word);
 }
@@ -189,6 +200,90 @@ export function wordOfLoneKanji<T extends ReadWord>(
   ];
   const [first] = [...entries].sort((a, b) => compareUsage(usage(b), usage(a)) || a.id - b.id);
   return first ?? null;
+}
+
+/** Whether `a` is likelier than `b` by more than the number of senses, the weakest evidence and the last. */
+function isClearlyLikelier(a: Usage | null, b: Usage | null): boolean {
+  return a !== null && b !== null && compareUsage(a.slice(0, -1), b.slice(0, -1)) > 0;
+}
+
+/**
+ * The entries that a page can mean by `word`, which has kanji: the usual one, and all that nothing
+ * clearly tells from it. `kunReadings` are given where the word is one kanji and stands alone.
+ *
+ * 彼 is かれ and never あれ, 私 is not あたし, and 入る not いる. 方 stays かた and ほう, 開く ひらく and あく, and
+ * 市場 しじょう and いちば.
+ */
+export function entriesMeantBy<T extends ReadWord>(
+  entries: readonly T[],
+  word: string,
+  kunReadings: ReadonlySet<string> | null,
+): T[] {
+  // 居る is a rare spelling of いる, and still means it. 何時 いつ is a noun and only rare.
+  const spelledSo = entries.filter(
+    (entry) =>
+      isCommonWordFor(entry, word) || (isVerbOrAdjective(entry) && isUsualSpelling(entry, word)),
+  );
+  if (spelledSo.length === 0) return [...entries];
+  // With no noun and no number in front it is no suffix and no counter: 的 is まと, 歳 とし.
+  const alone = entries.filter((entry) => !isSuffix(entry) && !isOnlyCounter(entry));
+  const possible = alone.length > 0 ? alone : entries;
+  const usual = kunReadings && wordOfLoneKanji(possible, word, kunReadings);
+  if (usual) {
+    return possible.filter(
+      (entry) =>
+        entry === usual ||
+        (ownsKanji(usual, word) && ownsKanji(entry, word) && entry.jlptLevel === usual.jlptLevel),
+    );
+  }
+  return spelledSo.filter(
+    (entry) =>
+      !spelledSo.some((other) => isClearlyLikelier(usageOf(other, word), usageOf(entry, word))),
+  );
+}
+
+/** Of one inflected form, whether it is clearly `other` and not `entry`: 行った is 行く, not 行う. */
+export function isClearlyFormOf(
+  other: { entry: UsedWord; word: string },
+  { entry, word }: { entry: UsedWord; word: string },
+): boolean {
+  return isClearlyLikelier(usageOfForm(other.entry, other.word), usageOfForm(entry, word));
+}
+
+/** Whether an entry of the class `typeMask` has the form that was undone. */
+export function takesEnding(typeMask: number, { entryMask }: { entryMask: number }): boolean {
+  return entryMask === ANY_TYPE_MASK || (typeMask & entryMask) !== 0;
+}
+
+/** One word that a surface can be a form of. */
+interface FormOfWord {
+  /** Whether its entry takes the ending that is on the page. */
+  takesEnding: boolean;
+  /** Whether it has a class that some rule undoes. Nouns, adverbs and verbs of old classes have none. */
+  inflects: boolean;
+  /** How many endings were undone to reach it. */
+  steps: number;
+  guessed: boolean;
+}
+
+/**
+ * `candidates` without the words that cannot have the form on the page, where another one can: 勝てない
+ * is 勝つ and not 勝る. A noun may have する though the dictionary does not say so, 仲良くしよう, and yields only
+ * to a word that is as near: 話している is 話す, and not 話 with する.
+ */
+export function withoutImpossibleForms<T>(
+  candidates: readonly T[],
+  formOf: (candidate: T) => FormOfWord,
+): T[] {
+  const forms = candidates.map(formOf);
+  return candidates.filter((_, i) => {
+    const { takesEnding, inflects, steps, guessed } = forms[i];
+    if (takesEnding) return true;
+    return !forms.some(
+      (other) =>
+        other.takesEnding && other.guessed === guessed && (inflects || other.steps <= steps),
+    );
+  });
 }
 
 /**

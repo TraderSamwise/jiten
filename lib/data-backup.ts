@@ -59,7 +59,7 @@ export const BACKUP_TABLES: {
   {
     name: "practice_events",
     query:
-      "SELECT id, entry_id, kanji_literal, list_id, practice_mode, correct, response_ms, typed_answer, reviewed_at, session_id, assisted FROM practice_events",
+      "SELECT id, entry_id, kanji_literal, list_id, practice_mode, correct, response_ms, typed_answer, reviewed_at, session_id, assisted, day_shift FROM practice_events",
   },
   {
     name: "confusion_pairs",
@@ -69,7 +69,7 @@ export const BACKUP_TABLES: {
   {
     name: "confusion_events",
     query:
-      "SELECT id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type, list_id, practice_mode, confused_at FROM confusion_events",
+      "SELECT id, entry_id_a, kanji_literal_a, entry_id_b, kanji_literal_b, confusion_type, list_id, practice_mode, confused_at, day_shift FROM confusion_events",
   },
   {
     name: "books",
@@ -226,6 +226,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "reviewed_at",
     "session_id",
     "assisted",
+    "day_shift",
   ],
   confusion_pairs: [
     "id",
@@ -250,6 +251,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "list_id",
     "practice_mode",
     "confused_at",
+    "day_shift",
   ],
   books: [
     "id",

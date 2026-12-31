@@ -35,6 +35,14 @@ describe("setBookmarkHighlights", () => {
     expect(Array.from(painted, (span) => span.textContent)).toEqual(["親譲", "り"]);
   });
 
+  it("finds a run that has 々 in it", () => {
+    setPageHtml("<p>人々は、</p>");
+
+    setBookmarkHighlights({ version: "1", runs: [{ run: "人々は", spans: [[0, 2]] }] });
+
+    expect(state.pageEl!.innerHTML).toBe('<p><span class="bookmarked-word">人々</span>は、</p>');
+  });
+
   it("removes stale bookmark wrappers when the target set changes", () => {
     setPageHtml("<p>助手席</p>");
 

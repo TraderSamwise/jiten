@@ -12,11 +12,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDatabases, openPage, setCourse, visited, type UserDb } from "./real-pages";
 import { createTestDb } from "./test-db";
 import ListScreen from "@/app/(tabs)/lists/[id]";
+import MarkedForReview from "@/app/(tabs)/lists/marked-for-review";
 import StudyScreen from "@/app/(tabs)/lists/study";
 import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { getUserDrizzle } from "@/db/drizzle";
+import type { WordList } from "@/db/types";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { recordConfusion, type PracticeMode } from "@/lib/practice-logger";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
@@ -30,6 +32,7 @@ import {
   getTopConfusionPairs,
 } from "@/lib/practice-stats";
 import { getLogicalToday } from "@/lib/day-boundary";
+import { listFlaggedIn } from "@/lib/smart-review";
 import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 
@@ -239,6 +242,7 @@ it("leaves the course's mix-ups out of those of all lists", async () => {
       { entryId: 0, kanjiLiteral: a },
       { entryId: 0, kanjiLiteral: b },
       "visual_kanji",
+      0,
       list,
       mode,
     );
@@ -260,6 +264,33 @@ it("leaves the course's mix-ups out of those of all lists", async () => {
   setFlag(true);
   expect((await pairs()).sort()).toEqual(["人1", "土2", "大1"].sort());
 });
+
+it.each([false, true])(
+  "counts an answer to a kanji flagged in a lesson (flag %s)",
+  async (isOn) => {
+    await db.runAsync(
+      `INSERT INTO review_marks (id, entry_id, kanji_literal, list_id, marked_at)
+     VALUES ('m', 0, '猫', 'default-rtk-lesson-1', ?)`,
+      [NOW],
+    );
+    setFlag(isOn);
+    await openPage(<MarkedForReview />);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Study / })[0]);
+    await settle();
+    const marked = await db.getFirstAsync<WordList>(
+      "SELECT id, description FROM lists WHERE id LIKE '_marked_%'",
+    );
+    const storedIn = listFlaggedIn(marked!, { entryId: 0, kanjiLiteral: "猫" }) ?? marked!.id;
+    expect(storedIn).toBe(isOn ? "_smart_default-rtk-lesson-1" : marked!.id);
+    await db.runAsync(
+      `INSERT INTO practice_events
+       (id, entry_id, kanji_literal, list_id, practice_mode, correct, reviewed_at)
+     VALUES ('a', 0, '猫', ?, 'flashcard', 1, ?)`,
+      [storedIn, NOW],
+    );
+    expect(await getTodaySummary(db)).toMatchObject({ reviews: 1 });
+  },
+);
 
 it("keeps the cards of lessons in a backup of a device that has no lesson lists", async () => {
   setFlag(false);

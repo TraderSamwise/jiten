@@ -120,7 +120,10 @@ describe.skipIf(!hasBothDbs)("a word the page writes in kana is never painted", 
       wrap(dict!),
       "<p>障子やふすまでさえも、閉めていると</p>",
     );
-    expect(analysis.confirmed.has("ふすま")).toBe(true);
+    const confirmed = [...analysis.occurrences.values()]
+      .flat()
+      .map(({ standing }) => standing.surface);
+    expect(confirmed).toContain("ふすま");
   });
 });
 
@@ -183,5 +186,44 @@ describe.skipIf(!hasBothDbs)("controls: words that do paint on those same pages"
     expect(
       await paintedAfterSaving("組んだ脚はつま先に至るまですっきりと伸び、", "至るまで"),
     ).toEqual(["至るまで"]);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a word with a kanji outside the first plane or a variant", () => {
+  it.each([
+    ["子供を𠮟るな。", "𠮟る", ["𠮟る"]],
+    ["先生に𠮟られた。", "𠮟られた", ["𠮟られた"]],
+    ["昼は𠮷野家で食べた。", "𠮷野家", ["𠮷野家"]],
+    ["美しい上﨟が居る。", "上﨟", ["上﨟"]],
+  ])("is painted in %s", async (text, word, painted) => {
+    expect(await paintedAfterSaving(text, word)).toEqual(painted);
+  });
+});
+
+/** Save `word` from a page of today, and report what an old book has painted for it. */
+describe.skipIf(!hasBothDbs)("a saved word that the page has in old forms", () => {
+  const paintedFor = async (text: string, word: string) => {
+    const { entry_id } = dict!
+      .prepare(
+        `SELECT k.entry_id FROM kanji k JOIN entries e ON e.id = k.entry_id
+         WHERE k.text = ? ORDER BY e.common DESC, k.id`,
+      )
+      .get(word) as { entry_id: number };
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: "test",
+      hasEntryId: (id) => id === entry_id,
+    });
+    return placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length)));
+  };
+
+  it.each([
+    ["多くの讀者が居る。", "読者", ["讀者"]],
+    ["仕事を引繼いだ。", "引き継ぐ", ["引繼いだ"]],
+    ["學校へ行く。", "学校", ["學校"]],
+    ["樣々な聲。", "様々", ["樣々"]],
+    // 子 is no word of its own in 樣子.
+    ["戰後の樣子を見た。", "子", []],
+  ])("in %s, %s", async (text, word, painted) => {
+    expect(await paintedFor(text, word)).toEqual(painted);
   });
 });

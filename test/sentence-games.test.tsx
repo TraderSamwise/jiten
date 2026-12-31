@@ -53,6 +53,7 @@ vi.mock("@/components/context-game/SentenceView", () => ({
 }));
 vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => null }));
 
+import { getDayShift } from "@/lib/day-boundary";
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
 import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
 
@@ -97,7 +98,9 @@ it("the context game takes another reading after a pause as well", async () => {
   await typeAnswer("nihon");
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([]);
   await wait(500);
-  expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+  expect(await db.getAllAsync("SELECT correct, day_shift FROM practice_events")).toEqual([
+    { correct: 1, day_shift: getDayShift(new Date(), 3) },
+  ]);
   expect(document.body.textContent).toContain("shows にほん");
 });
 

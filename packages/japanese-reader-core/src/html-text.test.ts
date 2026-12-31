@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { aozoraXhtmlToText, parseAozoraToHtml, showAozoraMarkup } from "./aozora-parser";
+import {
+  aozoraXhtmlToText,
+  noteBlockLines,
+  noteFormatting,
+  parseAozoraToHtml,
+  showAozoraMarkup,
+} from "./aozora-parser";
 import { describedCharacter } from "./gaiji";
 import {
+  characterBehind,
+  textOfLineBefore,
   decodeHtmlEntities,
   escapeHtmlText,
   htmlToText,
@@ -132,6 +140,176 @@ describe("aozoraXhtmlToText", () => {
   });
 });
 
+describe("noteFormatting", () => {
+  const noted = (xhtml: string) => aozoraXhtmlToText(noteFormatting(xhtml));
+  const gaiji = '<img src="a.png" alt="※(「目＋爭」、第3水準1-88-85)" class="gaiji" />';
+
+  it.each([
+    ["dots", '<em class="white_circle">犬</em>と', "犬［＃「犬」に傍点］と"],
+    ["dots before 2010", '<strong class="SESAME_DOT">犬</strong>', "犬［＃「犬」に傍点］"],
+    ["a side line", '<em class="underline_wave">犬</em>', "犬［＃「犬」に傍線］"],
+    ["one on the left", '<em class="overline_solid">犬</em>', "犬［＃「犬」の左に傍線］"],
+    [
+      "dots on more than a line, and on the space in it",
+      '<em class="sesame_dot">犬　<br />\n　猫 </em>',
+      "犬［＃「犬」に傍点］　\n\n　猫［＃「猫」に傍点］ ",
+    ],
+    [
+      "dots on a gaiji",
+      `<em class="sesame_dot">${gaiji}る</em>`,
+      "※［＃「目＋爭」、第3水準1-88-85］る［＃「※［＃「目＋爭」、第3水準1-88-85］る」に傍点］",
+    ],
+    [
+      "each line of a block, after the space it begins with",
+      '<div class="jisage_2" style="margin-left: 2em">\n　一<br />\n<br />\n二</div>\n三',
+      "\n　［＃2字下げ］一\n\n\n\n［＃2字下げ］二\n三",
+    ],
+    [
+      "a block in a block",
+      '<div class="jisage_2"><div class="chitsuki_3">一</div>\n二</div>',
+      "［＃2字下げ］［＃地から3字上げ］一\n［＃2字下げ］二",
+    ],
+    [
+      "a line of a block that begins with a gaiji",
+      `<div class="jisage_2"><h4>${gaiji}る</h4></div>`,
+      "［＃2字下げ］※［＃「目＋爭」、第3水準1-88-85］る",
+    ],
+    [
+      "one that begins with dots on a gaiji",
+      `<div class="chitsuki_1"><em class="sesame_dot">${gaiji}</em>る</div>`,
+      "［＃地から1字上げ］※［＃「目＋爭」、第3水準1-88-85］" +
+        "［＃「※［＃「目＋爭」、第3水準1-88-85］」に傍点］る",
+    ],
+    [
+      "a block with others in it that are not noted",
+      `<div class="jisage_2">${"<div>".repeat(6)}一${"</div>".repeat(6)}\n二</div>\n三`,
+      "［＃2字下げ］一\n［＃2字下げ］二\n三",
+    ],
+    ["the end of a line", '一。<div class="chitsuki_0">終</div>', "一。［＃地付き］終"],
+    ["a tag on two lines", '<div class="jisage_2"\nstyle="x">一</div>', "［＃2字下げ］一"],
+  ])("notes %s", (_name, xhtml, text) => {
+    expect(noted(xhtml)).toBe(text);
+  });
+
+  it.each([
+    "<em>犬</em><strong>猫</strong>",
+    '<div class="x">犬</div></div><h3>猫</h3>',
+    '<div class="jisage_2">\n　<br />\n</div>',
+    '<div class="jisage_2"><img class="illustration" src="a.png" /></div>',
+    '<em class="sesame_dot"> </em>',
+    // A note that quotes this would end at the bracket in it.
+    '<em class="sesame_dot">］犬［</em>',
+  ])("adds nothing to %j", (xhtml) => {
+    expect(noted(xhtml)).toBe(aozoraXhtmlToText(xhtml));
+  });
+
+  it.each([
+    '<em class="',
+    "<div ",
+    '<em class="sesame_dot">犬',
+    '<div class="jisage_1">犬',
+    "<em\n",
+    "犬\n",
+  ])(
+    "reads %j many times over in a moment",
+    (part) => {
+      expect(noteFormatting(part.repeat(3_000)).length).toBeGreaterThan(0);
+    },
+    5_000,
+  );
+});
+
+describe("noteBlockLines", () => {
+  /** What each line has got in front of its text, for a line that begins with あ, い and so on. */
+  const added = (lines: string[]) =>
+    noteBlockLines(lines.join("\n"))
+      .split("\n")
+      .filter((line) => /[ぁ-お]$/.test(line));
+
+  it.each([
+    [
+      "each line of a block, and none after it",
+      ["あ", "［＃ここから２字下げ］", "い", "　う", "［＃ここで字下げ終わり］", "え"],
+      ["あ", "［＃２字下げ］い", "［＃２字下げ］　う", "え"],
+    ],
+    [
+      "lines with the next block of a kind in place of the one before",
+      [
+        "［＃ここから２字下げ］",
+        "あ",
+        "［＃ここから４字下げ］",
+        "い",
+        "［＃ここで字下げ終わり］",
+        "う",
+      ],
+      ["［＃２字下げ］あ", "［＃４字下げ］い", "う"],
+    ],
+    [
+      "blocks of two kinds in each other",
+      [
+        "［＃ここから２字下げ］",
+        "［＃ここから地から３字上げ］",
+        "あ",
+        "［＃ここで字上げ終わり］",
+        "い",
+      ].concat(["［＃ここで字下げ終わり］", "う"]),
+      ["［＃２字下げ］［＃地から３字上げ］あ", "［＃２字下げ］い", "う"],
+    ],
+    [
+      "nothing for a block that never ends, which still ends the one before",
+      ["［＃ここから２字下げ］", "あ", "［＃ここから４字下げ］", "い"],
+      ["［＃２字下げ］あ", "い"],
+    ],
+    [
+      "lines that hang, also with more in the note",
+      [
+        "［＃ここから改行天付き、折り返して１字下げ］",
+        "あ",
+        "［＃ここから６字下げ、折り返して７字下げ、２１字詰め］",
+      ].concat(["い", "［＃ここで字下げ終わり］"]),
+      ["［＃改行天付き、折り返して１字下げ］あ", "［＃６字下げ、折り返して７字下げ］い"],
+    ],
+    [
+      "none for a note that is broken in two, and the ones after it as they are",
+      [
+        "［＃ここから３字下げ、",
+        "折り返して５字下げ］",
+        "あ",
+        "［＃ここから２字下げ］",
+        "い",
+      ].concat(["［＃ここで字下げ", "終わり］", "う", "［＃ここで２字下げ終わり］", "え"]),
+      ["あ", "［＃２字下げ］い", "［＃２字下げ］う", "え"],
+    ],
+    [
+      "nothing for a number that no book has",
+      [`［＃ここから${"1".repeat(4)}字下げ］`, "あ", "［＃ここで字下げ終わり］"],
+      ["あ"],
+    ],
+    [
+      "a block on the line of its text",
+      ["［＃ここから２字下げ］あ", "い［＃ここで字下げ終わり］", "う"],
+      ["［＃ここから２字下げ］［＃２字下げ］あ", "う"],
+    ],
+    [
+      "blocks that it does not know, not at all",
+      ["［＃ここから横組み］", "あ", "［＃ここで横組み終わり］", "［＃ここから太字］", "い"],
+      ["あ", "い"],
+    ],
+  ])("notes %s", (_name, lines, expected) => {
+    expect(added(lines)).toEqual(expected);
+  });
+
+  it("leaves lines without text as they are", () => {
+    const text = "［＃ここから２字下げ］\n\n　\n［＃改ページ］\nあ\n［＃ここで字下げ終わり］";
+    expect(noteBlockLines(text)).toBe(text.replace("あ", "［＃２字下げ］あ"));
+  });
+
+  it("reads many blocks in a moment", () => {
+    const text = "［＃ここから２字下げ］\nあ\n".repeat(50_000);
+    expect(noteBlockLines(text).length).toBeLessThan(text.length * 2);
+  }, 5_000);
+});
+
 describe("describedCharacter", () => {
   it.each([
     ["［＃「目＋爭」、第3水準1-88-85］", "睜"],
@@ -191,8 +369,86 @@ describe("showAozoraMarkup", () => {
       `<ruby>※<rt>よみ</rt>と${ruby("𥥔")}`,
     ],
     ["and so are other pictures", '一<img class="illustration" src="a.png" alt="図" />', "一"],
+    [
+      "blank lines at the end are gone, but not what they counted",
+      "一<br />\n<br />\n二<br />\n<br>\n　<BR />\n",
+      "一<br />\n<br />\n二\n\n　\n",
+    ],
+    [
+      "nothing else at the end is",
+      '一<br />\n<div style="border: solid 1px"><br />\n<br /></div><br />\n<br />',
+      '一<br />\n<div style="border: solid 1px"><br />\n<br /></div>\n',
+    ],
+    ["nor are those after a rule", "一<br />\n<hr /><br />\n", "一<br />\n<hr /><br />\n"],
+    ["also one in a block", "一<div><hr /></div><br />\n", "一<div><hr /></div><br />\n"],
+    ["but those after what a rule comes before are", "一<hr />二<br />\n", "一<hr />二\n"],
   ])("%s", (_name, html, shown) => {
     expect(showAozoraMarkup(html)).toBe(shown);
+  });
+
+  it.each([
+    ["an indent", "jisage_3", "margin-left: 3em", "margin-inline-start: min(3em, 50%)"],
+    [
+      "text set to the end of the line",
+      "chitsuki_4",
+      "text-align:right; margin-right: 4em",
+      "text-align: end; margin-inline-end: min(4em, 50%)",
+    ],
+    [
+      "an indent of all lines but the first",
+      "burasage",
+      "margin-left: 1.5em; text-indent: -1.5em;",
+      "margin-inline-start: min(1.5em, 50%); text-indent: max(-1.5em, -50%);",
+    ],
+    [
+      "a first line with a larger indent",
+      "burasage",
+      "margin-left: 5em; text-indent: 10em;",
+      "margin-inline-start: min(5em, 50%); text-indent: min(10em, 25%);",
+    ],
+    ["short lines", "jizume_17", "width: 17em", "max-inline-size: 17em"],
+  ])("%s is along the line", (_name, name, style, shown) => {
+    expect(showAozoraMarkup(`<div class="${name}" style="${style}">一</div>`)).toBe(
+      `<div class="${name}" style="${shown}">一</div>`,
+    );
+  });
+
+  it.each([
+    ["em", "sesame_dot"],
+    ["em", "white_sesame_dot"],
+    ["em", "black_circle"],
+    ["em", "white_circle"],
+    ["em", "black_up-pointing_triangle"],
+    ["em", "white_up-pointing_triangle"],
+    ["em", "bullseye"],
+    ["em", "fisheye"],
+    ["em", "saltire"],
+    ["em", "sesame_dot_after"],
+    ["strong", "SESAME_DOT"],
+  ])("gives <%s class=%j> the dots of an imported text", (tag, name) => {
+    const dots = /class="[^"]*"/.exec(parseAozoraToHtml("犬［＃「犬」に傍点］"))![0];
+    expect(showAozoraMarkup(`<${tag} class="${name}">犬</${tag}>`)).toBe(
+      `<${tag} ${dots}>犬</${tag}>`,
+    );
+  });
+
+  it("leaves other emphasis as it is", () => {
+    const html = '<em class="underline_wave">一</em><em>二</em><span class="bullseye">三</span>';
+    expect(showAozoraMarkup(html)).toBe(html);
+  });
+
+  it("leaves the style of anything else as it is", () => {
+    const html =
+      '<div style="margin-left: 3em">一</div><span class="jisage_3" style="margin-left: 3em">二</span>' +
+      '<div class="keigakomi" style="border: solid 1px">margin-left: 3em</div><hr style="width: 9em" />三';
+    expect(showAozoraMarkup(html)).toBe(html);
+  });
+
+  it("indents a line as the note on it in Aozora's text does", () => {
+    const styleOf = (html: string) => /margin-inline-start: [^";]*/.exec(html)?.[0];
+    const download = showAozoraMarkup('<div class="jisage_5" style="margin-left: 5em">一</div>');
+    expect(styleOf(download)).toBeDefined();
+    expect(styleOf(parseAozoraToHtml("［＃５字下げ］一"))).toBe(styleOf(download));
   });
 
   it.each(["U+003C", "U+0026", "U+003E"])("no character of markup comes from %s", (code) => {
@@ -205,4 +461,51 @@ describe("showAozoraMarkup", () => {
     const html = "<ruby>石<rt>いし".repeat(20_000);
     expect(showAozoraMarkup(html)).toBe(html);
   }, 5_000);
+
+  it("reads many blank lines in a moment", () => {
+    const blank = "<br />\n".repeat(100_000);
+    expect(showAozoraMarkup(`${blank}一${blank}`)).toBe(`${blank}一${"\n".repeat(100_000)}`);
+  }, 5_000);
+});
+
+describe("characterBehind", () => {
+  it.each([
+    ["今日は雨", "雨"],
+    ["今日は", ""],
+    ["今日は</b></i>雨", "雨"],
+    ["今日は<ruby>雨<rt>あめ</rt></ruby>", "雨"],
+    ["<ruby>今日は<rp>（</rp><rt>こんにちは</rt><rp>）</rp></ruby>雨", "雨"],
+    ["今日は<img src='a.png'>雨", "雨"],
+    ["今日は<!-- a note -->雨", "雨"],
+    ["今日は&#x3002;", "。"],
+    ["今日は&amp;", "&"],
+    ["今日は & 雨", " &"],
+    ["今日は　<b> 雨</b>", " 雨"],
+    ["<p>今日は </p><p>雨", " \n"],
+    ["今日は&nbsp;<br>雨", " \n"],
+    ["今日は ", " "],
+    ["今日は𠮷", "𠮷"],
+    ["今日は<br />雨", "\n"],
+    ["今日は</p><p>雨", "\n"],
+    ["<div>今日は</div>雨", "\n"],
+    ["今日は<h4>雨</h4>", "\n"],
+    ["今日は</b></li><li>雨", "\n"],
+    ["今日は\n雨", "\n"],
+  ])("in %s", (html, expected) => {
+    expect(characterBehind(html, html.indexOf("は") + 1)).toBe(expected);
+  });
+});
+
+describe("textOfLineBefore", () => {
+  it.each([
+    ["これ|は", "これ"],
+    ["<b>これ</b>|は", "これ"],
+    ["<ruby>点<rt>てん</rt></ruby>|は", "点"],
+    ["<ruby>点<rp>（</rp><rt><span>てん</span></rt><rp>）</rp></ruby>|は", "点"],
+    ["これ<br />|は", ""],
+    ["<h4>これ</h4><p>|は", ""],
+    ["「これ&gt;|は", "「これ>"],
+  ])("in %s", (html, expected) => {
+    expect(textOfLineBefore(html.replace("|", ""), html.indexOf("|"))).toBe(expected);
+  });
 });

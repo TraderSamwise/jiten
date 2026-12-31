@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } from "@/db/schema";
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
+import { getDayShift } from "./day-boundary";
 
 export type PracticeMode =
   | "flashcard"
@@ -25,6 +26,8 @@ interface PracticeEvent {
   kanjiLiteral?: string | null;
   listId?: string | null;
   practiceMode: PracticeMode;
+  /** The day reset hour of the settings, by which the answer gets its study day. */
+  resetHour: number;
   correct: boolean;
   assisted?: boolean;
   responseMs?: number | null;
@@ -33,6 +36,7 @@ interface PracticeEvent {
 }
 
 export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): Promise<void> {
+  const now = new Date();
   await db
     .insert(practiceEvents)
     .values({
@@ -46,7 +50,8 @@ export async function logPracticeEvent(db: UserDrizzle, event: PracticeEvent): P
       // Below zero the clock was set back meanwhile, and nobody knows.
       responseMs: event.responseMs != null && event.responseMs >= 0 ? event.responseMs : null,
       typedAnswer: event.typedAnswer ?? null,
-      reviewedAt: new Date().toISOString(),
+      reviewedAt: now.toISOString(),
+      dayShift: getDayShift(now, event.resetHour),
       sessionId: event.sessionId ?? null,
     })
     .onConflictDoNothing();
@@ -114,10 +119,12 @@ export async function recordConfusion(
   entryA: { entryId: number; kanjiLiteral?: string | null },
   entryB: { entryId: number; kanjiLiteral?: string | null },
   confusionType: ConfusionType,
+  resetHour: number,
   listId?: string,
   practiceMode?: PracticeMode,
 ): Promise<RecordedConfusion> {
-  const now = new Date().toISOString();
+  const at = new Date();
+  const now = at.toISOString();
   // Order consistently for dedup
   const [a, b] = entryA.entryId <= entryB.entryId ? [entryA, entryB] : [entryB, entryA];
 
@@ -174,12 +181,18 @@ export async function recordConfusion(
 
   // The pair is stored, and whoever takes the answer back has to know of it even if
   // the timestamped event is refused.
-  const eventId = await logConfusionEvent(db, a, b, confusionType, now, listId, practiceMode).catch(
-    (err) => {
-      console.warn("could not log the confusion:", err);
-      return null;
-    },
-  );
+  const eventId = await logConfusionEvent(
+    db,
+    a,
+    b,
+    confusionType,
+    { confusedAt: now, dayShift: getDayShift(at, resetHour) },
+    listId,
+    practiceMode,
+  ).catch((err) => {
+    console.warn("could not log the confusion:", err);
+    return null;
+  });
   return { pairId, eventId };
 }
 
@@ -208,7 +221,7 @@ async function logConfusionEvent(
   entryA: { entryId: number; kanjiLiteral?: string | null },
   entryB: { entryId: number; kanjiLiteral?: string | null },
   confusionType: ConfusionType,
-  confusedAt: string,
+  when: { confusedAt: string; dayShift: number },
   listId?: string,
   practiceMode?: PracticeMode,
 ): Promise<string> {
@@ -224,7 +237,7 @@ async function logConfusionEvent(
       confusionType,
       listId: listId ?? null,
       practiceMode: practiceMode ?? null,
-      confusedAt,
+      ...when,
     })
     .onConflictDoNothing();
   return id;

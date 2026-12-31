@@ -59,7 +59,7 @@ are measured exhaustively rather than argued:
   tap and 20 from it, before and after, and diff the matched span and the top
   entry (37,411 taps). `yarn sweep:tatoeba` judges the same on modern sentences
   with a known right answer. The committed gate over Bocchan is
-  `yarn check:tap-consistency`, currently 98.2%.
+  `yarn check:tap-consistency`, currently 98.3%.
 - **Furigana** — resolve `resolveFuriganaBatch` over every kanji-initial
   substring of the corpus up to 8 characters (~54,900 surfaces).
 - **Furigana rendering** — a change to `applyFuriganaToHtml` is invisible to
@@ -68,6 +68,12 @@ are measured exhaustively rather than argued:
   and after.
 - **Counters** — `counter_readings` is finite; resolve all 2728 distinct
   `combined_kanji` forms, which bounds any counter change exactly.
+
+Drive the function with the options the screen passes, not with its defaults, and with the text as the
+page has it. `resolveFuriganaBatch` was measured with `includeCounters` at its default, which the reader
+never uses with counters off: 991 readings seemed to be lost that no page shows, and a release was held
+for them (JTN-180). The reader also turns digits into full width before it builds a page. A test through
+`useJapaneseReader` finds such a mistake at once.
 
 The gate is a tripwire, not the judge: it counts taps that agree with each
 other, and two taps agree perfectly well on a wrong answer, so a junk span that
