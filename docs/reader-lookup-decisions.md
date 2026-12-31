@@ -3260,8 +3260,26 @@ Places mended behind the words of the list: きれい 42, はず 31, より 30, 
 **Accepted:** both readings are natural in お知らせはいる and 荷物は全部はいります, which are は and 居る or 要る now. The が of 寝返りができぬ gives 臥する. In kana, 気になる and 気に入る behind と and a verb or
 adjective are 時 and に, だれか見てるときになる and おいしいときにいった, as in そのときになって, which is what the texts have. The のもう of 新しいのもうった is 飲む, as before.
 
-**Still wrong, as before**, counted in all of Tatoeba: 唸る in どうなった (45 of 60 sampled, of 74) and どうなる (59 of 60, of 73), 波動 with する in はどうする (20 of 50) and はどうした (7 of 60, of 256), 揉む in よりもむしろ (33 of 33) and てもむだ (14 of 14), とは言え in とはいえない (21 of 21) and
-目立つ in がだめだった (14 of 18 with がだめ). 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる.
+**Still wrong, as before**, counted in all of Tatoeba: 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる. For どうなった, とはいえない, がだめだった and よりもむしろ see the next section.
+
+### どうなる is どう and なる, and とはいえない no とはいえ
+
+What was left behind the particles had four causes, and the rules that were there could be asked about each:
+
+- **A span that begins on the second letter of どう, そう, こう or だめ** before なる, でした, でしょう, だった and です: 唸る in どうなる, 腕 in どうでした, 茹だる in どうだった, 目立つ in だめだった. `runsAcrossWords` has it now (`DOU_OR_DAME`).
+- **とはいえ and とは言え before ない, なかった and ません** are と, は and 言う, `isSeveralWordsHere`. At the start of a sentence とはいえ is one word whatever follows.
+- **むしろ and むだ** are on the list `OFTEN_BEHIND_PARTICLE`, and a word of that list counts though the dictionary has it in kanji. So よりもむしろ and てもむだ have no 揉む. むだけ and むだろ behind a particle are 飲む and 揉む, 酒のむだろう.
+- **A form of する behind a word of that list** belongs to it: 波動 in は|どう|する, and also 鱧 in 彼はもうしない and 蓮 in 私はそうする.
+
+And no word behind a particle begins with ん or っ: からだのがんだ is 癌 again, which んだ had taken away.
+
+@@T271@@
+
+**What real 唸る and 腕 lose:** ど, そ or こ stands before うなる 517 times in Tatoeba and the books, and no real 唸る was found among them, nor 腕 or 茹でる among the 572 before うでし, うでい, うだっ and うだろ.
+
+**Accepted**, all in kana and not in the texts: ねこうなる, のどうなる and けどうなった lose 唸る without a particle, まだめだまやき 目玉焼き, 水のむだけど and 薬のむだって 飲む. 安全とはいえまい and 無罪とはいえなかろう give 家 for いえ. 言うまでもありません is までも and ありません, where the tap on で gave でもありません before.
+
+**Still wrong, as before:** 波動 and 画道 in はどうしている and がどうしている, see the table. 僧徒 on the と of そうとは言えない. 目立つ in ためだった, ゆめだった and まじめだった (all 19 places in Tatoeba and the books), 童男 in どうなんだ (all 12), 遭難 in そうなんだ and そうなんです (28 of 51), and 揉む in でもむだだ at the start of a sentence.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
