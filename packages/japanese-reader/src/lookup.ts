@@ -1,4 +1,8 @@
-import { classifyReaderReadingPattern, wordInNewForms } from "@tradersamwise/jiten-reader-core";
+import {
+  classifyReaderReadingPattern,
+  inNewForms,
+  wordInNewForms,
+} from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_DUAL_MIN_MATCH_LENGTH,
@@ -54,14 +58,15 @@ import {
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
-import { isNameCutOnPage, readingOfWhatOnPage } from "./furigana";
+import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
-  isSuffixBehind,
-  standsAlone,
+  kindOfFront,
+  mayBeSuffixAndMore,
+  readingAsSuffix,
   suffixOfKanji,
   wordsInFrontOfKanji,
   type Front,
@@ -79,6 +84,7 @@ import {
   ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
+  USUAL_READING,
   usageOfForm,
   withoutImpossibleForms,
   wordOfLoneKanji,
@@ -95,6 +101,7 @@ import {
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
+  beginsWithHourAndParticle,
   isCry,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -383,7 +390,11 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
   if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
   // いつ is 何時 only as a rare spelling. The furigana has なんじ as well.
-  if (context.matchedText === "何時" && entry.kana[0]?.text === "なんじ") score += 10;
+  const isHour =
+    context.matchedText === "何時" ||
+    (context.matchedText === "何時から" && beginsWithHourAndParticle("何時から" + context.after));
+  if (isHour && entry.kana[0]?.text.startsWith("なんじ")) score += 10;
+  if (entry.kana[0]?.text === USUAL_READING.get(context.matchedText)) score += 10;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
@@ -642,13 +653,47 @@ async function wordInName(
 }
 
 /** What stands in front of a kanji alone, by the dictionary. */
-async function frontOnPage(before: string, dictDb: ReaderSqlDb): Promise<Front> {
+async function frontOnPage(written: string, dictDb: ReaderSqlDb): Promise<Front> {
+  // 會議 in 會議中 is 会議, as on a page.
+  const before = inNewForms(written);
   const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
   return frontOfKanji(before, (word) => {
     const spelledSo = words.get(word) ?? [];
     if (spelledSo.length === 0) return null;
-    return standsAlone(spelledSo) ? "adverb" : "word";
+    return kindOfFront(spelledSo);
   });
+}
+
+/** The entry that a kanji is as the suffix of `front`, ちゅう for 中 in 会議中に. The page asks `readingAsSuffix` too. */
+function suffixBehindFront(
+  before: string,
+  kanji: string,
+  front: Front,
+  entries: ReaderDictEntry[],
+  suffix: ReaderDictEntry | null,
+): ReaderDictEntry | null {
+  const own = suffix?.kana[0]?.text;
+  const reading = readingAsSuffix(before, kanji, front, own);
+  if (!reading || reading === own) return reading ? suffix : null;
+  return entries.find(({ kana }) => kana[0]?.text === reading) ?? null;
+}
+
+/** Whether a span is an expression that begins with the suffix of the word in front, 中の人 in 江戸中の人. */
+async function beginsWithSuffix(
+  text: string,
+  start: number,
+  span: string,
+  dictDb: ReaderSqlDb,
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  const before = text.slice(0, start);
+  if (!mayBeSuffixAndMore(span, text.slice(start + span.length)) || !ENDS_A_NOUN.test(before))
+    return false;
+  const [entries, record] = [await lookupOnce(span[0]), await getKanjiAsync(dictDb, span[0])];
+  const suffix = record && suffixOfKanji(entries, span[0], record);
+  if (!suffix) return false;
+  const front = await frontOnPage(before, dictDb);
+  return suffixBehindFront(before, span[0], front, entries, suffix) !== null;
 }
 
 /**
@@ -677,13 +722,14 @@ async function usualWordOfLoneKanjiFirst(params: {
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
-  const suffix = suffixOfKanji(entries, matchedText, record);
-  const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
-  if (suffix && isSuffixBehind(front, matchedText))
-    return [suffix, ...entries.filter((entry) => entry !== suffix)];
-  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
+  const possible = suffixOfKanji(entries, matchedText, record);
+  const front = possible || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  const suffix = suffixBehindFront(params.before, matchedText, front, entries, possible);
+  if (suffix) return [suffix, ...entries.filter((entry) => entry !== suffix)];
+  // Behind 昨日 and 彼女 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
   // ちゅう and 比較的小範囲 しょう.
-  const beginsNextWord = isBeforeKanji && front === "adverb" && !/[上中小]/.test(matchedText);
+  const standsAlone = front === "adverb" || front === "pronoun";
+  const beginsNextWord = isBeforeKanji && standsAlone && !/[上中小]/.test(matchedText);
   const before = beginsNextWord ? "" : params.before;
   if (isBeforeKanji) {
     const readHere =
@@ -1997,9 +2043,10 @@ async function lookupWordsOfSelection(
   // Two characters, because one is not a boundary anybody drew on purpose —
   // the reader emits a selection for a single character, and 注|意 would then
   // answer 意 ahead of 注意, which is what the expansion is for.
-  // 後に is ご and に behind 二日, though the drag spells のちに.
+  // 後に is ご and に behind 二日 and 帰国, though the drag spells のちに.
   const isSuffixOfTime =
-    readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1));
+    (readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1))) ||
+    (await beginsWithSuffix(prefix + trimmed + suffix, prefix.length, trimmed, dictDb, lookupOnce));
   const isOneWord =
     [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
   const asWritten = { word: trimmed, reasons: [] };
@@ -3147,6 +3194,7 @@ async function tapOnce(
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (runsAcrossWords(text, start, start + len)) continue;
       if (await endsInsideWordBehindParticle(start, substr)) continue;
+      if (await beginsWithSuffix(text, start, substr, dictDb, lookupOnce)) continue;
       if (await beginsInsideWordInFront(start, substr)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
@@ -3223,7 +3271,11 @@ async function tapOnce(
         if (beginsWithEnding(before, substr)) entries = entries.filter(isExpression);
         if (entries.length > 0) {
           isCut ??=
-            (await cutsWordHere(start, start + len)) || (await isNounAndNo(start, start + len));
+            (await cutsWordHere(start, start + len)) ||
+            (await isNounAndNo(start, start + len)) ||
+            (candidate.reasons.length === 0 &&
+              !entries.some((entry) => isCommonWordFor(entry, substr)) &&
+              (await isRareWordCutOnPage(substr, text.slice(start), dictDb)));
           if (isCut) {
             const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
             for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
