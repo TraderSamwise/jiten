@@ -37,25 +37,23 @@ function fail(lines) {
 }
 
 function git(args) {
-  return execFileSync("git", args, { cwd: appRoot, encoding: "utf8" }).trim();
+  const options = { cwd: appRoot, encoding: "utf8", maxBuffer: 2 ** 26, stdio: "pipe" };
+  return execFileSync("git", args, options).trim();
 }
 
-/** Every version yarn.lock resolves for a package (a package can appear twice). */
+/** Every version yarn.lock resolves for a package, which can have two, and for `name@range`. */
 function lockVersions(lockfile) {
   const versions = new Map();
+  const add = (key, version) => versions.set(key, (versions.get(key) ?? new Set()).add(version));
   const blocks = lockfile.split(/\n(?=\S)/);
   for (const block of blocks) {
     const header = block.split("\n")[0];
     const version = block.match(/\n {2}version "([^"]+)"/);
     if (!version) continue;
-    for (const spec of header.split(",")) {
-      const name = spec
-        .trim()
-        .replace(/^"/, "")
-        .replace(/@[^@]*:?$/, "");
-      if (!name) continue;
-      if (!versions.has(name)) versions.set(name, new Set());
-      versions.get(name).add(version[1]);
+    for (const quoted of header.replace(/:$/, "").split(",")) {
+      const spec = quoted.trim().replace(/^"|"$/g, "");
+      add(spec, version[1]);
+      add(spec.replace(/(?<=.)@.*$/, ""), version[1]);
     }
   }
   return versions;
@@ -74,9 +72,8 @@ function isNativePackage(name) {
 }
 
 const PLATFORM = "ios"; // The only one that gets updates, see eas-release.config.json.
-const STORE_PROFILES = ["testflight", "production"];
 // Settings in package.json that pods read while they are installed.
-const NATIVE_KEYS = ["expo", "op-sqlite", "codegenConfig"];
+const NATIVE_KEYS = ["expo", "op-sqlite", "codegenConfig", "reanimated", "worklets"];
 
 /** The config that only JavaScript, another platform or Expo's own commands read. */
 const NOT_NATIVE_CONFIG = /^(web|android\w*|experiments|owner|extra\.(?!eas\b)[^.]+)(\.|$)/;
@@ -86,12 +83,14 @@ function flatten(value, at = "", into = new Map()) {
   // One entry for a list: with one per place, all after a new one would seem to differ.
   if (value === null || typeof value !== "object" || Array.isArray(value))
     return into.set(at, JSON.stringify(value));
+  if (at && !Object.keys(value).length) into.set(at, "{}");
   for (const key of Object.keys(value)) flatten(value[key], at ? `${at}.${key}` : key, into);
   return into;
 }
 
 /** Code that Metro does not bundle, or that runs while the native project is made. */
 function isNativeFile(file) {
+  if (/^android\//.test(file)) return false;
   if (/^(plugin\/|app\.plugin\.|expo-module\.config\.|react-native\.config\.)/.test(file))
     return true;
   // React Native generates native code from these.
@@ -103,12 +102,12 @@ function filesIn(folder) {
   if (!fs.existsSync(folder)) return [];
   return fs
     .readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
 /** What is native in a tree: its linked packages, and a name for each other part with its content. */
-async function readNative(root) {
+async function readNative(root, profile) {
   const parts = new Map();
   const linked = new Set();
   const packages = path.relative(root, fs.realpathSync(path.join(root, "node_modules")));
@@ -118,24 +117,31 @@ async function readNative(root) {
     // The native folders are made anew on EAS. The packages are compared by version.
     ignorePaths: ["ios/**/*", "android/**/*", `${packages}/**/*`],
   });
-  // It goes on without a config that it cannot read, and then nothing in it would differ.
+  // It goes on without what it cannot read, and then nothing in that would differ.
   if (!sources.some(({ id }) => id === "expoConfig")) {
     throw new Error(
       `The app config in ${root} cannot be read with the packages installed here (see above). ` +
         "A config plugin that came or went since the build does that, and is a native change.",
     );
   }
-  for (const { type, id, filePath, contents, hash, reasons } of sources) {
+  for (const id of [`expoAutolinkingConfig:${PLATFORM}`, `rncoreAutolinkingConfig:${PLATFORM}`]) {
+    if (!sources.some((source) => source.id === id))
+      throw new Error(`The native packages linked in ${root} cannot be listed (no ${id}).`);
+  }
+  for (const { id, filePath, contents, hash, reasons } of sources) {
     if (id === "expoConfig") {
       for (const [at, value] of flatten(JSON.parse(contents)))
         if (!NOT_NATIVE_CONFIG.test(at)) parts.set(`app config: ${at}`, value);
-    } else if (reasons.some((reason) => /AutolinkingIos$/.test(reason))) {
-      const name = filePath?.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
+      continue;
+    }
+    const name = filePath?.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
+    if (reasons.some((reason) => /AutolinkingIos$/.test(reason))) {
       if (name) linked.add(name);
+      else if (filePath) parts.set(filePath, hash); // A native module in the app's own folders.
     } else if (
-      type === "file" &&
       reasons.some((reason) => /^expoConfig(Plugins|ExternalFile)$/.test(reason)) &&
-      !filePath.split(path.sep).includes("node_modules") &&
+      filePath &&
+      !name &&
       filePath !== path.join("lib", "version.ts") // Its numbers are in the config.
     ) {
       parts.set(filePath, hash);
@@ -163,9 +169,8 @@ async function readNative(root) {
       parts.set(`package.json: ${at}`, value);
 
   const { build } = readJson(path.join(root, "eas.json"));
-  for (const profile of STORE_PROFILES)
-    for (const [at, value] of flatten(build[profile]?.[PLATFORM] ?? {}))
-      parts.set(`eas.json: ${profile}.${PLATFORM}.${at}`, value);
+  for (const [at, value] of flatten(build[profile]?.[PLATFORM] ?? {}))
+    parts.set(`eas.json: ${profile}.${PLATFORM}.${at}`, value);
   return { parts, linked };
 }
 
@@ -186,33 +191,42 @@ async function withTreeOf(commit, read) {
   }
 }
 
-async function main() {
-  const buildNumber = Number(
-    fs
-      .readFileSync(path.join(appRoot, "lib/version.ts"), "utf8")
-      .match(/buildNumber:\s*(\d+)/)?.[1],
-  );
-  if (!Number.isFinite(buildNumber)) fail(["Could not read buildNumber from lib/version.ts"]);
+const VERSION_FILE = "lib/version.ts";
+const numberIn = (text) => Number(text.match(/buildNumber:\s*(\d+)/)?.[1]);
 
-  // -S lists every commit where the string's count changed, newest first: the one
-  // that set this build number is the oldest of them.
-  let releaseCommit;
+/** The number in the version file of a commit, or 0 where there is none. */
+function numberAt(commit) {
   try {
-    const commits = git([
-      "log",
-      "-S",
-      `buildNumber: ${buildNumber},`,
-      "--format=%H",
-      "--",
-      "lib/version.ts",
-    ])
-      .split("\n")
-      .filter(Boolean);
-    releaseCommit = commits[commits.length - 1];
+    return numberIn(git(["show", `${commit}:${VERSION_FILE}`])) || 0;
   } catch {
-    /* handled below */
+    return 0;
   }
+}
 
+/**
+ * The commit a build was made from: the last that raised the number to it. Build 24 was set,
+ * taken back and set again, and a rollback from a later build lowers the number.
+ */
+function commitOfBuild(number) {
+  // -S lists every commit where the string's count changed, newest first.
+  const search = ["log", "-S", `buildNumber: ${number},`, "--format=%H", "--", VERSION_FILE];
+  return git(search)
+    .split("\n")
+    .filter(Boolean)
+    .find((commit) => numberAt(commit) === number && numberAt(`${commit}^`) < number);
+}
+
+async function main() {
+  const versionFile = fs.readFileSync(path.join(appRoot, VERSION_FILE), "utf8");
+  const buildNumber = numberIn(versionFile);
+  if (!Number.isFinite(buildNumber)) fail(["Could not read buildNumber from lib/version.ts"]);
+  const profile = versionFile.match(/channel:\s*"(\w+)"/)?.[1];
+  if (!profile) fail(["Could not read channel from lib/version.ts"]);
+  // Its oldest commit seems to have set everything in it, the build number too.
+  if (git(["rev-parse", "--is-shallow-repository"]) === "true")
+    fail(["This clone has only a part of the history. Run `git fetch --unshallow` first."]);
+
+  const releaseCommit = commitOfBuild(buildNumber);
   if (!releaseCommit) {
     fail([
       `No commit sets \`buildNumber: ${buildNumber}\` in lib/version.ts.`,
@@ -224,8 +238,9 @@ async function main() {
   const buildLock = lockVersions(git(["show", `${releaseCommit}:yarn.lock`]));
   const packageJson = readJson(path.join(appRoot, "package.json"));
   const drift = [];
-  const now = await readNative(appRoot);
-  const built = await withTreeOf(releaseCommit, readNative);
+  const now = await readNative(appRoot, profile);
+  const built = await withTreeOf(releaseCommit, (root) => readNative(root, profile));
+  const asked = JSON.parse(git(["show", `${releaseCommit}:package.json`])).dependencies ?? {};
 
   // Also those that only another package asks for, such as expo-crypto.
   const native = Object.keys(packageJson.dependencies ?? {}).filter(isNativePackage);
@@ -234,7 +249,7 @@ async function main() {
     if (!fs.existsSync(installedPath)) continue;
     const installed = readJson(installedPath).version;
 
-    const inBuild = buildLock.get(name);
+    const inBuild = buildLock.get(`${name}@${asked[name]}`) ?? buildLock.get(name);
     if (!inBuild) {
       drift.push(
         `${name}: not present in build ${buildNumber} — it has no native code on the device`,

@@ -2059,16 +2059,20 @@ number, resets the OTA counter to 0, and updates native version files.
 
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes
 is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
-with the commit that set the build number, and refuses with the name of each difference:
+with the commit that last raised the build number to this one, and refuses with the name of each
+difference:
 
-- the version of every linked native package, also of those only another package asks for
-- the app config as Expo reads it, with its icons, except what only JavaScript, Android or the
-  website reads
+- the version of every linked native package, also of those only another package asks for, and
+  native modules in the app's own folders
+- the app config as Expo reads it, with its icons, except `extra`, `experiments` and the parts
+  for Android and the website
 - the files in `plugins/`, the native files in `patches/`, the settings of pods in
-  `package.json` and the iOS settings of the store builds in `eas.json`
+  `package.json`, and the iOS settings in `eas.json` of the profile the update is for
 
 It says nothing about a native package that is gone, as an update does without it, nor about the
-share extension, whose script an update leaves as it is on the phone.
+share extension, whose script an update leaves as it is on the phone. Look yourself at what Jiten
+does not use so far: `locales` in the app config, `react-native.config.js`, `cng-patches/`, a
+patch of Expo's own build tools, and variables or hooks for a build.
 
 The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignored, and
 the app and the page have to match. An OTA bundles this checkout, so both update
