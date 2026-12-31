@@ -222,7 +222,7 @@ export function isParticleBehindNoun(text: string, at: number): boolean {
 
 /**
  * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, そう|に. Behind each
- * of them taps were wrong in Tatoeba, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
+ * of them taps were wrong in Tatoeba or the books, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
  * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ふと|きがつく, ま|だけが,
  * ころ|ころと and いま|まにあう are none of them.
  */

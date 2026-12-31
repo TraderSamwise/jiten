@@ -3223,15 +3223,15 @@ before the last two mends (嫌味ったらしい and テニス部はいる); no 
 
 ### Behind a word that ends in kana too
 
-The rules above asked for a noun in kanji or katakana in front. Behind はず, 香り, するの and では the code did not see that a word ends, so the same junk stood there: 花 in はずはない, 害 in 香りがいい, 担う in 金持ちになった, 波動 in するのはどう.
+The rules above asked for a noun in kanji or katakana in front, or a pronoun, こと, もの, さん or ちゃん. Behind はず, 香り, するの and では the code did not see that a word ends, so the same junk stood there: 花 in はずはない, 害 in 香りがいい, 担う in 金持ちになった, 波動 in するのはどう.
 
 **A particle can also stand behind these**, and the word behind it is found as before:
 
-- the words of `WORDS_BEFORE_PARTICLE`, the の of するのは, the く of うまくは, 二つ and doubled adverbs, へとへと. The list is closed, and each word on it was counted, see below. とき is 時 only behind a verb, an adjective or の, and not in ふときがついた. Phrases with 気が stay whole, いないと|きがついた, except where 時 is what one says, ときがある and ときがたつ (`KI_GA_PHRASE`);
+- the words of `WORDS_BEFORE_PARTICLE`, the の of するのは, the く of うまくは, 二つ and doubled adverbs, へとへと. The list is closed, and each word on it was counted, see below. とき is 時 only at the start, or behind a verb, an adjective or の, and not in ふときがついた. Phrases with 気が stay whole, いないと|きがついた, except where 時 is what one says, ときがある, ときがない and ときがたつ (`KI_GA_PHRASE`);
 - a noun with kanji that the dictionary has, 香り, 見込み and 待ち合わせ (`maybeNounsBeforeParticle`). It is asked only where a particle and two kana follow, and once a tap;
 - for は and も, another particle or the て of a verb: ではまだ, よりはむしろ, 行ってはだめ.
 
-**No span begins inside such a word and ends in the word behind the particle** (`beginsInsideWordInFront`): 気配 in とき|は|いつも, 犬 in きれい|に|して, 野川 in する|の|が|わかった, 苦杯 in ぼく|は|いく. A phrase or a particle of the dictionary stays, でもありません, and so does a word where none that is known
+**No span begins inside such a word and ends in the word behind the particle** (`beginsInsideWordInFront`): 気配 in とき|は|いつも, 犬 in きれい|に|して, 野川 in する|の|が|わかった, 苦杯 in ぼく|は|いく. A phrase or a particle of the dictionary stays where it begins with the word in front or is written in kana, でもありません, and so does a word where none that is known
 stands behind the particle in it, くもり, のはら, のもう and きがえる. Without this rule the first one broke 30 places.
 
 **はいる is 入る behind all of these but の and a noun**: 窓からはいる, 早くはいります, 二つはいる and 奥にはいる. 全部はいらない and 入院はいりますか are は and 要る now, but not 荷物が全部はいらない and ここには全部はいらない, nor テニス部はいる.
@@ -3250,18 +3250,18 @@ stands behind the particle in it, くもり, のはら, のもう and きがえ�
 | A tap, median and slowest 5 %, Bocchan                                     | 6.6 / 12.0 ms | 6.9 / 12.8 ms |
 | the same, Tatoeba                                                          | 4.5 / 15.5 ms | 4.8 / 14.8 ms |
 
-None of the 9,726 places that were right is lost. In running text 54 of 40,840 taps change in 2,400 sentences of Tatoeba, 113 of 73,087 in as many of the books and 56 of 37,349 in Bocchan, where word mode is the same. All were read, and two are worse, 臥する below and 田の面 in 拵えだしたのももう. A tap asks 91.8 queries for 90.9 in
-Bocchan, and 82.2 for 81.5 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %. The text was counted before the last mends of とき; all 106 places in Tatoeba and the books with ときが, ときにな or だとき were tapped again, and none differs.
+None of the 9,726 places that were right is lost. In running text 54 of 40,840 taps change in 2,400 sentences of Tatoeba, 113 of 75,087 in as many of the books and 56 of 37,349 in Bocchan, where word mode is the same. All were read, and two are worse, 臥する below and 田の面 in 拵えだしたのももう. A tap asks 91.8 queries for 90.9 in
+Bocchan, and 82.2 for 81.5 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %. The text was counted before the last mends of とき and はいる. はいる behind 部 or 院 is not in the texts, and all 106 places in Tatoeba and the books with ときが, ときにな or だとき were tapped again, and none differs.
 
-Places mended behind the words of the list: きれい 42, はず 31, より 30, っぱなし 29, とき 23, ところ 20, つもり 19, いっぱい and ずぶぬれ 14, まま 13, どちら 7, だけ 6, まで 5, など 4 and から 3; behind する|の 196, く|は 37, doubled adverbs 26 and 二つ 16. そう is there for the books, 元気そうになった, where 5 of 51 change.
+Places mended behind the words of the list: きれい 42, はず 31, より 30, っぱなし 29, とき 23, ところ 20, つもり 19, いっぱい and ずぶぬれ 14, まま 13, どちら 7, だけ 6, まで 5, など 4 and から 3; behind する|の 196, く|は 37, doubled adverbs 26 and 二つ 16. そう is there for the books, 悲しそうになった, where 5 of 51 change.
 
 **Rejected:** ほど, ため, わけ, ほう, うち, ひとり, ふたり, みんな, ほとんど and よう on the list, as the count mends one place at most by each. And to refuse a span that begins inside the word in front whatever follows: it broke くもり, のもう, きもち and けが, which a reviewer found in dialogue written before the rule was known.
 
-**Accepted:** both readings are natural in 塾はいる, お知らせはいる and 荷物は全部はいります, which are は and 居る or 要る now. The が of 寝返りができぬ gives 臥する. In kana, 気になる and 気に入る behind と and a verb or
-adjective are 時 and に, だれか見てるときになる and すてきなときにいった, as in そのときになって, which is what the texts have. The のもう of 新しいのもうった is 飲む, as before.
+**Accepted:** both readings are natural in お知らせはいる and 荷物は全部はいります, which are は and 居る or 要る now. The が of 寝返りができぬ gives 臥する. In kana, 気になる and 気に入る behind と and a verb or
+adjective are 時 and に, だれか見てるときになる and おいしいときにいった, as in そのときになって, which is what the texts have. The のもう of 新しいのもうった is 飲む, as before.
 
 **Still wrong, as before**, counted in all of Tatoeba: 唸る in どうなった (45 of 60 sampled, of 74) and どうなる (59 of 60, of 73), 波動 with する in はどうする (20 of 50) and はどうした (7 of 60, of 256), 揉む in よりもむしろ (33 of 33) and てもむだ (14 of 14), とは言え in とはいえない (21 of 21) and
-目立つ in がだめだ (14 of 18). 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる.
+目立つ in がだめだった (14 of 18 with がだめ). 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
