@@ -185,6 +185,11 @@ describe.skipIf(!hasBothDbs)("a rare word that ends inside a common one", () => 
     ["[日本文化]に触れた。", ["日本 にほん", "文化 ぶんか"]],
     ["[字書]くの上手だね。", ["字 じ", "書く かく"]],
     ["[新税法案]を論じた。", ["新税 しんぜい", "法案 ほうあん"]],
+    ["[雨降]るらしいよ。", ["雨 あめ", "降る ふる"]],
+    ["まだ[雨降]っていない。", ["雨 あめ", "降っていない ふる"]],
+    ["[背高]いね。", ["背 せ", "高い たかい"]],
+    // 日本国 is a name too, and does not come back as one.
+    ["[日本国内]で売る。", ["日本 にほん", "国内 こくない"]],
   ])("is none: %s", async (sentence, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
       expect(await taps(sentence, lookup)).toEqual(expected);
@@ -196,6 +201,13 @@ describe.skipIf(!hasBothDbs)("a rare word that ends inside a common one", () => 
     ["[級友]たちと遊ぶ。", "級友 きゅうゆう"],
     ["寮の[門限]って何時？", "門限 もんげん"],
     ["[阿母]さんが来た。", "阿母 あぼ"],
+    // 書く, 長い, 痛みたい, 勢い and 住む only seem to begin there.
+    ["[申請書]ください。", "申請書 しんせいしょ"],
+    ["[番長]いる？", "番長 ばんちょう"],
+    ["[寮長]くんが来た。", "寮長 りょうちょう"],
+    ["[胃痛]みたいだ。", "胃痛 いつう"],
+    ["人が[多勢]いる。", "多勢 たぜい"],
+    ["ここに[永住]むりだよ。", "永住 えいじゅう"],
     // 瀕 alone is no word.
     ["[瀕死]者が出た。", "瀕死 ひんし"],
     // 今晩 is common, and stays though 晩ご飯 is as well.

@@ -1807,16 +1807,17 @@ export function applyFuriganaToHtml(
         if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
           continue;
 
+        // No word goes on over markup, so none cuts a name or a word there.
+        const plain = remaining.slice(0, LONGEST_SURFACE);
+        while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
+        if (!entry.isName && isRareWordCutByWord(surface, plain.join(""), furiganaMap)) continue;
+
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
             longestRejectedSurfaceChars = surfaceChars;
           }
           continue;
         }
-        // No word goes on over markup, so none cuts a name or a word there.
-        const plain = remaining.slice(0, LONGEST_SURFACE);
-        while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
-        if (!entry.isName && isRareWordCutByWord(surface, plain.join(""), furiganaMap)) continue;
         if (entry.isName) {
           const isShown = (word: string, found: FuriganaEntry) =>
             shouldShowFuriganaForSurface([...word], found, kanjiSet, settings);
@@ -1980,13 +1981,14 @@ function isCutFrom(
   word: string,
   text: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  mayEndAt: (to: number) => boolean = () => true,
 ): boolean {
   for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
     const entry = furiganaMap.get(text.slice(from, to));
     if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
     const behind = text.slice(word.length, to);
     // 発する does not cut 出発 in 出発する.
-    if (isParticleBehindSuffix(behind) || behind === "する") continue;
+    if (isParticleBehindSuffix(behind) || behind === "する" || !mayEndAt(to)) continue;
     // 期日 cuts no 後期 in 後期日程, where 日程 cuts it.
     if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
   }
@@ -1995,7 +1997,22 @@ function isCutFrom(
 
 /** する, すぎる, たち, そう and って behind a noun, which make no word of its last kanji: 産出しやすい, 級友たち, 門限って. */
 const GOES_ON_BEHIND_NOUN =
-  /^(?:し|する|すれ|すべ|すぎ|せ[ずぬよ]|達|たち|そう|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
+  /^(?:し|する|すれ|すべ|すぎ|せ[ずぬよ]|達|たち|そう|って(?![るたてきも来行]|な[いか]|い[るたてまな]|ほし))/;
+
+/**
+ * What stands right behind a noun in speech and looks like a verb with its last kanji, which has to reach further:
+ * 磨いた in 歯磨いた does, but not 病みたい in 仮病みたい nor 生まず in 学生まずい.
+ */
+const WORD_BEHIND_NOUN =
+  /^(?:くん(?![だで])|い(?:な[いか]|ただ)|みたい|みんな|よい|よく|まず|やすい|ついて|たくさん|いろいろ|きっと|ちが|か)/;
+/**
+ * What goes on behind a verb or adjective of one kana: 書く in 字書くの, 降る in 雨降るらしい and 長い in 気長い話, but not
+ * 書く in 申請書ください, 長い in 番長いる nor 住む in 居住むり.
+ */
+const BEHIND_PLAIN_FORM = new RegExp(
+  "^(?:[^ぁ-ゖ]|$|[のがをにはへともでかなやよねさわぞぜしん]|っ(?!ぱい|つい)|けど|けれ|だけ|だろ|まで|まえ|まま|より|ほど|ほう|" +
+    "くらい|ぐらい|ころ|ごろ|ため|たび|つもり|よう|そう|べき|べし|らし|みた|じゃ|わけ)",
+);
 
 /** Whether a word can be cut by the next one at all: not a count, 二時 in 二時間, which has rules of its own. */
 function mayBeCutByWord(word: string, text: string): boolean {
@@ -2019,8 +2036,13 @@ function isRareWordCutByWord(
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): boolean {
   if (furiganaMap.get(word)?.isCommonWord || !mayBeCutByWord(word, text)) return false;
+  const behind = text.slice(word.length);
+  const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
+  const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
+  const mayEndAt = (to: number) =>
+    to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
   for (let from = 1; from < word.length; from++)
-    if (furiganaMap.has(word.slice(0, from)) && isCutFrom(from, word, text, furiganaMap))
+    if (furiganaMap.has(word.slice(0, from)) && isCutFrom(from, word, text, furiganaMap, mayEndAt))
       return true;
   return false;
 }
@@ -2140,7 +2162,11 @@ export async function isNameCutOnPage(
   const words = await wordsOnPage(text, dictDb, extendedDb);
   const entry = words.get(name);
   const near = text.slice(0, LONGEST_SURFACE);
-  return !!entry?.isName && isNameCutByWord(name, near, entry, words, () => true);
+  if (!entry) return false;
+  // 日本国 of 日本国内 is a word to the page, and no name because it is cut.
+  return entry.isName
+    ? isNameCutByWord(name, near, entry, words, () => true)
+    : isRareWordCutByWord(name, near, words);
 }
 
 /** Whether a number, a count or a counter can be read so where it stands. Any other word can. */
