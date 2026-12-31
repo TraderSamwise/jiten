@@ -221,13 +221,13 @@ export function isParticleBehindNoun(text: string, at: number): boolean {
 }
 
 /**
- * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, よう|に. Behind each
+ * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, そう|に. Behind each
  * of them taps were wrong in Tatoeba, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
- * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ちょっと|き, ま|だけが and
- * ころ|ころと are none of them.
+ * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ちょっと|き, ま|だけが,
+ * ころ|ころと and いま|まにあう are none of them.
  */
 const WORDS_BEFORE_PARTICLE =
-  "はず|つもり|(?<!っ)とき|(?<!ろ)ところ|まま|よう|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
+  "はず|つもり|(?<!っ)とき|(?<!ろ)ところ|まま(?!にあ)|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
 const WORD_BEFORE_PARTICLE = new RegExp(
   `(?:(?<=[うくぐすつぬぶむるいただな])の|(?<=[ぁ-ゖ々㐀-鿿])く(?=[はも])|[一二三四五六七八九１-９]つ|` +
     `([ぁ-ゖ]{2})\\1|${WORDS_BEFORE_PARTICLE})(?=[はがもにでとの])`,
@@ -236,7 +236,7 @@ const WORD_BEFORE_PARTICLE = new RegExp(
 const LONGEST_BEFORE_PARTICLE = 4;
 
 /** は and も stand behind other particles and the て of a verb too: では, とは, 行っては. */
-const PARTICLE_BEFORE_HA = /[ぁ-ゖ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-９][でにとへて]$/;
+const PARTICLE_BEFORE_HA = /[ぁ-ゑんゔ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-９][でにとへて]$/;
 /** 入る, which stands behind all of these but の as it is, 窓からはいる, 早くはいります and 奥にはいる. */
 const HAIRU = /^はい(?:[るりっれろ]|ら(?!れな))/;
 

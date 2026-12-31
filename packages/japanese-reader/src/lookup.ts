@@ -2803,12 +2803,14 @@ const PLACE_TO_ENTER = new RegExp(
 const PERSON =
   /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|(?<!客)(?:さん|様)|ちゃん|くん|さま)$/;
 
+const NEEDS_NOT_ALL = /(?:^|[^\p{L}]|[はもうれ])[全一]部$|院$/u;
+
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
   if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
-  // 全部はいらない and 入院はいりますか, but テニス部はいる and テニス部はいりませんか.
-  if (/^はいらな/.test(span) && /(?<!に全)部$/.test(before)) return true;
-  if (/^はい(?:らな|りま[すせ])/.test(span) && /(?:(?<!に)[全一]部|院)$/.test(before)) return true;
+  // 全部はいらない and 入院はいりますか, but not 荷物が全部はいらない, nor テニス部はいる and テニス部はいりませんか.
+  if (/^はい(?:らな|りま[すせ])/.test(span) && NEEDS_NOT_ALL.test(before)) return true;
+  if (/^はいらな/.test(span) && /(?<![全一])部$/.test(before)) return true;
   return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
 }
 
@@ -2836,7 +2838,7 @@ interface WordBehindParticle {
   end: number;
   /** Whether it goes before a common word too, 担う in になった. */
   isUsual: boolean;
-  /** Where the word in front of the particle begins if that ends in kana, else where the particle stands. */
+  /** Where the word in front of the particle begins, if `startOfKanaBeforeParticle` or the dictionary has it, else the particle. */
   front: number;
 }
 const NO_WORD_BEHIND: WordBehindParticle = { end: 0, isUsual: false, front: Infinity };
@@ -3005,6 +3007,8 @@ async function tapOnce(
   const beginsInsideWordInFront = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span)) return false;
     const end = start + span.length;
+    // The one verb whose form looks like の and も: 早くのもうって, but するのもうまい.
+    if (span === "のもう" && /^(?:って|と|[よかぜねな])/.test(text.slice(end))) return false;
     for (let particle = start + 1; particle < end; particle++) {
       if (
         !/[はがもにでとの]/.test(text[particle]) ||
@@ -3012,17 +3016,17 @@ async function tapOnce(
       )
         continue;
       const word = await wordBehindParticle(particle);
-      const isSureOfFront = hasKanji(text.slice(word.front, particle));
       if (word.front > start || (word.end < end && !NI_AND_SURU.test(text.slice(particle))))
         continue;
       if (word.front === start && particle > start + 1 && end > particle + 1) continue;
+      const isSureOfFront = hasKanji(text.slice(word.front, particle));
       return !(await hasFormOf(
         span,
-        (entry, { word }) =>
+        (entry, form) =>
           isPhraseOrParticle(entry) ||
           (!isSureOfFront &&
             span.length > 2 &&
-            word === span &&
+            form.word === span &&
             entry.common &&
             entry.kana[0]?.text === span),
       ));
