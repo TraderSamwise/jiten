@@ -5844,7 +5844,11 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark and the particles の, は, が, を and へ. Behind や, も, と, で and に it stays
   only before a particle, です, から and the like: えきのビルにもさんがいあるよ loses it, and さんがくれっしゃ 山岳 there too. Right behind another word it is always
   lost, のぼってさんがいへ. So are 高いさんがく地帯 and 暗いせそう.
-- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
+- **さんがつ 三月 in お父さんがつくった** asks for both, a letter in front and behind it a form of つくる, つく, つかう, つかれる, つける, つれる and the like. So
+  ことしさんがつに, さんがつから and さんがつけっこん stay 三月. Neither stands in those texts, so it was tried on made-up sentences and those of a reviewer only.
+  Accepted: right behind a word, with no space, らいねんさんがつきます, さんがつくじら and さんがつかいた lose 三月. Not on the list, and 三月 as before: つよい,
+  つめたい, つまらない, つかむ, つむ, つとめる, つぎに and others in お父さんがつよい.
+- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
 ### 来る is read as the form on the page
