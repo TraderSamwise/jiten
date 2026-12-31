@@ -81,8 +81,8 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
   ];
 }
 
-/** Words that the JLPT list has as N4, before 胸 and 写生 in kana, though they are far rarer. */
-const RARER_THAN_LISTED = new Set(["棟", "射精"]);
+/** Words that the JLPT list has as easier than 胸, 写生, 舞台 and 首相, though each is by far the rarer. */
+const RARER_THAN_LISTED = new Set(["棟", "射精", "部隊", "殊勝"]);
 
 /**
  * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
@@ -92,10 +92,10 @@ const RARER_THAN_LISTED = new Set(["棟", "射精"]);
 function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
   const [spelling] = entry.kanji;
   if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
-  if (!entry.senses[0]?.partOfSpeech?.some((tag) => NOUN.test(tag))) return null;
-  const takesSuru = entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("vs"));
+  const tags = entry.senses[0]?.partOfSpeech;
+  if (!tags?.some((tag) => NOUN.test(tag))) return null;
   const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
-  return [Number(isInflected && takesSuru), level];
+  return [Number(isInflected && tags.includes("vs")), level];
 }
 
 /**

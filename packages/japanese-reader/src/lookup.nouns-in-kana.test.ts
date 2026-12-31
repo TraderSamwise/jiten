@@ -79,8 +79,12 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     ["ぜんぶ食べた。", "全部"],
     ["むねがどきどきした。", "胸"],
     ["しゃせいをする。", "写生"],
+    ["ぶたいで歌う。", "舞台"],
+    ["しゅしょうが来た。", "首相"],
     ["ホールで歌う。", "ホール"],
     ["げんしょうした。", "減少"],
+    // 相対 takes する in a later sense only.
+    ["そうたいした。", "早退"],
   ])("%s is first %s", async (text, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset]) {
       const before = "彼は来た。";
@@ -127,14 +131,13 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     expect(spelled(found.entries)[0]).not.toBe("手");
   });
 
-  /** The word that went first before is the second: 蕎麦, 咳, 都市, 飴, 家事 and 舞台 are accepted losses. */
+  /** The word that went first before is the second: 蕎麦, 咳, 都市, 飴 and 家事 are accepted losses. */
   it.each([
     ["そば", "側", "蕎麦"],
     ["せき", "席", "咳"],
     ["とし", "年", "都市"],
     ["あめ", "雨", "飴"],
     ["かじ", "火事", "家事"],
-    ["ぶたい", "部隊", "舞台"],
     ["はし", "橋", "箸"],
     ["かみ", "紙", "髪"],
   ])("shows both words of %s, first %s and then %s", async (kana, first, second) => {
