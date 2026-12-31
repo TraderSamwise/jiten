@@ -1,6 +1,7 @@
 /**
- * What becomes of the data on a phone when somebody signs in or up on it: the real app shell, auth
- * pages and sync, with a `Modal` that iOS refuses as long as the sheet of the auth page is there.
+ * What becomes of the data on a phone when somebody signs in or up on it, and when the app is opened
+ * again: the real app shell, auth pages and sync, with a `Modal` that iOS refuses as long as the
+ * sheet of the auth page is there.
  *
  * @vitest-environment jsdom
  */
@@ -9,6 +10,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import { getDataOwner, setDataOwner } from "@/db/data-owner";
+import { CLOUD_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
+import { getSyncMeta, setSyncMeta } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
@@ -24,6 +27,8 @@ const LONG = { timeout: 5_000 };
 const h = vi.hoisted(() => ({
   page: "sign-up",
   user: null as string | null,
+  /** Whether Clerk has answered yet. */
+  isLoaded: true,
   tell: new Set<() => void>(),
   subscribe: (tell: () => void) => (h.tell.add(tell), () => void h.tell.delete(tell)),
   pages: {} as Record<string, React.ComponentType>,
@@ -61,7 +66,9 @@ vi.mock("@clerk/clerk-expo", () => {
         if (!h.canSignOut) throw new Error("no answer");
         set({ user: null });
       };
-      return { isLoaded: true, isSignedIn: !!userId, userId, signOut, getToken: async () => "t" };
+      const isLoaded = useSyncExternalStore(h.subscribe, () => h.isLoaded);
+      const known = isLoaded ? userId : undefined;
+      return { isLoaded, isSignedIn: !!known, userId: known, signOut, getToken: async () => "t" };
     },
     useUser: () => ({ user: null }),
     useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
@@ -226,6 +233,7 @@ beforeEach(async () => {
   await addBook(cloudDb, "from the cloud");
   Object.assign(h, {
     user: null,
+    isLoaded: true,
     isSheetUp: true,
     asked: [],
     cloud: cloudFor(cloudDb),
@@ -241,17 +249,21 @@ afterEach(async () => {
   cloudDb.close();
 });
 
+async function openApp(page: string) {
+  h.page = page;
+  h.pages = {
+    "sign-in": (await import("@/app/sign-in")).default,
+    "sign-up": (await import("@/app/sign-up")).default,
+    "(tabs)": Library,
+  };
+  const { default: RootLayout } = await import("@/app/_layout");
+  render(<RootLayout />);
+}
+
 describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
   /** Through the page, up to the moment Clerk says who it is. */
   async function enter() {
-    h.page = page;
-    h.pages = {
-      "sign-in": (await import("@/app/sign-in")).default,
-      "sign-up": (await import("@/app/sign-up")).default,
-      "(tabs)": Library,
-    };
-    const { default: RootLayout } = await import("@/app/_layout");
-    render(<RootLayout />);
+    await openApp(page);
     await passed(100);
     await press(page === "sign-up" ? "Sign Up" : "Sign In");
     if (page === "sign-up") {
@@ -368,4 +380,90 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
       expect(await getDataOwner(device)).toBe("ben");
     });
   });
+});
+
+describe("when the app is opened on a phone whose data is the account's", () => {
+  /** Of what is synced, each row whole. */
+  const all = async (db: typeof device) =>
+    Object.fromEntries(
+      await Promise.all(
+        [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES].map(async ({ name }) => {
+          const rows = await db.getAllAsync<object>(`SELECT * FROM ${name}`);
+          return [name, rows.map((row) => JSON.stringify(row)).sort()];
+        }),
+      ),
+    );
+  const SYNCED_AT = "last_sync_completed_at";
+  const LONG_AGO = "2026-01-02T00:00:00.000Z";
+  const hasSynced = () =>
+    waitFor(async () => expect(await getSyncMeta(device, SYNCED_AT)).not.toBe(LONG_AGO), LONG);
+  const OWN = "Library: from the cloud, from the phone";
+  /** Whatever was on the screen since the app was opened. */
+  let seen: Set<string>;
+  const watcher = new MutationObserver(() => seen.add(question() ?? library() ?? "nothing"));
+  async function openAgain(clerk: { isLoaded: boolean }) {
+    cleanup();
+    await passed(50);
+    await setSyncMeta(device, SYNCED_AT, LONG_AGO);
+    set({ user: "ann", isSheetUp: false, asked: [], ...clerk });
+    seen = new Set();
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await openApp("(tabs)");
+  }
+
+  beforeEach(async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    await addBook(device, "from the phone");
+    await device.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+      [...["list", "of the phone"], ...[at, at]],
+    );
+    await device.runAsync(
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('card', 'list', 1, ?, 3, 5, 1, 3, 4, 1, 2, ?, ?)`,
+      [at, at, at],
+    );
+    set({ user: "ann", isSheetUp: false });
+    await openApp("(tabs)");
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    await press("Merge");
+    await waitFor(() => expect(library()).toBe(OWN), LONG);
+    await waitFor(async () => expect(await books(cloudDb)).toHaveLength(2), LONG);
+    await waitFor(async () => expect(await getSyncMeta(device, SYNCED_AT)).toBeTruthy(), LONG);
+  });
+  afterEach(() => watcher.disconnect());
+
+  it("asks nothing, and leaves every row as it was here and in the cloud, twice over", async () => {
+    const [here, there] = [await all(device), await all(cloudDb)];
+    expect([here.srs_cards, there.srs_cards].map((rows) => rows.length)).toEqual([1, 1]);
+    for (let start = 0; start < 2; start++) {
+      await openAgain({ isLoaded: true });
+      await waitFor(() => expect(library()).toBe(OWN));
+      await hasSynced();
+      expect([...seen].sort()).toEqual([OWN, "Loading"]);
+      expect(h.asked).toEqual([]);
+      expect(await all(device)).toEqual(here);
+      expect(await all(cloudDb)).toEqual(there);
+    }
+  });
+
+  it("shows the data after 5 seconds if Clerk has not answered, and once it does", async () => {
+    const [here, there] = [await all(device), await all(cloudDb)];
+    await openAgain({ isLoaded: false });
+    await passed(1_000);
+    expect(library()).toBeUndefined();
+    await waitFor(() => expect(library()).toBe(OWN), { timeout: 6_000 });
+    await passed(500);
+    expect(await getSyncMeta(device, SYNCED_AT)).toBe(LONG_AGO);
+
+    await act(async () => set({ isLoaded: true }));
+    await hasSynced();
+    await waitFor(() => expect(library()).toBe(OWN));
+    expect([...seen].sort()).toEqual([OWN, "Loading", "nothing"]);
+    expect(h.asked).toEqual([]);
+    expect(await getDataOwner(device)).toBe("ann");
+    expect(await all(device)).toEqual(here);
+    expect(await all(cloudDb)).toEqual(there);
+  }, 20_000);
 });
