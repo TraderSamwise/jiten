@@ -36,6 +36,7 @@ describe("what stands in front of a kanji", () => {
     彼女: "pronoun",
     僕: "pronoun",
     吾: "pronoun",
+    後: "adverb",
     会議: "word",
     昨日: "adverb",
     その日: "word",
@@ -59,6 +60,8 @@ describe("what stands in front of a kanji", () => {
     ["勤務時間", "noun"],
     ["昨日", "adverb"],
     ["鈴木", null],
+    ["式後", "adverb"],
+    ["山中", null],
     ["田中", null],
     ["今", "adverb"],
     ["夜中", "adverb"],
@@ -133,6 +136,13 @@ describe("what stands in front of a kanji", () => {
 
 describe("what stands in front of 君", () => {
   const words: Record<string, FrontKind> = {
+    行中: "rare",
+    日越: "rare",
+    み中: "rare",
+    末: "word",
+    後: "adverb",
+    旅行: "word",
+    二十: "word",
     中: "adverb",
     前: "adverb",
     又: "adverb",
@@ -181,6 +191,16 @@ describe("what stands in front of 君", () => {
     ["は今", "adverb"],
     ["食事前", "adverb"],
     ["その日", "adverb"],
+    ["今日山中", "noun"],
+    ["昨日越前", "noun"],
+    ["旅行中", "adverb"],
+    ["昼休み中", "adverb"],
+    ["は式後", "adverb"],
+    ["広末", "noun"],
+    ["昨日俺", "pronoun"],
+    ["正直俺", "pronoun"],
+    ["多分今", "adverb"],
+    ["は二十", null],
     ["は五", null],
     ["三人", null],
     ["三時間", null],
@@ -192,6 +212,7 @@ describe("what stands in front of 君", () => {
   it("begins no word with the end of a name", () => {
     expect(isNameAndKun("太", "郎君")).toBe(true);
     expect(isNameAndKun("、", "郎君")).toBe(false);
+    expect(isNameAndKun("𠮷", "夫君")).toBe(true);
     expect(isNameAndKun("御", "夫君")).toBe(false);
     expect(isNameAndKun("学生", "諸君")).toBe(false);
     expect(isNameAndKun("", "博君", true)).toBe(true);
@@ -372,6 +393,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["人の|中の人だ。", "中の人 なかのひと"],
     ["昨日|君たちに会った。", "君たち きみたち"],
     ["僕|君たちを忘れない。", "君たち きみたち"],
+    ["結局私|君たちに会えた。", "君たち きみたち"],
     ["彼女|時には厳しい。", "時には ときには"],
     ["お電話|下さい。", "下さい ください"],
     ["この説明、意味|分からないよ。", "分からない わかる"],

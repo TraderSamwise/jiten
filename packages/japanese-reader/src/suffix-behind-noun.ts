@@ -110,57 +110,62 @@ export function wordsInFrontOfKanji(before: string): string[] {
   return Array.from({ length: longest }, (_, i) => before.slice(i - longest));
 }
 
+type KindOf = (word: string) => FrontKind | null;
+
+/** The two kanji of which the second begins a word of two at the end, 旅行 in 旅行中. */
+export const wordAcross = (before: string): string =>
+  /\p{Script=Han}{3}$/u.test(before) ? before.slice(-3, -1) : "";
+
 const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
 
 /**
  * Whether a name ends like a time: two kanji that are in no word together, 田中, or in one that is not common, 山中 and
- * 越前. 正月, 元日 and 食後 are common, and so are three names.
+ * 越前. 正月, 元日 and 食後 are common, and so are three names. 行中 is no name in 旅行中, as 旅行 is the word there.
  */
-function isNameLikeTime(before: string, word: string, kind: FrontKind | null): boolean {
-  if (!/[中日月秋前後末]$/.test(word) || !TWO_KANJI.test(before)) return false;
-  return word.length === 1 || kind === "rare" || /^(?:望月|野中|朝日)$/.test(word);
+function isNameLikeTime(before: string, word: string, kindOf: KindOf): boolean {
+  if (word.length === 1) return /[中日月秋末]/.test(word) && TWO_KANJI.test(before);
+  if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word)) return false;
+  if (!["rare", null].includes(kindOf(wordAcross(before)))) return false;
+  return kindOf(word) === "rare" || /^(?:望月|野中|朝日)$/.test(word);
 }
 
 /** 吾 is one too, but mostly the end of a name, 健吾君. */
 const isPronoun = (word: string, kind: FrontKind | null) =>
   kind === "pronoun" && (word.length > 1 || /[僕俺私彼誰]/.test(word));
 
-/** What 君 is きみ behind though it has no tag of an adverb: 皆君, 食事前君, 晩ご飯何君が and 本当君は. */
-const BEFORE_KIMI = /(?:(?<!\p{Script=Han})[皆次]|[前後末何数幾]|最初|本当)$/u;
+/** What 君 is きみ behind, tagged as an adverb or not: 今君, 皆君, 食事前君, 晩ご飯何君が and 本当君は. But not 健次君. */
+const BEFORE_KIMI = /(?:(?<!\p{Script=Han})次|[今昔昼皆又亦只前後末何数幾]|最初|本当|唯一)$/u;
 /** Adverbs of one kanji that are given names. */
 const NAME_AND_ADVERB = /^[誠純実真凛凜直尚]$/;
 
 /**
  * 君 is くん behind any kanji, as names are in no dictionary of words, 浩之, or end in a word that is another one there,
- * 健一 and 竹内. But not behind what stands alone, 昨日君, or a number that no kanji is in front of.
+ * 健一 and 竹内. But not behind what stands alone, 昨日君, or a number that no other kanji is in front of, 二十君.
  */
-function frontOfKun(before: string, word: string, kind: FrontKind | null): Front {
-  if (isNameLikeTime(before, word, kind)) return "noun";
+function frontOfKun(before: string, word: string, kindOf: KindOf): Front {
+  if (isNameLikeTime(before, word, kindOf)) return "noun";
   if (BEFORE_KIMI.test(before) || TIME_OR_MEASURE.test(before)) return "adverb";
-  const isWhole = word.length > 1 || !/\p{Script=Han}.$/u.test(before);
-  if (isWhole && kind === "adverb" && !NAME_AND_ADVERB.test(word)) return "adverb";
-  if (isWhole && isPronoun(word, kind)) return "pronoun";
-  if (word.length > 1) return countOf(word) ? null : "noun";
+  const kind = kindOf(word);
+  if (isPronoun(word, kind)) return "pronoun";
+  const mayEndName = word.length === 1 && /\p{Script=Han}.$/u.test(before);
+  if (kind === "adverb" && !mayEndName && !NAME_AND_ADVERB.test(word)) return "adverb";
+  if (countOf(word)) return null;
   const beforeNumber = [...before].reverse().find((char) => !isOfNumber(char)) ?? "";
   return /\p{Script=Han}/u.test(beforeNumber) ? "noun" : null;
 }
 
-export function frontOfKanji(
-  before: string,
-  kanji: string,
-  kindOf: (word: string) => FrontKind | null,
-): Front {
+export function frontOfKanji(before: string, kanji: string, kindOf: KindOf): Front {
   const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null) ?? "";
   const kind = kindOf(word);
   if (kanji === "君" && /\p{Script=Han}$/u.test(before) && !LENGTH_OF_TIME.test(before))
-    return frontOfKun(before, word, kind);
+    return frontOfKun(before, word, kindOf);
   if (isOfNumber(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
   // One katakana is a particle in old texts, 二時ノ間ニ.
   const [katakana = ""] = KATAKANA_IN_FRONT.exec(before) ?? [];
   if (COUNT_IN_KATAKANA.test(before)) return "count";
   if (katakana) return katakana.length > 1 ? "noun" : null;
   if (!word) return null;
-  if (word.length === 1 && isNameLikeTime(before, word, kind)) return null;
+  if (/^[中日月秋]$/.test(word) && TWO_KANJI.test(before)) return null;
   if (kind === "adverb") return "adverb";
   if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;
@@ -174,7 +179,7 @@ const END_OF_NAME_AND_KUN = /(?!御)\p{Script=Han}[郎夫二美人明大忠仁�
 /** Whether a word is only the end of a name and 君, or a name one and 君: nobody was seen with ひろきみ for 博君. */
 export function isNameAndKun(before: string, word: string, isName = false): boolean {
   if (word.length !== 2 || word[1] !== "君") return false;
-  return isName ? !/[淀犬]/.test(word) : END_OF_NAME_AND_KUN.test(before.slice(-1) + word);
+  return isName ? !/[淀犬]/.test(word) : END_OF_NAME_AND_KUN.test(before + word);
 }
 
 function isSuffixBehind(front: Front, kanji: string): boolean {
