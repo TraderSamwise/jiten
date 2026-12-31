@@ -180,10 +180,10 @@ beforeEach(async () => {
     vi.spyOn(console, level).mockImplementation(() => {});
   Object.assign(device, { onWifi: true, downloads: [], undeletable: "", open: [], alerts: [] });
   device.free = Infinity;
-  device.refusals = [];
   device.whileDownloading = async () => {};
   device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
   device.reloads = 0;
+  device.refusals = [];
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
