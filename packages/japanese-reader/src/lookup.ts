@@ -392,8 +392,14 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   return score;
 }
 
-/** する right behind a noun, in げんしょう|しつつ and a drag over げんしょう of げんしょうした. Not しか, したがって and すべて. */
-const SURU_BEHIND = /^(?:し(?![かもん]|たが[っい])|す(?:る|れ|べき)|さ[せれ]|せ[ずぬよ]|でき|出来)/;
+/**
+ * する right behind a noun, in げんしょう|しつつ and a drag over げんしょう of げんしょうした. Its forms are named, as many
+ * words begin like them: 仕事 in きのうしごと, 試験 in らいしゅうしけん. できた is left out for きのうできたパン.
+ */
+const SURU_BEHIND = new RegExp(
+  "^(?:し(?:た(?!が[っい])|て|な[いかがくけさ]|ま[すしせく]|よう|ろ(?![いくかをのは])|ちゃ|と[くい]|つつ|はじめ|始め|つづけ|続け|" +
+    "すぎ|過ぎ|やす|にく|そう|か[けね])|する(?!ど)|すれば|すべ[きくし]|さ[せれ]|せ(?:[ずぬよね]|ざる))",
+);
 
 function sortEntriesForMatchedSurface(
   entries: ReaderDictEntry[],

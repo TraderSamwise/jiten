@@ -109,6 +109,7 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     ["が起きた。", "現象"],
     ["しか見えない。", "現象"],
     ["すべてを見た。", "現象"],
+    ["しごとを見た。", "現象"],
   ])(
     "げんしょう before %s is first %s, in a tap and in a drag over the noun",
     async (after, first) => {
@@ -122,6 +123,27 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
       expect(spelled(dragged[0])[0]).toBe(first);
     },
   );
+
+  // Words that begin like a form of する, in a text without kanji.
+  it.each([
+    ["きのう", "しごとでつかれた。", "昨日"],
+    ["きのう", "しゅくだいをしました。", "昨日"],
+    ["きのう", "しちじにおきた。", "昨日"],
+    ["らいしゅう", "しけんがあります。", "来週"],
+    ["らいしゅう", "しゅっぱつします。", "来週"],
+    ["せんせい", "しずかにあるいていた。", "先生"],
+    ["せんせい", "しゃしんをとって。", "先生"],
+    ["せんしゅう", "しょうがっこうへいった。", "先週"],
+  ])("%s before %s is first %s, in a tap and in a drag", async (noun, after, first) => {
+    const [found] = await autoLookupWithOffset(noun + after, 0, dict, ext);
+    expect([found.matchedText, spelled(found.entries)[0]]).toEqual([noun, first]);
+    const dragged: ReaderDictEntry[][] = [];
+    await selectionLookup(noun, dict, ({ entries }) => dragged.push(entries), {
+      suffix: after,
+      extendedDb: ext,
+    });
+    expect(spelled(dragged[0])[0]).toBe(first);
+  });
 
   it("leaves one kana alone, which is seldom a noun", async () => {
     const first = async (text: string, at: number) =>
