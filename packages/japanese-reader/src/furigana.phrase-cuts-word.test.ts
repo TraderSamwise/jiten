@@ -58,12 +58,12 @@ const settings = {
   ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
 };
 
-/** The page with each reading in brackets behind its kanji. */
+/** The page with the reading of each word in brackets behind its kanji. */
 async function page(html: string) {
   const readings = await resolveFuriganaBatch(extractSurfacesFromHtml(html, kanji), dict, null);
   return applyFuriganaToHtml(html, new Map(Object.entries(readings)), kanji, settings).replace(
-    /<ruby>(.*?)<rt>(.*?)<\/rt><\/ruby>/g,
-    "$1($2)",
+    /<ruby(?: data-front="(.*?)")?>(.*?)<rt>(.*?)<\/rt><\/ruby>/g,
+    (_ruby, front = "", kanji, reading) => `${kanji}(${front}${reading})`,
   );
 }
 

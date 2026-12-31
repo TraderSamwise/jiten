@@ -26,6 +26,18 @@ describe("setBookmarkHighlights", () => {
     expect(state.pageEl!.innerHTML).not.toContain('<span class="bookmarked-word">りはつ</span>');
   });
 
+  it("paints the whole word where the reading is over its kanji only", () => {
+    setPageHtml('<p>お<ruby data-front="お">金<rt>かね</rt></ruby>は</p>');
+
+    setBookmarkHighlights({ version: "1", runs: [{ run: "お金は", spans: [[0, 2]] }] });
+
+    const painted = state.pageEl!.querySelectorAll(".bookmarked-word");
+    expect(Array.from(painted, (span) => [span.textContent, span.className])).toEqual([
+      ["お", "bookmarked-word bookmarked-word-start"],
+      ["金", "bookmarked-word bookmarked-word-end"],
+    ]);
+  });
+
   it("paints a run through the brackets Aozora's ruby hides", () => {
     setPageHtml("<ruby><rb>親譲</rb><rp>（</rp><rt>おやゆず</rt><rp>）</rp></ruby>りの");
 
