@@ -2775,14 +2775,15 @@ Ten kanji are words behind a noun, though tagged as suffixes, and stay what they
 2026-12-31, JTN-276, on top of the section above. 部屋中 and アメリカ中 had ちゅう, as 会議中 has, 冬中 and 来月中 なか, and a tap on 帰国後に answered のちに. 田中君 had
 きみ, as 中 is a time to the rule. In `suffix-behind-noun.ts`:
 
-- **中 is じゅう behind a closed list of places and groups**, `ALL_OVER`, and behind 夏 and 冬. Nothing in the dictionary marks a place, and ちゅう is right behind
+- **中 is じゅう behind a closed list of places and groups**, `ALL_OVER`, and behind 夏 and 冬. 店, 城, 村, 夏 and 冬 only alone: 開店中, 籠城中 and 越冬中 are ちゅう. Nothing in the dictionary marks a place, and ちゅう is right behind
   the other nouns. The list holds what the texts have, and 店, 病院, 台所, 近所, 家族 and ビル from the everyday sentences below.
-- **中 is ちゅう behind other times**: 近日中, 来月中, 数日中.
-- **中 has no kana of its own behind a noun** on the page: 休暇中には had なか for 中には, and 旅行中ずっと あた for a form of 中る.
+- **中 is ちゅう behind times that have a length**: 近日中, 来月中, 数日中. Not 昨日 and 毎日, as in 昨日中に入った a particle is dropped.
+- **中 has no kana of its own behind a noun** on the page: 休暇中には had なか for 中には, and 旅行中ずっと あた for a form of 中る. But 中ごろ, 中ほど
+  and 中だるみ are words, 八月中ごろ.
 - **夏中 is なつじゅう**, the second entry, and not げちゅう, of monks (`USUAL_READING`).
 - **後に is ご and に** on a tap and in a drag behind a noun, as it was behind 二日. 荷物後で stays あとで.
-- **君 behind a lone 中, 日, 月 or 秋**, or a noun of two kanji that ends so and is no adverb, is くん: 田中君, 山中君 and 春日君, with names off and on. But
-  今君が, 昨日君に and 正月君は are きみ.
+- **君 behind a name that ends like a time** is くん: two kanji that are no word and end in 中, 日, 月 or 秋, 田中君 and 竹中君, and nine that are words too,
+  山中君 and 春日君, with names off and on. But 今君が, 雨の中君が, あの日君に, 会議中君は and 元日君は are きみ.
 - **會議中** is ちゅう on a tap too: the word in front is looked up in the forms of today, as on the page.
 
 | population, each place read                                          | taps changed | furigana changed | worse |
@@ -2795,7 +2796,8 @@ In 4 of the 36 the index has じゅう and the page now ちゅう, ３日中, �
 the texts has 山中君, 春日君 or another such name, and behind the times of these texts, 昨日 and その時, 君 is きみ everywhere, as before.
 
 **98 everyday sentences** by a reader who had not seen the rule: none is worse. A tap is right in 84, 70 before, and the furigana in 88, 71 before. Six words of
-the list come from them, so this flatters it: without those it was nine better.
+the list come from them, so this flatters it: without those the tap is 8 better and the furigana 11. The reader's further sentences found 開店中, 八月中ごろ,
+昨日中に入った and 雨の中君 worse in the first version, and none of them is now.
 
 **Rejected or left, with the numbers, so that nobody counts them again:**
 

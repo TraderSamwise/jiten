@@ -20,14 +20,15 @@ const STANDS_ALONE = /^(adv|adv-to|conj)$/;
 const NO_SUFFIX = /[味女男日場袋御表裏重]/;
 /**
  * What 中 is じゅう all over, 部屋中 and 夏中. No tag of the dictionary marks a place, and behind the other nouns ちゅう is
- * meant, 休暇中 and 空気中, so these are the ones that the counted texts and a list of everyday sentences have.
+ * meant, 休暇中 and 空気中, so these are the ones that the counted texts and a list of everyday sentences have. One
+ * kanji has to stand alone: 開店中, 籠城中 and 越冬中 are ちゅう.
  */
 const ALL_OVER = new RegExp(
-  "(?:部屋|村|学校|会社|クラス|城|屋敷|長屋|公園|店|病院|台所|近所|家族|ビル|江戸|東京|大阪|京都|" +
-    "アメリカ|ヨーロッパ|イギリス|ドイツ|パリ|ロンドン|夏|冬)$",
+  "(?:部屋|学校|会社|クラス|屋敷|長屋|公園|病院|台所|近所|家族|ビル|江戸|東京|大阪|京都|" +
+    "アメリカ|ヨーロッパ|イギリス|ドイツ|パリ|ロンドン|(?<![々\\u4e00-\\u9fff])[村城店夏冬])$",
 );
-/** Words of time that 中 is ちゅう behind, though they stand by themselves: 近日中, 来月中 and 数日中. */
-const WITHIN_TIME = /(?:[日週月年]|期間)$/;
+/** Words of time that 中 is ちゅう behind, though they stand by themselves: 近日中 and 来月中. Not 昨日, in 昨日中に入った. */
+const WITHIN_TIME = /(?:近日|明日|[今来先翌][週月年]|昨年|期間)$/;
 const LONGEST_FRONT = 8;
 
 const isTagged = ({ senses }: ReadWord, tag: RegExp) =>
@@ -89,8 +90,9 @@ const COUNT_IN_KATAKANA = /[0-9０-９〇一二三四五六七八九十百千万
 const COUNT_IN_OLD_UNITS = /^[〇一二三四五六七八九十百千万何数幾]+[尺寸段歩丁]$/;
 /** What is a suffix behind a count as well, ２ページ分, 五人中, 一区間 and 百円札, but not 上 in ５メートル上. */
 const SUFFIX_OF_COUNT = /[分中間札]/;
-/** The end of a name though it is a time as well: 中 of 田中, 山中 and 春日. Not 正月 and 休日. */
-const END_OF_NAME = /^(?:(?!正月|[休平祝]日)[\u4e00-\u9fff])?[中日月秋]$/;
+/** Names of two kanji that end like a time. Those of the first kind are no words, 田中, and the others are, 山中. */
+const NAME_LIKE_TIME = /(?:^|[^々\u4e00-\u9fff])[々\u4e00-\u9fff][中日月秋]$/;
+const NAME_AND_WORD = /^(?:山中|春日|朝日|望月|葉月|皐月|如月|秋月|千秋)$/;
 
 /** What stands right in front of a kanji: a noun, the end of a name, 木 of 鈴木, a count or an adverb. */
 export type Front = "noun" | "kanji" | "count" | "adverb" | null;
@@ -114,7 +116,8 @@ export function frontOfKanji(
   const word = wordsInFrontOfKanji(before).find((front) => kindOf(front) !== null);
   if (!word) return null;
   const isAdverb = kindOf(word) === "adverb";
-  if (END_OF_NAME.test(word) && (word.length === 1 || !isAdverb)) return "kanji";
+  const isName = word.length === 1 ? NAME_LIKE_TIME.test(before) : NAME_AND_WORD.test(word);
+  if (isName) return "kanji";
   if (isAdverb) return "adverb";
   if (countOf(word) || COUNT_IN_OLD_UNITS.test(word)) return "count";
   if (TIME_OR_MEASURE.test(word)) return null;

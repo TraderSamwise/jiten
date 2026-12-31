@@ -1944,7 +1944,7 @@ interface TailOfCount {
   kanjiLength: number;
   reading: string;
   entry: FuriganaEntry;
-  /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. */
+  /** Whether no kana behind it is of its word, 中には and 中ず in 休暇中には and 旅行中ずっと. But 中ごろ is one. */
   isWithoutKana?: boolean;
 }
 
@@ -1999,8 +1999,9 @@ function tailOfNoun(
 
 /** Whether the tail goes before the word `chars`: 後 before 後に, のちに, but not before 後半. */
 function goesBefore({ length, isWithoutKana }: TailOfCount, chars: string[]): boolean {
-  if (isWithoutKana && /^[ぁ-ん]+$/.test(chars.slice(length).join(""))) return true;
-  return chars.length <= length || isParticleBehindSuffix(chars.slice(length).join(""));
+  const kana = chars.slice(length).join("");
+  if (isWithoutKana && /^(?!ごろ|ほど|だるみ)[ぁ-ん]+$/.test(kana)) return true;
+  return chars.length <= length || isParticleBehindSuffix(kana);
 }
 
 /**

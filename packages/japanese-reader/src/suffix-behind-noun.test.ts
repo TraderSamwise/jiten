@@ -53,6 +53,8 @@ describe("what stands in front of a kanji", () => {
     ["山中", "kanji"],
     ["今", "adverb"],
     ["夜中", "adverb"],
+    ["雨の中", "adverb"],
+    ["会議中", "adverb"],
     ["正月", null],
     ["その日", null],
     ["三時間", null],
@@ -174,6 +176,9 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["正月|店は閉まる。", "みせ"],
     ["正月|君は来た。", "きみ"],
     ["午前中|君は寝ていた。", "きみ"],
+    ["人混みの中|君を見つけた。", "きみ"],
+    ["あの日|君に会わなければ。", "きみ"],
+    ["元日|君は何をしていた。", "きみ"],
   ])("is the usual word behind an adverb or a time: %s", expectBoth);
 
   it.each([
@@ -206,6 +211,9 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["この冬|中、雪だった。", "じゅう"],
     ["来月|中、休みます。", "ちゅう"],
     ["休暇|中に会う。", "ちゅう"],
+    ["ただいま開店|中です。", "ちゅう"],
+    ["越冬|中のツバメを見た。", "ちゅう"],
+    ["昨日|中に入った。", "なか"],
   ])("中 is じゅう all over a place or a season, and else ちゅう: %s", async (marked, reading) => {
     const ruby = `<ruby>中<rt>${reading}</rt></ruby>`;
     for (const names of [false, true]) expect(await page(marked, names)).toContain(ruby);
@@ -223,6 +231,8 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     expect(await page("休暇|中には会えない。")).toContain(`${ruby}には`);
     expect(await page("旅行|中ずっと寝た。")).toContain(`${ruby}ずっと`);
     expect(await page("箱の|中には何もない。")).toContain("<rt>なか</rt>");
+    for (const text of ["来月|中ごろに引っ越す。", "商店街|中ほどにある。", "後半|中だるみした。"])
+      expect(await page(text)).toContain("<ruby>中<rt>なか</rt></ruby>");
   });
 
   it("後に is ご and に on a tap behind a noun, as on the page", async () => {
