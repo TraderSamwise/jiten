@@ -2272,6 +2272,42 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 
 **Accepted:** all 14 are lost, among them the given names と志, と志子, と志江, と女子, と美, に子, に奈, の利, で実 and で美.
 
+### With names on, a number and a counter is a count unless people were seen with it
+
+何本 was なにもと, 数本 かずもと, 三軒 the surname さんけん and 二羽 ふたば (JTN-273). The table of names has 1,141 that are a number, 数, 何 or 幾 and a
+counter, and 783 of them won on a page, 724 of these seen less than three times. The tap asks for three sightings already
+(`AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ`), and the page asks the same now (`nameMayOverrideCount`).
+
+- **A name seen less often is the count**, read by the counter table, also with counters off (`isRatherCount`). 数, 幾 and pairs such as 二三 are not in the
+  table: there the number and the counter are read by themselves. It stays an entry of a name, so settings that show only some words cannot hide it, and
+  it gives way to a word as before: 三丁 to 丁目 in 三丁目.
+- **A name seen three times or more stays**, but behind a number it is the count as well, 二、三間 and 四五間 (`isCountHere`). Over a comma the numbers have to
+  follow each other, or 八代 in 浩一、八代 would be one. A tap asks the same by `isNameCutOnPage`.
+- **A title says that it is a person:** 七世ちゃん, 健二、三枝さん and 健三、四元監督. The titles are those of `TITLE_BEHIND_NAME`, 先生, 監督 and a few more, and 様 and さま,
+  七世様, but not where guests are counted, 一名様, 二組様 and 七社様.
+- **A line break ends what stands in front**, on the page as for a tap: the 三間 of 二、`<br>`三間 is the name.
+- **Left out** are 勝 and 戸 up to ten, as 十勝, 二戸, 五戸 and 九戸 are places, and 枝, 子 and 宿, as
+  数枝, 七七子 and 三宿 are names, and 男 behind 数, 幾 and pairs. 六男 is ろくなん (`countLikeName`).
+
+In all of Tatoeba and the books here 35,418 sentences have such a spelling. A name stood over 392 of them, 39 real names and 353 counts, each read:
+
+|                                         | names right | counts right | won | lost |
+| --------------------------------------- | ----------: | -----------: | --: | ---: |
+| before                                  |    35 of 39 |   132 of 353 |     |      |
+| now                                     |          35 |          280 | 157 |    9 |
+| `isNameCutByWord` alone asked for these |          35 |          141 |  10 |    1 |
+| every counter read as with names off    |          33 |          118 |  50 |   66 |
+
+The table reads 本 as なんぼん, where names off has なん and ほん. Of the taps 13 change, all on 三間. With names off nothing changes.
+
+- **Accepted, nine places:** 四山 しざん 2, 三手 みて 2, 十色 といろ 2, 八柱 やはしら, 三口 みくち and 幾間 いくま were right as names. Not in these texts: 七世は笑った, a given
+  name without a title, 八石 はちこく, 十石 じゅっこく and 二柱 ふたばしら. 数面 was right as すうめん and 七袋 as ななふくろ. 数世 is かず and よ, 数山 かず and やま.
+  A surname behind the number before its own, without a title, is a count: 誠二、三船、山田.
+- **Still wrong:** 三行 is さんこう for さんぎょう, 15 places, as the table has only the 行 of banks. 一枝 is かずえ, 5, seen 13 times. 四間 and 三間 are rooms at 5
+  places, よま and みま. 三服 has さんぶく, and 四十日, 百歩 and 千羽 are names yet, as the table goes to ten. 数 before 口, 戸, 片 and 葉 is かず, as with names off.
+- **With counters on the fault is the other way round:** 三枝 has さんし and 四条 よんじょう, at 19 of the 39 real names. Not changed.
+- This is no floor for names as such, which is rejected below. A number says what the word is if it is no name.
+
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
 海外へ赴任した**ため**だった answered したため — 認む, "to write down", in its
@@ -2824,7 +2860,6 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
   dictionary has 162 more counter rows. **To be counted again with it.**
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
 - **立代り, 置戸棚, 追廻り and 立昇った** have a name of one kanji now, where they had one of two.
-- **With names shown the page has なにもと over 何本**, a name in the table. Names are off unless a reader sets them.
 
 **Rejected:**
 
@@ -5833,8 +5868,9 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 
 - **No tap in those texts is worse**, and the page is the same. A drag that begins inside 幸せ, せそうだった, has った left over, as a drag over 幸せそうだった had before.
 - **うは is refused only before しない and します.** Behind every letter it cost more: ふうはない had 花, and ほうはすき 蓮.
-- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark or a particle, but is lost right behind another word, のぼってさんがいへ.
-  So are 高いさんがく地帯 and 暗いせそう.
+- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark and the particles の, は, が, を and へ. Behind や, も, と, で and に it stays
+  only before a particle, です, から and the like: えきのビルにもさんがいあるよ loses it, and さんがくれっしゃ 山岳 there too. Right behind another word it is always
+  lost, のぼってさんがいへ. So are 高いさんがく地帯 and 暗いせそう.
 - **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
