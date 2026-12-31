@@ -2954,7 +2954,7 @@ ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. Th
 - いとこ and かなとこ 金床 before ろ, あぶないところ and 静かなところ, also without を, where they were wrong before;
 - しね 死ね in 仕事だしね and 忙しいしね, but not 早くしね; けだし 蓋し in だけだし and わけだし; しな 品 in わけだしなあ;
 - おか 丘 and かげ 影 in のおかげです. おかげだ had them before, since おかげ is not marked as common and おか is.
-  おかげです is おかげで, not おかげ and です: the small dictionary has only おかげで, and a tap there answered 御 in all 40 places;
+  おかげです was おかげで for a while, as the small dictionary has only that, and a tap there answered 御 in all 40 places. With JTN-288 it is おかげ and です where the dictionary has おかげ, and with the small one the first three letters are still おかげで;
 - はな 花 in これはなんですか, and のです on its ん; なんで in なんですって;
 - たとい 仮令 in 会えたということは, ばい 倍 in 行けばいい, いか in いいから, 或る時 in 時間があるときには, 尊き たとき in 出たときには, 意図 in 泣くまいとした;
 - うそ in もうそれで, くそ in とにかくそれは, 過疎 in かそれ, 猛虎 in もうここに, もうす 申す in もうすぐ, てくだ 手管 in きてください;
@@ -3960,7 +3960,7 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
   遠いくにから. 早く宿題をだすんだよ is だ and すんだ.
 - 体 stands again in あの辺からだろう, for the sake of なんだろう.
 
-**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, a saved word was marked where the tap answers it in 82 before and in
+**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, counted before the marks changed in #319, a saved word was marked where the tap answers it in 82 before and in
 116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
 
 **Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
