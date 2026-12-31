@@ -983,7 +983,7 @@ spelling of".
   それ丈け is だけ.
 - **The number of senses after the level**: 上下 and 柄 become right, 一足 and 紅葉 wrong.
 - **The same order for a tap.** Tried on every tap on such a word in the two samples: 24 won and 8 lost, 何時,
-  市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words.
+  市場, 故郷 and 細々 2 each. No pure gain, and a tap shows both words. Since JTN-259 a tap has it for 何時 alone.
 
 ### The furigana of a form is of a word that has it
 
@@ -2673,6 +2673,68 @@ Also worse in modern sentences, a few each: **a prefix that is not marked as com
 - **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
 - **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.
 - **Names without asking what they cut**: 24 modern taps lost, 星一つ, 床一面 and 今野球.
+
+### A tap asks the page how 何 is read and where a name ends
+
+2026-12-31, JTN-259 and JTN-260. The furigana had functions for both that a tap did not ask, so the page showed なん over the 何 of 何冊
+and the tap answered なに, and 今 on the page of 今出かける was the name 今出 いまで to the tap.
+
+- **何 before a counter** (`readingOfWhat`): the tap puts なん first where the page does. In neither is it one where a common word begins at the
+  counter, 本気 in 何本気になってるの, unless a number stands in front, 十何年来.
+- **何万 and 何億**, which neither had, are なん in both, as are the other powers of ten. 万引き, 万歳, 億劫 and 兆候 are no numbers.
+- **何時 with nothing of a longer word behind it** is なんじ first and いつ second. The other words with two readings keep their order on a tap, see
+  "The furigana of a noun is first the usual word".
+- **A name that a common word cuts** (`isNameCutByWord`, asked through `isNameCutOnPage`) is no name to a tap in automatic mode either. The
+  walk goes on to the next name, as on a page. This is what mends 山田先生 too: 田先 is a name in the table and hid 山田 from a tap on 田.
+  Where a reader asks for names only, all are found as before.
+
+Counted in all of Tatoeba, 249,030 sentences, and in the books, names in every fifth sentence of them only. Every change with a name was read.
+何 changes in the same way in word mode and in both kinds of drag. Names cut by a word are asked for in automatic taps only.
+
+| places                               | changed | worse |
+| ------------------------------------ | ------: | ----: |
+| 何 before a counter, on a tap        |     219 |     0 |
+| 何万 and 何億, on a tap and a page   |      28 |     0 |
+| 何時 where Tatoeba's index has it    |     175 |    15 |
+| 何時 in the books                    |      48 |    37 |
+| names in Tatoeba, the first answer   |     119 |     0 |
+| names in the books, the first answer |      59 |     5 |
+
+Another 143 places in Tatoeba have 何時 without the index, nearly all なんじ. Of the 178 with a name 43 are 明日 before 来る, 開かれる and the like, and in
+80 the name that was hidden is found, mostly 山田先生, 伊藤教授 and 古山博士. In 131 more only a second answer comes or goes, a name under the
+word. In Bocchan 清和源氏, 大方 and 十何年 change, the second by such an answer.
+
+A tap in automatic mode makes 136.1 queries for 135.8 and takes 37.0 ms at the median for 35.9, both versions in turn on a loaded machine. In lines with
+four kanji in a row it is 159.5 for 158.5. Word mode is as it was.
+Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on the first 4,000 characters. `yarn sweep:render` changes in
+0 of 100 chunks, as Bocchan has no 何万.
+
+**Accepted, by name:**
+
+- **何時 in older books**, where it is mostly いつ. In 28 of the 48 places the book prints いつ over it, and a tap does not follow that: it is sent the
+  text only, without the book's readings. 何時となしに and 何時とは無く have none printed and are なんじ too. いつ is the second answer.
+- **Places before a word that begins in their last kanji**: 叡山道 is 叡, あきら, and 山道, 安堂寺町角 is 安堂寺 and 町角, 寺町通り 寺町 and 通り, and a tap on
+  the 石 of 赤石山系 gives 石山. 岡山市庭瀬 has 市庭, as on the page. 川岸 cuts no river, 隅田川岸, as 川沿い does not.
+- **何代わりに and 何倍返し are なん**, as only a word of kanji is asked for behind the counter.
+- **何本家にありますか, 何本店に置いたの and 何本線を引きましたか are なに** for 本家, 本店 and 本線, on the page too, where they were なん. No text here has one, nor one of
+  the 何本気 and 何台所 that are won for it. 何倍増えましたか, 何円高 and 何世紀末 are なん.
+
+**Still wrong:**
+
+- **何時から, 何時まで, 何時頃, 何時ごろ and 何時か are いつから and so on**, on a tap and on the page. The dictionary has each as a word with いつ, and
+  only 何時から with なんじ as well, in an entry of its own that is second. In Tatoeba 何時から is なんじから in 13 of the 15 places that its index has.
+- **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
+  dictionary has 162 more counter rows. **To be counted again with it.**
+- **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
+- **立代り, 置戸棚, 追廻り and 立昇った** have a name of one kanji now, where they had one of two.
+- **With names shown the page has なにもと over 何本**, a name in the table. Names are off unless a reader sets them.
+
+**Rejected:**
+
+- **何 as なん before each word that the dictionary tags as a counter.** 駅, 山, 社, 味, 流 and 子 are tagged, and 何駅, 何山 and 何味 ask which one, なに. So is
+  話 in 何話した.
+- **何分 as なんぷん first.** All 15 in Tatoeba are, but some 22 of 29 in the books are なにぶん, 何分よろしく.
+- **To refuse a name only where it would win.** 山田先生 stays 田 then, as 田先 never wins and still ends the walk.
 
 ### A particle does not begin a word that the next character knows better
 

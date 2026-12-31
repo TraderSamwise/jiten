@@ -54,6 +54,7 @@ import {
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
+import { isNameCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
@@ -372,6 +373,8 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   if (isClockCount(entry, context)) score += 200;
   // ワン is spelled １ alone, and いち 一 first. But １ on a page is いち.
   if (context.matchedText === "１" && entry.kanji[0]?.text === "一") score += 100;
+  // いつ is 何時 only as a rare spelling. The furigana has なんじ as well.
+  if (context.matchedText === "何時" && entry.kana[0]?.text === "なんじ") score += 10;
   if (hasKana(context.matchedText) && !hasKanji(context.matchedText)) {
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
@@ -652,9 +655,12 @@ async function usualWordOfLoneKanjiFirst(params: {
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
-    const asThis = readingOfThis(matchedText, after);
+    const readHere =
+      matchedText === "何"
+        ? await readingOfWhatOnPage(before, after, dictDb)
+        : readingOfThis(matchedText, after);
     const rather =
-      (asThis && entries.find(({ kana }) => kana[0]?.text === asThis)) ||
+      (readHere && entries.find(({ kana }) => kana[0]?.text === readHere)) ||
       affixBeforeKanji(entries, matchedText, before, record) ||
       (extDb &&
         !isBehindNoun(before) &&
@@ -3395,7 +3401,11 @@ async function autoTapOnce(
   const caches = makeTapCaches(dictDb);
   const [wordResults, allNameResults] = await Promise.all([
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
-    extDb ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts) : Promise.resolve([]),
+    extDb
+      ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts, (name, start) =>
+          isNameCutOnPage(name, text.slice(start), dictDb, extDb),
+        )
+      : Promise.resolve([]),
   ]);
   // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
   const possibleNames = allNameResults.filter(
@@ -3475,6 +3485,7 @@ export async function nameLookupWithOffset(
   tapOffset: number,
   extDb: ReaderSqlDb,
   okuriganaStarts?: ReadonlySet<number>,
+  isRefused?: (name: string, start: number) => Promise<boolean>,
 ): Promise<LookupResult[]> {
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
     const minStart = Math.max(0, tapOffset - len + 1);
@@ -3485,7 +3496,7 @@ export async function nameLookupWithOffset(
       const substr = text.slice(start, start + len);
       if (beginsInsideNumber(text.slice(0, start), substr)) continue;
       const names = await lookupExactName(extDb, substr);
-      if (names.length > 0) {
+      if (names.length > 0 && !(await isRefused?.(substr, start))) {
         return [
           asNameLookupResult({
             matchedText: substr,

@@ -1,0 +1,159 @@
+/** What a tap leaves to the functions that write the furigana: なん for 何 (JTN-259) and names cut by a word (JTN-260). */
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import type { ReaderSqlDb } from "./backend";
+import {
+  applyFuriganaToHtml,
+  defaultReaderFuriganaSettings,
+  extractSurfacesFromHtml,
+  isNameCutOnPage,
+  resolveFuriganaBatch,
+} from "./furigana";
+import {
+  autoLookupWithOffset,
+  nameLookupWithOffset,
+  selectionLookup,
+  smartLookupWithOffset,
+} from "./lookup";
+import type { LookupResult } from "./types";
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database): ReaderSqlDb => ({
+  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
+
+const show = ({ matchedText, entries, nameMatches, lookupKind }: LookupResult) =>
+  lookupKind === "name"
+    ? `${matchedText} name ${nameMatches?.[0]?.kana}`
+    : `${matchedText} ${entries[0]?.kana[0]?.text}`;
+
+/** What a tap on each character in brackets answers first, once each. */
+async function taps(sentence: string, lookup = autoLookupWithOffset) {
+  const [before, part] = sentence.split(/[[\]]/);
+  const text = sentence.replace(/[[\]]/g, "");
+  const found = new Set<string>();
+  for (let i = 0; i < part.length; i++) {
+    const [top] = await lookup(text, before.length + i, wrap(dict!), wrap(ext!));
+    found.add(show(top));
+  }
+  return [...found];
+}
+
+/** The reading over the first ruby of the page, and what it stands over. */
+async function firstRuby(text: string) {
+  const all = { all: true, chars: new Set<string>() };
+  const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+  const surfaces = extractSurfacesFromHtml(text, all);
+  const found = await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!), {
+    includeNames: false,
+    includeCounters: false,
+  });
+  const page = applyFuriganaToHtml(text, new Map(Object.entries(found)), all, {
+    ...defaultReaderFuriganaSettings,
+    ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
+  });
+  const [, base, reading] = /<ruby[^>]*>([^<]*)<rt>([^<]*)<\/rt>/.exec(page)!;
+  return `${base} ${reading}`;
+}
+
+describe.skipIf(!hasBothDbs)("a tap on 何", () => {
+  it.each([
+    ["[何]冊か買った。", "何 なん"],
+    ["[何]枚ありますか。", "何 なん"],
+    ["[何]本飲んだの？", "何 なん"],
+    ["[何]万人もいた。", "何 なん"],
+    ["[何]億年も前のこと。", "何 なん"],
+    ["[何]萬人もいた。", "何 なん"],
+    // 本気 and 台所 only begin like a count.
+    ["[何]本気になってるの？", "何 なに"],
+    ["[何]台所でしてるの？", "何 なに"],
+    ["[何]億劫がってるの？", "何 なに"],
+    ["[何]倍増えましたか。", "何 なん"],
+    ["[何]円高ですか。", "何 なん"],
+    ["[何時]に来ますか。", "何時 なんじ"],
+    ["[何時]ですか。", "何時 なんじ"],
+  ])("reads %s as the page does", async (sentence, expected) => {
+    for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
+      expect(await taps(sentence, lookup)).toEqual([expected]);
+    expect(await firstRuby(sentence.replace(/[[\]]/g, ""))).toBe(expected);
+  });
+
+  it.each([
+    ["[何]料理が好き？", "何 なに"],
+    ["[何]食べてるの？", "何 なに"],
+    ["ここは[何]駅ですか。", "何 なに"],
+    ["[何色]が好き？", "何色 なにいろ"],
+    ["[何曜日]ですか。", "何曜日 なんようび"],
+    ["[何時から]ともなく", "何時から いつから"],
+  ])("%s stays", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
+  });
+
+  it("is of the number in 十何年来, though 年来 is a word", async () => {
+    expect(await taps("十[何]年来の友人だ。")).toEqual(["何 なん"]);
+  });
+
+  it("keeps いつ as the second answer to 何時", async () => {
+    const [top] = await smartLookupWithOffset("何時に来ますか。", 0, wrap(dict!), wrap(ext!));
+    expect(top.entries.slice(0, 2).map(({ kana }) => kana[0].text)).toEqual(["なんじ", "いつ"]);
+  });
+
+  it("is the same in a drag", async () => {
+    const found: string[] = [];
+    await selectionLookup("何冊", wrap(dict!), (result) => found.push(show(result)), {
+      prefix: "本を",
+      suffix: "読んだの",
+      extendedDb: wrap(ext!),
+    });
+    expect(found).toEqual(["何 なん", "冊 さつ"]);
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
+  it.each([
+    ["列車は[今]出たところだ。", ["今 いま"]],
+    ["彼は[明日]来ると思います。", ["明日 あした"]],
+    ["会議は[明日]開かれる。", ["明日 あした"]],
+    ["[明日]飛行機で行く。", ["明日 あした"]],
+    ["私は[札幌]市民です。", ["札幌 さっぽろ"]],
+    ["駐仏[日本]大使に会った。", ["日本 にほん"]],
+  ])("%s", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual(expected);
+  });
+
+  it.each([
+    // 田先 is a name in the table, and hid 山田 from a tap on its 田.
+    ["[山田]先生は来ない。", ["山田 name やまだ"]],
+    ["[伊藤]教授の研究", ["伊藤 name いとう"]],
+    ["[今井]さんが来た。", ["今井 name いまい"]],
+    ["[今村]が笑った。", ["今村 name いまむら"]],
+    ["[今出]さんは留守だ。", ["今出 name いまで"]],
+  ])("%s has a name", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual(expected);
+  });
+
+  it("stays where the word that would cut it is itself cut, 山道 by 道場", async () => {
+    const isCut = (text: string) => isNameCutOnPage("牛山", text, wrap(dict!), wrap(ext!));
+    expect(await isCut("牛山道場で会う。")).toBe(false);
+    expect(await isCut("牛山道を行く。")).toBe(true);
+  });
+
+  it("stays before 川岸, as before 川沿い", async () => {
+    expect(await taps("[隅田川]岸を歩いた。")).toEqual(["隅田川 name すみだがわ"]);
+  });
+
+  it("is still found where only names are asked for", async () => {
+    const [name] = await nameLookupWithOffset("列車は今出たところだ。", 3, wrap(ext!));
+    expect(show(name)).toBe("今出 name いまで");
+  });
+});
