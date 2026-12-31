@@ -81,18 +81,21 @@ import {
   commonerFirst,
   entryInflects,
   isCommonWordFor,
+  isFunctionWord,
   isOnlyCounter,
+  isPhraseAsWritten,
   isSuffix,
   isTail,
+  isWrittenInKana,
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
-  USUAL_READING,
+  type Usage,
   usageOfForm,
+  USUAL_READING,
   withoutImpossibleForms,
   wordOfLoneKanji,
-  type Usage,
 } from "./usage";
 import {
   fullSpelling,
@@ -1395,11 +1398,6 @@ const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
 
 function isExpression({ senses }: ReaderDictEntry): boolean {
   return !!senses[0]?.partOfSpeech?.includes("exp");
-}
-
-/** First of all a particle, a form of だ or an expression, as に就いて. */
-function isFunctionWord({ senses }: ReaderDictEntry): boolean {
-  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
 }
 
 function isConjunction({ senses }: ReaderDictEntry): boolean {
@@ -2945,8 +2943,6 @@ async function isVerbBehindKanji(
   return true;
 }
 
-const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
-  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
 const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
   !!senses[0]?.partOfSpeech?.some((tag) => tags.test(tag));
 /** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
@@ -3086,22 +3082,6 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
 }
 
 /**
- * Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. One that is
- * seldom so has to be long, and to leave no scraps of the words at its ends, うそのよう.
- */
-function isPhraseAsWritten(
-  { deinflectReasons, entries, matchedText }: LookupResult,
-  leavesWords: () => boolean,
-): boolean {
-  if (deinflectReasons.length > 0) return false;
-  const phrases = entries.filter(isFunctionWord);
-  return (
-    phrases.some((entry) => entry.common || isWrittenInKana(entry)) ||
-    (phrases.length > 0 && matchedText.length >= 5 && leavesWords())
-  );
-}
-
-/**
  * What `smartLookupWithOffset` finds before it asks the next character. An answer that is cut out of the words of the
  * page is refused and the next one taken, and kept only if there is no other.
  */
@@ -3123,8 +3103,11 @@ async function tapOnce(
     const { matchStart = tapOffset, matchedText } = found[0];
     const end = matchStart + matchedText.length;
     if (found === first) {
-      const isPhrase = isPhraseAsWritten(found[0], () => boundaries.leavesWords(matchStart, end));
-      const isCommon = !!found[0].entries[0]?.common;
+      const { deinflectReasons, entries } = found[0];
+      const isPhrase = isPhraseAsWritten(matchedText, deinflectReasons, entries, () =>
+        boundaries.leavesWords(matchStart, end),
+      );
+      const isCommon = !!entries[0]?.common;
       if (!boundaries.isCut(matchStart, end, isPhrase, isCommon)) return found;
     }
     if (found !== first && !boundaries.crosses(matchStart, end)) {
