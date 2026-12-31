@@ -370,6 +370,8 @@ function TypingInput({
 
   function handleSubmitEditing() {
     if (done || takeWaitingAnswer()) return;
+    // Meant for the twin, which the pause has taken just before: no wish for a hint.
+    if (isTwinTold && typedRomaji === "") return setIsTwinTold(false);
     if (evaluate(typedRomaji, isKanaInput).twin === "either") return tellTwin();
     if (!readingRevealed) {
       // First Enter: reveal the reading as a hint
@@ -1354,6 +1356,7 @@ function StudyScreen() {
   useEffect(() => {
     if (!isTypingList || !dictDb || !userDb || twinsReadForRef.current === scope) return;
     twinsReadForRef.current = scope;
+    setTwinReadings(new Map());
     async function readTwins(dict: NonNullable<typeof dictDb>, user: NonNullable<typeof userDb>) {
       const rows = await user.getAllAsync<{ entry_id: number }>(
         `SELECT DISTINCT entry_id FROM list_entries WHERE ${scope.clause} AND kanji_literal IS NULL AND deleted_at IS NULL`,

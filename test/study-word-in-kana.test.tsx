@@ -222,6 +222,26 @@ describe("typing another word that has the same meaning", () => {
     expect(sides().front).not.toContain(KANA);
   });
 
+  it("takes an Enter that comes after the line for the twin, and only the next for a hint", async () => {
+    giveTwins({ 1: [TWIN] });
+    await ask();
+    await type(TWIN);
+    await enter();
+    expect(has(LINE)).toBe(false);
+    expect(sides().front).toBe(`meaning1${LETTERS}`);
+    await enter();
+    expect(sides().front).toBe(`meaning1${KANA}`);
+    expect(has("Fail ↵")).toBe(false);
+  });
+
+  it("is told in kanji too", async () => {
+    giveTwins({ 1: ["だれ", "誰"] });
+    await ask();
+    await type("誰");
+    expect(has(LINE)).toBe(true);
+    expect(sides().front).toBe(`meaning1${LETTERS}${LINE}`);
+  });
+
   it("leaves what goes on to a third word a wrong answer", async () => {
     giveTwins({ 1: ["だれ"] });
     await ask();

@@ -31,15 +31,16 @@ describe("the words of a list with the same meaning", () => {
   };
   add(1, ["どなた"], "who");
   add(2, ["だれ", "たれ"], "who");
+  db.exec("INSERT INTO kanji (entry_id, text, common) VALUES (2, '誰', 1)");
   add(3, ["プレゼント"], "present", "gift");
   add(4, ["おくりもの"], "present", "gift");
   add(5, ["いま"], "present");
   add(6, ["ぎふと"], "gift", "present");
 
-  it("have the readings of each other, by all their meanings in their order", async () => {
+  it("have the readings and the kanji of each other, by all their meanings in their order", async () => {
     expect(await readTwinReadings(adapt(db), [1, 2, 3, 4, 5, 6])).toEqual(
       new Map([
-        [1, ["だれ", "たれ"]],
+        [1, ["だれ", "たれ", "誰"]],
         [2, ["どなた"]],
         [3, ["おくりもの"]],
         [4, ["プレゼント"]],
