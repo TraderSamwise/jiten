@@ -369,7 +369,7 @@ function isGrammaticalisedKana(surface: string): boolean {
 
 /** What `segmentRun` asks of a surface besides whether it is a word. */
 export interface KnownSurfaces {
-  /** Whether it is a form of a verb or an adjective, 寝なければ. */
+  /** Whether it is a form of a verb or an adjective, 寝なければ, and not of a phrase, 気がいい. */
   isForm: (surface: string) => boolean;
   /** Whether it is a common word as it is written, 事故. */
   isCommon: (surface: string) => boolean;
@@ -382,6 +382,8 @@ const CUTS_NAI_OR_KOTO = /^(?:[はが]な(?=い|く(?!て?る)|か[っろ]|け[�
 
 /** How many kana an ending has at most before the split need not look for it, なければ. */
 const LONGEST_ENDING = 5;
+/** And how many stand between the kanji and what is not the stem any more, 帰ら and 暖かけ. */
+const LONGEST_STEM = 2;
 
 /**
  * Split a run into words, left to right, by the split that explains the most
@@ -436,21 +438,41 @@ export function segmentRun(
     if (kanjiRunEnd[i] !== -1)
       kanjiRunStart[i] = i > 0 && kanjiRunEnd[i - 1] !== -1 ? kanjiRunStart[i - 1] : i;
   }
-  /** 気がいい may not begin inside 天気, nor 話をする inside 電話. 励み does in 毎朝励み, as 励 is no word, and 歩き in その間歩いた, as 間歩 is rare. */
-  const isPhraseInCompound = (i: number) =>
-    kanjiRunStart[i] !== -1 &&
-    kanjiRunStart[i] < i &&
-    isWord(text.slice(i, kanjiRunEnd[i]), "", "") &&
-    known.isCommon(text.slice(kanjiRunStart[i], kanjiRunEnd[i]));
+  /** The whole run of kanji around `i`, where it is a common compound: 天気. */
+  const isInCommonCompound = (i: number) => {
+    const [from, to] = [kanjiRunStart[i], kanjiRunEnd[i]];
+    return (
+      from !== -1 &&
+      from < i &&
+      to - from <= MAX_SURFACE_LENGTH &&
+      known.isCommon(text.slice(from, to))
+    );
+  };
 
-  /** なければならない may not begin inside 寝なければ, nor たまえ inside 来た, but てもいい does behind 食べ. */
+  /** Where the word begins that has its last kanji at `last`: 話 in 電話して is no form of 話す, but 寝 in 毎日寝なければ is one of 寝る. */
+  const startsOfForm = (last: number): number[] => {
+    const from = kanjiRunStart[last];
+    for (let at = last - 1; at >= Math.max(from, last - 3); at--)
+      if (known.isCommon(text.slice(at, last + 1))) return [from];
+    return from === last ? [from] : [from, last];
+  };
+
+  /** なければならない may not begin inside 寝なければ or 帰らなければ, nor たまえ inside 来た, but てもいい does behind 食べ. */
   const isInsideForm = (i: number) => {
-    if (i === 0 || kanjiRunEnd[i] !== -1 || kanjiRunEnd[i - 1] === -1) return false;
-    const from = kanjiRunStart[i - 1];
-    if (known.isForm(text.slice(from, i))) return false;
-    for (let to = i + 1; to <= Math.min(n, i + LONGEST_ENDING) && kanjiRunEnd[to - 1] === -1; to++)
-      if (known.isForm(text.slice(from, to))) return true;
-    return false;
+    if (kanjiRunEnd[i] !== -1) return false;
+    let last = i - 1;
+    while (last >= 0 && last >= i - LONGEST_STEM && kanjiRunEnd[last] === -1) last--;
+    if (last < 0 || kanjiRunEnd[last] === -1) return false;
+    return startsOfForm(last).some((from) => {
+      if (known.isForm(text.slice(from, i))) return false;
+      for (
+        let to = i + 1;
+        to <= Math.min(n, i + LONGEST_ENDING) && kanjiRunEnd[to - 1] === -1;
+        to++
+      )
+        if (known.isForm(text.slice(from, to))) return true;
+      return false;
+    });
   };
 
   /** その事 may not end inside 事故, nor 御用 inside 用件. A count does, ３年 in ３年後, but not ２時 in ２時間. */
@@ -465,7 +487,9 @@ export function segmentRun(
   };
 
   for (let i = n - 1; i >= 0; i--) {
-    const [mayNotLeaveCompound, mayNotBegin] = [isPhraseInCompound(i), isInsideForm(i)];
+    // 気がいい may not begin inside 天気, nor 話をする inside 電話, but 食べた does in 朝食べた.
+    const mayNotLeaveCompound = isInCommonCompound(i);
+    const mayNotBegin = isInsideForm(i);
     // A word may begin part-way through a run of kanji — 大学生活 is 大学 +
     // 生活 — and it may trail off into its own okurigana — 毎朝励み is 毎朝 +
     // 励み. What it may not do is reach on into the NEXT kanji, because that
@@ -481,7 +505,11 @@ export function segmentRun(
       const piece = text.slice(i, i + length);
       const size = count[i + length] - count[i];
       if (size > 1) {
-        if (mayNotBegin || (mayNotLeaveCompound && i + length > kanjiRunEnd[i])) continue;
+        if (mayNotBegin) continue;
+        if (mayNotLeaveCompound && i + length > kanjiRunEnd[i]) {
+          // 人らしい is an adjective, but not in 旅人らしい.
+          if (text.startsWith("らし", kanjiRunEnd[i]) || !known.isForm(piece)) continue;
+        }
         if (endsInsideCompound(i, i + length)) continue;
       }
       let score: number;
@@ -1185,7 +1213,8 @@ export async function analyseHtmlForBookmarks(
     isForm: (surface) =>
       readingsOf(surface).some(
         ({ reasons, entries: all }) =>
-          (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) && all.some(entryInflects),
+          (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) &&
+          all.some((entry) => entryInflects(entry) && !isTagged(entry, ["exp"])),
       ),
     isCommon: (surface) =>
       (wordRows.get(surface) ?? []).some((row) => commonEntryIds.has(row.entryId)),
@@ -1193,7 +1222,10 @@ export async function analyseHtmlForBookmarks(
   const isReadSo = (surface: string, reading: string) =>
     readingsOf(surface).some(({ word, entries: all }) =>
       all.some(({ kana }) =>
-        kana.some(({ text }) => toHiragana(readingOfForm(surface, word, text) ?? "") === reading),
+        kana.some(({ text }) => {
+          const own = readingOfForm(surface, word, text);
+          return own === null || comparableReading(own) === comparableReading(reading);
+        }),
       ),
     );
   const occurrences = confirmRuns(

@@ -260,6 +260,8 @@ describe.skipIf(!hasBothDbs)("a word is not cut by a longer piece beside it (JTN
     "早く見て[来た]まえ。",
     "悪魔が[話した]んだ。",
     "この世に[怖い]ものなんてない。",
+    "もう家に[帰らなければ]ならない。",
+    "毎日[寝なければ]ならない。",
     // Nothing may end inside a compound.
     "警察はその[事故]を調査した。",
     "この次のお[手紙]で知らせる。",
@@ -288,6 +290,14 @@ describe.skipIf(!hasBothDbs)("what is left beside a word that is whole again", (
     ["時間がないのだ", ["時間", "が", "ない", "のだ"]],
     ["大事はない", ["大事", "は", "ない"]],
     ["彼女のことで", ["彼女", "の", "こと", "で"]],
+    // 朝食, 先行 and 夜行 are words, and not here.
+    ["朝食べたパン", ["朝", "食べた", "パン"]],
+    ["先行ってください", ["先", "行って", "ください"]],
+    ["夜行った", ["夜", "行った"]],
+    ["旅人らしい", ["旅人", "らしい"]],
+    // 話して is no form of 話す there.
+    ["電話してみる", ["電話して", "電話", "みる"]],
+    ["家に帰らなければならない", ["家", "に", "帰らなければ", "ならない"]],
     // The words that these letters are elsewhere.
     ["のこで切る", ["のこ", "で", "切る"]],
     ["はなが咲く", ["はな", "が", "咲く"]],
@@ -322,6 +332,7 @@ describe.skipIf(!hasBothDbs)("a suffix that the page reads as one is marked (JTN
     // きみたち and ときには are the words of the dictionary.
     ["君《きみ》たちは元気だ。", "君たち", ["君たち"]],
     ["時《とき》には失敗する。", "時には", ["時には"]],
+    ["遂《つひ》に来た。", "遂に", ["遂に"]],
     ["君たちは元気だ。", "君たち", ["君たち"]],
   ])("%s has a mark for %s", async (page, word, expected) => {
     expect(await marksOf(page.replaceAll("》 ", "》"), word)).toEqual(expected);
