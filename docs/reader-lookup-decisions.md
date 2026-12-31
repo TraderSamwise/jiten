@@ -572,7 +572,9 @@ and tapped alone, 84.5% had the right entry first, against 98.5% of the 525,000 
 
 1. **The easier noun goes first**, by its JLPT level (`nounInKanaUsage`). Only in a tie, so no word passes one with better evidence, and
    as a tiebreak the level is right for nouns in kana, though not as points. With する behind it first a noun that takes it: げんしょうした is 減少
-   and not 現象.
+   and not 現象. That holds too where only the noun is matched, げんしょう|しつつ and |しはじめる, and in a drag over
+   げんしょう alone (`SURU_BEHIND`). The forms of する are named there. Every し but that of しか, したがって and the like was tried, and took 昨日
+   from きのうしごと, 来週 from らいしゅうしけん and 先生 from せんせいしずかに.
 2. **A noun that also counts is first the noun**, ほん 本, えき 駅 and とおり 通り, which lost 240 points as counters. In kana, with no number
    near, only an entry that is a counter first loses them. 3本, さんぼん, 二駅 and 五皿 are as before.
 
@@ -605,6 +607,8 @@ wrong word to another. By the frequency of the words in Tatoeba, 362 readings ar
   同期, たよう 多様 to 多用, こじ 孤児 to 誇示, ふきょう 不況 to 布教, しば 芝 to 柴, げんそく 原則 to 減速, じっせん 実践 to 実戦. About 80 more are rarer, such as せいざ 星座 to 正座 and けいご
   敬語 to 警護.
 - Where both take する, the easier may be the wrong one: かいてんしている 回転 to 開店, さいかいした 再会 to 再開, こうぎした 抗議 to 講義, ほかんした 保管 to 補完.
+- In kana 思想 looks like しそう of する: せいようしそう is 静養 and not 西洋. So do 下, 左折 and 支店 behind きのう in a drag over that word alone, where a tap
+  had 機能 before.
 - The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
   and now 空, けん 券, after 兼 and now 剣.
 - 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
@@ -2243,10 +2247,11 @@ and is not changed.
 #### A name does not begin with a particle, and お伝え is no お伝
 
 JTN-258: と美咲 had と美 とみ, a name of the table, and 咲 さき behind it. 美咲 is no common word, so `isNameCutByWord` cannot say it. But the names are few:
-14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. Before
-は, が, も, を, へ and って there are none that matter. They are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
+14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. With
+は there are three, は津江 and the like, which no text has, and with が, も, を, へ and って none. The 14 are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
 
-お伝えください had おでん, from お伝. Behind お the stem of a verb cuts a name as well: 伝え, 勝ち, 染め, 直し. お伝は and お勝さん stay names.
+お伝えください had おでん, from the name お伝, and お伝わり as well. Both are named in `isNameCutByWord`. お伝は stays a name. A rule for every stem behind お was tried and
+left out: it changed nothing else in the texts and read お七という as なな and お岩がきた as いわ, from 岩がき.
 
 | names on                      | places with such a name | really a name | places changed, with お伝え |
 | ----------------------------- | ----------------------- | ------------- | --------------------------- |
@@ -2263,6 +2268,9 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 - 日本山岳会 has 日本山, as in the table above. It is in two lines of all the texts.
 - な子 in 真面目な子 and その子 are names of the table too. The reading is the same, なこ and そのこ.
 - か乃愛 in とか乃愛 has か乃 かの.
+- 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
+
+**Accepted:** と志子, と志江, に子 and に奈 are given names in the table and are lost.
 
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 
