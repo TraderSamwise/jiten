@@ -106,10 +106,15 @@ const NAI =
 const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
 /** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
 const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
-const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
-const KOTO_AND_NAI = new RegExp(`^[ただてんいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
+const NOUN_AND_NAI = new RegExp(`^[たい](?:(?:こと|とこ)${NAI_OR_ARU}|こと[はもが])`);
+const KOTO_AND_NAI = new RegExp(
+  `^[ただてんいるうくぐすつぬぶむなの]こと(?:${NAI_OR_ARU}|[はもが])`,
+);
 
-/** Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります. */
+/**
+ * Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります.
+ * こと before は, も and が too: とは out of 言うことは.
+ */
 function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
   if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
   return [start, end].some((at) => at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)));
@@ -127,6 +132,15 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+}
+
+const NOUN_IN_FRONT = new RegExp(
+  `(?:[々㐀-鿿ァ-ヶー]|${PRONOUN_IN_KANA.source.slice(0, -1)}|[彼女僕俺奴れ]ら|こと|もの|さん|ちゃん)$`,
+);
+
+/** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
+export function isParticleBehindNoun(text: string, at: number): boolean {
+  return /[はがもにでと]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
 }
 
 function wordBeforeParticle(text: string): string | null {

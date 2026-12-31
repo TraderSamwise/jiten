@@ -2861,14 +2861,15 @@ The counts are of people of some time ago, so three kinds stay without them. In 
 Without the counts, in an older extended dictionary, all is as before,
 and without that dictionary there are no names. Name mode does not ask, as somebody wants a name there.
 
-Now it is 44 taps at 36 places, and 285 at 157. By the least count alone, over the same sentences and the first 1,334 places of the books:
+Now it is 35 taps at 27 places, and 257 at 130. By the least count alone, over the same sentences and the first 1,334 places of the books:
 
 | Places left | today's 0 |  10 |  20 |  50 |
 | ----------- | --------: | --: | --: | --: |
 | Tatoeba     |      1182 |  60 |  36 |  29 |
 | the books   |      1334 | 163 |  83 |  57 |
 
-At 76 % of the taps in Tatoeba that lose a name, word mode has the word of the index or a part of it, and at 14 % a longer one, mostly とは for は.
+A name hid what word mode has there, はい on the い of 彼女はいつも. So the next section belongs to this one: of the 2,005 taps in Tatoeba that lose a name 81 % began where the
+right word begins without it, and 93 % do with it. Most of the rest are the right word inside a longer one of the index, は in ことはできない.
 
 **Accepted:** names of three kana seen too seldom and without a title. Some of them are common today, which the counts do not know: ひまり (2), なのは (3), ゆずは (4), ここな (9), ふゆみ (9), ののか (10), きりこ (10), すみれ (12), ゆりあ (12), まひろ (12), はつえ (13), みこと (15),
 せいら (17), いちか (18), かんな (18), ことね (19) and もえか (19). In all 152,364 indexed sentences they are よつば and おしん, and in that sixth of the books おゆみ, まろや, 小山すみれ, 千蔭《ちかげ》 and readings of places, 信濃《しなの》,
@@ -2879,10 +2880,35 @@ A second count over other sentences and books, some 251,000 taps, had 1,277 with
 
 **Still wrong:** a name that was seen often and is there by chance, かなこ in 愚かなこと (157), しいな in おかしいな (105), うえの for 上の (636) and あそう in ああそう (82). They are not on the list
 `SEVERAL_WORDS_IN_KANA`, as かなこちゃん would go too. So is はなんな in 沈黙はなんなんだ, which has four kana, and ひうち in 火打石《ひうち》. Before ちゃんと and さん
-a phrase can still pass for a name, あるの in あるのちゃんと見た and ことは in ことはさんかいある. Where a name goes, word mode's own faults show, とは in 言うことは.
+a phrase can still pass for a name, あるの in あるのちゃんと見た and ことは in ことはさんかいある.
 
 **Rejected:** 君, 様, さま and 先生 as titles: 75 places in all texts, いつも君, 流すありさま, and no name. 駅, 町 and 村 likewise, ここから駅まで. Any place with that reading: over 400 places, nearly all false. `runsAcrossWords` for names: it changes none of 1,056 places, as ことな begins on こと, and loses れいこ in
 れいことあった. A name that is a word and a particle: it leaves はみん, はつい and をその. A name that gives way to any common word: it loses ひろし, あきら and ゆりこ.
+
+### A particle behind a noun, and a word in kana
+
+A span that began on a particle got the points for the start of a run in kana, and the word behind it was charged for a start inside. So taps in 彼女はいつも answered はい, in 彼はとても 鳩,
+in 私はこの 箱, in 人がいる 害 and in 彼はまだ 浜, in both modes and since long before.
+
+Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, a
+pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
+expression or an adverb itself: には, でした, にとって, もう, とても. And no span begins on the と of こと before は, も and が, とは out of 言うことは.
+
+| Automatic mode                                                                | before |   now |
+| ----------------------------------------------------------------------------- | -----: | ----: |
+| The 100 most frequent pairs of particle and word in kana, taps wrong of 2,262 |    136 |    15 |
+| 19,045 sentences of Tatoeba that were not looked at before, taps better       |        | 1,939 |
+| the same, taps worse                                                          |        |    21 |
+
+The 100 pairs are counted in Tatoeba's index, はその, がある, はとても, はない, はこの, はいつも and so on, and are 30,441 of its 64,156. Six sentences of each were tapped on every letter. In 10,442 lines of
+the books 828 taps change, and nearly all of the 436 and more that were read are better. Word mode changes in the same way, and drags do too, as they find their words by taps: of 800 over these pairs 66 change, and one is worse,
+それ[はまったく]. A tap asks 162.8 queries for 162.1.
+
+**Accepted:** without a particle a word can begin on such a letter, 去年がんで亡くなった. The last letter of a noun can be drawn to the particle, とは in ロバートはとても and 前に in １５０年前に.
+
+**Still wrong:** a noun in kana that is not listed, その日のはいい, and a word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる.
+
+**Rejected:** the longer word may be any common one. Then 生姜 cuts でしょうが and 互い 先生がたがいる. And only words of three letters: は and この, まだ, いる, ない are the most frequent of all.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
