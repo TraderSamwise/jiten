@@ -91,7 +91,7 @@ describe.skipIf(!hasDictDb)("the JLPT levels of the kanji in the dictionary, wit
   it("come from words that are written so", () => {
     db.exec(`ATTACH '${DICT_DB_PATH}' AS built;
       INSERT INTO entries SELECT id, common, NULL FROM built.entries WHERE common;
-      INSERT INTO kanji SELECT entry_id, text, common FROM built.kanji WHERE common;
+      INSERT INTO kanji SELECT entry_id, text, common FROM built.kanji;
       INSERT INTO kanji_characters SELECT literal, grade, frequency_rank, NULL FROM built.kanji_characters;
       DETACH built;`);
     const list = fs.readFileSync(path.resolve(__dirname, "../../data/jlpt-words.csv"), "utf-8");

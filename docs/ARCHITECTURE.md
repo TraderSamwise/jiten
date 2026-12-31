@@ -2145,7 +2145,7 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 | the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
 | the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
 
-- **40 kanji have no common spelling** in a word with a level, 22 of them no word at all. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
+- **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
 - **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
