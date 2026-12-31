@@ -183,7 +183,7 @@ const settle = () =>
     await pause(60);
     for (let idle = 0; idle < 5; idle++) {
       await pause(0);
-      if (ModelIndexedDb.underWay > 0) idle = -1;
+      if (ModelIndexedDb.underWay.size > 0) idle = -1;
     }
   });
 const jobs = () =>
@@ -1138,12 +1138,15 @@ class ModelIndexedDb {
   room = Infinity;
   /** Ends the next writes with these. */
   failures: DOMException[] = [];
-  /** Requests and transactions that have not ended. */
-  static underWay = 0;
+  /**
+   * The ends of requests and transactions that are still to come. For one test: those that wait for
+   * a faked timer never come once it puts that away.
+   */
+  static readonly underWay = new Set<() => void>();
   private later(end: () => void) {
-    ModelIndexedDb.underWay++;
+    ModelIndexedDb.underWay.add(end);
     setTimeout(() => {
-      ModelIndexedDb.underWay--;
+      ModelIndexedDb.underWay.delete(end);
       end();
     });
   }
@@ -1230,6 +1233,7 @@ describe("in a browser", () => {
     });
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     sessionStorage.clear();
+    ModelIndexedDb.underWay.clear();
     idb = new ModelIndexedDb();
     vi.stubGlobal("indexedDB", idb);
     for (const key of ["dictionary", "dictionary-strokes", "dictionary-extended"])
