@@ -1408,7 +1408,7 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
-2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later; see [the course file](#the-course-file)
+2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
 
    **On the website a page fetches only the recordings that it plays**, once its manifest has `audioPacks` (`lib/recordings.ts`): a pack of about 16 words, 127 KB, which stays in IndexedDB. The file with all of them, 198 MB, came with every first visit before and was copied into memory at each start.
