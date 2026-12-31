@@ -92,13 +92,13 @@ const RARER_THAN_LISTED = new Set(["棟", "射精", "部隊", "殊勝"]);
  * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null keeps the order of the
  * dictionary: in kanji, for one kana alone, which is seldom a noun, for what is none, なんて, and for loanwords, ホール.
  */
-function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
+function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage | null {
   const [spelling] = entry.kanji;
   if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
   const tags = entry.senses[0]?.partOfSpeech;
   if (!tags?.some((tag) => NOUN.test(tag))) return null;
   const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
-  return [Number(isInflected && tags.includes("vs")), level];
+  return [Number(hasSuru && tags.includes("vs")), level];
 }
 
 /**
@@ -341,7 +341,7 @@ export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
   word: string,
   score: (entry: T) => number,
-  isInflected = false,
+  hasSuru = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
@@ -350,9 +350,7 @@ export function sortByScoreAndUse<T extends UsedWord>(
     return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
   }
   if (KANJI.test(word)) return verbsByUse;
-  const byUse = tradePlaces(verbsByUse, score, (entry) =>
-    nounInKanaUsage(entry, word, isInflected),
-  );
+  const byUse = tradePlaces(verbsByUse, score, (entry) => nounInKanaUsage(entry, word, hasSuru));
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;
