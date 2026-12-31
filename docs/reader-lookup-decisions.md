@@ -3207,14 +3207,17 @@ in kana stays, である and となる, and so does
 | A tap, median and slowest 5 %, Bocchan                                          | 6.6 / 19.9 ms | 6.9 / 19.6 ms |
 | the same, Tatoeba                                                               | 4.7 / 51.0 ms | 5.0 / 47.0 ms |
 
-The places are those of Tatoeba's index, and "about" is reckoned from a sample. Of 2,391 places that were wrong, 1,050 are mended, and of 2,409 that were right one is lost, 私たち[は]やむなく, 千早. In running text 219 of 41,496 taps change in 2,400 sentences of Tatoeba,
-409 of 75,821 in as many of the books and 209 of 37,349 in Bocchan, where word mode is the same. Nearly all are better; worse are うち|から in お弟子のうちから, 力, and ことのできぬ, 殿. A tap asks 90.9 queries as before in Bocchan, and 81.5 for 81.2 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %.
+The places are those of Tatoeba's index. "About" is reckoned from a sample of 4,800 places, half of them wrong before: of its 2,390 wrong ones 1,050 are mended, and of its 2,410 right ones one is lost, 私たち[は]やむなく, 千早. In running text 219 of 41,496 taps change in 2,400 sentences of Tatoeba,
+409 of 75,821 in as many of the books and 209 of 37,349 in Bocchan, where word mode is the same. Nearly all are better; worse are うち|から in お弟子のうちから, 力, and ことのできぬ, 殿. A tap asks 90.9 queries as before in Bocchan, and 81.5 for 81.2 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %. The running text was counted
+before the last two mends (嫌味ったらしい and テニス部はいる); no place in Tatoeba or the books with their patterns changes by them.
 
 **Accepted:** speech without particles that reads both ways. はいる is は and いる behind a noun that is not on the list, 塾はいる？ and バイトはいるよ, and はいって is は and いって behind a person, 母はいってるよ. So is これからいようなんて, as からい is an adjective too, and
-もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. 態度でかすぎ is wrong as before, now で and 貸す.
+もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. Rare, and right before: 内容 in kana behind い or な, 面白いないようだった and 大切なないようです, is ない or いない and よう, and
+ったらしい behind a noun that ends in the kanji of a frequent verb, 親切ったらしい and 普通ったらしい, is 切った or 通った and らしい. 態度でかすぎ is wrong as before, now で and 貸す.
 
 **Still wrong, as before:** a noun in front that ends in kana, はずはない, 香りがいい, 友だちになった and ようになった, as `isParticleBehindNoun` does not know it. はどうする and はどうした, 波動 with する, and うなった in どうなった. The entry of a word that is cut rightly, 吐く for ついた in
-駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに.
+駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに. 入る for は and 要る behind 部 and 院, 全部はいらない, 一部はいらない and 入院はいりますか, as both are on the list of places for テニス部はいる, and for は and 居る in 看板屋はいる.
+ったらしい right behind a noun and a verb whose kanji is not on the list, 猫飼ったらしい, but not in 猫を飼ったらしい. And 内容 in しいないように, 強いる.
 
 **Rejected:** any common word behind the particle may cut a span that is as long. Two readers wrote everyday dialogue before they saw the rule, and there it broke 靴はいて, 薬のんだ, バイクのって, 荷物とどいた and 声でかい, all of which were right. And ないよう on the list of several words: it leaves いよう behind, 居る.
 
