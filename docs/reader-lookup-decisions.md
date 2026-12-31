@@ -3922,7 +3922,7 @@ it finds とぶ in みかんとぶどう and のり in わたしのりそう. Le
 Letters of two words taken as one were the largest fault of taps, 10 in 1,000 in Tatoeba and about 31 in the books (JTN-285): しょうが 生姜 out of でしょう|が, たこ 凧 out of した|こと, そうい 相違 out of そう|いって. The dictionary has all of these words, so it cannot tell. How
 often each is seen can (JTN-288, 2026-12-31).
 
-**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,668 forms in kana, made by `yarn build:word-costs`). If the cheapest
+**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,676 forms in kana, made by `yarn build:word-costs`). If the cheapest
 division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
 
 - **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and one letter only if the division has it as a word. Without either the old answer stays.
@@ -3977,7 +3977,9 @@ Whatever does not fit leaves the answer as it was. So do は, が, を and も b
 **Measured:** in Tatoeba 42 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 65 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
 in 1, and 3 were even.
 
-ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 653 times in the books, and 五徳 never.
+ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 593 times in the books, and 五徳 never.
+
+**このような, そのような, あのような and どのような have one answer again**, このよう and so on. JTN-288 had split このよう and あのよう into この and ような and left the other two, which the dictionary has as common. The script took このような apart as two frequent words. The index has it as one, and so has the table now, with このように and そのように.
 
 **Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いくら before a word in kana like かのじょ, かがやいて, かにを and かもつ is いくらか, as the second letter looks like a particle. いちいちおどろいて keeps 一位, and かわりにべつの and いくらかとんで the short word, as the text
 holds a word that was not counted.
