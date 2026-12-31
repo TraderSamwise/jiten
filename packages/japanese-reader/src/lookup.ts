@@ -62,6 +62,7 @@ import {
 } from "./lookup-db";
 import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { tapInOldForms } from "./lookup-old-forms";
+import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
@@ -193,6 +194,7 @@ interface TapCandidate {
 const COPULA_REASONS = new Set(["past", "te-form", "conditional", "tari"]);
 
 const ICHIDAN = posTagsToTypeMask(["v1"]);
+const SURU_ITSELF = posTagsToTypeMask(["vs-i"]);
 /** Tags that say where a word stands, 酷すぎる `adj-pn`, or a class that no rule undoes, 信ずる `vz`. */
 const NO_KNOWN_CLASS = /^(adj-f|adj-pn|exp|vt|vi|vz|v2a-s)$/;
 
@@ -445,12 +447,13 @@ function sortEntriesForMatchedSurface(
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
   const context: EntrySortContext = { matchedText, word, before, after, counterHint };
-  return sortByScoreAndUse(
+  const sorted = sortByScoreAndUse(
     entries,
     word,
     (entry) => scoreEntryForMatchedSurface(entry, context),
     word !== matchedText || SURU_BEHIND.test(after),
   );
+  return hasKanji(matchedText) ? sorted : meantFirst(sorted, word, before, after);
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -2083,15 +2086,12 @@ async function lookupWordsOfSelection(
         deinflectReasons,
       });
     const written = answer(exactSelection, trimmed, []);
-    const rather = hasKanji(trimmed)
-      ? null
-      : await findInflectedRather(
-          written.entries[0],
-          await inOrderOfUse(deinflect(trimmed), lookupOnce),
-          trimmed,
-          prefix,
-          lookupOnce,
-        );
+    const formOf = wordOfForm(trimmed, prefix, suffix);
+    const forms = hasKanji(trimmed) ? [] : await inOrderOfUse(deinflect(trimmed), lookupOnce);
+    const rather =
+      formOf === null
+        ? await findInflectedRather(written.entries[0], forms, trimmed, prefix, lookupOnce)
+        : forms.find(({ word, reasons }) => word === formOf && reasons.length > 0);
     if (rather) {
       const inflected = (await lookupOnce(rather.word)).filter(
         (entry) =>
@@ -2154,6 +2154,7 @@ async function lookupWordsOfSelection(
               expanded.slice(start + len),
               counterHints.get(substr),
               candidate.word,
+              expanded.slice(0, start),
             );
             const hasCommon = entries.some((e) => e.common);
             const result: LookupResult = {
@@ -2210,6 +2211,7 @@ async function lookupWordsOfSelection(
         suffix,
         counterHints.get(trimmed),
         candidate.word,
+        prefix,
       );
       onResult(
         asWordLookupResult({
@@ -3048,6 +3050,27 @@ async function findWordBehindParticle(
   return { end, isUsual: false };
 }
 
+interface Offer {
+  word: string;
+  result: LookupResult;
+  score: number;
+}
+
+/** The offers for a span, or the one for the word `formOf`, with what was first behind its first entry. */
+function offersOfForm(offers: Offer[], formOf: string | null): Offer[] {
+  const meant = offers.find(({ word }) => word === formOf);
+  if (!meant) return offers;
+  const others = offers.filter((offer) => offer !== meant).sort((a, b) => b.score - a.score);
+  const [first, ...rest] = meant.result.entries;
+  const entries = new Map(
+    [first, ...others.slice(0, 1).map(({ result }) => result.entries[0]), ...rest]
+      .concat(others.flatMap(({ result }) => result.entries))
+      .map((entry) => [entry.id, entry]),
+  );
+  const score = Math.max(...offers.map((offer) => offer.score));
+  return [{ ...meant, score, result: { ...meant.result, entries: [...entries.values()] } }];
+}
+
 /** What `smartLookupWithOffset` finds before it asks the next character. */
 async function tapOnce(
   text: string,
@@ -3265,6 +3288,9 @@ async function tapOnce(
         }
       }
       candidates.push(...respelled);
+      // No rule makes する of し, which is mostly the particle or a part of another word.
+      if (substr === "し" && wordOfForm(substr, text.slice(0, start), "") === "する")
+        candidates.push({ word: "する", reasons: ["masu-stem"], entryMask: SURU_ITSELF });
       spans.push({ start, substr, candidates });
     }
     await prefetch(spans.flatMap((span) => span.candidates.map((candidate) => candidate.word)));
@@ -3286,6 +3312,8 @@ async function tapOnce(
       // commoner of the two.
       let isCut: boolean | null = null;
       let isVerb: boolean | null = null;
+      const offers: Offer[] = [];
+      const formOf = wordOfForm(substr, text.slice(0, start), text.slice(start + len));
       const isVerbHere = async () =>
         (isVerb ??= await isVerbBehindKanji(text, start, substr, candidates, lookupOnce));
       for (const candidate of candidates) {
@@ -3402,13 +3430,9 @@ async function tapOnce(
               : scoreCounterHint(result, counterHints.get(substr)));
           if (asWritten && !hasKanji(substr)) {
             const before = text.slice(0, start);
-            const rather = await findInflectedRather(
-              sortedEntries[0],
-              candidates,
-              substr,
-              before,
-              lookupOnce,
-            );
+            const rather =
+              formOf === null &&
+              (await findInflectedRather(sortedEntries[0], candidates, substr, before, lookupOnce));
             if (rather) {
               meant = { candidate: rather, score };
               continue;
@@ -3423,9 +3447,12 @@ async function tapOnce(
               ),
             ];
           }
-          if (!bestForLength || score > bestForLength.score) {
-            bestForLength = { result, score, length: len, start };
-          }
+          offers.push({ word: candidate.word, result, score });
+        }
+      }
+      for (const { result, score } of offersOfForm(offers, formOf)) {
+        if (!bestForLength || score > bestForLength.score) {
+          bestForLength = { result, score, length: len, start };
         }
       }
     }

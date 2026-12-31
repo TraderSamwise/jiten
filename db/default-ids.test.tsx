@@ -424,7 +424,7 @@ describe.each([
     let server: ReturnType<typeof createSyncServer>;
     beforeEach(() => void (server = createSyncServer()));
     const onlySyncs = async (db: WrappedUserDb) => {
-      await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, 'user')", [
+      await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, 'user@')", [
         DATA_OWNER_KEY,
       ]);
       expect(await sync(db, connect(server), { userId: "user" })).toMatchObject({ ok: true });
