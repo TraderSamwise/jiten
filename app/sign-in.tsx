@@ -11,8 +11,10 @@ import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import {
   answered,
+  clerkErrorCode,
   clerkErrorMessage,
   NOT_ENOUGH,
+  NOT_ENOUGH_YET,
   NOT_LOADED,
   SignInError,
 } from "@/lib/clerk-errors";
@@ -46,7 +48,13 @@ function SignInScreen() {
       (result.status as string) === "needs_client_trust"
     ) {
       // Client trust (new device) or MFA — send email verification code
-      await answered(result, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
+      await answered(result, (r) => r.prepareSecondFactor({ strategy: "email_code" })).catch(
+        (err) => {
+          // The account has another second factor, such as an app for codes.
+          if (clerkErrorCode(err) !== "strategy_for_user_invalid") throw err;
+          throw new SignInError(NOT_ENOUGH_YET);
+        },
+      );
       goTo("verification");
     } else {
       throw new Error(`Clerk wants something else: ${result.status}`);
@@ -78,7 +86,7 @@ function SignInScreen() {
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
       const result = await answered(signIn, (r) =>
-        r.attemptSecondFactor({ strategy: "email_code", code }),
+        r.attemptSecondFactor({ strategy: "email_code", code: code.trim() }),
       );
       if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
       await setActive({ session: result.createdSessionId });

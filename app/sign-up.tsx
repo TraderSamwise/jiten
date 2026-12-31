@@ -49,7 +49,9 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      const result = await answered(signUp, (r) => r.attemptEmailAddressVerification({ code }));
+      const result = await answered(signUp, (r) =>
+        r.attemptEmailAddressVerification({ code: code.trim() }),
+      );
       if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
       await setActive({ session: result.createdSessionId });
     } catch (err) {

@@ -22,6 +22,9 @@ export const WRONG_CODE =
 /** After a code that was right, for a step that the pages do not have. */
 export const NOT_ENOUGH =
   "Your code was right, but the sign-in service asks for something that Jiten cannot do yet. Please write to us: the address is on the support page.";
+/** The same after a password. */
+export const NOT_ENOUGH_YET =
+  "Your password was right, but the sign-in service asks for something that Jiten cannot do yet. Please write to us: the address is on the support page.";
 const TOO_MANY_TRIES = "There were too many tries. Please wait a few minutes and try again.";
 
 const NO_PASSWORD =
@@ -54,14 +57,17 @@ const SENTENCES: Record<string, string> = {
   captcha_invalid: BOT_CHECK,
   captcha_missing_token: BOT_CHECK,
   captcha_unavailable: BOT_CHECK,
+  captcha_client_attempts_exceeded: BOT_CHECK,
   session_exists: "You are signed in already.",
 };
 
 const firstError = (err: unknown) => (err as { errors?: ClerkError[] } | null)?.errors?.[0];
 
 /** Of a field that Clerk does not take as it is. */
-function fieldSentence({ code, meta }: ClerkError): string | undefined {
-  const field = FIELDS[meta?.paramName ?? ""];
+function fieldSentence({ code, meta, longMessage }: ClerkError): string | undefined {
+  // By its words if it does not name the field: "Identifier is invalid."
+  const isEmail = /^(identifier|email)/i.test(longMessage ?? "");
+  const field = FIELDS[meta?.paramName ?? (isEmail ? "identifier" : "")];
   if (code === "form_param_format_invalid") return field?.invalid;
   if (code === "form_param_nil" || code === "form_conditional_param_missing") return field?.empty;
 }
@@ -80,6 +86,9 @@ export function clerkErrorMessage(err: unknown, fallback: string): string {
       first.message ??
       fallback
     );
+  // What clerk-js finds itself comes without the server's list.
+  const own = SENTENCES[(err as { code?: string } | null)?.code ?? ""];
+  if (own) return own;
   // Clerk has no code for this.
   if (err instanceof Error && /Network error/.test(err.message)) return NO_CONNECTION;
   return fallback;

@@ -421,6 +421,29 @@ describe("what Clerk says in words that are not for a person", () => {
     await sees(sentence);
   });
 
+  it("an address that is none, if the field is not named", async () => {
+    openSignIn();
+    script.sign_ins = refuse(422, INVALID, "Identifier is invalid.");
+    click("Sign In");
+    await sees(NOT_VALID);
+  });
+
+  it("a check for bots that clerk-js itself could not make", async () => {
+    openSignUp();
+    const failed = Object.assign(new Error("Captcha failed"), { code: "captcha_unavailable" });
+    vi.spyOn(clerk.clerk.client!.signUp, "create").mockRejectedValue(failed);
+    click("Sign Up");
+    await sees(/not a robot did not work/);
+  });
+
+  it("a second factor that the page does not have, after a password that was right", async () => {
+    openSignIn();
+    script.sign_ins = () => ({ status: "needs_second_factor" });
+    script.prepare_second_factor = refuse(400, "strategy_for_user_invalid");
+    click("Sign In");
+    await sees(/Your password was right, but/);
+  });
+
   it("an address that is none, for a forgotten password", async () => {
     script.sign_ins = refuse(422, INVALID, "Identifier is invalid.", "identifier");
     type("Email", "ann@example");
@@ -437,7 +460,7 @@ describe("what Clerk says in words that are not for a person", () => {
   });
 });
 
-it("takes an address with a space behind it, as a phone's keyboard leaves one", async () => {
+it("takes an address and a code with a space behind it, as a phone's keyboard leaves one", async () => {
   click("Back to Sign In");
   type("Email", "ann@example.test ");
   click("Sign In");
@@ -453,6 +476,11 @@ it("takes an address with a space behind it, as a phone's keyboard leaves one", 
     ["POST /client/sign_ins", { identifier: "ann@example.test" }],
     ["POST /client/sign_ups", { email_address: "ann@example.test" }],
   ]);
+  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  type("Verification code", "123456 ");
+  click("Verify Email");
+  await waitFor(() => expect(h.setActive).toHaveBeenCalled());
+  expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
 });
 
 it("has one way back to the password from the mailed code, and one out of the page", async () => {
@@ -461,9 +489,10 @@ it("has one way back to the password from the mailed code, and one out of the pa
   click("Sign In");
   await sees(/We sent a verification code to/);
   script.attempt_second_factor = refuse(404, "resource_not_found", "No sign in was found");
-  type("Verification code", "123456");
+  type("Verification code", "123456 ");
   click("Verify");
   await sees(/taken too long.*go back/);
+  expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
   expect(screen.getAllByText("Back")).toHaveLength(1);
   click("Back to Sign In");
   await sees("Forgot password?");
