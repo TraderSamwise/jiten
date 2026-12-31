@@ -3667,7 +3667,11 @@ async function autoTapOnce(
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
-      !boundariesOf(text, caches).isCut(matchStart ?? 0, (matchStart ?? 0) + matchedText.length) &&
+      !boundariesOf(text, caches).isCut(
+        matchStart ?? 0,
+        (matchStart ?? 0) + matchedText.length,
+        true,
+      ) &&
       !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
   const nameResults =

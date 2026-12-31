@@ -135,10 +135,15 @@ export function makeWordBoundaries(text: string) {
     if (beginsInside(start)) return costOf(span) ?? UNKNOWN_INSIDE;
     return Math.min(last(span), UNKNOWN_WORD);
   };
-  /** Whether an answer in kana is no word here. `isPhrase` where the dictionary has it as a conjunction or expression. */
+  /**
+   * Whether an answer in kana is no word here. `isPhrase` where the dictionary has it as a conjunction or expression, or
+   * as a name.
+   */
   const isCut = (start: number, end: number, isPhrase = false): boolean => {
     if (end - start < 2 || !/^[ぁ-ゖー]+$/.test(text.slice(start, end))) return false;
     if (!crosses(start, end)) return false;
+    // それで opens それでしょうがなく帰った.
+    if (isPhrase && !/[\p{L}\p{N}]/u.test(text[start - 1] ?? "")) return false;
     const whole = divideOnce();
     const withAnswer = whole.cost[start] + asOneWord(start, end, isPhrase) + last(text.slice(end));
     return withAnswer - whole.cost[text.length] > MARGIN;

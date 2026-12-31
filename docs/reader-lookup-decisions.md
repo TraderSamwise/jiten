@@ -3881,7 +3881,7 @@ division cuts through the answer, and the text is more than 3 dearer with the an
 
 - **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and never one letter of a word. Without either the old answer stays.
 - **A word that was not counted is not refused for that.** It costs 12 at most, and 15 where it begins inside another word, め of だめだった. A conjunction, particle or expression that the dictionary has as common or as written in kana costs 8, または, てもいい and このため. Adverbs are not among them:
-  with them なお comes back in お城のような|お住居.
+  with them なお comes back in お城のような|お住居. One that opens a clause is never refused, それで in それでしょうがなく帰った. A name in kana costs 8 too, ともこ in 昨日ともこと会った.
 - **A division that leaves a letter over proves nothing**, こわくない in ど|こ|わ|くない. There is a word that was not counted.
 - **Endings are no cut**: たち behind a kanji, ない of くれない, and なんだ and あった before ろう.
 
