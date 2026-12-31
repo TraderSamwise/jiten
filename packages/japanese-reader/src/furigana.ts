@@ -1753,7 +1753,7 @@ export function applyFuriganaToHtml(
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
         (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
         (furiganaMap.get(ch)?.asSuffix
-          ? tailOfNoun((textBefore ??= visibleTextBefore(html, i)), remaining, furiganaMap)
+          ? tailOfNoun(textOfLineBefore(html, i), remaining, furiganaMap)
           : null);
       let longestRejectedSurfaceChars: string[] | null = null;
 

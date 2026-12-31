@@ -4,7 +4,7 @@
  */
 import { toHiragana } from "wanakana";
 
-import { NUMERAL } from "./numerals";
+import { isOfNumber } from "./numerals";
 import {
   bareKunReadings,
   isCommonWordFor,
@@ -15,15 +15,12 @@ import {
 
 const SUFFIX = /^(n-)?suf$/;
 const STANDS_ALONE = /^(adv|adv-to|conj)$/;
-/** Mostly words of their own though tagged as suffixes, チョコ味 あじ. Each has its reason in the document. */
-const NO_SUFFIX = new Set(["味", "女", "日", "御", "表", "裏", "重"]);
+/** Mostly words of their own though tagged as suffixes, 料理場 ば. Each has its reason in the document. */
+const NO_SUFFIX = /[味女男日場袋御表裏重]/;
 const LONGEST_FRONT = 8;
 
 const isTagged = ({ senses }: ReadWord, tag: RegExp) =>
   senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
-
-/** Whether a kanji that the dictionary has as a suffix is mostly a word there all the same. */
-export const isNoSuffix = (kanji: string): boolean => NO_SUFFIX.has(kanji);
 
 /**
  * The suffix that `kanji` is behind a noun, if that is not its usual word anyway, as まえ and さま. A rare one, or one
@@ -34,7 +31,7 @@ export function suffixOfKanji<T extends ReadWord>(
   kanji: string,
   readings: { readingsOn: readonly string[]; readingsKun: readonly string[] },
 ): T | null {
-  if (isNoSuffix(kanji)) return null;
+  if (NO_SUFFIX.test(kanji)) return null;
   const usual = wordOfLoneKanji(entries, kanji, bareKunReadings(readings.readingsKun));
   if (!usual || isTagged(usual, /^prt$/)) return null;
   const isCommon = (entry: T) => isCommonWordFor(entry, kanji);
@@ -74,12 +71,12 @@ const LENGTH_OF_TIME =
   /(?:[0-9０-９〇一二三四五六七八九十百千万何数幾](?:[年月日時分秒週歳]|時間|分間|秒間|週間|日間|年間|世紀)|[ヶケヵカか箇]月間?|半年)$/;
 /** Times and measures that are no adverbs in the dictionary: 午前中, その日, 休み時, 何回, これ以上. */
 const TIME_OR_MEASURE = /(?:[中日時回頃曜]|期間|以[上下])$/;
-const KATAKANA_IN_FRONT = /[゠-ヿ]+$/;
+const KATAKANA_IN_FRONT = /[ァ-ヺー]+$/;
 
 /** What stands right in front of a kanji: a noun, one kanji that is no word there, 木 of 鈴木, or an adverb. */
 export type Front = "noun" | "kanji" | "adverb" | null;
 
-/** The words that may stand in front, the longest first. None behind katakana, which is always a noun. */
+/** The words that may stand in front, the longest first. None behind katakana, which is mostly a noun. */
 export function wordsInFrontOfKanji(before: string): string[] {
   if (!/[々\u4e00-\u9fff\u3400-\u4dbf]$/.test(before)) return [];
   const longest = Math.min(LONGEST_FRONT, before.length);
@@ -90,7 +87,7 @@ export function frontOfKanji(
   before: string,
   kindOf: (word: string) => "word" | "adverb" | null,
 ): Front {
-  if (NUMERAL.test(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
+  if (isOfNumber(before.slice(-1)) || LENGTH_OF_TIME.test(before)) return null;
   // One katakana is a particle in old texts, 二時ノ間ニ.
   const [katakana = ""] = KATAKANA_IN_FRONT.exec(before) ?? [];
   if (katakana) return katakana.length > 1 ? "noun" : null;

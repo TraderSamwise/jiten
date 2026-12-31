@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
+import { applyResolvedBookmarkHighlightsToHtml } from "./bookmarks";
 import {
   applyFuriganaToHtml,
   defaultReaderFuriganaSettings,
@@ -29,6 +30,7 @@ describe("what stands in front of a kanji", () => {
     昨日: "adverb",
     その日: "word",
     木: "word",
+    何: "adverb",
     勤務時間: "word",
   };
   const front = (before: string) => frontOfKanji(before, (word) => words[word] ?? null);
@@ -44,7 +46,10 @@ describe("what stands in front of a kanji", () => {
     ["３ヶ月", null],
     ["８歳", null],
     ["五", null],
+    ["何", null],
     ["二時ノ", null],
+    ["えっと・・・", null],
+    ["バックス・ロウ", "noun"],
     ["静かに", null],
     ["", null],
   ])("%s", (before, expected) => {
@@ -74,13 +79,14 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     });
     return Promise.all(answers);
   };
-  const page = async (marked: string, showNames = false) => {
+  const page = (marked: string, showNames = false) =>
+    render(`<p>${marked.replace("|", "")}</p>`, showNames);
+  const render = async (html: string, showNames = false) => {
     const settings = {
       ...defaultReaderFuriganaSettings,
       showNames,
       ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: all },
     };
-    const html = `<p>${marked.replace("|", "")}</p>`;
     const surfaces = extractSurfacesFromHtml(html, kanji);
     const shown = { includeNames: showNames, includeCounters: false };
     const found = await resolveFuriganaBatch(surfaces, dict, ext, shown);
@@ -116,7 +122,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["フォード|社の車だ。", "しゃ"],
     ["歌舞伎|界では有名だ。", "かい"],
     ["サイト|名が長い。", "めい"],
-    ["フットサル|場は近い。", "じょう"],
+    ["ハンガリー|産の果物だ。", "さん"],
   ])("is a rare one where the usual word is read kun: %s", expectBoth);
 
   it.each([
@@ -149,6 +155,13 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
     ["二年|前に死んだ。", "まえ"],
     ["戦争|前は静かだった。", "まえ"],
     ["負け犬|女は嫌だ。", "おんな"],
+    ["飛脚|男が走る。", "おとこ"],
+    ["料理|場は狭い。", "ば"],
+    ["ゴム|袋を持つ。", "ふくろ"],
+    ["今日の江戸|表は静かだ。", "おもて"],
+    ["紙の三丁|裏を読む。", "うら"],
+    ["カバン|重すぎる。", "おも"],
+    ["返却|日は明日だ。", "ひ"],
   ])("stays the usual word where the suffix is not meant: %s", async (marked, reading) => {
     const literal = marked[marked.indexOf("|") + 1];
     expect(await page(marked)).toContain(`<ruby>${literal}<rt>${reading}</rt></ruby>`);
@@ -159,6 +172,41 @@ describe.skipIf(!hasBothDbs)("a kanji alone behind another word", () => {
   it("is ご over 後 before に, but あと in 後で", async () => {
     expect(await page("日本に帰国|後に会った。")).toContain("<ruby>後<rt>ご</rt></ruby>に");
     expect(await page("荷物|後で取りに行く。")).toContain("<ruby>後<rt>あと</rt></ruby>で");
+  });
+
+  it("leaves what is behind a number to the counters", async () => {
+    expect(await tapped("鳥が数|羽窓にとまる。")).toEqual(["羽 わ", "羽 わ"]);
+    expect(await tapped("何|社製ですか。")).toEqual(["社 しゃ", "社 しゃ"]);
+  });
+
+  it("is marked where that suffix was saved", async () => {
+    const marked = async (id: number, text: string) => {
+      const list = { version: "1", hasEntryId: (candidate: number) => candidate === id };
+      const html = await applyResolvedBookmarkHighlightsToHtml(dict, `<p>${text}</p>`, list);
+      return html.includes("bookmarked-word");
+    };
+    const [chuu, kun] = [1620400, 1247260];
+    expect(await marked(chuu, "会議中に寝た。")).toBe(true);
+    expect(await marked(kun, "トム君が来た。")).toBe(true);
+    expect(await marked(chuu, "家の中に入る。")).toBe(false);
+  });
+
+  it("does not look over the end of a line", async () => {
+    for (const html of [
+      "<p>最後のダンス<br/>君と踊る。</p>",
+      "<ul><li>ダンス</li><li>君と踊る。</li></ul>",
+      "<h2>ダンス</h2><p>君と踊る。</p>",
+    ])
+      expect(await render(html)).toContain("<ruby>君<rt>きみ</rt></ruby>");
+    expect(await render("<p><b>トム</b>君が来た。</p>")).toContain("<ruby>君<rt>くん</rt></ruby>");
+  });
+
+  it("is じょう for 上 behind an adverb and before a kanji", async () => {
+    expect(await tapped("実際|上考えられない。")).toEqual(["上 じょう", "上 じょう"]);
+  });
+
+  it("leaves 御 behind a noun as it was", async () => {
+    expect(await tapped("日光|御修営は終わった。")).toEqual(["御 ご", "御 ご"]);
   });
 
   it("leaves a word of the dictionary whole", async () => {

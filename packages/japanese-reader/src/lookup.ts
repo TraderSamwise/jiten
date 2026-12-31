@@ -59,7 +59,6 @@ import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
-  isNoSuffix,
   isSuffixBehind,
   standsAlone,
   suffixOfKanji,
@@ -578,7 +577,8 @@ function affixBeforeKanji(
   const readOn = entries.filter((entry) => entry.kanji[0]?.text === kanji && isReadOn(entry));
   if (!isBehindNumber) {
     // さま in 鈴木様到着, and あじ in チョコ味食べたい.
-    if (usual && (isNoSuffix(kanji) || (isSuffix(usual) && suffixes.includes(usual)))) return usual;
+    const isMeant = usual && (kanji === "味" || (isSuffix(usual) && suffixes.includes(usual)));
+    if (isMeant) return usual;
     // こう in 開成高 is a suffix too, though not a common one.
     const mayBeRare = readOn.some(
       (entry) => isTagged(entry, SUFFIX_TAG) && !common.includes(entry),
@@ -677,8 +677,8 @@ async function usualWordOfLoneKanjiFirst(params: {
   const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
   if (suffix && isSuffixBehind(front, matchedText))
     return [suffix, ...entries.filter((entry) => entry !== suffix)];
-  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing.
-  const beginsNextWord = isBeforeKanji && front === "adverb";
+  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう.
+  const beginsNextWord = isBeforeKanji && front === "adverb" && matchedText !== "上";
   const before = beginsNextWord ? "" : params.before;
   if (isBeforeKanji) {
     const asThis = readingOfThis(matchedText, after);
