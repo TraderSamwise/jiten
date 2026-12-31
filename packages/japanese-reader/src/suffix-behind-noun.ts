@@ -299,6 +299,18 @@ export function readingBehindNoun(
   return voiced?.isHere(before(), behind) ? voiced.reading : null;
 }
 
+const ENDS_IN_NOUN = /[々\p{Script=Han}ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９]$/u;
+const ENDS_IN_STEM = /[いきぎしじちひびみりえけげせぜてでねへべめれ]$/;
+
+/**
+ * Whether `word`, a suffix and a form of a verb or adjective, is the suffix here: 山|越え, 予約|済み and 7階|建て behind a noun,
+ * 呼び|難し, がたし, behind a verb. 難し in 難しすぎる is none.
+ */
+export function isSuffixHere(word: string, before: string, behind: string): boolean {
+  if (word !== "難し") return ENDS_IN_NOUN.test(before);
+  return ENDS_IN_STEM.test(before) && !/^[すいくさかそげみ過]/.test(behind);
+}
+
 /** Nothing but particles, a plural, or の and a word all in kanji. */
 const BEHIND_SUFFIX = /^(?:(?:[のにはもをへとで]|から|より)+|たち|の[\u4e00-\u9fff]+)$/;
 

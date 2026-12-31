@@ -1,5 +1,6 @@
 import React from "react";
 import { View } from "react-native";
+import { readingAsWritten } from "@tradersamwise/jiten-reader-core";
 import { Text } from "@/components/ui/text";
 import { Badge } from "@/components/ui/badge";
 import { PitchAccent } from "@/components/PitchAccent";
@@ -33,7 +34,10 @@ export const EntrySummary = React.memo(function EntrySummary({
 }: EntrySummaryProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entry.id}`));
   const primaryKanji = displayKanjiForSurface(entry.kanji, surface);
-  const primaryKana = entry.kana[0]?.text;
+  const primaryKana = readingAsWritten(
+    primaryKanji ?? "",
+    entry.kana.map(({ text }) => text),
+  );
   const primaryGloss = entry.senses[0]?.glosses
     .filter((g) => g.lang === "eng")
     .map((g) => g.text)
@@ -63,9 +67,11 @@ export const EntrySummary = React.memo(function EntrySummary({
   }
 
   // default variant
-  const displayKana = entry.kana.filter(
-    (kana, index, all) => all.findIndex((candidate) => candidate.text === kana.text) === index,
-  );
+  const displayKana = entry.kana
+    .filter(
+      (kana, index, all) => all.findIndex((candidate) => candidate.text === kana.text) === index,
+    )
+    .sort((a, b) => Number(b.text === primaryKana) - Number(a.text === primaryKana));
   const readingRows = displayKana.map((kana) => ({
     kana,
     accents: entry.pitchAccents.filter((pa) => pa.reading === kana.text),

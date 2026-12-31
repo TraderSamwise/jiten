@@ -1,5 +1,5 @@
 import { ANY_TYPE_MASK } from "./deinflect";
-import { fullSpelling, isByFullSpelling } from "./short-okurigana";
+import { fullSpelling, isByFullSpelling, isNounBeforeSuru } from "./short-okurigana";
 import type { ReaderDictSense } from "./types";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
@@ -62,7 +62,33 @@ function fitOf(entry: UsedWord, word: string): number {
 }
 
 /** Where a rare word that is spelled alike comes first in the dictionary: 夏中 is also げちゅう, of monks. */
-export const USUAL_READING: ReadonlyMap<string, string> = new Map([["夏中", "なつじゅう"]]);
+export const USUAL_READING: ReadonlyMap<string, string> = new Map([
+  ["夏中", "なつじゅう"],
+  // はじき is a marble, or slang for a gun.
+  ["弾き", "ひき"],
+]);
+
+/** 弾ける is mostly ひける, "can play". 辛く is つらく as often as からく. */
+const BY_HAND: ReadonlyMap<string, boolean> = new Map([
+  ["弾ける", true],
+  ["辛く", false],
+]);
+/** What is no word by itself in the prose of today, or an adverb that hardly anybody writes so: 越え ごえ, 降って くだって. */
+const GIVES_WAY = /^(?:(?:n-)?(?:suf|pref)|adv|conj|adj-(?:shiku|ku|pn)|v[24].*)$/;
+
+/**
+ * Whether `entry`, listed as `word` and not common, gives way to a common word that has `word` as a form: 越え ごえ to
+ * 越える, 正しく まさしく to 正しい, and 若く しく, which is 如く, to 若い. A noun stays, 千切り せんぎり, and so does a verb in its own
+ * spelling, 陥れる, or one that only looks like "can", 捻れる ねじれる.
+ */
+export function givesWayToForm(entry: UsedWord, word: string): boolean {
+  if (entry.common) return false;
+  const byHand = BY_HAND.get(word);
+  if (byHand !== undefined) return byHand;
+  if (GIVES_WAY.test(entry.senses[0]?.partOfSpeech?.[0] ?? "")) return true;
+  if (!isVerbOrAdjective(entry) || /[えけげせてねべめれ]る$/.test(word)) return false;
+  return entry.kanji[0]?.text !== word && !isCommonSpelling(entry, word);
+}
 
 /**
  * Where a tap keeps the order of the dictionary and does not go by the reading over the word. That is one step of a
@@ -192,6 +218,25 @@ export function ownsKanji(entry: UsedWord, kanji: string): boolean {
 export interface ReadWord extends UsedWord {
   id: number;
   kana: readonly { text: string }[];
+}
+
+/** Whether the entries of `verb`, 指示す, are hardly ever spelled so, and `noun`, 指示, is a common one that takes する. */
+export function isRatherNoun(
+  verb: string,
+  verbs: readonly Omit<ReadWord, "id">[],
+  noun: string,
+  nouns: readonly Omit<ReadWord, "id">[],
+): boolean {
+  const spelled = (entry: Omit<ReadWord, "id">, word: string) => ({
+    kana: entry.kana[0]?.text ?? "",
+    common: entry.common,
+    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
+  });
+  return nouns.some(
+    (entry) =>
+      entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((tag) => tag.startsWith("vs"))) &&
+      verbs.every((each) => isNounBeforeSuru(spelled(each, verb), spelled(entry, noun))),
+  );
 }
 
 /**
