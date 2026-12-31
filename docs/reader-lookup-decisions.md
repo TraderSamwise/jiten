@@ -2948,7 +2948,7 @@ runs a page of 1,000 characters took 108 ms and 110 before.
 2026-12-31, JTN-291. 田中君 was くん alone and きみ in 昨日田中君 and 先輩田中君, as 田中 is in no word and its 中 looked like the one of 授業中 there. None of the texts has one, but they are everyday
 speech. `isNameInNoWord` now goes by name behind other kanji:
 
-- **田中**, also in 部下田中君, though 下田 is a word, but not in 秋田中 and 早稲田中, all over a place, by the kanji in front of 田.
+- **田中**, also in 部下田中君, though 下田 is a word, but not in 秋田中 and 早稲田中, all over a place, by the kanji in front of 田, for eight places.
 - **Ten more surnames in 中 and the given names in 月**, by the kanji they begin with, if no word ends right in front of the last one: 竹中, 畑中, 浜中 and 美月, 菜月. With 田中 these are
   90 % of the people with a surname in 中 that is in no word.
 
@@ -2962,11 +2962,11 @@ No name is lost. In 100 lines by a reader who had not seen the rule 42 have く�
 
 **Rejected:**
 
-- **Any two kanji in no word are a name if a common word ends in front of them.** It needs no list, but a noun may be in no word as well, 合唱祭, 受験期, 塾 and 推活, so 合唱祭中君は and
+- **Any two kanji in no word are a name if a common word ends in front of them.** It needs no list, but a noun may be in no word as well, 合唱祭, 受験期 and 推活, or be one kanji, 塾, so 合唱祭中君は and
   今日塾中君の were くん. A sweep over the words of the dictionary does not show that.
 - **All surnames in 中**: 川中, 谷中, 森中 and 沖中 are also 隅田川中, 世田谷中, 一晩森中 and 帰沖中.
 
-**Accepted, by name:** 今朝畑中君を, if the fields are meant, and 来広中君. 油田中 and 水田中 count as the name. **Still wrong:** 部下山中君, as 下山 is a word, and rarer names, 昨日川中君 and 昨日深月君.
+**Accepted, by name:** 今朝畑中君を, if the fields are meant, 向日葵畑中君 and 来広中君; other places in 田 and 浜, 梅田中君, 池田中君, 豊田中君 and 長浜中君, all over 梅田, as the code names eight places only. 油田中 and 水田中 count as the name. **Still wrong:** 部下山中君, as 下山 is a word, and rarer names, 昨日川中君 and 昨日深月君.
 
 ### A tap asks the page how 何 is read and where a name ends
 
