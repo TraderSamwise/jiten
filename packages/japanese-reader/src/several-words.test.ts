@@ -247,6 +247,57 @@ describe("several words in kana that the dictionary has as one", () => {
       ]);
     });
 
+    it.each([
+      ["家に人が[いるから]帰る。", ["いる いる", "から から"]],
+      ["彼女がどこに[いるか]知らない。", ["いる いる", "か か"]],
+      ["どこに[いるかを]見た。", ["いる いる", "か か", "を を"]],
+      ["だれが[いるかを]見に行く。", ["いる いる", "か か", "を を"]],
+      ["誰かここに[いるかな]。", ["いる いる", "かな かな"]],
+      ["弟は[いるか]。", ["いる いる", "か か"]],
+      ["海に[いるか]がいる。", ["いるか いるか"]],
+      ["水族館で[いるかを]見た。", ["いるか いるか", "を を"]],
+      ["その[いるかの]名前。", ["いるか いるか", "の の"]],
+      ["きのう[いるかを]見た。", ["いるか いるか", "を を"]],
+      ["「[いるか]お魚でしょうか」", ["いるか いるか"]],
+      ["ぼくも[いるかが]すき。", ["いるか いるか", "が が"]],
+      ["「[いるか]」", ["いるか いるか"]],
+      ["いつか海で[いるかを]見たい。", ["いるか いるか", "を を"]],
+      ["[いるか]さん、こんにちは。", ["いるか いるか"]],
+      ["[いるかと]あそぶ。", ["いるか いるか", "と と"]],
+      ["そこに[いるか]のごとく。", ["いる いる", "か か"]],
+      ["水を飲んで[いるかを]見る。", ["飲んでいる のむ", "か か", "を を"]],
+    ])("いるか is the dolphin or the verb in %s", async (sentence, expected) => {
+      expect(await drag(sentence)).toEqual(expected);
+      expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
+    });
+
+    it("a drag over いるか of 知っているか has no dolphin", async () => {
+      expect(await drag("彼は知って[いるか]。")).toEqual(["知っている しる", "か か"]);
+    });
+
+    it.each([
+      ["水族館でいるかを見た。", ["いるか"]],
+      ["家に人がいるから帰る。", ["いる", "から"]],
+      ["彼女がどこにいるか知らない。", ["いる"]],
+      ["私を信じているから話す。", ["から"]],
+    ])("the marks of saved いる, から and 海豚 in %s", async (text, expected) => {
+      const sql = "SELECT entry_id AS id FROM kanji WHERE text IN ('海豚', '居る')";
+      const kara = "SELECT entry_id AS id FROM kana WHERE text = 'から'";
+      const saved = new Set(
+        [sql, kara].flatMap((query) =>
+          (dict!.prepare(query).all() as { id: number }[]).map(({ id }) => id),
+        ),
+      );
+      const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+        version: "t",
+        hasEntryId: (entry) => saved.has(entry),
+      });
+      const marked = placements.flatMap(({ run, spans }) =>
+        spans.map(([at, n]) => run.slice(at, at + n)),
+      );
+      expect(marked).toEqual(expected);
+    });
+
     it.each(["そんなふう[は]ない。", "わたしのほう[は]すきだ。"])(
       "%s keeps は",
       async (sentence) => {

@@ -6005,6 +6005,26 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
+**いるから is いる and から, and not 海豚** (JTN-278). In Tatoeba and the books いるか stands 666 times in kana and is a dolphin 6 times (`isDolphin`).
+
+| いるか                                     | places | tap on い is 海豚, before | now | drag is 海豚, before | now |
+| ------------------------------------------ | -----: | ------------------------: | --: | -------------------: | --: |
+| behind て or で, 知っているか              |    557 |                         3 |   0 |                  557 |   0 |
+| the verb elsewhere, がいるから, 弟はいるか |    103 |                        96 |   0 |                  103 |   0 |
+| 海豚, 「いるかの, そのいるかの             |      6 |                         6 |   6 |                    6 |   6 |
+
+- **It is the dolphin** before の, は, を, が, に, で, だ, も and と泳ぐ or と遊ぶ, not かのように, かもしれない and かもね. Where a clause begins, or behind a space, also before
+  お, a kanji, や, へ, と, さん, くん, たち and ショー, or alone: 「いるか」, いるかさん. Else it is the verb.
+- **Behind て and が it is the verb**, and so it is with a question word in the clause: 何人いるかを数える. いつか, 誰か and どうぶつ ask nothing, and 何頭のいるかが is the
+  dolphin. Behind も it is the dolphin before が and を only, ぼくもいるかがすき.
+- **Behind に and で** it is the dolphin before がいる, が泳ぐ, が見える, がはねる, を見る, にあう, と遊ぶ and の: 海にいるかがいる, 水族館でいるかを見た. んで and いで are of a verb,
+  飲んでいるかを見る. The texts have none of these, a reviewer's sentences and ours do.
+- **The marks** take いるか and いるから as one piece and split it then (`lengthsOfIruKa`), or 人がいるか is cut into がい 害 and るか. With all of N5 to N1 saved
+  they change in 69 of 663 sentences, all for the better, いる and から for いるか and ら.
+- **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin. The dolphin is lost in すいぞくかんでいるかをみた and どうぶつえんでいるかを in kana,
+  いるかってかしこい, はねるいるか。, いるかいるよ, そのいるか、 and あのいるかも、, as も before a mark or before ね, よ, な and わ is of いるかも "may be there". A drag over
+  いるか of いつかいるかとおよぎたい has 蛙.
+
 ### 来る is read as the form on the page
 
 The reading over a verb was the one of its dictionary form. 来る changes the reading of its kanji as
