@@ -2797,17 +2797,24 @@ export async function autoLookupWithOffset(
   return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
 }
 
-/** Whether a name in hiragana that is longer than the word was hardly ever seen, ことは and あるの, and no title says it. */
+/**
+ * Whether a name in hiragana that is longer than the word was hardly ever seen, ことは and あるの, and nothing says
+ * that it is one. The counts are of people: えびの and other places, and names of four kana, みなとみらい, all stay.
+ */
 async function isSeldomName(
   text: string,
   name: LookupResult | undefined,
   word: LookupResult | undefined,
   extDb: ReaderSqlDb,
 ): Promise<boolean> {
-  if (!name || !word || !/^[ぁ-ゖー]+$/.test(name.matchedText)) return false;
+  if (!name || !word || !/^[ぁ-ゖー]{1,3}$/.test(name.matchedText)) return false;
   if (name.matchedText.length <= word.matchedText.length) return false;
-  if (TITLE_BEHIND_NAME.test(text.slice((name.matchStart ?? 0) + name.matchedText.length)))
+  if (
+    name.nameMatches?.some(({ kanji, nameType }) => !kanji && /place|station/.test(nameType ?? ""))
+  )
     return false;
+  const last = (name.matchStart ?? 0) + name.matchedText.length - 1;
+  if (TITLE_BEHIND_NAME.test(text.slice(last))) return false;
   const seen = await timesSeenAsName(extDb, name.matchedText);
   return seen !== null && seen < AUTO_NAME_IN_HIRAGANA_MIN_SEEN;
 }

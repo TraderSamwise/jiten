@@ -40,6 +40,8 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["食べたこと[あるの]？", ["ある word", "の word"]],
     ["彼に涙を見せ[まい]と顔を背けた。", ["まい word"]],
     ["お母さん[はみんな]の味方だ。", ["は word", "みんな word"]],
+    ["言った[こと]はちゃんとやれよ。", ["こと word"]],
+    ["そんな[こと]はさんざん聞いた。", ["こと word"]],
   ])("%s has no name", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
   });
@@ -52,7 +54,11 @@ describe.skipIf(!hasBothDbs)("a name in hiragana in automatic mode", () => {
     ["[けいこ]とあった。", "けいこ name"],
     ["[ことね]ちゃんが笑う。", "ことね name"],
     ["そこに「[おらい]さん」がいた。", "おらい name"],
-  ])("%s has one", async (sentence, name) => {
+    ["[ひまり]ちゃんと遊んだ。", "ひまり name"],
+    ["[みなとみらい]を歩く。", "みなとみらい name"],
+    ["[えびの]は宮崎にある。", "えびの name"],
+    ["[うきは]市は福岡にある。", "うきは name"],
+  ])("%s has one on its first character", async (sentence, name) => {
     expect((await taps(sentence))[0]).toBe(name);
   });
 

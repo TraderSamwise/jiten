@@ -40,8 +40,12 @@ export const AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ = 3;
  * まいか (18) are mostly こと and まい on a page, and from たまみ (20) on names begin to be people.
  */
 export const AUTO_NAME_IN_HIRAGANA_MIN_SEEN = 20;
-/** What says that a name is in front. Not 君, 様 and 先生, which follow いつも, ことは and 館 far more often. */
-export const TITLE_BEHIND_NAME = /^(?:さん|ちゃん(?!と)|くん|氏|殿)/;
+/**
+ * What says that a name ends here, from its last character on. Not 君, 様 and 先生, which follow いつも, ことは and
+ * 館 far more often. In ことはちゃんと is the adverb, and in ひまりちゃんと遊ぶ the title.
+ */
+export const TITLE_BEHIND_NAME =
+  /^(?:.(?:さん(?!ざん)|ちゃん(?!と)|くん|氏|殿|市(?![一-龥]))|[^はもと]ちゃんと)/;
 
 const KANJI_NUMERALS = new Set([..."一二三四五六七八九十百千万億〇零壱弐参"]);
 

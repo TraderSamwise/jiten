@@ -2846,23 +2846,32 @@ the second case: they win nothing, and じゃがいものないカレー loses i
 #261 were in word mode, and hid that こ of ことない answered the name ことな.
 
 Any name of three kana or more beat a shorter word. In 25,394 sentences, a sixth of Tatoeba's index, a name in hiragana answered 2,049 taps at 1,182 places, ことは, あるの, いつも, あると
-and はみん out of はみんな. Four of them were people: ひろし, あきら, まゆみ and ひろみ. In a sixth of the books it was 4,659 taps at 2,348 places.
+and はみん out of はみんな. Four of them were people: ひろし, あきら, まゆみ and ひろみ. In a sixth of the books it was 4,759 taps at 2,405 places.
 
 Now it has to have been seen, as a surname of two kanji has: people with that reading, in any spelling, at least 20 times (`AUTO_NAME_IN_HIRAGANA_MIN_SEEN`). ひろし was 4,672 times,
-はなこ 70, ことは 9, ことな 6, あるの never. A name with さん, ちゃん, くん, 氏 or 殿 behind it stays (`TITLE_BEHIND_NAME`). Without the counts, in an older extended dictionary, all is as before,
+はなこ 70, ことは 9, ことな 6, あるの never.
+
+The counts are of people of some time ago, so three kinds stay without them. In 3,352 places with a seldom name in the samples, none of these was false:
+
+- **A name of four kana or more**, みなとみらい and ひたちなか. Every false one had three.
+- **What the dictionary lists in kana as a place**, えびの and みくまり. All false ones are listed as given names. A place in kanji with that reading does not count, as いつも and とみえ have one.
+- **A name with さん, ちゃん, くん, 氏, 殿 or 市 behind it** (`TITLE_BEHIND_NAME`). ちゃんと after は, も or と is the adverb, ことはちゃんと, and else the title, ひまりちゃんと遊ぶ. 市 counts before no kanji, as in ここから市役所.
+
+Without the counts, in an older extended dictionary, all is as before,
 and without that dictionary there are no names. Name mode does not ask, as somebody wants a name there.
 
-Now it is 44 taps at 36 places, and 259 at 149. By the least count, over the same sentences and the first 1,334 places of the books:
+Now it is 44 taps at 36 places, and 285 at 157. By the least count alone, over the same sentences and the first 1,334 places of the books:
 
 | Places left | today's 0 |  10 |  20 |  50 |
 | ----------- | --------: | --: | --: | --: |
 | Tatoeba     |      1182 |  60 |  36 |  29 |
 | the books   |      1334 | 163 |  83 |  57 |
 
-At 89 % of the taps in Tatoeba that lose a name, word mode has the word of the index or a part of it.
+At 76 % of the taps in Tatoeba that lose a name, word mode has the word of the index or a part of it, and at 10 % a longer one, とは for は.
 
-**Accepted:** names seen too seldom and without a title. In all 152,364 indexed sentences these are よつば and おしん. In that sixth of the books they are おゆみ, まろや, すみれ in 小山すみれ, the reading
-千蔭《ちかげ》, and readings of places, 水分《みくまり》, 信濃《しなの》, 御坂《みさか》, 美濃路《みのじ》, 熱海《あたみ》, 安土《あづち》, 愛宕《あたご》 and 青梅《おうめ》. ことね (19) and みこと (15) are such names too.
+**Accepted:** names of three kana seen too seldom and without a title. Some of them are common today, which the counts do not know: ひまり (2), なのは (3), ゆずは (4), ここな (9), ふゆみ (9), ののか (10), きりこ (10), すみれ (12), ゆりあ (12), まひろ (12), はつえ (13), みこと (15),
+せいら (17), いちか (18), かんな (18), ことね (19) and もえか (19). In all 152,364 indexed sentences they are よつば and おしん, and in that sixth of the books おゆみ, まろや, 小山すみれ, 千蔭《ちかげ》 and readings of places, 信濃《しなの》,
+美濃路《みのじ》, 熱海《あたみ》, 安土《あづち》 and 青梅《おうめ》. Towns that the dictionary has in kana as given names only go too where no 市 follows: つくば, うきは, いすみ and はこね. なのはちゃんと loses its name.
 
 A second count over other sentences and books, some 251,000 taps, had 1,277 with a name in hiragana. Its most frequent are ことは (9 sightings), ことも, あるの, あると, あるか, ことな (6), はあな, いつも,
 はある, ことと, あるま, なるの, なのは (3), あるこ, くると, をその, はつい (1), まいと and はみん, the others with none. So none of them stays. 30 taps are left, with 15 names, and one is a person, たかし.
@@ -2870,7 +2879,7 @@ A second count over other sentences and books, some 251,000 taps, had 1,277 with
 **Still wrong:** a name that was seen often and is there by chance, かなこ in 愚かなこと (157), しいな in おかしいな (105), うえの for 上の (636) and あそう in ああそう (82). They are not on the list
 `SEVERAL_WORDS_IN_KANA`, as かなこちゃん would go too. Where a name goes, word mode's own faults show, とは in 言うことは.
 
-**Rejected:** 君, 様, さま and 先生 as titles: 75 places in all texts, いつも君, 流すありさま, and no name. `runsAcrossWords` for names: it changes none of 1,056 places, as ことな begins on こと, and loses れいこ in
+**Rejected:** 君, 様, さま and 先生 as titles: 75 places in all texts, いつも君, 流すありさま, and no name. 駅, 町 and 村 likewise, ここから駅まで. Any place with that reading: 428 false places. `runsAcrossWords` for names: it changes none of 1,056 places, as ことな begins on こと, and loses れいこ in
 れいことあった. A name that is a word and a particle: it leaves はみん, はつい and をその. A name that gives way to any common word: it loses ひろし, あきら and ゆりこ.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
