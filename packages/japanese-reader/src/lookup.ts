@@ -3086,7 +3086,10 @@ async function tapOnce(
   for (let found = first; found.length > 0; found = await walk()) {
     const { matchStart = tapOffset, matchedText } = found[0];
     const end = matchStart + matchedText.length;
-    if (found === first && !boundaries.isCut(matchStart, end, isPhraseAsWritten(found[0])))
+    if (
+      found === first &&
+      !boundaries.isCut(matchStart, end, isPhraseAsWritten(found[0]), !!found[0].entries[0]?.common)
+    )
       return found;
     if (found !== first && !boundaries.crosses(matchStart, end)) {
       // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.

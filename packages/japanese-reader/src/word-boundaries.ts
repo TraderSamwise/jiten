@@ -14,14 +14,20 @@ const UNKNOWN_WORD = 12;
 const UNKNOWN_INSIDE = 15;
 /** What a conjunction, particle or expression of the dictionary costs at most, counted or not: または and てもいい. */
 const PHRASE = 8;
+/** What a common word costs at most in a text without kanji, where it would stand in kana. */
+const COMMON = 8;
 /** How much dearer a division has to be with the answer than without. */
 const MARGIN = 3;
 /**
  * Letters that are words, or endings that the index has apart. A division that leaves another one over holds a word that
  * was not counted, こわくない in ど|こ|わ|くない, and proves nothing.
  */
+/** What no clause begins with, nor what stands behind この or おおきな: は|この is not はこ|の. */
+const NEVER_FIRST = /[はがをにもへのねよ]/;
+const FIRST_IN_PHRASE =
+  /(?:^|[^\p{L}\p{N}]|[こそあど]の|[こそあど]んな|おおきな|ちいさな|いろんな)$/u;
 const LETTER_WORD =
-  /[のがをにはへともやかでなねよしたてだばお]|[わぞさえ](?=[よねなと]|[^ぁ-んー]|$)/y;
+  /[のがをにはへともやかでなしたてだばお]|[ねよわぞさえ](?=[よねなとえぇー]|[^ぁ-んー]|$)/y;
 
 function isLetterWord(text: string, at: number): boolean {
   LETTER_WORD.lastIndex = at;
@@ -100,6 +106,7 @@ export function makeWordBoundaries(text: string) {
     divideOnce();
     return words.some(([from, to]) => from <= start && end <= to && to - from > end - start);
   };
+  const opensClause = (at: number) => !/[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
   // たち of 大人たち and ないで of くれない|で are endings: the division has them in one with the word.
   const beginsInside = (start: number) =>
     !KANJI.test(text[start - 1] ?? "") &&
@@ -108,13 +115,15 @@ export function makeWordBoundaries(text: string) {
   /** Whether letters are left over at a span or right behind it. */
   const isUnsure = (start: number, end: number) => {
     const near = Math.max(...words.map(([from, to]) => (from < end ? to : 0)));
+    const first = Math.min(...words.map(([from, to]) => (to > start ? from : text.length)));
     return words.some(
       ([from, to]) =>
         to - from === 1 &&
         from <= near &&
-        to >= start &&
+        to >= first &&
         /[ぁ-ゖー]/.test(text[from]) &&
-        !isLetterWord(text, from),
+        (!isLetterWord(text, from) ||
+          (NEVER_FIRST.test(text[from]) && FIRST_IN_PHRASE.test(text.slice(0, from)))),
     );
   };
   const endsInside = (start: number, end: number) => {
@@ -129,8 +138,9 @@ export function makeWordBoundaries(text: string) {
   /** Whether a span is several words, ふう|は. */
   const joins = (start: number, end: number) => words.some(([from]) => start < from && from < end);
   const last = (part: string) => divide(part).cost[part.length];
-  const asOneWord = (start: number, end: number, isPhrase: boolean) => {
+  const asOneWord = (start: number, end: number, isPhrase: boolean, isCommon: boolean) => {
     const span = text.slice(start, end);
+    if (isCommon && !isPhrase && !KANJI.test(text)) return Math.min(last(span), COMMON);
     if (isPhrase) return Math.min(last(span), PHRASE);
     if (beginsInside(start)) return costOf(span) ?? UNKNOWN_INSIDE;
     return Math.min(last(span), UNKNOWN_WORD);
@@ -139,13 +149,14 @@ export function makeWordBoundaries(text: string) {
    * Whether an answer in kana is no word here. `isPhrase` where the dictionary has it as a conjunction or expression, or
    * as a name.
    */
-  const isCut = (start: number, end: number, isPhrase = false): boolean => {
+  const isCut = (start: number, end: number, isPhrase = false, isCommon = false): boolean => {
     if (end - start < 2 || !/^[ぁ-ゖー]+$/.test(text.slice(start, end))) return false;
     if (!crosses(start, end)) return false;
     // それで opens それでしょうがなく帰った.
-    if (isPhrase && !/[\p{L}\p{N}]/u.test(text[start - 1] ?? "")) return false;
+    if (isPhrase && opensClause(start)) return false;
     const whole = divideOnce();
-    const withAnswer = whole.cost[start] + asOneWord(start, end, isPhrase) + last(text.slice(end));
+    const withAnswer =
+      whole.cost[start] + asOneWord(start, end, isPhrase, isCommon) + last(text.slice(end));
     return withAnswer - whole.cost[text.length] > MARGIN;
   };
   return { isCut, isPart, crosses, joins };
