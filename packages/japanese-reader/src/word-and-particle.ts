@@ -208,3 +208,52 @@ function withoutLongerLookalikes<T extends SpelledWord>(
     return !readings.some(beginsWith) || readings.some((reading) => beginsWith(reading + particle));
   });
 }
+
+/** What may be left of a span behind the word it cuts: は of たは in あなたは. た only as the front of たち. */
+const LEFT_BEHIND_WORD = /^(?:[のがをにはへともやかでただばしなねよ]|から|まで)$/;
+/** Alone in front of a span these are no front of a word: は in はこの, and た in 変ったこと. */
+const NO_FRONT_OF_WORD = /^[のがをにはへともやかでたてきくん]$/;
+/** Words that stand behind others as they are, though those have a form that takes their front: 前に and には. */
+const STANDS_BEHIND_WORDS = /^(?:には|ないで|そうだ|ましょうか|よう.*|[こそあど]んな)$/;
+/** のだ and かな behind a sentence: そう|なんだ, いい|んだ, ない|かな, どこ|かな, and not 盛ん|だ, 静か|な. */
+const ENDS_SENTENCE = new RegExp(
+  "なん[だで]$|[いたるうくぐすつぬぶむな]ん[だで]$|(?:ない|そう|です|ます|ません|ました|でした|でしょう|だろう|" +
+    "いる|だれ|誰|ど(?:こ|れ|ちら|っち)|何処|いつ|なに|何|いく(?:つ|ら))か[なねい]$",
+);
+
+/** Whether `span` can be the end of a word and a particle, たは in あなたは, which only a tap on it can tell. */
+export function mayCutWord(before: string, span: string): boolean {
+  if (!/[\p{L}ー]$/u.test(before) || STANDS_BEHIND_WORDS.test(span)) return false;
+  if (span.length <= 3 && ENDS_SENTENCE.test(before + span)) return false;
+  return [1, 2].some((left) => span.length > left && LEFT_BEHIND_WORD.test(span.slice(-left)));
+}
+
+/** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
+const BEGINS_WITH_WHAT_IS_LEFT = new RegExp(
+  "^(?:から|かもしれない|かな[あぁ]|かな(?=と[思お]|っ)|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
+    "なのに|なので(?![はすし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
+    "ところ(?!ぶ|が[るっり])|とき(?![どめおくづた]|い[たて]|か[れせ]|こえ|がつ))",
+);
+/** Where the letter left is no word, and what it begins is not in the dictionary: ように, でした, ですし. */
+const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?!っき|[ぐごむわ])|た)/;
+
+/**
+ * The word behind `word`, は of あなた|は, if a span that begins at `cutAt` in it cuts it and leaves the particle
+ * `left` behind it. The なう of 好きなうた and the なあ of 大切なあね are no words.
+ */
+export function wordBehindCutWord(
+  word: string,
+  cutAt: number,
+  left: string,
+  after: string,
+): string | null {
+  if (NO_FRONT_OF_WORD.test(word.slice(0, cutAt)) || /^な[うあおく]$/.test(word)) return null;
+  if (!LEFT_BEHIND_WORD.test(left)) return null;
+  const rest = left + after;
+  return BEGINS_WITH_WHAT_IS_LEFT.exec(rest)?.[0] ?? (NO_WORD_IS_LEFT.test(rest) ? null : left);
+}
+
+/** Whether `span` begins with the た or て of a form, たこ in しまったこと. たって is a word there. */
+export function beginsWithEnding(before: string, span: string): boolean {
+  return before.endsWith("っ") && /^[たて]./u.test(span) && span !== "たって";
+}
