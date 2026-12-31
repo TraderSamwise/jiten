@@ -5707,8 +5707,9 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 
 - **No tap in those texts is worse**, and the page is the same. A drag that begins inside 幸せ, せそうだった, has った left over, as a drag over 幸せそうだった had before.
 - **うは is refused only before しない and します.** Behind every letter it cost more: ふうはない had 花, and ほうはすき 蓮.
-- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark or a particle, but is lost right behind another word, のぼってさんがいへ.
-  So are 高いさんがく地帯 and 暗いせそう.
+- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark and the particles の, は, が, を and へ. Behind や, も, と, で and に it stays
+  only before a particle, です, から and the like: えきのビルにもさんがいあるよ loses it, and さんがくれっしゃ 山岳 there too. Right behind another word it is always
+  lost, のぼってさんがいへ. So are 高いさんがく地帯 and 暗いせそう.
 - **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
