@@ -2923,8 +2923,23 @@ behind the kanji, について before くれぐれも and いたずらに, and �
 three changed, all better: 毎年 in 笑うまいとしながら, 見まいとしながら and 見せまいとしました. The other two are rare and stay: その実行動しない has 実行, and 鴨 in
 池にいるかもに餌を and 蟹 in 岩の下にいるかにも look like いるか and a particle.
 
-**Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both. もの behind a count, ５０人もの,
-is も and の: JTN-287.
+**Left:** それで behind でも, でもそれで結局. ほんの but for the listed nouns in 本の, and the surname のなか in kana. それで and これで behind a comma, 足が痛いなら、それで, look the same as the conjunction. 中には in 冷蔵庫の中には is "inside" and not "among them", and 時の is 時の人 only sometimes: the entry says both.
+
+### もの behind a count is も and の
+
+2026-12-31, JTN-296. A tap on も in ５０万人もの子供たち, 何十もの家 and ４０％もの生徒 answered もの 物. It is も and の where a number or a count stands in front and a noun, or what
+goes before one, stands behind (`SEVERAL_BY_CONTEXT`). A count is the number alone, 何十 and 数千, or with up to three kanji, a unit in katakana or letters, or つ behind it, so there is
+no list of counters. もの stays the noun before a particle, だ, a question mark or a pause: ３幕ものの劇, 百円ものを買う, ２年ものだ and これは何年もの？. In ２００本もの木 it was
+本もの, 本物. ものの behind a count is 物 and の, 二十年ものの梅酒, and no "although", which stands behind a verb or adjective.
+
+Every もの near a number in all of Tatoeba and the books was tapped, 327: 167 answers changed, 129 and 38, all of them read, and none is worse. The tap on も in 何人もの, 何倍もの and 幾つもの
+has 何人も, as before.
+
+**40 everyday sentences** by a reader who had not seen the rule: of 24 with も and の 22 are right, 1 before, and of 16 with another もの 13, 11 before; the other three have a longer phrase that is right, 一点もの, ものにした and
+もの申したい. A second look by the same reader found "a mere" lost before 数 and 半, 二人ものの数分で, which is mended.
+
+**Left:** もの書き in 何十枚もの書き損じた便箋, のらねこ in 何匹もののらねこ, and nouns in kana that begin like a particle, 何羽ものにわとり, but for a few animals and にんげん. もの "of that age" right before a noun, 10年もの国債 and 三年もの味噌, was right and is も and の now, as nothing in the letters tells it from 三年もの歳月, and so is
+もの before a verb, 三日もの食べてない.
 
 ### A phrase that is cut leaves its letters to no word from the side
 

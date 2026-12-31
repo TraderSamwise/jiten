@@ -562,6 +562,44 @@ describe("phrases that only seem to stand there (JTN-290)", () => {
   });
 });
 
+describe.skipIf(!hasBothDbs)("もの behind a count is も and の (JTN-296)", () => {
+  it.each([
+    "５０人[も]の乗客が死んだ。",
+    "何十[も]の家が焼けた。",
+    "４０％[も]の生徒が進学する。",
+    "２億１６００万丁[も]の鉄砲がある。",
+    "１．５Ｋｍ[も]の長さになる。",
+    "何百万ドル[も]の損失だ。",
+    "１ヶ月以上[も]の間、病気だった。",
+    "２００本[も]の木がある。",
+    "三つ[も]の疑問がある。",
+    "何百年[も]のあいだ続いた。",
+    "数千[も]のアメリカ人が来た。",
+    "十二か国[も]の代表が集まった。",
+    "三時間半[も]の長い会議だった。",
+  ])("%s", async (sentence) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+      expect(await taps(sentence, lookup)).toEqual(["も も"]);
+  });
+
+  it.each([
+    ["彼の車は２年[もの]だ。", "もの もの"],
+    ["これは何年[もの]？", "もの もの"],
+    ["この歌劇は５幕[もの]です。", "もの もの"],
+    ["百円[もの]を買う。", "もの もの"],
+    ["二十年[もの]のウイスキーを開けた。", "もの もの"],
+    ["あの二人[ものの]五分で仲直りした。", "ものの ものの"],
+    ["子ども二人[ものの]数分で平らげた。", "ものの ものの"],
+    ["荷物を二人[ものの]半時間で片づけた。", "ものの ものの"],
+    ["読んだ[ものの]わからない。", "ものの ものの"],
+    ["誰一人[もの]は言わない。", "もの もの"],
+    ["正体は[何もの]一人知らない。", "何もの なにもの"],
+    ["大切な[もの]一つを選ぶ。", "もの もの"],
+  ])("%s stays %s", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
+  });
+});
+
 describe("今日は is きょう and は, and only as a clause of its own the greeting", () => {
   it.each([
     ["。", false],

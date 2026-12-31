@@ -1,3 +1,5 @@
+import { isOfNumber, NUMERAL } from "./numerals";
+
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
 /** A particle that stands after a noun as it is. Not な and さ, which make 静かな and 早さ. */
 const PARTICLE = "[のがをにはへともやか]";
@@ -108,6 +110,19 @@ const BEFORE_ADVERB = /(?:[はがにもでを僕俺私彼]|彼女|しかし|そ�
 const BEFORE_TOKI_NI_HA =
   /(?:から|けれ?ど|だって|ながら|[しるかな]く|(?<!(?:[いうただるざぞん]|[㐀-鿿][くぐすつぬぶむ])っ)て|[ただ]り)$/;
 
+/** ５０人, 何十, ２億１６００万丁, 1.5Km, 何百万ドル, 三か月以上, 三時間半 and 幾つ, but not 何 alone, which is 何もの. */
+const NUMBER_OR_COUNT = new RegExp(
+  `(?:${NUMERAL.source}兆?|[何数數幾](?=.))` +
+    "(?:[つッツ]|[ァ-ヺー％%Ａ-Ｚａ-ｚA-Za-z㌀-㏿]{0,8}(?:か?\\p{Script=Han}{1,3})?(?:以上|近く|余り|あまり|ほど)?)$",
+  "u",
+);
+/** A noun or what stands before one, and not a particle: ３幕ものの劇, 百円ものを買う, ２年ものだ and 三人ものにした. */
+const NOUN_BEHIND_MONO = new RegExp(
+  "^(?:(?![言云][わいうえっ])[\\p{Script=Han}ァ-ヺＡ-Ｚａ-ｚA-Za-z0-9０-９「『《]|さかな|かわい|ねこ|にんげん|ながい|" +
+    "(?![をがはのにでとだなかもやへよねさぞわんっらけ]|じゃ|まで|ばかり|しか|すら|ほど|[くぐ]らい|こそ|みたい|ゆえ|いう)[ぁ-ゖ])",
+  "u",
+);
+
 /** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
 const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
   // Only the cry 「何を！」 and 「何を、生意気な」 is one word.
@@ -145,6 +160,12 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
     ),
   // その実験 and その実を食べる, and not その実、 and その実中身は.
   その実: (_, after) => /^[をがもにの験力際行態現例情用体物績在権施証]/.test(after),
+  // ５０人もの乗客, and ２００本もの木, which is no 本物.
+  もの: (before, after) => NUMBER_OR_COUNT.test(before) && NOUN_BEHIND_MONO.test(after),
+  本もの: (before, after) => NUMBER_OR_COUNT.test(`${before}本`) && NOUN_BEHIND_MONO.test(after),
+  // 二十年ものの梅酒 is 物 and の, but 二人ものの数分で is "a mere".
+  ものの: (before, after) =>
+    NUMBER_OR_COUNT.test(before) && !/^半/.test(after) && !isOfNumber(after[0] ?? ""),
   // お金をもっている and シャツについている, and not 書面をもって知らせる and それについて話す.
   をもって: (_, after) => GOES_ON_AS_VERB.test(after),
   について: (_, after) => GOES_ON_AS_VERB.test(after),
