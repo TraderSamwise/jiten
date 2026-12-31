@@ -4,8 +4,12 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { toRomaji } from "wanakana";
 
 import { getEntries, getEntry, searchDictionary, searchListEntries } from "./search";
-import { getDisplayText, getTargetReading } from "@/lib/typing-utils";
+import type { DictEntry } from "@/db/types";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
+
+/** Which entry it is, by its own first spelling: a card has その for 其の, the search has found 其の. */
+const headword = ({ kanji, kana }: DictEntry) => kanji[0]?.text ?? reading({ kana });
+const reading = ({ kana }: Pick<DictEntry, "kana">) => kana[0]?.text ?? "";
 
 /** Minimal dictionary schema — the tables getEntries and searchDictionary read. */
 function createDictDb(): Database.Database {
@@ -104,8 +108,8 @@ describe("getEntries", () => {
   test("returns the requested entries in order", async () => {
     const entries = await getEntries(db, [1000003, 1000001]);
     expect(entries.map((e) => e.id)).toEqual([1000003, 1000001]);
-    expect(getDisplayText(entries[0])).toBe("電球");
-    expect(getTargetReading(entries[0])).toBe("でんきゅう");
+    expect(headword(entries[0])).toBe("電球");
+    expect(reading(entries[0])).toBe("でんきゅう");
   });
 
   /**
@@ -135,8 +139,8 @@ describe("getEntries", () => {
     const entries = await getEntries(db, [0, 1000001, 1234567, 1000002]);
     expect(entries).toHaveLength(2);
     for (const entry of entries) {
-      expect(getDisplayText(entry)).not.toBe("");
-      expect(getTargetReading(entry)).not.toBe("");
+      expect(headword(entry)).not.toBe("");
+      expect(reading(entry)).not.toBe("");
     }
   });
 
@@ -159,7 +163,7 @@ describe("getEntry", () => {
   test("returns the entry for an id it has", async () => {
     const entry = await getEntry(db, 1000002);
     expect(entry?.id).toBe(1000002);
-    expect(getDisplayText(entry!)).toBe("半端");
+    expect(headword(entry!)).toBe("半端");
   });
 });
 
@@ -256,7 +260,7 @@ describe("searchDictionary on conjugated words", () => {
   });
 
   const japanese = async (query: string, limit?: number) =>
-    (await searchDictionary(db, query, limit)).japanese.map(getDisplayText);
+    (await searchDictionary(db, query, limit)).japanese.map(headword);
 
   test.each([
     ["食べた", ["食べる"]],
@@ -358,7 +362,7 @@ describe("searchDictionary on conjugated words", () => {
 
   test("reads romaji the same way, with a gloss to show", async () => {
     const results = await searchDictionary(db, "Tabemashita");
-    expect(results.japanese.map(getDisplayText)).toEqual(["食べる"]);
+    expect(results.japanese.map(headword)).toEqual(["食べる"]);
     expect(results.englishMatches?.map((m) => m.matchedGloss)).toEqual(["to eat"]);
   });
 
@@ -382,7 +386,7 @@ describe("searchDictionary on conjugated words", () => {
   test("leaves letters that match English to the English search", async () => {
     const results = await searchDictionary(db, "tabeta");
     expect(results.japanese).toEqual([]);
-    expect(results.english.map(getDisplayText)).toEqual(["蛾"]);
+    expect(results.english.map(headword)).toEqual(["蛾"]);
   });
 
   test("still finds nothing for text that is not a conjugation", async () => {
@@ -426,7 +430,7 @@ describe("searchDictionary on text that begins many words", () => {
   });
 
   test.each(["き", "キ", "ki", "KI"])("%s lists the whole word first", async (query) => {
-    const found = (await searchDictionary(db, query)).japanese.map(getDisplayText);
+    const found = (await searchDictionary(db, query)).japanese.map(headword);
     expect(found.slice(0, 2)).toEqual(["木", "昨日"]);
     expect(found).toHaveLength(50);
   });
@@ -440,7 +444,7 @@ describe("searchDictionary on text that begins many words", () => {
       addWord(raw, id, { kanji, kana, romaji, pos: ["n"], glosses: ["word"] });
     }
     const found = async (query: string) =>
-      (await searchDictionary(db, query)).japanese.map(getDisplayText);
+      (await searchDictionary(db, query)).japanese.map(headword);
     expect(await found("shi")).toEqual(["死"]);
     expect(await found("si")).toEqual(["死", "車"]);
   });
@@ -482,7 +486,7 @@ describe("searchDictionary on words that match equally well", () => {
   };
   const japanese = async (query: string) =>
     (await searchDictionary(db, query)).japanese.map(
-      (entry) => `${getDisplayText(entry)} ${entry.kana[0].text}`,
+      (entry) => `${headword(entry)} ${entry.kana[0].text}`,
     );
 
   test.each(["かみ", "kami", "か", "ka", "カ"])("%s lists the common word first", async (query) => {
@@ -502,7 +506,7 @@ describe("searchDictionary on words that match equally well", () => {
     expect((await japanese("た"))[0]).toBe("食べ物 たべもの");
     expect((await japanese("ta"))[0]).toBe("食べ物 たべもの");
     const { english } = await searchDictionary(db, "thing");
-    expect(getDisplayText(english[0])).toBe("食べ物");
+    expect(headword(english[0])).toBe("食べ物");
   });
 
   test("a particle comes before every noun, whatever its level", async () => {
@@ -561,13 +565,13 @@ describe("searchDictionary on words that match equally well", () => {
       meaning(noun("間", "かん", "kan", 5), "interval"),
     );
     const first = async (query: string) =>
-      getDisplayText((await searchDictionary(db, query)).englishMatches![0].entry);
+      headword((await searchDictionary(db, query)).englishMatches![0].entry);
     expect(await first("koto")).toBe("事");
     expect(await first("Koto")).toBe("事");
     expect(await first("can")).toBe("缶");
     // Nothing else is read so, and the meaning counts as it does for any other word.
     const { englishMatches } = await searchDictionary(db, "futon");
-    expect(englishMatches!.map((m) => getDisplayText(m.entry))).toEqual(["蒲団", "寝具"]);
+    expect(englishMatches!.map((m) => headword(m.entry))).toEqual(["蒲団", "寝具"]);
   });
 
   test("a list is in the same order", async () => {
@@ -639,9 +643,7 @@ describe("searchDictionary on other ways to write a word", () => {
 
   const search = async (query: string) => {
     const { japanese, englishMatches } = await searchDictionary(db, query);
-    return (englishMatches?.length ? englishMatches.map((m) => m.entry) : japanese).map(
-      getDisplayText,
-    );
+    return (englishMatches?.length ? englishMatches.map((m) => m.entry) : japanese).map(headword);
   };
 
   test.each([
@@ -744,7 +746,7 @@ describe("searchDictionary without full-text search, as on web", () => {
     } as unknown as SQLiteDatabase;
     return async (query: string) => {
       const { englishMatches } = await web.searchDictionary(withoutFts, query);
-      return englishMatches?.map((match) => getDisplayText(match.entry)) ?? [];
+      return englishMatches?.map((match) => headword(match.entry)) ?? [];
     };
   };
   const search = async (query: string) => (await load())(query);
@@ -804,7 +806,7 @@ describe("searchDictionary without full-text search, as on web", () => {
     );
     expect((await search("dog")).slice(0, 2)).toEqual(["ワン子", "犬"]);
     const { english } = await searchDictionary(db, "dog");
-    expect(english.slice(0, 2).map(getDisplayText)).toEqual(["ワン子", "犬"]);
+    expect(english.slice(0, 2).map(headword)).toEqual(["ワン子", "犬"]);
   });
 
   test("a second search that starts before the first has ended finds its words too", async () => {
@@ -856,7 +858,7 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["ググった", "ググる"],
     ["tabemashita", "食べる"],
   ])("%s offers %s", async (query, expected) => {
-    expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
+    expect((await search(query)).japanese.map(headword)).toContain(expected);
   });
 
   // Each begins thousands of entries.
@@ -869,7 +871,7 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["ki", "木"],
     ["shi", "四"],
   ])("%s lists %s", async (query, expected) => {
-    expect((await search(query)).japanese.map(getDisplayText)).toContain(expected);
+    expect((await search(query)).japanese.map(headword)).toContain(expected);
   });
 
   test.each([
@@ -886,7 +888,7 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["かしている", "貸す"],
     ["shinda", "死ぬ"],
   ])("%s gives %s first", async (query, expected) => {
-    expect((await search(query)).japanese.map(getDisplayText)[0]).toBe(expected);
+    expect((await search(query)).japanese.map(headword)[0]).toBe(expected);
   });
 
   test.each([
