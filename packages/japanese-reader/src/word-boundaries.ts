@@ -116,6 +116,10 @@ export function makeWordBoundaries(text: string) {
     !KANJI.test(text[start - 1] ?? "") &&
     !text.startsWith("ない", start) &&
     !words.some(([from]) => from === start);
+  const isWord = (start: number, end: number) => {
+    divideOnce();
+    return words.some(([from, to]) => from === start && to === end);
+  };
   /** Whether letters are left over at a span or right behind it. */
   const isUnsure = (start: number, end: number) => {
     const near = Math.max(...words.map(([from, to]) => (from < end ? to : 0)));
@@ -149,6 +153,13 @@ export function makeWordBoundaries(text: string) {
     if (beginsInside(start)) return costOf(span) ?? UNKNOWN_INSIDE;
     return Math.min(last(span), UNKNOWN_WORD);
   };
+  /** Whether the text is much dearer if a span has to stand in it as one word. */
+  const isDearer = (start: number, end: number, isPhrase: boolean, isCommon: boolean) => {
+    const whole = divideOnce();
+    const withAnswer =
+      whole.cost[start] + asOneWord(start, end, isPhrase, isCommon) + last(text.slice(end));
+    return withAnswer - whole.cost[text.length] > MARGIN;
+  };
   /**
    * Whether an answer in kana is no word here. `isPhrase` where the dictionary has it as a conjunction or expression, or
    * as a name.
@@ -158,10 +169,7 @@ export function makeWordBoundaries(text: string) {
     if (!crosses(start, end)) return false;
     // それで opens それでしょうがなく帰った.
     if (isPhrase && opensClause(start)) return false;
-    const whole = divideOnce();
-    const withAnswer =
-      whole.cost[start] + asOneWord(start, end, isPhrase, isCommon) + last(text.slice(end));
-    return withAnswer - whole.cost[text.length] > MARGIN;
+    return isDearer(start, end, isPhrase, isCommon);
   };
   /** Whether what a span leaves of the words at its ends are words too: も and に of もうそのように, but not わ of わたしにする. */
   const leavesWords = (start: number, end: number) => {
@@ -172,5 +180,15 @@ export function makeWordBoundaries(text: string) {
     const back = words.find(([from, to]) => from < end && end < to);
     return isWordOrNothing(front?.[0] ?? start, start) && isWordOrNothing(end, back?.[1] ?? end);
   };
-  return { isCut, isPart, isWordInWord, crosses, joins, leavesWords };
+  return {
+    isCut,
+    isDearer,
+    isPart,
+    isUnsure,
+    isWord,
+    isWordInWord,
+    crosses,
+    joins,
+    leavesWords,
+  };
 }

@@ -4028,7 +4028,7 @@ it finds とぶ in みかんとぶどう and のり in わたしのりそう. Le
 Letters of two words taken as one were the largest fault of taps, 10 in 1,000 in Tatoeba and about 31 in the books (JTN-285): しょうが 生姜 out of でしょう|が, たこ 凧 out of した|こと, そうい 相違 out of そう|いって. The dictionary has all of these words, so it cannot tell. How
 often each is seen can (JTN-288, 2026-12-31).
 
-**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,668 forms in kana, made by `yarn build:word-costs`). If the cheapest
+**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,676 forms in kana, made by `yarn build:word-costs`). If the cheapest
 division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
 
 - **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and one letter only if the division has it as a word. Without either the old answer stays.
@@ -4070,6 +4070,25 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
 116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
 
 **Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
+
+### An answer that is only a part of the word gives way to the whole word
+
+In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and るつぼ were mended with the division of the page, and もうすぐ with the lists. Of the rest most had one of two causes (JTN-302, 2026-12-31). `longerWord` asks for them, after an answer that is not refused:
+
+- **The division has a longer word there**, いちいち for いちい 一位, おいで for おい, たまえ for たま 玉, あくまで for あくま 悪魔. The answer must leave a scrap of that word, or the text must be more than 3 dearer with it, or からい in おしおはからい would be はからい. A longer answer that leaves only a letter which is a word counts too: あのよう of あのような, where あのよ あの世 leaves a scrap.
+- **The noun is the stem of a verb that goes on**, 書き留め 書留 before た, 駆け出し before た, だらけ before て. The dictionary has both, and the noun as it stands won. Only if the noun really is the stem of the verb found: 集い is none of 集く.
+
+Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
+
+**Measured:** in Tatoeba, with a table that has not counted its sentences, 37 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 69 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
+in 1, and 3 were even.
+
+ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 593 times in the books, and 五徳 never.
+
+**このような, そのような, あのような and どのような have one answer again**, このよう and so on. JTN-288 had split このよう and あのよう into この and ような and left the other two, which the dictionary has as common. The script took このような apart as two frequent words. The index has it as one, and so has the table now, with このように and そのように.
+
+**Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いくら before a word in kana like かのじょ, かがやいて, かにを and かもつ is いくらか, as the second letter looks like a particle. いちいちおどろいて keeps 一位, and かわりにべつの and いくらかとんで the short word, as the text
+holds a word that was not counted. In あのようなあばれかた the first three letters answer あの世, as あばれかた was not counted; none of 164 places with このような or あのような in Tatoeba and the books is like that, and あのようなあつい is right.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 

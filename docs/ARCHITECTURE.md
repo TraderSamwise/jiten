@@ -725,6 +725,14 @@ The lists of one kind are written in one transaction with their flag, so a failu
 
 Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and a study session goes by the ids of these rows, which a remake changes. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
 
+**What the user studies in a JLPT list stays in it.** The levels of words and kanji change with the dictionary, so a device can make a list without a word that has its card there, from another device or from before. `addStudiedWords()` (`lib/studied-words.ts`) adds such words at the end of the ten JLPT lists. Reviews go by the cards and would ask the word all the same, but the page of the list, the games and the numbers go by its words.
+
+- **When.** Each time the lists are looked up as made, so once per start, and in a sync as soon as it has brought cards, also if it then breaks off. Both are needed, as the lists do not wait for a sync: with the Lists page open at the first sign-in, or as the device is refreshed from the cloud, they are made before the cards are there, and lists from before the first sign-in are not made again.
+- **Only a card with progress counts**, in FSRS or in the simple mode. A word studied only in the mode that the list does not use now is a new one there, as it was in sessions before, and is counted so. The first session of a list gives every word of it a card, and earlier builds sent those too. By them a short list would get all words of a longer one from another device.
+- **Only at the end, and without a new date of the list**, so the place in it stays. A finished list that is studied in order is not finished any more then, and asks the added words before it starts over. A word is added once, also by two at a time: one statement looks and writes.
+- **Not** a word that the dictionary on the device lacks, one that has a removed row there, or any word to a list that has none yet, which would then pass for made. Nor while a step of an update has yet to run, as one of them gives the words their positions.
+- **Cost.** With 5,000 cards in the N1 list of 10,300 words 30 ms if nothing is missing, and 190 ms to add 1,000 words.
+
 ## List files
 
 `lib/list-transfer.ts` writes a list to a `.jiten` file (JSON) and reads it back: its words in order, its card settings, and optionally its study progress. Removed words stay in the database as deleted rows, so every query here needs `deleted_at IS NULL`.
@@ -2191,7 +2199,7 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 - **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
-**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary.
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
 
 #### Word origins
 
