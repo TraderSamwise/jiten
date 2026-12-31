@@ -2500,7 +2500,8 @@ that is left alone is mostly a word. The furigana asked `wordOfLoneKanji` there 
 this order (`usualWordOfLoneKanjiFirst`):
 
 - **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, behind a number or a noun a suffix, 中 in
-  会議中話す, and else a prefix, 数 in 数羽飛ぶ. Only where that spelling of it is common, so こん is none and 今出発 has いま.
+  会議中話す, and else a prefix, 数 in 数羽飛ぶ. Only where that spelling of it is common, so こん is none and 今出発 has いま. Behind a
+  number a counter need not be common if the common word is read kun: ２杯飲む is はい, not さかずき.
 - **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
   kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
   間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
@@ -2518,14 +2519,21 @@ Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither
 
 | Tatoeba, right entry first                     | before |  after | won | lost |
 | ---------------------------------------------- | -----: | -----: | --: | ---: |
-| a word of one kanji before a kanji, 4,244 taps |  1,511 |  2,266 | 776 |   21 |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,814 | 788 |   21 |
+| the same in automatic mode, as readers have it |  1,034 |  1,782 | 769 |   21 |
 | every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
 | 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
 
 The rule was shaped on the first row, so the books say more. In Bocchan 49 of 37,411 taps change: 35 are better, 2 were wrong
 before as well, and 12 are worse: 端渓, 華山, 養源寺 and 高柏寺.
 
-A tap takes no longer: names are looked up only where a kanji is left alone before another.
+Of the 100 most frequent such phrases one is worse, 今学期, and 杯飲む is right only since the uncommon counters. The first row was seen by the
+rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
+change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
+
+120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse.
+
+A tap takes no measurable time more, though the names are asked also where a longer word wins in the end.
 
 **Accepted, by name.** The 19 that stay worse are:
 
@@ -2537,8 +2545,15 @@ A tap takes no longer: names are looked up only where a kanji is left alone befo
 In modern sentences 14 of the 21 lost are 今学期, as こん is not marked as common, and 2 are 高: 高関税. 長安, 私本 and 調里坊 have the reading of
 another name: なが, もと and さと.
 
+Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今大会, 今場所, 仏大統領,
+露大統領, 西英辞典, 金選手, 他大学, 三対一; **a place or compound that the dictionary does not have**, 台南, 店休, 浄閑寺, 江枫, 白先.
+
+**A drag that begins behind a time word** has a suffix now, as the tap had before: 昨日君言った くん, 今度店行こう てん, 今度家遊びに け and
+今日風強い ふう. So have 鈴木様来店 よう and 田中先生 dragged from 中. Of 439 sentences dragged 33 are better and 8 worse.
+
 **Rejected:**
 
+- **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
 - **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
 - **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
 - **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.

@@ -50,6 +50,7 @@ import {
   lookupExactJapanese,
   lookupExactJapaneseMany,
   lookupExactName,
+  namesSpelledAs,
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
@@ -467,8 +468,8 @@ function affixBeforeKanji(
 ): ReaderDictEntry | null {
   const has = (tag: RegExp) => (entry: ReaderDictEntry) =>
     entry.senses.some(({ partOfSpeech }) => partOfSpeech?.some((own) => tag.test(own)));
-  const pick = (some: ReaderDictEntry[]) =>
-    some.find(({ kana }) => !kunReadings.has(kana[0]?.text ?? "")) ?? some[0] ?? null;
+  const isReadOn = ({ kana }: ReaderDictEntry) => !kunReadings.has(kana[0]?.text ?? "");
+  const pick = (some: ReaderDictEntry[]) => some.find(isReadOn) ?? some[0] ?? null;
   const common = entries.filter((entry) => isCommonWordFor(entry, kanji));
   const isCounted = isOfNumber(before.slice(-1));
   if (!isCounted && !ENDS_A_NOUN.test(before)) {
@@ -482,7 +483,7 @@ function affixBeforeKanji(
   const usual = wordOfLoneKanji(entries, kanji, kunReadings);
   if (usual && suffixes.includes(usual) && !suffixes.some(isSuffix)) return usual;
   if (suffixes.length > 0 || !isCounted) return pick(suffixes);
-  return common[0] ?? entries.find(has(/^ctr$/)) ?? null;
+  return common.find(isReadOn) ?? entries.find(has(/^ctr$/)) ?? common[0] ?? null;
 }
 
 /** Whether a common verb or adjective begins with the first kanji of `text`, in a form of two to five characters. */
@@ -510,11 +511,7 @@ async function wordInName(
 ): Promise<ReaderDictEntry | null> {
   const [run = ""] = /^[\u4e00-\u9fff\u3400-\u4dbf々]{1,3}/.exec(after) ?? [];
   const spans = [...run].map((_, i) => kanji + run.slice(0, i + 1));
-  const names = await extDb.getAllAsync<{ kanji: string; kana: string }>(
-    `SELECT kanji, kana FROM names WHERE kanji IN (${spans.map(() => "?").join(",")})
-     ORDER BY name_freq IS NULL, name_freq DESC, length(kanji) DESC, id`,
-    spans,
-  );
+  const names = await namesSpelledAs(extDb, spans);
   const lookupMany = (words: string[]) => lookupExactJapaneseMany(dictDb, words);
   const cuts = new Map<string, boolean>();
   for (const name of names) {

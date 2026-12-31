@@ -49,6 +49,9 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["絵を何|枚買いましたか。", "枚 まい"],
     ["３０万|円稼ぐ。", "円 えん"],
     ["二三|度勧めた。", "度 ど"],
+    ["コーヒーを２|杯飲んだ。", "杯 はい"],
+    ["駅から三|軒目に住む。", "軒 けん"],
+    ["最後から２|行目を読む。", "行 ぎょう"],
   ])("is a suffix or a counter behind a noun or a number: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
   });
@@ -85,6 +88,28 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
   it("does without the names", async () => {
     expect(await tap("|関羽は笑った。", smartLookupWithOffset, null!)).toBe("関 せき");
     expect(await tap("|今出発する。", smartLookupWithOffset, null!)).toBe("今 いま");
+  });
+
+  it("does with names that have no counts yet, or that fail", async () => {
+    const withoutCounts: ReaderSqlDb = {
+      ...ext,
+      getAllAsync: async <T>(sql: string, params?: unknown[]) => {
+        if (/table_info/.test(sql)) return [];
+        if (/name_freq/.test(sql)) throw new Error("no such column: name_freq");
+        return ext.getAllAsync<T>(sql, params);
+      },
+    };
+    const failing: ReaderSqlDb = {
+      ...ext,
+      getAllAsync: async <T>(sql: string, params?: unknown[]) => {
+        if (/FROM names/.test(sql)) throw new Error("closed");
+        return ext.getAllAsync<T>(sql, params);
+      },
+    };
+    expect(await tap("|関羽は笑った。", smartLookupWithOffset, withoutCounts)).toBe("関 かん");
+    expect(await tap("|関羽は笑った。", smartLookupWithOffset, failing)).toBe("関 せき");
+    for (const names of [withoutCounts, failing])
+      expect(await tap("|今出発する。", autoLookupWithOffset, names)).toBe("今 いま");
   });
 
   it("is not asked in a word of several kanji", async () => {
