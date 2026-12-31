@@ -112,26 +112,22 @@ function wordsInFrontOfKanji(before: string): string[] {
 
 type KindOf = (word: string) => FrontKind | null;
 
-/** The words that decide what stands in front of `kanji`. For 君 also those that end one or two kanji before. */
+/** The words that decide what stands in front of `kanji`. For 君 also those that end one kanji before. */
 export function wordsAskedInFront(before: string, kanji: string): string[] {
-  const ends = kanji === "君" ? [0, 1, 2] : [0];
-  return ends.flatMap((less) => wordsInFrontOfKanji(before.slice(0, before.length - less)));
+  const inFront = wordsInFrontOfKanji(before);
+  return kanji === "君" ? [...inFront, ...wordsInFrontOfKanji(before.slice(0, -1))] : inFront;
 }
 
 const TWO_KANJI = /(?<!\p{Script=Han})\p{Script=Han}{2}$/u;
 
-const isCommonKind = (kind: FrontKind | null) => kind !== null && kind !== "rare";
+/** Names that stay names though a word may reach across their front: 本朝 in 山本朝日 and 晩春 in 昨晩春日. */
+const DAY_OR_MONTH_AS_NAME = /(?:[春朝]日|[秋望葉水如皐観]月)$/;
 
-/**
- * Whether a common word reaches across the front of the last two kanji, which are then no name: 旅行 in 旅行中 and 出産
- * in 出産日. 晩春 does not in 昨晩春日, as 昨晩 is a word. 中 and 前 stand behind too many words for that, 高校生活中.
- */
+/** Whether a common word reaches across the front of the last two kanji: 旅行 in 旅行中 and 出産 in 出産日. */
 function isWordAcross(before: string, kindOf: KindOf): boolean {
-  if (!/\p{Script=Han}{3}$/u.test(before) || !isCommonKind(kindOf(before.slice(-3, -1))))
-    return false;
-  const inFront = wordsInFrontOfKanji(before.slice(0, -2));
-  const isBehindWord = inFront.some((word) => word.length > 1 && isCommonKind(kindOf(word)));
-  return !(isBehindWord && /[日月秋]$/.test(before));
+  if (!/\p{Script=Han}{3}$/u.test(before) || DAY_OR_MONTH_AS_NAME.test(before)) return false;
+  const across = kindOf(before.slice(-3, -1));
+  return across !== null && across !== "rare";
 }
 
 /**

@@ -2888,8 +2888,8 @@ stands in front of 君 is decided in one place (`frontOfKun`), and `readingAsSuf
   behind a pronoun, 俺君 and 彼女君, and behind a few that have no such tag, 皆, 何, 本当 and what ends in 前, 後 or 末: 食事前君.
 - **A name that ends like a time** (`isNameLikeTime`) is two kanji that are in no word together, 田中 and 広末, or in one that is not common, 山中, 春日, 村中 and 越前.
   元日, 正月 and 食後 are common. 望月, 野中 and 朝日 are too, so they are in the code by name. 行中 is a rare word too, but in 旅行中君 the common 旅行 reaches
-  across its front (`isWordAcross`), and it is a time. So are 産日 and 出産 in 出産日君. In 昨晩春日君 晩春 reaches across too, but a word ends in front of 春日, so before
-  日, 月 and 秋 that does not count. This takes the place of the two lists of JTN-276.
+  across its front (`isWordAcross`), and it is a time. So are 産日 and 出産 in 出産日君. In 昨晩春日君 and
+  山本朝日君 晩春 and 本朝 reach across as well, so 春日, 朝日 and seven names in 月 are left out of that by name.
 - **No word begins with the end of a name** (`isNameAndKun`): 郎君, 夫君, 二君, 美君, 人君, 明君, 大君, 忠君, 仁君 and 遊君, ten of the 39 words of one kanji and 君, are none
   behind another kanji but 御. 主君, 諸君 and 貴君 stay in 御主君 and 学生諸君. A drag asks the same.
 - **博君 is no name, ひろきみ**, on a page with names on or on a tap. The table has 49 of one kanji and 君, and none has a count of people. 淀君 and 犬君, いぬき in the
@@ -2906,7 +2906,8 @@ worse, on the page, in a line of a Chinese poem, 吾始遇君如旧知, where a 
 **140 lines of dialogue** by a reader who had not seen the rule, among friends, in a school and in older speech: of 70 with くん a tap has 70, 46 before, and of 66 with きみ 52, 50 before.
 None is worse. In the first version 晩ご飯何君が was, and 越前君 and 唯君だけを, which the reader found in the code. A second
 reader of the merged code found 昨日俺君のこと and 今日山中君と, and 昨日 before another name or pronoun is what lines of dialogue had not shown. So every word of one to four kanji
-in the dictionary was put before 君, and 20 usual fronts, 昨日 and 先輩, before each of 44 names, pronouns and times: what is still worse is named below.
+in the dictionary was put before 君, and 20 usual fronts, 昨日 and 先輩, before each of 44 names, pronouns and times, and
+300 surnames before each of 3,000 given names: of these 900,000 full names 894,354 have くん, 709,526 before, and 3 have lost it. What is still worse is named below.
 
 No other kanji changes but behind 千秋, which is a noun like others now: 千秋家 is け and 千秋店 てん, いえ and みせ before. In every twelfth sentence of both texts, 24,885, with names off and on, and in 12,090 taps the only difference is one 正夫君. A tap makes the
 143.6 queries it made and takes 7.4 ms in the median, before and after, and a page makes the same 24 queries. In the quieter of two
