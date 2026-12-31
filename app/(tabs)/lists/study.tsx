@@ -3432,7 +3432,7 @@ function StudyScreen() {
                 return `\u2190 ${stepsBack} back`;
               })()
             : isSrsMode
-              ? `${completedCount} / ${dueAtStart}${list?.entryCount ? ` (${list.entryCount})` : ""}`
+              ? `${completedCount} / ${dueAtStart}${storeList?.entryCount ? ` (${storeList.entryCount})` : ""}`
               : `${completedCount + 1} / ${cards.length}`}
         </Text>
         {scope.multi ? (
