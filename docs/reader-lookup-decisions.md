@@ -2944,7 +2944,7 @@ ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. Th
 | ------------------------------------------ | -----: | -------------: | ------: | --: |
 | いところ, a letter with いとこ             |    591 |            211 |     229 |   0 |
 | なところ, a letter with かなとこ           |    342 |             10 |      10 |   0 |
-| おかげ, a letter with おか or かげ         |    347 |             48 |      88 |   5 |
+| おかげ, a letter with おか or かげ         |    347 |             48 |      88 |   0 |
 
 The new conditions themselves were checked the same way: of 2,084 places where one of them applies, as varied as the texts have them, 649 answers changed. All were read. Two were worse, それですっかり and
 あとですっかり, and are mended, and a reader found five more, おととい|うちに, 母がある時こう言った, お加減 in kana, うそのように behind も and いからーめん, mended too.
