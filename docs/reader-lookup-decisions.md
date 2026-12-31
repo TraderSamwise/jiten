@@ -4582,24 +4582,24 @@ reading for 退る have さがる eight times and しさる and すさる once e
 
 **危く is あやうく, "nearly"**, and 危い あぶない: 危く落ちる所. So is it in 危くなる, where あぶなく can be meant.
 
-**Measured** on the built code against master with #263, in automatic mode, the furigana with names and counts off.
+**Measured** on the built code against master with #272, in automatic mode, the furigana with names and counts off.
 Of all places in the texts where the lookup can come to a spelling on the list:
 
 | text                   | characters | places that change |  taps |
 | ---------------------- | ---------: | -----------------: | ----: |
-| Bocchan                |     40,000 |                  5 |    17 |
-| Older books of Aozora  |  4,973,003 |                671 | 2,253 |
+| Bocchan                |     40,000 |                  5 |    16 |
+| Older books of Aozora  |  4,973,003 |                667 | 2,223 |
 | Tatoeba, all sentences |  4,742,127 |                  3 |    10 |
 
 - **The author gives the reading at 115 of the places in the books.** 100 are right now and 3 were before. The list was made from the
   same texts, so new ones will do a little worse. The places in Bocchan and Tatoeba were read one by one, and of the others some 300.
 - All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
-- `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 98.9% in automatic mode.
-- A tap takes as long as before: 7.9 and 8.0 ms in the middle for Bocchan, 5.5 and 5.6 for Tatoeba.
+- `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 99.0% in automatic mode.
+- A tap takes as long as before: 7.7 and 7.8 ms in the middle for Bocchan, 5.1 and 5.1 for Tatoeba.
 - 656 names and 348 common nouns that end in a kanji of the list, each before 14 endings such as って, ったら, たち, さん and すごい: a tap on the
   end of none of them is worse than before, and some 90 are better.
 - 5,727 forms of the words of the list: 5,672 are found. At the others a word that is listed as it is written goes first, 預り and 集って.
-- Six readers who had not seen the code wrote more than 2,000 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
+- Seven readers who had not seen the code wrote more than 2,000 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
   開始って, at 古墳群って, 苦めの and the marks behind ％, at 圭助って and 千明すごい, and at 圭助ったら and 汚染ったら, and at 始るんだ. Each has a rule above and a test.
 
 **Accepted, by name:**
