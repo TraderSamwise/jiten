@@ -103,7 +103,7 @@ Of the 7,212 unique Waller entries (after deduplication), 2,673 agree with frequ
 
 ### 3. Fallback: frequency-based ranking
 
-For the ~14,837 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
+For the 14,344 common JMdict entries not covered by Waller or audit, JLPT levels are assigned based on combined frequency data:
 
 1. **JPDB frequency list** (primary signal) — frequency rankings from a corpus of anime, novels, visual novels, and other Japanese media. Lemma-based: all conjugations grouped under dictionary form.
    - Source: [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
