@@ -2057,6 +2057,13 @@ async function lookupWordsOfSelection(
   const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
   const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
+  // One kana says less than its sentence, so it is what a tap has there: に in 学校に and not ぬ, は in りんごは and not 語派.
+  if (/^[ぁ-ゖァ-ヺ]$/.test(trimmed)) {
+    const { extendedDb } = options ?? {};
+    const tapped = await smartLookupWithOffset(surroundings, prefix.length, dictDb, extendedDb);
+    tapped.forEach(onResult);
+    if (tapped.length > 0) return;
+  }
   const counterHints = await buildCounterHintMap(
     generateSubstrings(surroundings, Math.min(surroundings.length, 20)),
     options?.extendedDb,
