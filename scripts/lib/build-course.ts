@@ -124,19 +124,24 @@ export function emptyDictionaryOfCourse(dict: Database.Database, coursePath: str
   `);
 }
 
-/** Refuses if the course file lacks anything of it. */
-export function emptyStrokesOfCourse(strokes: Database.Database, coursePath: string): void {
+/** Refuses if the course file lacks anything of it. False if there was nothing of it. */
+export function emptyStrokesOfCourse(strokes: Database.Database, coursePath: string): boolean {
+  let hadCourse = false;
   const course = new Database(coursePath, { readonly: true, fileMustExist: true });
   try {
     for (const table of STROKES_TABLES.filter((table) => has(strokes, table))) {
       const all = `SELECT * FROM ${table} ORDER BY rowid`;
       const left = rowsOf(strokes, all);
-      if (left !== "[]" && left !== rowsOf(course, all))
+      if (left === "[]") continue;
+      hadCourse = true;
+      if (left !== rowsOf(course, all))
         throw new Error(`The course file does not have ${table} as the strokes database has it.`);
     }
   } finally {
     course.close();
   }
+  if (!hadCourse) return false;
   for (const table of STROKES_TABLES) if (has(strokes, table)) strokes.exec(`DELETE FROM ${table}`);
   strokes.exec("VACUUM");
+  return true;
 }

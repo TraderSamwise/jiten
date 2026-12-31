@@ -1,10 +1,10 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useAtom } from "jotai";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
-import { sizeToFetch } from "@/db/dict-download";
+import { sizeOfUpdate } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { dismissedDictUpdateAtom } from "@/stores/settings";
 
@@ -12,6 +12,20 @@ import { dismissedDictUpdateAtom } from "@/stores/settings";
 export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boolean }) {
   const { downloadStatus: status, backgroundStatus, startDownload } = useDatabase();
   const [dismissed, setDismissed] = useAtom(dismissedDictUpdateAtom);
+
+  const update = "update" in status ? status.update : undefined;
+  const [size, setSize] = useState<string | null>(null);
+  useEffect(() => {
+    if (!update) return;
+    let isCurrent = true;
+    sizeOfUpdate(update).then(
+      (known) => isCurrent && setSize(known),
+      (err) => console.warn("[DB] Could not tell the size of the update:", err),
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [update]);
 
   if (status.state === "downloading" || status.state === "preparing") {
     const progress = status.state === "downloading" ? ` ${Math.round(status.progress * 100)}%` : "";
@@ -32,7 +46,6 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
     );
   }
 
-  const update = "update" in status ? status.update : undefined;
   if (!update || (isDismissible && dismissed === update.version)) return null;
   // The full dictionary is the new one, and is on its way by itself.
   const full = backgroundStatus.find((item) => item.key === "full-dict")?.state;
@@ -56,7 +69,7 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
       <View className="mt-3 flex-row gap-2">
         <Button
           size="sm"
-          label={hasFailed ? "Try again" : `Update (${sizeToFetch(update)})`}
+          label={hasFailed ? "Try again" : size ? `Update (${size})` : "Update"}
           onPress={startDownload}
         />
         {isDismissible && (

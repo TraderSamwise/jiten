@@ -1,0 +1,154 @@
+/**
+ * The dictionary's files for the website: static assets at Cloudflare, which takes none over
+ * 25 MiB. So each is cut there, and the app joins the parts (`partsOf()` in lib/file-parts.ts).
+ * GitHub's own files cannot be read by a page, and it refuses many requests from one address.
+ */
+import { spawnSync } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
+
+export const WEBSITE = "https://dict.jiten.tokyo";
+const PART_BYTES = 25 * 1024 * 1024;
+const CLOUDFLARE = "https://api.cloudflare.com/client/v4";
+/** The addresses of the version before whose files are still there. */
+const KEPT = "kept.json";
+
+/** Of what the person who publishes can put right. */
+export class Refusal extends Error {}
+
+/** Where the manifest has the address of each file. */
+const ADDRESS_IN = {
+  "dictionary.db": (m) => [m, "url"],
+  "dictionary-mini.db": (m) => [m, "miniUrl"],
+  "dictionary-audio.db": (m) => [m, "audioUrl"],
+  "dictionary-strokes.db": (m) => [m.strokes, "url"],
+  "dictionary-extended.db": (m) => [m.extended, "url"],
+  "dictionary-course.db": (m) => [m.course, "url"],
+};
+
+/** With the content in the name, no address ever has another file than it had. */
+const nameOf = (file, hash) => file.replace(/\.db$/, `.${hash.slice(0, 16)}.db`);
+const addressOf = (file, hash) => `${WEBSITE}/files/${nameOf(file, hash)}`;
+
+/** The manifest with the website's address of each file. `hashes` has the content of each. */
+export function websiteManifest(manifest, hashes) {
+  const copy = structuredClone(manifest);
+  for (const [file, placeIn] of Object.entries(ADDRESS_IN)) {
+    const [place, key] = placeIn(copy);
+    place[key] = `${addressOf(file, hashes.get(file))}#parts=${PART_BYTES}`;
+  }
+  return JSON.stringify(copy, null, 2);
+}
+
+export const partAddresses = (file, hash, sizeBytes) =>
+  Array.from(
+    { length: Math.ceil(sizeBytes / PART_BYTES) },
+    (_, i) => `${addressOf(file, hash)}.${i}`,
+  );
+
+function cut(source, target) {
+  const from = fs.openSync(source, "r");
+  try {
+    const buffer = Buffer.alloc(PART_BYTES);
+    for (let i = 0; ; i++) {
+      const length = fs.readSync(from, buffer, 0, PART_BYTES, i * PART_BYTES);
+      if (length === 0) return;
+      fs.writeFileSync(`${target}.${i}`, buffer.subarray(0, length));
+    }
+  } finally {
+    fs.closeSync(from);
+  }
+}
+
+/** What an address answers, or null for 404. */
+export async function ask(url, options) {
+  const answer = await fetch(url, options).catch((err) => {
+    throw new Refusal(`${url} does not answer (${err.cause?.message ?? err.message}).`);
+  });
+  if (answer.status === 404) return null;
+  if (!answer.ok) throw new Refusal(`${url} answers with ${answer.status}.`);
+  return answer.arrayBuffer().catch((err) => {
+    throw new Refusal(`${url} broke off (${err.cause?.message ?? err.message}).`);
+  });
+}
+
+const textOf = (bytes) => new TextDecoder().decode(bytes);
+
+export function addressIn(manifest, file) {
+  const [place, key] = ADDRESS_IN[file](manifest);
+  return place?.[key]?.split("#")[0];
+}
+
+/**
+ * The files of the version before. If the same files are put there again, or the last run did not
+ * get to its end, those that it kept can still be in use as well.
+ */
+async function addressesToKeep(before, manifest, isUnfinished) {
+  const old = Object.keys(ADDRESS_IN)
+    .map((file) => addressIn(before, file))
+    .filter((url) => url && !manifest.includes(url));
+  if (old.length > 0 && !isUnfinished) return old;
+  const kept = await ask(`${WEBSITE}/${KEPT}`, { cache: "no-store" });
+  const all = new Set([...old, ...(kept ? JSON.parse(textOf(kept)) : [])]);
+  return [...all].filter((url) => !manifest.includes(url));
+}
+
+async function keep(urls, dir) {
+  for (const url of urls) {
+    for (let i = 0; ; i++) {
+      const part = await ask(`${url}.${i}`);
+      if (!part) break;
+      fs.writeFileSync(path.join(dir, "files", path.basename(`${url}.${i}`)), Buffer.from(part));
+    }
+  }
+  fs.writeFileSync(path.join(dir, KEPT), JSON.stringify(urls));
+}
+
+/** Everything that the website's host is to have, in `dir`. */
+export async function layOut({ dir, assets, manifest, hashes, before, isUnfinished }) {
+  fs.mkdirSync(path.join(dir, "files"), { recursive: true });
+  for (const file of Object.keys(ADDRESS_IN))
+    cut(path.join(assets, file), path.join(dir, "files", nameOf(file, hashes.get(file))));
+  // For whoever has begun to download them.
+  await keep(before ? await addressesToKeep(before, manifest, isUnfinished) : [], dir);
+  fs.writeFileSync(path.join(dir, "dict-manifest.json"), manifest);
+  // No longer time in a browser's cache: the host would give it to a part that is missing, too.
+  fs.writeFileSync(path.join(dir, "_headers"), "/*\n  Access-Control-Allow-Origin: *\n");
+}
+
+/** Throws unless the token can list the Workers of the account, which says nothing of its other rights. */
+export async function requireAccess({ token, account }) {
+  const url = `${CLOUDFLARE}/accounts/${account}/workers/scripts`;
+  if (!(await ask(url, { headers: { Authorization: `Bearer ${token}` } })))
+    throw new Refusal(`Cloudflare knows no account ${account}.`);
+}
+
+/**
+ * Files and manifest change at once. The domain is set up after that, so this can also fail when
+ * the host has them already. `dir` is new, and holds no `.env`, which wrangler would read.
+ */
+export function deploy(dir, files, { token, account }) {
+  const config = path.join(dir, "wrangler.json");
+  const settings = {
+    name: "jiten-dict-files",
+    account_id: account,
+    compatibility_date: "2026-09-01",
+    assets: { directory: files },
+    routes: [{ pattern: new URL(WEBSITE).host, custom_domain: true }],
+    workers_dev: false,
+    preview_urls: false,
+    send_metrics: false,
+  };
+  fs.writeFileSync(config, JSON.stringify(settings));
+  // Another account's key would go before the token.
+  const others = Object.entries(process.env).filter(([name]) => !/^(CLOUDFLARE|CF)_/.test(name));
+  const env = {
+    ...Object.fromEntries(others),
+    CLOUDFLARE_API_TOKEN: token,
+    CLOUDFLARE_ACCOUNT_ID: account,
+  };
+  const args = ["deploy", "--config", config];
+  const { status, error } = spawnSync("wrangler", args, { stdio: "inherit", env, cwd: dir });
+  if (status !== 0)
+    throw new Refusal(`The website's host: ${error?.message ?? `wrangler ended with ${status}`}.`);
+}

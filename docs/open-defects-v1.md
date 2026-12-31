@@ -85,14 +85,11 @@ since those are the ones that ship without a base DB bump. An OTA sent straight
 afterwards can reach devices before the DB does.
 
 **Fixed**: the poll waits until the base, extended and strokes versions all
-match the local manifest, and names the tier it is waiting for. The comparison
-is `scripts/dict-manifest-pending.mjs`, pinned by its test.
+match the local manifest, and names the tier it is waiting for. Since JTN-255
+`scripts/publish-dict.mjs` compares the files themselves, before the manifest goes up.
 
-**Also worth knowing**: the script uploads all six DB files with `--clobber`
-every time, roughly 580 MB, even when one changed. Before a publish it is worth
-comparing local file sizes against the published manifest to confirm nothing
-else has drifted locally — on 2026-10-01 only `dictionary-extended.db` differed
-and the other four matched byte counts exactly.
+The old script also uploaded every file each time. The new one leaves those with the
+version that is published, and refuses if such a file has drifted locally.
 
 ## 3. Lists are lazy, and the reader depends on them — **fixed**
 
