@@ -66,6 +66,7 @@ import {
   wordsInFrontOfKanji,
   type Front,
 } from "./suffix-behind-noun";
+import { startsInsideWordOfPage } from "./word-cut-by-tap";
 import {
   bareKunReadings,
   commonerFirst,
@@ -2587,7 +2588,12 @@ export async function smartLookupWithOffset(
 ): Promise<LookupResult[]> {
   return tapInOldForms(text, tapOffset, async (written, at) => {
     const starts = written === text ? precomputedOkuriganaStarts : undefined;
-    const found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    let found = await tapOnce(written, at, dictDb, extDb, starts, caches);
+    const closed = await startsInsideWordOfPage(written, found[0], dictDb, caches.entries);
+    if (closed.length > 0) {
+      const others = starts ?? (await okuriganaStartsForTap(written, at, dictDb));
+      found = await tapOnce(written, at, dictDb, extDb, new Set([...others, ...closed]), caches);
+    }
     const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce);
     if (suffix) return [suffix];
     const cut = await wordThatIsCut(written, at, found[0], dictDb, extDb, caches);
@@ -3442,16 +3448,20 @@ async function autoTapOnce(
   tapOffset: number,
   dictDb: ReaderSqlDb,
   extDb: ReaderSqlDb | null | undefined,
+  closedStarts: readonly number[] = [],
 ): Promise<LookupResult[]> {
   // Both walks have to refuse the same starts, or the name walk answers a span
   // the word walk just refused: 注文したから came back as the surname たから.
-  const okuriganaStarts = await okuriganaStartsForTap(text, tapOffset, dictDb);
+  const okuriganaStarts = new Set([
+    ...(await okuriganaStartsForTap(text, tapOffset, dictDb)),
+    ...closedStarts,
+  ]);
   const caches = makeTapCaches(dictDb);
   const [wordResults, allNameResults] = await Promise.all([
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb
       ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts, (name, start) =>
-          isNameCutOnPage(name, text.slice(start), dictDb, extDb),
+          isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb),
         )
       : Promise.resolve([]),
   ]);
@@ -3476,6 +3486,10 @@ async function autoTapOnce(
       lookupExactJapaneseMany(dictDb, words),
     ));
   const chosen = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  if (closedStarts.length === 0) {
+    const closed = await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries);
+    if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, closed);
+  }
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
   if (suffix) return [suffix];
   const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
