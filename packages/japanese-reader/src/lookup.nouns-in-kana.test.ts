@@ -28,7 +28,7 @@ describe("nouns that score the same", () => {
   });
 
   it("keep their place where they are as easy, and so does a cry", () => {
-    expect(order([word("側", 3), word("蕎麦", 3)], "そば")).toEqual(["側", "蕎麦"]);
+    expect(order([word("機会", 4), word("機械", 4)], "きかい")).toEqual(["機会", "機械"]);
     const cry = word("嗚呼", 1, null, "int");
     expect(order([cry, word("ああ", 5, null, "adv")], "ああ")).toEqual(["嗚呼", "ああ"]);
   });
@@ -77,6 +77,9 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     ["あめは飲めない。", "雨"],
     ["うえを見る。", "上"],
     ["ぜんぶ食べた。", "全部"],
+    ["むねがどきどきした。", "胸"],
+    ["しゃせいをする。", "写生"],
+    ["ホールで歌う。", "ホール"],
     ["げんしょうした。", "減少"],
   ])("%s is first %s", async (text, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset]) {
@@ -112,6 +115,7 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     ["五[皿]食べた。", "皿 皿"],
     ["[さ]んねん前だ。", "さんねん 三年"],
     ["一[門]の人だ。", "一門 一門"],
+    ["鉛筆が3[ほ]んある。", "ほん 本"],
   ])("%s: a noun that counts too is first the noun", async (marked, expected) => {
     const at = marked.indexOf("[");
     const [found] = await autoLookupWithOffset(marked.replace(/[[\]]/g, ""), at, dict, ext);
@@ -123,17 +127,19 @@ describe.skipIf(!hasBothDbs)("an everyday noun in kana", () => {
     expect(spelled(found.entries)[0]).not.toBe("手");
   });
 
-  it("shows both words where two are as easy", async () => {
-    const offered = async (kana: string) => {
-      const [found] = await smartLookupWithOffset(`${kana}がある。`, 0, dict, ext);
-      return spelled(found.entries).slice(0, 2).sort();
-    };
-    expect(await offered("そば")).toEqual(["側", "蕎麦"]);
-    expect(await offered("せき")).toEqual(["咳", "席"]);
-    expect(await offered("とし")).toEqual(["年", "都市"]);
-    expect(await offered("はし")).toEqual(["橋", "箸"]);
-    expect(await offered("あめ")).toEqual(["雨", "飴"]);
-    expect(await offered("かみ")).toEqual(["紙", "髪"]);
+  /** The word that went first before is the second: 蕎麦, 咳, 都市, 飴, 家事 and 舞台 are accepted losses. */
+  it.each([
+    ["そば", "側", "蕎麦"],
+    ["せき", "席", "咳"],
+    ["とし", "年", "都市"],
+    ["あめ", "雨", "飴"],
+    ["かじ", "火事", "家事"],
+    ["ぶたい", "部隊", "舞台"],
+    ["はし", "橋", "箸"],
+    ["かみ", "紙", "髪"],
+  ])("shows both words of %s, first %s and then %s", async (kana, first, second) => {
+    const [found] = await smartLookupWithOffset(`${kana}は良い。`, 0, dict, ext);
+    expect(spelled(found.entries).slice(0, 2)).toEqual([first, second]);
   });
 
   /** A mark asks which words the kana can be, and not which of them a tap shows first. */

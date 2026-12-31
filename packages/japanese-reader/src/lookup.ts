@@ -106,6 +106,8 @@ interface CounterHint {
 
 interface EntrySortContext {
   matchedText: string;
+  /** The dictionary form that was looked up. */
+  word: string;
   /** What the page has right after the match. */
   after: string;
   counterHint?: CounterHint | null;
@@ -373,7 +375,7 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
   }
 
   // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
-  const isKanaWord = context.matchedText.length > 1 && !hasKanji(context.matchedText);
+  const isKanaWord = context.word.length > 1 && !hasKanji(context.matchedText);
   const isCounter =
     isKanaWord && !context.counterHint ? isFirstACounter(entry) : isCounterEntry(entry);
   if (isCounter) {
@@ -397,7 +399,7 @@ function sortEntriesForMatchedSurface(
   word = matchedText,
 ): ReaderDictEntry[] {
   if (entries.length <= 1) return entries;
-  const context: EntrySortContext = { matchedText, after, counterHint };
+  const context: EntrySortContext = { matchedText, word, after, counterHint };
   return sortByScoreAndUse(
     entries,
     word,
@@ -475,7 +477,7 @@ async function maybeSortSingleKanjiTapEntries(params: {
   // not even a common entry. 腰が痛い and 彼の腰は were right the whole time,
   // because neither is a single kanji followed by another.
   const after = text.slice(start + matchedText.length);
-  const sortContext: EntrySortContext = { matchedText, after };
+  const sortContext: EntrySortContext = { matchedText, word: matchedText, after };
   const score = (entry: ReaderDictEntry) =>
     scoreEntryForMatchedSurface(entry, sortContext) +
     scoreSingleKanjiEntryForTap(entry, literal, kanjiRecord, context);

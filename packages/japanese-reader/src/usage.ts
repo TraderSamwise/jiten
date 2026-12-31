@@ -81,17 +81,21 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
   ];
 }
 
+/** Words that the JLPT list has as N4, before 胸 and 写生 in kana, though they are far rarer. */
+const RARER_THAN_LISTED = new Set(["棟", "射精"]);
+
 /**
  * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
- * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null in kanji, for one kana
- * alone, which is seldom a noun, and for what is none, なんて and ああ: they keep the order of the dictionary.
+ * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null keeps the order of the
+ * dictionary: in kanji, for one kana alone, which is seldom a noun, for what is none, なんて, and for loanwords, ホール.
  */
 function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
-  const isTagged = (tags: RegExp) =>
-    entry.senses[0]?.partOfSpeech?.some((tag) => tags.test(tag)) ?? false;
-  if (word.length === 1 || KANJI.test(word)) return null;
-  if (isVerbOrAdjective(entry) || !isTagged(NOUN)) return null;
-  return [Number(isInflected && isTagged(/^vs$/)), entry.jlptLevel ?? 0];
+  const [spelling] = entry.kanji;
+  if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
+  if (!entry.senses[0]?.partOfSpeech?.some((tag) => NOUN.test(tag))) return null;
+  const takesSuru = entry.senses.some(({ partOfSpeech: tags }) => tags?.includes("vs"));
+  const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
+  return [Number(isInflected && takesSuru), level];
 }
 
 /**
