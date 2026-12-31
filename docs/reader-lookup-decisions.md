@@ -2831,11 +2831,13 @@ What counts as ない and ある is a list of how their forms begin, `NAI_OR_ARU
 In all texts 278 places change, and all were read: none is worse, and あの人見たことある is no better. Of 120 sentences that somebody wrote without knowing the rule 25 change,
 and no tap is worse. The third case was added after they were judged, and mends one of them.
 
-**Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. Nouns and names in たこ and いこ,
-かいこ and けいこ, are cut before と and any word that begins like a form of the two: たことあった場所, けいこと ありがとう, ないしょ, ないて, なくした and ねえちゃん. So is
-こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+**たこ and names in いこ stay nouns where no verb or adjective can end** (`NOUN_IN_KO`): た, かい, だい, まい and たい at the start, behind a mark or a particle, and あい, えい, けい, せい, てい,
+めい and れい anywhere. たことは海の生き物だ, けいことは友達だ, かいことは虫だ. In 2,706 places with たこと and 971 with いこと before は, も, が, ない or ある in all texts, た and い never stand so. A noun behind an adjective is
+not told, 赤いたことは違う.
 
-**Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 乃至 in ないし, which is mostly written in kana, and 慰問 in ないもん, where a list entry only finds 芋 instead. In ないか the い and か find 以下.
+**Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. So is こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
+
+**Still wrong:** いもの and いとこ out of まずいものなし and かゆいとこ. ない can lose to a longer word, 乃至 in ないし, which is mostly written in kana, now on the し of 見たこともないし too, and 慰問 in ないもん, where a list entry only finds 芋 instead. In ないか the い and か find 以下.
 And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 17 of the 33 places with ないからだ in all texts it was から. Of the 742 with ないから 125 lose 内科 for it.
 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
@@ -2890,9 +2892,9 @@ a phrase can still pass for a name, あるの in あるのちゃんと見た and
 A span that began on a particle got the points for the start of a run in kana, and the word behind it was charged for a start inside. So taps in 彼女はいつも answered はい, in 彼はとても 鳩,
 in 私はこの 箱, in 人がいる 害 and in 彼はまだ 浜, in both modes and since long before.
 
-Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, a
-pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
-expression or an adverb itself: には, でした, にとって, もう, とても. And no span begins on the と of こと before は, も and が, とは out of 言うことは.
+Now a span that begins on は, が, も, に, で or と behind a noun is none where a longer common word begins on the next letter and ends behind it (`endOfWordBehindParticle`). A noun is kanji, katakana, Latin letters, digits, a pronoun in kana, こと or もの. The word is one that is written in kana, この, いつも and いる in its forms, or an adverb, まったく. 板 and 互い prove nothing. The span stays where it is a particle, an
+expression or an adverb itself: には, でした, にとって, もう, とても. The rule for こと before ない and ある covers は, も and が behind it too:
+behind an ending of a verb, る, た, い, な and so on (`KOTO_AND_NAI`), no longer span begins on its と, とは out of 言うことは, and behind た and い none ends on its こ, たこ out of 〜したことは.
 
 | Automatic mode                                                                | before |   now |
 | ----------------------------------------------------------------------------- | -----: | ----: |
@@ -2906,7 +2908,8 @@ the books 828 taps change, and nearly all of the 436 and more that were read are
 
 **Accepted:** without a particle a word can begin on such a letter, 去年がんで亡くなった. The last letter of a noun can be drawn to the particle, とは in ロバートはとても and 前に in １５０年前に.
 
-**Still wrong:** a noun in kana that is not listed, その日のはいい, and a word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる.
+**Still wrong, as before:** a word that is as long as the one behind the particle, which the rule does not ask about. Among the 200 most frequent pairs these are はどう (波動), にあった (似合う), がよく (我欲),
+はたいてい (叩く), はそう, がいい and がよい. A word that is cut elsewhere, 腕 in 結果はどうでした and 賛意 in 友達がたくさんいる. And a noun in kana that is not listed, ハハハ in ははは元気 and 遅配 in ちちはいつも.
 
 **Rejected:** the longer word may be any common one. Then 生姜 cuts でしょうが and 互い 先生がたがいる. And only words of three letters: は and この, まだ, いる, ない are the most frequent of all.
 
