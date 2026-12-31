@@ -66,8 +66,8 @@ export interface FuriganaEntry {
   verbLikeNoun?: string;
   /** The word that it is a form of where that has a short spelling, 動す. In 旋動した it is none. */
   shortSpelling?: string;
-  /** Why it is a form of older prose, 言はない or 近き. In 助言はない it is none. */
-  olderForm?: string;
+  /** Why it is a form that depends on its place, 言はない, 近き and 知らん. In 助言はない it is none. */
+  formInPlace?: string;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";

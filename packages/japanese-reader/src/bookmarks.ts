@@ -26,7 +26,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
-import { isNoOlderForm } from "./old-okurigana";
+import { isNoFormHere } from "./form-in-place";
 import { mayBeSuffixAndMore } from "./suffix-behind-noun";
 import { makeWordBoundaries } from "./word-boundaries";
 import type { ReaderBookmarkMembership } from "./types";
@@ -1090,7 +1090,7 @@ export async function analyseHtmlForBookmarks(
       return false;
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
-      if (isNoOlderForm(candidate, surface, before, surface + after)) return false;
+      if (isNoFormHere(candidate, surface, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
       // 開始 and って, not 始って.
       const onPage = surface + after;
@@ -1105,7 +1105,7 @@ export async function analyseHtmlForBookmarks(
     (surfaceCandidates.get(surface) ?? [])
       .filter(
         (candidate) =>
-          isNoOlderForm(candidate, surface, before, onPage) ||
+          isNoFormHere(candidate, surface, before, onPage) ||
           (fullSpelling(candidate.word) !== null &&
             (isNounInstead(candidate, before, onPage) ||
               nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", "")))),
@@ -1249,7 +1249,7 @@ export async function analyseHtmlForBookmarks(
       formsOf.set(surface, forms);
       // 敵ふ is a form of 敵う, and none before たり.
       return forms.some(
-        (form) => !isNoOlderForm(form, surface, text.slice(0, start), text.slice(start)),
+        (form) => !isNoFormHere(form, surface, text.slice(0, start), text.slice(start)),
       );
     },
     isCutOut: (text, start, end) => {

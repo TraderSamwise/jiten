@@ -1,4 +1,5 @@
 import { toHiragana } from "wanakana";
+import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -104,6 +105,18 @@ const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
 const YURU_OF_IRU_STEM = /[報老悔]$/;
+
+const VERBS_WITH_N_IN_KANA: readonly (readonly [stem: string, verb: string, type: number])[] = [
+  ["せ", "する", SURU],
+  ["でき", "できる", V1],
+  ["くれ", "くれる", V1],
+  ["いら", "いる", V5],
+  ["やら", "やる", V5],
+  ["しら", "しる", V5],
+  ["おら", "おる", V5],
+  ["かまわ", "かまう", V5],
+  ["もらわ", "もらう", V5],
+];
 
 interface DeinflectRule {
   from: string;
@@ -539,6 +552,39 @@ const RULES: DeinflectRule[] = [
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こぬ", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
   { from: "来ぬ", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+
+  // ── ～ん, the ～ない of speech: 知らん, 見えん, 行かんかった ──
+  ...["ん", "んかった"].flatMap((ending) => [
+    ...["わう", "かく", "がぐ", "さす", "たつ", "なぬ", "ばぶ", "まむ", "らる"].map(
+      ([from, to]) => ({
+        from: from + ending,
+        to,
+        typeIn: RAW,
+        typeOut: V5,
+        reason: NEGATIVE_N_REASON,
+        stem: from === "さ" ? N_STEM_BEFORE_SA : N_STEM,
+        guess: true,
+      }),
+    ),
+    {
+      from: ending,
+      to: "る",
+      typeIn: RAW,
+      typeOut: V1,
+      reason: NEGATIVE_N_REASON,
+      stem: N_STEM_OF_ICHIDAN,
+      guess: true,
+    },
+    // In kana only these, and not everywhere, see `isNoNegativeInN`.
+    ...VERBS_WITH_N_IN_KANA.map(([stem, to, typeOut]) => ({
+      from: stem + ending,
+      to,
+      typeIn: RAW,
+      typeOut,
+      reason: NEGATIVE_N_REASON,
+      stem: /^$/,
+    })),
+  ]),
 
   // ── ～ねば, the ～なければ of the same prose: 行かねばならない ──
   {
