@@ -174,6 +174,11 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["一九四|五年に", "一九四五年", "年", "ねん", "せんきゅうひゃくよんじゅうごねん"],
     ["２1|番の", "２1番", "番", "ばん", "にじゅういちばん"],
     ["十二|人目の", "十二人", "人", "にん", "じゅうににん"],
+    // ５０ is common and ５００ is not marked so, but no word stops inside a number.
+    ["定価|５００円", "５００円", "円", "えん", "ごひゃくえん"],
+    ["定価５|００円", "５００円", "円", "えん", "ごひゃくえん"],
+    ["定価|１５００円", "１５００円", "円", "えん", "せんごひゃくえん"],
+    ["定価１|５００円", "１５００円", "円", "えん", "せんごひゃくえん"],
   ])("%s opens the counter", async (marked, span, kanji, kana, reading) => {
     expect(await tap(marked)).toEqual([span, kanji, kana, reading]);
   });
@@ -196,12 +201,7 @@ describe.skipIf(!hasBothDbs)("a tap on a count", () => {
     ["|十八番だ", "十八番", "おはこ"],
     ["3|番組の", "番組", "ばんぐみ"],
     ["20|年間も", "年間", "ねんかん"],
-    // ５０ is common and ５００ is not marked so, but no word stops inside a number.
-    ["定価|５００円", "５００", "ごひゃく"],
-    ["定価５|００円", "５００", "ごひゃく"],
     ["値段は８０|０", "８００", "はっぴゃく"],
-    ["定価|１５００円", "１", "いち"],
-    ["定価１|５００円", "５００", "ごひゃく"],
     // 後 and 間 behind a length of time, and longer words.
     ["六ヶ月|間も", "間", "かん"],
     ["十日|間の", "間", "かん"],
