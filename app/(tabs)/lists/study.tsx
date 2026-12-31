@@ -28,6 +28,7 @@ import {
   accentOf,
   getFaceText,
   sidesOfWord,
+  typedSidesOfWord,
   getKanjiFaceText,
   resolveKeywordFace,
   withoutKeyword,
@@ -216,7 +217,7 @@ function TypingInput({
   frontFaceIsKanji: boolean;
 }) {
   const [typedRomaji, setTypedRomaji] = useState("");
-  const [furiganaRevealed, setFuriganaRevealed] = useState(false);
+  const [readingRevealed, setReadingRevealed] = useState(false);
   const [done, setDone] = useState(false);
   const [isKanaInput, setIsKanaInput] = useState(false);
   /** The input, while it is a whole reading that could still go on. */
@@ -318,12 +319,8 @@ function TypingInput({
     } = evaluate(raw, kanaInput);
     setWaitingFor(waiting ? raw : null);
 
-    // Auto-furigana: reveal on mistype (but not if flick-pending)
-    if (frontFaceIsKanji && !furiganaRevealed) {
-      if (statuses.some((s) => s === "wrong") && !isFlickPending) {
-        setFuriganaRevealed(true);
-      }
-    }
+    // Reveal the reading on mistype (but not if flick-pending)
+    if (!isFlickPending && statuses.some((s) => s === "wrong")) setReadingRevealed(true);
 
     if (isCorrect) {
       finish(true);
@@ -351,11 +348,11 @@ function TypingInput({
 
   function handleSubmitEditing() {
     if (done || takeWaitingAnswer()) return;
-    if (frontFaceIsKanji && !furiganaRevealed) {
-      // First Enter: reveal furigana hint
-      setFuriganaRevealed(true);
+    if (!readingRevealed) {
+      // First Enter: reveal the reading as a hint
+      setReadingRevealed(true);
     } else {
-      // Second Enter (or non-kanji front): give up
+      // Second Enter: give up
       finish(false);
     }
   }
@@ -379,7 +376,7 @@ function TypingInput({
       {/* Furigana row (only when front face is kanji and display differs from reading) */}
       {frontFaceIsKanji &&
         displayDiffersFromReading &&
-        (furiganaRevealed ? (
+        (readingRevealed ? (
           pitch ? (
             <PitchAccent
               accent={pitch}
@@ -435,14 +432,14 @@ function TypingInput({
           })}
         </View>
       ) : (
-        /* Kana/english front: show reading chars with color coding */
-        <View className="flex-row justify-center">
+        // The letters found so far, and a line for each that is missing: the reading is what is asked.
+        <View aria-hidden={!readingRevealed} className="flex-row justify-center">
           {targetChars.map((char, i) => (
             <Text
               key={i}
               className={`text-2xl font-bold ${charColorClass(charStatuses[i] ?? "untyped")}`}
             >
-              {char}
+              {readingRevealed || charStatuses[i] === "correct" ? char : "＿"}
             </Text>
           ))}
         </View>
@@ -521,11 +518,12 @@ interface StudyCardViewProps {
   frontFaces: CardFace[];
   backFaces: CardFace[];
   flashcardMode: FlashcardMode;
-  // Voice/typing (only active for cursor card)
+  /** Of the list, so that a card sliding in has the front it will be typed under. */
+  typingMode: boolean;
+  // Voice (only active for cursor card)
   voiceStatus: "idle" | "correct" | "wrong";
   voiceHeard: string | null;
   isListening: boolean;
-  typingMode: boolean;
   voiceMode: boolean;
   mnemonicCloze: boolean;
   // Mark for review (omit to hide the flag button, e.g. when studying marked cards)
@@ -591,7 +589,7 @@ const StudyCardView = React.memo(
     const shownBack = shownFaces(backFaces, canRenderFace, ["keyword", "english", "kanji"]);
     const sides =
       item.kind === "entry"
-        ? sidesOfWord(item.entry, shownFront, shownBack)
+        ? (typingMode ? typedSidesOfWord : sidesOfWord)(item.entry, shownFront, shownBack)
         : { front: shownFront, above: shownFront, below: shownBack };
     // Per-card flip animation
     const flipProgress = useSharedValue(initialFlipped ? 1 : 0);
@@ -733,7 +731,7 @@ const StudyCardView = React.memo(
 
     // --- Front content ---
     function renderFront() {
-      const isTyping = typingMode && status === "pending" && item.kind === "entry";
+      const isTyping = typingMode && isCurrent && status === "pending" && item.kind === "entry";
       const clozeKeyword = mnemonicData.primaryKeywords[0] ?? null;
       // Only where there is something to blank: no story, or a story that never
       // names the keyword, falls through to the ordinary front.
@@ -3512,7 +3510,7 @@ function StudyScreen() {
                       voiceStatus={isCursor ? voiceStatus : "idle"}
                       voiceHeard={isCursor ? voiceHeard : null}
                       isListening={isCursor && isListening}
-                      typingMode={isCursor && !!list?.typingMode}
+                      typingMode={!!list?.typingMode}
                       voiceMode={isCursor && !!list?.voiceMode}
                       mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)

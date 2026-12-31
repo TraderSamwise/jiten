@@ -13,6 +13,7 @@ import {
   CARD_FACES,
   shownFaces,
   sidesOfWord,
+  typedSidesOfWord,
   faceRank,
   getFaceText,
   getKanjiFaceText,
@@ -193,6 +194,44 @@ describe("the sides of a card", () => {
 
   it("have a word in kana once on a front of kanji and kana", () => {
     expect(sidesOfWord(page, ["kanji", "kana"], ["english"]).front).toEqual(["kana"]);
+  });
+});
+
+describe("the sides of a card that is typed", () => {
+  const kanaOnly = { ...page, kanji: [] } as DictEntry;
+
+  it.each([
+    [["kanji"], ["kana", "english"], ["kanji"], ["kana", "english"]],
+    [["english"], ["kanji", "kana"], ["english"], ["kanji", "kana"]],
+    [["english"], ["english"], ["english"], ["kana"]],
+    // The kana would be what is typed.
+    [["kana"], ["kanji", "english"], ["english"], ["kanji", "kana"]],
+    [["kanji", "kana"], ["english"], ["kanji"], ["kana", "english"]],
+    [["kana", "english"], ["kanji"], ["english"], ["kanji", "kana"]],
+  ] as const)("of a word with kanji, %s and %s", (front, back, asked, below) => {
+    expect(typedSidesOfWord(word, [...front], [...back])).toEqual({
+      ...{ front: asked, above: asked, below },
+    });
+  });
+
+  it.each([
+    [["kanji"]],
+    [["kana"]],
+    [["kanji", "kana"]],
+    [["english"]],
+    [["kanji", "english"]],
+  ] as const)("of a word in kana ask with the meaning, for %s", (front) => {
+    const asked = { front: ["english"], above: ["english"], below: ["kana"] };
+    for (const entry of [page, kanaOnly])
+      for (const back of [["kana", "english"], ["english"], ["kanji"]] as const)
+        expect(typedSidesOfWord(entry, [...front], [...back])).toEqual(asked);
+  });
+
+  it("keep the front of a word without a meaning", () => {
+    const bare = { ...page, senses: [{ glosses: [], misc: "uk" }] } as unknown as DictEntry;
+    expect(typedSidesOfWord(bare, ["kanji"], ["english"])).toEqual(
+      sidesOfWord(bare, ["kanji"], ["english"]),
+    );
   });
 });
 
