@@ -2501,17 +2501,20 @@ this order (`usualWordOfLoneKanjiFirst`):
 
 - **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, behind a number or a noun a suffix, 中 in
   会議中話す, and else a prefix, 数 in 数羽飛ぶ. Only where that spelling of it is common, so こん is none and 今出発 has いま. Behind a
-  number a counter need not be common if the common word is read kun: ２杯飲む is はい, not さかずき.
+  number a word that is read on need not be common, a counter first: ２杯飲む is はい, not さかずき, and 20種植える しゅ. It has to be the
+  kanji's own word, 条 じょう and not すじ, 筋, 基 き and not もと, 元. 100元 is げん and 20種 しゅ, both by name, as the words tagged as
+  counters are もと, of plants, and くさ.
 - **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
   kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
   間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
 - **The usual word**, as before kana: `wordOfLoneKanji`.
 
 Before all of these, 今 is こん before a term or an event, a closed list (`THIS_PERIOD_OR_EVENT`): 今学期, 今大会, 今会期, 今四半期, 今中間期, 今定例会,
-今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, by what follows 中 and
-末. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. The
+今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, where the sentence ends so, but
+今会期中に and 今学期末で are not, nor is 今大会 one in 今大会社. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. 今学期末試験の真っ最中 is こん too. The
 furigana asks the same function (`readingOfThis`): of 7,513 Tatoeba sentences with 今 14 change, all right, and no page of Bocchan. **Left
-out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿 and 今選挙.
+out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿, 今選挙, 今五輪, 今遠征,
+今調査, 今研究, 今企画 and 今改正.
 
 In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at
 random before the names were asked, 51 were better, 34 worse and 15 wrong before and after. With them it is:
@@ -2538,7 +2541,9 @@ Of the 100 most frequent such phrases none is worse, 今学期 only since the li
 counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were tapped too. In automatic mode 280 answers
 change: 252 are better, 17 worse and 11 neither. No answer covers other characters than before, in either set.
 
-120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse.
+120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse. A second reader's sentences found 条, 元,
+弾 and 基 worse than before, hence the kanji's own word. The 209 counters of one kanji in the counter table, behind 12 and 三 each: 229 of
+418 have the reading of the table before, 343 after. Of the counters only 腰 is lost. 袋 is たい, as in the table, and was ふくろ, which is said as well.
 
 **Before a word that older books write with a kana less**, 今始る, a kanji alone is what it is before 始まる. The 159 such words that begin
 with a kanji, in two forms each behind 12 kanji: 22 of 3,816 differ, most by a name, 朝加, or a whole word, 人懐かしい. 時明す, 後明す,
@@ -2566,6 +2571,7 @@ Also worse in modern sentences, a few each: **a prefix that is not marked as com
 **Rejected:**
 
 - **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
+- **No word as a counter that is a noun first**, for 元: 房, 冠 and 腰 lose ふさ, かんむり and こし.
 - **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
 - **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
 - **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.

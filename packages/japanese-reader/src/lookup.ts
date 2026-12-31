@@ -487,13 +487,25 @@ function affixBeforeKanji(
       common.filter(({ senses }) => /^(n-)?pref$/.test(senses[0]?.partOfSpeech?.[0] ?? "")),
     );
   }
-  const counter = isCounted && pick(common.filter(has(/^ctr$/)));
+  // 100元 is げん and 20種 しゅ, but their counters are もと, of plants, and くさ.
+  const isCounter = (entry: ReaderDictEntry) => !/[元種]/.test(kanji) && has(/^ctr$/)(entry);
+  const counter = isCounted && pick(common.filter(isCounter));
   if (counter) return counter;
   const suffixes = common.filter(has(/^(n-)?suf$/));
   const usual = wordOfLoneKanji(entries, kanji, kunReadings);
   if (usual && suffixes.includes(usual) && !suffixes.some(isSuffix)) return usual;
   if (suffixes.length > 0 || !isCounted) return pick(suffixes);
-  return common.find(isReadOn) ?? entries.find(has(/^ctr$/)) ?? common[0] ?? null;
+  // 条 is a rare spelling of すじ, which is common, and じょう is its own word.
+  const own = entries.filter((entry) => entry.kanji[0]?.text === kanji);
+  const read = own.filter(isReadOn);
+  return (
+    common.find(isReadOn) ??
+    read.find(isCounter) ??
+    read[0] ??
+    own.find(isCounter) ??
+    common[0] ??
+    null
+  );
 }
 
 /** Whether a common verb or adjective begins with the first kanji of `text`, in a form of two to five characters. */

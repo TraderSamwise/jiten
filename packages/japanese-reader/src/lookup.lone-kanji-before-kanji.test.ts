@@ -58,6 +58,12 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["コーヒーを２|杯飲んだ。", "杯 はい"],
     ["駅から三|軒目に住む。", "軒 けん"],
     ["最後から２|行目を読む。", "行 ぎょう"],
+    ["憲法第二十一|条違反だ。", "条 じょう"],
+    ["原発二|基再稼働へ。", "基 き"],
+    ["第三|弾公開決定。", "弾 だん"],
+    ["100|元札を出した。", "元 げん"],
+    ["花が20|種植えてある。", "種 しゅ"],
+    ["ぶどうを二|房買った。", "房 ふさ"],
   ])("is a suffix or a counter behind a noun or a number: %s", async (text, expected) => {
     expect(await tap(text)).toBe(expected);
   });
@@ -98,7 +104,10 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
     ["|今臨時国会で審議する。", "今 こん"],
     ["国会は|今会期中である。", "今 いま"],
     ["|今学期末だから忙しい。", "今 いま"],
+    ["|今大会中止を決めた。", "今 こん"],
+    ["|今学期末で退職する。", "今 こん"],
     ["|今四半期決算の締めだ。", "今 いま"],
+    ["|今大会社に勤めている。", "今 いま"],
     ["|今場所を探している。", "今 いま"],
     ["|今大変忙しい。", "今 いま"],
   ])("今 is this before a term or a tournament, else now: %s", async (text, expected) => {
@@ -156,7 +165,7 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
       expect(await tap("|今出発する。", autoLookupWithOffset, names)).toBe("今 いま");
   });
 
-  it("is not asked in a word of several kanji", async () => {
+  it("leaves a word of several kanji whole", async () => {
     for (const word of ["今回", "今年", "今世紀", "大企業", "数人", "両手"])
       expect((await tap(`|${word}は`))?.split(" ")[0]).toBe(word);
   });
