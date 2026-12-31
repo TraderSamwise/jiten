@@ -89,8 +89,11 @@ import {
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
+  isParticleBehindKana,
   isParticleBehindNoun,
+  maybeNounsBeforeParticle,
   runsAcrossWords,
+  runsOutOfWordBeforeParticle,
   mayBeSeveralWords,
   mayCutWord,
   withoutWordAndParticle,
@@ -2804,6 +2807,8 @@ const PERSON =
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
   if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
+  // 全部はいらない and 入院はいりますか, but テニス部はいる.
+  if (/^はい(?:らな|りま)/.test(span) && /[部院]$/.test(before)) return true;
   return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
 }
 
@@ -2914,10 +2919,29 @@ async function tapOnce(
   };
   // はい is no word in 彼女はいつも, nor はこ in 私はこの. には, でした, とか, もう and にとって are.
   const wordsBehind = new Map<number, WordBehindParticle>();
+  /** 香り and 金持ち, whose last letters are kana. */
+  const isBehindNounWithKana = async (particle: number) => {
+    const words = maybeNounsBeforeParticle(text, particle);
+    await prefetch(words);
+    const isNoun = (entry: ReaderDictEntry) =>
+      hasFirstTag(entry, /^(?:n|n-suf|adj-na|adj-no|num|ctr|pn)$/);
+    for (const word of words) {
+      const entries = await lookupOnce(word);
+      if (entries.some((entry) => entry.kanji.some((k) => k.text === word) && isNoun(entry)))
+        return true;
+    }
+    return false;
+  };
   const wordBehindParticle = async (particle: number) => {
-    if (!isParticleBehindNoun(text, particle)) return NO_WORD_BEHIND;
-    const word =
-      wordsBehind.get(particle) ?? (await findWordBehindParticle(text, particle, caches.entries));
+    const known = wordsBehind.get(particle);
+    if (known) return known;
+    const isParticle =
+      isParticleBehindNoun(text, particle) ||
+      isParticleBehindKana(text, particle) ||
+      (await isBehindNounWithKana(particle));
+    const word = isParticle
+      ? await findWordBehindParticle(text, particle, caches.entries)
+      : NO_WORD_BEHIND;
     wordsBehind.set(particle, word);
     return word;
   };
@@ -2926,6 +2950,22 @@ async function tapOnce(
     text.slice(start, end) === "死のう" &&
     tapCandidateStartsMidKanjiRun(text, start) &&
     end < (await wordBehindParticle(start + 1)).end;
+  const isPhraseOrParticle = (entry: ReaderDictEntry) =>
+    hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv|aux)/);
+  /** Whether `span` is a form of a word that is meant. */
+  const hasFormOf = async (
+    span: string,
+    isMeant: (entry: ReaderDictEntry, form: TapCandidate) => boolean,
+  ) => {
+    const forms = deinflect(span);
+    await prefetch(forms.map(({ word }) => word));
+    for (const form of forms) {
+      const entries = await lookupOnce(form.word);
+      if (entries.some((entry) => isMeant(entry, form) && entryAdmitsTapInflection(form, entry)))
+        return true;
+    }
+    return false;
+  };
   // As long as the word behind the particle: になった is に and なった, but である, となる and できた are one. にない is
   // no 煮ない, nor はこう 履こう where the sentence goes on.
   const isOneWord = async (start: number, span: string, isUsual: boolean) => {
@@ -2934,16 +2974,12 @@ async function tapOnce(
       return false;
     const isBasicHere = ({ word }: TapCandidate, entry: ReaderDictEntry) =>
       isBasicVerb(entry) && (word !== "はいる" || !isHaAndIru(span, text.slice(0, start)));
-    const forms = deinflect(span);
-    await prefetch(forms.map(({ word }) => word));
-    for (const form of forms) {
-      const isMeant = (entry: ReaderDictEntry) =>
-        (hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv|aux)/) ||
-          (isUsual ? isBasicHere(form, entry) : entry.common || entry.jlptLevel !== null)) &&
-        entryAdmitsTapInflection(form, entry);
-      if ((await lookupOnce(form.word)).some(isMeant)) return true;
-    }
-    return false;
+    return hasFormOf(
+      span,
+      (entry, form) =>
+        isPhraseOrParticle(entry) ||
+        (isUsual ? isBasicHere(form, entry) : entry.common || entry.jlptLevel !== null),
+    );
   };
   const endsInsideWordBehindParticle = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
@@ -3013,6 +3049,11 @@ async function tapOnce(
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (runsAcrossWords(text, start, start + len)) continue;
       if (await endsInsideWordBehindParticle(start, substr)) continue;
+      if (
+        runsOutOfWordBeforeParticle(text, start, start + len) &&
+        !(await hasFormOf(substr, isPhraseOrParticle))
+      )
+        continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];

@@ -220,6 +220,65 @@ export function isParticleBehindNoun(text: string, at: number): boolean {
   return /[はがもにでとの]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
 }
 
+/**
+ * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, よう|に. Behind each
+ * of them taps were wrong in Tatoeba, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
+ * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと.
+ */
+const WORDS_BEFORE_PARTICLE =
+  "はず|つもり|とき|ところ|まま|よう|そう|だけ|まで|より|から|など|きれい|いっぱい|どちら|われわれ|ずぶぬれ|っぱなし";
+const WORD_BEFORE_PARTICLE = new RegExp(
+  `(?:(?<=[うくぐすつぬぶむるいただな])の|(?<=[ぁ-ゖ々㐀-鿿])く(?=[はも])|[一二三四五六七八九１-９]つ|` +
+    `([ぁ-ゖ]{2})\\1|${WORDS_BEFORE_PARTICLE})(?=[はがもにでとの])`,
+  "uy",
+);
+const LONGEST_BEFORE_PARTICLE = 4;
+
+/** Where a word of kana begins that ends right before the particle at `at`, とき in ときは, or -1. */
+function startOfWordBeforeParticle(text: string, at: number): number {
+  for (let start = Math.max(0, at - LONGEST_BEFORE_PARTICLE); start < at; start++) {
+    WORD_BEFORE_PARTICLE.lastIndex = start;
+    if (WORD_BEFORE_PARTICLE.exec(text)?.[0].length === at - start) return start;
+  }
+  return -1;
+}
+
+/** は and も stand behind other particles and the て of a verb too: では, とは, 行っては. はいる behind に and へ is 入る. */
+const PARTICLE_BEFORE_HA = /[ぁ-ゖ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-９][でにとへて]$/;
+const HAIRU = /^はい[るらりっれろ]/;
+
+/** Whether a particle can stand at `at` behind a word that ends in kana: は in ときはいつも and ではまだ. */
+export function isParticleBehindKana(text: string, at: number): boolean {
+  if (startOfWordBeforeParticle(text, at) >= 0) return true;
+  const front = text.slice(0, at);
+  if (!/[はも]/.test(text[at] ?? "") || !PARTICLE_BEFORE_HA.test(front)) return false;
+  return !(/[にへ]$/.test(front) && HAIRU.test(text.slice(at)));
+}
+
+const KANJI_AND_KANA = /[々㐀-鿿]+[ぁ-ゖ]{1,4}(?:[々㐀-鿿]+[ぁ-ゖ]{1,3})?$/;
+
+/** What may be a noun before the particle at `at`, for the dictionary to say: 待ち合わせ and 合わせ. */
+export function maybeNounsBeforeParticle(text: string, at: number): string[] {
+  if (!/^[はがもにでとの][ぁ-ゖー]{2}/.test(text.slice(at))) return [];
+  const word = KANJI_AND_KANA.exec(text.slice(0, at))?.[0] ?? "";
+  return [...word].flatMap((letter, from) => (/[々㐀-鿿]/.test(letter) ? [word.slice(from)] : []));
+}
+
+/**
+ * Whether a span that begins at `start` begins inside a word of kana and runs over the particle behind it: 気配 in
+ * とき|は|いつも, 犬 in きれい|に|して and 野川 in の|が|わかった.
+ */
+export function runsOutOfWordBeforeParticle(text: string, start: number, end: number): boolean {
+  if (!/^[ぁ-ゖー]{2,}$/.test(text.slice(start, end))) return false;
+  for (let at = start + 1; at < Math.min(end, start + LONGEST_BEFORE_PARTICLE); at++) {
+    const from = startOfWordBeforeParticle(text, at);
+    // のは and のに are words, 野飼い in のがいい is none.
+    if (from >= 0 && (from < start || (from === start && at === start + 1 && end > at + 1)))
+      return true;
+  }
+  return false;
+}
+
 function wordBeforeParticle(text: string): string | null {
   return WORD_AND_PARTICLE.exec(text)?.[1] ?? null;
 }
