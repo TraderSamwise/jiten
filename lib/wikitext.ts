@@ -67,7 +67,8 @@ function term(glyph: string, gloss?: string): string {
   return gloss?.trim() ? `${clean} (${gloss.trim()})` : clean;
 }
 
-const LIUSHU: Record<string, string> = {
+const LIUSHU: Record<string, string | undefined> = {
+  __proto__: null as never,
   p: "Pictogram",
   i: "Ideogram",
   ic: "Ideogrammic compound",
@@ -79,7 +80,8 @@ const LIUSHU: Record<string, string> = {
   3: "Ideogrammic compound",
 };
 
-const LANGUAGES: Record<string, string> = {
+const LANGUAGES: Record<string, string | undefined> = {
+  __proto__: null as never,
   en: "English",
   ja: "Japanese",
   ko: "Korean",
@@ -148,7 +150,7 @@ function renderTemplate(body: string): string {
   const [first = "", second] = params.positional;
 
   if (lower === "han compound") return hanCompound(params) || HOLE;
-  if (lower === "liushu") return LIUSHU[first] ? decap(LIUSHU[first], params) : HOLE;
+  if (lower === "liushu") return decap(LIUSHU[first] ?? HOLE, params);
   if (lower === "han simp") {
     const from = term(first);
     const f = term(params.named.f ?? "");
@@ -188,7 +190,7 @@ function inPlace(shown: string, before: string): string {
   if (!KIND.test(shown)) return shown;
   const first = /(^|[.\n])[\s*#]*$/.test(before)
     ? shown[0].toUpperCase()
-    : /[a-z,(]\s*$/i.test(before)
+    : /[a-z,(\]}]\s*$/i.test(before)
       ? shown[0].toLowerCase()
       : shown[0];
   return first + shown.slice(1);
@@ -250,7 +252,8 @@ export function glyphOriginSection(source: string): string | null {
   return match ? match[1].trim() : null;
 }
 
-const ENTITIES: Record<string, string> = {
+const ENTITIES: Record<string, string | undefined> = {
+  __proto__: null as never,
   nbsp: " ",
   amp: "&",
   lt: "<",
@@ -273,10 +276,13 @@ const UNSAYABLE = new RegExp(`[${HOLE}{}|]|\\[\\[|\\]\\]|https?:|&#?\\w+;|<\\/?[
 /** Far above the longest of the 3,000 frames. Anybody can edit the pages that the server reads. */
 const MAX_LENGTH = 20_000;
 
+/** Brackets with a hole. Each try ends at the next bracket, or an unclosed one would take minutes. */
+const ASIDE = new RegExp(`\\s?\\([^()${HOLE}]*${HOLE}[^()]*\\)`, "g");
+
 /** What comes before the first sentence that cannot be said. */
 function untilHole(text: string): string {
   // In brackets it is an aside, which nobody misses.
-  const whole = text.replace(new RegExp(`\\s*\\([^()]*${HOLE}[^()]*\\)`, "g"), "");
+  const whole = text.replace(ASIDE, "");
   const at = whole.search(UNSAYABLE);
   if (at === -1) return whole;
   const said = whole.slice(0, at);
@@ -285,7 +291,10 @@ function untilHole(text: string): string {
 }
 
 export function wikitextToPlain(src: string): string {
-  let text = src.slice(0, MAX_LENGTH).replace(/<!--[\s\S]*?-->/g, "");
+  let text = src
+    .slice(0, MAX_LENGTH)
+    .replaceAll(HOLE, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
   text = text.replace(/^\{\|[\s\S]*?^\|\}/gm, "");
   text = stripFileLinks(text);
   text = text.replace(/<ref[^>]*\/>/gi, "");

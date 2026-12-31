@@ -191,6 +191,10 @@ describe("what the 3,000 frames have besides", () => {
     expect(wikitextToPlain("{{liushu|p}} of {{some-new-template|x}}.")).toBe("");
   });
 
+  it("takes no word that every object has for a kind", () => {
+    expect(wikitextToPlain("A field. {{liushu|constructor|nocap=y}}.")).toBe("A field.");
+  });
+
   it("does without a picture beside the text, or in brackets", () => {
     expect(wikitextToPlain("{{liushu|p}} [[File:x.svg|thumb|right|A field]] – a field.")).toBe(
       "Pictogram – a field.",
@@ -203,9 +207,26 @@ describe("what the 3,000 frames have besides", () => {
 
   it("is done in a moment with a page that somebody has spoiled", () => {
     const start = performance.now();
-    for (const part of ["[https:", "[[", "[[a|", "{{", "{{a|", "{|\n", "<ref>", "[[File:", "("])
-      wikitextToPlain(part.repeat(20_000));
-    expect(performance.now() - start).toBeLessThan(10_000);
+    const parts = [
+      "[https:",
+      "[[",
+      "[[a|",
+      "{{",
+      "{{a|",
+      "{{x}}",
+      "}}",
+      "{|\n",
+      "<ref>",
+      "[[File:",
+    ];
+    parts.push("]]", "(", ")", " ", "\uFFFC", ". ", ":\n", "&#x", "''");
+    for (const part of parts) wikitextToPlain(part.repeat(20_000));
+    // One, then many of a second, and many of a third: where two repeats meet in an expression.
+    for (const a of parts)
+      for (const b of ["{{x}}", " ", "(", "[["])
+        wikitextToPlain("a" + b.repeat(2_000) + a + parts.map((c) => c.repeat(200)).join(a));
+    wikitextToPlain("a" + " ".repeat(10_000) + "(" + "{{x}}".repeat(1_990));
+    expect(performance.now() - start).toBeLessThan(20_000);
   }, 60_000);
 });
 
