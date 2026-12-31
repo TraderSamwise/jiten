@@ -13,7 +13,7 @@ import { makeDefaultListId, seedDefaultListsIfNeeded } from "./seed-default-list
 import { answerInPlace, nextSequentialCards, undoInPlace } from "./study-place";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
-vi.mock("@/lib/sentry", () => ({ captureException: () => {}, captureMessage: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 const KANJI = ["日", "月", "火", "水"];
 const dictDb = {

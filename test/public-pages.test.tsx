@@ -19,6 +19,7 @@ import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
 import { CLOUD_APPEND_TABLES, LOCAL_APPEND_TABLES, MUTABLE_TABLES } from "@/db/sync-helpers";
 import { CREDITS } from "@/lib/credits";
+import { MAX_REPORTS_A_DAY } from "@/lib/sentry";
 import vercel from "@/vercel.json";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -69,6 +70,13 @@ describe("the policy", () => {
   it("names every service that gets data", () => {
     const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
     for (const name of services.split(" ")) expect(text).toContain(name);
+  });
+
+  /** What is in a report is held by lib/sentry.test.ts. */
+  it("says what an error report has, and what not", () => {
+    expect(text).toContain("search for or open is not in them, and neither is your account");
+    expect(text).toContain("A device sends at most ten a day");
+    expect(MAX_REPORTS_A_DAY).toBe(10);
   });
 
   /** A table that starts or stops to sync has to be told in the policy, and then here. */

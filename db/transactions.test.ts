@@ -15,7 +15,7 @@ import { wipeAccountData } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: vi.fn() }));
-vi.mock("@/lib/sentry", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+vi.mock("@/lib/sentry", () => ({ captureException: vi.fn() }));
 
 const T = "2026-01-01T00:00:00.000Z";
 const SAVE = "INSERT INTO app_flags (key, value) VALUES ('mine', 'saved')";
