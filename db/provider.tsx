@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
@@ -18,6 +26,9 @@ import {
   determineUpdateAction,
   loadWebDictDb,
   loadWebAudioDb,
+  knownAudioPacks,
+  rememberAudioPacks,
+  removeAudio,
   isStrokesReady,
   hasInstalledStrokesDb,
   downloadStrokesDb,
@@ -63,6 +74,8 @@ import {
   takeDatabase,
 } from "./web-lock";
 import { announce } from "@/lib/announce";
+import type { AudioPacks } from "@/lib/audio-packs";
+import { recordingsInFile, recordingsInPacks, type Recordings } from "@/lib/recordings";
 import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
@@ -81,6 +94,10 @@ function isOpfsLockError(err: unknown): boolean {
 interface DatabaseContextType {
   dictDb: SQLite.SQLiteDatabase | null;
   audioDb: SQLite.SQLiteDatabase | null;
+  /** Of the words, from the file with all of them or, on the website, from packs. */
+  recordings: Recordings | null;
+  /** Web: deletes the file with all recordings. Null if there is none, or nothing in its place. */
+  deleteAudioFile: (() => Promise<void>) | null;
   strokesDb: SQLite.SQLiteDatabase | null;
   extendedDb: SQLite.SQLiteDatabase | null;
   /** Null without the flag for it, and until its file is there. */
@@ -106,6 +123,8 @@ interface DatabaseContextType {
 const DatabaseContext = createContext<DatabaseContextType>({
   dictDb: null,
   audioDb: null,
+  recordings: null,
+  deleteAudioFile: null,
   strokesDb: null,
   extendedDb: null,
   course: null,
@@ -244,6 +263,7 @@ const PENDING_COURSE: BackgroundDownloadItem = {
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
+  const [audioPacks, setAudioPacks] = useState<AudioPacks | null>(null);
   const [strokesDb, setStrokesDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [extendedDb, setExtendedDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const hasRtk = useFeature("rtk");
@@ -379,6 +399,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const initBackgroundData = useCallback(
     async (m?: DictManifest) => {
       let failed = false;
+      const packs = (Platform.OS === "web" && m?.audioPacks) || null;
+      if (m && Platform.OS === "web") {
+        await rememberAudioPacks(packs).catch((err) =>
+          console.warn("[DB] Could not note where the recordings are:", err),
+        );
+        setAudioPacks((before) => (before?.url === packs?.url ? before : packs));
+      }
       const plannedItems: BackgroundDownloadItem[] = [];
       // Full dict upgrade (highest priority — unlocks all entries)
       const isFull = await isDictFull();
@@ -391,7 +418,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         });
       }
       // Then existing items — audio, strokes, extended
-      if (m?.audioUrl) {
+      if (m?.audioUrl && !packs) {
         plannedItems.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
       }
       for (const file of ["strokes", "extended"] as const) {
@@ -538,8 +565,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       };
       await takeCourse();
 
-      // Audio download first (smaller, immediately useful)
-      try {
+      // Audio download first (smaller, immediately useful). With packs a page takes what it plays,
+      // and a file that is there from before was opened with the others.
+      const takeAudio = async () => {
         // The audio has the dictionary's version, and comes with it if there is an update.
         const awaitsUpdate = !!m && (await checkForUpdate(m)) && (await hasInstalledAudioDb());
         if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m.version))) {
@@ -552,6 +580,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           updateBgItem("audio", { state: "ready", progress: 1 });
           console.log("[DB] Audio DB ready");
         }
+      };
+      try {
+        if (!packs) await takeAudio();
       } catch (err) {
         console.warn("[DB] Audio init failed (non-blocking):", err);
         updateBgItem("audio", { state: "error", progress: 0 });
@@ -864,6 +895,27 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // The screen this is pressed on has already told of a refused edit.
   const takeDatabaseHere = useCallback(() => void takeAndReopen(), [takeAndReopen]);
 
+  // Before the network, as for the installed files.
+  useEffect(() => {
+    knownAudioPacks().then(
+      (known) => known && setAudioPacks((packs) => packs ?? known),
+      (err) => console.warn("[DB] Could not read where the recordings are:", err),
+    );
+  }, []);
+
+  const recordings = useMemo(() => {
+    if (audioDb) return recordingsInFile(audioDb);
+    return audioPacks && dictDb ? recordingsInPacks(audioPacks, dictDb) : null;
+  }, [audioDb, audioPacks, dictDb]);
+
+  const deleteAudioFile = useCallback(async () => {
+    await removeAudio();
+    delete optionalOpensRef.current.audio;
+    setAudioDb(null);
+    setOptionalDataSource((prev) => ({ ...prev, audio: null }));
+    setBackgroundStatus((prev) => prev.filter(({ key }) => key !== "audio"));
+  }, []);
+
   /** Not if a start asks for it anyway. The request of the last start may still be under way. */
   const askAgainForManifest = useCallback(async () => {
     if (manifestForBg.current || !(dictDbRef.current || isDictOpening())) return;
@@ -1068,6 +1120,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       value={{
         dictDb,
         audioDb,
+        recordings,
+        deleteAudioFile: audioDb && audioPacks ? deleteAudioFile : null,
         strokesDb,
         extendedDb,
         course,

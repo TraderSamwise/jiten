@@ -70,6 +70,7 @@ import {
 } from "@/stores/settings";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import {
   deleteSessionAnswer,
   logPracticeEvent,
@@ -403,7 +404,7 @@ function TypingGameScreen() {
   const { webBgStyle } = useWebBackdrop();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, recordings } = useDatabase();
   const { markDirty } = useSync();
   const sessionDirtyRef = useRef(initialSnapshot?.sessionDirty ?? false);
 
@@ -421,6 +422,10 @@ function TypingGameScreen() {
   const [currentWordIndex, setCurrentWordIndex] = useState(
     () => initialSnapshot?.currentWordIndex ?? 0,
   );
+  usePrepareRecordings(playAudioOpt, [
+    words[currentWordIndex]?.entry.id,
+    words[currentWordIndex + 1]?.entry.id,
+  ]);
   const [typedRomaji, setTypedRomaji] = useState(() => initialSnapshot?.typedRomaji ?? "");
   const [typedKana, setTypedKana] = useState(() => initialSnapshot?.typedKana ?? "");
   const [startTime, setStartTime] = useState(() => initialSnapshot?.startTime ?? 0);
@@ -779,8 +784,8 @@ function TypingGameScreen() {
     setWaitingFor(null);
 
     // Play audio for the completed word
-    if (playAudioOpt && audioDb) {
-      playEntryAudio(audioDb, words[currentWordIndex].entry.id);
+    if (playAudioOpt && recordings) {
+      playEntryAudio(recordings, words[currentWordIndex].entry.id);
     }
 
     const newCompletedTotal = completedTotal + currentWordIndex + 1;

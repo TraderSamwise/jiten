@@ -1691,6 +1691,106 @@ describe("in a browser", () => {
     expect(device.downloads).toEqual(["dictionary-mini.db"]);
   });
 
+  describe("with a host that has the recordings in packs", () => {
+    /** One word, 7, whose recording is one byte. */
+    const PACK = new Uint8Array(new Uint32Array([1, 7, 1]).buffer);
+    const pack = new Uint8Array([...PACK, 65]);
+    let packs: { url: string; count: number } | undefined;
+    let isOnline = true;
+    beforeEach(() => {
+      packs = { url: "https://example.com/files/audio-packs.a", count: 1 };
+      isOnline = true;
+      const others = fetch;
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!isOnline) throw new TypeError("Failed to fetch");
+        const name = path.basename(url);
+        if (name === "dict-manifest.json")
+          return Response.json({ ...(await (await others(url)).json()), audioPacks: packs });
+        if (!name.startsWith("audio-packs")) return others(url);
+        device.downloads.push(name);
+        return new Response(pack);
+      });
+    });
+    const begin = async () => {
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      await settle();
+    };
+    const play = async () => {
+      const recording = await shown.current.recordings!.read(7);
+      return recording && new TextDecoder().decode(recording);
+    };
+    const keys = (start: string) => [...idb.values.keys()].filter((key) => key.startsWith(start));
+
+    it("fetches no recording before one is played, and that once", async () => {
+      await begin();
+      expect(device.downloads).toEqual([]);
+      expect([shown.current.audioDb, jobs().audio]).toEqual([null, undefined]);
+      expect(shown.current.deleteAudioFile).toBeNull();
+      expect([await play(), await play()]).toEqual(["A", "A"]);
+      expect(device.downloads).toEqual(["audio-packs.a.0"]);
+    });
+
+    it("plays what it has at a start without a connection", async () => {
+      await begin();
+      await play();
+      cleanup();
+      isOnline = false;
+      start();
+      await waitFor(() => expect(shown.current.recordings).not.toBeNull());
+      expect(await play()).toBe("A");
+    });
+
+    it("drops what it kept once the recordings have another address", async () => {
+      await begin();
+      await play();
+      expect(keys("audio-pack:")).toHaveLength(1);
+      cleanup();
+      packs = { url: "https://example.com/files/audio-packs.b", count: 1 };
+      await begin();
+      await waitFor(() => expect(keys("audio-pack:")).toEqual([]));
+      expect(await play()).toBe("A");
+      expect(device.downloads).toEqual(["audio-packs.a.0", "audio-packs.b.0"]);
+    });
+
+    it("goes on with a file that is there from before until it is deleted", async () => {
+      idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+      // Older than the published one, which is not fetched any more.
+      await setStored({ "audio-db-version": 1 });
+      await begin();
+      expect((await labels()).audio).toBe("old audio");
+      expect(device.downloads).toEqual([]);
+      await act(() => shown.current.deleteAudioFile!());
+      expect([shown.current.audioDb, keys("dictionary-audio")]).toEqual([null, []]);
+      expect(await play()).toBe("A");
+      cleanup();
+      await begin();
+      expect(device.downloads).toEqual(["audio-packs.a.0"]);
+      expect(shown.current.audioDb).toBeNull();
+    });
+
+    it("offers in Settings to delete that file, and nothing without it", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+      await setStored({ "audio-db-version": 1 });
+      start(<SettingsScreen />);
+      act(() => shown.current.triggerBackgroundDownloads());
+      fireEvent.click(await screen.findByText("Delete All Recordings"));
+      await waitFor(() => expect(keys("dictionary-audio")).toEqual([]));
+      expect(screen.queryByText("Delete All Recordings")).toBeNull();
+    });
+
+    it("fetches the file with all of them if the host has no packs any more", async () => {
+      await begin();
+      cleanup();
+      packs = undefined;
+      await begin();
+      await waitFor(() => expect(jobs().audio).toBe("ready"));
+      expect(device.downloads).toEqual([FILES.audio]);
+    });
+  });
+
   it("frees the room of every downloaded file on Reset Dictionary", async () => {
     const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
     start(<SettingsScreen />);

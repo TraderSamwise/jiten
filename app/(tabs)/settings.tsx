@@ -137,6 +137,7 @@ export default function SettingsScreen() {
   const {
     dictDb,
     audioDb,
+    deleteAudioFile,
     strokesDb,
     extendedDb,
     optionalDataSource,
@@ -552,6 +553,25 @@ export default function SettingsScreen() {
                   `\nSkipped (empty): ${importResult.skipped.filter(isNamed).join(", ")}`}
               </Text>
             )}
+          </>
+        )}
+        {deleteAudioFile && (
+          <>
+            <Text className="mb-2 text-sm text-muted-foreground">
+              Recordings of words are fetched as you play them now. The file with all of them, about
+              190 MB, is still here. Without it, words that you have not played need a connection.
+            </Text>
+            <Button
+              variant="outline"
+              size="sm"
+              label="Delete All Recordings"
+              onPress={() =>
+                deleteAudioFile().catch((err) =>
+                  alert("Not deleted", err instanceof Error ? err.message : String(err)),
+                )
+              }
+              className="mb-2"
+            />
           </>
         )}
         <Button

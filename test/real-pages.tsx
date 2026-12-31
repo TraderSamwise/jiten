@@ -277,7 +277,7 @@ export async function openDatabases(): Promise<UserDb> {
     dictDb,
     extendedDb: queries(new Database(":memory:")),
     strokesDb: queries(new Database(":memory:")),
-    audioDb: { getFirstAsync: async () => ({}) },
+    recordings: { has: async () => true, read: async () => null, prepare() {} },
     optionalDataSource: {},
     isReady: true,
     backgroundStatus: [],
