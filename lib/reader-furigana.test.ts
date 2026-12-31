@@ -1508,6 +1508,15 @@ describe.skipIf(!hasBothDbs)("furigana over a book's own ruby", () => {
     expect((out.match(/<ruby>/g) ?? []).length).toBe((out.match(/<\/ruby>/g) ?? []).length);
   });
 
+  // What stands behind a word is seen past the markup, as a tap sees it, but no word that goes on over it cuts one.
+  it.each([
+    ["<p>申請書く<em>ださい</em>。</p>", "申請書", "しんせいしょ"],
+    ["<p>申請書<em>ください</em>。</p>", "申請書", "しんせいしょ"],
+    ["<p>番長い<b>る</b>？</p>", "番長", "ばんちょう"],
+  ])("reads %s as if the markup were not there", async (html, word, reading) => {
+    expect(await render(html)).toContain(`<ruby>${word}<rt>${reading}</rt></ruby>`);
+  });
+
   it("still annotates a compound with no ruby in the way", async () => {
     const out = await render("<p>つまみ、拍手喝采に応える</p>");
     expect(out).toContain("<ruby>拍手喝采<rt>はくしゅかっさい</rt></ruby>");
