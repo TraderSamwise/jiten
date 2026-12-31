@@ -2719,8 +2719,8 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 
 **Still wrong:**
 
-- **何時から, 何時まで, 何時頃, 何時ごろ and 何時か are いつから and so on**, on a tap and on the page. The dictionary has each as a word, and いつ is its only
-  reading. In Tatoeba 何時から is なんじから in 13 of the 15 places that its index has.
+- **何時から, 何時まで, 何時頃, 何時ごろ and 何時か are いつから and so on**, on a tap and on the page. The dictionary has each as a word with いつ, and
+  only 何時から with なんじ as well, in an entry of its own that is second. In Tatoeba 何時から is なんじから in 13 of the 15 places that its index has.
 - **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
   dictionary has 162 more counter rows. **To be counted again with it.**
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
