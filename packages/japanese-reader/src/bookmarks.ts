@@ -30,6 +30,7 @@ import {
   isGreeting,
   isSeveralWordsHere,
   isSeveralWordsInKana,
+  mataAndWord,
   mayBeSeveralWords,
   withoutWordAndParticle,
 } from "./word-and-particle";
@@ -943,6 +944,7 @@ export async function analyseHtmlForBookmarks(
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string, before: string, after: string): boolean => {
     if (isSeveralWordsInKana(surface)) return true;
+    if (mataAndWord(surface) && isSeveralWordsHere(surface, before, after)) return false;
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (!fullSpelling(candidate.word)) return true;

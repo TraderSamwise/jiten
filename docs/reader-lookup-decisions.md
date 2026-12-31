@@ -3375,6 +3375,13 @@ with rules of its own. じっ and じゅっ, しち and なな were taken as equ
 rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the readings that people gave to sentences of Tatoeba
 1,732 of 1,809 are the same, and the rest are slips and variants, きゅうねん and くねん.
 
+夜 や is one more since JTN-270: 第一夜 had だいいち and よる, and 二夜 に and よる. 十六夜 いざよい, 一夜, 百夜, 千夜 and 一夜漬け are words and stay. 今夜 and 深夜 have no
+number. 今一夜 is いま and いちや, where いまひとよ is right, and had よる before. With it 数 is すう before any counter where the dictionary has no word,
+数夜 and 数台, where it was かず: 8 of 377 places in the same texts, all right now. 夜中, 夜間, 夜勤, 夜景 and 夜行 stay
+words behind a number, 万一夜中に. With names on 数本 is still かずもと and 数代 かずしろ, names of the table.
+**Accepted:** a number and 夜 that only meet are a count now, 12/31夜, 朝二夜一, and 唯一夜遅く as 唯 and 一夜. In 万一夜になったら 夜 has や. The texts have one, the number
+of a note. A rarer word in 夜 is cut behind a number: 第二夜戦, 第二夜話, 第三夜会, 3夜更けに, and 夜食, 夜遊び, 夜桜 and 夜明け方.
+
 **It is no count, and stays as it was,** where
 
 - the dictionary has it: 二十歳 はたち, 110番, 三本, 2年生. Such a word is now the answer on every character of the
@@ -5401,6 +5408,19 @@ it does in 母がして.
 
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.
+
+### また聞きたい is また and 聞く, and not the noun また聞き
+
+The dictionary has また聞き, "hearsay", また貸し and また借り, and また上 and また木, which are 股上 and 股木. So また聞き返した, また聞きたい, また貸して, また借りる and
+また上がる had the nouns' readings (JTN-270). In all of Tatoeba and 25,393 lines of books また or 又 stands before a kanji 1,520 times. Five of these are such a noun, all
+written 又. Eight in kana were taken for one, and none is.
+
+So with また in kana it is また and the verb, except before を, の, は, が, で, だ, なので, a form of する, 禁止, 厳禁 and the end of a clause,
+`BEHIND_MATA_NOUN`. また上 and また木 are never the noun,
+and 又聞き always is. `isSeveralWordsHere` tells it, as for 今日は, so the tap, the drag, the furigana and the marks go by it.
+
+**Accepted:** before anything else the noun loses, また貸しについて and また聞きらしい. At a comma また聞き、 is 聞く, but a mark does not see the comma. The rule is short on
+purpose, since the noun is in kana nowhere in these texts: a longer list of what stands behind it was written and taken out.
 
 ### 今日は is きょう and は, and ことに is こと and に
 
