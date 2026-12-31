@@ -2493,7 +2493,6 @@ async function isVerbBehindKanji(
   return true;
 }
 
-/** What `smartLookupWithOffset` finds before it asks the next character. */
 const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
   kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
 const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
@@ -2532,6 +2531,7 @@ async function endOfWordBehindParticle(
   return 0;
 }
 
+/** What `smartLookupWithOffset` finds before it asks the next character. */
 async function tapOnce(
   text: string,
   tapOffset: number,

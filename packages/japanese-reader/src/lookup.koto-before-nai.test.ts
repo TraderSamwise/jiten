@@ -41,6 +41,7 @@ async function drag(sentence: string) {
 
 describe.skipIf(!hasBothDbs)("こと and とこ with ない or ある right behind", () => {
   it.each([
+    ["名前聞い[た]ことない。", ["聞いた"]],
     ["名前聞いた[ことない]。", ["こと", "ない"]],
     ["名前聞いた[ことある]？", ["こと", "ある"]],
     ["京都行った[ことある]？", ["こと", "ある"]],
