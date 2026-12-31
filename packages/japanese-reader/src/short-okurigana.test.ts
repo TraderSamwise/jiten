@@ -373,6 +373,10 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["<ruby>集<rt>たか</rt></ruby>る。", "集まる", "あつまる", []],
     ["<ruby>集<rt>あつま</rt></ruby>る。", "集まる", "あつまる", ["集る"]],
     ["<ruby>退<rt>しさ</rt></ruby>る。", "退る", "しさる", ["退る"]],
+    ["蠅が<ruby>集<rt>たか</rt></ruby>った。", "集る", "たかる", ["集った"]],
+    ["人が<ruby>集<rt>あつま</rt></ruby>った。", "集まる", "あつまる", ["集った"]],
+    ["人が<ruby>集<rt>つど</rt></ruby>った。", "集まる", "あつまる", []],
+    ["売上を&#xFF10;動した。", "動かす", "うごかす", []],
     ["後ろへ退る。", "退る", "しさる", []],
     ["後ろへ退る。", "退がる", "さがる", ["退る"]],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {

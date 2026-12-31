@@ -36,7 +36,7 @@ import {
 
 const BATCH_SIZE = 500;
 /** What a run of text can have in front that makes its first kanji the end of a noun: ％, or 旋 as an entity. */
-const MAY_END_NOUN = /[\p{Script=Han}ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9%％]/u;
+const MAY_END_NOUN = /[\p{Script=Han}ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％]/u;
 const MAX_SURFACE_LENGTH = 10;
 
 /**
@@ -969,9 +969,14 @@ export async function analyseHtmlForBookmarks(
     const refused = new Set<string>();
     if (![...surface].some(isKanjiChar)) return refused;
     const all = readingsOf(surface);
-    const candidates = withoutShortRivals(all, ({ reasons, entries: of }) =>
-      reasons.length === 0 ? of.length > 0 : of.some(entryInflects),
-    ).filter(({ word }) => !nounInsteadOf.includes(word));
+    // Where the page shows how 集った is read, that tells 集る from 集う.
+    const possible =
+      shown.length > 0
+        ? all
+        : withoutShortRivals(all, ({ reasons, entries: of }) =>
+            reasons.length === 0 ? of.length > 0 : of.some(entryInflects),
+          );
+    const candidates = possible.filter(({ word }) => !nounInsteadOf.includes(word));
     for (const candidate of all) {
       if (candidates.includes(candidate)) continue;
       for (const { id } of candidate.entries) refused.add(`${id}\u0000${candidate.word}`);
