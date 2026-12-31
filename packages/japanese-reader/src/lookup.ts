@@ -3162,13 +3162,7 @@ async function longerWord(
     const isWhole =
       isWord(start, longerEnd) ||
       (isPart(start, longerEnd) && leavesWords(start, longerEnd) && !leavesWords(matchStart, end));
-    if (
-      isShort &&
-      isWhole &&
-      start <= matchStart &&
-      end <= longerEnd &&
-      longerEnd - start > end - matchStart
-    )
+    if (isShort && isWhole && start <= matchStart && end <= longerEnd)
       return isFormOfOther || isWithParticle || isNameHere ? null : found;
     if (refused.has(`${start}:${longer.length}`)) return null;
     refused.add(`${start}:${longer.length}`);

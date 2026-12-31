@@ -3991,7 +3991,7 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
 
 In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and るつぼ were mended with the division of the page, and もうすぐ with the lists. Of the rest most had one of two causes (JTN-302, 2026-12-31). `longerWord` asks for them, after an answer that is not refused:
 
-- **The division has a longer word there**, いちいち for いちい 一位, おいで for おい, たまえ for たま 玉, あくまで for あくま 悪魔. The answer must leave a scrap of that word, or the text must be more than 3 dearer with it, or からい in おしおはからい would be はからい.
+- **The division has a longer word there**, いちいち for いちい 一位, おいで for おい, たまえ for たま 玉, あくまで for あくま 悪魔. The answer must leave a scrap of that word, or the text must be more than 3 dearer with it, or からい in おしおはからい would be はからい. A longer answer that leaves only a letter which is a word counts too: あのよう of あのような, where あのよ あの世 leaves a scrap.
 - **The noun is the stem of a verb that goes on**, 書き留め 書留 before た, 駆け出し before た, だらけ before て. The dictionary has both, and the noun as it stands won. Only if the noun really is the stem of the verb found: 集い is none of 集く.
 
 Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
