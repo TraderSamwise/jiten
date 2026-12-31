@@ -77,6 +77,7 @@ describe("the content policy", () => {
     ["worker-src", "blob:"], // Clerk's timer
     ["connect-src", "https://*.turso.io"],
     ["connect-src", "https://jiten-dict.m3edge.workers.dev"], // the dictionary's files
+    ["connect-src", "https://dict.jiten.tokyo"], // the same, in parts
     ["media-src", "blob:"], // word audio
     ["connect-src", "blob:"], // a file picked for an import
     ["img-src", "https:"], // the picture of an imported article
