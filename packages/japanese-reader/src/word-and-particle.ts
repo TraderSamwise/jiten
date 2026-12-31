@@ -14,7 +14,7 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
-    "のなか がよく かよく だか 本に 物の 木の下",
+    "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
 
@@ -361,13 +361,15 @@ const LONGEST_CUT = 5;
 
 /**
  * Where no word begins that goes on so far: 死に in 買い物を|しに行く, 思想 in 失敗|しそう, 出し in 留守|だし、 なんという in 何と|言いますか
- * and 似つく in シャツ|に|ついている. だし is a stock in 和風だし、 and 白だし、.
+ * and 似つく in シャツ|に|ついている. かに 蟹, かも 鴨 and からい 辛い in 迷っている|か|に and いる|から|いい.
+ * だし is a stock in 和風だし、 and 白だし、.
  */
 const NO_WORD_BEGINS = new RegExp(
   "(?<=[をも々\\p{Script=Han}ァ-ヶー])しに(?=[いきで]|く[るれ]|\\p{Script=Han})|" +
     "(?<=[をがもはにくり々\\p{Script=Han}ァ-ヶー])しそう|" +
     "(?<=[々\\p{Script=Han}ァ-ヶーん]|わけ|はず|もの|こと|よう|そう|みたい|[くぐ]らい|だけ|だめ|から|まで)(?<!和風|洋風|白|鶏|野菜|昆布|節|骨|ガラ)だし(?=[^\\p{L}]|$|なあ|ねえ|[なねさ][^\\p{L}])|" +
     "(?:何|なん)と(?=言(?:[いえわお]|っ(?!ても))|い(?:いま|いた[いく]|[えわお]|っ(?:た|て(?!も))))|" +
+    "(?<=いる)か(?:[にえ]|いない|も(?!し|知れ[なまず])|ら[いうすさそ])|" +
     `につい(?=た(?!め)|て${GOES_ON_AS_VERB.source.slice(1)})`,
   "uy",
 );
@@ -378,8 +380,9 @@ function isNoWordHere(text: string, start: number, end: number): boolean {
   return words !== "" && end >= start + words.length;
 }
 
-/** Whether a span ends inside one of those words, and begins before it. */
+/** Whether a span ends inside one of those words, and begins before it. The んでし of 好いんでしょう is のです. */
 function endsInsideEverydayWord(text: string, start: number, end: number): boolean {
+  if (text.startsWith("んでし", start)) return false;
   for (let at = Math.max(start + 1, end - LONGEST_CUT); at < end; at++) {
     WORD_THAT_IS_CUT.lastIndex = at;
     const [word = ""] = WORD_THAT_IS_CUT.exec(text) ?? [];

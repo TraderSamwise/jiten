@@ -486,6 +486,7 @@ describe("phrases that only seem to stand there (JTN-290)", () => {
     "本日[をもって]来店ポイントを終了します。",
     "[その実]中身は空っぽだ。",
     "弱い[からだ]と心を鍛える。",
+    "疲れている[からだ]を休める。",
   ])("%s is one", (marked) => expect(isSeveral(marked)).toBe(false));
 
   describe.skipIf(!hasBothDbs)("in the dictionary", () => {
@@ -502,6 +503,10 @@ describe("phrases that only seem to stand there (JTN-290)", () => {
       ["車[の]なかで寝る。", "の の"],
       ["[何]と言いますか。", "何 なに"],
       ["シャツ[に]ついている。", "に に"],
+      ["疲れている[か]らだ。", "から から"],
+      ["道に迷っている[か]に見えた。", "か か"],
+      ["敵もそう思っている[か]も知れん。", "か か"],
+      ["ここにいる[か]らいい。", "から から"],
     ])("%s is %s", async (sentence, expected) => {
       for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
         expect(await taps(sentence, lookup)).toEqual([expected]);
@@ -515,6 +520,7 @@ describe("phrases that only seem to stand there (JTN-290)", () => {
       ["[なんで]しょうゆをかけるの。", "なんで なんで"],
       ["[それで]しょうがなく帰った。", "それで それで"],
       ["[まいとし]たくさんの人が来る。", "まいとし まいとし"],
+      ["疲れている[かもしれない]。", "かもしれない かもしれない"],
       ["和風[だし]、しょうゆを混ぜる。", "だし だし"],
     ])("%s stays %s", async (sentence, expected) => {
       expect(await taps(sentence)).toEqual([expected]);
