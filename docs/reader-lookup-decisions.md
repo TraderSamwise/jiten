@@ -1072,10 +1072,37 @@ Measured on all 991 sentences of Tatoeba and the books that the rules can reach:
 感染 15, 指示 14 and 消す 7. Of 3,150 taps there 221 changed. In 1,100 other sentences, 400 of them with another verb in す, nothing did.
 
 **Accepted, by name:** 風邪を感染した and 伝染しちゃう are かんせん and でんせん, also where a novel means うつす, as nothing in the form tells. A drag over exactly
-指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb. The marks of saved words do not know the rule: a saved 指し示す is marked on 指示した, and 脱出 not on 脱出すべき.
+指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb.
 
 **Left as it is:** 産出した うみだした, 突出しすぎ つきだしすぎ, 説明しだした ときあかしだした, where 説明し is listed for the noun 説き明かし, and 雪がない すすがない, a form
 of 雪ぐ.
+
+### いい天気 has the kana of the page, and 降って is ふって
+
+The second part of what the comparison with the index of Tatoeba found (JTN-294).
+
+- **Of the readings of an entry the page has the one with its own kana** (`readingAsWritten`). いい天気 is listed under よいてんき and 調子がよい under ちょうしがいい, and
+  the first reading was printed over both. Without such kana, 良い天気, the first stays. いい has no forms, so とても良く, which had いく, is よく. The pop-up of a
+  tap asks the same function for the reading beside the spelling it shows. ひと度 is ひとたび now, not いちど, and 行かなくちゃ no longer いかなくては.
+- **A listed word that is not common gives way to a form of a common one, if it is a suffix, a prefix, an adverb or of an old class, or a verb in a spelling that is
+  not its own** (`givesWayToForm`): 降って くだって, 正しく まさしく, 愛し はし, 並べて なべて, 越え ごえ, 若く しく for 如く. 下って is くだって either way.
+- **A noun stays, and so does a verb in its own spelling.** With every rare entry giving way, which was tried on all 87,756 spellings with kana and kanji of the
+  dictionary, 千切り せんぎり became ちぎり, 陥れる おちいれる, 供する ともする, 放っとく はなっとく and 役立たず やくだたず. By hand 弾き is ひき, not はじき, and 弾ける ひける,
+  which it is in 18 of 19 places of Tatoeba. 辛く stays つらく: からく won 3 places and lost 3.
+- **Where the rare word is meant after all it keeps its reading** (`readingOfRareWordHere`): a suffix right behind a noun, 山越え, 予約済み, 30％超え and しょうゆ漬け,
+  出ず before る, 弾き before 返す and 落とす, and 難し behind a verb, まぬがれ難し. In 難しすぎる it is むずかし.
+- **脱出せざるをえない** has だっしゅつ. No verb in す has せざる.
+- **The marks of saved words know 指示した too.** Where the furigana is hidden a saved 指し示す was marked on it. A saved 脱出 is marked on 脱出すべき now, and was
+  not, shown or hidden.
+
+Measured by the spellings that change, 1,820 of 87,756, and the 5,878 sentences and lines of Tatoeba and the books that have one: the furigana changed in 778 places of
+Tatoeba and 744 of the books, most of all 方がよい 136, 打ち 111, 難し 64, 正しく 83, 降って 63, 並べて 50, いい天気 43, 弾き and 弾ける 42, 越え 30 and 愛し 30. Of 1,000 other lines
+one changed, 目をつむって, which had めをつぶ. Of the 2,000 most frequent spellings of the books 15 have another reading, 打ち, 越え, 愛し, 避け, 建て, 降って, 並べて, 正しく, 伝い,
+止し, 難し, 出づ, 済み, 超え and 江に, and each is the usual one now.
+
+**Accepted, by name:** 正しく is ただしく where old prose means まさしく, 正しく妻の声, 10 of 44 places in the books. So are 山を降って ふって (2), 甘く あまく for うまく (2), ひよどり越え こえ (4) and
+others behind a noun in kana, いちご尽くし and へい伝い, 湾を出ず でず (2), and 弾ける ひける for what bursts, 花火, バブル and 笑顔 (1). Where the furigana is hidden a saved word
+that gave way, 正しく まさしく or 越え ごえ, is still marked on the common one.
 
 ### A lone kanji is the word it is the usual spelling of
 

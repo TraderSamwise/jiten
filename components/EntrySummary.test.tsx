@@ -55,6 +55,22 @@ function makeEntry(overrides?: Partial<DictEntry>): DictEntry {
 }
 
 describe("EntrySummary", () => {
+  it.each([
+    ["いい天気", "いいてんき", "よいてんき"],
+    ["良い天気", "よいてんき", "いいてんき"],
+  ])("reads %s as the page writes it", (surface, first, second) => {
+    const spelled = (text: string) => ({ text, common: false, tags: [] });
+    const entry = makeEntry({
+      kanji: ["良い天気", "よい天気", "いい天気"].map(spelled),
+      kana: ["よいてんき", "いいてんき"].map((text) => ({ ...spelled(text), romaji: null })),
+      pitchAccents: [],
+    });
+    const { container } = render(<EntrySummary entry={entry} surface={surface} />);
+    const shown = [...container.querySelectorAll("span")].map(({ textContent }) => textContent);
+    expect(shown.slice(0, 2)).toEqual([surface, first]);
+    expect(shown).toContain(second);
+  });
+
   it("renders all kana readings in the default summary variant", () => {
     const entry = makeEntry({
       kana: [

@@ -91,6 +91,7 @@ import {
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
+  isRatherNoun,
   sortByScoreAndUse,
   type Usage,
   usageOfForm,
@@ -99,7 +100,6 @@ import {
   wordOfLoneKanji,
 } from "./usage";
 import {
-  isNounBeforeSuru,
   fullSpelling,
   isByFullSpelling,
   isNounInstead,
@@ -1341,15 +1341,8 @@ async function isNounWithSuru(
 ): Promise<boolean> {
   const noun = nounBeforeSuru(verb, onPage);
   if (!noun) return false;
-  const spelled = (entry: ReaderDictEntry, word: string) => ({
-    kana: entry.kana[0]?.text ?? "",
-    common: entry.common,
-    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
-  });
-  const verbs = (await lookupOnce(verb)).map((entry) => spelled(entry, verb));
-  if (verbs.length === 0) return false;
-  const nouns = (await lookupOnce(noun)).filter(entryTakesSuru);
-  return nouns.some((entry) => verbs.every((each) => isNounBeforeSuru(each, spelled(entry, noun))));
+  const verbs = await lookupOnce(verb);
+  return verbs.length > 0 && isRatherNoun(verb, verbs, noun, await lookupOnce(noun));
 }
 
 async function withoutNouns(
