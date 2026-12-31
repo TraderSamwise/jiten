@@ -4,6 +4,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { ConfusionCluster } from "@/lib/practice-stats";
 import type { DictEntry } from "@/db/types";
+import { describeCount } from "@/lib/describe-count";
 
 interface ConfusionClustersProps {
   clusters: ConfusionCluster[];
@@ -51,7 +52,11 @@ export function ConfusionClusters({
       {clusters.slice(0, 5).map((cluster, idx) => (
         <View key={idx} className="gap-2">
           <Text className="text-xs text-muted-foreground">
-            {cluster.entries.length} words · confused {cluster.totalConfusions}x
+            {describeCount(
+              cluster.entries.length,
+              cluster.entries.filter((entry) => entry.kanjiLiteral).length,
+            )}{" "}
+            · confused {cluster.totalConfusions}x
           </Text>
 
           {/* Word pills */}

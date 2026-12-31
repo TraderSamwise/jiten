@@ -57,6 +57,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingBehindNoun,
   suffixOfKanji,
   type FrontKind,
 } from "./suffix-behind-noun";
@@ -1900,6 +1901,10 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            readingBehindNoun(surface, () => textOfLineBefore(html, at), textBehind)?.slice(
+              0,
+              -1,
+            ) ??
             entry.reading;
           out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)

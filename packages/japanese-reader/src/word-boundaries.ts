@@ -107,6 +107,9 @@ export function makeWordBoundaries(text: string) {
     divideOnce();
     return words.some(([from, to]) => from <= start && end <= to && to - from > end - start);
   };
+  /** Whether it is a counted word that the division has in a longer one, ならない in なければならない, but not うだった in そうだった. */
+  const isWordInWord = (start: number, end: number) =>
+    isPart(start, end) && costOf(text.slice(start, end)) !== undefined;
   const opensClause = (at: number) => !/[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
   // たち of 大人たち and ないで of くれない|で are endings: the division has them in one with the word.
   const beginsInside = (start: number) =>
@@ -177,5 +180,15 @@ export function makeWordBoundaries(text: string) {
     const back = words.find(([from, to]) => from < end && end < to);
     return isWordOrNothing(front?.[0] ?? start, start) && isWordOrNothing(end, back?.[1] ?? end);
   };
-  return { isCut, isDearer, isPart, isUnsure, isWord, crosses, joins, leavesWords };
+  return {
+    isCut,
+    isDearer,
+    isPart,
+    isUnsure,
+    isWord,
+    isWordInWord,
+    crosses,
+    joins,
+    leavesWords,
+  };
 }

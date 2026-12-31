@@ -951,4 +951,23 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       if (rank(synonym) >= 0) expect(rank(direct)).toBeLessThanOrEqual(rank(synonym));
     });
   });
+
+  describe("Search inside a list", () => {
+    test.each([
+      ["頁", "ページ", 1120410],
+      ["為る", "する", 1157170],
+      // The row shows only じゃない, and じゃ無い is only searched for.
+      ["じゃ無い", "じゃない", 2755350],
+      ["家", "うち", 1191740],
+    ])("%s and %s both find the word", async (kanji, kana, id) => {
+      const { searchListEntries } = await import("@/db/search");
+      const list = new Set(
+        (await db.getAllAsync<{ id: number }>("SELECT id FROM entries WHERE jlpt_level = 5")).map(
+          (row) => row.id,
+        ),
+      );
+      expect(await searchListEntries(db, kanji, list, extDb)).toContain(id);
+      expect(await searchListEntries(db, kana, list, extDb)).toContain(id);
+    });
+  });
 }); // end describe.each FTS5/LIKE

@@ -3960,7 +3960,7 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
   遠いくにから. 早く宿題をだすんだよ is だ and すんだ.
 - 体 stands again in あの辺からだろう, for the sake of なんだろう.
 
-**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, counted before the marks changed in #319, a saved word was marked where the tap answers it in 82 before and in
+**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the furigana ask it. The marks of saved words did not either until JTN-303, see "A saved word is not marked where it is cut out of others". Of the 294 places that changed in Tatoeba and the books, counted before the marks changed in #319, a saved word was marked where the tap answers it in 82 before and in
 116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
 
 **Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
@@ -3977,8 +3977,10 @@ Whatever does not fit leaves the answer as it was. So do は, が, を and も b
 **Measured:** in Tatoeba 42 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 65 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
 in 1, and 3 were even.
 
+ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 653 times in the books, and 五徳 never.
+
 **Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いくら before a word in kana like かのじょ, かがやいて, かにを and かもつ is いくらか, as the second letter looks like a particle. いちいちおどろいて keeps 一位, and かわりにべつの and いくらかとんで the short word, as the text
-holds a word that was not counted. ごと in 炎のごとく is ごとく, but the card has 五徳, a trivet: wrong before and now.
+holds a word that was not counted.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
@@ -4666,6 +4668,23 @@ has not, and the first kanji can be a suffix there, it is taken apart. That is 2
 answers it. The verb has the mark, 帰らなければ, which has none otherwise. 分かった in kana has none in 本当のことがわかったんだ, as in 理由がわかったんだ before.
 
 **Left:** compounds that the dictionary does not have so, 起き上って and 御家老, counts in kanji, 十年|間, and words that a word in kana cuts, はご|飯 in しまいにはご飯.
+
+### A saved word is not marked where it is cut out of others
+
+2026-12-31, JTN-303. The split of a page took 蟇 がま out of 全てがまた, 二位 にい out of 家にいた and 茹だる うだった out of 泣き出しそうだった, and a saved one was marked there. A tap no longer answers these since
+JTN-288 ("An answer that is cut out of the words of the page is refused"). Counted first, in 6,000 lines of Tatoeba and the books: of 16,272 places that a saved word in kana of two letters or more
+could mark, the table refuses 784. At about 575 of them the tap answers something else.
+
+`segmentRun` now asks the same function, `isCut`. **It does not only drop the mark**: a refused word counts a trifle less than its letters, so the words beside it win, 全て|が|また and 家|に|いた, and get theirs. One rule more
+than the tap has: a counted word that is a part of a longer form in the table stays, ならない in なければならない and できない in ことはできない, but not うだった in
+そうだった.
+
+On 3,000 lines 707 marks are new and 621 gone, of 39,078. The index of Tatoeba has 165 of the new ones, and none of those that are gone. The new marks of two letters or more that the index does not have were read, some 300, and about 8 are wrong, です|まして in 井筒屋ですまして and 行|っち|ゃ. Of 396 refused places the tap still has the same answer in 10, かかって|いる for かかっている.
+
+It is 3% of the time that a page takes, 36 ms of 1,181 in a profile of nine thousand letters.
+
+**Left:** 絶つ and 立つ in 時間がたつのは have no mark, as がた is a word too, though 角 つの has none any more. はたば in 彼はたばこの, where たばこ was not counted, and があ in はこがある. さる 猿 in おおきなさるがいる is lost to なさる, in a text
+without kanji, where a tap has なさる too.
 
 ### Saving a word shows it before it is written
 
@@ -6608,13 +6627,38 @@ word is second in all of them. 振り came later, from the review: of 40 places 
 
 **Lost, by name**, and on the page as well:
 
-- **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
-- **ぶり behind another word**: 一か月振り, 語り振り and 混雑振り are ふり.
+- **どおり and ぶり behind a noun**, 時刻通り and 混雑振り, were lost. Mended by JTN-301, see "通り is どおり and 振り ぶり behind a noun".
 - **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
 - **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
   and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
 
 **Cost**: no query more, 138.1 for a tap in automatic mode and 76.4 in word mode, and the same time, 5.9 ms on average and 6.0 before.
+
+### 通り is どおり and 振り ぶり behind a noun
+
+2026-12-31, JTN-301. 時刻通り, 銀座通り and 混雑振り had とおり and ふり, on the page and first on a tap, where the dictionary has no such word. 予定通り, 文字通り and 仕事振り are words of their own and were right.
+
+**Counted by reading what stands in front**, in all of Tatoeba and the books. The index of Tatoeba is no judge here: it has どおり for one 時刻通り and とおり for the next. 通り stands alone 683 times. Behind a
+kanji that is no number it is どおり in all but three places, 昨日通りで twice and 今朝通りで, whatever the word: 昔, 旧, 例年 and 元々 as well as 銀座, 希望 and 片町, which is in no dictionary. The same behind katakana.
+Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ, 言いつけ, 云い付け and 筋書き. 振り stands alone 86 times, most of them a form of 振る.
+
+So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap and a drag ask the same:
+
+- **通り is どおり** behind a kanji, but not a number or 全, nor 今, a day or its time, 毎日 and 今朝, and behind katakana, a noun in り, み, き or け as 段取り, 見かけ, 言いつけ and 決まり. It stays とおり in a form
+  of 通る, 審査通りやすい and 通りそう, and as the street behind other times and adverbs, 先週通りで and 突然通りに出た.
+- **振り is ぶり** behind a length of time, 半年振り and 久振り. Behind two kanji or a stem, 混雑振り, 語り振り and はたらき振り, only if a particle follows, as しっかり振り、 and 塩胡椒振り、 are 振る. What is swung or
+  given mostly stays ふり, 首振り, バット振り, 竹刀振り and 番号振り.
+
+100 places of 通り change in the texts and 12 of 振り. All were read and all are right now, but the rule was made from them. So a second reader wrote 277 lines before seeing it, with every use of the two words
+they could think of: 94 change, 92 of them rightly, and two not as they had it, 商店街通りを抜けた and 本日通り初め. Their first list also showed that 振り before a pause and バット振り must not change, and more forms of 通る. とおり and ふり are second on the card.
+
+**Accepted, by name**, wrong now and right before. None of them is in the texts:
+
+- 通る or 振る with its particle dropped before a pause, は or を: 一次審査通り、次は面接, 審査通りはした and 塩を半分振り、裏返す, where 分 looks like minutes.
+- The street behind a time that is not on the list, or with へ: 日曜日通りで, 当日通りは, 夕方通りは, 皆通りに and 突然通りへ飛び出した. So is 路地を抜け通りに出た.
+- What is swung, given or danced and is not on the list: 役割振りを, 前後振りで, 筋力振りの, 右腕振り and 本番振りが.
+
+**Left:** 食べ振り, 慌て振り, 舞い振り and スター振り are ふり, 教え通り, 仰せ通り and 見積もり通り とおり, as in 昨日通りの手順 and 先週通りで.
 
 ### 来る is read as the form on the page
 

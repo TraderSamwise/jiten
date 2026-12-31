@@ -71,6 +71,7 @@ import {
   kindOfFront,
   mayBeSuffixAndMore,
   readingAsSuffix,
+  readingBehindNoun,
   suffixOfKanji,
   wordsAskedInFront,
   type Front,
@@ -81,18 +82,21 @@ import {
   commonerFirst,
   entryInflects,
   isCommonWordFor,
+  isFunctionWord,
   isOnlyCounter,
+  isPhraseAsWritten,
   isSuffix,
   isTail,
+  isWrittenInKana,
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
   sortByScoreAndUse,
-  USUAL_READING,
+  type Usage,
   usageOfForm,
+  USUAL_READING,
   withoutImpossibleForms,
   wordOfLoneKanji,
-  type Usage,
 } from "./usage";
 import {
   fullSpelling,
@@ -459,7 +463,10 @@ function sortEntriesForMatchedSurface(
     word !== matchedText || SURU_BEHIND.test(after),
     isOfNumber(before.slice(-1)),
   );
-  return hasKanji(matchedText) ? sorted : meantFirst(sorted, word, before, after);
+  if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
+  const asSuffix = readingBehindNoun(matchedText, () => before, after);
+  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -1395,11 +1402,6 @@ const FUNCTION_TAGS = new Set(["conj", "exp", "int", "pref"]);
 
 function isExpression({ senses }: ReaderDictEntry): boolean {
   return !!senses[0]?.partOfSpeech?.includes("exp");
-}
-
-/** First of all a particle, a form of だ or an expression, as に就いて. */
-function isFunctionWord({ senses }: ReaderDictEntry): boolean {
-  return !!senses[0]?.partOfSpeech?.some((tag) => /^(prt|exp|conj|cop|aux)/.test(tag));
 }
 
 function isConjunction({ senses }: ReaderDictEntry): boolean {
@@ -2945,8 +2947,6 @@ async function isVerbBehindKanji(
   return true;
 }
 
-const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
-  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
 const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
   !!senses[0]?.partOfSpeech?.some((tag) => tags.test(tag));
 /** Verbs and adjectives of JLPT N5 and N4, which pages write in kana though they have kanji: よい, くる, つく. */
@@ -3085,22 +3085,6 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
   return known;
 }
 
-/**
- * Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. One that is
- * seldom so has to be long, and to leave no scraps of the words at its ends, うそのよう.
- */
-function isPhraseAsWritten(
-  { deinflectReasons, entries, matchedText }: LookupResult,
-  leavesWords: () => boolean,
-): boolean {
-  if (deinflectReasons.length > 0) return false;
-  const phrases = entries.filter(isFunctionWord);
-  return (
-    phrases.some((entry) => entry.common || isWrittenInKana(entry)) ||
-    (phrases.length > 0 && matchedText.length >= 5 && leavesWords())
-  );
-}
-
 /** What a verb goes on with behind its stem: 書き留め|た, 駆け出し|ます, but not the plural of 落ちこぼれ|たち. */
 const BEHIND_STEM = /^(?:た(?!ち)|[てろ]|な[いかくけ]|ま[すしせ]|よう|れば|られ|ちゃ|ず)/;
 const STEM_ENDINGS = new Map(
@@ -3181,8 +3165,11 @@ async function tapOnce(
     const { matchStart = tapOffset, matchedText } = found[0];
     const end = matchStart + matchedText.length;
     if (found === first) {
-      const isPhrase = isPhraseAsWritten(found[0], () => boundaries.leavesWords(matchStart, end));
-      const isCommon = !!found[0].entries[0]?.common;
+      const { deinflectReasons, entries } = found[0];
+      const isPhrase = isPhraseAsWritten(matchedText, deinflectReasons, entries, () =>
+        boundaries.leavesWords(matchStart, end),
+      );
+      const isCommon = !!entries[0]?.common;
       if (!boundaries.isCut(matchStart, end, isPhrase, isCommon))
         return (await longerWord(text, found[0], boundaries, refused, walk)) ?? found;
     }
