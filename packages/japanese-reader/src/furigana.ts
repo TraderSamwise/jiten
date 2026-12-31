@@ -3,7 +3,9 @@ import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
   computeAutoNameConfidence,
+  nameMayOverrideCount,
   nameMayOverrideShorterWord,
+  TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
@@ -16,13 +18,16 @@ import {
 } from "./deinflect";
 import {
   beginsInsideNumber,
+  beginsWithVagueNumber,
   concernsCount,
   countAt,
+  countLikeName,
   counterAtStart,
   counterBehindNumber,
   countOf,
   endsInsideCount,
   endsInsideNumber,
+  goesOnFromNumber,
   isParticleBehindSuffix,
   type CountOnPage,
   numberBeforeCounter,
@@ -926,6 +931,12 @@ type ReadingsToTen = Map<string, Promise<string[] | null>>;
 /** By both databases, as either can be replaced: ten lookups for 分 are too many for every slice. */
 const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
 
+/** A book opens without the readings of its counts if the table cannot be read. */
+function withoutCounts<T>(what: string, error: unknown, nothing: T): T {
+  console.warn(`[japanese-reader] no readings for ${what}:`, error);
+  return nothing;
+}
+
 /** The reading of each count, where there is one. */
 async function readCounts(
   counts: Map<string, CountOnPage>,
@@ -947,13 +958,11 @@ async function readCounts(
       known.get(counter) ??
       readingsToTen(count, extDb, (word) => lookupExactJapanese(dictDb, word));
     known.set(counter, toTen);
-    // A book opens without the readings of its counts if the table cannot be read.
     asked.set(
       counter,
       toTen.catch((error) => {
         known.delete(counter);
-        console.warn(`[japanese-reader] no readings for counts with ${counter}:`, error);
-        return null;
+        return withoutCounts(`counts with ${counter}`, error, null);
       }),
     );
   }
@@ -1024,6 +1033,11 @@ export async function resolveFuriganaBatch(
       : Promise.resolve(new Map<string, NameMatch[]>()),
     readCounts(counts, dictDb, extendedDb),
   ]);
+
+  const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
+  const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
+    withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
+  );
 
   // Resolve each surface
   const result: Record<string, FuriganaEntry> = {};
@@ -1212,6 +1226,7 @@ export async function resolveFuriganaBatch(
         ? true
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
+    const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
     const chosen = useName ? bestNameMatch : bestWordMatch?.match;
     if (!chosen) continue;
 
@@ -1229,6 +1244,11 @@ export async function resolveFuriganaBatch(
     };
     if (useName) {
       entry.isName = true;
+      if (countOfName) {
+        if (!beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
+        const sightings = nameMatches.map(({ freq }) => freq ?? 0);
+        if (!nameMayOverrideCount(Math.max(...sightings))) entry.isRatherCount = true;
+      }
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
       // Many given names of today are listed without a class, 颯太.
@@ -1838,6 +1858,16 @@ export function applyFuriganaToHtml(
           }
           continue;
         }
+        const isCount =
+          (!!entry.asCount || !!entry.isRatherCount) &&
+          isCountHere(
+            textOfLineBefore(html, at),
+            surface,
+            textOfLineFrom(html, at).slice(surface.length),
+            entry,
+          );
+        // 数本 is read as 数 and 本 are.
+        if (isCount && !entry.asCount) continue;
         if (entry.isName) {
           // No word goes on over markup, so none cuts a name there.
           const plain = remaining.slice(0, LONGEST_SURFACE);
@@ -1853,7 +1883,7 @@ export function applyFuriganaToHtml(
         else {
           const start = out.length;
           const reading =
-            (before.endsWith("第") ? entry.asCount : null) ??
+            (isCount ? entry.asCount : null) ??
             counterBehindNumber(before, surface) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
@@ -2043,6 +2073,29 @@ const END_OF_NAME =
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
+const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
+/** 様 as a title, and not in 何本様々 and 二品さまざま. Guests are counted with it too: 三社様 and 四軒様 are no people, as 七世様 is. */
+const PERSON_WITH_SAMA = /^[^名組社人軒校店席室件](?:様(?![々子式相態変])|さま(?![ざよた]))/;
+
+/**
+ * Whether what is listed as a word or name is a count here: 三間 in 二、三間 is not みま, nor is 何本 ever なにもと, as nobody
+ * was seen with it. But 数枝さん and 七世ちゃん are people.
+ */
+function isCountHere(
+  before: string,
+  surface: string,
+  behind: string,
+  entry: FuriganaEntry,
+): boolean {
+  if (before.endsWith("第")) return !!entry.asCount;
+  const isPerson =
+    TITLE_BEHIND_NAME.test(surface.slice(-1) + behind) ||
+    PROFESSION.test(behind) ||
+    PERSON_WITH_SAMA.test(surface.slice(-1) + behind);
+  if (!entry.isName || isPerson) return false;
+  return !!entry.isRatherCount || (!!entry.asCount && goesOnFromNumber(before, surface));
+}
+
 /** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
 function isNameCutByWord(
   name: string,
@@ -2149,23 +2202,26 @@ export async function readingOfWhatOnPage(
   return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
 }
 
-/** `isNameCutByWord` for a tap: 今出 in 今出たところ. `text` begins with the name. */
+/** `isNameCutByWord` and `isCountHere` for a tap: 今出 in 今出たところ. `text` begins with the name. */
 export async function isNameCutOnPage(
+  before: string,
   name: string,
   text: string,
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
   if (isNameAndKun("", name, true)) return true;
-  if (
-    !/^\p{Script=Han}{2,}$/u.test(name) ||
-    !/^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length))
-  )
-    return false;
+  const mayBeCount = countLikeName(name) !== null;
+  const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
+  if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
   const words = await wordsOnPage(text, dictDb, extendedDb);
   const entry = words.get(name);
   const near = text.slice(0, LONGEST_SURFACE);
-  return !!entry?.isName && isNameCutByWord(name, near, entry, words, () => true);
+  if (!entry?.isName) return false;
+  return (
+    isCountHere(before, name, text.slice(name.length), entry) ||
+    isNameCutByWord(name, near, entry, words, () => true)
+  );
 }
 
 /** Whether a number, a count or a counter can be read so where it stands. Any other word can. */

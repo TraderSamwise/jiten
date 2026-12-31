@@ -48,6 +48,8 @@ export interface FuriganaEntry {
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
+  /** A name that is a number and a counter, and with which hardly anybody was seen: 何本, なにもと. */
+  isRatherCount?: boolean;
   /** How the count is read where it cannot be the word: 十八番 is おはこ, but 第十八番 is not. */
   asCount?: string;
   /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */

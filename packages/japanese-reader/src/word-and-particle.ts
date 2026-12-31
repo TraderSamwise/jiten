@@ -85,12 +85,12 @@ export function isSeveralWordsSomewhere(word: string): boolean {
 }
 
 /** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
-const CUT_BEHIND_LETTER = new Set(["さんがい", "さんがく", "せそう", "うは"]);
+const CUT_BEHIND_LETTER = new Set(["さんがい", "さんがく", "さんがつ", "せそう", "うは"]);
 const BEHIND_LETTER = /(?![のはがをにもでとへや])\p{L}$/u;
 /** パンやさん and おにさん end in a letter that is a particle too, so what goes on says it: いる and くる, and not 三階に. */
 const SHOP_OR_NAME = /[やもとでに]$/;
 const SAN_GOES_ON =
-  /^(?:さんがい(?!(?:[のはがをにへともでだよね]|な[のら]|から|まで(?!も)|[^\p{L}]|$))|さんがく[るれ])/u;
+  /^(?:さんがい(?!(?:[のはがをにへともでだよね]|な[のら]|から|まで(?!も)|[^\p{L}]|$))|さんがく[るれ]|さんがつ(?:く(?!らい)|か[いうえっまれわ]|い[たて]|き[あそま]|た[えわ]|け(?!っ)|(?:ぶ|れ)(?!ん)|づ))/u;
 
 export function mayBeCutBehindLetter(word: string): boolean {
   return CUT_BEHIND_LETTER.has(word);
@@ -117,9 +117,10 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (mayBeCutBehindLetter(word)) {
     // Only そう|は|しない. Else ふう|は|ない has はな 花, and ほう|は|すき はす 蓮.
     if (word === "うは" && !/^し(?:な[いかく]|ま)/.test(after)) return false;
-    return (
-      BEHIND_LETTER.test(before) || (SHOP_OR_NAME.test(before) && SAN_GOES_ON.test(word + after))
-    );
+    const isLetter = BEHIND_LETTER.test(before);
+    // A letter in front is not enough for this one: ことしさんがつに is 三月.
+    if (isLetter && word !== "さんがつ") return true;
+    return (isLetter || SHOP_OR_NAME.test(before)) && SAN_GOES_ON.test(word + after);
   }
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);

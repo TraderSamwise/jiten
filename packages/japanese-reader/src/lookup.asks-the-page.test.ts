@@ -1,6 +1,6 @@
 /** What a tap leaves to the functions that write the furigana: なん for 何 (JTN-259) and names cut by a word (JTN-260). */
 import Database from "better-sqlite3";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
@@ -143,7 +143,7 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
   });
 
   it("stays where the word that would cut it is itself cut, 山道 by 道場", async () => {
-    const isCut = (text: string) => isNameCutOnPage("牛山", text, wrap(dict!), wrap(ext!));
+    const isCut = (text: string) => isNameCutOnPage("", "牛山", text, wrap(dict!), wrap(ext!));
     expect(await isCut("牛山道場で会う。")).toBe(false);
     expect(await isCut("牛山道を行く。")).toBe(true);
   });
@@ -155,5 +155,118 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
   it("is still found where only names are asked for", async () => {
     const [name] = await nameLookupWithOffset("列車は今出たところだ。", 3, wrap(ext!));
     expect(show(name)).toBe("今出 name いまで");
+  });
+});
+
+describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
+  const kanji = { all: true, chars: new Set<string>() };
+  const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+  const none = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
+  async function rubies(text: string, matchWordLevel = levels, matchAnyKanji = levels) {
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(text, kanji),
+      wrap(dict!),
+      wrap(ext!),
+      { includeNames: true, includeCounters: false },
+    );
+    const { ruleLevels } = defaultReaderFuriganaSettings;
+    const html = applyFuriganaToHtml(text, new Map(Object.entries(found)), kanji, {
+      sourceDefault: true,
+      showNames: true,
+      showCounters: false,
+      ruleLevels: { ...ruleLevels, matchAnyKanji, matchWordLevel },
+    });
+    return [...html.matchAll(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt>/g)].map((m) => `${m[1]} ${m[2]}`);
+  }
+
+  it.each([
+    ["何本もある。", ["何本 なんぼん"]],
+    ["数本ある。", ["数 すう", "本 ほん"]],
+    ["三軒ある。", ["三軒 さんけん"]],
+    ["七歩だ。", ["七歩 ななほ"]],
+    ["六男だ。", ["六男 ろくなん"]],
+    ["二、三間ある。", ["二 に", "三間 さんけん"]],
+    ["三丁目だ。", ["三 さん", "丁目 ちょうめ"]],
+    ["二三年前だ。", ["二三 にさん", "年 ねん", "前 まえ"]],
+  ])("%s has the count", async (text, expected) => {
+    expect(await rubies(text)).toEqual(expected);
+  });
+
+  it.each([
+    ["三枝さんだ。", "三枝 さえぐさ"],
+    ["八木さんだ。", "八木 やぎ"],
+    ["四宮さんだ。", "四宮 しのみや"],
+    ["千代さんだ。", "千代 ちよ"],
+    ["十勝へ。", "十勝 とかち"],
+    ["二戸へ。", "二戸 にと"],
+  ])("%s has the name", async (text, expected) => {
+    expect((await rubies(text))[0]).toBe(expected);
+  });
+
+  it.each([
+    ["数枝さんだ。", "数枝 かずえ"],
+    ["数子は笑った。", "数子 かずこ"],
+    ["七世ちゃんだ。", "七世 ななせ"],
+    ["三宿で飲む。", "三宿 みしゅく"],
+    ["浩一、八代さんだ。", "八代 やしろ"],
+    ["健二、三枝さんだ。", "三枝 さえぐさ"],
+    ["健三、四元監督だ。", "四元 よつもと"],
+    ["数男は笑った。", "数男 かずお"],
+    ["七七子は笑った。", "七七子 ななこ"],
+    ["二三枝は笑った。", "二三枝 ふみえ"],
+  ])("%s has the name of a person or place", async (text, expected) => {
+    expect(await rubies(text)).toContain(expected);
+  });
+
+  it.each([
+    ["七世様だ。", "七世 ななせ"],
+    ["七世さまだ。", "七世 ななせ"],
+    ["三社様だ。", "三社 さんしゃ"],
+    ["二組様だ。", "二組 ふたくみ"],
+    ["三名様だ。", "三名 さんめい"],
+    ["一名様だ。", "一名 いちめい"],
+    ["七社様だ。", "七社 ななしゃ"],
+    ["四軒様だ。", "四軒 よんけん"],
+    ["何本様々に咲く。", "何本 なんぼん"],
+    ["何本さまざまに咲く。", "何本 なんぼん"],
+    ["三通様式を変えた。", "三通 さんつう"],
+  ])("%s has a person or the guests", async (text, expected) => {
+    expect((await rubies(text))[0]).toBe(expected);
+  });
+
+  it("does not go on from the number of the line before, on the page and for a tap", async () => {
+    expect(await rubies("<p>二、三間ある。</p>")).toContain("三間 さんけん");
+    expect(await rubies("<p>二、<br>三間ある。</p>")).toContain("三間 みま");
+    expect(await taps("二、\n[三間]ある。")).toEqual(["三間 name みま"]);
+  });
+
+  it("is the name where the table of counters cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken: ReaderSqlDb = {
+      ...wrap(ext!),
+      getAllAsync: async <T>(sql: string, params?: unknown[]) => {
+        if (sql.includes("counter_readings")) throw new Error("database disk image is malformed");
+        return wrap(ext!).getAllAsync<T>(sql, params);
+      },
+    };
+    const found = await resolveFuriganaBatch(["何本", "三枝"], wrap(dict!), broken, {
+      includeNames: true,
+      includeCounters: false,
+    });
+    expect(found["何本"].reading).toBe("なにもと");
+    expect(found["三枝"].reading).toBe("さえぐさ");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("does not hide 丁目 where only words of a level are shown", async () => {
+    expect(await rubies("三丁目だ。", levels, none)).toEqual(["三 さん", "丁目 ちょうめ"]);
+    expect(await rubies("何本もある。", levels, none)).toEqual(["何本 なんぼん"]);
+  });
+
+  it("is the count for a tap behind a number too", async () => {
+    expect((await taps("二、[三間]ある。")).join()).not.toContain("name");
+    expect(await taps("[三枝]さんだ。")).toEqual(["三枝 name さえぐさ"]);
+    expect(await taps("浩一、[八代]さんだ。")).toEqual(["八代 name やしろ"]);
   });
 });

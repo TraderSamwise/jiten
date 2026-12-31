@@ -3485,7 +3485,7 @@ async function autoTapOnce(
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb
       ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts, (name, start) =>
-          isNameCutOnPage(name, text.slice(start), dictDb, extDb),
+          isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb),
         )
       : Promise.resolve([]),
   ]);
