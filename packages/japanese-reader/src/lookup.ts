@@ -89,11 +89,10 @@ import {
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
-  isParticleBehindKana,
   isParticleBehindNoun,
   maybeNounsBeforeParticle,
   runsAcrossWords,
-  runsOutOfWordBeforeParticle,
+  startOfKanaBeforeParticle,
   mayBeSeveralWords,
   mayCutWord,
   withoutWordAndParticle,
@@ -2807,8 +2806,9 @@ const PERSON =
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
   if (/^はいっ[たて]/.test(span)) return PERSON.test(before);
-  // 全部はいらない and 入院はいりますか, but テニス部はいる.
-  if (/^はい(?:らな|りま)/.test(span) && /[部院]$/.test(before)) return true;
+  // 全部はいらない and 入院はいりますか, but テニス部はいる and テニス部はいりませんか.
+  if (/^はいらな/.test(span) && /(?<!に全)部$/.test(before)) return true;
+  if (/^はい(?:らな|りま[すせ])/.test(span) && /(?:(?<!に)[全一]部|院)$/.test(before)) return true;
   return /^はい(?:る|らな|り(?:ます|ません$))/.test(span) && !PLACE_TO_ENTER.test(before);
 }
 
@@ -2829,12 +2829,17 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
   !reasons.includes("potential") &&
   !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
 
+/** Forms of する, which are too short and too many to be found as the word behind a particle. */
+const NI_AND_SURU = /^にし[てたなま]/;
+
 interface WordBehindParticle {
   end: number;
   /** Whether it goes before a common word too, 担う in になった. */
   isUsual: boolean;
+  /** Where the word in front of the particle begins if that ends in kana, else where the particle stands. */
+  front: number;
 }
-const NO_WORD_BEHIND: WordBehindParticle = { end: 0, isUsual: false };
+const NO_WORD_BEHIND: WordBehindParticle = { end: 0, isUsual: false, front: Infinity };
 
 /**
  * The longest common word that begins behind the particle at `start`, いつも in 彼女はいつも. It is
@@ -2844,7 +2849,7 @@ async function findWordBehindParticle(
   text: string,
   start: number,
   { lookupOnce, prefetch }: TapCaches["entries"],
-): Promise<WordBehindParticle> {
+): Promise<Omit<WordBehindParticle, "front">> {
   const kana = /^[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ?? "";
   const words: { end: number; candidate: TapCandidate }[] = [];
   for (let length = kana.length; length >= 2; length--) {
@@ -2919,8 +2924,8 @@ async function tapOnce(
   };
   // はい is no word in 彼女はいつも, nor はこ in 私はこの. には, でした, とか, もう and にとって are.
   const wordsBehind = new Map<number, WordBehindParticle>();
-  /** 香り and 金持ち, whose last letters are kana. */
-  const isBehindNounWithKana = async (particle: number) => {
+  /** Where a noun like 香り or 金持ち begins, whose last letters are kana, or -1. */
+  const startOfNounWithKana = async (particle: number) => {
     const words = maybeNounsBeforeParticle(text, particle);
     await prefetch(words);
     const isNoun = (entry: ReaderDictEntry) =>
@@ -2928,20 +2933,19 @@ async function tapOnce(
     for (const word of words) {
       const entries = await lookupOnce(word);
       if (entries.some((entry) => entry.kanji.some((k) => k.text === word) && isNoun(entry)))
-        return true;
+        return particle - word.length;
     }
-    return false;
+    return -1;
+  };
+  const findBehindParticle = async (particle: number): Promise<WordBehindParticle> => {
+    let front = startOfKanaBeforeParticle(text, particle);
+    if (front < 0 && isParticleBehindNoun(text, particle)) front = particle;
+    if (front < 0) front = await startOfNounWithKana(particle);
+    if (front < 0) return NO_WORD_BEHIND;
+    return { ...(await findWordBehindParticle(text, particle, caches.entries)), front };
   };
   const wordBehindParticle = async (particle: number) => {
-    const known = wordsBehind.get(particle);
-    if (known) return known;
-    const isParticle =
-      isParticleBehindNoun(text, particle) ||
-      isParticleBehindKana(text, particle) ||
-      (await isBehindNounWithKana(particle));
-    const word = isParticle
-      ? await findWordBehindParticle(text, particle, caches.entries)
-      : NO_WORD_BEHIND;
+    const word = wordsBehind.get(particle) ?? (await findBehindParticle(particle));
     wordsBehind.set(particle, word);
     return word;
   };
@@ -2993,6 +2997,37 @@ async function tapOnce(
         (hasFirstTag(entry, /^(?:prt|conj|cop|exp)/) ||
           (hasFirstTag(entry, /^adv/) && isWrittenInKana(entry))),
     );
+  };
+  /**
+   * Whether a span begins inside the word before a particle and ends in the word behind it: 気配 in とき|は|いつも, 犬 in
+   * きれい|に|して, 野川 in する|の|が|わかった. くもり and のはら go on behind も and は with no word, and きもの behind と is one itself.
+   */
+  const beginsInsideWordInFront = async (start: number, span: string) => {
+    if (!/^[ぁ-ゖー]{2,}$/.test(span)) return false;
+    const end = start + span.length;
+    for (let particle = start + 1; particle < end; particle++) {
+      if (
+        !/[はがもにでとの]/.test(text[particle]) ||
+        /[っんぁぃぅぇぉゃゅょー]/.test(text[particle + 1])
+      )
+        continue;
+      const word = await wordBehindParticle(particle);
+      const isSureOfFront = hasKanji(text.slice(word.front, particle));
+      if (word.front > start || (word.end < end && !NI_AND_SURU.test(text.slice(particle))))
+        continue;
+      if (word.front === start && particle > start + 1 && end > particle + 1) continue;
+      return !(await hasFormOf(
+        span,
+        (entry, { word }) =>
+          isPhraseOrParticle(entry) ||
+          (!isSureOfFront &&
+            span.length > 2 &&
+            word === span &&
+            entry.common &&
+            entry.kana[0]?.text === span),
+      ));
+    }
+    return false;
   };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
@@ -3049,11 +3084,7 @@ async function tapOnce(
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (runsAcrossWords(text, start, start + len)) continue;
       if (await endsInsideWordBehindParticle(start, substr)) continue;
-      if (
-        runsOutOfWordBeforeParticle(text, start, start + len) &&
-        !(await hasFormOf(substr, isPhraseOrParticle))
-      )
-        continue;
+      if (await beginsInsideWordInFront(start, substr)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
