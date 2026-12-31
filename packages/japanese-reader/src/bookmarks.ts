@@ -531,7 +531,7 @@ export function segmentRun(
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
-        // One that is cut out of others is worse than its letters, が|たつ|の|は and not がた|つの|は.
+        // One that is cut out of others is worse than its letters: 全て|が|また, and not 全て|がま|た.
         score = size > 1 && known.isCutOut(text, i, i + length) ? size - 0.1 : size * size;
       else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;

@@ -4641,7 +4641,8 @@ On 3,000 lines 707 marks are new and 621 gone, of 39,078. The index of Tatoeba h
 
 It is 3% of the time that a page takes, 36 ms of 1,181 in a profile of nine thousand letters.
 
-**Left:** 絶つ and 立つ in 時間がたつのは have no mark, as がた is a word too, though 角 つの has none any more. はたば in 彼はたばこの, where たばこ was not counted.
+**Left:** 絶つ and 立つ in 時間がたつのは have no mark, as がた is a word too, though 角 つの has none any more. はたば in 彼はたばこの, where たばこ was not counted, and があ in はこがある. さる 猿 in おおきなさるがいる is lost to なさる, in a text
+without kanji, where a tap has なさる too.
 
 ### Saving a word shows it before it is written
 
