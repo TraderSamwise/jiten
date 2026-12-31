@@ -49,6 +49,10 @@ export const TITLE_BEHIND_NAME =
 
 const KANJI_NUMERALS = new Set([..."一二三四五六七八九十百千万億〇零壱弐参"]);
 
+export function nameMayOverrideCount(topFreq: number | null | undefined): boolean {
+  return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ;
+}
+
 export function nameMayOverrideShorterWord(
   matchedText: string,
   topFreq: number | null | undefined,
@@ -58,7 +62,7 @@ export function nameMayOverrideShorterWord(
   // Asked before the length shortcut, or 千万人 and 東洋一 ride in on it with
   // no sightings at all.
   if (chars.some((ch) => KANJI_NUMERALS.has(ch))) {
-    return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ;
+    return nameMayOverrideCount(topFreq);
   }
   if (chars.length >= AUTO_NAME_OVERRIDE_MIN_LENGTH) return true;
   return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_MIN_FREQ;
