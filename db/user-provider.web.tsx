@@ -88,7 +88,7 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
         throw handedOver() ? new DatabaseElsewhereError() : err;
       }
       console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
-      if (report && isStorageFullError(err)) reportStorageFull(err, sql);
+      if (report && isStorageFullError(err)) reportStorageFull(err);
       else if (report && !leaving) notifyDbError(err, sql);
       throw err;
     } finally {

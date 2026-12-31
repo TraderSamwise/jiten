@@ -54,6 +54,7 @@ import { HardSyncModal } from "@/components/HardSyncModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
+import { REFRESH_QUESTION } from "@/lib/sync-choice";
 
 const LIST = {
   id: "list",
@@ -84,8 +85,8 @@ const CASES: Case[] = [
     actions: ["Not now", "Allow"],
   },
   {
-    name: "Existing Local Data",
-    dialog: <SyncChoiceModal visible onChoice={onChoice} />,
+    name: "Unsaved Local Changes",
+    dialog: <SyncChoiceModal visible onChoice={onChoice} {...REFRESH_QUESTION} />,
     actions: ["Merge", "Use Cloud Data"],
     isClosable: false,
   },

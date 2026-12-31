@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getTursoToken } from "@/lib/turso-token";
+import { getCloudAccess } from "@/lib/turso-token";
 import { createTursoClient } from "./turso-client";
 
 const storage = vi.hoisted(() => new Map<string, string>());
@@ -12,7 +12,12 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
     },
   },
 }));
-vi.mock("@/lib/env", () => ({ env: { TURSO_ORG: "org" } }));
+vi.mock("@/lib/env", () => ({ env: {} }));
+
+const URL_OF_ANN = "libsql://ann-org.example";
+const KEY = "turso_token_ann";
+const store = (jwt: string) => storage.set(KEY, JSON.stringify({ jwt, url: URL_OF_ANN }));
+const stored = () => JSON.parse(storage.get(KEY)!).jwt;
 
 /** The token the database takes, and those our own server hands out. */
 const server = {
@@ -23,12 +28,14 @@ const server = {
   refusesWith: 401,
 };
 const sent: string[] = [];
+const addresses = new Set<string>();
 const answer = async (input: string | Request) => {
   if (typeof input === "string") {
     server.asked++;
     const jwt = server.makes.shift();
-    return new Response(JSON.stringify({ jwt }), { status: jwt ? 200 : 500 });
+    return new Response(JSON.stringify({ jwt, url: URL_OF_ANN }), { status: jwt ? 200 : 500 });
   }
+  addresses.add(new URL(input.url).host);
   const { requests } = JSON.parse(await input.text());
   sent.push(...requests.flatMap((request: any) => request.stmt?.sql ?? []));
   if (input.headers.get("authorization") !== `Bearer ${server.accepts}`)
@@ -55,19 +62,20 @@ vi.mock("@libsql/client/web", async (importOriginal) => {
 });
 
 async function open() {
-  const token = (refused?: string) => getTursoToken("ann", async () => "session", "", refused);
-  return createTursoClient("ann", await token(), token);
+  const access = (refused?: string) => getCloudAccess("ann", async () => "session", "", refused);
+  return createTursoClient(await access(), access);
 }
 const read = (client: Awaited<ReturnType<typeof open>>) =>
   client.execute("SELECT 1 AS n").then(({ rows }) => rows[0].n);
 
 beforeEach(() => {
   storage.clear();
-  storage.set("turso_token_ann", "stored");
+  store("stored");
   Object.assign(server, {
     ...{ accepts: "stored", makes: [], asked: 0, isDeviceFull: false, refusesWith: 401 },
   });
   sent.length = 0;
+  addresses.clear();
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -75,10 +83,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("uses the stored token while the server takes it", async () => {
+it("uses what is stored while the server takes its token", async () => {
   const client = await open();
   expect(await read(client)).toBe(1);
   expect(server.asked).toBe(0);
+});
+
+it("goes to the database that the server names, and keeps that with the token", async () => {
+  storage.clear();
+  Object.assign(server, { accepts: "new", makes: ["new"] });
+  expect(await read(await open())).toBe(1);
+  expect([...addresses]).toEqual(["ann-org.example"]);
+  expect(JSON.parse(storage.get(KEY)!)).toEqual({ jwt: "new", url: URL_OF_ANN });
+});
+
+it.each(["e30.e30.c2ln", '{"jwt":"stored"}', "null", '"stored"', "{"])(
+  "asks the server if what is stored says not both (%s)",
+  async (text) => {
+    storage.set(KEY, text);
+    Object.assign(server, { accepts: "new", makes: ["new"] });
+    expect(await read(await open())).toBe(1);
+    expect(server.asked).toBe(1);
+  },
+);
+
+it("has no access if the server does not say to which database", async () => {
+  storage.clear();
+  vi.spyOn(Response.prototype, "json").mockResolvedValueOnce({ jwt: "new" });
+  server.makes = ["new"];
+  await expect(open()).rejects.toThrow("gave no access to your data");
+  expect(storage.has(KEY)).toBe(false);
 });
 
 it("replaces a stored token that the server refuses, and sends the request again", async () => {
@@ -86,7 +120,7 @@ it("replaces a stored token that the server refuses, and sends the request again
   const client = await open();
   expect(await read(client)).toBe(1);
   expect(sent).toEqual(["SELECT 1 AS n", "SELECT 1 AS n"]);
-  expect(storage.get("turso_token_ann")).toBe("new");
+  expect(stored()).toBe("new");
   expect(await read(client)).toBe(1);
   expect(await read(await open())).toBe(1);
   expect(server.asked).toBe(1);
@@ -117,13 +151,13 @@ describe("with a server that does not say 401 of an expired token", () => {
   it.each([400, 403])(
     "replaces an expired one after a %i, and sends the request again",
     async (status) => {
-      storage.set("turso_token_ann", lasting(-1));
+      store(lasting(-1));
       const token = lasting(7 * DAY);
       Object.assign(server, { accepts: token, makes: [token], refusesWith: status });
       const client = await open();
       for (let i = 0; i < 2; i++) expect(await read(client)).toBe(1);
       expect(sent).toHaveLength(3);
-      expect([server.asked, storage.get("turso_token_ann")]).toEqual([1, token]);
+      expect([server.asked, stored()]).toEqual([1, token]);
     },
   );
 
@@ -133,14 +167,14 @@ describe("with a server that does not say 401 of an expired token", () => {
     ["never expires", `e30.${btoa('{"a":"rw"}')}.c2ln`, 403],
     ["has expired, when the server is out of order", lasting(-1), 500],
   ])("keeps one that %s", async (_, token, status) => {
-    storage.set("turso_token_ann", token);
+    store(token);
     Object.assign(server, { accepts: "another", makes: ["another"], refusesWith: status });
     await expect(read(await open())).rejects.toThrow(`HTTP status ${status}`);
     expect(server.asked).toBe(0);
   });
 
   it("does not go on asking on a device whose clock is far ahead", async () => {
-    storage.set("turso_token_ann", lasting(-1));
+    store(lasting(-1));
     const makes = [lasting(-1), lasting(-2), lasting(-3)];
     Object.assign(server, { accepts: "none", makes, refusesWith: 400 });
     const client = await open();
@@ -197,8 +231,8 @@ it("gets a new token if the one on the device has expired too", async () => {
 it("asks again at once if there was no connection to ask for a token", async () => {
   Object.assign(server, { accepts: "new", makes: ["new"] });
   const session = vi.fn(async (): Promise<string | null> => null);
-  const client = createTursoClient("ann", "stored", (old) =>
-    getTursoToken("ann", session, "", old),
+  const client = createTursoClient({ jwt: "stored", url: URL_OF_ANN }, (old) =>
+    getCloudAccess("ann", session, "", old),
   );
   await expect(read(client)).rejects.toThrow("Network request failed");
   session.mockResolvedValue("session");
