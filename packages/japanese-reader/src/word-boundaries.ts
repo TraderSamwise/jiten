@@ -113,6 +113,10 @@ export function makeWordBoundaries(text: string) {
     !KANJI.test(text[start - 1] ?? "") &&
     !text.startsWith("ない", start) &&
     !words.some(([from]) => from === start);
+  const isWord = (start: number, end: number) => {
+    divideOnce();
+    return words.some(([from, to]) => from === start && to === end);
+  };
   /** Whether letters are left over at a span or right behind it. */
   const isUnsure = (start: number, end: number) => {
     const near = Math.max(...words.map(([from, to]) => (from < end ? to : 0)));
@@ -169,5 +173,5 @@ export function makeWordBoundaries(text: string) {
     const back = words.find(([from, to]) => from < end && end < to);
     return isWordOrNothing(front?.[0] ?? start, start) && isWordOrNothing(end, back?.[1] ?? end);
   };
-  return { isCut, isPart, crosses, joins, leavesWords };
+  return { isCut, isPart, isWord, crosses, joins, leavesWords };
 }
