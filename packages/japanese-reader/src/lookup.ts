@@ -2820,7 +2820,7 @@ function isHaAndIru(span: string, before: string): boolean {
 const OFTEN_BEHIND_PARTICLE = new Set(
   (
     "ない なる ある いる いう いく くる くれる する できる される すぎる やめる つく あく かかる かける いい よい いや " +
-    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい"
+    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい むしろ むだ"
   ).split(" "),
 );
 
@@ -2829,6 +2829,9 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
   OFTEN_BEHIND_PARTICLE.has(word) &&
   !reasons.includes("potential") &&
   !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
+
+/** What a span may go on with behind どう and どうして: 波動 with する in は|どう|する and は|どうして|いる. */
+const SURU_OR_IRU = /^(?:する|し[てたよなま]|でき|い?[るた]|い[てなま])/;
 
 /** Forms of する, which are too short and too many to be found as the word behind a particle. */
 const NI_AND_SURU = /^にし[てたなま]/;
@@ -2857,7 +2860,10 @@ async function findWordBehindParticle(
   start: number,
   { lookupOnce, prefetch }: TapCaches["entries"],
 ): Promise<Omit<WordBehindParticle, "front">> {
-  const kana = /^[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ?? "";
+  // No word begins with ん or っ: 癌 in からだの|がん|だ is not が and んだ. And 足もむだけ is 揉む and だけ.
+  const kana =
+    /^(?![んっぁぃぅぇぉゃゅょー]|むだけ(?!ど))[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ??
+    "";
   const words: { end: number; candidate: TapCandidate }[] = [];
   for (let length = kana.length; length >= 2; length--) {
     for (const candidate of deinflect(kana.slice(0, length))) {
@@ -2871,7 +2877,12 @@ async function findWordBehindParticle(
     (await lookupOnce(candidate.word)).some((entry) => {
       if (!entry.common || !entry.kana.some(({ text }) => text === candidate.word)) return false;
       if (candidate.reasons.length === 0)
-        return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/) || isBasicVerb(entry);
+        return (
+          OFTEN_BEHIND_PARTICLE.has(candidate.word) ||
+          isWrittenInKana(entry) ||
+          hasFirstTag(entry, /^adv$/) ||
+          isBasicVerb(entry)
+        );
       return (
         (isWrittenInKana(entry) || isBasicVerb(entry)) &&
         entryInflects(entry) &&
@@ -2995,8 +3006,9 @@ async function tapOnce(
   const endsInsideWordBehindParticle = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
     const { end, isUsual } = await wordBehindParticle(start);
-    if (end < start + span.length) return false;
-    if (end === start + span.length && (await isOneWord(start, span, isUsual))) return false;
+    const rest = text.slice(end, start + span.length);
+    if (end < start + span.length && !(isUsual && SURU_OR_IRU.test(rest))) return false;
+    if (end <= start + span.length && (await isOneWord(start, span, isUsual))) return false;
     return !(await lookupOnce(span)).some(
       (entry) =>
         entry.common &&
@@ -3015,11 +3027,7 @@ async function tapOnce(
     // The one verb whose form looks like の and も: 早くのもうって, but するのもうまい.
     if (span === "のもう" && /^(?:っ[てた]|と|[よかぜねな])/.test(text.slice(end))) return false;
     for (let particle = start + 1; particle < end; particle++) {
-      if (
-        !/[はがもにでとの]/.test(text[particle]) ||
-        /[っんぁぃぅぇぉゃゅょー]/.test(text[particle + 1])
-      )
-        continue;
+      if (!/[はがもにでとの]/.test(text[particle])) continue;
       const word = await wordBehindParticle(particle);
       if (word.front > start || (word.end < end && !NI_AND_SURU.test(text.slice(particle))))
         continue;
