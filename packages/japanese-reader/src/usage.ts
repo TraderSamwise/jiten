@@ -340,12 +340,9 @@ function tradePlaces<T>(
 export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
   word: string,
-  scoreOf: (entry: T) => number,
+  score: (entry: T) => number,
   hasSuru = false,
 ): T[] {
-  // Asked in every comparison below, and an entry has many spellings to go through.
-  const scores = new Map(entries.map((entry) => [entry, scoreOf(entry)]));
-  const score = (entry: T) => scores.get(entry) ?? 0;
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
   if (fullSpelling(word)) {
