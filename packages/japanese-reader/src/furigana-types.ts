@@ -39,6 +39,8 @@ export interface FuriganaEntry {
   wordJlpt?: number;
   irregularReading?: boolean;
   isName?: boolean;
+  /** People with a name spelled so were seen so often that it stays before a word, 宮本 in 宮本家. */
+  isNameSeenOften?: boolean;
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;

@@ -1162,6 +1162,8 @@ export async function resolveFuriganaBatch(
     };
     if (useName) {
       entry.isName = true;
+      const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
+      if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
@@ -1743,6 +1745,7 @@ export function applyFuriganaToHtml(
           }
           continue;
         }
+        if (entry.isName && isNameCutByWord(surface, following, entry, furiganaMap)) continue;
 
         const baseText = surfaceChars.slice(0, entry.kanjiPartLen).join("");
         const isLone = !!entry.isName && entry.kanjiPartLen === 1 && isKanji(baseText);
@@ -1888,6 +1891,22 @@ function isCutByWord(
       if (!isCutByWord(text.slice(from, to), text.slice(from), furiganaMap)) return true;
     }
   return false;
+}
+
+/** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
+const NAME_SEEN_OFTEN = 20;
+/** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 市中区. */
+const END_OF_NAME = /^(?:.(?:さん|さま|ちゃん|くん)|市中区|区役所|川(?:[上下]流|沿))/u;
+
+/** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
+function isNameCutByWord(
+  name: string,
+  text: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): boolean {
+  if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
+  return isCutByWord(name, text, furiganaMap);
 }
 
 /** Whether a common word begins in the counter and runs on, 番組 in 3番組, but not 人生 in 45人生徒. */
