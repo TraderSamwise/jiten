@@ -2918,10 +2918,24 @@ runs a page of 1,000 characters took 108 ms and 110 before.
 
 **Still wrong:**
 
-- **昨日田中君 and 先輩田中君**, as before: 田中 is in no word, and behind another kanji its 中 looks like the one of 授業中. So are 竹中 and 美月 there. Alone they are くん.
 - **きみ behind a noun with its particle dropped**, その話君にした and 先生君のこと褒めてた: all 14 of the reader's lines that are still wrong. It has the shape of 山田君 and バカ君.
 - **裕貴君 and 大貴君** are 貴君, きくん, on a tap and on a page with names off, as before: 貴君 is a word that stands behind a kanji in the books, 私貴君.
 - **A saved 夫君 is marked in 和夫君**, and in name mode, where a reader asks for names only, 博君 is found as before.
+
+#### 田中 behind another kanji
+
+2026-12-31, JTN-291. 田中君 was くん alone and きみ in 昨日田中君 and 先輩田中君, as 田中 is in no word and its 中 looked like the one of 授業中 there. None of the texts has one, but they are everyday
+speech. 中 is a time only where a word ends right in front of it (`isNameInNoWord`), and 田中 a name where a common word ends in front of 田. New nouns, 推活中, are no
+word, so without one in front 中 stays a time. Before 日, 月, 秋 and 末 four kanji in a row are enough, 鈴木美月君, as a surname may be in no word.
+
+| 君 is くん, by the rule                               |       before |          after |
+| ----------------------------------------------------- | -----------: | -------------: |
+| 39 surnames in 中 behind 32 everyday words            | 189 of 1,248 | 1,177 of 1,248 |
+| 20 names in 月 behind the same words                  |   254 of 640 |     585 of 640 |
+| 300 surnames before 3,000 given names, 900,000 in all |      894,354 |        895,343 |
+
+No name is lost. Swept for harm: each of 14,853 common words before the five kanji, alone and behind eight everyday words, 昨日会議中, 116,226 words of any kind before 中 and 53,601 that end in
+kana, あの日. Only 末 behind a round number in kanji flips, 一〇〇〇末. **Still wrong:** 部下田中君, where 下田 is a word, and 部下山中君 with 下山.
 
 ### A tap asks the page how 何 is read and where a name ends
 
