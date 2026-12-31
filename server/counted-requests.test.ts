@@ -284,6 +284,40 @@ it("gives a user a tenth of the day's AI, and everybody together no more than th
   expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
 });
 
+describe("a request that the limit of all refuses", () => {
+  const countOf = (user: string) =>
+    h.db.prepare("SELECT count FROM ai_user_usage WHERE user_id = ?").pluck().get(user) ?? 0;
+
+  it("costs the user nothing, however often they try", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    vi.stubEnv("AI_DAILY_QUOTA", "3");
+    expect(await many(2, () => ASK.ai("ann"))).toBe(2);
+    for (let i = 0; i < 6; i++) {
+      const answer = await ASK.ai("bob");
+      expect(await answer.json()).toMatchObject({ code: "global_quota_exceeded" });
+      expect(answer.headers.get("x-ratelimit-remaining")).toBe("3");
+    }
+    expect([countOf("ann"), countOf("bob")]).toEqual([2, 0]);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told from the others that came at once with it", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "5");
+    const answered = await Promise.all(["ann", "bob"].map((user) => many(4, () => ASK.ai(user))));
+    expect(answered[0] + answered[1]).toBe(5);
+    expect(["ann", "bob"].map(countOf)).toEqual(answered);
+    expect(spentToday()).toEqual([5, 5]);
+  });
+
+  it("is given back once, beside one that OpenAI turns away", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    refuse({ code: "credit_balance_exhausted" });
+    const answers = await Promise.all(Array.from({ length: 4 }, () => ASK.ai("ann")));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 429, 429, 503]);
+    expect(spentToday()).toEqual([1, 1]);
+  });
+});
+
 it("counts an IPv6 connection as one, and stores no address", async () => {
   const name = "SELECT DISTINCT who FROM request_counts";
   for (const address of [
