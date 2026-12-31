@@ -53,7 +53,7 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
 
 /** The column with the level that kanji are listed by. Older dictionaries have only that by words. */
 export async function listLevelIn(db: SQLite.SQLiteDatabase): Promise<string> {
-  const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(kanji_characters)");
+  const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(kanji_characters)", []);
   return columns.some(({ name }) => name === "jlpt_list_level") ? "jlpt_list_level" : "jlpt_level";
 }
 
