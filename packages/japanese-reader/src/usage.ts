@@ -1,4 +1,5 @@
 import { ANY_TYPE_MASK } from "./deinflect";
+import { fullSpelling, isByFullSpelling } from "./short-okurigana";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
@@ -312,7 +313,8 @@ function tradePlaces<T>(
 
 /**
  * `entries` by `score`, and by use where that is equal: 居る before 要る. In kana a verb also
- * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る.
+ * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る. What a short
+ * spelling stands for is first of all, あつまる before たかる for 集る.
  */
 export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
@@ -321,6 +323,10 @@ export function sortByScoreAndUse<T extends UsedWord>(
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const byUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
+  if (fullSpelling(word)) {
+    const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
+    return [...byUse.filter(isMeant), ...byUse.filter((entry) => !isMeant(entry))];
+  }
   if (KANJI.test(word)) return byUse;
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
