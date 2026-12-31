@@ -1047,8 +1047,13 @@ export async function resolveFuriganaBatch(
       }
     }
 
+    // 明す, 明かす, cuts neither a phrase nor the name 千明 in 千明すごい, but 重る is おもる too.
+    const isListedCommon = (word: string, match: DictMatch) =>
+      fullSpelling(word) ? !!lookupMap.get(word)?.asListed?.common : match.common;
     const isCommonWord =
-      bestWordMatch?.match.common && bestWordMatch.deinflectedWord === surface ? true : undefined;
+      bestWordMatch?.deinflectedWord === surface && isListedCommon(surface, bestWordMatch.match)
+        ? true
+        : undefined;
     const count = counts.get(surface);
     // 十分 is じゅうぶん, and 四分 in kanji a quarter as often as four minutes.
     const isOtherWord =
@@ -1206,7 +1211,10 @@ export async function resolveFuriganaBatch(
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
       ({ word, reasons, found, isForm }) =>
-        isForm && found.common && found.typeMask !== 0 && isClearlyVerbForm(word, reasons),
+        isForm &&
+        isListedCommon(word, found) &&
+        found.typeMask !== 0 &&
+        isClearlyVerbForm(word, reasons),
     );
     if (isVerbForm) entry.isVerbForm = true;
     resolved.set(surface, entry);
@@ -1933,8 +1941,6 @@ function isCutByWord(
     for (let to = word.length + 1; to <= Math.min(text.length, word.length + 3); to++) {
       const entry = furiganaMap.get(text.slice(from, to));
       if (!entry?.isCommonWord && !entry?.isVerbForm) continue;
-      // Nor does 明す, 明かす, cut the name 千明 in 千明すごい.
-      if (entry.shortSpelling) continue;
       const behind = text.slice(word.length, to);
       // 発する does not cut 出発 in 出発する.
       if (isParticleBehindSuffix(behind) || behind === "する") continue;

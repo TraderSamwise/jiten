@@ -75,6 +75,7 @@ import {
 } from "./usage";
 import {
   fullSpelling,
+  isByFullSpelling,
   isNounInstead,
   isOnlyShort,
   nounsEndingIn,
@@ -1648,10 +1649,10 @@ async function spanCutsAWord(
     }
   }
   if (words.length === 0) return false;
-  // 明す, 明かす, does not cut the name 千明 in 千明すごい.
-  const found = await lookupMany([...new Set(words)].filter((word) => !fullSpelling(word)));
-  for (const entries of found.values()) {
-    if (entries.some((entry) => entry.common)) return true;
+  const found = await lookupMany([...new Set(words)]);
+  for (const [word, entries] of found) {
+    // 明す, 明かす, does not cut the name 千明 in 千明すごい.
+    if (entries.some(({ common, kanji }) => common && !isByFullSpelling(word, kanji))) return true;
   }
   return false;
 }

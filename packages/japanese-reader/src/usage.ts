@@ -1,5 +1,5 @@
 import { ANY_TYPE_MASK } from "./deinflect";
-import { fullSpelling } from "./short-okurigana";
+import { fullSpelling, isByFullSpelling } from "./short-okurigana";
 
 const KANJI = /[\u3005\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/u;
 const INFLECTS = /^(v[15]|vk|vn|vr|vs-|vz|adj-i)/;
@@ -323,9 +323,8 @@ export function sortByScoreAndUse<T extends UsedWord>(
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
   const byUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
-  const full = fullSpelling(word);
-  if (full) {
-    const isMeant = (entry: T) => entry.kanji.some(({ text }) => text === full);
+  if (fullSpelling(word)) {
+    const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
     return [...byUse.filter(isMeant), ...byUse.filter((entry) => !isMeant(entry))];
   }
   if (KANJI.test(word)) return byUse;

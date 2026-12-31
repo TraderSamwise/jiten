@@ -34,6 +34,12 @@ const fullSpellings = new Map(
   [...FULL_SPELLINGS, ...ALSO_ANOTHER_WORD].map((full) => [shortened(full), full]),
 );
 
+/** Whether a word has its entry only by its full spelling: 重る is 重なる so, and おもる by itself. */
+export function isByFullSpelling(word: string, kanji: readonly { text: string }[]): boolean {
+  const full = fullSpellings.get(word);
+  return !!full && kanji.some(({ text }) => text === full);
+}
+
 /** 始まる for 始る, or null where a word has no short spelling that is known. */
 export function fullSpelling(word: string): string | null {
   return fullSpellings.get(word) ?? null;
@@ -43,13 +49,13 @@ export function fullSpelling(word: string): string | null {
 const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９〇%％]$/;
 /** Words in kana that a noun or a name can stand before: 明すごい but 照すごとく, 冷いくら but 冷いくらい. */
 const WORD_IN_KANA =
-  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|いま|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
+  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|い[まか]|なお|くす|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
 /**
  * The same behind し and せ, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける.
  * And the end of a noun half in kana, 延しょう and 惑せい.
  */
 const WORD_IN_SHI_OR_SE =
-  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っ(?!ぱ)|だい|ば[らし]|ん[どじ]|つこ|あわ)|せ(?:[いきつ]|ん[ぱせ]|っか|めて))/;
+  /^(?:し(?:[ゃゅょ]|か(?![けえねた])|っ(?!ぱ)|だい|ば[らし]|ん[どじぱ]|つこ|あわ|ごと|ら[なず])|せ(?:[いきつ]|ん[ぱせた]|が|っか|めて))/;
 
 const isOfOneKanji = (word: string) => /^.[ぁ-ん]+$/u.test(word) && isKanji([...word][0]);
 
@@ -82,8 +88,9 @@ export function isNounInstead(
   }
   // 苦めのコーヒー and 苦めらしい are にがめ, and 苦めて and 苦めらる くるしめ.
   if (word === "苦む" && /^め(?!ら(?!し)|[るてぬず]|た(?!っぷ))/.test(kana)) return true;
-  // The end of a noun or a name, 宗教って, 古墳群って and 圭助って. 立停って is given up for them.
-  return kana.startsWith("って") && (isBehindKanji || ENDS_IN_NOUN.test(before));
+  if (/^(?:ってば|り[んっゃゅょ]|る(?:ん|すば)|れ[んっ])/.test(kana)) return true;
+  // The end of a noun or a name, 宗教って, 古墳群って and 圭助ったら. 立停って is given up for them.
+  return /^(?:って|ったら|ったって)/.test(kana) && (isBehindKanji || ENDS_IN_NOUN.test(before));
 }
 
 /** The nouns that the kanji could end, for the dictionary to say: 保冷 at 冷い, and まん延 at 延し. */
