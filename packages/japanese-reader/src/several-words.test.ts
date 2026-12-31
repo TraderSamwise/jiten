@@ -218,6 +218,53 @@ describe("several words in kana that the dictionary has as one", () => {
       },
     );
 
+    it.each([
+      ["田中[さんがいる]。", ["さん さん", "が が", "いる いる"]],
+      ["山本[さんがいきなり]来た。", ["さん さん", "が が", "いきなり いきなり"]],
+      ["鈴木[さんがくれた]。", ["さん さん", "が が", "くれた くれる"]],
+      ["僕なら、[そうはしない]。", ["そう そう", "は は", "しない する"]],
+      ["うちの[さんがいに]いる。", ["さんがい さんがい", "に に"]],
+      ["日本の[さんがくを]歩く。", ["さんがく さんがく", "を を"]],
+      ["パンや[さんがいる]。", ["さん さん", "が が", "いる いる"]],
+      ["おに[さんがくる]。", ["さん さん", "が が", "くる くる"]],
+      ["へやは　[さんがいよ]。", ["さんがい さんがい", "よ よ"]],
+    ])("さんがい and the like in %s", async (sentence, expected) => {
+      expect(await drag(sentence)).toEqual(expected);
+      expect(await taps(sentence, autoLookupWithOffset)).toEqual(expected);
+    });
+
+    it("そう of 幸せそう is no part of 世相", async () => {
+      expect(await taps("いつも幸せ[そうに]している。", autoLookupWithOffset)).toEqual([
+        "そう そう",
+        "に に",
+      ]);
+    });
+
+    it.each(["そんなふう[は]ない。", "わたしのほう[は]すきだ。"])(
+      "%s keeps は",
+      async (sentence) => {
+        expect(await taps(sentence, autoLookupWithOffset)).toEqual(["は は"]);
+      },
+    );
+
+    it("the marks have さん, が and いる", async () => {
+      const id = (kana: string) =>
+        (
+          dict!.prepare("SELECT entry_id AS id FROM kana WHERE text = ?").all(kana) as {
+            id: number;
+          }[]
+        ).map((row) => row.id);
+      const saved = new Set([...id("さん"), ...id("いる"), ...id("さんがい")]);
+      const { placements } = await matchBookmarksInHtml(wrap(dict!), "<p>田中さんがいる。</p>", {
+        version: "t",
+        hasEntryId: (entry) => saved.has(entry),
+      });
+      const marked = placements.flatMap(({ run, spans }) =>
+        spans.map(([at, n]) => run.slice(at, at + n)),
+      );
+      expect(marked).toEqual(["さん", "いる"]);
+    });
+
     it("ほう is 方, and not 報", async () => {
       const [ho] = await smartLookupWithOffset("辞書のほうが正しい。", 3, wrap(dict!), wrap(ext!));
       expect(ho.entries[0].kanji[0].text).toBe("方");

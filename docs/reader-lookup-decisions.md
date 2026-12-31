@@ -5693,10 +5693,28 @@ Tatoeba and the books they stand 2,394 times, and one is the noun, 多額な手�
 - **Accepted:** 内儀さんが帳場 has 参賀帳. The は of 切り揚げそうにしては has にしては. The drags するがためではない, 胡散そうにお庄を and, from inside 父上さん,
   上さんより lose a word. 時々上さんが, with an adverb in kanji before the landlady, loses her; the texts have none.
 - **The nouns in kana**, 元手, 門出, 駿河 and 参賀, are the last answer of a drag over exactly their letters, and none of a tap or a longer drag.
-- **Still wrong, before and after:** そうはしない has 右派, そうはさせずに 送配, 幸せそうにしている 世相, and 田中さんがいる 三界 by tap and by drag.
 
 **Measured and not built.** A general rule for a word and a particle, for rare nouns, in Tatoeba with its words put in kana: 3,973 places won, 83 lost,
 and 発明家 and 郵便屋 too if か and や are particles. A rule for a particle and a word in a drag, がいい 外衣 and はどう 波動: 580 won, 3 lost in Tatoeba.
+
+**田中さんがいる is さん, が and いる, and not 三界** (JTN-275). さんがい stands 38 times in Tatoeba and the books, always behind a name, and い begins
+いる, いない, いらっしゃる, いつも, いろいろ, いい or いう. So the letter in front says it, not the verb. さんがい, さんがく and せそう are no nouns behind a
+letter, unless it is one of the particles のはがをにもでとへや (`CUT_BEHIND_LETTER`). Shops and names end in や, も, と, で and に too, so behind these
+what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにもさんがいがある. The tap, the drag and the marks ask this.
+
+| kana                            | places | drags changed | taps changed |
+| ------------------------------- | -----: | ------------: | -----------: |
+| さんがい 三界 in お客さんがいる |     38 |            38 |           71 |
+| さんがく 山岳 in お父さんがくる |      1 |             1 |            2 |
+| せそう 世相 in 幸せそうに       |     48 |            48 |           86 |
+| うは 右派 in そうはしない       |      3 |             3 |           11 |
+
+- **No tap in those texts is worse**, and the page is the same. A drag that begins inside 幸せ, せそうだった, has った left over, as a drag over 幸せそうだった had before.
+- **うは is refused only before しない and します.** Behind every letter it cost more: ふうはない had 花, and ほうはすき 蓮.
+- **Accepted:** 三階 in kana, which those texts never have, stays behind a space, a mark or a particle, but is lost right behind another word, のぼってさんがいへ.
+  So are 高いさんがく地帯 and 暗いせそう.
+- **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. お父さんがつくった 三月, ねこさん 古参 and りょこうはしない 硬派
+  are cuts of the same kind and are not on the list.
 
 ### 来る is read as the form on the page
 
