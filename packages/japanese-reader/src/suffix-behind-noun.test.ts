@@ -220,6 +220,8 @@ describe("what stands in front of 君", () => {
     ["昨日推活中", "adverb"],
     ["合唱祭中", "adverb"],
     ["研修会月", "adverb"],
+    ["早稲田中", "adverb"],
+    ["隅田川中", "adverb"],
     ["昨日竹中", "noun"],
     ["部下田中", "noun"],
     ["山本朝日", "noun"],
