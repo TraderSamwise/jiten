@@ -1,6 +1,7 @@
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
 /** A particle that stands after a noun as it is. Not な and さ, which make 静かな and 早さ. */
 const PARTICLE = "[のがをにはへともやか]";
+const BEHIND_KANJI = new RegExp(`${KANJI}$`, "u");
 const WORD_AND_PARTICLE = new RegExp(`^(.*${KANJI})${PARTICLE}$`, "u");
 const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
 
@@ -9,9 +10,10 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい".split(
-    " ",
-  ),
+  [
+    "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
+    "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
+  ].flatMap((words) => words.split(" ")),
 );
 
 export function isSeveralWordsInKana(text: string): boolean {
@@ -97,6 +99,8 @@ const SAY_NOT = /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ません|ま
  */
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
+  // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
+  if (word === "上さん") return BEHIND_KANJI.test(before);
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
   // 悪人とはいえない is と, は and a form of 言う, but とはいえなかなか and a sentence that begins with とはいえ are not.
