@@ -212,6 +212,8 @@ describe.skipIf(!hasBothDbs)("a rare word that ends inside a common one", () => 
     ["[宮城県]内の店", "宮城県 みやぎけん"],
     ["[大分県]民の声", "大分県 おおいたけん"],
     ["[無駄話]すんな。", "無駄話 むだばなし"],
+    // 最高 would be read before 高齢者.
+    ["村の[最高齢]者です。", "最高齢 さいこうれい"],
     // 瀕 alone is no word.
     ["[瀕死]者が出た。", "瀕死 ひんし"],
     // 今晩 is common, and stays though 晩ご飯 is as well.

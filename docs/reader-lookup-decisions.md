@@ -2839,7 +2839,8 @@ the same `isCutByWord`: a common word or verb begins inside it and runs on, and 
 
 - **the word is not marked as common**, 今彼 but not 今晩;
 - **it has no number**, as 二時 in 二時間 has rules of its own;
-- **what is left in front is a word**, 今 of 今彼女. 瀕 of 瀕死者 is none;
+- **the common word begins where the longest word in front ends**, behind 今 in 今彼女. 瀕 of 瀕死者 is none, and 高齢者 does not cut 最高齢 in 最高齢者, as 最高 would be
+  read there first;
 - **it is no place that has another reading without its last kanji**: 宮城県 in 宮城県内 stays, as 宮城 alone is きゅうじょう. Names have that rule too;
 - **no する, すぎる, たち, そう, って or particle follows**: 産出しやすい, 級友たち, 門限って, 阿母さん;
 - **what follows fits a verb**, if the verb has one kana only (`BEHIND_PLAIN_FORM`): 書く in 字書くの is one, and not in 申請書ください, nor 長い in 番長いる or 住む in
@@ -2851,13 +2852,13 @@ the rare word:
 
 |                                           | Tatoeba | books |
 | ----------------------------------------- | ------: | ----: |
-| places that change                        |     350 |   222 |
-| the page changes                          |     304 |   216 |
+| places that change                        |     347 |   222 |
+| the page changes                          |     301 |   216 |
 | automatic taps won by the index, and lost | 423, 36 |       |
 | the same in word mode                     | 420, 36 |       |
-| drags that change                         |     304 |   215 |
+| drags that change                         |     301 |   215 |
 
-Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither. Of the 137 in Tatoeba in sentences without an index
+Of 100 changes in the books, drawn at random and read, 79 are better, 12 worse and 9 neither. Of the 134 in Tatoeba in sentences without an index
 5 are worse. A tap makes 137.1 queries for 137.0 and takes 46.2 ms at the median
 for 45.4, both versions in turn on a busy machine, and 159.4 for 159.2 in lines with four kanji in a row.
 

@@ -2071,10 +2071,10 @@ function isRareWordCutByWord(
   const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
   const mayEndAt = (to: number) =>
     to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
-  for (let from = 1; from < word.length; from++)
-    if (furiganaMap.has(word.slice(0, from)) && isCutFrom(from, word, text, furiganaMap, mayEndAt))
-      return true;
-  return false;
+  // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
+  let from = word.length - 1;
+  while (from > 0 && !furiganaMap.has(word.slice(0, from))) from--;
+  return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
 /** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
