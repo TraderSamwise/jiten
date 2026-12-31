@@ -50,16 +50,17 @@ async function taps(sentence: string, lookup = autoLookupWithOffset) {
 }
 
 /** Each ruby of the page, what it stands over and the reading. */
-async function rubies(text: string) {
+async function rubies(text: string, includeNames = false) {
   const all = { all: true, chars: new Set<string>() };
   const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
   const surfaces = extractSurfacesFromHtml(text, all);
   const found = await resolveFuriganaBatch(surfaces, wrap(dict!), wrap(ext!), {
-    includeNames: false,
+    includeNames,
     includeCounters: false,
   });
   const page = applyFuriganaToHtml(text, new Map(Object.entries(found)), all, {
     ...defaultReaderFuriganaSettings,
+    showNames: includeNames,
     ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
   });
   return [...page.matchAll(/<ruby[^>]*>([^<]*)<rt>([^<]*)<\/rt>/g)].map(
@@ -221,6 +222,13 @@ describe.skipIf(!hasBothDbs)("a rare word that ends inside a common one", () => 
   ])("stays: %s", async (sentence, expected) => {
     expect((await taps(sentence))[0]).toBe(expected);
     expect(await rubies(sentence.replace(/[[\]]/g, ""))).toContain(expected);
+  });
+
+  it("is the same with names shown, though 元総 is one", async () => {
+    const words = ["元 もと", "総理大臣 そうりだいじん"];
+    expect(await taps("[元総理大臣]の鈴木氏")).toEqual(words);
+    for (const names of [false, true])
+      expect((await rubies("元総理大臣の鈴木氏", names)).slice(0, 2)).toEqual(words);
   });
 
   it("is the same in a drag", async () => {

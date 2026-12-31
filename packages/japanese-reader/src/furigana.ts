@@ -2072,8 +2072,13 @@ function isRareWordCutByWord(
   const mayEndAt = (to: number) =>
     to > word.length + ofNoun && (!isOneKana(to) || BEHIND_PLAIN_FORM.test(text.slice(to)));
   // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
+  // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
+  const isFront = (length: number) => {
+    const front = furiganaMap.get(word.slice(0, length));
+    return !!front && (length === 1 || !front.isName);
+  };
   let from = word.length - 1;
-  while (from > 0 && !furiganaMap.has(word.slice(0, from))) from--;
+  while (from > 0 && !isFront(from)) from--;
   return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
