@@ -169,7 +169,8 @@ async function readNative(root, profile) {
       parts.set(`package.json: ${at}`, value);
 
   const { build } = readJson(path.join(root, "eas.json"));
-  for (const [at, value] of flatten(build[profile]?.[PLATFORM] ?? {}))
+  if (!build[profile]) throw new Error(`eas.json in ${root} has no build profile "${profile}".`);
+  for (const [at, value] of flatten(build[profile][PLATFORM] ?? {}))
     parts.set(`eas.json: ${profile}.${PLATFORM}.${at}`, value);
   return { parts, linked };
 }
@@ -194,26 +195,16 @@ async function withTreeOf(commit, read) {
 const VERSION_FILE = "lib/version.ts";
 const numberIn = (text) => Number(text.match(/buildNumber:\s*(\d+)/)?.[1]);
 
-/** The number in the version file of a commit, or 0 where there is none. */
-function numberAt(commit) {
-  try {
-    return numberIn(git(["show", `${commit}:${VERSION_FILE}`])) || 0;
-  } catch {
-    return 0;
-  }
-}
-
 /**
- * The commit a build was made from: the last that raised the number to it. Build 24 was set,
- * taken back and set again, and a rollback from a later build lowers the number.
+ * The commit a build was made from: the last of those that release it, as build 24 was set, taken
+ * back and set again. `eas-release set` and a revert write the number too, but build nothing.
  */
 function commitOfBuild(number) {
-  // -S lists every commit where the string's count changed, newest first.
-  const search = ["log", "-S", `buildNumber: ${number},`, "--format=%H", "--", VERSION_FILE];
+  const search = ["log", "-S", `buildNumber: ${number},`, "--format=%H %s", "--", VERSION_FILE];
   return git(search)
     .split("\n")
-    .filter(Boolean)
-    .find((commit) => numberAt(commit) === number && numberAt(`${commit}^`) < number);
+    .map((line) => line.split(/ (.*)/))
+    .find(([, subject]) => subject?.startsWith(`chore: release Build ${number} `))?.[0];
 }
 
 async function main() {
@@ -229,7 +220,7 @@ async function main() {
   const releaseCommit = commitOfBuild(buildNumber);
   if (!releaseCommit) {
     fail([
-      `No commit sets \`buildNumber: ${buildNumber}\` in lib/version.ts.`,
+      `No commit "chore: release Build ${buildNumber} …" sets that number in lib/version.ts.`,
       "An OTA can only be verified against a build that was cut from a commit.",
       "Cut the native build first, or correct lib/version.ts.",
     ]);

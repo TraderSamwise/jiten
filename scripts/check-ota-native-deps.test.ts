@@ -53,12 +53,16 @@ const commit = (message: string) => {
   git("add", "-A");
   git("commit", "-q", "--no-verify", "--no-gpg-sign", "-m", message);
 };
-const check = () => {
-  const { status, stdout, stderr } = spawnSync("node", ["scripts/check-ota-native-deps.js"], {
-    cwd: root,
-    env,
-    encoding: "utf8",
-  });
+const check = (...nodeOptions: string[]) => {
+  const { status, stdout, stderr } = spawnSync(
+    "node",
+    [...nodeOptions, "scripts/check-ota-native-deps.js"],
+    {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    },
+  );
   return { status, said: stdout + stderr };
 };
 
@@ -78,17 +82,17 @@ beforeAll(() => {
   for (const name of ["expo-sharing", "expo-asset"])
     edit("yarn.lock", new RegExp(`\n"?${name}@[^\n]*(\n .*)+`), "");
   version(5, 0);
-  commit("build 5");
+  commit("chore: release Build 5 (testflight)");
   fs.writeFileSync(at("yarn.lock"), lock);
   // As happened with build 24: set, taken back, and set again after more native changes.
   version(6, 0);
   edit("app.config.js", "supportsTablet: true", "supportsTablet: false");
-  commit("build 6, too early");
+  commit("chore: release Build 6 (testflight)");
   version(5, 1);
-  commit("not yet");
+  commit('Revert "chore: release Build 6 (testflight)"');
   edit("app.config.js", "supportsTablet: false", "supportsTablet: true");
   version(6, 0);
-  commit("build 6");
+  commit("chore: release Build 6 (testflight)");
 });
 beforeEach(({ task }) => {
   root = path.join(folder, task.id);
@@ -170,6 +174,37 @@ it("refuses native changes and names each", () => {
     "plugins/new.js: new since build 5",
     "plugins/with-pod-deployment-target.js: changed since build 5",
   ]);
+});
+
+it("compares with the build, not with a return to its number", () => {
+  version(5, 2);
+  commit("chore: set version to 5.2");
+  edit("app.config.js", "supportsTablet: true,", "supportsTablet: true, entitlements: { a: 1 },");
+  version(6, 1);
+  commit("chore: set version to 6.1");
+
+  expect(check()).toEqual({ status: 1, said: expect.stringContaining("ios.entitlements.a: new") });
+});
+
+it("refuses if the linked packages cannot be listed, rather than leave them out", () => {
+  // What the fingerprint gives when Expo's command that lists them fails.
+  write(
+    "no-list.js",
+    `const real = require("expo/fingerprint");
+     const Module = require("module");
+     const load = Module._load;
+     const createFingerprintAsync = async (...args) => {
+       const { sources } = await real.createFingerprintAsync(...args);
+       return { sources: sources.filter(({ reasons }) => !/Autolinking/.test(reasons.join())) };
+     };
+     Module._load = (name, ...rest) =>
+       name === "expo/fingerprint" ? { createFingerprintAsync } : load(name, ...rest);`,
+  );
+
+  expect(check("--require", "./no-list.js")).toEqual({
+    status: 1,
+    said: expect.stringContaining("cannot be listed"),
+  });
 });
 
 it("refuses if it cannot read the app config, rather than find nothing in it", () => {
