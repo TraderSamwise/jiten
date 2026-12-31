@@ -590,7 +590,7 @@ Every tap in automatic mode, before and after, judged by the index:
 | the same, 4,000 other sentences   |       85.08% |      85.13% |    38 |    5 |              34 |
 | the books, 118,962 taps, no index |              |             |       |      |     517 changed |
 
-No tap changes its span. In the books あたり 辺り, いま 今 and わけ 訳 are most of it, and what is left of old spelling, しき of 正しき, goes from one
+No tap changes its span. Of 24,827 first words in kana one does, for the better, いまも in いまも目にあり, since 今 and not 居間 is its front. In the books あたり 辺り, いま 今 and わけ 訳 are most of it, and what is left of old spelling, しき of 正しき, goes from one
 wrong word to another. By the frequency of the words in Tatoeba, 362 readings are better first now and 119 worse, 49,600 occurrences for
 1,600.
 
@@ -2706,8 +2706,8 @@ The 11 are good either way, 7 of them いっしょに. Among the sentences witho
 - **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
   "a little" and たかがとぶ 鷹が "only", しまいに 姉妹に "in the end", and a name しずか or はるか with に is the adverb. ははは with a comma or a
   space behind it is laughter, though it may be 母は in a book for children. むくと has "abruptly" and not 剥くと.
-- **Not mended:** こころみに, てんで, たんと, あわや, いまも, つぎに, ためしに and ガチで are cut as before, as they look like なべに to the
-  dictionary. With the first words of Tatoeba put in kana つぎに and いまも are the most of them.
+- **Not mended:** こころみに, てんで, たんと, あわや, つぎに, ためしに and ガチで are cut as before, as they look like なべに to the
+  dictionary. With the first words of Tatoeba put in kana つぎに is the most of them. いまも is whole since 今 goes before 居間, see "Nouns in kana that score the same".
 - **Not taken:** what is a particle as well, ものを and ほどに.
 
 ### A verb on a stem lends its class
