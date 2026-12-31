@@ -481,6 +481,18 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
       };
 
+      const tellOfNoRoom = async () => {
+        const lacksRoom = withoutRoom.length > 0;
+        const wasTold = toldOfNoRoom.current;
+        toldOfNoRoom.current = lacksRoom;
+        if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
+          alert(
+            "Not enough room",
+            `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
+          );
+        }
+      };
+
       // Full dictionary upgrade (replaces mini DB)
       if (onWifi && !isFull && m?.url && !isReplacingDict.current) {
         try {
@@ -583,7 +595,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         await takeCourse();
       };
       await takeCourse();
-      if (isCourseAlone) return failed;
+      if (isCourseAlone) {
+        // Without a word on the others, which had no turn.
+        if (withoutRoom.length > 0) await tellOfNoRoom();
+        // The rest is still to come, if there was a return to the app meanwhile: perhaps on Wi-Fi.
+        return true;
+      }
 
       // Audio download first (smaller, immediately useful). With packs a page takes what it plays,
       // and a file that is there from before was opened with the others.
@@ -618,15 +635,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         const untold = takeUntold();
         if (untold.length > 0) alert("Download not stored", untold.join("\n"));
       }
-      const lacksRoom = withoutRoom.length > 0;
-      const wasTold = toldOfNoRoom.current;
-      toldOfNoRoom.current = lacksRoom;
-      if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
-        alert(
-          "Not enough room",
-          `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
-        );
-      }
+      await tellOfNoRoom();
       // An update meanwhile put a small one in the place of the full one.
       const lacksCourse =
         couldTakeCourse &&
