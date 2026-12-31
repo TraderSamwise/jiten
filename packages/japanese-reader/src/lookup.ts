@@ -74,6 +74,14 @@ import {
   type Usage,
 } from "./usage";
 import {
+  fullSpelling,
+  isByFullSpelling,
+  isNounInstead,
+  isOnlyShort,
+  nounsEndingIn,
+  withoutShortRivals,
+} from "./short-okurigana";
+import {
   beginsInsideSoreNi,
   beginsWithEnding,
   isCry,
@@ -240,7 +248,8 @@ function entriesADragMayAnswer(
   const after = onPage.slice(word.length);
   if (isSeveralWordsHere(word, before, after)) return [];
   return entriesMeantHere(word, entries, before, after).filter(
-    (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
+    (entry) =>
+      (!isOnlyShort(word) && !neverInflects(entry)) || entryAdmitsTapInflection(candidate, entry),
   );
 }
 
@@ -1039,6 +1048,35 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
 
 type LookupWord = (word: string) => Promise<ReaderDictEntry[]>;
 
+/** Whether what looks like a form of a short spelling ends a noun: 宗教って is no form of 教る. */
+async function isEndOfNoun(
+  candidate: Pick<TapCandidate, "word" | "reasons">,
+  before: string,
+  onPage: string,
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  if (isNounInstead(candidate, before, onPage)) return true;
+  for (const noun of nounsEndingIn(candidate.word, before, onPage)) {
+    if ((await lookupOnce(noun)).length > 0) return true;
+  }
+  return false;
+}
+
+async function withoutNouns(
+  candidates: TapCandidate[],
+  before: string,
+  onPage: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate[]> {
+  const kept: TapCandidate[] = [];
+  for (const candidate of candidates) {
+    const isShort = fullSpelling(candidate.word) !== null;
+    if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
+    kept.push(candidate);
+  }
+  return kept;
+}
+
 /**
  * `deinflect` finds 行う at 行った before 行く, see `commonerFirst`. 話している is the common verb 話す, and
  * not 話 with する, which 話 is not listed with. こうしている stays 斯う, as 抗す is rare.
@@ -1066,6 +1104,14 @@ async function inOrderOfUse(
     if (used) usage.set(candidate, used);
     if (used && likeliest.common && !viaSuru) commonVerbs.add(candidate);
   }
+  const listed = new Set(usage.keys());
+  if (candidates.some(({ word }) => fullSpelling(word))) {
+    for (const candidate of candidates) {
+      // Not しらない, 知らない, for 始らない with its kanji in kana.
+      if (candidate.reasons.length > 0 || candidate.spelledKanji) continue;
+      if ((await lookupOnce(candidate.word)).length > 0) listed.add(candidate);
+    }
+  }
   const kept = withoutImpossibleForms(
     candidates.filter((candidate) => commonVerbs.has(candidate) || nounsWithSuru.has(candidate)),
     (candidate) => ({
@@ -1076,7 +1122,9 @@ async function inOrderOfUse(
     }),
   );
   return commonerFirst(
-    candidates.filter((candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate)),
+    withoutShortRivals(candidates, (candidate) => listed.has(candidate)).filter(
+      (candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate),
+    ),
     (candidate) => usage.get(candidate) ?? null,
   );
 }
@@ -1354,6 +1402,13 @@ export async function okuriganaStartsForTap(
   return findOkuriganaStarts(text, tapOffset, prefetch, lookupOnce);
 }
 
+interface UndoneWord {
+  word: string;
+  reasons: string[];
+  entryMask: number;
+  viaSuru: boolean;
+}
+
 /**
  * Positions where a candidate would begin inside a word rather than at one.
  *
@@ -1373,13 +1428,14 @@ async function findOkuriganaStarts(
   const earliest = Math.max(1, tapOffset - 14 - MAX_OKURIGANA);
   const tails: {
     first: number;
-    ends: { end: number; words: { word: string; viaSuru: boolean }[] }[];
+    head: number;
+    ends: { end: number; words: UndoneWord[] }[];
   }[] = [];
   for (let first = earliest; first <= tapOffset; first++) {
     if (!isKanaChar(text[first]) || !isKanjiChar(text[first - 1])) continue;
     let head = first - 1;
     while (head > 0 && isKanjiChar(text[head - 1])) head--;
-    const ends: { end: number; words: { word: string; viaSuru: boolean }[] }[] = [];
+    const ends: { end: number; words: UndoneWord[] }[] = [];
     for (let end = first; end < text.length && end < first + MAX_OKURIGANA; end++) {
       if (!isKanaChar(text[end])) break;
       ends.push({
@@ -1397,11 +1453,13 @@ async function findOkuriganaStarts(
           )
           .map((candidate) => ({
             word: candidate.word,
+            reasons: candidate.reasons,
+            entryMask: candidate.entryMask,
             viaSuru: candidate.reasons.includes(SURU_NOUN_REASON),
           })),
       });
     }
-    if (ends.length > 0) tails.push({ first, ends });
+    if (ends.length > 0) tails.push({ first, head, ends });
   }
   if (tails.length === 0) return new Set();
 
@@ -1409,13 +1467,20 @@ async function findOkuriganaStarts(
     tails.flatMap((tail) => tail.ends.flatMap((option) => option.words.map((w) => w.word))),
   );
   const starts = new Set<number>();
-  for (const { first, ends } of tails) {
+  for (const { first, head, ends } of tails) {
     // Longest first: the word decides how far its own tail runs, and taking the
     // shortest would leave the rest of the tail open to a span that cuts in.
     for (const { end, words } of [...ends].reverse()) {
       let inflects = false;
-      for (const { word, viaSuru } of words) {
-        const entries = await lookupOnce(word);
+      for (const candidate of words) {
+        const { word, viaSuru } = candidate;
+        if (await isEndOfNoun(candidate, text.slice(0, head), text.slice(head), lookupOnce))
+          continue;
+        let entries = await lookupOnce(word);
+        // 始て is no form of 始る, and its て a word of its own.
+        if (isOnlyShort(word)) {
+          entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        }
         if (entries.some((entry) => entryInflects(entry) || (viaSuru && entryTakesSuru(entry)))) {
           inflects = true;
           break;
@@ -1633,8 +1698,9 @@ async function spanCutsAWord(
   }
   if (words.length === 0) return false;
   const found = await lookupMany([...new Set(words)]);
-  for (const entries of found.values()) {
-    if (entries.some((entry) => entry.common)) return true;
+  for (const [word, entries] of found) {
+    // 明す, 明かす, does not cut the name 千明 in 千明すごい.
+    if (entries.some(({ common, kanji }) => common && !isByFullSpelling(word, kanji))) return true;
   }
   return false;
 }
@@ -1743,7 +1809,11 @@ async function lookupWordsOfSelection(
     readingBehindTime(prefix, trimmed[0]) && isParticleBehindSuffix(trimmed.slice(1));
   const isOneWord =
     [...trimmed].length >= 2 && !isSuffixOfTime && !isSeveralWordsHere(trimmed, prefix, suffix);
-  const found = isOneWord ? await lookupOnce(trimmed) : [];
+  const asWritten = { word: trimmed, reasons: [] };
+  const isPartOfNoun =
+    fullSpelling(trimmed) !== null &&
+    (await isEndOfNoun(asWritten, prefix, trimmed + suffix, lookupOnce));
+  const found = isOneWord && !isPartOfNoun ? await lookupOnce(trimmed) : [];
   const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
@@ -1803,7 +1873,11 @@ async function lookupWordsOfSelection(
           if (selEnd > suruStart) onResult(split.suru);
           return;
         }
-        const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
+        const [front, onPage] = [expanded.slice(0, start), expanded.slice(start)];
+        const candidates = await inOrderOfUse(
+          await withoutNouns(deinflect(substr), front, onPage, lookupOnce),
+          lookupOnce,
+        );
 
         let best: LookupResult | null = null;
         let bestScore = Number.NEGATIVE_INFINITY;
@@ -1863,7 +1937,10 @@ async function lookupWordsOfSelection(
 
   // Try deinflecting the full selected text
   const isForm = !runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
-  const fullCandidates = isForm ? await inOrderOfUse(deinflect(trimmed), lookupOnce) : [];
+  const forms = isForm
+    ? await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce)
+    : [];
+  const fullCandidates = await inOrderOfUse(forms, lookupOnce);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
     const entries = entriesADragMayAnswer(
@@ -2117,7 +2194,10 @@ async function findFirstWord(
         split.word.matchedText.length < selected ? [split.word, split.suru] : [split.word];
       return { results: parts.filter(isNew), matchLength: substr.length };
     }
-    const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
+    const candidates = await inOrderOfUse(
+      await withoutNouns(deinflect(substr), before, text, lookupOnce),
+      lookupOnce,
+    );
 
     // Try all candidates for this substring length, prefer common entries
     let best: LookupResult | null = null;
@@ -2228,7 +2308,11 @@ async function findBoundaryWord(
         const results = startsInWord ? [split.word, split.suru] : [split.suru];
         return { results, selectionCharsConsumed };
       }
-      const candidates = await inOrderOfUse(deinflect(substr), lookupOnce);
+      const [front, onPage] = [combined.slice(0, start), combined.slice(start) + behind];
+      const candidates = await inOrderOfUse(
+        await withoutNouns(deinflect(substr), front, onPage, lookupOnce),
+        lookupOnce,
+      );
 
       let best: LookupResult | null = null;
       let bestScore = Number.NEGATIVE_INFINITY;
@@ -2707,7 +2791,10 @@ async function tapOnce(
 
     const countStarts: number[] = [];
     for (const { start, substr, candidates: unordered } of spans) {
-      const candidates = await inOrderOfUse(unordered, lookupOnce);
+      const candidates = await inOrderOfUse(
+        await withoutNouns(unordered, text.slice(0, start), text.slice(start), lookupOnce),
+        lookupOnce,
+      );
       // Candidates are ordered literal-first, so the span as written has always
       // been asked about by the time a deinflected reading of it is scored.
       let entriesAsWritten: ReaderDictEntry[] = [];

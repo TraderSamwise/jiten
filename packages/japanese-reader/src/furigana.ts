@@ -43,6 +43,7 @@ import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
+import { fullSpelling, isNounInstead, withoutShortRivals } from "./short-okurigana";
 import {
   bareKunReadings,
   commonerFirst,
@@ -66,6 +67,7 @@ import {
   classifyReaderReadingPattern,
   characterBehind,
   textOfLineBefore,
+  BREAKS_LINE,
   decodeHtmlEntities,
   escapeHtmlText,
   type ReaderReadingPattern,
@@ -227,6 +229,8 @@ interface WordMatch extends DictMatch {
   /** The same among the entries with this reading, 二時 as にじ and not ふたとき. Null if none has it. */
   readAs: (kana: string) => DictMatch | null;
   endsCount: boolean;
+  /** Of a short spelling, 重る for 重なる: what the dictionary has for the spelling itself, おもる. */
+  asListed?: WordMatch | null;
 }
 
 interface CounterMatch {
@@ -314,7 +318,11 @@ async function batchLookup(
   // Phase A: Find which search words exist in the kanji table
   const wordToEntryIds = new Map<string, number[]>();
   const asWritten = [...searchWords, ...searchWords.flatMap(wordsInFront)];
-  const allWords = [...new Set(asWritten.flatMap((word) => [word, wordInNewForms(word) ?? word]))];
+  const allWords = [
+    ...new Set(
+      asWritten.flatMap((word) => [word, wordInNewForms(word) ?? word, fullSpelling(word) ?? word]),
+    ),
+  ];
 
   for (let i = 0; i < allWords.length; i += BATCH_SIZE) {
     const batch = allWords.slice(i, i + BATCH_SIZE);
@@ -329,9 +337,12 @@ async function batchLookup(
     }
   }
 
-  /** 讀者 is in the dictionary as 読者, and 學校 as it is. */
-  const listedAs = (word: string) =>
-    wordToEntryIds.has(word) ? word : (wordInNewForms(word) ?? word);
+  /** 讀者 is in the dictionary as 読者, and 學校 as it is. 集る is たかる too, but 集まる is meant. */
+  const listedAs = (word: string) => {
+    const full = fullSpelling(word);
+    if (full && wordToEntryIds.has(full)) return full;
+    return wordToEntryIds.has(word) ? word : (wordInNewForms(word) ?? word);
+  };
 
   const allIds = new Set<number>();
   for (const ids of wordToEntryIds.values()) {
@@ -516,18 +527,18 @@ async function batchLookup(
     return bestMatch && { ...bestMatch, asWritten: bestNoun?.match };
   };
 
-  for (const written of searchWords) {
-    const word = listedAs(written);
+  const matchFor = (written: string, word: string): WordMatch | null => {
     const onPage = <Match extends DictMatch | null | undefined>(match: Match): Match =>
       match && word !== written && match.kanjiForm === word
         ? { ...match, kanjiForm: written, asWritten: onPage(match.asWritten) }
         : match;
-    const entries = withoutWordAndParticle(word, entriesOf(word), entriesOf);
+    const listed = (wordToEntryIds.get(word) ?? []).map(spelledAs);
+    const entries = withoutWordAndParticle(word, listed, entriesOf);
     const kunReadings = kunReadingsByLiteral.get(word);
     const loneWord = kunReadings && wordOfLoneKanji(entries, word, kunReadings);
     const ids = (loneWord ? [loneWord] : entries).map(({ id }) => id);
     const best = bestMatchOf(word, ids);
-    if (!best) continue;
+    if (!best) return null;
     const withEnding = (candidate: SearchWord) => {
       // Any noun can stand before する, so the usual one is meant there too. A noun has no class.
       const isNoun = (id: number) =>
@@ -541,7 +552,15 @@ async function batchLookup(
         ids.filter((id) => entryKana.get(id)?.includes(kana)),
       );
     const endsCount = entries.some((entry) => entry.common && !isTail(entry));
-    result.set(written, { ...onPage(best), withEnding, readAs, endsCount });
+    return { ...onPage(best), withEnding, readAs, endsCount };
+  };
+
+  for (const written of searchWords) {
+    const word = listedAs(written);
+    const match = matchFor(written, word);
+    if (!match) continue;
+    const isShort = word === fullSpelling(written);
+    result.set(written, isShort ? { ...match, asListed: matchFor(written, written) } : match);
   }
 
   return result;
@@ -985,9 +1004,18 @@ export async function resolveFuriganaBatch(
         return [{ ...candidate, found: listed, isForm: true }];
       }
       const found = listed.withEnding(candidate) ?? listed;
-      return [{ ...candidate, found, isForm: takesEnding(found.typeMask, candidate) }];
+      const isForm = takesEnding(found.typeMask, candidate);
+      // 重た of 重たい is no form of 重る, 重なる, and 始て none of 始る.
+      if (!isForm && listed.asListed !== undefined) {
+        return listed.asListed ? [{ ...candidate, found: listed.asListed, isForm }] : [];
+      }
+      return [{ ...candidate, found, isForm }];
     });
-    const possible = withoutImpossibleForms(candidates, ({ found, isForm, reasons, guessed }) => ({
+    const ofWords = withoutShortRivals(
+      candidates,
+      ({ reasons, found, isForm }) => reasons.length === 0 || (isForm && found.typeMask !== 0),
+    );
+    const possible = withoutImpossibleForms(ofWords, ({ found, isForm, reasons, guessed }) => ({
       takesEnding: isForm,
       inflects: found.typeMask !== 0,
       steps: reasons.length,
@@ -1020,8 +1048,13 @@ export async function resolveFuriganaBatch(
       }
     }
 
+    // 明す, 明かす, cuts neither a phrase nor the name 千明 in 千明すごい, but 重る is おもる too.
+    const isListedCommon = (word: string, match: DictMatch) =>
+      fullSpelling(word) ? !!lookupMap.get(word)?.asListed?.common : match.common;
     const isCommonWord =
-      bestWordMatch?.match.common && bestWordMatch.deinflectedWord === surface ? true : undefined;
+      bestWordMatch?.deinflectedWord === surface && isListedCommon(surface, bestWordMatch.match)
+        ? true
+        : undefined;
     const count = counts.get(surface);
     // 十分 is じゅうぶん, and 四分 in kanji a quarter as often as four minutes.
     const isOtherWord =
@@ -1173,10 +1206,16 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
+    if (!useName && bestWordMatch && fullSpelling(bestWordMatch.deinflectedWord)) {
+      entry.shortSpelling = bestWordMatch.deinflectedWord;
+    }
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
       ({ word, reasons, found, isForm }) =>
-        isForm && found.common && found.typeMask !== 0 && isClearlyVerbForm(word, reasons),
+        isForm &&
+        isListedCommon(word, found) &&
+        found.typeMask !== 0 &&
+        isClearlyVerbForm(word, reasons),
     );
     if (isVerbForm) entry.isVerbForm = true;
     resolved.set(surface, entry);
@@ -1720,6 +1759,12 @@ export function applyFuriganaToHtml(
         if (isConcerned && !standsBetween(before, surface, textBehind, entry, furiganaMap))
           continue;
 
+        if (entry.shortSpelling) {
+          const word = entry.shortSpelling;
+          const form = { word, reasons: word === surface ? [] : ["inflected"] };
+          if (isNounInstead(form, textOfLineBefore(html, at), textOfLineFrom(html, at))) continue;
+        }
+
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
           continue;
         }
@@ -1841,6 +1886,16 @@ function visibleTextBefore(html: string, at: number): string {
     .slice(Math.max(0, near.search(/<(p|div)[ >](?!.*<(p|div)[ >])/s)))
     .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "")
     .slice(-LONGEST_NUMBER);
+}
+
+/** The start of the text from `at` on its line. */
+function textOfLineFrom(html: string, at: number): string {
+  const near = html.slice(at, at + 200);
+  const tags = [...near.matchAll(/<\/?([a-z][a-z0-9]*)/gi)];
+  const end = tags.find(([, name]) => BREAKS_LINE.test(name))?.index;
+  return decodeHtmlEntities(
+    near.slice(0, end).replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]*>?/gi, ""),
+  );
 }
 
 /** What stands behind a count and is read by it, 生 せい in 6年生. */
