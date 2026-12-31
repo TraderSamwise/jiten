@@ -12,6 +12,8 @@ const LONGEST_TAIL = 7;
  */
 const UNKNOWN_WORD = 12;
 const UNKNOWN_INSIDE = 15;
+/** What a conjunction, particle or expression of the dictionary costs at most, counted or not: または and てもいい. */
+const PHRASE = 8;
 /** How much dearer a division has to be with the answer than without. */
 const MARGIN = 3;
 /**
@@ -27,14 +29,15 @@ function isLetterWord(text: string, at: number): boolean {
 }
 
 let costs: Map<string, number> | undefined;
-function costOf(form: string): number | undefined {
-  costs ??= new Map(
+/** Unpacks the table, which the first tap would have to wait for. */
+export function prepareWordCosts(): Map<string, number> {
+  return (costs ??= new Map(
     FORMS_BY_COST.split("\n").flatMap((line, step) =>
       line.split(" ").map((known): [string, number] => [known, step / COST_STEPS]),
     ),
-  );
-  return costs.get(form);
+  ));
 }
+const costOf = (form: string) => prepareWordCosts().get(form);
 
 const kindOf = (letter: string) =>
   /[ァ-ヺー]/.test(letter) ? "katakana" : /[0-9０-９]/.test(letter) ? "digit" : "sign";
@@ -114,26 +117,30 @@ export function makeWordBoundaries(text: string) {
         !isLetterWord(text, from),
     );
   };
-  /** Whether a span begins inside a word, or ends inside one that begins in it. */
-  const crosses = (start: number, end: number) => {
+  const endsInside = (start: number, end: number) => {
     divideOnce();
-    const isAcross =
-      beginsInside(start) || words.some(([from, to]) => start < from && from < end && end < to);
-    return isAcross && !isUnsure(start, end);
+    // なんだ of なんだろう and あった of あったろう end before the ろう, where the index has だろう and たろう.
+    if (/[ただ]/.test(text[end - 1]) && text.startsWith("ろう", end)) return false;
+    return words.some(([from, to]) => start < from && from < end && end < to);
   };
+  /** Whether a span begins inside a word, or ends inside one that begins in it. */
+  const crosses = (start: number, end: number) =>
+    (endsInside(start, end) || beginsInside(start)) && !isUnsure(start, end);
   /** Whether a span is several words, ふう|は. */
   const joins = (start: number, end: number) => words.some(([from]) => start < from && from < end);
   const last = (part: string) => divide(part).cost[part.length];
-  const asOneWord = (start: number, end: number) => {
+  const asOneWord = (start: number, end: number, isPhrase: boolean) => {
     const span = text.slice(start, end);
+    if (isPhrase) return Math.min(last(span), PHRASE);
     if (beginsInside(start)) return costOf(span) ?? UNKNOWN_INSIDE;
     return Math.min(last(span), UNKNOWN_WORD);
   };
-  const isCut = (start: number, end: number): boolean => {
+  /** Whether an answer in kana is no word here. `isPhrase` where the dictionary has it as a conjunction or expression. */
+  const isCut = (start: number, end: number, isPhrase = false): boolean => {
     if (end - start < 2 || !/^[ぁ-ゖー]+$/.test(text.slice(start, end))) return false;
     if (!crosses(start, end)) return false;
     const whole = divideOnce();
-    const withAnswer = whole.cost[start] + asOneWord(start, end) + last(text.slice(end));
+    const withAnswer = whole.cost[start] + asOneWord(start, end, isPhrase) + last(text.slice(end));
     return withAnswer - whole.cost[text.length] > MARGIN;
   };
   return { isCut, isPart, crosses, joins };

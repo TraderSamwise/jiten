@@ -3055,6 +3055,14 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
   return known;
 }
 
+/** Whether an answer is a conjunction, particle or expression as it is written in kana: または, てもいい, このため. */
+function isPhraseAsWritten({ deinflectReasons, entries }: LookupResult): boolean {
+  return (
+    deinflectReasons.length === 0 &&
+    entries.some((entry) => isFunctionWord(entry) && (entry.common || isWrittenInKana(entry)))
+  );
+}
+
 /**
  * What `smartLookupWithOffset` finds before it asks the next character. An answer that is cut out of the words of the
  * page is refused and the next one taken, and kept only if there is no other.
@@ -3076,7 +3084,8 @@ async function tapOnce(
   for (let found = first; found.length > 0; found = await walk()) {
     const { matchStart = tapOffset, matchedText } = found[0];
     const end = matchStart + matchedText.length;
-    if (found === first && !boundaries.isCut(matchStart, end)) return found;
+    if (found === first && !boundaries.isCut(matchStart, end, isPhraseAsWritten(found[0])))
+      return found;
     if (found !== first && !boundaries.crosses(matchStart, end)) {
       // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.
       const isDoubtful =

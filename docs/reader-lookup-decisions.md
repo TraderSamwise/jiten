@@ -3724,7 +3724,7 @@ five have another wrong answer, 開く on こう in マアこうなんですよ 
 The last letters of a word made another one with そう, どう or こう behind it: 理想 out of なり|そう, 思想 out of 合格し|そう, 出す out of 病気だ|そうだ, 尼僧 out of たしかに|そう, 塗装 out of きっと|そう, 移動 out of いったい|どう. In Tatoeba and the books そう, どう and こう stand 11,565 times behind a letter of kana. Most
 of the faults were not adverbs but the そう of appearance and hearsay.
 
-**Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of eleven parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
+**Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
 
 | Answer that began on the last letters, in all its forms | Mended | Example                      |
 | ------------------------------------------------------- | -----: | ---------------------------- |
@@ -3749,6 +3749,48 @@ it finds とぶ in みかんとぶどう and のり in わたしのりそう. Le
 **Accepted**, all in kana: 競う in みんなできそう and 力いっぱいきそう, 消そう without を in いまけそうか, where 化粧 was the answer, 内装 in 新しいないそう, and 体操 in names, おにぎりたいそうだ.
 
 **Still wrong, as before:** 妄想, 猛攻 and 艨艟 in もうそう, もうこう and もうどう (25 places), as もう itself is the word there. 履く in それはこうして, で候 in 自分でそう, 待たす in またそう and 蓮 in 彼はそうして, where the letter is a particle. 姉妹 for しまい in 忘れてしまいそうだ.
+
+### An answer that is cut out of the words of the page is refused
+
+Letters of two words taken as one were the largest fault of taps, 10 in 1,000 in Tatoeba and about 31 in the books (JTN-285): しょうが 生姜 out of でしょう|が, たこ 凧 out of した|こと, そうい 相違 out of そう|いって. The dictionary has all of these words, so it cannot tell. How
+often each is seen can (JTN-288, 2026-12-31).
+
+**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,668 forms in kana, made by `yarn build:word-costs`). If the cheapest
+division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
+
+- **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and never one letter of a word. Without either the old answer stays.
+- **A word that was not counted is not refused for that.** It costs 12 at most, and 15 where it begins inside another word, め of だめだった. A conjunction, particle or expression that the dictionary has as common or as written in kana costs 8, または, てもいい and このため. Adverbs are not among them:
+  with them なお comes back in お城のような|お住居.
+- **A division that leaves a letter over proves nothing**, こわくない in ど|こ|わ|くない. There is a word that was not counted.
+- **Endings are no cut**: たち behind a kanji, ない of くれない, and なんだ and あった before ろう.
+
+**Judged blind.** 90 books of Aozora were drawn from its list, half of them for children, none used before. In 88 of them 300 of 20,516 taps on kana changed. A reviewer who knew nothing of the change was shown 150 of the places with both answers in random order:
+
+| in 1,000 taps on kana           | better | worse | together |
+| ------------------------------- | -----: | ----: | -------: |
+| stories for children, 75 places |   13.5 |   1.7 |    +11.8 |
+| novels, 75 places               |   12.5 |   0.7 |    +11.7 |
+| Tatoeba, by its index, 19,819   |    4.1 |   0.2 |     +3.9 |
+
+The new answer is the better one in 132 places, the old one in 12, and 6 are even. 107 answers were wrong and are right, 6 were right and are wrong. Four of those were なんだろう, あったろう and どうしたろう, which are mended since; without that rule they would be in the table too. Of the 130 sentences that the reviewer wrote before, 100 were right and 102 are, with none lost.
+`yarn check:tap-consistency` goes from 99.0 to 99.3 % in automatic mode.
+
+**Words that were not counted** were tapped where they stand in the books: 4,532 taps on 1,600 words, and 1,431 on the letters beside them. 240 and 19 change. Nearly all are cuts. No sound word and no other word with a meaning of its own is lost.
+
+**Parts of `LAST_LETTERS` are gone**: those that changed no tap and no drag at up to 80 places of the books each, ほんとに|そう, ちょっと|こう, みんな|そう, なんか|こう, よさ|そう, のだ|そう, うま|いそう and なか|なかそう. The rest stays, and all of `SECOND_LETTER`. A drag asks `runsAcrossWords` in places where the veto is not asked, and し|そう and
+から|そう are two whole words of the division, which it does not refuse.
+
+**Accepted:**
+
+- 太鼓 in たいことは is たい and こと, as 蛸 in 海でたことあそんだ is たこ and こと, and 癌 in からだのがんだ is が and んだ.
+- よく in よくうたいます, where うたう was not counted, is よ. Any verb that is seldom written in kana can do that to the word before it.
+- うち in もうちっと is も, and かや 蚊帳 is the answer in つもりかや.
+- 体 stands again in あの辺からだろう, for the sake of なんだろう.
+
+**What it does not see:** two whole words read as one, 思想 for し|そう, and a word in kana whose homonym is shown. Nor do the marks of saved words and the furigana ask it, as they never asked `runsAcrossWords`. Of the 294 places that changed in Tatoeba and the books, a saved word was marked where the tap answers it in 82 before and in
+116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
+
+**Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
@@ -5695,6 +5737,9 @@ extension are load-bearing — DP regressed 若い → くもる and 姿勢 → 
 DP-snapping kana runs took tap consistency from 97.6% to 88.3% (measured
 against the gate as it stood then).
 
+**A division by word counts was taken later, but only to refuse an answer** (JTN-288, "An answer that is cut out of the words of the page is
+refused"). It never chooses the word itself, which is what lost 若い and 姿勢 here.
+
 ### Tuning the kana-only suffix penalty
 
 Claimed as the cause of a むくれている misparse and falsified: varying it 30/15/0
@@ -6389,7 +6434,8 @@ anywhere near it there is nothing local to say so — JMdict tags the right side
 `prt` often enough to be suggestive but not reliably. Ruling these out needs part-of-speech and
 connection costs across the whole line, i.e. an analyzer. Leaving the last 2.1%.
 Since then the ones where a particle is left behind the cut word are mended, see "A tap does not
-answer with the end of the word before it".
+answer with the end of the word before it". Most of the rest is mended without an analyzer, see "An answer that is
+cut out of the words of the page is refused".
 
 ## Not a bug
 
