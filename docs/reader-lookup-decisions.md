@@ -2949,8 +2949,7 @@ ends behind it. Most were right, 至る所, 養成所 and 五月のなかば. Th
 The new conditions themselves were checked the same way: of 2,084 places where one of them applies, as varied as the texts have them, 649 answers changed. All were read. Two were worse, それですっかり and
 あとですっかり, and are mended, and a reader found five more, おととい|うちに, 母がある時こう言った, お加減 in kana, うそのように behind も and いからーめん, mended too.
 
-**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. **Left:** かお in 人達だかおわかり, のけ in 物のけ,
-のに in クラスのものについていけない and ものを in ものをもって.
+**Accepted:** なかま 仲間 behind の and before で, クラスのなかまで遊ぶ, is なか and まで, as in all five places that the texts have. ここんところ has 古今, and had ここんとこ. **Left:** かお in 人達だかおわかり, のけ in 物のけ and ものを in ものをもって.
 
 ### An expression does not begin with the suffix of the word in front
 
