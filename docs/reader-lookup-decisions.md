@@ -2831,8 +2831,8 @@ What counts as ない and ある is a list of how their forms begin, `NAI_OR_ARU
 In all texts 278 places change, and all were read: none is worse, and あの人見たことある is no better. Of 120 sentences that somebody wrote without knowing the rule 25 change,
 and no tap is worse. The third case was added after they were judged, and mends one of them.
 
-**たこ and names in いこ stay nouns where no verb or adjective can end** (`NOUN_IN_KO`): た, かい, だい, まい and たい at the start, behind a mark or a particle, and あい, えい, けい, せい, てい,
-めい and れい anywhere. たことは海の生き物だ, けいことは友達だ, かいことは虫だ. In 2,706 places with たこと and 971 with いこと before は, も, が, ない or ある in all texts, た and い never stand so. A noun behind an adjective is not told, 赤いたことは違う. けいこ is 稽古 there, as in けいこは笑った, where the name had shown on its first letter.
+**たこ and names in いこ stay nouns where hardly a verb or adjective ends** (`NOUN_IN_KO`): た, かい, だい, まい and たい at the start, behind a mark or a particle, and あい, えい, けい, せい, てい,
+めい and れい anywhere. たことは海の生き物だ, けいことは友達だ, かいことは虫だ. In 2,706 places with たこと and 971 with いこと before は, も, が, ない or ある in all texts, た and い never stand so. A noun behind an adjective is not told, 赤いたことは違う, and 重たい in kana and some dialect are taken for a noun, おもたいこともある and でけいことは. けいこ is 稽古 there, as in けいこは笑った, where the name had shown on its first letter.
 
 **Accepted:** 寒いとこない is とこ and ない, also where it means 来ない, as kana does not tell. So are 連絡しないとこない and あなたとこなければよかった. So is こないだ before って and け, あなたとこないだって, and こなし where nothing or に, で, の or だ follows, すいすいとこなし、, as いいとこなし、 looks the same. And on the と of あんことあったかいお茶 a tap finds こと. A drag over とない alone, 二度[とない], finds 摂る before 都内, both wrong.
 
