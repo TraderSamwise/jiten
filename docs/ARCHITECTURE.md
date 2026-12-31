@@ -2173,7 +2173,7 @@ There are two types of dictionary updates:
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Version 28, which empties the columns of the course, is one of these. Run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, and 29, which adds `jlpt_list_level`, are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2206,18 +2206,29 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**The dictionary after 28 has to read the list again.** Version 28 is [the course file](#the-course-file) alone, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+**A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
-**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
+- The old level 2 became N3 and N2. A kanji of it is N3 if it is in a common N5 word, or in four or more common words of N5 to N3, else N2.
+- The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
+- Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
-| Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
-| ------------------------------ | --: | --: | --: | --: | --: |
-| published, version 23          | 629 | 551 | 570 | 262 | 124 |
-| the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
-| the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
+Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). Lists that are made already keep their words, and get only [what is studied in them](#built-in-lists).
+
+**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words of the new list below, and over 4,999 instead of 1,022 with N1.
+
+**The dictionary after 29 has to read the list again.** Versions 28, [the course file](#the-course-file), and 29 do not, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+
+**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
+
+| Kanji                          |  N5 |  N4 |  N3 |  N2 |   N1 |
+| ------------------------------ | --: | --: | --: | --: | ---: |
+| published, version 23          | 629 | 551 | 570 | 262 |  124 |
+| the new list, all spellings    | 570 | 422 | 733 | 281 |  130 |
+| the new list, common spellings | 456 | 359 | 769 | 364 |  188 |
+| `jlpt_list_level`              | 103 | 181 | 436 | 361 | 1055 |
 
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
-- **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
@@ -2315,7 +2326,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 
 > **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
 
-**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level and no origin for a kanji. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 19 and 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 28](#jlpt-levels).
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level and no origin for a kanji. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 19 and 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 29](#jlpt-levels).
 
 - **`migrate:dict` needs `dictionary-course.db`** in `assets/`, as step 28 compares it before it takes the course out of the dictionary. Take the published file: a build from scratch does not make one.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
