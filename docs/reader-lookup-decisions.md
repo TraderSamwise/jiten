@@ -5654,7 +5654,7 @@ sentences of Tatoeba and the books they stand 2,394 times, and one is the noun, 
 - **The marks of saved words**, with all of N5 to N1 saved, gain 1,256 in those sentences and lose one, なら in 君ならそうはしない. The page is the same.
 - **村上さん is no 上さん** "landlady", nor are 井上さん and 父上さん (`isSeveralWordsHere`). Every tap on さん had it, but not before が, where 参賀 was
   in its way. In the books and Tatoeba 上さん stands behind a kanji 16 times and is never the landlady, who is お上さん or 家の上さん.
-- **Accepted:** 内儀さんが帳場 has 参賀帳 on さ and ん. 元手, 門出 and 駿河 in kana are the last answer of a drag, and none of a tap.
+- **Accepted:** 内儀さんが帳場 has 参賀帳 on さ and ん. The は of 切り揚げそうにしては has にしては. 元手, 門出 and 駿河 in kana are the last answer of a drag, and none of a tap.
 - **Still wrong, before and after:** そうはしない has 右派, 幸せそうにしている has 世相, and a drag over さんが in 田中さんがいる has 三界.
 
 **Measured and not built.** A general rule for a word and a particle, for rare nouns, in Tatoeba with its words put in kana: 3,973 places won, 83 lost,
