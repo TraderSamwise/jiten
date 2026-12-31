@@ -3023,7 +3023,8 @@ async function tapOnce(
       return !(await hasFormOf(
         span,
         (entry, form) =>
-          isPhraseOrParticle(entry) ||
+          // 意に沿う is none in きれいにそうじする.
+          (isPhraseOrParticle(entry) && (word.front === start || isWrittenInKana(entry))) ||
           (!isSureOfFront &&
             span.length > 2 &&
             form.word === span &&

@@ -223,11 +223,11 @@ export function isParticleBehindNoun(text: string, at: number): boolean {
 /**
  * Words that end in kana, and what comes behind them is mostly a particle: はず|は, つもり|は, とき|は, そう|に. Behind each
  * of them taps were wrong in Tatoeba, see reader-lookup-decisions.md; a noun with kanji, 香り, is asked of the
- * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ちょっと|き, ま|だけが,
+ * dictionary instead. Besides these the の of するのは, the く of うまくは, 二つ and へとへと. ふと|きがつく, ま|だけが,
  * ころ|ころと and いま|まにあう are none of them.
  */
 const WORDS_BEFORE_PARTICLE =
-  "はず|つもり|(?<!っ)とき|(?<!ろ)ところ|まま(?!にあ)|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
+  "はず|つもり|(?<=^|[^\\p{L}]|[うくぐすつぬぶむるいただなの])とき|(?<!ろ)ところ|まま(?!にあ)|そう|(?<!ま)だけ|まで|より|から|など|きれい|いっぱい|どちら|ずぶぬれ|っぱなし";
 const WORD_BEFORE_PARTICLE = new RegExp(
   `(?:(?<=[うくぐすつぬぶむるいただな])の|(?<=[ぁ-ゖ々㐀-鿿])く(?=[はも])|[一二三四五六七八九１-９]つ|` +
     `([ぁ-ゖ]{2})\\1|${WORDS_BEFORE_PARTICLE})(?=[はがもにでとの])`,
@@ -240,7 +240,10 @@ const PARTICLE_BEFORE_HA = /[ぁ-ゑんゔ々㐀-鿿ァ-ヶーＡ-Ｚａ-ｚ０-
 /** 入る, which stands behind all of these but の as it is, 窓からはいる, 早くはいります and 奥にはいる. */
 const HAIRU = /^はい(?:[るりっれろ]|ら(?!れな))/;
 
-/** Where the word of kana before a particle at `at` begins, とき in ときはいつも and で in ではまだ, or -1. */
+/**
+ * Where the word of kana before a particle at `at` begins, とき in ときはいつも, or -1. Behind で and に that is `at`, as では
+ * and でもありません are words that begin there; 富む in 二人と|も|いない is none.
+ */
 export function startOfKanaBeforeParticle(text: string, at: number): number {
   const front = text.slice(0, at);
   if (!front.endsWith("の") && HAIRU.test(text.slice(at))) return -1;
@@ -248,7 +251,8 @@ export function startOfKanaBeforeParticle(text: string, at: number): number {
     WORD_BEFORE_PARTICLE.lastIndex = start;
     if (WORD_BEFORE_PARTICLE.exec(text)?.[0].length === at - start) return start;
   }
-  return /[はも]/.test(text[at] ?? "") && PARTICLE_BEFORE_HA.test(front) ? at - 1 : -1;
+  if (!/[はも]/.test(text[at] ?? "") || !PARTICLE_BEFORE_HA.test(front)) return -1;
+  return /[でに]$/.test(front) ? at : at - 1;
 }
 
 const KANJI_AND_KANA = /[㐀-鿿][々㐀-鿿]*[ぁ-ゖ]{1,4}(?:[々㐀-鿿]+[ぁ-ゖ]{1,3})?$/;
