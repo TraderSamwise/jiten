@@ -3660,18 +3660,18 @@ of the faults were not adverbs but the そう of appearance and hearsay.
 
 **Now no span begins on such letters and runs into the そう** (`LAST_LETTERS`, asked by `runsAcrossWords`). It is a closed pattern of eleven parts, each with its example, and most name what stands before them. だから and いない themselves stay, and so does a longer word, 赤いじどうしゃ (`SURU_OR_NOTHING`).
 
-| Answer that began on the last letters | Mended | Example                      |
-| ------------------------------------- | -----: | ---------------------------- |
-| 理想                                  |    165 | なりそう, やっぱりそう       |
-| 思想                                  |     92 | 合格しそう, 負けしそう       |
-| 出す                                  |     80 | 病気だそうだ                 |
-| 尼僧, 二度                            |     58 | たしかにそう, ためにそうした |
-| 競う                                  |     44 | できそう, 降ってきそう       |
-| 誘う                                  |     35 | よさそう                     |
-| 辛い                                  |     29 | だからそう                   |
-| 埋葬, 内装                            |     42 | しまいそう, いないそうだ     |
-| 移動                                  |     27 | いったいどうして             |
-| 塗装                                  |     20 | きっとそう, わざとそうした   |
+| Answer that began on the last letters, in all its forms | Mended | Example                      |
+| ------------------------------------------------------- | -----: | ---------------------------- |
+| 理想                                                    |    165 | なりそう, やっぱりそう       |
+| 思想                                                    |     97 | 合格しそう, 負けしそう       |
+| 出す                                                    |     80 | 病気だそうだ                 |
+| 尼僧                                                    |     58 | たしかにそう, ためにそうした |
+| 競う                                                    |     44 | できそう, 降ってきそう       |
+| 誘う                                                    |     35 | よさそう                     |
+| 辛い                                                    |     29 | だからそう                   |
+| 埋葬, 内装                                              |     42 | しまいそう, いないそうだ     |
+| 移動                                                    |     27 | いったいどうして             |
+| 塗装                                                    |     20 | きっとそう, わざとそうした   |
 
 Of the 750 cuts that change 737 are right now, and 13 have another wrong word, 付き添う in とびつきそう and 浮かす in どうかそう. In 585 places the letter before the そう has its word too, なり, から and いない. Of the 16,371 places counted before 38 more are mended, and none of the 14,745 that were right is
 lost. In running text 4 of 41,554 taps change in 2,400 sentences of Tatoeba, 21 of 76,704 in as many of the books and 32 of 37,349 in Bocchan, where word mode is the same. All were read, and all are better. A tap asks no more queries, and takes 6.7 ms for 6.4 in Bocchan and 5.4 for 5.2 in Tatoeba.
