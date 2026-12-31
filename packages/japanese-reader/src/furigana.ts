@@ -2021,17 +2021,22 @@ function isWordOutOfCounter(
   );
 }
 
+/** Not 万引き, 万歳, 万能, 億劫, 億万長者 and 兆候. */
+const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能])|億(?![劫万])|兆(?!候))/;
+/** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
+const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
+
 /** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
 function readingOfWhat(
   before: string,
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
-  if (/^[十百千万萬億兆]/.test(behind)) return "なん";
+  if (POWER_OF_TEN.test(behind)) return "なん";
   const counter = counterAtStart(behind);
   if (!counter) return null;
-  const isDigit = isOfNumber(before.slice(-1));
-  return !isDigit && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
+  const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
+  return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
     ? null
     : "なん";
 }

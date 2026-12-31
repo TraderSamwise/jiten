@@ -2681,7 +2681,7 @@ and the tap answered なに, and 今 on the page of 今出かける was the name
 
 - **何 before a counter** (`readingOfWhat`): the tap puts なん first where the page does. In neither is it one where a common word begins at the
   counter, 本気 in 何本気になってるの, unless a number stands in front, 十何年来.
-- **何万 and 何億**, which neither had, are なん in both, as are the other powers of ten.
+- **何万 and 何億**, which neither had, are なん in both, as are the other powers of ten. 万引き, 万歳, 億劫 and 兆候 are no numbers.
 - **何時 with nothing of a longer word behind it** is なんじ first and いつ second. The other words with two readings keep their order on a tap, see
   "The furigana of a noun is first the usual word".
 - **A name that a common word cuts** (`isNameCutByWord`, asked through `isNameCutOnPage`) is no name to a tap in automatic mode either. The
@@ -2716,6 +2716,8 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 - **Places before a word that begins in their last kanji**: 叡山道 is 叡, あきら, and 山道, 安堂寺町角 is 安堂寺 and 町角, 寺町通り 寺町 and 通り, and a tap on
   the 石 of 赤石山系 gives 石山. 岡山市庭瀬 has 市庭, as on the page. 川岸 cuts no river, 隅田川岸, as 川沿い does not.
 - **何代わりに and 何倍返し are なん**, as only a word of kanji is asked for behind the counter.
+- **何本家にありますか, 何本店に置いたの and 何本線を引きましたか are なに** for 本家, 本店 and 本線, on the page too, where they were なん. No text here has one, nor one of
+  the 何本気 and 何台所 that are won for it. 何倍増えましたか, 何円高 and 何世紀末 are なん.
 
 **Still wrong:**
 

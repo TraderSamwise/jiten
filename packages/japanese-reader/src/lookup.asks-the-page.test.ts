@@ -77,6 +77,9 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
     // 本気 and 台所 only begin like a count.
     ["[何]本気になってるの？", "何 なに"],
     ["[何]台所でしてるの？", "何 なに"],
+    ["[何]億劫がってるの？", "何 なに"],
+    ["[何]倍増えましたか。", "何 なん"],
+    ["[何]円高ですか。", "何 なん"],
     ["[何時]に来ますか。", "何時 なんじ"],
     ["[何時]ですか。", "何時 なんじ"],
   ])("reads %s as the page does", async (sentence, expected) => {
