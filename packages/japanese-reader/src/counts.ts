@@ -139,11 +139,14 @@ export function counterBehindNumber(before: string, surface: string): string | n
   return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
 }
 
-/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. 何万 is なん too. */
+/** The counter that `text` begins with. */
+export function counterAtStart(text: string): string | null {
+  return COUNTER_NEXT.exec(text)?.[0] ?? null;
+}
+
+/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
-  if (surface === "何" && /^[十百千万億兆]/.test(behind)) return "なん";
   if (!COUNTER_NEXT.test(behind)) return null;
-  if (surface === "何") return "なん";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }

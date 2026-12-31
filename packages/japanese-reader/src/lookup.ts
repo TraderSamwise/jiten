@@ -22,7 +22,6 @@ import {
   endsInsideCount,
   endsInsideNumber,
   isParticleBehindSuffix,
-  numberBeforeCounter,
   readCount,
   readingBehindTime,
   startsWithCounter,
@@ -55,7 +54,7 @@ import {
   timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
-import { isNameCutOnPage } from "./furigana";
+import { isNameCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
@@ -654,7 +653,10 @@ async function usualWordOfLoneKanjiFirst(params: {
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
   if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
-    const readHere = readingOfThis(matchedText, after) ?? numberBeforeCounter(matchedText, after);
+    const readHere =
+      matchedText === "何"
+        ? await readingOfWhatOnPage(before, after, dictDb)
+        : readingOfThis(matchedText, after);
     const rather =
       (readHere && entries.find(({ kana }) => kana[0]?.text === readHere)) ||
       affixBeforeKanji(entries, matchedText, before, record) ||

@@ -4,11 +4,11 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
-import { numberBeforeCounter } from "./counts";
 import {
   applyFuriganaToHtml,
   defaultReaderFuriganaSettings,
   extractSurfacesFromHtml,
+  isNameCutOnPage,
   resolveFuriganaBatch,
 } from "./furigana";
 import {
@@ -66,18 +66,6 @@ async function firstRuby(text: string) {
   return `${base} ${reading}`;
 }
 
-describe("何 as the page reads it by itself", () => {
-  it.each([
-    ["冊か買った", "なん"],
-    ["万人もいた", "なん"],
-    ["億年も前", "なん"],
-    ["の本", null],
-    ["語を話す", null],
-  ])("何%s", (behind, reading) => {
-    expect(numberBeforeCounter("何", behind)).toBe(reading);
-  });
-});
-
 describe.skipIf(!hasBothDbs)("a tap on 何", () => {
   it.each([
     ["[何]冊か買った。", "何 なん"],
@@ -85,6 +73,10 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
     ["[何]本飲んだの？", "何 なん"],
     ["[何]万人もいた。", "何 なん"],
     ["[何]億年も前のこと。", "何 なん"],
+    ["[何]萬人もいた。", "何 なん"],
+    // 本気 and 台所 only begin like a count.
+    ["[何]本気になってるの？", "何 なに"],
+    ["[何]台所でしてるの？", "何 なに"],
     ["[何時]に来ますか。", "何時 なんじ"],
     ["[何時]ですか。", "何時 なんじ"],
   ])("reads %s as the page does", async (sentence, expected) => {
@@ -102,6 +94,10 @@ describe.skipIf(!hasBothDbs)("a tap on 何", () => {
     ["[何時から]ともなく", "何時から いつから"],
   ])("%s stays", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual([expected]);
+  });
+
+  it("is of the number in 十何年来, though 年来 is a word", async () => {
+    expect(await taps("十[何]年来の友人だ。")).toEqual(["何 なん"]);
   });
 
   it("keeps いつ as the second answer to 何時", async () => {
@@ -141,6 +137,16 @@ describe.skipIf(!hasBothDbs)("a name that is there only by chance", () => {
     ["[今出]さんは留守だ。", ["今出 name いまで"]],
   ])("%s has a name", async (sentence, expected) => {
     expect(await taps(sentence)).toEqual(expected);
+  });
+
+  it("stays where the word that would cut it is itself cut, 山道 by 道場", async () => {
+    const isCut = (text: string) => isNameCutOnPage("牛山", text, wrap(dict!), wrap(ext!));
+    expect(await isCut("牛山道場で会う。")).toBe(false);
+    expect(await isCut("牛山道を行く。")).toBe(true);
+  });
+
+  it("stays before 川岸, as before 川沿い", async () => {
+    expect(await taps("[隅田川]岸を歩いた。")).toEqual(["隅田川 name すみだがわ"]);
   });
 
   it("is still found where only names are asked for", async () => {
