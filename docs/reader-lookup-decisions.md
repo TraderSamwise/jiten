@@ -2299,7 +2299,7 @@ In all of Tatoeba and the books here 35,418 sentences have such a spelling. A na
 The table reads 本 as なんぼん, where names off has なん and ほん. Of the taps 13 change, all on 三間. With names off nothing changes.
 
 - **Accepted, nine places:** 四山 しざん 2, 三手 みて 2, 十色 といろ 2, 八柱 やはしら, 三口 みくち and 幾間 いくま were right as names. Not in these texts: 七世は笑った, a given
-  name without a title, 八石 はちこく, 十石 じゅっこく and 二柱 ふたばしら. 数面 was right as すうめん and 七袋 as ななふくろ. 数世 is かず and よ.
+  name without a title, 八石 はちこく, 十石 じゅっこく and 二柱 ふたばしら. 数面 was right as すうめん and 七袋 as ななふくろ. 数世 is かず and よ, 数山 かず and やま.
   A surname behind the number before its own, without a title, is a count: 誠二、三船、山田.
 - **Still wrong:** 三行 is さんこう for さんぎょう, 15 places, as the table has only the 行 of banks. 一枝 is かずえ, 5, seen 13 times. 四間 and 三間 are rooms at 5
   places, よま and みま. 三服 has さんぶく, and 四十日, 百歩 and 千羽 are names yet, as the table goes to ten. 数 before 口, 戸, 片 and 葉 is かず, as with names off.
