@@ -2133,9 +2133,21 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 #### JLPT levels
 
-`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
+`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**Dictionary 28 has to read the list again.** Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of version 28 needs a step after 27 that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+**Dictionary 28 has to read the list again.** Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of version 28 needs a step after 27 that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+
+**Dictionary 28 also has other levels for kanji.** Up to 27 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+
+| Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
+| ------------------------------ | --: | --: | --: | --: | --: |
+| published, version 23          | 629 | 551 | 570 | 262 | 124 |
+| the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
+| the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
+
+- **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
+- **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
+- **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary.
 
