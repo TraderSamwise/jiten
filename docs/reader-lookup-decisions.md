@@ -5853,6 +5853,20 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Still wrong:** そうはさせずに 送配, one place. It stands where a clause begins, so no letter in front tells. ねこさん 古参 and りょこうはしない 硬派
   are cuts of the same kind and are not on the list.
 
+**いるから is いる and から, and not 海豚** (JTN-278). In Tatoeba and the books いるか stands 666 times in kana and is a dolphin 6 times (`isDolphin`).
+
+| いるか                                     | places | tap on い is 海豚, before | now | drag is 海豚, before | now |
+| ------------------------------------------ | -----: | ------------------------: | --: | -------------------: | --: |
+| behind て or で, 知っているか              |    557 |                         3 |   0 |                  557 |   0 |
+| the verb elsewhere, がいるから, 弟はいるか |    103 |                        96 |   0 |                  103 |   0 |
+| 海豚, 「いるかの, そのいるかの             |      6 |                         6 |   6 |                    6 |   6 |
+
+- **It is the dolphin** before の, は, を, が, に, で, だ and も, not かのように, かもしれない and かも知れない, and before お or a kanji where a clause begins, いるかお魚. Else it is the verb.
+- **Behind て, が and も it is the verb**, and so it is with a question word in the clause: 何人いるかを数える. But 何頭のいるかが is the dolphin.
+- **Behind に and で** it is the dolphin only before がいる, が泳ぐ, を見る and の: 海にいるかがいる, 水族館でいるかを見た. Those are of a children's book, the texts
+  have none. んで and いで are of a verb, 飲んでいるかを見る.
+- **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin.
+
 ### 来る is read as the form on the page
 
 The reading over a verb was the one of its dictionary form. 来る changes the reading of its kanji as
