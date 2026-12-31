@@ -79,7 +79,8 @@ describe.skipIf(!hasBothDbs)("a tap", () => {
         mode === "auto"
           ? await autoLookupWithOffset(...args)
           : await smartLookupWithOffset(...args);
-      if (top && answers.at(-1) !== top.matchedText) answers.push(top.matchedText);
+      const answer = top?.matchedText ?? `nothing on ${text[at]}`;
+      if (answers.at(-1) !== answer) answers.push(answer);
     }
     return answers;
   };

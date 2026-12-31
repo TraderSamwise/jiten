@@ -27,11 +27,13 @@ const add = (counts: Map<string, number>, form: string, times: number) =>
 /** How often each form stands in the index. A sentence that is there twice counts once. */
 function countForms(indices: string, sentences: string, leftOut: ReadonlySet<string>) {
   const texts = new Map(rowsOf(sentences).map(([id, , text]) => [id, text]));
+  // Tatoeba has some sentences twice, under two ids.
+  const textsLeftOut = new Set([...leftOut].map((id) => texts.get(id)));
   const seen = new Map<string, number>();
   const counted = new Set<string>();
   for (const [id, , index] of rowsOf(indices)) {
     const text = texts.get(id);
-    if (!text || !index || counted.has(text) || leftOut.has(id)) continue;
+    if (!text || !index || counted.has(text) || textsLeftOut.has(text)) continue;
     counted.add(text);
     for (const piece of index.trim().split(/\s+/)) {
       const [, word, form = word] = PIECE.exec(piece) ?? [];
@@ -106,7 +108,7 @@ function main() {
   const [indices, sentences] = ["jpn_indices.csv", "jpn_sentences.tsv"].map((file) =>
     fs.readFileSync(path.join(folder, file), "utf8"),
   );
-  const leftOut = without ? fs.readFileSync(without, "utf8").split("\n") : [];
+  const leftOut = without ? fs.readFileSync(without, "utf8").split(/\s+/).filter(Boolean) : [];
   const table = makeWordCosts(indices, sentences, new Set(leftOut));
   fs.writeFileSync(
     OUT,
