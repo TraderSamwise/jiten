@@ -35,6 +35,14 @@ export const AUTO_NAME_OVERRIDE_MIN_FREQ = 1;
  */
 export const AUTO_NAME_OVERRIDE_NUMERAL_MIN_FREQ = 3;
 
+/**
+ * How often people have to be seen with a reading before it beats a shorter word in hiragana. ことは (9) and
+ * まいか (18) are mostly こと and まい on a page, and from たまみ (20) on names begin to be people.
+ */
+export const AUTO_NAME_IN_HIRAGANA_MIN_SEEN = 20;
+/** What says that a name is in front. Not 君, 様 and 先生, which follow いつも, ことは and 館 far more often. */
+export const TITLE_BEHIND_NAME = /^(?:さん|ちゃん(?!と)|くん|氏|殿)/;
+
 const KANJI_NUMERALS = new Set([..."一二三四五六七八九十百千万億〇零壱弐参"]);
 
 export function nameMayOverrideShorterWord(
