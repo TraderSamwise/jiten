@@ -62,6 +62,9 @@ describe.skipIf(!hasBothDbs)("a word in kana", () => {
     ["本当[かも]。", ["かも", "鴨"]],
     ["重い病気を[わずらった]。", ["患う", "煩う"]],
     ["勉強は[いや]だ。", ["嫌", "否"]],
+    ["軽い昼食を[とった]。", ["摂る", "取る"]],
+    ["妹はギターを[ひく]。", ["弾く", "轢く"]],
+    ["オレンジを[むいた]。", ["剥く", "向く"]],
   ])("is first what it mostly means: %s", async (sentence, expected) => {
     for (const lookup of [autoLookupWithOffset, smartLookupWithOffset])
       expect(await tap(sentence, lookup)).toEqual(expected);
@@ -69,6 +72,14 @@ describe.skipIf(!hasBothDbs)("a word in kana", () => {
 
   it.each([
     ["嘘ばかり[ついた]。", "吐く"],
+    ["嘘を平気で[つく]人", "吐く"],
+    ["彼はひじを[ついた]。", "突く"],
+    ["バスが猫を[ひいた]。", "轢く"],
+    ["友達の[うち]に泊まった。", "家"],
+    ["友達の[うち]の一人", "内"],
+    ["名前は英語で[なんて]言うの？", "何て"],
+    ["沼に[かも]がいる。", "鴨"],
+    ["それは[いや]、違う。", "否"],
     ["私の[うち]に来て。", "家"],
     ["[うち]の子はまだ小さい。", "家"],
     ["[なんて]美しいんだ。", "何て"],
@@ -106,12 +117,19 @@ describe.skipIf(!hasBothDbs)("a form in kana that is a noun too", () => {
     ["[あり]が歩いている。", "蟻"],
     ["赤ん坊が[なく]。", "泣く"],
     ["美人[しまい]だ。", "姉妹"],
+    ["誰も[でない]。", "出る"],
+    ["赤ん坊は[なく]ものだ。", "泣く"],
+    ["家に着く[なり]、寝た。", "なり"],
     ["[やり]を持った兵士", "槍"],
     ["赤い服を[きています]。", "着る"],
     ["早い[し]安い。", "し"],
     ["白い[いただき]に立つ。", "頂"],
   ])("is the other word where that is meant: %s", async (sentence, expected) => {
     expect((await tap(sentence))[0]).toBe(expected);
+  });
+
+  it("is found behind a space, as books for children have it", async () => {
+    expect(await tap("こちらに きて　[くれ]。")).toEqual(["呉れる", "暮れ"]);
   });
 
   it("is first the verb in a drag too, and the noun under it", async () => {

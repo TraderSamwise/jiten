@@ -4,87 +4,142 @@
  * counted, see reader-lookup-decisions.md. What was first is second.
  */
 
-interface Meaning<T> {
-  meant: T;
+interface Meaning {
+  meant: string;
   before?: RegExp;
   after?: RegExp;
 }
 
 const HAN_OR_KATAKANA = "[\\p{Script=Han}ァ-ヺー々]";
-const LENGTH_OF_TIME = /(?:年|月|日|時間|分|週間?|何年も|しばらく|時)[がは]?$/;
+const PERSON =
+  "(?:私|わたし|あたし|僕|ぼく|俺|おれ|自分|誰か|さん|ちゃん|くん|君|彼|彼女|友達|友だち|ともだち|隣|となり|母|父|先生|あなた)";
+const LENGTH_OF_TIME = new RegExp(
+  "(?:[一二三四五六七八九十百千何数半０-９0-9](?:年|[かヶカケ]?月|日|時間|分|秒|週間?)間?|時間?|年月|月日|歳月|とき|しばらく)" +
+    "(?:ほど|ばかり|以上)?[がはも]?$",
+);
+/** Not a pause, nor what makes it another thing: うそに気がつく. */
+const NEAR = "(?:(?![にが])[^、。「」]){0,6}$";
 
 /** By the dictionary form in kana, the first that fits: the headword of what is meant, "" for one without kanji. */
-const WORDS: Readonly<Record<string, readonly Meaning<string>[]>> = {
-  // 何て美しい and 彼は何て, but 泣くなんて.
-  なんて: [{ meant: "何て", before: /(?:^|[は。！？「『（\s])$/ }, { meant: "" }],
-  とる: [{ meant: "取る" }],
-  // 内 in 彼らのうち and 寒いうち, 家 in 私のうち and うちの子は.
-  うち: [{ meant: "内", before: /(?<!私|わたし|僕|ぼく|俺|おれ|自分|誰か)の$|[るたいぬくう]$/ }],
+const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
+  // 何て美しい, 彼は何て and 英語で何て言う, but 泣くなんて.
+  なんて: [
+    { meant: "何て", before: /(?:^|[は。！？…「『（\s])$/ },
+    { meant: "何て", before: /[でにを、]$/, after: /^(?:言|い[うっいわ]|読|呼|書)/ },
+    { meant: "" },
+  ],
+  とる: [
+    { meant: "摂る", before: /(?:食|食事|栄養|水分|睡眠|ご飯|ごはん)[をはも]$/ },
+    { meant: "取る" },
+  ],
+  // 内 in 彼らのうち and 寒いうち, 家 in 友達のうち, 早くうちに and うちの子は.
+  うち: [
+    {
+      meant: "家",
+      before: new RegExp(`${PERSON}の$`),
+      after: /^(?!の|[一二三四五六七八九十何誰ど０-９])/,
+    },
+    { meant: "家", after: /^へ/ },
+    {
+      meant: "内",
+      before: /の$|(?<!早く|はやく|もう|よく|近く|そう|どう|こう)(?<=[るたいぬくう])$/,
+    },
+  ],
   いつか: [{ meant: "何時か", before: /(?:^|[^月])$/ }],
   つく: [
-    { meant: "吐く", before: /(?:嘘|うそ|ウソ|息|いき|悪態)(?:[をはも]|ばかり)?$/ },
-    { meant: "就く", before: /(?:席|地位|職|任務?|位|仕事|眠り|途)に$/ },
+    { meant: "吐く", before: new RegExp(`(?:嘘|噓|うそ|ウソ|息(?!子)|悪態)${NEAR}`) },
+    { meant: "突く", before: /を$/ },
+    { meant: "就く", before: /(?:席|地位|職|任務?|位|仕事|眠り|途|座|椅子)に$/ },
     { meant: "着く", before: /[にへ]$/ },
+    {
+      meant: "点く",
+      before: /(?:電気|電[灯燈]|明かり|あかり|灯|火|ランプ|ライト|テレビ)[がはも]$/,
+    },
     { meant: "付く" },
   ],
-  // Not 位におごる.
-  おごる: [{ meant: "奢る", before: /(?:^|[^に])$/ }],
+  // Not 位におごる and おごることなく.
+  おごる: [{ meant: "奢る", before: /(?:^|[^に])$/, after: /^(?!こと|者)/ }],
   がち: [{ meant: "勝ち" }],
-  かむ: [{ meant: "噛む", before: /(?:^|(?<!鼻を|はなを).)$/s }],
-  // Not 思いわずらう and 寝わずらう.
-  わずらう: [{ meant: "患う", before: /(?:^|[^いきちにみり寝])$/ }],
-  うたう: [{ meant: "歌う" }],
-  おさえる: [{ meant: "押さえる" }],
+  かむ: [{ meant: "擤む", before: new RegExp(`(?:鼻|はな)${NEAR}`) }, { meant: "噛む" }],
+  // Not 思いわずらう and 心をわずらう.
+  わずらう: [{ meant: "患う", before: /(?:^|[^いきちにみり寝])(?<!心を|末を)$/ }],
+  // Not 天才とうたわれる.
+  うたう: [{ meant: "歌う", before: /(?:^|[^と])$/ }],
   たつ: [{ meant: "経つ", before: LENGTH_OF_TIME }],
-  ひく: [{ meant: "引く" }],
-  むく: [{ meant: "向く" }],
-  // 否 opens a sentence.
-  いや: [{ meant: "嫌", before: /[はがも]$/ }],
+  ひく: [
+    {
+      meant: "弾く",
+      before: /(?:ピアノ|ギター|[バヴ]ァ?イオリン|チェロ|オルガン|ハープ|琴|三味線?|曲)を$/,
+    },
+    { meant: "轢く", before: new RegExp(`(?:車|トラック|バス|バイク)[がにはも]${NEAR}`) },
+    { meant: "引く" },
+  ],
+  // 剥く with an object that is no direction: りんごをむく, but 下をむく.
+  むく: [
+    {
+      meant: "向く",
+      before:
+        /(?:下|上|横|前|後ろ?|右|左|外|内|顔|方|ほう|北|南|東|西|うしろ|した|うえ|よこ|まえ|っち|っぽ|向う|向こう|むこう)を$/,
+    },
+    { meant: "剥く", before: /を$/ },
+    { meant: "向く" },
+  ],
+  // 否 opens a sentence, also in それはいや、違う.
+  いや: [
+    { meant: "嫌", before: /[はがも]$/, after: /^(?!、)/ },
+    { meant: "嫌", after: /^な(?![んに])/ },
+  ],
   よき: [{ meant: "良き" }],
-  かも: [{ meant: "" }],
+  // Not かもの親子.
+  かも: [{ meant: "", after: /^(?![がをの])/ }],
 };
 
 /** By the form as it is written: the word that it is a form of, or itself where it is no form of 吸う or 出る. */
-const FORMS: Readonly<Record<string, readonly Meaning<string>[]>> = {
+const FORMS: Readonly<Record<string, readonly Meaning[]>> = {
   // して|くれ, and 暮れ in 年のくれ.
-  くれ: [{ meant: "くれる", before: /[てでをもと]$/ }],
+  くれ: [{ meant: "くれる", before: /[てでをと]$/ }],
   // Not ありの巣.
-  あり: [{ meant: "ある", after: /^(?![がをはのも]|たち)/ }],
-  // 鳥がなく and なくな are 鳴く and 泣く, but 時間がなく、.
+  あり: [{ meant: "ある", after: /^(?![がをはのもにと]|たち)/ }],
+  // 鳥がなく and なくのは are 鳴く and 泣く, but 時間がなく、.
   なく: [
     {
       meant: "ない",
       before: new RegExp(`(?:[もくは]|${HAN_OR_KATAKANA})$`, "u"),
-      after: /^(?!な)/,
+      after: /^(?![なのもこと声])/,
     },
     { meant: "ない", after: /^、/ },
   ],
   おり: [{ meant: "おる", before: /[てでず]$/ }],
-  // Not 山のいただき.
-  いただき: [{ meant: "いただく", before: /(?:^|[^の])$/, after: /^(?![にへをの])/ }],
+  // Not 白いいただきに.
+  いただき: [{ meant: "いただく", before: /(?:^|[^の])$/, after: /^(?![にへをのが])/ }],
   しまい: [{ meant: "しまう", before: /[てで]$/ }],
   おけ: [{ meant: "おく", before: /[てで]$/ }],
   やり: [{ meant: "やる", before: /[をへてで]$/, after: /^(?![がをはのも])/ }],
   とり: [{ meant: "とる", before: /[をに]$/, after: /^(?![がをはのも])/ }],
-  し: [{ meant: "する", before: new RegExp(`(?:[をに]|${HAN_OR_KATAKANA})$`, "u") }],
-  なり: [{ meant: "なる", before: /[くにとう]$/ }],
-  // Not 電話にでない.
-  でない: [{ meant: "でない", before: /(?:^|[^がにをへ])$/ }],
-  でなかった: [{ meant: "でない", before: /(?:^|[^がにをへ])$/ }],
+  // 準備し, but not 山高し.
+  し: [{ meant: "する", before: new RegExp(`(?:[をに]|${HAN_OR_KATAKANA}{2})$`, "u") }],
+  // Not 聞くなり, as soon as.
+  なり: [
+    {
+      meant: "なる",
+      before: /(?:[にと]|(?<![聞着行書置開泣続動働付引向吐解説抱描歩巻除届叩])く)$/,
+    },
+  ],
+  // Not 電話にでない and 誰もでない.
+  でない: [{ meant: "でない", before: /(?:^|[^がにをへもはら])$/ }],
+  でなかった: [{ meant: "でない", before: /(?:^|[^がにをへもはら])$/ }],
   // Not たばこはすいません.
-  すいません: [{ meant: "すいません", before: /(?:^|[^をは])$/ }],
+  すいません: [{ meant: "すいません", before: /(?:^|[^をはも])$/ }],
   // Not 服をきています.
   きています: [{ meant: "くる", before: /(?:^|[^を])$/ }],
   きていない: [{ meant: "くる", before: /(?:^|[^を])$/ }],
 };
 
-function meaningHere(
-  meanings: readonly Meaning<string>[] | undefined,
-  before: string,
-  after: string,
-): string | null {
-  const here = meanings?.find(
-    (meaning) => (meaning.before?.test(before) ?? true) && (meaning.after?.test(after) ?? true),
+function meaningHere(meanings: readonly Meaning[], before: string, after: string): string | null {
+  // A book for children has a space between two words.
+  const front = before.replace(/[ \t\u00a0\u3000]+$/, "");
+  const here = meanings.find(
+    (meaning) => (meaning.before?.test(front) ?? true) && (meaning.after?.test(after) ?? true),
   );
   return here?.meant ?? null;
 }
