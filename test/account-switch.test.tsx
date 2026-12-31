@@ -297,7 +297,6 @@ vi.mock("@/components/DbRecoveryScreen", () => ({
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/lib/sentry", () => ({
   initSentry() {},
-  setSentryUser() {},
   captureException() {},
 }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));

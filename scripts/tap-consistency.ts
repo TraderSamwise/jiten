@@ -26,7 +26,10 @@ import Database from "better-sqlite3";
 import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
 
-import { smartLookupWithOffset } from "../packages/japanese-reader/src/lookup";
+import {
+  autoLookupWithOffset,
+  smartLookupWithOffset,
+} from "../packages/japanese-reader/src/lookup";
 import type { ReaderSqlDb } from "../packages/japanese-reader/src/backend";
 
 const ROOT = resolve(__dirname, "..");
@@ -72,44 +75,43 @@ async function main() {
   const dictDb = openDb(DICT);
   const extDb = openDb(EXT);
 
-  const spanAt = new Map<number, Span>();
   const upTo = Math.min(text.length, limit);
-  for (let i = 0; i < upTo; i++) {
-    if (SKIP.test(text[i])) continue;
-    const from = Math.max(0, i - WINDOW);
-    const results = await smartLookupWithOffset(
-      text.slice(from, i + WINDOW),
-      i - from,
-      dictDb,
-      extDb,
-    );
-    if (results.length === 0) continue;
-    const first = results[0];
-    spanAt.set(i, {
-      start: from + (first.matchStart ?? i - from),
-      len: first.matchedText.length,
-      text: first.matchedText,
-    });
-  }
+  const measure = async (lookup: typeof smartLookupWithOffset) => {
+    const spanAt = new Map<number, Span>();
+    for (let i = 0; i < upTo; i++) {
+      if (SKIP.test(text[i])) continue;
+      const from = Math.max(0, i - WINDOW);
+      const results = await lookup(text.slice(from, i + WINDOW), i - from, dictDb, extDb);
+      if (results.length === 0) continue;
+      const first = results[0];
+      spanAt.set(i, {
+        start: from + (first.matchStart ?? i - from),
+        len: first.matchedText.length,
+        text: first.matchedText,
+      });
+    }
 
-  let checks = 0;
-  let agree = 0;
-  const pairs = new Map<string, { from: string; got: string; count: number }>();
-  for (const [i, span] of spanAt) {
-    for (let j = span.start; j < span.start + span.len; j++) {
-      const other = spanAt.get(j);
-      if (!other) continue;
-      checks++;
-      if (other.start === span.start && other.len === span.len) {
-        agree++;
-      } else if (j !== i) {
-        const key = `${span.text}|${other.text}`;
-        const seen = pairs.get(key);
-        if (seen) seen.count++;
-        else pairs.set(key, { from: span.text, got: other.text, count: 1 });
+    let checks = 0;
+    let agree = 0;
+    const pairs = new Map<string, { from: string; got: string; count: number }>();
+    for (const [i, span] of spanAt) {
+      for (let j = span.start; j < span.start + span.len; j++) {
+        const other = spanAt.get(j);
+        if (!other) continue;
+        checks++;
+        if (other.start === span.start && other.len === span.len) {
+          agree++;
+        } else if (j !== i) {
+          const key = `${span.text}|${other.text}`;
+          const seen = pairs.get(key);
+          if (seen) seen.count++;
+          else pairs.set(key, { from: span.text, got: other.text, count: 1 });
+        }
       }
     }
-  }
+    return { spanAt, checks, agree, pairs };
+  };
+  const { spanAt, checks, agree, pairs } = await measure(smartLookupWithOffset);
 
   const shapes = { prefix: [] as string[], suffix: [] as string[], overlap: [] as string[] };
   for (const { from, got } of pairs.values()) {
@@ -131,6 +133,11 @@ async function main() {
     console.log(`  ${name.padEnd(8)} ${String(list.length).padStart(3)}  (${share}%)`);
     for (const example of list.slice(0, 10)) console.log(`      ${example}`);
   }
+
+  // The mode the reader starts in. It is told and does not decide: names are chosen by other rules.
+  const auto = await measure(autoLookupWithOffset);
+  const autoPct = auto.checks > 0 ? (auto.agree / auto.checks) * 100 : 100;
+  console.log(`\nautomatic mode    ${autoPct.toFixed(1)}%, ${auto.pairs.size} disagreeing pairs`);
 }
 
 main().catch((err) => {

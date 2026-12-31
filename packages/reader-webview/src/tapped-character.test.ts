@@ -147,6 +147,32 @@ describe("the character under a point", () => {
     expect(characterAt({ x, y })).toBe("杏");
   });
 
+  /** お金 is the word, though only 金 has a reading over it. A saved word cuts the text in front. */
+  it.each([
+    ["text", "<p>このお<ruby data-front='お'>金<rt>かね</rt></ruby>は</p>"],
+    [
+      "a saved word",
+      "<p>この<span class='bookmarked-word'>お</span><ruby data-front='お'>金<rt>かね</rt></ruby>は</p>",
+    ],
+  ])("is the first of the word for a point on a reading with kana in front: %s", (_what, html) => {
+    const at = show(html);
+    const range = document.createRange();
+    range.setStart(document.querySelector("rt")!.firstChild!, 1);
+    const caretOfPoint = document.caretRangeFromPoint;
+    document.caretRangeFromPoint = () => range;
+    expect(characterAt(at(3, 0.5))).toBe("お");
+    // A browser may give the ruby itself.
+    const { x, y } = at(3, 0.5);
+    range.setStart(document.querySelector("ruby")!, 1);
+    document.elementFromPoint = () => document.querySelector("rt");
+    expect(resolveCaretAt(x, y)?.node.textContent).toMatch(/お$/);
+    document.elementFromPoint = () => document.querySelector("ruby");
+    expect(resolveCaretAt(x, y)?.node.textContent).toBe("金");
+    document.caretRangeFromPoint = caretOfPoint;
+    expect(characterAt(at(3, 0.25))).toBe("金");
+    expect(characterAt(at(2, 0.75))).toBe("お");
+  });
+
   it.each(["か\u309a", "ﾊﾟ"])("starts at the base of a character with a mark: %s", (marked) => {
     const at = show(`<p>${marked}は</p>`);
     vi.spyOn(document, "caretRangeFromPoint").mockImplementation(() => {

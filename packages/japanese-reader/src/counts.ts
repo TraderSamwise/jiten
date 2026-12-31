@@ -8,6 +8,13 @@ import type { ReaderSqlDb } from "./backend";
 import { isOfNumber, kanjiNumeralReading, NUMERAL, numberInKanji } from "./numerals";
 import type { ReaderDictEntry } from "./types";
 
+/** 数 and 幾, and 二三 "two or three". */
+const VAGUE_NUMBER = /^(?:[数數幾]|[一二三四五六七八九]{2})/;
+
+const NOT_A_COUNT = new RegExp(
+  `[枝子宿]$|^[一二三四五六七八九十][勝戸]$|${VAGUE_NUMBER.source}男$`,
+);
+
 /** The counters whose every count from 11 to 999 was checked. A wrong reading is worse than none. */
 const COUNTERS: Record<string, string> = {
   年: "ねん",
@@ -43,6 +50,8 @@ const COUNTERS: Record<string, string> = {
   台: "だい",
   秒: "びょう",
   種類: "しゅるい",
+  棟: "とう",
+  夜: "や",
 };
 
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
@@ -138,10 +147,40 @@ export function counterBehindNumber(before: string, surface: string): string | n
   return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
 }
 
-/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. */
+/**
+ * The count that says whether `name` can be one: itself, and 三本 for 数本 and 二三本, which the counter table does
+ * not have. Not 十勝, 二戸 and 三宿, which are places, nor 数子, 二三枝 and 幾男, who are people. But 六男 is the sixth son.
+ */
+export function countLikeName(name: string): string | null {
+  if (NOT_A_COUNT.test(name)) return null;
+  const [, number, counter] =
+    /^([数數幾何]|[一二三四五六七八九十百千万億]+)([^一二三四五六七八九十百千万億]+)$/.exec(name) ??
+    [];
+  if (!number) return null;
+  return VAGUE_NUMBER.test(number) ? `三${counter}` : name;
+}
+
+/** Whether `name` begins with a number that is read by itself, 数 in 数本 and 二 in 二三年. */
+export function beginsWithVagueNumber(name: string): boolean {
+  return VAGUE_NUMBER.test(name);
+}
+
+/** Whether `count` goes on from the number in front: 三間 in 二、三間 and 五間 in 四五間, but not 八代 in 浩一、八代. */
+export function goesOnFromNumber(before: string, count: string): boolean {
+  if (/[数數何幾〇一二三四五六七八九十百千万億]$/.test(before)) return true;
+  const [last] = /[一二三四五六七八](?=[、,，]$)/.exec(before) ?? [];
+  return !!last && ONE_TO_TEN.indexOf(count[0]) === ONE_TO_TEN.indexOf(last) + 1;
+}
+
+/** The counter that `text` begins with. */
+export function counterAtStart(text: string): string | null {
+  return COUNTER_NEXT.exec(text)?.[0] ?? null;
+}
+
+/** How a number is read by itself where a counter follows, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
   if (!COUNTER_NEXT.test(behind)) return null;
-  if (surface === "何") return "なん";
+  if (/^[数數]$/.test(surface)) return "すう";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }
