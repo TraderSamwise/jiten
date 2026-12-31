@@ -63,6 +63,8 @@ describe("which spans can take the end of the word before", () => {
     ["こと無い", "かな", true],
     ["ことない", "かな", false],
     ["いいです", "かね", false],
+    ["どこ", "かな", false],
+    ["家にいる", "かな", false],
     ["静", "かな", true],
   ])("%s|%s", (before, span, may) => expect(mayCutWord(before, span)).toBe(may));
 
@@ -84,6 +86,11 @@ describe("which spans can take the end of the word before", () => {
     ["たくさん", 3, "た", "。", null],
     ["まさか", 2, "で", "すぐ", "で"],
     ["どう", 1, "で", "す。", "です"],
+    ["来ない", 1, "か", "なと思って", "かな"],
+    ["おいしい", 2, "と", "ころに", "ところ"],
+    ["うれしい", 2, "と", "きには", "とき"],
+    ["いい", 1, "と", "ころぶ", "と"],
+    ["ばかり", 1, "な", "のに", "なのに"],
     ["お疲れさま", 4, "で", "した", null],
     ["ひま", 1, "で", "すし", null],
     // な and the front of うた, no form of なう.
@@ -143,6 +150,9 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     ["見てくれ[た]の？", "くれた: 呉れる"],
     ["雨、降ってないか[な]。", "かな: かな"],
     ["お店はここですか[ね]。", "かね: かね"],
+    ["僕の水筒、どこか[な]？", "かな: かな"],
+    ["あいつ、家にいるか[な]。", "かな: かな"],
+    ["おいしい[と]ころに行きたい。", "ところ: 所"],
     ["静か[な]夜だね。", "な: な"],
     ["今日は楽しみ[で]す。", "です: です"],
     ["だっ[て]知らないもん。", "だって: だって"],
@@ -172,6 +182,8 @@ describe.skipIf(!hasBothDbs)("a tap behind the end of a word", () => {
     ["お疲れさまでした", ["お疲れさま", "でした"]],
     ["おいしいたねだった", ["おいしい", "たね", "だった"]],
     ["わたしかしら", ["わたし", "かしら"]],
+    ["おいしいところに行きたい", ["おいしい", "ところ", "に", "行きたい"]],
+    ["買ったばかりなのに", ["買った", "ばかり", "なのに"]],
   ])("leaves the words whole in a drag over %s", async (text, words) => {
     const found: string[] = [];
     await selectionLookup(text, wrap(dict!), (r) => found.push(r.matchedText), {

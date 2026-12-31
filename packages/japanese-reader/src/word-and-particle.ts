@@ -215,9 +215,11 @@ const LEFT_BEHIND_WORD = /^(?:[のがをにはへともやかでただばしな�
 const NO_FRONT_OF_WORD = /^[のがをにはへともやかでたてきくん]$/;
 /** Words that stand behind others as they are, though those have a form that takes their front: 前に and には. */
 const STANDS_BEHIND_WORDS = /^(?:には|ないで|そうだ|ましょうか|よう.*|[こそあど]んな)$/;
-/** のだ and かな behind a sentence: そう|なんだ, いい|んだ, ない|かな, and not 盛ん|だ, 静か|な. */
-const ENDS_SENTENCE =
-  /なん[だで]$|[いたるうくぐすつぬぶむな]ん[だで]$|(?:ない|そう|です|ます|ません|ました|でした|でしょう|だろう)か[なねい]$/;
+/** のだ and かな behind a sentence: そう|なんだ, いい|んだ, ない|かな, どこ|かな, and not 盛ん|だ, 静か|な. */
+const ENDS_SENTENCE = new RegExp(
+  "なん[だで]$|[いたるうくぐすつぬぶむな]ん[だで]$|(?:ない|そう|です|ます|ません|ました|でした|でしょう|だろう|" +
+    "いる|だれ|誰|ど(?:こ|れ|ちら|っち)|何処|いつ|なに|何|いく(?:つ|ら))か[なねい]$",
+);
 
 /** Whether `span` can be the end of a word and a particle, たは in あなたは, which only a tap on it can tell. */
 export function mayCutWord(before: string, span: string): boolean {
@@ -228,11 +230,12 @@ export function mayCutWord(before: string, span: string): boolean {
 
 /** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
 const BEGINS_WITH_WHAT_IS_LEFT = new RegExp(
-  "^(?:から|かもしれない|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|だけど?|" +
-    "たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ]))",
+  "^(?:から|かもしれない|かな(?=と[思お]|[あぁっ])|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
+    "なのに|なので(?![すし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
+    "ところ(?!ぶ|が[るっり])|とき(?![どめお]))",
 );
 /** Where the letter left is no word, and what it begins is not in the dictionary: ように, でした, ですし. */
-const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?![ぐご])|た)/;
+const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?!っき|[ぐごむわ])|た)/;
 
 /**
  * The word behind `word`, は of あなた|は, if a span that begins at `cutAt` in it cuts it and leaves the particle
