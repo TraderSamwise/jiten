@@ -223,10 +223,11 @@ export function SyncProvider({
   const wasConfirmedRef = useRef(false);
   wasConfirmedRef.current ||= isAccountConfirmed;
   const isConfirmed = wasConfirmedRef.current;
-  // The database found to hold no data of this account, which is not confirmed yet. The
-  // screens use it as if nobody was signed in, and nothing is asked, recorded or synced.
+  // The database found to hold no data of this account, which is not confirmed yet. Until it
+  // is, everything goes on as if nobody was signed in.
   const [waitingDb, setWaitingDb] = useState<typeof userDb>(null);
   const isWaiting = !isConfirmed && !!userDb && waitingDb === userDb;
+  const hasWaited = isConfirmed && waitingDb !== null;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -633,14 +634,6 @@ export function SyncProvider({
       compareNow = false,
       beforeClearing = false,
     }: SyncRequest): Promise<SyncResult> => {
-      if (isWaiting && asked && mountedRef.current) {
-        // The check that settles it takes this away
-        checkFailedRef.current = true;
-        const error = "Your account could not be checked yet. Please try again in a moment.";
-        setLastError(error);
-        setSyncStatus("error");
-        return { ok: false, error, pulled: 0, pushed: 0 };
-      }
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
@@ -793,7 +786,7 @@ export function SyncProvider({
         runQueuedSync();
       }
     },
-    [userDb, userId, isRealUser, isWaiting, reconciled, connect, resetInterval, runQueuedSync],
+    [userDb, userId, isRealUser, reconciled, connect, resetInterval, runQueuedSync],
   );
 
   // Public triggerSync: always marks dirty before syncing
@@ -869,7 +862,7 @@ export function SyncProvider({
   return (
     <SyncContext.Provider
       value={{
-        syncStatus,
+        syncStatus: isWaiting ? "disabled" : syncStatus,
         syncProgress,
         syncLabel,
         lastSyncAt,
@@ -893,7 +886,11 @@ export function SyncProvider({
         resolveFirstSyncChoice,
       }}
     >
-      <UserDbContext.Provider value={isRealUser && !reconciled && !isWaiting ? null : userDb}>
+      {/* The screens start afresh after the wait, as they do after a sign-in. */}
+      <UserDbContext.Provider
+        key={String(hasWaited)}
+        value={isRealUser && !reconciled && !isWaiting ? null : userDb}
+      >
         {children}
       </UserDbContext.Provider>
     </SyncContext.Provider>

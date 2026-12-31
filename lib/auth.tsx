@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from "react";
+import React, { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import {
   ClerkProvider,
   useAuth as useClerkAuth,
@@ -119,8 +119,12 @@ export function useUser() {
 export function useIsAccountConfirmed(): boolean {
   if (LOCAL_MODE) return true;
   const { isLoaded } = useClerkAuth();
-  const { client } = useClerk();
-  return !!isLoaded && !!client?.id && client.id !== "client_init";
+  const clerk = useClerk();
+  // Clerk's hooks say nothing if the server only confirms what they said before.
+  const subscribe = useCallback((tell: () => void) => clerk.addListener(tell), [clerk]);
+  const readId = () => clerk.client?.id;
+  const id = useSyncExternalStore(subscribe, readId, readId);
+  return !!isLoaded && !!id && id !== "client_init";
 }
 
 /** Undefined when Clerk is absent or user is not signed in. */

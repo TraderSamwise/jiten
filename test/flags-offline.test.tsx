@@ -181,8 +181,17 @@ it.each([
   expect(await start(() => json({ response: client(sessions) }))).toEqual({ isOn, stored });
 });
 
+/** Tells Clerk nothing new but who has answered, and it is older than what Clerk made up. */
+const sameSession = {
+  ...session,
+  updated_at: Date.now() - 60_000,
+  last_active_organization_id: null,
+  factor_verification_age: null,
+  user: { ...session.user, updated_at: Date.now() - 60_000 },
+};
+
 it.each([
-  ["the same account is signed in", [session], "ann"],
+  ["the same account is signed in", [sameSession], "ann"],
   ["nobody is signed in", [], null],
 ])("confirms the account only once the server says that %s", async (_, sessions, userId) => {
   openOn("browser");
@@ -191,7 +200,7 @@ it.each([
   let answer: Answer = failing;
   await start(() => answer());
   expect(h.seen).toMatchObject({ userId: "ann", isConfirmed: false });
-  answer = () => json({ response: session.user, client: client(sessions) });
+  answer = () => json({ response: sameSession.user, client: client(sessions) });
   h.comeBack("active");
   for (let step = 0; step < 20; step++) {
     await act(async () => {

@@ -65,6 +65,9 @@ const h = vi.hoisted(() => ({
   /** The real lock between windows, and what another window is heard by. */
   lock: null as any,
   channel: null as any,
+  /** How often the screens were built, and the large downloads begun. */
+  mounts: 0,
+  downloads: 0,
   /** Reads that native ends without a row or a word. */
   failReads: null as RegExp | null,
   /** A build that syncs with nothing. */
@@ -242,7 +245,10 @@ vi.mock("@/db/turso-client", () => ({
 const passThrough = vi.hoisted(() => (props: any) => props.children ?? null);
 vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
-  useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
+  useDatabase: () => ({
+    triggerBackgroundDownloads: () => void (h.downloads += 1),
+    backgroundStatus: [],
+  }),
 }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: () => null, AiSettingsCard: () => null }));
 vi.mock("@/components/AssociationBackfill", () => ({
@@ -251,7 +257,10 @@ vi.mock("@/components/AssociationBackfill", () => ({
     const db = h.userProvider.useUserDb();
     h.app = { sync: h.syncProvider.useSync(), db };
     useEffect(() => () => void (db && h.onLeave?.(db)), [db]);
-    useEffect(() => () => void (h.app = { ...h.app, db: null }), []);
+    useEffect(() => {
+      h.mounts += 1;
+      return () => void (h.app = { ...h.app, db: null });
+    }, []);
     if (h.hardSync) return <h.HardSyncModal visible onClose={() => (h.closed += 1)} />;
     if (!h.deleteAccount) return null;
     return (
@@ -3235,10 +3244,12 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     ])("asks nothing about data that is %s, and has it on the screens", async (_, whose) => {
       if (whose) await setDataOwner(h.device, whose);
       const name = await add(h.device, "ben");
+      Object.assign(h, { user: "ann", isConfirmed: false, downloads: 0 });
       await start(platform);
-      setUser("ann", false);
       await pass(60_000);
       expectNothingAsked();
+      expect(h.app.sync.syncStatus).toBe("disabled");
+      expect(h.downloads).toBe(1);
       expect(await owner()).toBe(whose);
       expect(h.tokensAsked).toBe(0);
       expect(h.app.db).toBeTruthy();
@@ -3262,10 +3273,12 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(20_000);
       expectNothingAsked();
       const later = await edit("ann");
+      const { mounts } = h;
       setUser("ann");
       await pass(3_000);
       expect(h.choice.visible).toBe(true);
       expect(h.app.db).toBeNull();
+      expect(h.mounts).toBe(mounts + 1);
       // The question stays whatever becomes of the connection.
       setUser("ann", false);
       await pass(3_000);
@@ -3325,20 +3338,19 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name, later])));
     });
 
-    it("says why it does not sync if the user asks for it, until it can", async () => {
+    it("does not sync if the user asks for it, and does so by itself once it can", async () => {
       await start(platform);
       setUser("ann", false);
       await pass(3_000);
-      const asked = h.app.sync.triggerSync(true);
-      await pass(100);
-      expect(await asked).toMatchObject({ ok: false });
-      expect(h.app.sync.lastError).toMatch(/could not be checked yet/);
+      void h.app.sync.triggerSync(true);
+      await pass(3_000);
+      expect(h.app.sync).toMatchObject({ syncStatus: "disabled", lastError: null });
       expect(h.tokensAsked).toBe(0);
       setUser("ann");
-      await pass(60_000);
+      await pass(20_000);
       expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
+      expect(h.app.sync.lastSyncAt).toBeTruthy();
       expect(await owner()).toBe("ann");
-      expect(h.app.db).toBeTruthy();
     });
   });
 
