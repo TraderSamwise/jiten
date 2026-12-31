@@ -14,6 +14,10 @@ const answer = (matchedText: string, matchStart: number, more: Partial<LookupRes
   deinflectReasons: [],
   ...more,
 });
+const aCommonWord: Partial<LookupResult> = {
+  lookupKind: "word",
+  entries: [{ common: true } as LookupResult["entries"][number]],
+};
 
 describe("which of the two answers a tap gets", () => {
   /** Tap `at` in `text`, where the dictionary answers each spelling as given. */
@@ -69,7 +73,7 @@ describe("which of the two answers a tap gets", () => {
         await tapInOldForms(written, 0, async (text) => [
           text === written
             ? answer(written[0], 0, { lookupKind })
-            : answer(spelled, 0, { lookupKind: "word" }),
+            : answer(spelled, 0, aCommonWord),
         ])
       )[0].matchedText;
     expect(await top("樂しみ", "楽しみ", "name")).toBe("樂しみ");
@@ -83,7 +87,7 @@ describe("which of the two answers a tap gets", () => {
       tapInOldForms(written, 0, async (text) => [
         text === written
           ? answer(written[0], 0, { lookupKind: "name" })
-          : answer(spelled[0], 0, { lookupKind: "word" }),
+          : answer(spelled[0], 0, aCommonWord),
       ]);
     const kinds = (await tapOn("數が", "数が")).map(({ lookupKind }) => lookupKind);
     expect(kinds).toEqual(["word", "name"]);
@@ -154,6 +158,7 @@ describe.skipIf(!hasBothDbs)("taps on old forms", () => {
     ["は數が多い", "數", "かず"],
     ["は眞さんだ", "眞", "まこと"],
     ["は眞樣だ", "眞", "まこと"],
+    ["は惠が来た", "惠", "めぐみ"],
   ])("in %s, where names are asked for too, is %s %s", async (text, span, reading) => {
     const [top] = await autoLookupWithOffset(text, 1, wrap(dict!), wrap(ext!));
     expect(top.matchedText).toBe(span);

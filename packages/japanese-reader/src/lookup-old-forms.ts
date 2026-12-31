@@ -56,7 +56,9 @@ export async function tapInOldForms(
   const isBeforeTitle = TITLE.test(
     text.slice((before.matchStart ?? tapOffset) + before.matchedText.length),
   );
-  if (isWordForName && reach >= 0 && !isBeforeTitle) return [...onPage, before];
+  // 惠 and 榮 are people rather than 恵 え and 栄 はやし, which nobody says.
+  const isCommon = after.entries.some((entry) => entry.common);
+  if (isWordForName && isCommon && reach >= 0 && !isBeforeTitle) return [...onPage, before];
   // 靜か rather than 靜, but 眞 and の are no 真の where 眞 is a word.
   const isWithNo = after.matchedText.endsWith("の");
   return reach > 0 && !isWithNo && after.lookupKind !== "name" ? onPage : asWritten;
