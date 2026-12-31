@@ -102,6 +102,7 @@ import {
   beginsInsideSoreNi,
   beginsWithEnding,
   isCry,
+  isReasonMono,
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
@@ -241,17 +242,20 @@ function neverInflects(entry: ReaderDictEntry): boolean {
   );
 }
 
-/** The cry 「ほう、そうか」 where ほう stands as one, and else what the dictionary has for `word`. */
+/** The cry 「ほう、そうか」 where ほう stands as one, the particle in 若いんだもの。, and else what the dictionary has for `word`. */
 function entriesMeantHere(
   word: string,
   entries: ReaderDictEntry[],
   before: string,
   after: string,
 ): ReaderDictEntry[] {
-  if (!isCry(word, before, after)) return entries;
-  return entries.filter(({ senses }) =>
-    senses.some((sense) => sense.partOfSpeech?.includes("int")),
-  );
+  const kind = isCry(word, before, after)
+    ? "int"
+    : isReasonMono(word, before, after)
+      ? "prt"
+      : null;
+  if (!kind) return entries;
+  return entries.filter(({ senses }) => senses.some((sense) => sense.partOfSpeech?.includes(kind)));
 }
 
 /**
@@ -395,6 +399,8 @@ function scoreEntryForMatchedSurface(entry: ReaderDictEntry, context: EntrySortC
     score += scoreKanaSpelling(entry);
     // It is not marked as such, but each of 239 ほう in Tatoeba is 方, and none 報, 法 or 砲.
     if (context.matchedText === "ほう" && entry.kanji[0]?.text === "方") score += 10;
+    // もの in kana is 物 in all 2,411 of Tatoeba's index. The particle is `isReasonMono`.
+    if (context.matchedText === "もの" && entry.kanji[0]?.text === "物") score += 100;
   }
 
   // ほん with no number is first 本 a book, though it counts too. One kana, て of 持つて, is seldom 手.
@@ -1642,6 +1648,9 @@ async function findOkuriganaStarts(
     const ends: { end: number; words: UndoneWord[] }[] = [];
     for (let end = first; end < text.length && end < first + MAX_OKURIGANA; end++) {
       if (!isKanaChar(text[end])) break;
+      // ねばならない is a phrase of its own behind 行か, as なければならない is.
+      if (/ねば$/.test(text.slice(first, end + 1)) && /^な[らりる]/.test(text.slice(end + 1)))
+        continue;
       ends.push({
         end,
         // One inflection step is the word conjugating itself. Two is a chain
@@ -2607,8 +2616,10 @@ export async function smartLookupWithOffset(
     const suffix = await suffixBehindTime(written, at, found[0], caches.entries.lookupOnce, dictDb);
     if (suffix) return [suffix];
     const cut = await wordThatIsCut(written, at, found[0], dictDb, extDb, caches);
-    if (cut) return [cut];
-    const particle = await particleBeforeWord(written, at, found[0], dictDb, extDb, caches);
+    if (cut) return [(await naOfAdjective(written, at, cut, dictDb, extDb, caches)) ?? cut];
+    const particle =
+      (await particleBeforeWord(written, at, found[0], dictDb, extDb, caches)) ??
+      (await naOfAdjective(written, at, found[0], dictDb, extDb, caches));
     return particle ? [particle] : found;
   });
 }
@@ -2709,6 +2720,36 @@ async function wordThatIsCut(
     deinflectReasons: [],
     matchStart: wordEnd,
   });
+}
+
+/**
+ * The な of 静かな, 面白そうな話 and 予定なのか, which is a form of だ, and not "don't" as in 行くな. That one stands behind
+ * a verb, so the word in front says it.
+ */
+async function naOfAdjective(
+  text: string,
+  tapOffset: number,
+  answer: LookupResult | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  caches: TapCaches,
+): Promise<LookupResult | null> {
+  if (answer?.matchedText !== "な" || tapOffset === 0) return null;
+  const [front] = await tapOnce(text, tapOffset - 1, dictDb, extDb, undefined, caches);
+  const start = front?.matchStart ?? tapOffset - 1;
+  if (!front || start + front.matchedText.length !== tapOffset) return null;
+  // が is also 我, which is an adjective.
+  if (/^[ぁ-ゖ]$/.test(front.matchedText)) return null;
+  // 心配するな is found under 心配.
+  if (front.deinflectReasons.length > 0 && !front.matchedText.endsWith("そう")) return null;
+  const isAdjective =
+    front.matchedText.endsWith("そう") || front.entries.some((entry) => hasPos(entry, /^adj-na$/));
+  const isBeforeNoun =
+    hasFirstTag(front.entries[0], /^(?:n|n-suf|suf|pn|adj-no)$/) &&
+    /^[のん\p{Script=Han}\p{Script=Katakana}]/u.test(text.slice(tapOffset + 1));
+  if (!isAdjective && !isBeforeNoun) return null;
+  const copula = (await caches.entries.lookupOnce("だ")).find((entry) => hasPos(entry, /^cop$/));
+  return copula ? { ...answer, entries: [copula, ...answer.entries] } : null;
 }
 
 /**
@@ -3520,10 +3561,12 @@ async function autoTapOnce(
   );
   if (suffix) return [suffix];
   const cut = await wordThatIsCut(text, tapOffset, chosen[0], dictDb, extDb, caches);
-  if (cut) return [cut];
+  if (cut) return [(await naOfAdjective(text, tapOffset, cut, dictDb, extDb, caches)) ?? cut];
   if (chosen[0]?.lookupKind === "name") return chosen;
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
-  const particle = await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches);
+  const particle =
+    (await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches)) ??
+    (await naOfAdjective(text, tapOffset, chosen[0], dictDb, extDb, caches));
   return particle ? [particle] : chosen;
 }
 

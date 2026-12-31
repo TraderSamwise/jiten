@@ -49,6 +49,27 @@ of argued about.
   `it.fails`, so the suite is green today and goes red the moment one is
   fixed.
 
+**Most taps that the index of Tatoeba calls wrong are no fault** (JTN-285, 2026-12-31). In 1,199 random sentences and automatic mode 2,749 of 19,819
+taps differ from it, 13.9 %. 420 were read one by one and nearly all others in groups: **584 are real faults, 2.9 %** (2.6 to 3.4). The rest cuts the
+sentence elsewhere, 降伏しない for a tap in しない and 雨が降る for one on 雨. A blind second judge agreed on 235 of 250. So the right word is first in
+about 97 of 100 taps there, and in about 91 of 100 in 450 taps of older books and children's stories.
+
+| real fault                        | per 1,000 taps | such as                                           |
+| --------------------------------- | -------------: | ------------------------------------------------- |
+| letters of two words taken as one |           10.0 | なお\|それ 恐れ, した\|こと 凧. About 31 in books |
+| another word in the same kana     |            4.9 | 家についた 吐く, 彼らのうち 家                    |
+| a phrase that is not meant        |            2.8 | シャツについている に就いて, ６時には 時には      |
+| な "don't" for the な of 有望な   |            2.4 | mended, JTN-287                                   |
+| too short                         |            2.2 | いなくなった 無くなる, るつぼ 壺                  |
+| もの "because" for 物             |            2.0 | mended, JTN-287                                   |
+| a noun for the form of a verb     |            2.0 | いただき 頂, 息子があり 蟻                        |
+| a name                            |            1.6 | その子 そのこ, 家の前. About 13 in books          |
+| another reading of the kanji      |            1.2 | １日 ついたち, 運転が下手 したて                  |
+| a form that is not known          |            0.4 | 買わねば, mended, JTN-287                         |
+
+Of the furigana 1,105 of 19,844 words with kanji differ from the index. 24 of 200 read are real faults, about 7 in 1,000 words: 方 かた for ほう, 頭がよい あたまがいい,
+２軒 のき.
+
 **Measure from a copy of the tree, not by reverting the one you are working
 in.** `git archive <sha> | tar -x -C <dir>`, then symlink `node_modules`, the
 two `assets/*.db` files, `packages/reader-webview/dist` and
@@ -5985,6 +6006,22 @@ what goes on says it (`SAN_GOES_ON`): パンやさんがいる, but うちにも
 - **Accepted:** 家にいるかを見に行く, where it is asked whether somebody is in, has the dolphin. The dolphin is lost in すいぞくかんでいるかをみた and どうぶつえんでいるかを in kana,
   いるかってかしこい, はねるいるか。, いるかいるよ, そのいるか、 and あのいるかも、, as も before a mark or before ね, よ, な and わ is of いるかも "may be there". A drag over
   いるか of いつかいるかとおよぎたい has 蛙.
+
+### な of 静かな is だ, もの is 物, and 行かねば is 行く
+
+2026-12-31, JTN-287, for a tap in both modes and for a drag. ～ねば for the furigana too.
+
+- **な is a form of だ** (`naOfAdjective`), and "don't" stands second. It was first everywhere. The word in front says it: an adjectival noun, 静か, そう as in
+  面白そうな, or a noun before の, ん, a kanji or katakana, 予定なの and 小型な日本. It has to stand uninflected, as 心配する is found under 心配. Behind a verb, い and だ the particle
+  stays, 行くな, 食べるな, 暑いな. About one な in ten changes: 470 of 5,000 in Tatoeba and the books, and all but a few read are right.
+- **もの is 物 first.** Tatoeba's index has 物 for もの in kana 2,411 times, 者 51 times and the particle never. 5,462 of 9,449 taps change.
+- **At the end of a clause もの is the particle** behind だ, です, ます, かった, ちゃう and before ね, 若いんだもの。 and 困ったものね。 (`isReasonMono`). Not behind any verb: there it is mostly
+  物, 真実はいつか現れるもの。, and 読んだもの。 is no んだ.
+- **～ねば is the ～なければ of literary prose**, a guess like ～ぬ, for each row of verbs, する and ichidan. Of 531 places in Tatoeba and the books 1,568 taps change, 行かねば for 行 and か, and 253 pages,
+  行 い for ぎょう, 書 か for ふみ and 尽 つ for ことごと. A tap from the ね of ねばならない on has that phrase, as in なければならない.
+
+**Accepted:** もの。 at the end of a clause behind a plain verb is 物 where the particle is meant, some 10 of 56 in Tatoeba, 馬車馬のように働いたもの。. 気をくばらねばならぬし has 主 on し, and
+かんばんまでねばり で for まで, one place each. 皆な in old books, みんな, has だ. **Not here:** 変なやつ is still 納屋, a cut, and ～ざる is not known.
 
 ### 来る is read as the form on the page
 

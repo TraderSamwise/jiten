@@ -34,6 +34,17 @@ export function isCry(word: string, before: string, after: string): boolean {
   return /^(?:[^\p{L}\p{N}\s]|[ \t\u00a0\u3000]*(?:[\r\n]|$))/u.test(after);
 }
 
+/** もの behind these is no thing: 若いんだ, 仕事だ, 知らないんです, 痛かった and 酔っちゃう. But 読んだ and 泳いだ are of a verb. */
+const GIVES_REASON =
+  /(?:[るいたなうくぐすむぶつぬだ]んだ|[^んいツ]だ|です|ます|ません|(?:です|ま)した|だった|かった|(?:ちゃ|じゃ|ちま|じま)う|てない)$/;
+
+/** Whether もの is the particle at the end of a clause, 若いんだもの。 and 困ったものね。, and not 物 as in 起こるもの。 */
+export function isReasonMono(word: string, before: string, after: string): boolean {
+  if (word !== "もの") return false;
+  if (/^ね(?:\P{L}|$)/u.test(after)) return true;
+  return /^な?(?:\P{L}|$)/u.test(after) && GIVES_REASON.test(before);
+}
+
 export function isGreeting(word: string): boolean {
   return /^今[日晩]は$/.test(word);
 }
