@@ -572,7 +572,8 @@ and tapped alone, 84.5% had the right entry first, against 98.5% of the 525,000 
 
 1. **The easier noun goes first**, by its JLPT level (`nounInKanaUsage`). Only in a tie, so no word passes one with better evidence, and
    as a tiebreak the level is right for nouns in kana, though not as points. With する behind it first a noun that takes it: げんしょうした is 減少
-   and not 現象.
+   and not 現象. That holds too where only the noun is matched, げんしょう|しつつ and |しはじめる, and in a drag over
+   げんしょう alone (`SURU_BEHIND`), but not before しか, したがって and すべて.
 2. **A noun that also counts is first the noun**, ほん 本, えき 駅 and とおり 通り, which lost 240 points as counters. In kana, with no number
    near, only an entry that is a counter first loses them. 3本, さんぼん, 二駅 and 五皿 are as before.
 
