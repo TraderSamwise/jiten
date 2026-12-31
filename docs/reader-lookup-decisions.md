@@ -3905,8 +3905,8 @@ division cuts through the answer, and the text is more than 3 dearer with the an
 - **Endings are no cut**: たち behind a kanji, ない of くれない, and なんだ and あった before ろう.
 
 **Judged blind.** 90 books of Aozora were drawn from its list, half of them for children, none used before. In 88 of them 300 of 20,516 taps on kana changed. A reviewer who knew nothing of the change was shown 150 of the places with both answers in random order. The new answer was
-the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause, names and common words in a text without kanji were spared, and master got JTN-290 and JTN-293. Of the 300 places 267 are left, and no other
-place in these books changes. By the same verdicts:
+the better one in 132, the old one in 12, and 6 were even: 107 had been wrong and were right, 6 had been right and were wrong. After that なんだろう, あったろう and どうしたろう were mended, conjunctions that open a clause, names and common words in a text without kanji were spared, and master got JTN-289, JTN-290 and JTN-293. Of the 300 places 267 are left, and one other
+place in these books changes, いう in ばかばかしいうちに, which is うち now. By the same verdicts:
 
 | in 1,000 taps on kana         | better | worse | together |
 | ----------------------------- | -----: | ----: | -------: |
@@ -3926,7 +3926,7 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 103 are,
 - 太鼓 in たいことは is たい and こと, as 蛸 in 海でたことあそんだ is たこ and こと, and 癌 in からだのがんだ is が and んだ.
 - よく in よくうたいます, where うたう was not counted, is よ. Any verb that is seldom written in kana can do that to the word before it.
 - うち in もうちっと is も, and かや 蚊帳 is the answer in つもりかや.
-- In kana alone the second letter of a short noun behind しろい and ちいさな: と in しろいいとをまく, し in しろいいしをなげる, も in しろいくもがうかぶ. And と in わたしのむすこといく is といく.
+- In kana alone the second letter of a short noun behind an adjective: と in しろいいとをまく, し in しろいいしをなげる, も in しろいくもがうかぶ. And と in わたしのむすこといく is といく.
 - A page that writes kanji and has a short noun in kana, which is not spared: 赤いはこのふた is は and この, 赤いはこと is は and こと, 祭りのたいこの音 is たい and この. The second letter alone is lost in 小さないもをほった and おやつはいもです, 白いいとをまく, 冷たいいしにすわった, 白いくもが and
   遠いくにから. 早く宿題をだすんだよ is だ and すんだ.
 - 体 stands again in あの辺からだろう, for the sake of なんだろう.
