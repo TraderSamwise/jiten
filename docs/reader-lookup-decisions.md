@@ -2510,7 +2510,7 @@ line break, 。, ！, ？ or an opening bracket), of two answers in kana that be
 - **if it is a particle of one kana**, but と, which a quotation has in front of it: 今日は！　とすぼめた is not 賭す, or
 - **if what it leaves over is no such particle**: ぐ of もうすぐ. それは leaves は, so it stays それ.
 - **or if the longer is an adverb, a conjunction or a cry and the shorter no pronoun** (`isMoreThanItsFront`): あんなに, あとで, さては and
-  なあに, whatever they leave. それは, それも and なにを are tagged so as well, and stay それ and なに. See below for the count.
+  なあに, whatever they leave. それは, それも and なにを are tagged so as well, and stay それ and なに. Over a plain noun there is more to ask, see below.
 - **Unless the next word reaches further**, a common one, inflected or not: もう|これ and もう|こわくない are not 猛虎. Words that are
   several in kana count too, また|なのか is not またな. What runs into katakana does not: あジ of やあジョン is no 味. That
   won 3 first words of 20,452 and lost none.
@@ -2577,18 +2577,24 @@ words with 13 won and 18 lost, and later on 13,614 with 18 and 10. Those counts 
 has a pronoun in front, それは, これは, それも, それと and なにを, and ここに and それを are not taken as one word since JTN-192. かわいそうに and いっしょに, which
 were counted as lost, are entries of their own, 可哀想に and 一緒に.
 
-With that one condition, every first word in kana that can change, in automatic mode, and in word mode the same:
+So it does not win over a pronoun. Over a plain noun it wins if the dictionary marks it as common or as usually in kana, しまいに and たかが, or if it
+is a cry with a mark or nothing behind it, ははは！. Without that ははは元気です, 母は in kana, was laughter, なべに 鍋に "as well as" and くすりと 薬と
+a chuckle. Tatoeba and the books write these with kanji, so no count showed it; the reviewer's own sentences did. なんだと and いいか need the
+mark too, for なんだと思う.
+
+Every first word in kana that can change, in automatic mode, and in word mode the same:
 
 | first words that change    | the longer is right | index has the shorter | worse |
 | -------------------------- | ------------------: | --------------------: | ----: |
-| Tatoeba, 154,000 sentences |                  99 |                    12 |     1 |
-| the books, read one by one |           about 330 |                       |     5 |
+| Tatoeba, 154,000 sentences |                  96 |                    11 |     0 |
+| the books, read by word    |           about 319 |                       |     3 |
 
-The 12 are いっしょに (7), ときに (2), まずは, あとで and ためしに, and good either way. In the changed sentences no other tap changes but one, か of
+The 11 are いっしょに (7), ときに (2), まずは and あとで, and good either way. In the changed sentences no other tap changes but one, か of
 あんなに|かかと, which had なにか, and two drags, both better.
 
-- **Accepted, by name:** ジーンと in ジーンとケートは双子だ is the sound and not the name, うんと in うんと云った is "a lot", なんだと in なんだと思ったら, and
-  ただに会ったことがない has 唯に.
+- **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
+  "a little" and たかがとぶ 鷹が "only", and a name しずか or はるか with に is the adverb.
+- **Not mended:** こころみに, てんで, たんと, あわや and いまも are cut as before, as they look like なべに to the dictionary.
 - **Not taken:** what is a particle as well, ものを and ほどに.
 
 ### A verb on a stem lends its class

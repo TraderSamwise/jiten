@@ -1109,9 +1109,24 @@ interface FoundAt {
   start: number;
 }
 
-/** あんなに, さては and なあに, which are more than a word and a particle. それは, それも and なにを are not. */
-function isMoreThanItsFront(word: ReaderDictEntry, front: ReaderDictEntry): boolean {
-  return hasPos(word, /^(adv|conj|int)$/) && !hasPos(word, /^prt$/) && !hasPos(front, /^pn$/);
+/**
+ * あんなに, さては and なあに, which are more than a word and a particle. それは and それも are not, and over a plain
+ * noun only a word usually in kana wins, しまいに and not なべに, or a cry that stands alone: ははは！ is no 母は.
+ */
+function isMoreThanItsFront(
+  { entries: [word] }: LookupResult,
+  { matchedText: frontText, entries: [front] }: LookupResult,
+  after: string,
+): boolean {
+  if (!hasPos(word, /^(adv|conj|int)$/) || hasPos(word, /^prt$/) || hasPos(front, /^pn$/))
+    return false;
+  const isAlone = !/^[\p{L}ー]/u.test(after);
+  const isInterjection = hasPos(word, /^int$/);
+  if (isInterjection && hasPos(word, /^exp$/)) return isAlone;
+  if (word.common || word.senses.some(({ misc }) => /\buk\b/.test(misc ?? ""))) return true;
+  if (hasPos(front, /^(adv|conj|int|exp|prt|adj-na|adj-pn)$/)) return true;
+  if (isInterjection && isAlone) return true;
+  return !front.kana.some(({ text, common }) => common && text === frontText);
 }
 
 /**
@@ -1134,7 +1149,7 @@ async function cutsWordAtStart(
   if (front === "と") return false;
   const left = word.slice(front.length);
   if (!isParticleOfOneKana(front) && isParticleOfOneKana(left)) {
-    if (!isMoreThanItsFront(longer.entries[0], shorter.entries[0])) return false;
+    if (!isMoreThanItsFront(longer, shorter, text.slice(start + word.length))) return false;
   }
   // この子 and その木 in kana are not 海鼠子 and その気.
   if (/^[こそあど]の$/.test(front)) return false;
