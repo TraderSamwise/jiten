@@ -230,9 +230,9 @@ export function mayCutWord(before: string, span: string): boolean {
 
 /** Words whose first letter a span may leave behind the word it cuts: から in しない|か|ら, cut by ないか. */
 const BEGINS_WITH_WHAT_IS_LEFT = new RegExp(
-  "^(?:から|かもしれない|かな(?=と[思お]|[あぁっ])|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
-    "なのに|なので(?![すし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
-    "ところ(?!ぶ|が[るっり])|とき(?![どめお]))",
+  "^(?:から|かもしれない|かな[あぁ]|かな(?=と[思お]|っ)|か[なねもい](?![ぁ-ん])|かしら(?![なぬんべせ])|やら|など|なら|より|" +
+    "なのに|なので(?![はすし])|だけど?|たち(?![ゃゅょ])|ない(?![いえきくつろ])|です(?![ぁ-ん])|です(?=[かがねよ])|" +
+    "ところ(?!ぶ|が[るっり])|とき(?![どめおくづた]|い[たて]|か[れせ]|こえ|がつ))",
 );
 /** Where the letter left is no word, and what it begins is not in the dictionary: ように, でした, ですし. */
 const NO_WORD_IS_LEFT = /^(?:よう|でし[たょ]|です(?!っき|[ぐごむわ])|た)/;
