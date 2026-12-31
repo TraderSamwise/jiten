@@ -24,6 +24,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
+import { isNoOlderForm } from "./old-okurigana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import {
@@ -967,6 +968,7 @@ export async function analyseHtmlForBookmarks(
       return false;
     return readingsOf(surface).some((candidate) => {
       if (candidate.entries.length === 0) return false;
+      if (isNoOlderForm(candidate, surface, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
       // 開始 and って, not 始って.
       const onPage = surface + after;
@@ -981,9 +983,10 @@ export async function analyseHtmlForBookmarks(
     (surfaceCandidates.get(surface) ?? [])
       .filter(
         (candidate) =>
-          fullSpelling(candidate.word) !== null &&
-          (isNounInstead(candidate, before, onPage) ||
-            nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", ""))),
+          isNoOlderForm(candidate, surface, before, onPage) ||
+          (fullSpelling(candidate.word) !== null &&
+            (isNounInstead(candidate, before, onPage) ||
+              nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", "")))),
       )
       .map(({ word }) => word);
 

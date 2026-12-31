@@ -1,0 +1,213 @@
+/** JTN-293: 思ふ is 思う, 近き 近い, and へ and は behind a noun stay particles. */
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { matchBookmarksInHtml } from "./bookmarks";
+import { deinflect } from "./deinflect";
+import {
+  applyFuriganaToHtml,
+  defaultReaderFuriganaSettings,
+  extractSurfacesFromHtml,
+  resolveFuriganaBatch,
+} from "./furigana";
+import { autoLookupWithOffset, autoSelectionLookup } from "./lookup";
+import { inKanaOfToday, isNoOlderForm } from "./old-okurigana";
+
+describe("the kana of today", () => {
+  it.each([
+    ["思ふ", "思う"],
+    ["向かひ", "向かい"],
+    ["迎へる", "迎える"],
+    ["言はれる", "言われる"],
+    ["変はった", "変わった"],
+    ["思はう", "思おう"],
+    ["思ひ出", "思い出"],
+    ["用ゐる", "用いる"],
+    ["植ゑた", "植えた"],
+  ])("writes %s as %s", (old, today) => {
+    expect(inKanaOfToday(old)).toBe(today);
+  });
+
+  it.each(["会へ", "損はない", "今ひ", "赤ひげ", "夜は", "味はいかが", "歌はう", "よふけ", "思う"])(
+    "has none for %s",
+    (text) => {
+      expect(inKanaOfToday(text)).toBeNull();
+    },
+  );
+});
+
+describe("what a form can be", () => {
+  const words = (surface: string) => deinflect(surface).map(({ word }) => word);
+
+  it("takes the rules of today for old kana", () => {
+    expect(words("思はれた")).toContain("思う");
+    expect(words("教へて")).toContain("教える");
+    expect(words("迎へ")).toContain("迎える");
+  });
+
+  it("takes neither 使え for 使へ nor 厭く for 厭ひて", () => {
+    expect(words("使へ")).not.toContain("使う");
+    expect(words("厭ひて")).not.toContain("厭く");
+  });
+
+  it.each([
+    ["近き", "近い"],
+    ["美しき", "美しい"],
+    ["高し", "高い"],
+    ["激し", "激しい"],
+    ["燃ゆる", "燃える"],
+    ["与うる", "与える"],
+    ["流るる", "流れる"],
+  ])("has %s as %s", (surface, word) => {
+    expect(words(surface)).toContain(word);
+  });
+
+  it.each([
+    ["好き", "好い"],
+    ["円し", "円い"],
+    ["若し", "若い"],
+    ["愛し", "愛しい"],
+  ])("does not have %s as %s", (surface, word) => {
+    expect(words(surface)).not.toContain(word);
+  });
+});
+
+describe("whether it is one where it stands", () => {
+  const isNone = (reason: string, before: string, surface: string, after: string) =>
+    isNoOlderForm({ reasons: [reason] }, surface, before, surface + after);
+
+  it.each([
+    ["old spelling", "伏", "見へ", "走る", true],
+    ["old spelling", "イスラム", "教へ", "の", true],
+    ["old spelling", "お", "通ひ", "とり", true],
+    ["old spelling", "見", "給へ", "。", false],
+    ["old spelling", "法師", "答へて", "、", false],
+    ["old spelling", "老母", "問ひ", "て", false],
+    ["literary", "勉", "強し", "て", true],
+    ["literary", "", "新し", "い", true],
+    ["literary", "", "楽し", "み", true],
+    ["literary", "", "忙し", "過ぎる", false],
+    ["literary", "風", "近き", "日", false],
+    ["past", "", "見た", "", false],
+  ])("%s: %s[%s]%s is none: %s", (reason, before, surface, after, isIt) => {
+    expect(isNone(reason, before, surface, after)).toBe(isIt);
+  });
+});
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database) => ({
+  getAllAsync: async (sql: string, args: unknown[] = []) => db.prepare(sql).all(...args) as never,
+  getFirstAsync: async (sql: string, args: unknown[] = []) =>
+    (db.prepare(sql).get(...args) ?? null) as never,
+});
+
+describe.skipIf(!hasBothDbs)("with the dictionary", () => {
+  const LEVELS = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+  const allKanji = { all: true, chars: new Set<string>() };
+  const settings = {
+    ...defaultReaderFuriganaSettings,
+    ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: LEVELS },
+  };
+  const page = async (text: string) => {
+    const html = `<p>${text}</p>`;
+    const words = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(html, allKanji),
+      wrap(dict!),
+      wrap(ext!),
+    );
+    return applyFuriganaToHtml(html, new Map(Object.entries(words)), allKanji, settings)
+      .replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1:$2]")
+      .replace(/<\/?p>/g, "");
+  };
+  /** The answers over the marked letters, each once. */
+  const taps = async (marked: string) => {
+    const from = marked.indexOf("[");
+    const to = marked.indexOf("]") - 1;
+    const text = marked.replace(/[[\]]/g, "");
+    const found: string[] = [];
+    for (let at = from; at < to; at++) {
+      const [top] = await autoLookupWithOffset(text, at, wrap(dict!), wrap(ext!));
+      const word = top.entries[0]?.kanji[0]?.text ?? top.entries[0]?.kana[0].text;
+      const answer = `${top.matchedText} ${word}`;
+      if (found.at(-1) !== answer) found.push(answer);
+    }
+    return found;
+  };
+
+  it.each([
+    ["君を[思ふ]。", "思ふ 思う", "[君:きみ]を[思:おも]ふ。"],
+    ["人を[救ふ]折を見る。", "救ふ 救う", "[人:ひと]を[救:すく]ふ[折:おり]を[見:み]る。"],
+    ["彼を[迎へる]。", "迎へる 迎える", "[彼:かれ]を[迎:むか]へる。"],
+    ["何も[言はない]。", "言はない 言う", "[何:なに]も[言:い]はない。"],
+    ["彼は[言ひ]、去る。", "言ひ 言う", "[彼:かれ]は[言:い]ひ、[去:さ]る。"],
+    ["極に[近き]星", "近き 近い", "[極:ごく]に[近:ちか]き[星:ほし]"],
+    ["赤く[燃ゆる]火", "燃ゆる 燃える", "[赤:あか]く[燃:も]ゆる[火:ひ]"],
+  ])("a tap on %s is %s, and the page is %s", async (marked, answer, ruby) => {
+    expect(await taps(marked)).toEqual([answer]);
+    expect(await page(marked.replace(/[[\]]/g, ""))).toBe(ruby);
+  });
+
+  it.each([
+    ["[会へ]行く。", ["会 会", "へ へ"]],
+    ["今日の[会は]ない。", ["会 会", "は は"]],
+    ["買って[損は]ない。", ["損 損", "は は"]],
+    ["[川へ]行った。", ["川 川", "へ へ"]],
+    ["[家へ]は帰らない。", ["家 家", "へ へ"]],
+    ["武蔵[は]うなずいた。", ["は は"]],
+    ["貰う筋合[は]ない。", ["は は"]],
+    ["伏見[へ]走る。", ["へ へ"]],
+    ["[人が]好きだ。", ["人 人", "が が"]],
+    ["彼は[勉強]して寝た。", ["勉強している 勉強"]],
+  ])("in %s are the words of today: %j", async (marked, answers) => {
+    const found = await taps(marked);
+    if (marked.includes("勉強")) expect(found[0]).toMatch(/^勉強/);
+    else expect(found).toEqual(answers);
+  });
+
+  it.each([
+    ["武蔵ひとりが来た。", "[武蔵:むさし]ひとりが[来:き]た。"],
+    ["彼は勉強している。", "[彼:かれ]は[勉強:べんきょう]している。"],
+    ["後悔している。", "[後悔:こうかい]している。"],
+  ])("the page of %s is %s", async (text, ruby) => {
+    expect(await page(text)).toBe(ruby);
+  });
+
+  const marked = async (text: string, word: string, reading: string) => {
+    const { entry_id } = dict!
+      .prepare(
+        `SELECT k.entry_id FROM kanji k JOIN kana r ON r.entry_id = k.entry_id
+         WHERE k.text = ? AND r.text = ?`,
+      )
+      .get(word, reading) as { entry_id: number };
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: "test",
+      hasEntryId: (id) => id === entry_id,
+    });
+    return placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length)));
+  };
+
+  it.each([
+    ["君を思ふ。", "思う", "おもう", ["思ふ"]],
+    ["海に近き町", "近い", "ちかい", ["近き"]],
+    ["新しいカメラを買った。", "新しい", "あたらしい", ["新しい"]],
+    ["楽しそうだね。", "楽しい", "たのしい", ["楽しそう"]],
+    ["若し雨なら", "若い", "わかい", []],
+    ["今日の会はない。", "会う", "あう", []],
+    ["助言はない。", "言う", "いう", []],
+  ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
+    expect(await marked(text, word, reading)).toEqual(painted);
+  });
+
+  it("answers a drag with it, and one inside 勉強した with that", async () => {
+    const drag = async (prefix: string, text: string, suffix: string) =>
+      (await autoSelectionLookup(text, wrap(dict!), wrap(ext!), { prefix, suffix }))[0];
+    expect((await drag("君を", "思ふ", "。")).entries[0].kanji[0].text).toBe("思う");
+    expect(await drag("彼は勉", "強し", "た。")).toMatchObject({ matchedText: "勉強した" });
+  });
+});

@@ -101,6 +101,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
+import { isNoOlderForm } from "./old-okurigana";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -1318,6 +1319,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
+    if (isNoOlderForm(candidate, candidates[0].word, before, onPage)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
     kept.push(candidate);
