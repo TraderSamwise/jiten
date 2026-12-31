@@ -73,6 +73,7 @@ import {
   onDatabaseOffered,
   onReleaseRequested,
   takeDatabase,
+  watchHandOver,
 } from "./web-lock";
 import { announce } from "@/lib/announce";
 import type { AudioPacks } from "@/lib/audio-packs";
@@ -640,6 +641,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** Does not throw: a file that does not open must not keep the others from it. */
   const initInstalledOptionalData = useCallback(async () => {
     const items: BackgroundDownloadItem[] = [];
+    const handedOver = watchHandOver();
 
     for (const file of Object.keys(OPTIONAL_FILES) as OptionalFile[]) {
       const { label, isInstalled, isWanted = () => true } = OPTIONAL_FILES[file];
@@ -654,7 +656,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         items.push({ key: file, label, state: "error", progress: 0 });
         console.warn(`[DB] ${label} open failed from local install:`, err);
       } finally {
-        if (file === "audio") setHasAudioFile(await hasStoredAudio().catch(() => false));
+        if (file === "audio") {
+          const isStored = await hasStoredAudio().catch(() => false);
+          // Another window has it then, and the next open finds out anew.
+          if (!handedOver()) setHasAudioFile(isStored);
+        }
       }
     }
 
