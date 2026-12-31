@@ -95,10 +95,12 @@ import {
   type Usage,
 } from "./usage";
 import {
+  isNounBeforeSuru,
   fullSpelling,
   isByFullSpelling,
   isNounInstead,
   isOnlyShort,
+  nounBeforeSu,
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
@@ -1321,6 +1323,21 @@ async function isEndOfNoun(
   return false;
 }
 
+/** Whether 指示す, a rare spelling of さししめす, is rather the common noun 指示 with する. */
+async function isNounWithSuru(verb: string, lookupOnce: LookupWord): Promise<boolean> {
+  const noun = nounBeforeSu(verb);
+  if (!noun) return false;
+  const spelled = (entry: ReaderDictEntry, word: string) => ({
+    kana: entry.kana[0]?.text ?? "",
+    common: entry.common,
+    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
+  });
+  const verbs = (await lookupOnce(verb)).map((entry) => spelled(entry, verb));
+  if (verbs.length === 0) return false;
+  const nouns = (await lookupOnce(noun)).filter(entryTakesSuru);
+  return nouns.some((entry) => verbs.every((each) => isNounBeforeSuru(each, spelled(entry, noun))));
+}
+
 async function withoutNouns(
   candidates: TapCandidate[],
   before: string,
@@ -1329,6 +1346,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
+    if (await isNounWithSuru(candidate.word, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
     kept.push(candidate);

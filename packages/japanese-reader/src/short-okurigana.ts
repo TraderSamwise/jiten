@@ -112,6 +112,28 @@ export function nounsEndingIn(word: string, before: string, onPage: string): str
   return isKanji(inFront) && (kana.startsWith("い") || TTE.test(kana)) ? [inFront + kanji] : [];
 }
 
+/** One spelling as an entry has it. */
+interface SpelledWord {
+  kana: string;
+  common: boolean;
+  /** Whether the spelling is a usual one of the entry, or its headword. */
+  isUsual: boolean;
+}
+
+/** The noun that 指示す is also the front of, with する: 指示. */
+export function nounBeforeSu(verb: string): string | null {
+  return /^\p{Script=Han}{2,}す$/u.test(verb) ? verb.slice(0, -1) : null;
+}
+
+/**
+ * Whether 指示した is しじ with する and not さししめす, which is hardly ever spelled so. 貸出した is かしだした either
+ * way, 相対す is the headword of あいたいす, and 産出 is no commoner than 生み出す.
+ */
+export function isNounBeforeSuru(verb: SpelledWord, noun: SpelledWord): boolean {
+  const isItsStem = noun.kana === verb.kana.replace(/す$/, "し");
+  return !verb.isUsual && noun.common && noun.isUsual && !isItsStem;
+}
+
 interface UndoneForm {
   word: string;
   reasons: readonly string[];
