@@ -212,6 +212,33 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     expect(await taps(sentence)).toEqual(words);
   });
 
+  it.each([
+    ["へえ、[そうなんだ]。", ["そう", "なんだ"]],
+    ["[そうなんですか]。", ["そうなんですか"]],
+    ["「[そうなんだ]よ」", ["そう", "なんだ"]],
+    ["具合は[どうなん]ですか。", ["どう", "なんです"]],
+    ["実は[こうなん]です。", ["こう", "なんです"]],
+    ["君の[ためだった]。", ["ため", "だった"]],
+    ["君の[ためでなく]彼のため。", ["ため", "でなく", "なく"]],
+    ["いい[ゆめだった]。", ["ゆめ", "だった"]],
+    ["あの頃は[みじめだった]。", ["みじめ", "だった"]],
+    ["一日中立ち[づめだった]。", ["立ちづめ", "だった"]],
+    ["この本[はどう]ですか。", ["は", "どう"]],
+    ["見て[はどう]ですか。", ["は", "どう"]],
+    ["君[がどう]思うか。", ["が", "どう"]],
+    ["[そうとは]思わない。", ["そう", "とは"]],
+  ])("in %s stand everyday words", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
+  it.each([
+    ["山で[そうなん]した。", ["そうなんした"]],
+    ["また[めだって]いた。", ["めだっていた"]],
+    ["とても[めだった]。", ["めだった"]],
+  ])("%s keeps its verb", async (sentence, words) => {
+    expect(await taps(sentence)).toEqual(words);
+  });
+
   it.each(["嫌味", "自慢"])("%sったらしい is as it was", async (noun) => {
     expect(await taps(`${noun}[ったらしい]話だ。`)).toEqual(["ったらしい"]);
   });
