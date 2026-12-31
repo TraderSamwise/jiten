@@ -54,7 +54,7 @@ export interface FuriganaEntry {
   asCount?: string;
   /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */
   asSuffix?: string;
-  /** A word of the dictionary that stands by itself, 昨日, or one that does not. Not on names and counts. */
+  /** Whether a word of the dictionary stands by itself, 昨日 and 彼女. Not on names and counts. */
   frontKind?: FrontKind;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
