@@ -3,8 +3,8 @@ const path = require("path");
 const { IOSConfig, withAppDelegate, withInfoPlist } = require("expo/config-plugins");
 
 // An app built with the iOS 27 SDK (Xcode 27) stops at launch unless a scene owns its window.
-// Expo does that itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`: remove this
-// plugin and SceneDelegate.swift with that upgrade.
+// Expo does that itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`. Remove this
+// plugin with that upgrade, but only to a version in which expo/expo#55145 is fixed.
 const SCENE_DELEGATE = "SceneDelegate.swift";
 
 const WINDOW_OF_THE_APP = `#if os(iOS) || os(tvOS)
