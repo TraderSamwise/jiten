@@ -906,6 +906,73 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await waitFor(() => expect(shown.current.course).not.toBeNull());
       expect(device.downloads).toEqual([FILES.course]);
     });
+
+    describe("on mobile data, asked for with the button", () => {
+      const askForIt = async () => {
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await act(async () => shown.current.courseDownload!.startNow());
+      };
+      const isHere = () => waitFor(() => expect(shown.current.course).not.toBeNull());
+      beforeEach(async () => {
+        device.onWifi = false;
+        // All of them have something to fetch.
+        Object.assign(manifest, { strokes: 2, extended: 2 });
+        await AsyncStorage.removeItem("audio-db-version");
+        useFlagsStore.setState({ account: ["rtk"] });
+        start();
+        await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+        act(() => shown.current.triggerBackgroundDownloads());
+      });
+
+      it("comes alone, and the other files go on waiting for Wi-Fi", async () => {
+        await askForIt();
+        await isHere();
+        await settle();
+        expect(device.downloads).toEqual([FILES.course]);
+        expect(jobs()).toMatchObject({ course: "ready", audio: "deferred", strokes: "deferred" });
+        device.onWifi = true;
+        await comeBack();
+        await waitFor(() => expect(jobs().extended).toBe("ready"));
+        expect(device.downloads).toEqual([
+          ...[FILES.course, FILES.audio, FILES.strokes, FILES.extended],
+        ]);
+      });
+
+      it("is tried again after a download that broke off, also on the return to the app", async () => {
+        const bytes = device.served[FILES.course];
+        device.served[FILES.course] = bytes.subarray(0, 5000);
+        await askForIt();
+        await waitFor(() => expect(jobs().course).toBe("error"));
+        device.served[FILES.course] = bytes;
+        await comeBack();
+        await isHere();
+        expect(device.downloads).toEqual([FILES.course, FILES.course]);
+      });
+
+      it("was asked for once, so that a newer one waits for Wi-Fi", async () => {
+        await askForIt();
+        await isHere();
+        manifest.course = 2;
+        cleanup();
+        start();
+        await isHere();
+        act(() => shown.current.triggerBackgroundDownloads());
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await comeBack();
+        expect(device.downloads).toEqual([FILES.course]);
+      });
+
+      it("has to be asked for again once its flag was gone", async () => {
+        await askForIt();
+        await isHere();
+        await act(async () => useFlagsStore.setState({ account: [] }));
+        await waitFor(() => expect(shown.current.course).toBeNull());
+        await act(async () => useFlagsStore.setState({ account: ["rtk"] }));
+        await waitFor(() => expect(jobs().course).toBe("deferred"));
+        await settle();
+        expect(device.downloads).toEqual([FILES.course]);
+      });
+    });
   });
 
   describe("before the network", () =>

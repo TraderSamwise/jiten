@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
@@ -85,6 +93,8 @@ interface DatabaseContextType {
   extendedDb: SQLite.SQLiteDatabase | null;
   /** Null without the flag for it, and until its file is there. */
   course: Course | null;
+  /** For who does not want to wait for Wi-Fi. Null until it is known what is published. */
+  courseDownload: { sizeBytes: number; startNow: () => void } | null;
   optionalDataSource: {
     audio: "manifest" | "local" | null;
     strokes: "manifest" | "local" | null;
@@ -109,6 +119,7 @@ const DatabaseContext = createContext<DatabaseContextType>({
   strokesDb: null,
   extendedDb: null,
   course: null,
+  courseDownload: null,
   optionalDataSource: {
     audio: null,
     strokes: null,
@@ -288,6 +299,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, []);
   /** Of the run under way, once that has begun to download: the course need not wait for its end. */
   const takeCourseNow = useRef<(() => Promise<void>) | null>(null);
+  /** The user asked for it without Wi-Fi. Until it is there, so that a try that failed goes on. */
+  const isCourseAskedFor = useRef(false);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
@@ -363,8 +376,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const isOpenCourse = file === "course" && openCourseRef.current?.db === db;
       const frames = file === "course" && !isOpenCourse ? await loadFrames(db) : null;
       if (optionalOpensRef.current[file] !== opening) return false;
-      if (frames) showCourse({ frames, db });
-      else if (file === "course") return true;
+      if (frames) {
+        isCourseAskedFor.current = false;
+        showCourse({ frames, db });
+      } else if (file === "course") return true;
       else if (file === "audio") setAudioDb(db);
       else if (file === "strokes") setStrokesDb(db);
       else setExtendedDb(db);
@@ -405,13 +420,17 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return failed;
       }
 
-      if (!(await isOnWifi())) {
-        console.log("[DB] Not on WiFi, skipping background downloads");
-        setBackgroundStatus(planned().map((item) => ({ ...item, state: "deferred" })));
-        return failed;
-      }
-
-      setBackgroundStatus(planned());
+      const onWifi = await isOnWifi();
+      const isCourseAlone = !onWifi && isCourseAskedFor.current && isFeatureOn("rtk");
+      if (!onWifi) console.log("[DB] Not on WiFi, skipping background downloads");
+      setBackgroundStatus(
+        planned().map((item) =>
+          onWifi || (isCourseAlone && item === PENDING_COURSE)
+            ? item
+            : { ...item, state: "deferred" },
+        ),
+      );
+      if (!onWifi && !isCourseAlone) return failed;
 
       const withoutRoom: string[] = [];
       const fetchFile = async (
@@ -437,7 +456,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       };
 
       // Full dictionary upgrade (replaces mini DB)
-      if (!isFull && m?.url && !isReplacingDict.current) {
+      if (onWifi && !isFull && m?.url && !isReplacingDict.current) {
         try {
           isReplacingDict.current = "full";
           let openedMini = dictOpenRef.current;
@@ -531,12 +550,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         const onWifi = await isOnWifi();
         // It can have come in the meantime.
         if (openCourseRef.current) return;
-        if (!onWifi) return updateBgItem("course", { state: "deferred", progress: 0 });
+        if (!onWifi && !isCourseAskedFor.current)
+          return updateBgItem("course", { state: "deferred", progress: 0 });
         couldTakeCourse = true;
         updateBgItem("course", { state: "pending", progress: 0 });
         await takeCourse();
       };
       await takeCourse();
+      if (isCourseAlone) return failed;
 
       // Audio download first (smaller, immediately useful)
       try {
@@ -876,6 +897,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     retryBackgroundDownloads();
   }, [askAgainForManifest, retryBackgroundDownloads]);
 
+  const courseSize = manifest?.course?.sizeBytes;
+  const courseDownload = useMemo(() => {
+    if (!courseSize) return null;
+    const startNow = () => {
+      isCourseAskedFor.current = true;
+      retryDownloadsNow();
+    };
+    return { sizeBytes: courseSize, startNow };
+  }, [courseSize, retryDownloadsNow]);
+
   // The course comes and goes with its flag, which can change with the account and at any time.
   useEffect(() => {
     if (hasRtk) {
@@ -886,6 +917,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     delete optionalOpensRef.current.course;
+    isCourseAskedFor.current = false;
     showCourse(null);
     setBackgroundStatus((prev) => prev.filter(({ key }) => key !== "course"));
     inCourseTurn(async () => {
@@ -1071,6 +1103,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         strokesDb,
         extendedDb,
         course,
+        courseDownload,
         optionalDataSource,
         isReady,
         isDownloaded,
