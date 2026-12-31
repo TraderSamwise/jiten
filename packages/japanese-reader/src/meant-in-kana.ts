@@ -45,6 +45,8 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
       before: /の$|(?<!早く|はやく|もう|よく|近く|そう|どう|こう)(?<=[るたいぬくう])$/,
     },
   ],
+  // Not 五徳, a trivet.
+  ごとく: [{ meant: "如く" }],
   いつか: [{ meant: "何時か", before: /(?:^|[^月])$/ }],
   つく: [
     { meant: "吐く", before: new RegExp(`(?:嘘|噓|うそ|ウソ|息(?!子)|悪態)${NEAR}`) },

@@ -25,7 +25,10 @@ import { loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  accentOf,
   getFaceText,
+  sidesOfWord,
+  typedSidesOfWord,
   getKanjiFaceText,
   resolveKeywordFace,
   withoutKeyword,
@@ -56,6 +59,7 @@ import { focusField, TapArea } from "@/components/ui/tap-area";
 import { RATING_COLORS } from "@/components/rating-colors";
 import { PENDING_LETTER } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
+import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
@@ -83,6 +87,7 @@ import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
 import { getUserDrizzle } from "@/db/drizzle";
+import { readTwinReadings } from "@/db/same-meaning";
 import { getEntries } from "@/db/search";
 import { reviewCard, Rating, getFsrsInstance, previewIntervals } from "@/stores/srs";
 import { formatInterval as formatDueInterval } from "@/lib/format-interval";
@@ -106,6 +111,7 @@ import {
   findMeaningConfusion,
   type ConfusedWordResult,
 } from "@/lib/confused-words";
+import { spellingOf } from "@/lib/word-spelling";
 import {
   deletePracticeEvent,
   logPracticeEvent,
@@ -201,24 +207,31 @@ function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
 
+const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
+
 // --- Self-contained typing input component ---
 function TypingInput({
   entry,
   inputRef,
   onComplete,
   frontFaceIsKanji,
+  twinReadings,
 }: {
   entry: DictEntry;
   inputRef: React.RefObject<TextInput | null>;
   onComplete: (wasCorrect: boolean) => void;
   frontFaceIsKanji: boolean;
+  /** Of the words that the front asks for just as well. */
+  twinReadings?: string[];
 }) {
   const [typedRomaji, setTypedRomaji] = useState("");
-  const [furiganaRevealed, setFuriganaRevealed] = useState(false);
+  const [readingRevealed, setReadingRevealed] = useState(false);
   const [done, setDone] = useState(false);
   const [isKanaInput, setIsKanaInput] = useState(false);
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  /** Whether a twin was typed last. */
+  const [isTwinTold, setIsTwinTold] = useState(false);
 
   const displayText = getDisplayText(entry);
   const evaluate = (raw: string, isKana: boolean) =>
@@ -227,6 +240,7 @@ function TypingInput({
       target: getTargetReading(entry),
       acceptedReadings: getAcceptedReadings(entry),
       isKanaInput: isKana,
+      twinReadings,
     });
   // Another reading than the first is shown once the learner types it
   const { reading: targetReading, statuses: charStatuses } = evaluate(typedRomaji, isKanaInput);
@@ -306,6 +320,7 @@ function TypingInput({
     }
 
     setTypedRomaji(raw);
+    setIsTwinTold(false);
 
     const {
       statuses,
@@ -313,15 +328,12 @@ function TypingInput({
       isCorrect,
       waiting,
       overrun,
+      twin,
     } = evaluate(raw, kanaInput);
-    setWaitingFor(waiting ? raw : null);
+    setWaitingFor(waiting || twin === "whole" ? raw : null);
 
-    // Auto-furigana: reveal on mistype (but not if flick-pending)
-    if (frontFaceIsKanji && !furiganaRevealed) {
-      if (statuses.some((s) => s === "wrong") && !isFlickPending) {
-        setFuriganaRevealed(true);
-      }
-    }
+    // Reveal the reading on mistype (but not if flick-pending)
+    if (!isFlickPending && statuses.some((s) => s === "wrong")) setReadingRevealed(true);
 
     if (isCorrect) {
       finish(true);
@@ -339,21 +351,34 @@ function TypingInput({
     onComplete(wasCorrect);
   }
 
-  /** Takes a whole reading that could go on. False if there is none. */
+  /** Is no answer: the card goes on asking, and nothing is stored. */
+  function tellTwin() {
+    setTypedRomaji("");
+    setWaitingFor(null);
+    setIsTwinTold(true);
+    announce(TWIN_TYPED);
+  }
+
+  /** Takes a whole reading, of the word or of a twin, that could go on. False if there is none. */
   function takeWaitingAnswer(): boolean {
-    if (done || !evaluate(typedRomaji, isKanaInput).waiting) return false;
-    finish(true);
-    return true;
+    if (done) return false;
+    const { waiting, twin } = evaluate(typedRomaji, isKanaInput);
+    if (waiting) finish(true);
+    else if (twin === "whole") tellTwin();
+    return waiting || twin === "whole";
   }
   useAnswerPause(waitingFor, takeWaitingAnswer);
 
   function handleSubmitEditing() {
     if (done || takeWaitingAnswer()) return;
-    if (frontFaceIsKanji && !furiganaRevealed) {
-      // First Enter: reveal furigana hint
-      setFuriganaRevealed(true);
+    // Meant for the twin, which the pause has taken just before: no wish for a hint.
+    if (isTwinTold && typedRomaji === "") return setIsTwinTold(false);
+    if (evaluate(typedRomaji, isKanaInput).twin === "either") return tellTwin();
+    if (!readingRevealed) {
+      // First Enter: reveal the reading as a hint
+      setReadingRevealed(true);
     } else {
-      // Second Enter (or non-kanji front): give up
+      // Second Enter: give up
       finish(false);
     }
   }
@@ -377,7 +402,7 @@ function TypingInput({
       {/* Furigana row (only when front face is kanji and display differs from reading) */}
       {frontFaceIsKanji &&
         displayDiffersFromReading &&
-        (furiganaRevealed ? (
+        (readingRevealed ? (
           pitch ? (
             <PitchAccent
               accent={pitch}
@@ -433,14 +458,14 @@ function TypingInput({
           })}
         </View>
       ) : (
-        /* Kana/english front: show reading chars with color coding */
-        <View className="flex-row justify-center">
+        // The letters found so far, and a line for each that is missing: the reading is what is asked.
+        <View aria-hidden={!readingRevealed} className="flex-row justify-center">
           {targetChars.map((char, i) => (
             <Text
               key={i}
               className={`text-2xl font-bold ${charColorClass(charStatuses[i] ?? "untyped")}`}
             >
-              {char}
+              {readingRevealed || charStatuses[i] === "correct" ? char : "＿"}
             </Text>
           ))}
         </View>
@@ -460,6 +485,9 @@ function TypingInput({
         accessibilityLabel="Reading"
         placeholderTextColor="#999"
       />
+      {isTwinTold && (
+        <Text className="mt-2 text-center text-sm text-muted-foreground">{TWIN_TYPED}</Text>
+      )}
     </Pressable>
   );
 }
@@ -519,11 +547,14 @@ interface StudyCardViewProps {
   frontFaces: CardFace[];
   backFaces: CardFace[];
   flashcardMode: FlashcardMode;
-  // Voice/typing (only active for cursor card)
+  /** Of the list, so that a card sliding in has the front it will be typed under. */
+  typingMode: boolean;
+  /** Of the other words of the list that have the meaning of this one. */
+  twinReadings?: string[];
+  // Voice (only active for cursor card)
   voiceStatus: "idle" | "correct" | "wrong";
   voiceHeard: string | null;
   isListening: boolean;
-  typingMode: boolean;
   voiceMode: boolean;
   mnemonicCloze: boolean;
   // Mark for review (omit to hide the flag button, e.g. when studying marked cards)
@@ -556,6 +587,7 @@ const StudyCardView = React.memo(
       voiceHeard,
       isListening,
       typingMode,
+      twinReadings,
       voiceMode,
       mnemonicCloze,
       isMarkedForReview,
@@ -585,6 +617,12 @@ const StudyCardView = React.memo(
       if (item.kind !== "kanji") return false;
       return !!mnemonicData.mnemonic;
     }
+    const shownFront = shownFaces(frontFaces, canRenderFace);
+    const shownBack = shownFaces(backFaces, canRenderFace, ["keyword", "english", "kanji"]);
+    const sides =
+      item.kind === "entry"
+        ? (typingMode ? typedSidesOfWord : sidesOfWord)(item.entry, shownFront, shownBack)
+        : { front: shownFront, above: shownFront, below: shownBack };
     // Per-card flip animation
     const flipProgress = useSharedValue(initialFlipped ? 1 : 0);
     const [flipped, setFlipped] = useState(initialFlipped);
@@ -688,11 +726,8 @@ const StudyCardView = React.memo(
             ? getFaceText(item.entry, face)
             : getKanjiFaceText(item.kanji, face);
 
-      if (face === "kana" && item.kind === "entry" && item.entry.pitchAccents.length > 0) {
-        const targetReading = item.entry.kana[0]?.text;
-        const accent =
-          item.entry.pitchAccents.find((pa) => pa.reading === targetReading) ??
-          item.entry.pitchAccents[0];
+      const accent = face === "kana" && item.kind === "entry" ? accentOf(item.entry) : null;
+      if (accent) {
         const moraCount = splitMorae(accent.reading).length;
         // Cap font size so all morae fit: card text area ≈ 45% of screen width
         const availableWidth = screenWidth * 0.45;
@@ -728,7 +763,7 @@ const StudyCardView = React.memo(
 
     // --- Front content ---
     function renderFront() {
-      const isTyping = typingMode && status === "pending" && item.kind === "entry";
+      const isTyping = typingMode && isCurrent && status === "pending" && item.kind === "entry";
       const clozeKeyword = mnemonicData.primaryKeywords[0] ?? null;
       // Only where there is something to blank: no story, or a story that never
       // names the keyword, falls through to the ordinary front.
@@ -744,7 +779,7 @@ const StudyCardView = React.memo(
         onTypingComplete(wasCorrect, isCloze);
       };
 
-      const renderableFront = shownFaces(frontFaces, canRenderFace);
+      const renderableFront = sides.front;
       // What is actually on the front, not what was chosen: when the fallback
       // fires, typing mode would otherwise show the reading beside a kanji
       // prompt — the answer, next to the question.
@@ -805,6 +840,7 @@ const StudyCardView = React.memo(
                       entry={item.entry}
                       inputRef={inputRef}
                       frontFaceIsKanji={false}
+                      twinReadings={renderableFront.includes("kanji") ? undefined : twinReadings}
                       onComplete={handleTypingComplete}
                     />
                   </TapArea>
@@ -841,8 +877,6 @@ const StudyCardView = React.memo(
 
     // --- Back content ---
     function renderBack() {
-      const totalFaceCount = frontFaces.length + backFaces.length;
-
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
       const backKanjiSize = 28;
       const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
@@ -857,21 +891,32 @@ const StudyCardView = React.memo(
         return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
       }
 
-      const renderableBackFront = shownFaces(frontFaces, canRenderFace);
-      const renderableBack = shownFaces(backFaces, canRenderFace, ["keyword", "english", "kanji"]);
+      const { above: renderableBackFront, below: renderableBack } = sides;
+      const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
+      /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
+      function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
+        const content = renderFaceContent(face, backFontStyle(face), opts);
+        if (face !== "kana" || !spelling?.isKana || !spelling.beside) return content;
+        return (
+          // Not on the baseline: PitchAccent does not show there.
+          <View className="flex-row flex-wrap items-center justify-center gap-x-2">
+            {content}
+            <Text className="text-sm text-muted-foreground">{spelling.beside}</Text>
+          </View>
+        );
+      }
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] &&
-            renderFaceContent(renderableBackFront[0], backFontStyle(renderableBackFront[0]))}
+          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderFaceContent(face, backFontStyle(face))}
+              {renderBackFace(face)}
             </View>
           ))}
           <View className="mt-6 items-center">
             <View className="h-px w-48 bg-muted-foreground/30 mb-4" />
             {renderableBack[0] &&
-              renderFaceContent(renderableBack[0], backFontStyle(renderableBack[0]), {
+              renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
                     ? 4
@@ -881,7 +926,7 @@ const StudyCardView = React.memo(
               })}
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
-                {renderFaceContent(face, backFontStyle(face), {
+                {renderBackFace(face, {
                   numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
                 })}
               </View>
@@ -1310,6 +1355,32 @@ function StudyScreen() {
     () => (isRtkReviewList(listId) ? rtkReviewScope() : singleList(listId ?? "")),
     [listId],
   );
+  /** Of the words of these lists that share their whole meaning with others there, the readings of those. */
+  const [twinReadings, setTwinReadings] = useState<ReadonlyMap<number, string[]>>(new Map());
+  const twinsReadForRef = useRef<ListScope | null>(null);
+  const isTypingList = !!list?.typingMode;
+  // Once a session: a list may have ten thousand words.
+  useEffect(() => {
+    if (!isTypingList || !dictDb || !userDb || twinsReadForRef.current === scope) return;
+    twinsReadForRef.current = scope;
+    setTwinReadings(new Map());
+    async function readTwins(dict: NonNullable<typeof dictDb>, user: NonNullable<typeof userDb>) {
+      const rows = await user.getAllAsync<{ entry_id: number }>(
+        `SELECT DISTINCT entry_id FROM list_entries WHERE ${scope.clause} AND kanji_literal IS NULL AND deleted_at IS NULL`,
+        [...scope.args],
+      );
+      const read = await readTwinReadings(
+        dict,
+        rows.map((row) => row.entry_id),
+      );
+      if (twinsReadForRef.current === scope) setTwinReadings(read);
+    }
+    readTwins(dictDb, userDb).catch((err) => {
+      // The cards can be asked without: a twin then counts as a wrong letter.
+      console.warn("could not look for words with the same meaning:", err);
+      if (twinsReadForRef.current === scope) twinsReadForRef.current = null;
+    });
+  }, [isTypingList, dictDb, userDb, scope]);
   /**
    * A list still in simple_srs never writes `state`, so its answered cards sit
    * at state 0 forever. Across one list that is its own business; across a
@@ -3504,7 +3575,12 @@ function StudyScreen() {
                       voiceStatus={isCursor ? voiceStatus : "idle"}
                       voiceHeard={isCursor ? voiceHeard : null}
                       isListening={isCursor && isListening}
-                      typingMode={isCursor && !!list?.typingMode}
+                      typingMode={!!list?.typingMode}
+                      twinReadings={
+                        studyCard.item.kind === "entry"
+                          ? twinReadings.get(studyCard.item.entry.id)
+                          : undefined
+                      }
                       voiceMode={isCursor && !!list?.voiceMode}
                       mnemonicCloze={isCursor && isCloze}
                       {...(isEphemeralListId(listId)
@@ -3745,8 +3821,8 @@ function StudyScreen() {
         <View className="mb-2 gap-4">
           {confusedFailedEntry &&
             confusedResults.map((result, ri) => {
-              const failedKanji = confusedFailedEntry.kanji[0]?.text ?? "";
-              const confusedKanji = result.entry.kanji[0]?.text ?? "";
+              const failedKanji = spellingOf(confusedFailedEntry).text;
+              const confusedKanji = spellingOf(result.entry).text;
               const matchPositions = new Set(result.matches.map((m) => m.position));
 
               return (
@@ -3766,7 +3842,7 @@ function StudyScreen() {
                         ))}
                       </View>
                       <Text className="text-xs text-muted-foreground mt-1">
-                        {confusedFailedEntry.kana[0]?.text ?? ""}
+                        {getTargetReading(confusedFailedEntry)}
                       </Text>
                       <Text className="text-xs text-muted-foreground" numberOfLines={1}>
                         {getFaceText(confusedFailedEntry, "english")}
@@ -3788,7 +3864,7 @@ function StudyScreen() {
                         ))}
                       </View>
                       <Text className="text-xs text-muted-foreground mt-1">
-                        {(result.entry as DictEntry).kana?.[0]?.text ?? ""}
+                        {getTargetReading(result.entry as DictEntry)}
                       </Text>
                       <Text className="text-xs text-muted-foreground" numberOfLines={1}>
                         {getFaceText(result.entry as DictEntry, "english")}

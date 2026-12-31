@@ -54,6 +54,7 @@ vi.mock("@/components/context-game/SentenceView", () => ({
 }));
 vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => null }));
 
+import { AI_USED_UP } from "@/lib/ai-errors";
 import { getDayShift } from "@/lib/day-boundary";
 import { getDefaultStore } from "jotai";
 import { contextPlayAudioAtom, fillBlankPlayAudioAtom } from "@/stores/settings";
@@ -127,6 +128,20 @@ it.each([
   await press("Start");
   expect(document.body.textContent).toContain(message);
   expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+});
+
+it.each([
+  ["context", ContextGameScreen, () => typeAnswer(), "sentences couldn't be generated"],
+  ["fill-in-the-blank", FillBlankScreen, () => press("right"), "questions couldn't be written"],
+] as const)("the %s game says why its round ended early", async (_, Screen, answer, lost) => {
+  batch.state.error = AI_USED_UP;
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  await answer();
+  await wait(2_000);
+  expect(has("Done!")).toBe(true);
+  expect(document.body.textContent).toContain(`Some ${lost}: ${AI_USED_UP}`);
 });
 
 it.each([

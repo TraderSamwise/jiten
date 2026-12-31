@@ -150,6 +150,7 @@ describe("consumeDailyUserQuota", () => {
     vi.stubEnv("TURSO_QUOTA_DB_URL", "");
     await expect(consumeDailyUserQuota("user_1", "kanji_mnemonic")).rejects.toMatchObject({
       status: 503,
+      code: "ai_unavailable",
     });
     allowUncountedAi();
     const result = await consumeDailyUserQuota("user_1", "kanji_mnemonic");

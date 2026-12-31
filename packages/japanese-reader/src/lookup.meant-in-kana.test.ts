@@ -124,6 +124,7 @@ describe.skipIf(!hasBothDbs)("a form in kana that is a noun too", () => {
     ["赤い服を[きています]。", "着る"],
     ["早い[し]安い。", "し"],
     ["白い[いただき]に立つ。", "頂"],
+    ["炎の[ごとく]燃える。", "如く"],
   ])("is the other word where that is meant: %s", async (sentence, expected) => {
     expect((await tap(sentence))[0]).toBe(expected);
   });

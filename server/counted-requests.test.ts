@@ -31,6 +31,7 @@ vi.mock("@libsql/client/web", () => ({
 }));
 
 import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
+import { AI_UNAVAILABLE } from "../lib/ai-errors";
 import { app } from "./app";
 
 const answers = async (url: string) =>
@@ -147,7 +148,7 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
     const answer = await post(path, "ann", body);
     expect(answer.status).toBe(503);
     expect(await answer.json()).toEqual({
-      error: "The AI is not available at the moment. Everything else works as usual.",
+      error: "The AI is used up for now. Everything else works as usual.",
       code: "ai_unavailable",
     });
     expect(console.error).toHaveBeenCalledWith(
@@ -158,6 +159,32 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
     expect(spentToday()).toEqual([0, 0]);
     expect(answer.headers.get("x-ratelimit-remaining")).toBe("200");
     expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [401, { type: "invalid_request_error", code: "invalid_api_key" }],
+    [401, {}],
+    [403, {}],
+    [404, { type: "invalid_request_error", code: "model_not_found" }],
+  ])("for the server's own fault, with %i %o, does not either", async (status, error) => {
+    refuse(error, status);
+    const answer = await post(path, "ann", body);
+    expect([answer.status, await answer.json()]).toEqual([
+      503,
+      {
+        error: "The AI is not available at the moment. Everything else works as usual.",
+        code: "ai_unavailable",
+      },
+    ]);
+    expect(spentToday()).toEqual([0, 0]);
+  });
+
+  it("says the same without a key, and asks nobody", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const answer = await post(path, "ann", body);
+    expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(spentToday()).toEqual([0, 0]);
   });
 
   it.each([
@@ -215,15 +242,19 @@ it("keeps the charge for an answer that is not usable, not in time or an error o
   expect((await ASK.ai("ann")).status).toBe(502);
   upstream.mockRejectedValueOnce(new DOMException("too long", "TimeoutError"));
   expect((await ASK.ai("ann")).status).toBe(504);
-  for (const status of [400, 500]) {
-    refuse({ type: "invalid_request_error", code: "invalid_prompt" }, status);
+  for (const [status, code] of [
+    [400, "invalid_prompt"],
+    [500, "server_error"],
+    [403, "misalignment_policy_violation"],
+  ] as const) {
+    refuse({ type: "invalid_request_error", code }, status);
     const answer = await ASK.ai("ann");
     expect([answer.status, await answer.json()]).toEqual([
       502,
       { error: "The AI could not answer. Try again in a moment." },
     ]);
   }
-  expect(spentToday()).toEqual([4, 4]);
+  expect(spentToday()).toEqual([5, 5]);
 });
 
 it("says the same if the charge cannot be given back", async () => {
@@ -251,6 +282,40 @@ it("gives a user a tenth of the day's AI, and everybody together no more than th
     expect([answer.status, answer.headers.get("retry-after")]).toEqual([429, left]);
   expect(await own.json()).toMatchObject({ code: "quota_exceeded" });
   expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
+});
+
+describe("a request that the limit of all refuses", () => {
+  const countOf = (user: string) =>
+    h.db.prepare("SELECT count FROM ai_user_usage WHERE user_id = ?").pluck().get(user) ?? 0;
+
+  it("costs the user nothing, however often they try", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    vi.stubEnv("AI_DAILY_QUOTA", "3");
+    expect(await many(2, () => ASK.ai("ann"))).toBe(2);
+    for (let i = 0; i < 6; i++) {
+      const answer = await ASK.ai("bob");
+      expect(await answer.json()).toMatchObject({ code: "global_quota_exceeded" });
+      expect(answer.headers.get("x-ratelimit-remaining")).toBe("3");
+    }
+    expect([countOf("ann"), countOf("bob")]).toEqual([2, 0]);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("is told from the others that came at once with it", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "5");
+    const answered = await Promise.all(["ann", "bob"].map((user) => many(4, () => ASK.ai(user))));
+    expect(answered[0] + answered[1]).toBe(5);
+    expect(["ann", "bob"].map(countOf)).toEqual(answered);
+    expect(spentToday()).toEqual([5, 5]);
+  });
+
+  it("is given back once, beside one that OpenAI turns away", async () => {
+    vi.stubEnv("AI_GLOBAL_DAILY_QUOTA", "2");
+    refuse({ code: "credit_balance_exhausted" });
+    const answers = await Promise.all(Array.from({ length: 4 }, () => ASK.ai("ann")));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 429, 429, 503]);
+    expect(spentToday()).toEqual([1, 1]);
+  });
 });
 
 it("counts an IPv6 connection as one, and stores no address", async () => {
@@ -297,7 +362,12 @@ describe.each(["refuses", "hangs", "is not set up"] as const)("if the database %
   it("asks the AI nothing", async () => {
     const answer = await settle(ASK.ai("ann"), 5_000);
     expect(answer?.status).toBe(503);
-    expect(await answer!.json()).toEqual({ error: expect.stringMatching(/moment|right now/) });
+    // Only the first two are over in a moment.
+    expect(await answer!.json()).toEqual(
+      trouble === "is not set up"
+        ? { error: AI_UNAVAILABLE, code: "ai_unavailable" }
+        : { error: expect.stringMatching(/Try again in a moment/) },
+    );
     expect(upstream).not.toHaveBeenCalled();
   });
 });

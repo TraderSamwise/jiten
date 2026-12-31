@@ -421,16 +421,10 @@ function FillBlankScreen() {
               <Text className="text-sm text-red-400">{incorrectCount} wrong</Text>
             </View>
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
-            {questions.quotaExhausted ? (
+            {questions.error && (
               <Text className="text-sm text-yellow-500 text-center mt-2">
-                That&apos;s the daily AI limit — the round ended here. It resets tomorrow.
+                Some questions couldn&apos;t be written: {questions.error}
               </Text>
-            ) : (
-              questions.error && (
-                <Text className="text-sm text-yellow-500 text-center mt-2">
-                  Some questions couldn&apos;t be written: {questions.error}
-                </Text>
-              )
             )}
           </View>
 

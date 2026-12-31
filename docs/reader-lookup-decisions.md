@@ -3656,6 +3656,65 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
 
+### 思ふ is 思う, and 近き is 近い
+
+2026-12-31, JTN-293. Books in the spelling from before 1946 write 思ふ, 迎へる and 言はない, and older prose of any time 近き星, 望み高し and 燃ゆる火. A tap on them
+answered a name or the kanji alone, 思 あい, 近 こん, and 火 for the ひ of 思ひ, and the page had 給 きゅう over 給ふ. Of 85 such forms 2 were found.
+
+**It is in the table of rules, not beside it.** `deinflect` has one starting form more, the same letters in the kana of today, 思う for 思ふ, and from there all rules for 思う hold: 思はれた, 思ひ出せない. Seven
+rules add the literary endings: き and し of an adjective, and ゆる, うる and るる, 見ゆる, 与うる, 流るる. So a tap, a drag, the furigana and the marks of saved words all have them. A saved 思う is
+marked at 思ふ, as it is at 思った.
+
+**へ, は and ひ are mostly particles or begin the next word**, and that is where this could do harm. `old-okurigana.ts` asks for a sign of the verb twice: in the word, by the kanji and what follows
+(`OLD_KANA`), and in the sentence (`isNoOlderForm`), which every one of the four asks:
+
+- へ alone only behind a kanji that is no noun by itself, 迎へ and 考へ, else before the rest of a verb, 例へば but この例へ. Not 会, 歌, 問 and 超 at all: 会へ行く, 超へこむ.
+- は before the rest of a verb, 言はれる and 言はない, not behind a kanji that is a noun, 損はない, and behind another noun only where nothing else can be meant: 昨日言はれた, but 筋合はない.
+- What begins another word is one: 会は|ずっと, 声は|りっぱ, お通|ひとり, 敵|ふたり, 赤|きつね, 今|きめる, 大変|うるさい.
+- し is an ending only where no other follows, not in 新しい, 楽しみ or 勉強して. So 難しすぎる is 難しい and すぎる now, where it was 難し かたし and しすぎる.
+
+Measured at every place that the new forms can reach, in all 249,030 sentences of Tatoeba and in 5.4 million letters of books, most of them of today:
+
+|                                                   |         Tatoeba |           books |
+| ------------------------------------------------- | --------------: | --------------: |
+| taps at these places                              |          20,526 |          12,584 |
+| of them changed                                   |             387 |           2,818 |
+| readings on the page changed                      |             113 |           1,006 |
+| forms marked for their saved word, before and now | 7,148 and 7,340 | 2,822 and 3,897 |
+| drags over the form, changed                      |     77 of 5,060 |    681 of 3,116 |
+
+In Tatoeba no へ or は that is a particle became a verb. All its changes were read, and one sentence is worse, ひと言ふた言. The changes in the books were read word by word, and
+some 150 in their place. On the page 給 is たま for きゅう 149 times, and 思 おも where it had nothing. Page and tap agree but for 13 places, see "Accepted". Of the 5,414 taps of the next section 82 more lose a
+name that was not meant, and no right one goes.
+
+`deinflect` asks only the rules that end in the last letter of the word now, with the same answers for 2.5 million spans. With the new rules in the old way it took 40 % longer than before, 1.1 ms a tap and
+77 ms for the marks of a page. Now it takes a seventh of the time. Measured in turns with master on a busy machine, at the median:
+
+|                            |  before |     now |
+| -------------------------- | ------: | ------: |
+| a tap in the books         | 19.6 ms | 19.1 ms |
+| a tap in Tatoeba           | 13.3 ms | 13.0 ms |
+| furigana for 3,000 letters |  871 ms |  786 ms |
+| marks for 3,000 letters    |  669 ms |  550 ms |
+
+`yarn sweep:render` has 1 of 100 chunks of Bocchan changed, ひさ over 久し振. `yarn check:tap-consistency` stays at 98.5% in automatic mode.
+
+**Accepted:** the first answer to a tap on the kanji of a verb that is not common stays the kanji, 厭 in 厭ふ, while the page has いと over it. A tap weighs a common
+noun of one kanji, 厭 いや, against a verb that a rule had to find and that is not common, 厭う, and takes the noun; written 厭う, it is the word as it stands and wins. The page
+takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ, 報ふ, 係ふ and 生ふ, and a tap on the ふ gives the verb. Two more differ, 悲しゅう and 顔が見ゆる. 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
+
+**Left out:** ～ん, 結ばん and 迎へん, which has to be told from today's 行かん first. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
+
+**Rejected:**
+
+- **A second tap on the text in today's kana**, as for old kanji. It would find the same, but not for the page and the marks, and would ask every sentence with 私は twice.
+- **Matching by the column of the kana**, 救 and any of ふひへは for 救う. The table does the same with the endings it has.
+- **An old spelling that takes its kanji from the word before**, as 食べた does (`isVerbForm`): 武蔵 before ひとり was cut by 蔵ひ, and 勉強 before して by 強し.
+- **The kana alone, without the sentence.** In the books it took 筋合はない for 合う, 柳生へ for 生える and 武蔵はうなずいた for 蔵う.
+- **し for 正し, 著し, 激し, 愛し and 若し:** they are 正す, 著す, 激す, 愛す and もし.
+- **A form without its place**, in the split that finds the marks: 敵ふ of 敵う took ふ from 敵ふたり, and ふたり lost its mark. So did 新しい in 記憶に新しい, as the parts of a phrase were
+  asked for without what follows, 新し|い. The sum of all marks had grown and hid it; only the places that lost one showed it. Now no sentence of Tatoeba loses one.
+
 ### A name gives way where its letters are other words
 
 2026-12-31, JTN-293. With names on, a tap in その子 answered the name そのこ, 家の前 いえのまえ, 數 かずさき, and もっともこれは the name ともこ. Of 289,826 taps
@@ -3680,8 +3739,7 @@ are words, and もっとも|この熱さ is no ともこ. A tap makes as many qu
 
 **Accepted:** 竹の下, 鵜の木 and 鷹の巣 are words first where they are places, unless a title or 駅, 町, 村, 市, 温泉, 公園, 神社 or ホテル follows. A person 眞, 澤 or 豐 without a title is second too.
 
-**Left for its own change:** 200 of the 444 that remain are one kanji before kana where no word is found, most of them a verb in old spelling, 救 in 救ふ and 思 in 思ひ. There is no word to give
-way to before those forms are known. 與 in 與へ is one of them.
+**Left for the section above:** 200 of the 444 that remain are one kanji before kana where no word was found, most of them a verb in old spelling, 救 in 救ふ and 思 in 思ひ.
 
 **Still wrong:** a kanji out of a longer word (67 taps), a name inside a compound (51), letters of two words where a particle could follow the name, ともよ in 浅山ともよく (52), and a name in katakana
 that is a thing (26). The other 48 are of several kinds.
@@ -3944,7 +4002,7 @@ it finds とぶ in みかんとぶどう and のり in わたしのりそう. Le
 Letters of two words taken as one were the largest fault of taps, 10 in 1,000 in Tatoeba and about 31 in the books (JTN-285): しょうが 生姜 out of でしょう|が, たこ 凧 out of した|こと, そうい 相違 out of そう|いって. The dictionary has all of these words, so it cannot tell. How
 often each is seen can (JTN-288, 2026-12-31).
 
-**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,668 forms in kana, made by `yarn build:word-costs`). If the cheapest
+**Now the page is divided into words by their cost, and an answer in kana that does not fit is refused** (`word-boundaries.ts`). A word costs minus the logarithm of its share in the index of Tatoeba (`word-costs.ts`, 6,676 forms in kana, made by `yarn build:word-costs`). If the cheapest
 division cuts through the answer, and the text is more than 3 dearer with the answer as one word, `tapOnce` takes the next one. **It is only a veto.** The division never answers, as it is worse than the dictionary where the two agree (see "DP segmentation of the tap span").
 
 - **There is always an answer.** What comes instead must fit the division. A part of a word, ある of じゃ|あるまい, is taken only if there is nothing else, and one letter only if the division has it as a word. Without either the old answer stays.
@@ -3986,6 +4044,25 @@ Of the 130 sentences that the reviewer wrote before, 101 were right and 102 are,
 116 now. In 68 the page would mark the old word, 角 つの in たつのは if that is saved, where the tap now says の.
 
 **Cost.** The web page's script is 171 KB larger, 7.64 MB for 7.47, as it writes each kana in six letters, and 26 KB as it is sent (brotli), and the iOS bundle 81 KB, 12.86 MB for 12.78. A tap asks as many queries as before, 199 for 200, and takes as long, 7.0 ms in the median of 500 for 6.9. The table is unpacked in 2 ms when the reader opens, not on the first tap. All in Node, with the script of the exported page.
+
+### An answer that is only a part of the word gives way to the whole word
+
+In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and るつぼ were mended with the division of the page, and もうすぐ with the lists. Of the rest most had one of two causes (JTN-302, 2026-12-31). `longerWord` asks for them, after an answer that is not refused:
+
+- **The division has a longer word there**, いちいち for いちい 一位, おいで for おい, たまえ for たま 玉, あくまで for あくま 悪魔. The answer must leave a scrap of that word, or the text must be more than 3 dearer with it, or からい in おしおはからい would be はからい. A longer answer that leaves only a letter which is a word counts too: あのよう of あのような, where あのよ あの世 leaves a scrap.
+- **The noun is the stem of a verb that goes on**, 書き留め 書留 before た, 駆け出し before た, だらけ before て. The dictionary has both, and the noun as it stands won. Only if the noun really is the stem of the verb found: 集い is none of 集く.
+
+Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
+
+**Measured:** in Tatoeba, with a table that has not counted its sentences, 37 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 69 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
+in 1, and 3 were even.
+
+ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 593 times in the books, and 五徳 never.
+
+**このような, そのような, あのような and どのような have one answer again**, このよう and so on. JTN-288 had split このよう and あのよう into この and ような and left the other two, which the dictionary has as common. The script took このような apart as two frequent words. The index has it as one, and so has the table now, with このように and そのように.
+
+**Accepted:** はるか in はるかに礼をして is はるかに, whose card begins with "by far". いくら before a word in kana like かのじょ, かがやいて, かにを and かもつ is いくらか, as the second letter looks like a particle. いちいちおどろいて keeps 一位, and かわりにべつの and いくらかとんで the short word, as the text
+holds a word that was not counted. In あのようなあばれかた the first three letters answer あの世, as あばれかた was not counted; none of 164 places with このような or あのような in Tatoeba and the books is like that, and あのようなあつい is right.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
