@@ -9,7 +9,7 @@ const GOES_ON_AFTER_PARTICLE = new RegExp(`^(.*?${KANJI}${PARTICLE}).`, "u");
  * counted, see reader-lookup-decisions.md.
  */
 const SEVERAL_WORDS_IN_KANA = new Set(
-  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない".split(
+  "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか".split(
     " ",
   ),
 );
@@ -106,13 +106,30 @@ const NAI =
 const ARU = "ある(?!い[たてち]|き|こう|く(?!せ|ら))|あっ(?:[たて]|ちゃ)|あ[りれ]";
 /** Forms of ない and ある, and not こないだ, こなして, なかよく and あるいた. */
 const NAI_OR_ARU = `(?:${NAI}|${ARU}|[無有])`;
-const NOUN_AND_NAI = new RegExp(`^[たい](?:こと|とこ)${NAI_OR_ARU}`);
-const KOTO_AND_NAI = new RegExp(`^[ただてんいるうくぐすつぬぶむなの]こと${NAI_OR_ARU}`);
+const STARTS_HERE = "^|[^\\p{L}\\p{N}ー]|[のはをもと]";
+/**
+ * The end of a text in front of こと where no verb or adjective ends: たこ in 明石のたことは, けいことは, かいことは. It
+ * is した and 聞いた, 高い and 見たい else, and にた 似た, でた 出た and しがたい are no nouns either.
+ */
+const NOUN_IN_KO = new RegExp(
+  `(?:[あえけせてめれ]い|(?:${STARTS_HERE}|が)(?:た|[かだま]い)|(?:${STARTS_HERE})たい)$`,
+  "u",
+);
+const NOUN_AND_NAI = new RegExp(`^[たい](?:(?:こと|とこ)${NAI_OR_ARU}|こと[はもが])`);
+const KOTO_AND_NAI = new RegExp(
+  `^[ただてんいるうくぐすつぬぶむなの]こと(?:${NAI_OR_ARU}|[はもが])`,
+);
 
-/** Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります. */
+/**
+ * Whether a span ends or begins inside こと or とこ before ない or ある: たこ and とあります out of 聞いたことあります.
+ * こと before は, も and が too: とは out of 言うことは.
+ */
 function cutsNounBeforeNai(text: string, start: number, end: number): boolean {
   if (start >= 2 && end - start > 1 && KOTO_AND_NAI.test(text.slice(start - 2))) return true;
-  return [start, end].some((at) => at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)));
+  return [start, end].some(
+    (at) =>
+      at >= 2 && NOUN_AND_NAI.test(text.slice(at - 2)) && !NOUN_IN_KO.test(text.slice(0, at - 1)),
+  );
 }
 
 /**
@@ -127,6 +144,15 @@ function reachesIntoQuotedPronoun(text: string, start: number, end: number): boo
 /** Whether a span from `start` to `end` is cut out of several words of everyday speech, これって and 聞いたことない. */
 export function runsAcrossWords(text: string, start: number, end: number): boolean {
   return reachesIntoQuotedPronoun(text, start, end) || cutsNounBeforeNai(text, start, end);
+}
+
+const NOUN_IN_FRONT = new RegExp(
+  `(?:[々㐀-鿿ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９]|${PRONOUN_IN_KANA.source.slice(0, -1)}|[彼女僕俺奴れ]ら|こと|もの|さん|ちゃん)$`,
+);
+
+/** Whether a particle can stand at `at`, right behind a noun: は in 彼女はいつも and それはいい. */
+export function isParticleBehindNoun(text: string, at: number): boolean {
+  return /[はがもにでと]/.test(text[at] ?? "") && NOUN_IN_FRONT.test(text.slice(0, at));
 }
 
 function wordBeforeParticle(text: string): string | null {

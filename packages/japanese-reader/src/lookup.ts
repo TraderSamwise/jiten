@@ -7,8 +7,10 @@ import {
   AUTO_NAME_OVERRIDE_MIN_LENGTH,
   AUTO_NAME_ONLY_WITH_EXACT_WORD_CONFIDENCE,
   computeAutoNameConfidence,
+  AUTO_NAME_IN_HIRAGANA_MIN_SEEN,
   nameMayOverrideShorterWord,
   shouldShowBothAutoResults,
+  TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
 } from "./auto-name";
@@ -48,6 +50,7 @@ import {
   lookupExactJapanese,
   lookupExactJapaneseMany,
   lookupExactName,
+  timesSeenAsName,
   inHiragana,
 } from "./lookup-db";
 import { tapInOldForms } from "./lookup-old-forms";
@@ -77,6 +80,7 @@ import {
   isSeveralWordsHere,
   isSeveralWordsInKana,
   isSeveralWordsSomewhere,
+  isParticleBehindNoun,
   runsAcrossWords,
   mayBeSeveralWords,
   mayCutWord,
@@ -957,6 +961,7 @@ async function lookupNegativeScopeParticleAtTap(
         tail.startsWith(candidate),
       );
       if (!matchingTail) continue;
+      if (runsAcrossWords(text, start, start + length)) continue;
       if (tapOffset >= start + length + matchingTail.length) continue;
 
       const entries = (await lookupExactJapanese(dictDb, matchedText)).filter(
@@ -2488,6 +2493,44 @@ async function isVerbBehindKanji(
   return true;
 }
 
+const isWrittenInKana = ({ kanji, senses }: ReaderDictEntry) =>
+  kanji.length === 0 || !!senses[0]?.misc?.includes("uk");
+const hasFirstTag = ({ senses }: ReaderDictEntry, tags: RegExp) =>
+  !!senses[0]?.partOfSpeech?.some((tag) => tags.test(tag));
+
+/**
+ * Where the longest common word ends that begins behind the particle at `start`, いつも in 彼女はいつも, or 0. It is
+ * one that is written in kana, not 板 for いた, or an adverb: この, まだ, いる in its forms, and まったく.
+ */
+async function endOfWordBehindParticle(
+  text: string,
+  start: number,
+  { lookupOnce, prefetch }: TapCaches["entries"],
+): Promise<number> {
+  const kana = /^[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ?? "";
+  const words: { end: number; candidate: TapCandidate }[] = [];
+  for (let length = kana.length; length >= 2; length--) {
+    for (const candidate of deinflect(kana.slice(0, length))) {
+      const { word, reasons } = candidate;
+      if (reasons.length > 0 && !isClearlyVerbForm(word, reasons)) continue;
+      words.push({ end: start + 1 + length, candidate });
+    }
+  }
+  await prefetch(words.map(({ candidate }) => candidate.word));
+  for (const { end, candidate } of words) {
+    const isThere = (entry: ReaderDictEntry) => {
+      if (!entry.common || !entry.kana.some(({ text }) => text === candidate.word)) return false;
+      if (candidate.reasons.length === 0)
+        return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/);
+      return (
+        isWrittenInKana(entry) && entryInflects(entry) && entryAdmitsTapInflection(candidate, entry)
+      );
+    };
+    if ((await lookupOnce(candidate.word)).some(isThere)) return end;
+  }
+  return 0;
+}
+
 /** What `smartLookupWithOffset` finds before it asks the next character. */
 async function tapOnce(
   text: string,
@@ -2528,6 +2571,21 @@ async function tapOnce(
       }
     }
     return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
+  };
+  // はい is no word in 彼女はいつも, nor はこ in 私はこの. には, でした, とか, もう and にとって are.
+  const wordEnds = new Map<number, number>();
+  const endsInsideWordBehindParticle = async (start: number, span: string) => {
+    if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
+    if (!isParticleBehindNoun(text, start)) return false;
+    const end = wordEnds.get(start) ?? (await endOfWordBehindParticle(text, start, caches.entries));
+    wordEnds.set(start, end);
+    if (end <= start + span.length) return false;
+    return !(await lookupOnce(span)).some(
+      (entry) =>
+        entry.common &&
+        entry.kana[0]?.text === span &&
+        hasFirstTag(entry, /^(?:prt|conj|cop|exp|adv)/),
+    );
   };
   const tapSurfaces = new Set<string>();
   for (let len = Math.min(text.length, 15); len >= 1; len--) {
@@ -2583,6 +2641,7 @@ async function tapOnce(
       if (endsInsideNumber(substr, text.slice(start + len))) continue;
       if (stopsInsideDigits(substr, text.slice(start + len))) continue;
       if (runsAcrossWords(text, start, start + len)) continue;
+      if (await endsInsideWordBehindParticle(start, substr)) continue;
       if (await cutsNumber(text.slice(0, start), substr, lookupOnce)) continue;
       const { inflected, respelled } = await readingsOfSpan(substr, dictDb, caches);
       const candidates = [...inflected];
@@ -2843,6 +2902,28 @@ export async function autoLookupWithOffset(
   return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
 }
 
+/**
+ * Whether a name in hiragana that is longer than the word was hardly ever seen, ことは and あるの, and nothing says
+ * that it is one. The counts are of people: えびの and other places, and names of four kana, みなとみらい, all stay.
+ */
+async function isSeldomName(
+  text: string,
+  name: LookupResult | undefined,
+  word: LookupResult | undefined,
+  extDb: ReaderSqlDb,
+): Promise<boolean> {
+  if (!name || !word || !/^[ぁ-ゖー]{1,3}$/.test(name.matchedText)) return false;
+  if (name.matchedText.length <= word.matchedText.length) return false;
+  if (
+    name.nameMatches?.some(({ kanji, nameType }) => !kanji && /place|station/.test(nameType ?? ""))
+  )
+    return false;
+  const last = (name.matchStart ?? 0) + name.matchedText.length - 1;
+  if (TITLE_BEHIND_NAME.test(text.slice(last))) return false;
+  const seen = await timesSeenAsName(extDb, name.matchedText);
+  return seen !== null && seen < AUTO_NAME_IN_HIRAGANA_MIN_SEEN;
+}
+
 async function autoTapOnce(
   text: string,
   tapOffset: number,
@@ -2858,13 +2939,17 @@ async function autoTapOnce(
     extDb ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts) : Promise.resolve([]),
   ]);
   // ことに and なのか are names as well, but no more on a page than 殊に and 七日.
-  const nameResults = allNameResults.filter(
+  const possibleNames = allNameResults.filter(
     ({ matchedText, matchStart }) =>
       !isSeveralWordsSomewhere(matchedText) &&
       !isSeveralWordsInKana(matchedText) &&
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
       !beginsWithEnding(text.slice(0, matchStart ?? 0), matchedText),
   );
+  const nameResults =
+    extDb && (await isSeldomName(text, possibleNames[0], wordResults[0], extDb))
+      ? []
+      : possibleNames;
   // 東京|市 is not きょういち. Only asked where a name could override, which is
   // a minority of taps, and it is one batched lookup.
   const topName = nameResults[0];
