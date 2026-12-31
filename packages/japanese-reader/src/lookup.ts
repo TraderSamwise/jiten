@@ -73,6 +73,7 @@ import {
   wordOfLoneKanji,
   type Usage,
 } from "./usage";
+import { fullSpelling, isNounWithSuru, withoutShortRivals } from "./short-okurigana";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -237,7 +238,7 @@ function entriesADragMayAnswer(
 ): ReaderDictEntry[] {
   const { word } = candidate;
   const after = onPage.slice(word.length);
-  if (isSeveralWordsHere(word, before, after)) return [];
+  if (isSeveralWordsHere(word, before, after) || isNounWithSuru(word, before, after)) return [];
   return entriesMeantHere(word, entries, before, after).filter(
     (entry) => !neverInflects(entry) || entryAdmitsTapInflection(candidate, entry),
   );
@@ -1024,6 +1025,12 @@ function makeEntryCache(dictDb: ReaderSqlDb) {
 
 type LookupWord = (word: string) => Promise<ReaderDictEntry[]>;
 
+/** Whether the kanji that `span` begins with is the end of a noun: 宗教って is no form of 教る. */
+async function endsNoun(before: string, span: string, lookupOnce: LookupWord): Promise<boolean> {
+  const inFront = [...before].at(-1) ?? "";
+  return isKanjiChar(inFront) && (await lookupOnce(inFront + span[0])).length > 0;
+}
+
 /**
  * `deinflect` finds 行う at 行った before 行く, see `commonerFirst`. 話している is the common verb 話す, and
  * not 話 with する, which 話 is not listed with. こうしている stays 斯う, as 抗す is rare.
@@ -1061,7 +1068,9 @@ async function inOrderOfUse(
     }),
   );
   return commonerFirst(
-    candidates.filter((candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate)),
+    withoutShortRivals(candidates, (candidate) => usage.has(candidate)).filter(
+      (candidate) => !nounsWithSuru.has(candidate) || kept.includes(candidate),
+    ),
     (candidate) => usage.get(candidate) ?? null,
   );
 }
@@ -2622,6 +2631,8 @@ async function tapOnce(
         if (guessed && literalMatched) continue;
         const [before, after] = [text.slice(0, start), text.slice(start + candidate.word.length)];
         if (isSeveralWordsHere(candidate.word, before, after)) continue;
+        if (isNounWithSuru(candidate.word, before, after)) continue;
+        if (fullSpelling(candidate.word) && (await endsNoun(before, substr, lookupOnce))) continue;
         let entries = await lookupOnce(candidate.word);
         entries = entriesMeantHere(candidate.word, entries, before, after);
         // Rewriting a kanji as kana claims the entry is that word spelled

@@ -16,6 +16,7 @@ import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from ".
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
+import { fullSpelling, isShortVerbInSu, withoutShortRivals } from "./short-okurigana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import {
@@ -414,6 +415,8 @@ interface Standing {
   surface: string;
   /** No noun in front and no kanji or number beside it, so that a lone kanji is a word of its own. */
   alone: boolean;
+  /** Behind a kanji, with し or the like behind its own: 動した in 旋動した. */
+  isNounWithSuru: boolean;
   /**
    * The readings that the page shows over all of it, more than one where the text stands again. In a
    * phrase that has none, the one that the dictionary gives it.
@@ -502,13 +505,14 @@ function confirmRuns(
         isSeveralWordsHere(surface, "", characterBehind(html, at[start + length - 1] + 1));
       if (isGreeting(surface) && placesOf.get(runText)!.some(isToday)) return;
       const alone = !KANJI_OR_NUMBER.test(before + after) && !KATAKANA.test(before);
+      const isNounWithSuru = isKanjiChar(before) && /^.[さしすせそ]/.test(surface);
       const readings = rubies.map((ruby) => shownReading(chars, ruby, start, length));
       const onPage = [...new Set(readings.filter((reading) => reading !== null))].sort();
       const shown = onPage.length > 0 || listedReading === null ? onPage : [listedReading];
-      const key = [surface, alone, ...shown].join("\u0000");
+      const key = [surface, alone, isNounWithSuru, ...shown].join("\u0000");
       let standing = standings.get(key);
       if (!standing) {
-        const known = { surface, alone, shown };
+        const known = { surface, alone, isNounWithSuru, shown };
         standing = { ...known, refused: refusedAt(known) };
         standings.set(key, standing);
       }
@@ -725,7 +729,11 @@ export async function analyseHtmlForBookmarks(
     else wordRows.set(text, [{ entryId, via }]);
   };
   const inNewForms = new Map(words.map((word) => [word, wordInNewForms(word)]));
-  const spellings = [...new Set([...words, ...[...inNewForms.values()].flatMap((w) => w ?? [])])];
+  const spellings = [
+    ...new Set(
+      words.flatMap((word) => [word, inNewForms.get(word) ?? word, fullSpelling(word) ?? word]),
+    ),
+  ];
   for (let i = 0; i < spellings.length; i += BATCH_SIZE) {
     const batch = spellings.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
@@ -746,6 +754,8 @@ export async function analyseHtmlForBookmarks(
   const listedAs = new Map<string, string>();
   for (const [word, inUse] of inNewForms) {
     if (inUse && wordRows.has(inUse) && !wordRows.has(word)) listedAs.set(word, inUse);
+    const full = fullSpelling(word);
+    if (full && wordRows.has(full)) listedAs.set(word, full);
   }
   for (const [word, inUse] of listedAs) wordRows.set(word, wordRows.get(inUse)!);
 
@@ -889,10 +899,22 @@ export async function analyseHtmlForBookmarks(
     isSeveralWordsInKana(surface) ||
     readingsOf(surface).some((candidate) => candidate.entries.length > 0);
 
-  const refusedAt = ({ surface, alone, shown }: Omit<Standing, "refused">): Set<string> => {
+  const refusedAt = ({
+    surface,
+    alone,
+    isNounWithSuru,
+    shown,
+  }: Omit<Standing, "refused">): Set<string> => {
     const refused = new Set<string>();
     if (![...surface].some(isKanjiChar)) return refused;
-    const candidates = readingsOf(surface);
+    const all = readingsOf(surface);
+    const candidates = withoutShortRivals(all, ({ entries: of }) => of.some(entryInflects)).filter(
+      ({ word }) => !isNounWithSuru || !isShortVerbInSu(word),
+    );
+    for (const candidate of all) {
+      if (candidates.includes(candidate)) continue;
+      for (const { id } of candidate.entries) refused.add(`${id}\u0000${candidate.word}`);
+    }
     const loneKanji = alone && [...surface].length === 1 ? kanjiByLiteral.get(surface) : undefined;
     const kunReadings = loneKanji ? bareKunReadings(loneKanji.readingsKun) : null;
     const meant = candidates.map(({ word, entries: all }) =>

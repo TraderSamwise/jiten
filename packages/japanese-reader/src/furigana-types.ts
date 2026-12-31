@@ -50,6 +50,8 @@ export interface FuriganaEntry {
   isCommonWord?: boolean;
   /** A form of a common verb or adjective, 食べた, which keeps its kanji from the noun before it. */
   isVerbForm?: boolean;
+  /** A short verb in す, 動す, that is no word behind a kanji or before る. */
+  isShortVerbInSu?: boolean;
   fullKanjiForm?: string;
   fullKanaForm?: string;
   readingPattern?: "mostly_onyomi" | "mostly_kunyomi" | "mixed_on_kun" | "irregular" | "unknown";
