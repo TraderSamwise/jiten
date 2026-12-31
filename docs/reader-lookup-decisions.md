@@ -4607,7 +4607,7 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 - 集る, 染る and 伸す in the sense of today: ハエが集る, 風邪が染った, 敵を伸した. The other word is second in the popup. 病気が重る,
   おもる, and 重って said for 重い.
 - A noun in kana and kanji that the dictionary does not have so, before する: せん動した has うごか, よう融した とか.
-- A name before kana that the rules do not know, 静って名前, 哀もいる and 美加るすだった, and a kanji by itself before って, この群って. 2回転って has ころが, where it had くるめ.
+- A name before kana that the rules do not know, 静って名前, 哀もいる and 美加るすだった, and a kanji by itself before って, この群って.
 - 群れている is marked for a saved 群がる as well.
 - 立停った has とま, and is たちどまった. 和伸すごい keeps its name under a tap, but has のば over 伸. 雑った is not on the list, since まじ and まざ are both said, and 雑って is ざつ today.
 - Of 塞る, 転る, 明す, 覚す and others the authors sometimes read another word: つまった for 塞った, かえって for 転って.
