@@ -98,9 +98,12 @@ const KURU_OR_V1 = KURU | V1;
 const LITERARY_KI_STEM = /(?:[^\P{Script=Han}好難小]|\p{Script=Han}し)$/u;
 /** 高し, and not 円|しか, 熱した, 若し もし, or 良し, which is an entry. */
 const LITERARY_SHI_STEM = /[近遠高低長短多深浅強弱早遅広狭暗寒古軽濃薄堅易]$/u;
-/** 美し and 難し, and not 愛し of 愛す or 清々した. */
-const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱]$/u;
-const KANJI_STEM = /\p{Script=Han}$/u;
+/** 美し and 難し, and not 愛し of 愛す, 正し of 正す or 清々した. */
+const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委]$/u;
+const KANJI_STEM = /[^\P{Script=Han}超]$/u;
+/** 燃ゆる is 燃える, and 報ゆる 報いる. */
+const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
+const YURU_OF_IRU_STEM = /[報老悔]$/;
 
 interface DeinflectRule {
   from: string;
@@ -476,7 +479,22 @@ const RULES: DeinflectRule[] = [
     reason: LITERARY_REASON,
     stem: LITERARY_SHII_STEM,
   },
-  { from: "ゆる", to: "える", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
+  {
+    from: "ゆる",
+    to: "える",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: LITERARY_REASON,
+    stem: YURU_OF_ERU_STEM,
+  },
+  {
+    from: "ゆる",
+    to: "いる",
+    typeIn: RAW,
+    typeOut: V1,
+    reason: LITERARY_REASON,
+    stem: YURU_OF_IRU_STEM,
+  },
   { from: "うる", to: "える", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
   { from: "るる", to: "れる", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
   // ── Negative ～ず / ～ずに (written negative, the ～ない of literary prose) ──
@@ -1425,13 +1443,25 @@ export interface DeinflectCandidate {
   guessed: boolean;
 }
 
-/** 思ふ is 思う, with every rule for its forms. 迎へ is 迎える alone, or 使へ in 使へ行く would be 使え. */
+/**
+ * 思ふ is 思う, with every rule for its forms. 迎へ is 迎える alone, or 使へ in 使へ行く would be 使え, and 酔ひて
+ * is 酔う, which has no such form today.
+ */
 function inOldKana(word: string, today: string | null): DeinflectCandidate[] {
   if (!today) return [];
   const spelled = { typeMask: ANY, entryMask: ANY, reasons: [OLD_SPELLING_REASON], guessed: false };
-  if (!word.endsWith("へ")) return [{ ...spelled, word: today }];
-  const reasons = [OLD_SPELLING_REASON, "masu-stem"];
-  return [{ ...spelled, word: `${today}る`, typeMask: 0, entryMask: V1, reasons }];
+  const only = (verb: string, entryMask: number, reason: string) => ({
+    ...spelled,
+    word: verb,
+    typeMask: 0,
+    entryMask,
+    reasons: [OLD_SPELLING_REASON, reason],
+  });
+  if (word.endsWith("へ") && !word.endsWith("給へ")) return [only(`${today}る`, V1, "masu-stem")];
+  const literal = { ...spelled, word: today };
+  return word.endsWith("ひて")
+    ? [literal, only(`${today.slice(0, -2)}う`, V5, "te-form")]
+    : [literal];
 }
 
 export function deinflect(word: string): DeinflectCandidate[] {

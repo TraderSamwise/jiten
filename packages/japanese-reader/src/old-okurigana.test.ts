@@ -25,16 +25,30 @@ describe("the kana of today", () => {
     ["思ひ出", "思い出"],
     ["用ゐる", "用いる"],
     ["植ゑた", "植えた"],
+    ["例へば", "例えば"],
+    ["見給へ", "見給え"],
   ])("writes %s as %s", (old, today) => {
     expect(inKanaOfToday(old)).toBe(today);
   });
 
-  it.each(["会へ", "損はない", "今ひ", "赤ひげ", "夜は", "味はいかが", "歌はう", "よふけ", "思う"])(
-    "has none for %s",
-    (text) => {
-      expect(inKanaOfToday(text)).toBeNull();
-    },
-  );
+  it.each([
+    "会へ",
+    "例へ",
+    "代へ",
+    "数へ",
+    "超へな",
+    "戦はない",
+    "損はない",
+    "今ひ",
+    "赤ひげ",
+    "夜は",
+    "味はいかが",
+    "歌はう",
+    "よふけ",
+    "思う",
+  ])("has none for %s", (text) => {
+    expect(inKanaOfToday(text)).toBeNull();
+  });
 });
 
 describe("what a form can be", () => {
@@ -59,6 +73,8 @@ describe("what a form can be", () => {
     ["燃ゆる", "燃える"],
     ["与うる", "与える"],
     ["流るる", "流れる"],
+    ["報ゆる", "報いる"],
+    ["酔ひて", "酔う"],
   ])("has %s as %s", (surface, word) => {
     expect(words(surface)).toContain(word);
   });
@@ -68,6 +84,10 @@ describe("what a form can be", () => {
     ["円し", "円い"],
     ["若し", "若い"],
     ["愛し", "愛しい"],
+    ["正し", "正しい"],
+    ["著し", "著しい"],
+    ["超うる", "超える"],
+    ["超ゆる", "超える"],
   ])("does not have %s as %s", (surface, word) => {
     expect(words(surface)).not.toContain(word);
   });
@@ -78,17 +98,31 @@ describe("whether it is one where it stands", () => {
     isNoOlderForm({ reasons: [reason] }, surface, before, surface + after);
 
   it.each([
-    ["old spelling", "伏", "見へ", "走る", true],
+    ["old spelling", "逮", "捕へ", "向かう", true],
     ["old spelling", "イスラム", "教へ", "の", true],
     ["old spelling", "お", "通ひ", "とり", true],
     ["old spelling", "見", "給へ", "。", false],
     ["old spelling", "法師", "答へて", "、", false],
     ["old spelling", "老母", "問ひ", "て", false],
+    ["old spelling", "昨日", "言はれた", "。", false],
+    ["old spelling", "毎日", "考へた", "。", false],
+    ["old spelling", "逮", "捕へた", "どる", true],
+    ["old spelling", "試", "合はず", "っと", true],
+    ["old spelling", "", "行はず", "れて", true],
+    ["old spelling", "", "敵ふ", "たり", true],
+    ["old spelling", "", "歌ふ", "つうに", true],
+    ["old spelling", "", "思ふ", "たび", false],
+    ["old spelling", "", "歌ひ", "さしぶり", true],
+    ["old spelling", "", "笑ひ", "さうな", false],
+    ["literary", "", "赤き", "つね", true],
+    ["literary", "", "激ゆる", "い", true],
     ["literary", "勉", "強し", "て", true],
     ["literary", "", "新し", "い", true],
     ["literary", "", "楽し", "み", true],
     ["literary", "", "忙し", "過ぎる", false],
     ["literary", "風", "近き", "日", false],
+    ["literary", "", "今き", "める", true],
+    ["literary", "大", "変うる", "さい", true],
     ["past", "", "見た", "", false],
   ])("%s: %s[%s]%s is none: %s", (reason, before, surface, after, isIt) => {
     expect(isNone(reason, before, surface, after)).toBe(isIt);
@@ -148,6 +182,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["彼は[言ひ]、去る。", "言ひ 言う", "[彼:かれ]は[言:い]ひ、[去:さ]る。"],
     ["極に[近き]星", "近き 近い", "[極:ごく]に[近:ちか]き[星:ほし]"],
     ["赤く[燃ゆる]火", "燃ゆる 燃える", "[赤:あか]く[燃:も]ゆる[火:ひ]"],
+    ["昨日[言はれた]。", "言はれた 言う", "[昨日:きのう][言:い]はれた。"],
   ])("a tap on %s is %s, and the page is %s", async (marked, answer, ruby) => {
     expect(await taps(marked)).toEqual([answer]);
     expect(await page(marked.replace(/[[\]]/g, ""))).toBe(ruby);
@@ -163,6 +198,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["貰う筋合[は]ない。", ["は は"]],
     ["伏見[へ]走る。", ["へ へ"]],
     ["[人が]好きだ。", ["人 人", "が が"]],
+    ["この[例へ]の反論", ["例 例", "へ へ"]],
     ["彼は[勉強]して寝た。", ["勉強している 勉強"]],
   ])("in %s are the words of today: %j", async (marked, answers) => {
     const found = await taps(marked);
@@ -174,6 +210,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["武蔵ひとりが来た。", "[武蔵:むさし]ひとりが[来:き]た。"],
     ["彼は勉強している。", "[彼:かれ]は[勉強:べんきょう]している。"],
     ["後悔している。", "[後悔:こうかい]している。"],
+    ["本を著し、去る。", "[本:ほん]を[著:あらわ]し、[去:さ]る。"],
+    ["超うるさい。", "[超:ちょう]うるさい。"],
   ])("the page of %s is %s", async (text, ruby) => {
     expect(await page(text)).toBe(ruby);
   });

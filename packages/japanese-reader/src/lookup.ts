@@ -101,7 +101,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
-import { isNoOlderForm } from "./old-okurigana";
+import { isNoOlderForm, isOlderForm } from "./old-okurigana";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -622,6 +622,8 @@ async function beginsInflected(
   const forms = [2, 3, 4, 5]
     .filter((length) => length <= text.length)
     .flatMap((length) => deinflect(text.slice(0, length)))
+    // 近し in 接近しそう begins none.
+    .filter((form) => !isOlderForm(form))
     .filter(({ reasons }) => reasons.length > 0 && !reasons.includes(SURU_NOUN_REASON));
   const found = await lookupMany([...new Set(forms.map(({ word }) => word))]);
   return forms.some((form) =>
@@ -1700,6 +1702,15 @@ async function findOkuriganaStarts(
         // reaches 赴任する, which no dictionary spells, and then 赴任, which
         // every dictionary does. That step does not count towards the bound.
         words: deinflect(text.slice(head, end + 1))
+          .filter(
+            (form) =>
+              !isNoOlderForm(
+                form,
+                text.slice(head, end + 1),
+                text.slice(0, head),
+                text.slice(head),
+              ),
+          )
           .filter(
             (candidate) =>
               candidate.reasons.filter((reason) => reason !== SURU_NOUN_REASON).length <= 1,
@@ -3082,7 +3093,8 @@ async function tapOnce(
     const verbForms = new Set<string>();
     for (const form of verbFormsAtEdges(text, start, end)) {
       for (const candidate of deinflect(form)) {
-        if (!isClearlyVerbForm(candidate.word, candidate.reasons)) continue;
+        if (isOlderForm(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
+          continue;
         const verbs = (await lookupOnce(candidate.word)).filter(
           (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
         );
