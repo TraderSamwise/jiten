@@ -2803,7 +2803,7 @@ const PLACE_TO_ENTER = new RegExp(
 const PERSON =
   /(?:[彼僕俺私父母兄姉弟妹君者]|彼女|[彼女僕俺奴れ]ら|先生|(?<!客)(?:さん|様)|ちゃん|くん|さま)$/;
 
-const NEEDS_NOT_ALL = /(?:^|[^\p{L}]|[はもうれ])[全一]部$|院$/u;
+const NEEDS_NOT_ALL = /(?:^|[^\p{L}]|(?<!に)[はも]|[うれ])[全一]部$|院$/u;
 
 /** Whether はいる in one of its forms is は and 居る, 要る or 言う where it stands, 猫はいる and 薬はいらない. */
 function isHaAndIru(span: string, before: string): boolean {
@@ -3008,7 +3008,7 @@ async function tapOnce(
     if (!/^[ぁ-ゖー]{2,}$/.test(span)) return false;
     const end = start + span.length;
     // The one verb whose form looks like の and も: 早くのもうって, but するのもうまい.
-    if (span === "のもう" && /^(?:って|と|[よかぜねな])/.test(text.slice(end))) return false;
+    if (span === "のもう" && /^(?:っ[てた]|と|[よかぜねな])/.test(text.slice(end))) return false;
     for (let particle = start + 1; particle < end; particle++) {
       if (
         !/[はがもにでとの]/.test(text[particle]) ||
