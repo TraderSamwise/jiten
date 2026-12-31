@@ -283,3 +283,15 @@ export function wordBehindCutWord(
 export function beginsWithEnding(before: string, span: string): boolean {
   return before.endsWith("っ") && /^[たて]./u.test(span) && span !== "たって";
 }
+
+/**
+ * What 今 is こん before, this term and this tournament, though the dictionary has no word of the two. Not where it
+ * is now that they are on, 今会期中である and 今学期末だ. The list is closed, see reader-lookup-decisions.md.
+ */
+const THIS_PERIOD_OR_EVENT =
+  /^(?:学期|学年|四半期(?!決算)|中間期|[上下]期|(?:事業|会計)年度|大戦|大会|会期|定例会|(?:臨時|通常)国会)(?![中末](?![にのはま]))/;
+
+/** How 今 is read where it is "this" and no word with what follows. The furigana and a tap ask it. */
+export function readingOfThis(word: string, after: string): string | null {
+  return word === "今" && THIS_PERIOD_OR_EVENT.test(after) ? "こん" : null;
+}

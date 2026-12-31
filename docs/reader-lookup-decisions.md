@@ -2509,7 +2509,8 @@ this order (`usualWordOfLoneKanjiFirst`):
 
 Before all of these, 今 is こん before a term or an event, a closed list (`THIS_PERIOD_OR_EVENT`): 今学期, 今大会, 今会期, 今四半期, 今中間期, 今定例会,
 今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, by what follows 中 and
-末. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. **Left
+末. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. The
+furigana asks the same function (`readingOfThis`): of 7,513 Tatoeba sentences with 今 14 change, all right, and no page of Bocchan. **Left
 out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿 and 今選挙.
 
 In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at

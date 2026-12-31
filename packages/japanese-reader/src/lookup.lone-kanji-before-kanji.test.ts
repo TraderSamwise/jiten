@@ -3,6 +3,12 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
+import {
+  applyFuriganaToHtml,
+  defaultReaderFuriganaSettings,
+  extractSurfacesFromHtml,
+  resolveFuriganaBatch,
+} from "./furigana";
 import { autoLookupWithOffset, selectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
@@ -98,6 +104,29 @@ describe.skipIf(!hasBothDbs)("a kanji alone before another kanji", () => {
   ])("今 is this before a term or a tournament, else now: %s", async (text, expected) => {
     for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
       expect(await tap(text, lookup)).toBe(expected);
+  });
+
+  it.each([
+    ["今学期は忙しい。", "こん"],
+    ["今大会で優勝した。", "こん"],
+    ["今会期中に成立する。", "こん"],
+    ["国会は今会期中である。", "いま"],
+    ["今場所を探している。", "いま"],
+    ["今出発する。", "いま"],
+  ])("has the same reading over it on the page: %s", async (text, expected) => {
+    const all = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+    const kanji = { all: true, chars: new Set<string>() };
+    const settings = {
+      ...defaultReaderFuriganaSettings,
+      sourceDefault: true,
+      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: all },
+    };
+    const html = `<p>${text}</p>`;
+    const surfaces = extractSurfacesFromHtml(html, kanji);
+    const shown = { includeNames: settings.showNames, includeCounters: settings.showCounters };
+    const found = await resolveFuriganaBatch(surfaces, dict, ext, shown);
+    const page = applyFuriganaToHtml(html, new Map(Object.entries(found)), kanji, settings);
+    expect(page).toContain(`<ruby>今<rt>${expected}</rt></ruby>`);
   });
 
   it("does without the names", async () => {

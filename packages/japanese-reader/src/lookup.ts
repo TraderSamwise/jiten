@@ -88,6 +88,7 @@ import {
   withoutWordAndParticle,
   wordBehindCutWord,
   wordsInFront,
+  readingOfThis,
 } from "./word-and-particle";
 
 export type { LookupKind, LookupResult, ReaderLookupMode } from "./types";
@@ -456,13 +457,6 @@ function standsAfter(entry: ReaderDictEntry, before: string): boolean {
 }
 
 /**
- * What 今 is こん before, this term and this tournament, though the dictionary has no word of the two. Not where it
- * is now that they are on, 今会期中である and 今学期末だ. The list is closed, see reader-lookup-decisions.md.
- */
-const THIS_PERIOD_OR_EVENT =
-  /^(?:学期|学年|四半期(?!決算)|中間期|[上下]期|(?:事業|会計)年度|大戦|大会|会期|定例会|(?:臨時|通常)国会)(?![中末](?![にのはま]))/;
-
-/**
  * The affix that a kanji is before another kanji and in no word with it, by the dictionary's tags: a counter
  * or a suffix behind a number or a noun, 中 in 会議中話す, and else a prefix, 数 in 数羽飛ぶ. Of two it is
  * the one read on, だい and not おお, unless the usual word is a suffix as well, まえ in 二年前死んだ.
@@ -563,9 +557,9 @@ async function usualWordOfLoneKanjiFirst(params: {
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
   if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
-    const isThis = matchedText === "今" && THIS_PERIOD_OR_EVENT.test(after);
+    const asThis = readingOfThis(matchedText, after);
     const rather =
-      (isThis && entries.find(({ kana }) => kana[0]?.text === "こん")) ||
+      (asThis && entries.find(({ kana }) => kana[0]?.text === asThis)) ||
       affixBeforeKanji(entries, matchedText, before, kunReadings) ||
       (extDb && (await wordInName(entries, matchedText, after, dictDb, extDb)));
     if (rather) return [rather, ...entries.filter((entry) => entry !== rather)];
