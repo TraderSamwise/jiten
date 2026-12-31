@@ -6632,13 +6632,38 @@ word is second in all of them. 振り came later, from the review: of 40 places 
 
 **Lost, by name**, and on the page as well:
 
-- **どおり behind a noun**: 時刻通り, 予報通り, 銀座通り and 註文通り are とおり. The 12 of 通り in the index, and 28 of its 180 places in the books. どおり is second.
-- **ぶり behind another word**: 一か月振り, 語り振り and 混雑振り are ふり.
+- **どおり and ぶり behind a noun**, 時刻通り and 混雑振り, were lost. Mended by JTN-301, see "通り is どおり and 振り ぶり behind a noun".
 - **一行 for a line**: 一行も書けない, 一行目 and 一行おきに are いっこう. The index has that reading for its three lines too, so of the 44 won 41 are.
 - **大家** たいか for a landlord, **直に** じきに for じかに, **重版出来**, **如何ですか** いかが where どう is meant, 心中 しんちゅう for しんじゅう in 曽根崎には心中が多い, 心中事件
   and 心中の相手, 仮名 かな in 仮名の少年, and 守り まもり in 子供の守りをする.
 
 **Cost**: no query more, 138.1 for a tap in automatic mode and 76.4 in word mode, and the same time, 5.9 ms on average and 6.0 before.
+
+### 通り is どおり and 振り ぶり behind a noun
+
+2026-12-31, JTN-301. 時刻通り, 銀座通り and 混雑振り had とおり and ふり, on the page and first on a tap, where the dictionary has no such word. 予定通り, 文字通り and 仕事振り are words of their own and were right.
+
+**Counted by reading what stands in front**, in all of Tatoeba and the books. The index of Tatoeba is no judge here: it has どおり for one 時刻通り and とおり for the next. 通り stands alone 683 times. Behind a
+kanji that is no number it is どおり in all but three places, 昨日通りで twice and 今朝通りで, whatever the word: 昔, 旧, 例年 and 元々 as well as 銀座, 希望 and 片町, which is in no dictionary. The same behind katakana.
+Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ, 言いつけ, 云い付け and 筋書き. 振り stands alone 86 times, most of them a form of 振る.
+
+So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap and a drag ask the same:
+
+- **通り is どおり** behind a kanji, but not a number or 全, nor 今, a day or its time, 毎日 and 今朝, and behind katakana, a noun in り, み, き or け as 段取り, 見かけ, 言いつけ and 決まり. It stays とおり in a form
+  of 通る, 審査通りやすい and 通りそう, and as the street behind other times and adverbs, 先週通りで and 突然通りに出た.
+- **振り is ぶり** behind a length of time, 半年振り and 久振り. Behind two kanji or a stem, 混雑振り, 語り振り and はたらき振り, only if a particle follows, as しっかり振り、 and 塩胡椒振り、 are 振る. What is swung or
+  given mostly stays ふり, 首振り, バット振り, 竹刀振り and 番号振り.
+
+100 places of 通り change in the texts and 12 of 振り. All were read and all are right now, but the rule was made from them. So a second reader wrote 277 lines before seeing it, with every use of the two words
+they could think of: 94 change, 92 of them rightly, and two not as they had it, 商店街通りを抜けた and 本日通り初め. Their first list also showed that 振り before a pause and バット振り must not change, and more forms of 通る. とおり and ふり are second on the card.
+
+**Accepted, by name**, wrong now and right before. None of them is in the texts:
+
+- 通る or 振る with its particle dropped before a pause, は or を: 一次審査通り、次は面接, 審査通りはした and 塩を半分振り、裏返す, where 分 looks like minutes.
+- The street behind a time that is not on the list, or with へ: 日曜日通りで, 当日通りは, 夕方通りは, 皆通りに and 突然通りへ飛び出した. So is 路地を抜け通りに出た.
+- What is swung, given or danced and is not on the list: 役割振りを, 前後振りで, 筋力振りの, 右腕振り and 本番振りが.
+
+**Left:** 食べ振り, 慌て振り, 舞い振り and スター振り are ふり, 教え通り, 仰せ通り and 見積もり通り とおり, as in 昨日通りの手順 and 先週通りで.
 
 ### 来る is read as the form on the page
 
