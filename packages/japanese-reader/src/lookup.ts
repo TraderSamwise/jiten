@@ -2794,7 +2794,7 @@ const isBasicVerb = (entry: ReaderDictEntry) => (entry.jlptLevel ?? 0) >= 4 && e
 
 /** Behind these はいる is 入る without its に, 風呂はいる and カフェはいる, and not は and 居る. */
 const PLACE_TO_ENTER = new RegExp(
-  "(?:風呂|湯|温泉|海|部屋|家|学校|大学|会社|病院|車|部活|布団|改札|玄関|公園|寺|給料|[店館屋室所]|店内|(?<![㐀-鿿])中|" +
+  "(?:風呂|湯|温泉|海|部屋|家|学校|[大中]学|高校|会社|車|部活|布団|改札|玄関|寺|給料|[店館屋室所部園院]|店内|(?<![㐀-鿿])中|" +
     "プール|トイレ|ベッド|カフェ|コンビニ|スーパー|スタバ|マック|レストラン|サウナ|ホテル|ジム|サークル|シフト)$",
 );
 /** Behind these はいった is は and 言った, and not in 給料はいった and お客さんはいった. */

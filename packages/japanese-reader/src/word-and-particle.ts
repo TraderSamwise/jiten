@@ -146,9 +146,12 @@ const DAKEDO = /^(?:けれど|けど(?:さ|こ[れのこん]|\P{L}|$))/u;
 /** What stands behind the ending of a verb or adjective, 来た|らしい and ない|けど. */
 const RASHII_OR_KEDO =
   /(?<=[ただ])らし(?:[いくき]|か[っろ])|(?<=[いただるくぐすつぬぶむうん])(?:けれど|けど)/g;
-/** ったらしい is a word of its own in ながったらしい, いやみったらしい and the like, and not in だったらしい or しまったらしい. */
+/**
+ * ったらしい is a word of its own in ながったらしい, 嫌味ったらしい and 自慢ったらしい, and not in だったらしい, しまったらしい and
+ * 行ったらしい. Of kanji only those of frequent verbs count.
+ */
 const PAST_AND_RASHII =
-  /\p{L}(?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?|[長嫌憎女]|惨め|未練|貧乏|気障)った$/u;
+  /(?:[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?)|[行言思帰知持買会待立取降乗走入使切作送迷撮習違残売払戻通失])った$/;
 
 /**
  * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
@@ -190,7 +193,7 @@ function cutsYou(text: string, start: number, end: number): boolean {
   if (!ENDING_AND_YOU.test(span) || !/よう[にだなで]/.test(text.slice(start, end + 1)))
     return false;
   // このないようで, まぶしいたいようだ and たいようだ begin a word there, and ないようだ does not.
-  if (span.startsWith("ない")) return !/(?:[こそあど](?:の|んな)|おなじ)$/.test(before);
+  if (span.startsWith("ない")) return !/(?:[こそあど](?:の|んな)|おなじ|しい)$/.test(before);
   if (span.startsWith("い")) return /[ぁ-ゖ]$/.test(before) && !STANDS_BEFORE_IYOU.test(before);
   // うすいような and やすいような, but not らいしゅうすいようで, 水曜.
   if (span.startsWith("すい")) return /(?:や|(?<!ゅ)う)$/.test(before);

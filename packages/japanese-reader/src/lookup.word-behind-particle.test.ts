@@ -119,6 +119,7 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["このまま[いよう]な。", ["いよう"]],
     ["靴[はこう]っと。", ["はこう"]],
     ["カフェ[はいる]？", ["はいる"]],
+    ["テニス部[はいる]の？", ["はいる"]],
     ["お客さん[はいって]ないね。", ["はいってない"]],
     ["靴[はこう]よ。", ["はこう"]],
     ["来月[はたち]になる。", ["はたち"]],
@@ -154,6 +155,7 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["これだけ[どこ]にもない。", ["どこにもない"]],
     ["それが[ひつよう]だ。", ["ひつよう"]],
     ["[じゅうよう]なことだ。", ["じゅうよう"]],
+    ["楽しい[ないよう]だった。", ["ないよう"]],
     ["[だらしない]服だ。", ["だらしない"]],
     ["どんな[ないよう]だった？", ["ないよう"]],
     ["[どうように]考える。", ["どうように"]],
@@ -165,6 +167,10 @@ describe.skipIf(!hasBothDbs)("a particle behind a noun, and a word in kana", () 
     ["これだけ[どう]見てもおかしい。", ["どう見ても"]],
   ])("%s has none", async (sentence, words) => {
     expect((await taps(sentence))[0]).toEqual(words[0]);
+  });
+
+  it.each(["嫌味", "自慢"])("%sったらしい is as it was", async (noun) => {
+    expect(await taps(`${noun}[ったらしい]話だ。`)).toEqual(["ったらしい"]);
   });
 
   it("finds the words of a drag too", async () => {
