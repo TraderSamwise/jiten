@@ -8,13 +8,14 @@
  * Hybrid methodology:
  * 1. Waller JLPT vocab lists (community-verified, ~7,738 words) — primary source
  * 2. Manual audit overrides (data/jlpt-audit-*.csv) — corrections from human + LLM review
- * 3. Frequency-based ranking (JPDB + JMdict nf) — fallback for remaining ~14,837 words
+ * 3. Frequency-based ranking (JPDB + JMdict nf) — fallback for the rest, N3 at the easiest
  *
  * Algorithm:
  * - Waller entries keep their Waller-assigned JLPT level (unless overridden by audit)
  * - Audit overrides are applied after Waller assignment
- * - Non-Waller/non-audit entries are sorted by combined frequency rank and assigned
- *   cumulatively to fill remaining slots per level (N5=800, N4=1500, N3=3700, N2=6000, N1=rest)
+ * - Non-Waller entries are sorted by combined frequency rank: the first are N3, the next N2 and
+ *   the rest N1, unless an audit says otherwise. Frequency gives no word N5 or N4 any more; the
+ *   524 that had it and were not read are in data/jlpt-frequency-kept.csv.
  */
 
 import * as fs from "fs";
@@ -22,19 +23,21 @@ import * as path from "path";
 import { loadJMdictFrequencies } from "./lib/jmdict-freq";
 import { loadNovelFrequencies, matchNovelFrequencies, type EntryForms } from "./lib/novel-freq";
 import { CACHE_DIR } from "./lib/download";
-import { loadJlptVocab, downloadJlptCsvs } from "./lib/jlpt";
+import { loadJlptVocab, downloadJlptCsvs, parseCsvLine } from "./lib/jlpt";
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const OUT_DIR = path.join(PROJECT_ROOT, "data");
 const CSV_PATH = path.join(OUT_DIR, "jlpt-words.csv");
+const KEPT_PATH = path.join(OUT_DIR, "jlpt-frequency-kept.csv");
 
 /**
- * Load all audit override files (data/jlpt-audit-*.csv).
- * Returns a map of JMdict ID → audited JLPT level.
+ * Load all audit override files (data/jlpt-audit-*.csv): the levels that differ from Waller's by
+ * JMdict ID, and every ID that is in one of the files.
  * When the same ID appears in multiple audit files, the last one wins.
  */
-function loadAuditOverrides(): Map<number, number> {
+function loadAudits(): { overrides: Map<number, number>; audited: Set<number> } {
   const overrides = new Map<number, number>();
+  const audited = new Set<number>();
   const auditFiles = fs
     .readdirSync(OUT_DIR)
     .filter((f) => f.startsWith("jlpt-audit-") && f.endsWith(".csv"))
@@ -50,6 +53,7 @@ function loadAuditOverrides(): Map<number, number> {
       const wallerLevel = parseInt(cols[3], 10);
       const auditLevel = parseInt(cols[6], 10);
       if (isNaN(jmdictId) || isNaN(auditLevel)) continue;
+      audited.add(jmdictId);
       if (auditLevel !== wallerLevel) {
         overrides.set(jmdictId, auditLevel);
       } else {
@@ -60,16 +64,22 @@ function loadAuditOverrides(): Map<number, number> {
     console.log(`   Loaded ${file}: ${lines.length - 1} entries`);
   }
 
-  return overrides;
+  return { overrides, audited };
 }
 
-// JLPT level thresholds (cumulative count)
-const LEVEL_THRESHOLDS = [
-  { level: 5, count: 800 },
-  { level: 4, count: 1500 },
-  { level: 3, count: 3700 },
-  { level: 2, count: 6000 },
-  // N1 = everything else
+/** The levels that frequency gave until December 2026 and that nobody has read (data/README.md). */
+function loadKept(): Map<number, number> {
+  const [, ...lines] = fs.readFileSync(KEPT_PATH, "utf-8").trim().split("\n");
+  return new Map(lines.map(parseCsvLine).map(([id, , , , level]) => [Number(id), Number(level)]));
+}
+
+/**
+ * Up to which place in the order of frequency a word that Waller does not have gets a level, N1
+ * being for the rest. Audited words are counted too, so that an audit moves no other word.
+ */
+const FREQUENCY_LEVELS = [
+  { level: 3, upTo: 3_023 },
+  { level: 2, upTo: 6_997 },
 ];
 
 // POS tags to exclude from JLPT classification (archaic/obscene/specialist)
@@ -121,7 +131,7 @@ interface RankedEntry {
   combinedRank: number;
   jlptLevel: number;
   glosses: string;
-  source: "waller" | "frequency" | "audit";
+  source: "waller" | "frequency" | "audit" | "kept";
 }
 
 // JMdict nf ranks massively undercount inflectable words because nf is form-based
@@ -360,6 +370,33 @@ async function main() {
   // 6. Assign JLPT levels — Waller primary, frequency fallback
   console.log("\n6. Assigning JLPT levels...");
 
+  const kept = loadKept();
+  rankedEntries
+    .filter((entry) => !wallerLevels.has(entry.id))
+    .forEach((entry, place) => {
+      const byFrequency = FREQUENCY_LEVELS.find(({ upTo }) => place < upTo)?.level ?? 1;
+      entry.jlptLevel = kept.get(entry.id) ?? byFrequency;
+      entry.source = kept.has(entry.id) ? "kept" : "frequency";
+    });
+
+  console.log("\n   Loading audit overrides...");
+  const { overrides: auditOverrides, audited } = loadAudits();
+
+  // お酒 is basic, though JMdict does not mark it as common. These have no rank.
+  const ranked = new Set(commonWords.map((word) => word.id));
+  for (const word of jmdict.words) {
+    const id = parseInt(word.id, 10);
+    if (!audited.has(id) || ranked.has(word.id)) continue;
+    rankedEntries.push({
+      id,
+      ...getPrimaryForm(word),
+      combinedRank: Infinity,
+      jlptLevel: 0,
+      glosses: getFirstGloss(word),
+      source: "audit",
+    });
+  }
+
   // Waller entries get their Waller level directly
   let wallerAssigned = 0;
   for (const entry of rankedEntries) {
@@ -373,8 +410,6 @@ async function main() {
   console.log(`   ${wallerAssigned} entries assigned from Waller`);
 
   // Apply audit overrides (human + LLM reviewed corrections)
-  console.log("\n   Loading audit overrides...");
-  const auditOverrides = loadAuditOverrides();
   let auditApplied = 0;
   for (const entry of rankedEntries) {
     const auditLevel = auditOverrides.get(entry.id);
@@ -386,206 +421,9 @@ async function main() {
   }
   console.log(`   ${auditApplied} entries overridden by audit`);
 
-  // Seed list: universally-basic words that every beginner knows but may
-  // rank low in novel frequency (daily-life vocab underrepresented in fiction).
-  // Only applied to non-Waller entries — Waller entries keep their Waller level.
-  const N5_SEED_KANJI = new Set([
-    // Daily life nouns
-    "電車",
-    "駅",
-    "空港",
-    "病院",
-    "銀行",
-    "郵便局",
-    "交番",
-    "図書館",
-    "天気",
-    "切符",
-    "地図",
-    "写真",
-    "旅行",
-    "料理",
-    "食堂",
-    "台所",
-    "冷蔵庫",
-    "洗濯機",
-    "自転車",
-    "飛行機",
-    "信号",
-    "地下鉄",
-    // Food & drink
-    "魚",
-    "肉",
-    "野菜",
-    "果物",
-    "牛乳",
-    "卵",
-    "茶",
-    "酒",
-    "弁当",
-    "米",
-    // Animals
-    "犬",
-    "猫",
-    "馬",
-    "鳥",
-    // Family
-    "お父さん",
-    "お母さん",
-    "兄",
-    "姉",
-    "弟",
-    "妹",
-    "祖父",
-    "祖母",
-    // Body
-    "頭",
-    "目",
-    "鼻",
-    "歯",
-    // Time & calendar
-    "朝",
-    "昼",
-    "午前",
-    "午後",
-    "来週",
-    "来月",
-    "来年",
-    "去年",
-    "毎日",
-    "毎週",
-    "毎月",
-    "毎年",
-    "月曜日",
-    "火曜日",
-    "水曜日",
-    "木曜日",
-    "金曜日",
-    "土曜日",
-    "日曜日",
-    // Numbers & counters
-    "百",
-    "千",
-    "万",
-    // Directions & position
-    "東",
-    "西",
-    "南",
-    "北",
-    "右",
-    "左",
-    "上",
-    "下",
-    "前",
-    "横",
-    "隣",
-    // Basic adjectives that rank low in novels
-    "安い",
-    "古い",
-    "暖かい",
-    "涼しい",
-    "丸い",
-    // School & work
-    "宿題",
-    "教室",
-    "試験",
-    "授業",
-    "質問",
-    "答え",
-    "練習",
-    // Basic verbs that might slip
-    "泳ぐ",
-    "届ける",
-    "届く",
-    // Seasons
-    "春",
-    "夏",
-    "秋",
-    "冬",
-  ]);
-
-  const N5_SEED_READING = new Set([
-    "トイレ",
-    "テレビ",
-    "エアコン",
-    "スーパー",
-    "コンビニ",
-    "バス",
-    "タクシー",
-    "エレベーター",
-    "シャワー",
-  ]);
-
-  // Non-Waller/non-audit entries sorted by frequency for fallback assignment
-  const freqEntries = rankedEntries.filter((e) => e.source === "frequency");
-  freqEntries.sort((a, b) => a.combinedRank - b.combinedRank);
-
-  // Pin seed words to front of frequency list (only frequency-assigned ones)
-  // A seed is the most frequent word of its spelling: 米 is こめ, not べい
-  const mainWord = new Map<string, RankedEntry>();
-  for (const entry of rankedEntries) {
-    if (!mainWord.has(entry.kanji)) mainWord.set(entry.kanji, entry);
-  }
-  let pinned = 0;
-  for (const entry of freqEntries) {
-    const isSeedKanji = N5_SEED_KANJI.has(entry.kanji) && mainWord.get(entry.kanji) === entry;
-    if (isSeedKanji || N5_SEED_READING.has(entry.reading)) {
-      if (entry.combinedRank > 0.035) {
-        entry.combinedRank = 0.034;
-        pinned++;
-      }
-    }
-  }
-  console.log(`   Pinned ${pinned} seed words to N5 (frequency fallback)`);
-
-  // Re-sort frequency entries after pinning
-  freqEntries.sort((a, b) => a.combinedRank - b.combinedRank);
-
-  // Count how many Waller + audit entries fill each level
-  const fixedPerLevel = new Map<number, number>();
-  for (const entry of rankedEntries) {
-    if (entry.source === "waller" || entry.source === "audit") {
-      fixedPerLevel.set(entry.jlptLevel, (fixedPerLevel.get(entry.jlptLevel) ?? 0) + 1);
-    }
-  }
-
-  // Compute remaining capacity per level for frequency entries
-  const levelCapacity: { level: number; remaining: number }[] = [];
-  for (const t of LEVEL_THRESHOLDS) {
-    const fixedCount = fixedPerLevel.get(t.level) ?? 0;
-    levelCapacity.push({ level: t.level, remaining: Math.max(0, t.count - fixedCount) });
-  }
-
-  console.log("   Level capacity (waller+audit / remaining for frequency):");
-  for (const { level, remaining } of levelCapacity) {
-    const threshold = LEVEL_THRESHOLDS.find((t) => t.level === level);
-    const fixedCount = fixedPerLevel.get(level) ?? 0;
-    console.log(
-      `     N${level}: ${fixedCount} waller+audit + ${remaining} frequency slots (target: ${threshold?.count ?? "rest"})`,
-    );
-  }
-  const fixedN1 = fixedPerLevel.get(1) ?? 0;
-  console.log(`     N1: ${fixedN1} waller+audit + rest frequency`);
-
-  // Assign frequency entries cumulatively to fill remaining slots
-  let freqIdx = 0;
-  for (const { level, remaining } of levelCapacity) {
-    let assigned = 0;
-    while (assigned < remaining && freqIdx < freqEntries.length) {
-      freqEntries[freqIdx].jlptLevel = level;
-      freqIdx++;
-      assigned++;
-    }
-  }
-  // N1 = everything remaining
-  while (freqIdx < freqEntries.length) {
-    freqEntries[freqIdx].jlptLevel = 1;
-    freqIdx++;
-  }
-
-  // Sort all entries by frequency rank for output (Waller entries get their
-  // combinedRank position among all entries)
-  rankedEntries.sort((a, b) => a.combinedRank - b.combinedRank);
+  const byId = new Map(rankedEntries.map((entry) => [entry.id, entry]));
+  const lost = [...audited, ...kept.keys()].filter((id) => !byId.get(id)?.jlptLevel);
+  if (lost.length > 0) throw new Error(`Audited, but without a level: ${lost.join(", ")}`);
 
   // 7. Generate CSV
   console.log("\n7. Writing CSV...");
@@ -598,8 +436,9 @@ async function main() {
     const e = rankedEntries[i];
     // Escape kanji/reading fields for CSV (wrap in quotes if they contain commas)
     const kanjiField = e.kanji.includes(",") ? `"${e.kanji}"` : e.kanji;
+    const rank = Number.isFinite(e.combinedRank) ? i + 1 : "";
     const readingField = e.reading.includes(",") ? `"${e.reading}"` : e.reading;
-    lines.push(`${e.id},${kanjiField},${readingField},${e.jlptLevel},${i + 1},${e.source}`);
+    lines.push(`${e.id},${kanjiField},${readingField},${e.jlptLevel},${rank},${e.source}`);
   }
 
   fs.writeFileSync(CSV_PATH, lines.join("\n") + "\n");
@@ -615,7 +454,7 @@ async function main() {
 
   const wallerCount = rankedEntries.filter((e) => e.source === "waller").length;
   const auditCount = rankedEntries.filter((e) => e.source === "audit").length;
-  const freqCount = rankedEntries.filter((e) => e.source === "frequency").length;
+  const freqCount = rankedEntries.length - wallerCount - auditCount;
 
   console.log("Distribution:");
   for (const level of [5, 4, 3, 2, 1]) {
