@@ -59,6 +59,14 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { isOfNumber, NUMERAL } from "./numerals";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
+  frontOfKanji,
+  isSuffixBehind,
+  standsAlone,
+  suffixOfKanji,
+  wordsInFrontOfKanji,
+  type Front,
+} from "./suffix-behind-noun";
+import {
   bareKunReadings,
   commonerFirst,
   entryInflects,
@@ -571,6 +579,9 @@ function affixBeforeKanji(
   const usualSuffix = isUsualSuffix ? usual : null;
   const readOn = entries.filter((entry) => entry.kanji[0]?.text === kanji && isReadOn(entry));
   if (!isBehindNumber) {
+    // さま in 鈴木様到着, and あじ in チョコ味食べたい.
+    const isMeant = usual && (kanji === "味" || (isSuffix(usual) && suffixes.includes(usual)));
+    if (isMeant) return usual;
     // こう in 開成高 is a suffix too, though not a common one.
     const mayBeRare = readOn.some(
       (entry) => isTagged(entry, SUFFIX_TAG) && !common.includes(entry),
@@ -629,9 +640,19 @@ async function wordInName(
   return null;
 }
 
+/** What stands in front of a kanji alone, by the dictionary. */
+async function frontOnPage(before: string, dictDb: ReaderSqlDb): Promise<Front> {
+  const words = await lookupExactJapaneseMany(dictDb, wordsInFrontOfKanji(before));
+  return frontOfKanji(before, (word) => {
+    const spelledSo = words.get(word) ?? [];
+    if (spelledSo.length === 0) return null;
+    return standsAlone(spelledSo) ? "adverb" : "word";
+  });
+}
+
 /**
- * The word that a kanji alone most likely is, before the rest: the usual one, which the furigana reads over it
- * too, unless another kanji follows and it is an affix there or begins a name.
+ * The word that a kanji alone most likely is, before the rest: its suffix behind a noun, and else the usual one,
+ * as the furigana has it, unless another kanji follows and it is an affix there or begins a name.
  */
 async function usualWordOfLoneKanjiFirst(params: {
   dictDb: ReaderSqlDb;
@@ -642,7 +663,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   entries: ReaderDictEntry[];
   kanjiCache?: Map<string, KanjiReadingRecord>;
 }): Promise<ReaderDictEntry[]> {
-  const { dictDb, extDb, before, matchedText, after, entries, kanjiCache } = params;
+  const { dictDb, extDb, matchedText, after, entries, kanjiCache } = params;
   if (entries.length <= 1 || [...matchedText].length !== 1 || !isKanjiChar(matchedText)) {
     return entries;
   }
@@ -650,14 +671,23 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
-  const asCounter = counterBehindNumber(before, matchedText);
+  const asCounter = counterBehindNumber(params.before, matchedText);
   const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
-  if (isKanjiChar(after[0]) && !NUMERAL.test(matchedText)) {
+  const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
+  const suffix = suffixOfKanji(entries, matchedText, record);
+  const front = suffix || isBeforeKanji ? await frontOnPage(params.before, dictDb) : null;
+  if (suffix && isSuffixBehind(front, matchedText))
+    return [suffix, ...entries.filter((entry) => entry !== suffix)];
+  // Behind 昨日 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
+  // ちゅう and 比較的小範囲 しょう.
+  const beginsNextWord = isBeforeKanji && front === "adverb" && !/[上中小]/.test(matchedText);
+  const before = beginsNextWord ? "" : params.before;
+  if (isBeforeKanji) {
     const readHere =
       matchedText === "何"
-        ? await readingOfWhatOnPage(before, after, dictDb)
+        ? await readingOfWhatOnPage(params.before, after, dictDb)
         : readingOfThis(matchedText, after);
     const rather =
       (readHere && entries.find(({ kana }) => kana[0]?.text === readHere)) ||
@@ -671,6 +701,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   }
   const usual = wordOfLoneKanji(entries, matchedText, kunReadings);
   if (!usual?.common || !standsAfter(usual, before)) return entries;
+  if (beginsNextWord) return [usual, ...entries.filter((entry) => entry !== usual)];
   const [top] = entries;
   // ども for 共 in バカ共は.
   if (isSuffix(top) && isCommonWordFor(top, matchedText) && standsAfter(top, before))
@@ -2826,7 +2857,7 @@ function isHaAndIru(span: string, before: string): boolean {
 const OFTEN_BEHIND_PARTICLE = new Set(
   (
     "ない なる ある いる いう いく くる くれる する できる される すぎる やめる つく あく かかる かける いい よい いや " +
-    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい"
+    "いけない たいした そうした もう どう そう こう また まず たった どうして いくつ たいてい うち せい むしろ むだ"
   ).split(" "),
 );
 
@@ -2835,6 +2866,9 @@ const isOftenBehindParticle = ({ word, reasons }: TapCandidate) =>
   OFTEN_BEHIND_PARTICLE.has(word) &&
   !reasons.includes("potential") &&
   !(word === "ある" && reasons.some((reason) => reason.startsWith("te-iru")));
+
+/** What a span may go on with behind a usual word: 波動 with する in は|どう|する, and は|どうして|いる. */
+const SURU_OR_IRU = /^(?:する|し[てたよなま]|でき|い?[るた]|い[てなま])/;
 
 /** Forms of する, which are too short and too many to be found as the word behind a particle. */
 const NI_AND_SURU = /^にし[てたなま]/;
@@ -2863,7 +2897,11 @@ async function findWordBehindParticle(
   start: number,
   { lookupOnce, prefetch }: TapCaches["entries"],
 ): Promise<Omit<WordBehindParticle, "front">> {
-  const kana = /^[ぁ-ゖー]{2,8}/.exec(text.slice(start + 1))?.[0] ?? "";
+  // No word begins with ん or っ: 癌 in からだの|がん|だ is not が and んだ. And 足もむだけ is 揉む, 酒のむだろう 飲む.
+  const kana =
+    /^(?![んっぁぃぅぇぉゃゅょー]|むだ(?:け(?!ど)|ろ))[ぁ-ゖー]{2,8}/.exec(
+      text.slice(start + 1),
+    )?.[0] ?? "";
   const words: { end: number; candidate: TapCandidate }[] = [];
   for (let length = kana.length; length >= 2; length--) {
     for (const candidate of deinflect(kana.slice(0, length))) {
@@ -2877,7 +2915,12 @@ async function findWordBehindParticle(
     (await lookupOnce(candidate.word)).some((entry) => {
       if (!entry.common || !entry.kana.some(({ text }) => text === candidate.word)) return false;
       if (candidate.reasons.length === 0)
-        return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/) || isBasicVerb(entry);
+        return (
+          OFTEN_BEHIND_PARTICLE.has(candidate.word) ||
+          isWrittenInKana(entry) ||
+          hasFirstTag(entry, /^adv$/) ||
+          isBasicVerb(entry)
+        );
       return (
         (isWrittenInKana(entry) || isBasicVerb(entry)) &&
         entryInflects(entry) &&
@@ -3001,8 +3044,9 @@ async function tapOnce(
   const endsInsideWordBehindParticle = async (start: number, span: string) => {
     if (!/^[ぁ-ゖー]{2,}$/.test(span) || span.startsWith("でし")) return false;
     const { end, isUsual } = await wordBehindParticle(start);
-    if (end < start + span.length) return false;
-    if (end === start + span.length && (await isOneWord(start, span, isUsual))) return false;
+    const rest = text.slice(end, start + span.length);
+    if (end < start + span.length && !(isUsual && SURU_OR_IRU.test(rest))) return false;
+    if (end <= start + span.length && (await isOneWord(start, span, isUsual))) return false;
     return !(await lookupOnce(span)).some(
       (entry) =>
         entry.common &&
@@ -3021,11 +3065,7 @@ async function tapOnce(
     // The one verb whose form looks like の and も: 早くのもうって, but するのもうまい.
     if (span === "のもう" && /^(?:っ[てた]|と|[よかぜねな])/.test(text.slice(end))) return false;
     for (let particle = start + 1; particle < end; particle++) {
-      if (
-        !/[はがもにでとの]/.test(text[particle]) ||
-        /[っんぁぃぅぇぉゃゅょー]/.test(text[particle + 1])
-      )
-        continue;
+      if (!/[はがもにでとの]/.test(text[particle])) continue;
       const word = await wordBehindParticle(particle);
       if (word.front > start || (word.end < end && !NI_AND_SURU.test(text.slice(particle))))
         continue;
