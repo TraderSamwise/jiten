@@ -9,10 +9,12 @@ import { getUserDrizzle } from "@/db/drizzle";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { addEntryToList, addKanjiToList, removeKanjiFromList } from "@/lib/quick-bookmark";
+import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 import { useListsStore } from "@/stores/lists";
 import ListScreen from "@/app/(tabs)/lists/[id]";
 import ListsScreen from "@/app/(tabs)/lists/index";
+import StudyScreen from "@/app/(tabs)/lists/study";
 
 let userDb: UserDb;
 let areWordsRefused = false;
@@ -81,6 +83,23 @@ it("leaves them as they are when the first own list is made", async () => {
   await settle();
   expect(text()).toContain("Animals");
   expect(isOpen()).toBe(true);
+});
+
+it("draws no card of closed lists, and all of them when they are opened again", async () => {
+  await openLists();
+  fireEvent.click(heading());
+  await settle(400);
+  expect(names()).toEqual([]);
+  expect(screen.queryByLabelText(/^Statistics of/)).toBeNull();
+  fireEvent.click(heading());
+  await settle(400);
+  expect(names()).toHaveLength(16);
+  // Closed by mistake and opened at once.
+  fireEvent.click(heading());
+  fireEvent.click(heading());
+  await settle(400);
+  expect(isOpen()).toBe(true);
+  expect(names()).toHaveLength(16);
 });
 
 it("leaves them closed once the user has closed them", async () => {
@@ -172,4 +191,28 @@ it("does not call a kanji a word while another is being removed", async () => {
   expect(field()).toBe("Search 2 kanji...");
   release();
   await removal;
+});
+
+it("never says that a list has no words after a link to its study session", async () => {
+  await addOwn();
+  await addEntryToList(getUserDrizzle(userDb), 1, "l");
+  useListsStore.setState({ lists: [] });
+  // As at a start with much to do, where the lists take longer than the session.
+  const { getAllAsync } = userDb;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  userDb.getAllAsync = (async (sql: string, params?: any) => {
+    if (/FROM lists l LEFT JOIN/.test(sql)) await held;
+    return getAllAsync(sql, params);
+  }) as typeof getAllAsync;
+  const loading = hydrateUserStores(userDb); // by the layout of the tabs, which is not here
+  await openPage(<StudyScreen />, { listId: "l" });
+  await settle(300);
+  closePage();
+  await openLists();
+  expect(text()).toMatch(/Animals1 word/);
+  release();
+  await loading;
+  await settle(100);
+  expect(text()).toMatch(/Animals1 word/);
 });
