@@ -83,6 +83,16 @@ export function isSeveralWordsSomewhere(word: string): boolean {
   return SEVERAL_INSIDE_CLAUSE.has(word) || ADVERBS_IN_NI.has(word);
 }
 
+/** Nouns that are cut out of 田中さん|が|いる, 幸せそう and そう|は|しない where another letter than a particle stands in front. */
+const CUT_BEHIND_LETTER = new Set(["さんがい", "さんがく", "せそう", "うは"]);
+const BEHIND_LETTER = /(?![のはがをにもでとへや])\p{L}$/u;
+/** さんがい is 三階 before these, behind a pause or a particle: うちのさんがいに. */
+const BEHIND_THIRD_FLOOR = /^(?:[のはがをにへとも]|で(?!も)|だ|から|まで(?!も)|[^\p{L}]|$)/u;
+
+export function mayBeCutBehindLetter(word: string): boolean {
+  return CUT_BEHIND_LETTER.has(word);
+}
+
 /** Whether a name that begins at `at` is cut out of それに or ことに, れにい out of それにいちいち. */
 export function beginsInsideSoreNi(text: string, at: number): boolean {
   return ["それに", "ことに"].some((word) =>
@@ -99,6 +109,11 @@ export function isSeveralWordsHere(word: string, before: string, after: string):
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
   if (word === "上さん") return BEHIND_KANJI.test(before);
+  if (mayBeCutBehindLetter(word)) {
+    // Only そう|は|しない. Else ふう|は|ない has はな 花, and ほう|は|すき はす 蓮.
+    if (word === "うは" && !/^し(?:な[いかく]|ま)/.test(after)) return false;
+    return BEHIND_LETTER.test(before) || (word === "さんがい" && !BEHIND_THIRD_FLOOR.test(after));
+  }
   // また上 and また木, 股上 and 股木, are written with 股.
   if (mataAndWord(word) === word) return /[上木]$/.test(word) || !BEHIND_MATA_NOUN.test(after);
   if (!isSeveralWordsSomewhere(word)) return false;
