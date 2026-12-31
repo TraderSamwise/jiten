@@ -79,6 +79,7 @@ describe("the word in front of 通り and 振り", () => {
     "全|通り|試した",
     "先週|通り|で会った",
     "突然|通り|に飛び出した",
+    "突然|通り|へ飛び出した",
     "毎日|通り|を歩く",
   ])("is none in %s", (marked) => expect(reading(marked)).toBeNull());
 });
