@@ -1347,6 +1347,7 @@ export async function okuriganaStartsForTap(
 interface UndoneWord {
   word: string;
   reasons: string[];
+  entryMask: number;
   viaSuru: boolean;
 }
 
@@ -1395,6 +1396,7 @@ async function findOkuriganaStarts(
           .map((candidate) => ({
             word: candidate.word,
             reasons: candidate.reasons,
+            entryMask: candidate.entryMask,
             viaSuru: candidate.reasons.includes(SURU_NOUN_REASON),
           })),
       });
@@ -1416,7 +1418,11 @@ async function findOkuriganaStarts(
         const { word, viaSuru } = candidate;
         if (await isEndOfNoun(candidate, text.slice(0, head), text.slice(head), lookupOnce))
           continue;
-        const entries = await lookupOnce(word);
+        let entries = await lookupOnce(word);
+        // 始て is no form of 始る, and its て a word of its own.
+        if (fullSpelling(word)) {
+          entries = entries.filter((entry) => entryAdmitsTapInflection(candidate, entry));
+        }
         if (entries.some((entry) => entryInflects(entry) || (viaSuru && entryTakesSuru(entry)))) {
           inflects = true;
           break;
