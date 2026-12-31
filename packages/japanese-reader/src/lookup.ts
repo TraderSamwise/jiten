@@ -3135,7 +3135,17 @@ async function longerWord(
       (rest === "か" && /^[ぁ-ん]/.test(behind) && !/^[はがをのにもで]/.test(behind));
     // たまえ in たまえさん is 玉恵, and not 給え.
     const isNameHere = TITLE_BEHIND_NAME.test(text.slice(longerEnd - 1));
-    if (isShort && isWord(start, longerEnd) && start <= matchStart && end <= longerEnd)
+    // あのような is one word of the division, and あのよう leaves only its な, but あのよ あの世 a scrap.
+    const isWhole =
+      isWord(start, longerEnd) ||
+      (isPart(start, longerEnd) && leavesWords(start, longerEnd) && !leavesWords(matchStart, end));
+    if (
+      isShort &&
+      isWhole &&
+      start <= matchStart &&
+      end <= longerEnd &&
+      longerEnd - start > end - matchStart
+    )
       return isFormOfOther || isWithParticle || isNameHere ? null : found;
     if (refused.has(`${start}:${longer.length}`)) return null;
     refused.add(`${start}:${longer.length}`);

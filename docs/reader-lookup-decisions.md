@@ -3974,7 +3974,7 @@ In the count of JTN-285 2.2 of 1,000 taps were too short. いなくなった and
 
 Whatever does not fit leaves the answer as it was. So do は, が, を and も behind a word, どれ|も; か before more kana, いくら|かんがえても and いくら|かわかりますか, but not in いくらかの; たち, 落ちこぼれ|たち; a form of another verb, できましたら; a name with its title, たまえさん; and a word beside one that was not counted.
 
-**Measured:** in Tatoeba 42 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 65 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
+**Measured:** in Tatoeba, with a table that has not counted its sentences, 37 more of 19,819 taps are right and none is lost. In 88 books that were used for no rule 67 of 20,516 taps change, 28 of them よう that is ような now, as on its last letter. A reviewer was shown the 40 others of an earlier version, which had 69, with both answers in random order: the new one was better in 36, the old one
 in 1, and 3 were even.
 
 ごとく itself had 五徳 first, a trivet, and has 如く now (`meant-in-kana.ts`). It stands 593 times in the books, and 五徳 never.

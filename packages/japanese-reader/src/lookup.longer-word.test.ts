@@ -46,6 +46,7 @@ describe.skipIf(!hasBothDbs)("a tap", () => {
     ["お前こっちへ[おいで]、早く。", ["おいで"]],
     ["波は[いくらか]小さくなった。", ["いくらか"]],
     ["[どちらか]が行く。", ["どちらか"]],
+    ["そうして[あのような]乱暴な振舞に出た。", ["あのよう", "ような"]],
   ])("in %s takes the whole word", async (sentence, words) => {
     expect(await taps(sentence, autoLookupWithOffset)).toEqual(words);
     expect(await taps(sentence, smartLookupWithOffset)).toEqual(words);
