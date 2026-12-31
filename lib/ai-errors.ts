@@ -29,6 +29,11 @@ export class AiUnavailableError extends Error {
   readonly name = "AiUnavailableError";
 }
 
+/** The sign-in was not confirmed in time, as without a connection. Another try would only wait as long. */
+export class AiUnreachableError extends Error {
+  readonly name = "AiUnreachableError";
+}
+
 /** The user has not allowed text to go to the AI, so nothing was sent. */
 export class AiNotAllowedError extends Error {
   readonly name = "AiNotAllowedError";
@@ -43,6 +48,7 @@ export function isSettledAiFailure(err: unknown): boolean {
     err instanceof AiQuotaError ||
     err instanceof AiUnusableResponseError ||
     err instanceof AiUnavailableError ||
+    err instanceof AiUnreachableError ||
     err instanceof AiNotAllowedError
   );
 }

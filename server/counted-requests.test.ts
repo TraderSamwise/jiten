@@ -31,6 +31,7 @@ vi.mock("@libsql/client/web", () => ({
 }));
 
 import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
+import { AI_UNAVAILABLE } from "../lib/ai-errors";
 import { app } from "./app";
 
 const answers = async (url: string) =>
@@ -163,6 +164,7 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
   it.each([
     [401, { type: "invalid_request_error", code: "invalid_api_key" }],
     [401, {}],
+    [403, {}],
     [404, { type: "invalid_request_error", code: "model_not_found" }],
   ])("for the server's own fault, with %i %o, does not either", async (status, error) => {
     refuse(error, status);
@@ -240,15 +242,19 @@ it("keeps the charge for an answer that is not usable, not in time or an error o
   expect((await ASK.ai("ann")).status).toBe(502);
   upstream.mockRejectedValueOnce(new DOMException("too long", "TimeoutError"));
   expect((await ASK.ai("ann")).status).toBe(504);
-  for (const status of [400, 500]) {
-    refuse({ type: "invalid_request_error", code: "invalid_prompt" }, status);
+  for (const [status, code] of [
+    [400, "invalid_prompt"],
+    [500, "server_error"],
+    [403, "misalignment_policy_violation"],
+  ] as const) {
+    refuse({ type: "invalid_request_error", code }, status);
     const answer = await ASK.ai("ann");
     expect([answer.status, await answer.json()]).toEqual([
       502,
       { error: "The AI could not answer. Try again in a moment." },
     ]);
   }
-  expect(spentToday()).toEqual([4, 4]);
+  expect(spentToday()).toEqual([5, 5]);
 });
 
 it("says the same if the charge cannot be given back", async () => {
@@ -322,7 +328,12 @@ describe.each(["refuses", "hangs", "is not set up"] as const)("if the database %
   it("asks the AI nothing", async () => {
     const answer = await settle(ASK.ai("ann"), 5_000);
     expect(answer?.status).toBe(503);
-    expect(await answer!.json()).toEqual({ error: expect.stringMatching(/moment|right now/) });
+    // Only the first two are over in a moment.
+    expect(await answer!.json()).toEqual(
+      trouble === "is not set up"
+        ? { error: AI_UNAVAILABLE, code: "ai_unavailable" }
+        : { error: expect.stringMatching(/Try again in a moment/) },
+    );
     expect(upstream).not.toHaveBeenCalled();
   });
 });

@@ -20,14 +20,6 @@ const LASTING_REFUSALS = new Set([
 /** OpenAI did not take the request, whatever was in it, so the user is not charged for it. */
 export class OpenAiRefusedError extends ApiError {
   readonly name = "OpenAiRefusedError";
-
-  constructor(
-    status: number,
-    message: string,
-    readonly code?: "ai_unavailable",
-  ) {
-    super(status, message);
-  }
 }
 
 interface OpenAIResponseContent {
@@ -85,12 +77,15 @@ function errorOf(logPrefix: string, status: number, body: string): ApiError {
   // The type is the broader of the two, and can be the only one that names the reason.
   const isUsedUp =
     status === 429 && [error?.code, error?.type].some((name) => LASTING_REFUSALS.has(String(name)));
-  // The server's own key or model, which no user can have caused.
-  const isMisconfigured = status === 401 || error?.code === "model_not_found";
+  // The server's own key, place or model, which no user can have caused.
+  const isMisconfigured =
+    status === 401 ||
+    (status === 403 && error?.code !== "misalignment_policy_violation") ||
+    error?.code === "model_not_found";
   const reason = isUsedUp
     ? "OpenAI refused: out of credit or at a spending limit"
     : isMisconfigured
-      ? "OpenAI refused: the API key or the model"
+      ? "OpenAI refused: the API key, the region or the model"
       : "OpenAI error";
   console.error(`[${logPrefix}] ${reason}`, status, body.slice(0, 500));
   if (isUsedUp) return new OpenAiRefusedError(503, AI_USED_UP, "ai_unavailable");

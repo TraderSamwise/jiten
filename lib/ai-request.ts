@@ -3,6 +3,7 @@ import {
   AI_TOO_SLOW,
   AiQuotaError,
   AiUnavailableError,
+  AiUnreachableError,
   AiUnusableResponseError,
 } from "./ai-errors";
 import { createApiClient } from "./api-client";
@@ -11,6 +12,9 @@ import { withLimit } from "./with-limit";
 
 /** Past the server's function ceiling of 60s, so that what it says about a slow AI comes first. */
 const REQUEST_TIMEOUT_MS = 70_000;
+
+/** Offline, Clerk goes on trying to renew a sign-in for minutes. */
+const TOKEN_TIMEOUT_MS = 15_000;
 
 const NO_CONNECTION = "Could not reach Jiten. Check your internet connection and try again.";
 
@@ -38,15 +42,16 @@ export async function requestAi(
   // AbortController + timer rather than AbortSignal.timeout: React Native
   // polyfills the controller but not that static factory.
   const controller = new AbortController();
-  let hasToken = false;
 
   const exchange = async () => {
-    const token = await getToken().catch((err) => {
+    const asked = getToken().catch((err) => {
       console.warn("[ai] no session token", err);
       return null;
     });
+    const token = await withLimit(asked, TOKEN_TIMEOUT_MS).catch(() => {
+      throw new AiUnreachableError(NO_CONNECTION);
+    });
     if (!token) throw new Error(NO_ACCOUNT);
-    hasToken = true;
 
     assertAiAllowed();
     const client = createApiClient(apiBaseUrl, token);
@@ -69,8 +74,6 @@ export async function requestAi(
   };
 
   return withLimit(exchange(), REQUEST_TIMEOUT_MS, () => controller.abort()).catch((err) => {
-    if (!controller.signal.aborted) throw err;
-    // Clerk tries for longer than this to renew a sign-in, and the AI was not asked by then.
-    throw new Error(hasToken ? AI_TOO_SLOW : NO_ACCOUNT);
+    throw controller.signal.aborted ? new Error(AI_TOO_SLOW) : err;
   });
 }

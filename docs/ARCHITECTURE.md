@@ -1742,8 +1742,9 @@ sessions. Consequences worth knowing before changing it:
   a game's prefetch. What OpenAI refused is not charged for.
 - Every AI request of the app goes through `requestAi()` (`lib/ai-request.ts`). It gives up
   after 70s, the sign-in and the reading of the answer included but not the question whether AI may
-  be used, and what it throws is a sentence for the user. Clerk has no token for someone who is
-  offline, so a missing token names the connection as well as the sign-in.
+  be used, and what it throws is a sentence for the user. The sign-in alone gets 15s, as offline
+  Clerk goes on trying for minutes, and a game does not wait for it twice. Clerk may also say at once
+  that there is no token, so a missing one names the connection as well as the sign-in.
 
 ### Prefetch pump (`hooks/useBatchPrefetch.ts`)
 

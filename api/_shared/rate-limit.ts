@@ -236,7 +236,7 @@ function canCount(isForAi: boolean): boolean {
     warnedUnconfigured = true;
     console.warn("[quota] TURSO_QUOTA_DB_URL/TURSO_QUOTA_DB_TOKEN unset: nothing is counted");
   }
-  if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE);
+  if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
   return false;
 }
 
