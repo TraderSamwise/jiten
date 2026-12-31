@@ -17,7 +17,13 @@ import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from ".
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
 import { comparableReading } from "./old-kana";
-import { fullSpelling, isNounInstead, nounsEndingIn, withoutShortRivals } from "./short-okurigana";
+import {
+  fullSpelling,
+  isByFullSpelling,
+  isNounInstead,
+  nounsEndingIn,
+  withoutShortRivals,
+} from "./short-okurigana";
 import type { ReaderBookmarkMembership } from "./types";
 import { bareKunReadings, entriesMeantBy, entryInflects, isClearlyFormOf } from "./usage";
 import {
@@ -29,6 +35,8 @@ import {
 } from "./word-and-particle";
 
 const BATCH_SIZE = 500;
+/** What a run of text can have in front that makes its first kanji the end of a noun: ％, or 旋 as an entity. */
+const MAY_END_NOUN = /[\p{Script=Han}ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9%％]/u;
 const MAX_SURFACE_LENGTH = 10;
 
 /**
@@ -79,6 +87,8 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   let run: string[] = [];
   let at: number[] = [];
   let ruby: Ruby[] = [];
+  /** The character before this place, and the one that was before the run when it began. */
+  let before = "";
   let inFront = "";
   let noteDepth = 0;
   /** Where in the run the characters begin that the next `<rt>` is over, and what it has said so far. */
@@ -103,7 +113,7 @@ function extractVisibleRuns(html: string): VisibleRun[] {
         endRun();
       }
       if (BREAKS_LINE.test(/^<\/?([a-z][a-z0-9]*)/i.exec(html.slice(i, i + 12))?.[1] ?? "")) {
-        inFront = "";
+        before = "";
       }
       if (html.startsWith("<ruby", i)) {
         baseStart = run.length;
@@ -147,17 +157,18 @@ function extractVisibleRuns(html: string): VisibleRun[] {
       const semi = html.indexOf(";", i);
       if (semi >= 0 && semi - i <= 8) {
         endRun();
-        inFront = decodeHtmlEntities(html.slice(i, semi + 1)).slice(-1);
+        before = [...decodeHtmlEntities(html.slice(i, semi + 1))].at(-1) ?? "";
         i = semi + 1;
         continue;
       }
     }
     if (!isJapaneseTextAt(html, i)) {
       endRun();
-      inFront = ch;
+      before = ch;
       i++;
       continue;
     }
+    if (run.length === 0) inFront = before;
     run.push(ch);
     at.push(i);
     i++;
@@ -515,7 +526,7 @@ function confirmRuns(
   }
   for (const [runText, rubies] of rubiesOf) {
     const chars = runText.split("");
-    const inFront = /[A-Za-zＡ-Ｚａ-ｚ0-9%％]/.exec(inFrontOf.get(runText) ?? "")?.[0] ?? "";
+    const inFront = MAY_END_NOUN.exec(inFrontOf.get(runText) ?? "")?.[0] ?? "";
     const found: RunOccurrence[] = [];
     const confirm = (start: number, length: number, listedReading: string | null = null) => {
       const surface = runText.slice(start, start + length);
@@ -783,7 +794,11 @@ export async function analyseHtmlForBookmarks(
     const full = fullSpelling(word);
     if (full && wordRows.has(full)) listedAs.set(word, full);
   }
-  for (const [word, inUse] of listedAs) wordRows.set(word, wordRows.get(inUse)!);
+  // 集る has the rows of 集まる beside its own, たかる, which a page can show over it.
+  for (const [word, inUse] of listedAs) {
+    const rows = [...wordRows.get(inUse)!, ...(wordRows.get(word) ?? [])];
+    wordRows.set(word, [...new Map(rows.map((row) => [row.entryId + row.via, row])).values()]);
+  }
 
   // The part of speech of every entry any candidate reached. Any sense
   // licensing the inflection is enough: 勉強 is n,vs, and asking every sense
@@ -963,9 +978,14 @@ export async function analyseHtmlForBookmarks(
     }
     const loneKanji = alone && [...surface].length === 1 ? kanjiByLiteral.get(surface) : undefined;
     const kunReadings = loneKanji ? bareKunReadings(loneKanji.readingsKun) : null;
-    const meant = candidates.map(({ word, entries: all }) =>
-      entriesMeantBy(all, listedAs.get(word) ?? word, kunReadings),
-    );
+    const meant = candidates.map(({ word, entries: all }) => {
+      const byFullSpelling = all.filter(({ kanji }) => isByFullSpelling(word, kanji));
+      return entriesMeantBy(
+        byFullSpelling.length > 0 ? byFullSpelling : all,
+        listedAs.get(word) ?? word,
+        kunReadings,
+      );
+    });
     const readingsBy = ({ word, entries: all }: (typeof candidates)[number]) =>
       all.flatMap(({ kana }) => kana.map(({ text }) => readingOfForm(surface, word, text)));
     const known = new Set(candidates.flatMap(readingsBy).map((own) => own && toHiragana(own)));
