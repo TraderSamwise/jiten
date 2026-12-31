@@ -328,8 +328,8 @@ describe.skipIf(!hasBothDbs)(
       // The longer word that the table has is of the same two words.
       ["着なくてはならない", ["着なくて", "は", "ならない"]],
       ["生きることはできない", ["生きる", "こと", "は", "できない"]],
-      // There is nothing better.
-      ["おわかりですか", ["お", "わかり", "ですか"]],
+      ["この問題がおわかりですか", ["この", "問題", "が", "お", "わかり", "ですか"]],
+      ["庭にねこがいる", ["庭", "に", "ねこ", "が", "いる"]],
     ])("%s", async (text, words) => {
       expect(await split(text)).toEqual(words);
     });

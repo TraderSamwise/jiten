@@ -394,12 +394,6 @@ const NOTHING_KNOWN: KnownSurfaces = {
 const CUTS_NAI_OR_KOTO =
   /^(?:ないで(?=す(?![まみむめん]))|[はが]な(?=い|く(?!て?る)|か[っろ]|け[れり])|のこ(?=と))/;
 
-/**
- * A word that is cut out of others is worse than any two words, but three letters are better than each alone: わかり in
- * おわかり. Two are not, or 角 つの would stand in がた|つの|は.
- */
-const scoreOfCutOut = (size: number) => (size > 2 ? size + 0.5 : size - 0.1);
-
 /** A longer stretch of text is divided in parts around a word, as a tap does it, and not anew for each of its words. */
 const DIVIDED_AS_ONE = 60;
 
@@ -537,7 +531,8 @@ export function segmentRun(
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
-        score = size > 1 && known.isCutOut(text, i, i + length) ? scoreOfCutOut(size) : size * size;
+        // One that is cut out of others is worse than its letters, が|たつ|の|は and not がた|つの|は.
+        score = size > 1 && known.isCutOut(text, i, i + length) ? size - 0.1 : size * size;
       else if (size === 1 && !isInsidePair(text, i + length)) score = UNKNOWN_CHAR_SCORE;
       else continue;
       const total = score + best[i + length];
