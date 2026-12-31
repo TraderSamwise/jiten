@@ -420,7 +420,6 @@ function ListDetailScreen() {
       [id],
     );
     if (gen !== loadGenRef.current) return;
-    const kanjiPresent = rows.some((r) => r.kanji_literal != null);
     if (isDictSort(mode)) {
       rows = await sortRowsByDictKey(dictDb, rows, mode, framesRef.current);
       if (gen !== loadGenRef.current) return;

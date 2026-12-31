@@ -149,3 +149,27 @@ it.each([
   await settle(200);
   expect(screen.getByLabelText("Search this list").getAttribute("placeholder")).toBe(said);
 });
+
+it("does not call a kanji a word while another is being removed", async () => {
+  await addOwn();
+  const db = getUserDrizzle(userDb);
+  await addKanjiToList(db, "猫", "l");
+  await addKanjiToList(db, "犬", "l");
+  await openPage(<ListScreen />, { id: "l" });
+  await settle(200);
+  const field = () => screen.getByLabelText("Search this list").getAttribute("placeholder");
+  expect(field()).toBe("Search 2 kanji...");
+  const { runAsync } = userDb;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  userDb.runAsync = (async (sql: string, params?: any) => {
+    await held;
+    return runAsync(sql, params);
+  }) as typeof runAsync;
+  const removal = removeKanjiFromList(getUserDrizzle(userDb), "犬", "l");
+  await settle();
+  expect(useListsStore.getState().lists.find((list) => list.id === "l")?.kanjiCount).toBe(1);
+  expect(field()).toBe("Search 2 kanji...");
+  release();
+  await removal;
+});
