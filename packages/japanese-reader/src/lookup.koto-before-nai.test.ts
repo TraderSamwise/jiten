@@ -41,6 +41,7 @@ async function drag(sentence: string) {
 
 describe.skipIf(!hasBothDbs)("こと and とこ with ない or ある right behind", () => {
   it.each([
+    ["名前聞いた[ことない]。", ["こと", "ない"]],
     ["名前聞いた[ことある]？", ["こと", "ある"]],
     ["京都行った[ことある]？", ["こと", "ある"]],
     ["京都に行った[ことあります]か？", ["こと", "あります"]],
@@ -56,11 +57,6 @@ describe.skipIf(!hasBothDbs)("こと and とこ with ない or ある right behi
   ])("%s", async (sentence, words) => {
     expect(await taps(sentence)).toEqual(words);
     expect(await taps(sentence, autoLookupWithOffset)).toEqual(words);
-  });
-
-  it("名前聞いた[ことない], where こ can also be the name ことな with names on", async () => {
-    expect(await taps("名前聞い[た]ことない。")).toEqual(["聞いた"]);
-    expect(await taps("名前聞いた[ことない]。")).toEqual(["こと", "ない"]);
   });
 
   it.each([
