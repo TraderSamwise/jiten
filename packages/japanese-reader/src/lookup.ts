@@ -2829,8 +2829,8 @@ async function findWordBehindParticle(
     }
   }
   await prefetch(words.map(({ candidate }) => candidate.word));
-  for (const { end, candidate } of words) {
-    const isThere = (entry: ReaderDictEntry) => {
+  const isThere = async (candidate: TapCandidate) =>
+    (await lookupOnce(candidate.word)).some((entry) => {
       if (!entry.common || !entry.kana.some(({ text }) => text === candidate.word)) return false;
       if (candidate.reasons.length === 0)
         return isWrittenInKana(entry) || hasFirstTag(entry, /^adv$/) || isBasicVerb(entry);
@@ -2839,13 +2839,15 @@ async function findWordBehindParticle(
         entryInflects(entry) &&
         entryAdmitsTapInflection(candidate, entry)
       );
-    };
-    if ((await lookupOnce(candidate.word)).some(isThere)) {
-      const sameLength = words.filter((word) => word.end === end);
-      return { end, isUsual: sameLength.some((word) => isOftenBehindParticle(word.candidate)) };
-    }
+    });
+  let end = 0;
+  for (const { end: thisEnd, candidate } of words) {
+    if (end > thisEnd) break;
+    if (!(await isThere(candidate))) continue;
+    if (isOftenBehindParticle(candidate)) return { end: thisEnd, isUsual: true };
+    end = thisEnd;
   }
-  return NO_WORD_BEHIND;
+  return { end, isUsual: false };
 }
 
 /** What `smartLookupWithOffset` finds before it asks the next character. */
