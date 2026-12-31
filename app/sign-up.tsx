@@ -34,7 +34,7 @@ function SignUpScreen() {
     setError("");
     setLoading(true);
     try {
-      await answered(signUp, (r) => r.create({ emailAddress: email, password }));
+      await answered(signUp, (r) => r.create({ emailAddress: email.trim(), password }));
       await answered(signUp, (r) => r.prepareEmailAddressVerification({ strategy: "email_code" }));
       setPendingVerification(true);
     } catch (err) {

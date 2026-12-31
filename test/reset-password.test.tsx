@@ -3,7 +3,7 @@
 /** The way from a forgotten password to being signed in, with the real clerk-js. */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   signIn: undefined as any,
@@ -56,8 +56,11 @@ const APPLE = { strategy: "oauth_apple" };
 type Script = Record<string, () => Record<string, unknown>>;
 const script: Script = {};
 let clerk: Awaited<ReturnType<typeof startClerk>>;
-const refuse = (status: number, code: string, long_message?: string) => () => {
-  throw { status, code, long_message } satisfies Refusal;
+const refuse = (status: number, code: string, long_message?: string, field?: string) => () => {
+  throw {
+    ...{ status, code, long_message },
+    ...(field && { meta: { param_name: field } }),
+  } satisfies Refusal;
 };
 
 beforeEach(async () => {
@@ -332,4 +335,137 @@ it("says so for a sign-in with a password too", async () => {
   clerk.server.isOnline = false;
   click("Sign In");
   await sees(/could not be reached/);
+});
+
+const INVALID = "form_param_format_invalid";
+const NOT_VALID = "That email address is not valid. Please check how it is written.";
+
+describe("what Clerk says in words that are not for a person", () => {
+  const openSignIn = () => click("Back to Sign In");
+  const openSignUp = () => {
+    cleanup();
+    render(<SignUpScreen />);
+  };
+
+  it.each<[string, () => void, string, string, () => never, string | RegExp]>([
+    [
+      "an address that is none",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, INVALID, "Identifier is invalid.", "identifier"),
+      NOT_VALID,
+    ],
+    [
+      "the same for a new account",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(422, INVALID, "email_address must be a valid email address.", "email_address"),
+      NOT_VALID,
+    ],
+    [
+      "no address",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, "form_param_nil", "Enter identifier.", "identifier"),
+      "Please enter your email address.",
+    ],
+    [
+      "no password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        422,
+        "form_conditional_param_missing",
+        "`password` is required when `strategy` is `password`.",
+        "password",
+      ),
+      "Please enter your password.",
+    ],
+    [
+      "an account without a password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        400,
+        "strategy_for_user_invalid",
+        "The verification strategy is not valid for this account",
+      ),
+      /cannot sign in with a password/,
+    ],
+    [
+      "a check for bots that failed",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(400, "captcha_invalid", "The CAPTCHA token is invalid"),
+      /not a robot did not work/,
+    ],
+    [
+      "too many new accounts",
+      openSignUp,
+      "Sign Up",
+      "sign_ups",
+      refuse(429, "signup_rate_limit_exceeded", "Sign up rate limit exceeded"),
+      /too many tries/,
+    ],
+  ])("%s", async (_, open, button, path, answer, sentence) => {
+    open();
+    script[path] = answer;
+    type("Email", "ann@example");
+    click(button);
+    await sees(sentence);
+  });
+
+  it("an address that is none, for a forgotten password", async () => {
+    script.sign_ins = refuse(422, INVALID, "Identifier is invalid.", "identifier");
+    type("Email", "ann@example");
+    click("Send code");
+    await sees(NOT_VALID);
+  });
+
+  it("leaves what can be read as it is", async () => {
+    openSignIn();
+    const words = "Password is incorrect. Try again, or use another method.";
+    script.sign_ins = refuse(422, "form_password_incorrect", words, "password");
+    click("Sign In");
+    await sees(words);
+  });
+});
+
+it("takes an address with a space behind it, as a phone's keyboard leaves one", async () => {
+  click("Back to Sign In");
+  type("Email", "ann@example.test ");
+  click("Sign In");
+  await waitFor(() => expect(requests()).toHaveLength(1));
+  script.sign_ups = () => ({ status: "missing_requirements" });
+  script.prepare_verification = () => ({});
+  cleanup();
+  render(<SignUpScreen />);
+  type("Email", "ann@example.test ");
+  click("Sign Up");
+  await sees(/We sent a verification code to/);
+  expect(requests().slice(0, 2)).toMatchObject([
+    ["POST /client/sign_ins", { identifier: "ann@example.test" }],
+    ["POST /client/sign_ups", { email_address: "ann@example.test" }],
+  ]);
+});
+
+it("has one way back to the password from the mailed code, and one out of the page", async () => {
+  click("Back to Sign In");
+  script.sign_ins = () => ({ status: "needs_client_trust" });
+  click("Sign In");
+  await sees(/We sent a verification code to/);
+  script.attempt_second_factor = refuse(404, "resource_not_found", "No sign in was found");
+  type("Verification code", "123456");
+  click("Verify");
+  await sees(/taken too long.*go back/);
+  expect(screen.getAllByText("Back")).toHaveLength(1);
+  click("Back to Sign In");
+  await sees("Forgot password?");
+  expect(screen.queryByText(/taken too long/)).toBeNull();
 });

@@ -56,7 +56,9 @@ function SignInScreen() {
   const handleSignIn = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      await proceed(await answered(signIn, (r) => r.create({ identifier: email, password })));
+      await proceed(
+        await answered(signIn, (r) => r.create({ identifier: email.trim(), password })),
+      );
     }, "Sign in failed");
 
   function handleReset(result: SignIn) {
@@ -171,7 +173,7 @@ function SignInScreen() {
             <Button
               className="mt-1"
               variant="ghost"
-              label="Back"
+              label="Back to Sign In"
               onPress={() => goTo("password")}
             />
           </>
