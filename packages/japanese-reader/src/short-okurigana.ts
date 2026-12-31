@@ -49,7 +49,7 @@ export function fullSpelling(word: string): string | null {
 const ENDS_IN_NOUN = /[ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９〇%％]$/;
 /** Words in kana that a noun or a name can stand before: 明すごい but 照すごとく, 冷いくら but 冷いくらい. */
 const WORD_IN_KANA =
-  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|い[まか]|なお|くす|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い))/;
+  /^(?:す(?:っ|ご(?!と)|げ[えー]|ぐ(?!らい)|ぎ|き(?:[でだなじ]|$)|でに|こし|ばら|み?ま[んせな]|い[まか]|なお|くす|んご|ら(?![しん])|てき|やす|わ[っらりるれ]|ね[てる]|べ[っらりる])|み(?:たい|んな)|いく[らつ](?!い)|いい[ねよな子])/;
 /**
  * The same behind し and せ, only at a verb in す, as 恐しか is the start of 恐しかった: 明しか, but 照しかける.
  * And the end of a noun half in kana, 延しょう and 惑せい.
@@ -65,8 +65,11 @@ export function isOnlyShort(word: string): boolean {
   return !!full && !ALSO_ANOTHER_WORD.includes(full);
 }
 
-/** Whether only the context tells `word` from a noun. */
-const mayBeNoun = (word: string) => isOnlyShort(word) && isOfOneKanji(word);
+/** Whether only the context tells `word` from a noun or a name. */
+const mayBeNoun = (word: string) => fullSpellings.has(word) && isOfOneKanji(word);
+
+/** And ったら, 宗教ったら. */
+const TTE = /^(?:って|ったら|ったって)/;
 
 /**
  * Whether what looks like a form of a short spelling is a noun with する or って, or stands before a word
@@ -84,16 +87,19 @@ export function isNounInstead(
   const isBehindKanji = isKanji([...before].at(-1) ?? "");
   if (word.endsWith("す")) {
     const isCutOff = reasons.length === 0 && /^[るれ]/.test(onPage.slice(word.length));
-    return isCutOff || WORD_IN_SHI_OR_SE.test(kana) || isBehindKanji || ENDS_IN_NOUN.test(before);
+    if (WORD_IN_SHI_OR_SE.test(kana)) return true;
+    // 伸す is a verb of its own as well, and was one behind a kanji before.
+    return isOnlyShort(word) && (isCutOff || isBehindKanji || ENDS_IN_NOUN.test(before));
   }
   // 苦めのコーヒー and 苦めらしい are にがめ, and 苦めて and 苦めらる くるしめ.
   if (word === "苦む" && /^め(?!ら(?!し)|[るてぬず]|た(?!っぷ))/.test(kana)) return true;
   if (/^(?:ってば|り[んっゃゅょ]|る(?:ん|すば)|れ[んっ])/.test(kana)) return true;
-  // The end of a noun or a name, 宗教って, 古墳群って and 圭助ったら. 立停って is given up for them.
-  return /^(?:って|ったら|ったって)/.test(kana) && (isBehindKanji || ENDS_IN_NOUN.test(before));
+  // The end of a noun or a name, 宗教って, 古墳群って and 圭助ったら. 立停って is given up for them, and
+  // 一歩退って is not, see `nounsEndingIn`.
+  return isOnlyShort(word) && TTE.test(kana) && (isBehindKanji || ENDS_IN_NOUN.test(before));
 }
 
-/** The nouns that the kanji could end, for the dictionary to say: 保冷 at 冷い, and まん延 at 延し. */
+/** The nouns that the kanji could end, for the dictionary to say: 汚染 at 染って, 保冷 at 冷い, まん延 at 延し. */
 export function nounsEndingIn(word: string, before: string, onPage: string): string[] {
   if (!mayBeNoun(word)) return [];
   const [kanji] = onPage;
@@ -102,7 +108,8 @@ export function nounsEndingIn(word: string, before: string, onPage: string): str
     return [...kana].map((_, i) => kana.slice(i) + kanji);
   }
   const inFront = [...before].at(-1) ?? "";
-  return onPage.startsWith("い", kanji.length) && isKanji(inFront) ? [inFront + kanji] : [];
+  const kana = onPage.slice(kanji.length);
+  return isKanji(inFront) && (kana.startsWith("い") || TTE.test(kana)) ? [inFront + kanji] : [];
 }
 
 interface UndoneForm {

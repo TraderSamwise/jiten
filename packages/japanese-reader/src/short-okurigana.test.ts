@@ -101,6 +101,7 @@ describe("the list of short spellings", () => {
 
   it("asks the dictionary for the noun that the kanji can end", () => {
     expect(nounsEndingIn("冷い", "箱で保", "冷いちご")).toEqual(["保冷"]);
+    expect(nounsEndingIn("染る", "海の汚", "染ったら")).toEqual(["汚染"]);
     expect(nounsEndingIn("始る", "今年", "始った")).toEqual([]);
     expect(nounsEndingIn("延す", "病のまん", "延し")).toEqual(["まん延", "ん延"]);
     expect(nounsEndingIn("燃え上る", "山", "燃え上って")).toEqual([]);
@@ -181,6 +182,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["空が赤く[染った]。", "そまる", "染:そま"],
     ["不幸が[重って]いる。", "かさなる", "重:かさな"],
     ["一歩うしろへ[退った]。", "さがる", "退:さが"],
+    ["二歩[退って]見る。", "さがる", "退:さが"],
     ["手を[伸して]取った。", "のばす", "伸:のば"],
     ["月に[照された]道。", "てらす", "照:てら"],
     ["心を[悩されて]いる。", "なやます", "悩:なやま"],
@@ -209,6 +211,8 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["涙が頬を伝った。", "伝", "つたう", "伝:つた"],
     ["皆が集って話す。", "集", "つどう", "集:つど"],
     ["朝食の準備ってもうできた。", "備", "じゅんび", "準備:じゅんび"],
+    ["汚染ったらひどい。", "染", "おせん", "汚染:おせん"],
+    ["体重って何だろう。", "重", "たいじゅう", "体重:たいじゅう"],
     ["宗教って何だろう。", "教", "しゅうきょう", "宗教:しゅうきょう"],
     ["抜群って言うけど。", "群", "ばつぐん", "抜群:ばつぐん"],
     ["母親みたいな人。", "親", "ははおや", "母親:ははおや"],
@@ -274,6 +278,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
       ["千明すごいね。", "千明", "ちあき"],
       ["千晴すみません。", "千晴", "ちはる"],
       ["和伸すごいな。", "和伸", "かずのぶ"],
+      ["和伸せっかく来た。", "和伸", "かずのぶ"],
     ]) {
       const answer = await tap(text, 0);
       expect(answer.matchedText).toBe(name);

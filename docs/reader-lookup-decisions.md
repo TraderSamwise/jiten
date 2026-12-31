@@ -4570,7 +4570,8 @@ What keeps it from reaching too far:
   重たい as かさなたい and 転ず as ころがず.
 - **A verb in す is a noun with する** behind a kanji, a number, katakana or a noun half in kana, and before る: 旋動した, 10％動した, まん延し, 満する.
 - **って and ったら right behind a kanji, katakana, a letter or a number are not of the verb**: 宗教って, 古墳群って, バス停って, 圭助ったら. The
-  dictionary lists neither all nouns nor what is a name, so 立停って and 始って in 芝居始って are given up, 8 places in the books.
+  dictionary lists neither all nouns nor what is a name, so 立停って and 始って in 芝居始って are given up, 8 places in the books. For the six that are another word as well the
+  dictionary is asked: 汚染って and 体重って, but 二歩退って.
 - **A short spelling cuts no name**: 千明 in 千明すごい, where 明す would be 明かす. おもる, which 重る is by itself, does as before.
 - **A word in kana that can stand behind a name or a noun is not cut**: 明すごい, 明しか and 冷いくら, but 照すごとく and
   冷いくらい. Nor is a noun half in kana, 延しょう, and 苦めの is にがめの.
@@ -4595,8 +4596,10 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 - All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
 - `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 98.9% in automatic mode.
 - A tap takes as long as before: 7.9 and 8.0 ms in the middle for Bocchan, 5.5 and 5.6 for Tatoeba.
-- Four readers who had not seen the code wrote some 1,900 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
-  開始って, at 古墳群って, 苦めの and the marks behind ％, at 圭助って and 千明すごい, and at 圭助ったら. Each has a rule above and a test.
+- 656 names and 348 common nouns that end in a kanji of the list, each before 14 endings such as って, ったら, たち, さん and すごい: a tap on the
+  end of none of them is worse than before, and some 90 are better.
+- Five readers who had not seen the code wrote more than 2,000 sentences, one after the other. Each version failed somewhere: at 照された, 重り and
+  開始って, at 古墳群って, 苦めの and the marks behind ％, at 圭助って and 千明すごい, and at 圭助ったら and 汚染ったら. Each has a rule above and a test.
 
 **Accepted, by name:**
 
