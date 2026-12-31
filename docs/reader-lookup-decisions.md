@@ -3215,11 +3215,53 @@ before the last two mends (嫌味ったらしい and テニス部はいる); no 
 もう少しいようなんて. In kana, 手紙のないようで is ない and よう, as in 話のないように, and てはい no longer finds 手配. Rare, and right before: 内容 in kana behind い or な, 面白いないようだった and 大切なないようです, is ない or いない and よう, and
 ったらしい behind a noun that ends in the kanji of a frequent verb, 親切ったらしい and 普通ったらしい, is 切った or 通った and らしい. 態度でかすぎ is wrong as before, now で and 貸す.
 
-**Still wrong, as before:** a noun in front that ends in kana, はずはない, 香りがいい, 友だちになった and ようになった, as `isParticleBehindNoun` does not know it. はどうする and はどうした, 波動 with する, and うなった in どうなった. The entry of a word that is cut rightly, 吐く for ついた in
-駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに. 入る for は and 要る behind 部 and 院, 全部はいらない, 一部はいらない and 入院はいりますか, as both are on the list of places for テニス部はいる, and for は and 居る in 看板屋はいる.
+**Still wrong, as before:** はどうする and はどうした, 波動 with する, and うなった in どうなった. The entry of a word that is cut rightly, 吐く for ついた in
+駅についた, 有る for あった in 友達にあった, and 家 for うち in 今日のうちに. 入る for は and 居る in 看板屋はいる.
 ったらしい right behind a noun and a verb whose kanji is not on the list, 猫飼ったらしい, but not in 猫を飼ったらしい. And 内容 in しいないように, 強いる.
 
 **Rejected:** any common word behind the particle may cut a span that is as long. Two readers wrote everyday dialogue before they saw the rule, and there it broke 靴はいて, 薬のんだ, バイクのって, 荷物とどいた and 声でかい, all of which were right. And ないよう on the list of several words: it leaves いよう behind, 居る.
+
+### Behind a word that ends in kana too
+
+The rules above asked for a noun in kanji or katakana in front, or a pronoun, こと, もの, さん or ちゃん. Behind はず, 香り, するの and では the code did not see that a word ends, so the same junk stood there: 花 in はずはない, 害 in 香りがいい, 担う in 金持ちになった, 波動 in するのはどう.
+
+**A particle can also stand behind these**, and the word behind it is found as before:
+
+- the words of `WORDS_BEFORE_PARTICLE`, the の of するのは, the く of うまくは, 二つ and doubled adverbs, へとへと. The list is closed, and each word on it was counted, see below. とき is 時 only at the start, or behind a verb, an adjective or の, and not in ふときがついた. Phrases with 気が stay whole, いないと|きがついた, except where 時 is what one says, ときがある, ときがない and ときがたつ (`KI_GA_PHRASE`);
+- a noun with kanji that the dictionary has, 香り, 見込み and 待ち合わせ (`maybeNounsBeforeParticle`). It is asked only where a particle and two kana follow, and once a tap;
+- for は and も, another particle or the て of a verb: ではまだ, よりはむしろ, 行ってはだめ.
+
+**No span begins inside such a word and ends in the word behind the particle** (`beginsInsideWordInFront`): 気配 in とき|は|いつも, 犬 in きれい|に|して, 野川 in する|の|が|わかった, 苦杯 in ぼく|は|いく. A phrase or a particle of the dictionary stays where it begins with the word in front or is written in kana, でもありません, and so does a word where none that is known
+stands behind the particle in it, くもり, のはら, のもう and きがえる. Without this rule the first one broke 30 places.
+
+**はいる is 入る behind all of these but の and a noun**: 窓からはいる, 早くはいります, 二つはいる and 奥にはいる. 全部はいらない and 入院はいりますか are は and 要る now, but not 荷物が全部はいらない and ここには全部はいらない, nor テニス部はいる.
+
+| Automatic mode                                                             |        before |           now |
+| -------------------------------------------------------------------------- | ------------: | ------------: |
+| Places in Tatoeba's index behind a word that ends in kana, wrong of 11,571 |         1,845 |           788 |
+| になった and other forms of なる, 担う, of 664                             |           322 |            72 |
+| はない (花), of 166                                                        |           159 |             9 |
+| はどう (波動), of 94                                                       |            70 |            12 |
+| がよい (通い), of 61                                                       |            48 |             4 |
+| にして (犬, 死ぬ), of 175                                                  |            41 |             4 |
+| はこの (箱), of 42                                                         |            39 |             4 |
+| はむしろ (鱧), of 30                                                       |            30 |             0 |
+| になった behind よう, そう and こと in the books, 担う                     |     62 of 120 |     29 of 120 |
+| A tap, median and slowest 5 %, Bocchan                                     | 6.6 / 12.0 ms | 6.9 / 12.8 ms |
+| the same, Tatoeba                                                          | 4.5 / 15.5 ms | 4.8 / 14.8 ms |
+
+None of the 9,726 places that were right is lost. In running text 54 of 40,840 taps change in 2,400 sentences of Tatoeba, 113 of 75,087 in as many of the books and 56 of 37,349 in Bocchan, where word mode is the same. All were read, and two are worse, 臥する below and 田の面 in 拵えだしたのももう. A tap asks 91.8 queries for 90.9 in
+Bocchan, and 82.2 for 81.5 in Tatoeba. `yarn check:tap-consistency` stays at 98.4 %. The text was counted before the last mends of とき and はいる. はいる behind 部 or 院 is not in the texts, and all 106 places in Tatoeba and the books with ときが, ときにな or だとき were tapped again, and none differs.
+
+Places mended behind the words of the list: きれい 42, はず 31, より 30, っぱなし 29, とき 23, ところ 20, つもり 19, いっぱい and ずぶぬれ 14, まま 13, どちら 7, だけ 6, まで 5, など 4 and から 3; behind する|の 196, く|は 37, doubled adverbs 26 and 二つ 16. そう is there for the books, 悲しそうになった, where 5 of 51 change.
+
+**Rejected:** ほど, ため, わけ, ほう, うち, ひとり, ふたり, みんな, ほとんど and よう on the list, as the count mends one place at most by each. And to refuse a span that begins inside the word in front whatever follows: it broke くもり, のもう, きもち and けが, which a reviewer found in dialogue written before the rule was known.
+
+**Accepted:** both readings are natural in お知らせはいる and 荷物は全部はいります, which are は and 居る or 要る now. The が of 寝返りができぬ gives 臥する. In kana, 気になる and 気に入る behind と and a verb or
+adjective are 時 and に, だれか見てるときになる and おいしいときにいった, as in そのときになって, which is what the texts have. The のもう of 新しいのもうった is 飲む, as before.
+
+**Still wrong, as before**, counted in all of Tatoeba: 唸る in どうなった (45 of 60 sampled, of 74) and どうなる (59 of 60, of 73), 波動 with する in はどうする (20 of 50) and はどうした (7 of 60, of 256), 揉む in よりもむしろ (33 of 33) and てもむだ (14 of 14), とは言え in とはいえない (21 of 21) and
+目立つ in がだめだった (14 of 18 with がだめ). 担う in になった and its forms behind other words in kana, かすか, ぐしゃぐしゃ and いくつ, 72 of 664. And a noun without kanji that is not on the list, おにぎりがいい and ねこがいる.
 
 ## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
 
@@ -3374,6 +3416,13 @@ with rules of its own. じっ and じゅっ, しち and なな were taken as equ
 日, 時 and 月, whose counts the dictionary has. Of all 230 readings of counters 96 differ from it somewhere, and some
 rows are wrong, 千株 せんしゅ. In 2,000 only 階 differs. Against the readings that people gave to sentences of Tatoeba
 1,732 of 1,809 are the same, and the rest are slips and variants, きゅうねん and くねん.
+
+夜 や is one more since JTN-270: 第一夜 had だいいち and よる, and 二夜 に and よる. 十六夜 いざよい, 一夜, 百夜, 千夜 and 一夜漬け are words and stay. 今夜 and 深夜 have no
+number. 今一夜 is いま and いちや, where いまひとよ is right, and had よる before. With it 数 is すう before any counter where the dictionary has no word,
+数夜 and 数台, where it was かず: 8 of 377 places in the same texts, all right now. 夜中, 夜間, 夜勤, 夜景 and 夜行 stay
+words behind a number, 万一夜中に. With names on 数本 is still かずもと and 数代 かずしろ, names of the table.
+**Accepted:** a number and 夜 that only meet are a count now, 12/31夜, 朝二夜一, and 唯一夜遅く as 唯 and 一夜. In 万一夜になったら 夜 has や. The texts have one, the number
+of a note. A rarer word in 夜 is cut behind a number: 第二夜戦, 第二夜話, 第三夜会, 3夜更けに, and 夜食, 夜遊び, 夜桜 and 夜明け方.
 
 **It is no count, and stays as it was,** where
 
@@ -5401,6 +5450,19 @@ it does in 母がして.
 
 **Rejected: only for a pronoun**, 彼の, 誰が, 何の and 私か. It keeps 外に and the adverbs in に, and
 leaves しも over 下 in 下に, which is した or もと in 441 places of the same works.
+
+### また聞きたい is また and 聞く, and not the noun また聞き
+
+The dictionary has また聞き, "hearsay", また貸し and また借り, and また上 and また木, which are 股上 and 股木. So また聞き返した, また聞きたい, また貸して, また借りる and
+また上がる had the nouns' readings (JTN-270). In all of Tatoeba and 25,393 lines of books また or 又 stands before a kanji 1,520 times. Five of these are such a noun, all
+written 又. Eight in kana were taken for one, and none is.
+
+So with また in kana it is また and the verb, except before を, の, は, が, で, だ, なので, a form of する, 禁止, 厳禁 and the end of a clause,
+`BEHIND_MATA_NOUN`. また上 and また木 are never the noun,
+and 又聞き always is. `isSeveralWordsHere` tells it, as for 今日は, so the tap, the drag, the furigana and the marks go by it.
+
+**Accepted:** before anything else the noun loses, また貸しについて and また聞きらしい. At a comma また聞き、 is 聞く, but a mark does not see the comma. The rule is short on
+purpose, since the noun is in kana nowhere in these texts: a longer list of what stands behind it was written and taken out.
 
 ### 今日は is きょう and は, and ことに is こと and に
 

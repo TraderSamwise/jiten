@@ -61,6 +61,7 @@ import {
 import {
   isGreeting,
   isSeveralWordsHere,
+  mataAndWord,
   readingOfThis,
   withoutWordAndParticle,
   wordsInFront,
@@ -1810,6 +1811,9 @@ export function applyFuriganaToHtml(
         // 今日はする is found as the greeting with する.
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
+        const mata = mataAndWord(surface);
+        if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
+          continue;
 
         if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
@@ -2070,8 +2074,8 @@ function standsBetween(
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
-  // 年頃, of age, in 2005年頃.
-  if (/^.[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
+  // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
+  if (/^(?!夜中).[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.
