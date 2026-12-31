@@ -15,7 +15,7 @@ const { notifyDbError, captureException } = vi.hoisted(() => ({
   captureException: vi.fn(),
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError }));
-vi.mock("@/lib/sentry", () => ({ captureException, captureMessage: vi.fn() }));
+vi.mock("@/lib/sentry", () => ({ captureException }));
 
 const T = "2026-01-01T00:00:00.000Z";
 const LIST = `INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'mine', '${T}', '${T}')`;
