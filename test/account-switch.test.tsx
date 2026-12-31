@@ -101,6 +101,12 @@ const h = vi.hoisted(() => ({
   HardSyncModal: null as any,
   /** How often that dialog has closed. */
   closed: 0,
+  /** The dictionary on the device, once a test gives it one. */
+  dictDb: null as any,
+  /** Set, the screen is a page that needs the built-in lists. */
+  needsLists: false,
+  onNeed: new Set<() => void>(),
+  useBuiltInLists: null as any,
 }));
 
 vi.stubGlobal("__DEV__", true);
@@ -250,9 +256,19 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({
     triggerBackgroundDownloads: () => void (h.downloads += 1),
     backgroundStatus: [],
+    dictDb: h.dictDb,
+    course: null,
   }),
 }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: () => null, AiSettingsCard: () => null }));
+const ListsPage = () => {
+  h.useBuiltInLists();
+  return null;
+};
+const openLists = (isOpen: boolean) => {
+  h.needsLists = isOpen;
+  h.onNeed.forEach((tell) => tell());
+};
 vi.mock("@/components/AssociationBackfill", () => ({
   // Stands for a screen: it sees what any screen sees.
   AssociationBackfill: () => {
@@ -263,6 +279,8 @@ vi.mock("@/components/AssociationBackfill", () => ({
       h.mounts += 1;
       return () => void (h.app = { ...h.app, db: null });
     }, []);
+    const subscribe = (tell: () => void) => (h.onNeed.add(tell), () => h.onNeed.delete(tell));
+    if (useSyncExternalStore(subscribe, () => h.needsLists)) return <ListsPage />;
     if (h.hardSync) return <h.HardSyncModal visible onClose={() => (h.closed += 1)} />;
     if (!h.deleteAccount) return null;
     return (
@@ -307,6 +325,12 @@ vi.mock("@/lib/hydrate-user-stores", () => ({
   hydrateUserStores: async (db: unknown) => void h.hydrated.push(db),
 }));
 vi.mock("react-native", () => ({
+  InteractionManager: {
+    runAfterInteractions: (run: () => void) => {
+      const timer = setTimeout(run, 1);
+      return { cancel: () => clearTimeout(timer) };
+    },
+  },
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
@@ -335,6 +359,7 @@ vi.mock("expo-splash-screen", () => ({
   hideAsync: async () => {},
 }));
 vi.mock("expo-router", () => ({
+  useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
   Stack: Object.assign(() => null, { Screen: () => null }),
   useRouter: () => ({ replace() {} }),
   useSegments: () => [],
@@ -482,6 +507,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       checkAccount: async () => {},
       hardSync: false,
       closed: 0,
+      dictDb: null,
+      needsLists: false,
       hydrated: [],
       slow: null,
       offline: false,
@@ -2814,6 +2841,241 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     repair();
     await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
+  });
+
+  describe("words studied in a built-in list on another device", () => {
+    const N5 = "default-jlpt-n5-kanji";
+    beforeEach(async () => {
+      h.useBuiltInLists = (await import("@/hooks/useBuiltInLists")).useBuiltInLists;
+      // Its N5 has two kanji. 椅 has another level, and 鬱 it lacks.
+      h.dictDb = {
+        getAllAsync: async (sql: string, [wanted]: any[]) => {
+          if (/^SELECT literal.*WHERE jlpt_level/s.test(sql))
+            return wanted === 5 ? [{ literal: "日" }, { literal: "人" }] : [];
+          if (/^SELECT literal.*json_each/s.test(sql))
+            return JSON.parse(wanted)
+              .filter((literal: string) => "日人椅".includes(literal))
+              .map((literal: string) => ({ literal }));
+          return [];
+        },
+      };
+    });
+    afterEach(() => openLists(false));
+
+    /** In the cloud, as another device sent it. */
+    async function study(user: string, literal: string, changes = "state = 2") {
+      const { db } = h.clouds[user];
+      const id = `${user}-${literal}`;
+      const at = new Date().toISOString();
+      await db.runAsync("PRAGMA foreign_keys = OFF");
+      await db.runAsync(TABLES.lists, [id, at, at]);
+      await db.runAsync(TABLES.srs_cards, [id]);
+      await db.runAsync("DELETE FROM lists WHERE id = ?", [id]);
+      await db.runAsync(
+        `UPDATE srs_cards SET list_id = ?, entry_id = 0, kanji_literal = ?, ${changes} WHERE id = ?`,
+        [N5, literal, id],
+      );
+      const version = "SELECT CAST(value AS INTEGER) + 1 FROM sync_meta WHERE key = 'push_version'";
+      await db.runAsync(
+        `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', COALESCE((${version}), 9))`,
+      );
+    }
+    const kanji = async () =>
+      (
+        await h.device.getAllAsync(
+          "SELECT kanji_literal FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY position",
+          [N5],
+        )
+      )
+        .map((row: any) => row.kanji_literal)
+        .join("");
+    /** Has the cards that the cloud has by now come here. */
+    async function fetchCards() {
+      void h.app.sync.triggerSync(true);
+      await pass(20_000);
+      const ids = async (db: WrappedUserDb) =>
+        (await db.getAllAsync<any>("SELECT id FROM srs_cards ORDER BY id")).map(({ id }) => id);
+      expect(await ids(h.device)).toEqual(await ids(h.clouds.ann.db));
+    }
+    /** To the page and away from it again. */
+    async function visitLists() {
+      openLists(true);
+      await pass(5_000);
+      openLists(false);
+    }
+
+    it("are added if the page is open as the account signs in", async () => {
+      await study("ann", "椅");
+      await start(platform);
+      openLists(true);
+      setUser("ann");
+      await pass(30_000);
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("are added if the page is opened once the cards are there", async () => {
+      await study("ann", "椅");
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      expect(await kanji()).toBe("");
+      await visitLists();
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("are added to lists that were made before the first sign-in", async () => {
+      await study("ann", "椅");
+      setUser("local");
+      await start(platform);
+      await visitLists();
+      expect(await kanji()).toBe("日人");
+      setUser("ann");
+      await pass(30_000);
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("go both ways if a device with lists and cards of its own is merged into the account", async () => {
+      await study("ann", "椅");
+      setUser("local");
+      await start(platform);
+      await visitLists();
+      const here = await add(h.device, "here");
+      await h.device.runAsync(
+        "UPDATE srs_cards SET list_id = ?, entry_id = 0, kanji_literal = '人', state = 2 WHERE id = ?",
+        [N5, here],
+      );
+      setUser("ann");
+      await pass(3_000);
+      expect(h.choice.visible).toBe(true);
+      expect(await kanji()).toBe("日人");
+      h.choice.onChoice("merge");
+      await pass(60_000);
+      expect(await kanji()).toBe("日人椅");
+      // From there the other device takes it, as this one took 椅.
+      const sent = "SELECT list_id, kanji_literal FROM srs_cards WHERE id = ?";
+      expect(await h.clouds.ann.db.getAllAsync(sent, [here])).toEqual([
+        { list_id: N5, kanji_literal: "人" },
+      ]);
+    });
+
+    it("are added to lists that were made before the account was confirmed", async () => {
+      await study("ann", "椅");
+      setUser("ann", false);
+      await start(platform);
+      await visitLists();
+      expect(await kanji()).toBe("日人");
+      setUser("ann");
+      await pass(30_000);
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it.each([
+      ["with the page open", true],
+      ["elsewhere, before the page is opened", false],
+    ])("stay after the device was refreshed from the cloud %s", async (_, isOpen) => {
+      await study("ann", "椅");
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      openLists(isOpen);
+      const refresh = h.app.sync.syncWithChoice("use-cloud");
+      await pass(20_000);
+      await refresh;
+      if (!isOpen) await visitLists();
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("are added as a later sync brings them, once, and only if they are studied", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await study("ann", "椅");
+      await study("ann", "鬱");
+      await study("ann", "人", "state = 0");
+      await fetchCards();
+      expect(await kanji()).toBe("日人椅");
+      await visitLists();
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("are added though the sync breaks off once it has the cards", async () => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await study("ann", "椅");
+      const { db, client } = h.clouds.ann;
+      await db.runAsync(
+        "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('日', 'x', ?)",
+        [new Date().toISOString()],
+      );
+      const { execute } = client;
+      let cuts = 0;
+      client.execute = async (query: any) => {
+        if (!/FROM user_kanji_notes WHERE literal IN/.test(query.sql ?? query))
+          return execute(query);
+        cuts += 1;
+        throw new TypeError("Network request failed");
+      };
+      void h.app.sync.triggerSync(true);
+      await pass(15_000);
+      expect(cuts).toBeGreaterThan(0);
+      client.execute = execute;
+      await pass(600_000);
+      expect(await h.device.getAllAsync("SELECT literal FROM user_kanji_notes")).toHaveLength(1);
+      expect(await kanji()).toBe("日人椅");
+    });
+
+    it("do not keep the lists shut if they cannot be added", async () => {
+      await study("ann", "椅");
+      const { getAllAsync } = h.dictDb;
+      h.dictDb.getAllAsync = async (sql: string, params: any[]) => {
+        if (/json_each/.test(sql)) throw new Error("disk I/O error");
+        return getAllAsync(sql, params);
+      };
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      expect(await kanji()).toBe("日人");
+      expect(error).toHaveBeenCalledWith(
+        "could not add the studied words to the lists:",
+        expect.any(Error),
+      );
+      const { useBuiltInListsStore } = await import("@/stores/built-in-lists");
+      expect(useBuiltInListsStore.getState().madeIn).not.toBeNull();
+      error.mockRestore();
+    });
+
+    it.each([
+      ["that was deleted", "state = 2, deleted_at = updated_at"],
+      ["that was never answered", "state = 0"],
+    ])("are not added for a card %s", async (_, changes) => {
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await study("ann", "椅", changes);
+      await fetchCards();
+      await visitLists();
+      expect(await kanji()).toBe("日人");
+    });
+
+    it("of one account are not added to the lists of another", async () => {
+      await study("ann", "椅");
+      await start(platform);
+      openLists(true);
+      setUser("ann");
+      await pass(30_000);
+      expect(await kanji()).toBe("日人椅");
+      h.app = null;
+      setUser("ben");
+      await pass(30_000);
+      expect(await kanji()).toBe("日人");
+    });
   });
 
   /** A card that this device moved to a built-in list's fixed id, without a word to the cloud. */

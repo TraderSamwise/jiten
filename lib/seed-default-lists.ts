@@ -66,6 +66,12 @@ const BUILT_IN_NAMES = new Map(
     ...Array.from({ length: RTK_LESSON_COUNT }, (_, i) => `RTK Lesson ${i + 1}`),
   ].map((name) => [makeDefaultListId(name), name]),
 );
+/** The lists whose words go by their level in the dictionary. */
+export const JLPT_LIST_IDS = [
+  ...KANJI_LIST_DEFS.filter(({ column }) => column === "jlpt_level"),
+  ...VOCAB_LIST_DEFS,
+].map(({ name }) => makeDefaultListId(name));
+
 /** The name of a built-in list, or undefined if that is no id of one. */
 export const builtInListName = (id: string) => BUILT_IN_NAMES.get(id);
 
