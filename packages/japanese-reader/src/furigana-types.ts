@@ -48,6 +48,10 @@ export interface FuriganaEntry {
   isCountedWord?: boolean;
   /** How the count is read where it cannot be the word: 十八番 is おはこ, but 第十八番 is not. */
   asCount?: string;
+  /** How a kanji alone is read behind a noun, 中 ちゅう in 会議中に, where that is another word. */
+  asSuffix?: string;
+  /** A word of the dictionary that stands by itself, 昨日, or one that does not. Not on names and counts. */
+  frontKind?: "word" | "adverb";
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */
