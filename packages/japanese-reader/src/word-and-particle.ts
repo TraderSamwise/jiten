@@ -151,7 +151,7 @@ const RASHII_OR_KEDO =
  * 行ったらしい. Of kanji only those of frequent verbs count.
  */
 const PAST_AND_RASHII =
-  /(?:[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?)|[行言思帰知持買会待立取降乗走入使切作送迷撮習違残売払戻通失])った$/;
+  /(?:[ぁ-ゖ](?<!なが|いや|にく|み|きざ|みじめ|みれん|びんぼう?)|[行言思帰知持買会合待立経打勝取降乗走入使切作送迷撮習違残売払戻通失終貰歌笑洗酔吸誘戦追奪減困登握蹴写移直治渡回止泊])った$/;
 
 /**
  * Whether a span begins or ends inside らしい or けど behind an ending, ら of 終わったらしい. One that holds all of
