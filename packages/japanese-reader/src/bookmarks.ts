@@ -378,7 +378,7 @@ function isGrammaticalisedKana(surface: string): boolean {
 /** What `segmentRun` asks of a surface besides whether it is a word. */
 export interface KnownSurfaces {
   /** Whether it is a form of a verb or an adjective, 寝なければ, and not of a phrase, 気がいい. */
-  isForm: (surface: string) => boolean;
+  isForm: (text: string, start: number, end: number) => boolean;
   /** Whether it is a common word as it is written, 事故. */
   isCommon: (surface: string) => boolean;
   /** Whether a word in kana is cut out of the words of the page, 蟇 がま in 全てがまた, by the division that a tap asks. */
@@ -482,13 +482,13 @@ export function segmentRun(
     while (last >= 0 && last >= i - LONGEST_STEM && kanjiRunEnd[last] === -1) last--;
     if (last < 0 || kanjiRunEnd[last] === -1) return false;
     return startsOfForm(last).some((from) => {
-      if (known.isForm(text.slice(from, i))) return false;
+      if (known.isForm(text, from, i)) return false;
       for (
         let to = i + 1;
         to <= Math.min(n, i + LONGEST_ENDING) && kanjiRunEnd[to - 1] === -1;
         to++
       )
-        if (known.isForm(text.slice(from, to))) return true;
+        if (known.isForm(text, from, to)) return true;
       return false;
     });
   };
@@ -526,7 +526,8 @@ export function segmentRun(
         if (mayNotBegin) continue;
         if (mayNotLeaveCompound && i + length > kanjiRunEnd[i]) {
           // 人らしい is an adjective, but not in 旅人らしい.
-          if (text.startsWith("らし", kanjiRunEnd[i]) || !known.isForm(piece)) continue;
+          if (text.startsWith("らし", kanjiRunEnd[i]) || !known.isForm(text, i, i + length))
+            continue;
         }
         if (endsInsideCompound(i, i + length)) continue;
       }
@@ -1233,19 +1234,23 @@ export async function analyseHtmlForBookmarks(
     }));
   };
 
-  const isFormOf = new Map<string, boolean>();
+  const formsOf = new Map<string, ReturnType<typeof readingsOf>>();
   const boundariesOf = new Map<string, ReturnType<typeof makeWordBoundaries>>();
   const known: KnownSurfaces = {
-    isForm: (surface) => {
-      const isForm =
-        isFormOf.get(surface) ??
-        readingsOf(surface).some(
+    isForm: (text, start, end) => {
+      const surface = text.slice(start, end);
+      const forms =
+        formsOf.get(surface) ??
+        readingsOf(surface).filter(
           ({ reasons, entries: all }) =>
             (reasons.length > 0 || !isKanjiChar(surface.slice(-1))) &&
             all.some((entry) => entryInflects(entry) && !isTagged(entry, ["exp"])),
         );
-      isFormOf.set(surface, isForm);
-      return isForm;
+      formsOf.set(surface, forms);
+      // 敵ふ is a form of 敵う, and none before たり.
+      return forms.some(
+        (form) => !isNoOlderForm(form, surface, text.slice(0, start), text.slice(start)),
+      );
     },
     isCutOut: (text, start, end) => {
       const surface = text.slice(start, end);

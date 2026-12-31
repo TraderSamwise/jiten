@@ -69,7 +69,7 @@ describe("what a form can be", () => {
     ["近き", "近い"],
     ["美しき", "美しい"],
     ["高し", "高い"],
-    ["激し", "激しい"],
+    ["烈し", "烈しい"],
     ["燃ゆる", "燃える"],
     ["与うる", "与える"],
     ["流るる", "流れる"],
@@ -86,6 +86,7 @@ describe("what a form can be", () => {
     ["愛し", "愛しい"],
     ["正し", "正しい"],
     ["著し", "著しい"],
+    ["激し", "激しい"],
     ["超うる", "超える"],
     ["超ゆる", "超える"],
   ])("does not have %s as %s", (surface, word) => {
@@ -240,6 +241,10 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["若し雨なら", "若い", "わかい", []],
     ["今日の会はない。", "会う", "あう", []],
     ["助言はない。", "言う", "いう", []],
+    // The words behind it are not taken for its end.
+    ["敵ふたりが倒れた。", "二人", "ふたり", ["ふたり"]],
+    ["息ひとつ乱さず", "一つ", "ひとつ", ["ひとつ"]],
+    ["大人しか入れない。", "大人", "おとな", ["大人"]],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
   });

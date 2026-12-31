@@ -98,8 +98,8 @@ const KURU_OR_V1 = KURU | V1;
 const LITERARY_KI_STEM = /(?:[^\P{Script=Han}好難小]|\p{Script=Han}し)$/u;
 /** 高し, and not 円|しか, 熱した, 若し もし, or 良し, which is an entry. */
 const LITERARY_SHI_STEM = /[近遠高低長短多深浅強弱早遅広狭暗寒古軽濃薄堅易]$/u;
-/** 美し and 難し, and not 愛し of 愛す, 正し of 正す or 清々した. */
-const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委]$/u;
+/** 美し and 難し, and not 愛し of 愛す, 正し of 正す, 激し of 激す or 清々した. */
+const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/u;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;

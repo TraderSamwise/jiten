@@ -3697,7 +3697,7 @@ name that was not meant, and no right one goes.
 | furigana for 3,000 letters |  871 ms |  786 ms |
 | marks for 3,000 letters    |  669 ms |  550 ms |
 
-`yarn sweep:render` has 1 of 100 chunks of Bocchan changed, ひさ over 久し振. GATE
+`yarn sweep:render` has 1 of 100 chunks of Bocchan changed, ひさ over 久し振. `yarn check:tap-consistency` stays at 98.5% in automatic mode.
 
 **Accepted:** the first answer to a tap on the kanji of a verb that is not common stays the kanji, 厭 in 厭ふ, while the page has いと over it (13 places). 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
 
