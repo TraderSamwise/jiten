@@ -1971,8 +1971,6 @@ const END_OF_NAME =
   /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿))/u;
 /** 太って in 颯太って言う is no form of 太る. 飼って in 犬飼ってる is one of 飼う, but 犬飼 is a surname. */
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
-/** The end of the stem of a verb. */
-const END_OF_STEM = /^[ぁ-ん]?[いきぎしちびみりえけげせべめれ]$/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
 /** Whether a name, the start of `text`, is there only by chance: 今出 in 今出発, where 出発 is the word. */
@@ -1985,13 +1983,8 @@ function isNameCutByWord(
 ): boolean {
   if (entry.isNameSeenOften || END_OF_NAME.test(text.slice(name.length - 1))) return false;
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(text.slice(name.length))) return false;
-  // お伝えください has the stem 伝え behind お, and not the name お伝.
-  const isStem = (end: string) => {
-    const form = furiganaMap.get(name.slice(1) + end);
-    return END_OF_STEM.test(end) && !!form && !form.isName;
-  };
-  const behind = text.slice(name.length);
-  if (name.startsWith("お") && [1, 2].some((more) => isStem(behind.slice(0, more)))) return true;
+  // Polite for 伝える and 伝わる, and not the name お伝.
+  if (/^お伝(?:え|わり)/.test(text)) return true;
   // 仙台市内 is 仙台 and 市内. But without its 市 the 大分 in 大分市内 is だいぶ.
   const stem = PLACE.exec(name)?.[0] ?? "";
   const alone = furiganaMap.get(stem);

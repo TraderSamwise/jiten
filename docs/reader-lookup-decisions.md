@@ -2243,10 +2243,11 @@ and is not changed.
 #### A name does not begin with a particle, and お伝え is no お伝
 
 JTN-258: と美咲 had と美 とみ, a name of the table, and 咲 さき behind it. 美咲 is no common word, so `isNameCutByWord` cannot say it. But the names are few:
-14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. Before
-は, が, も, を, へ and って there are none that matter. They are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
+14 in the table begin with と, に, の or で before a kanji, と美, と志, に子, に奈, の村, の利, で実, で美 and the like, and nobody was seen with one. With
+は there are three, は津江 and the like, which no text has, and with が, も, を, へ and って none. The 14 are not looked up for the furigana any more, `shouldConsiderNameFuriganaSurface`.
 
-お伝えください had おでん, from お伝. Behind お the stem of a verb cuts a name as well: 伝え, 勝ち, 染め, 直し. お伝は and お勝さん stay names.
+お伝えください had おでん, from the name お伝, and お伝わり as well. Both are named in `isNameCutByWord`. お伝は stays a name. A rule for every stem behind お was tried and
+left out: it changed nothing else in the texts and read お七という as なな and お岩がきた as いわ, from 岩がき.
 
 | names on                      | places with such a name | really a name | places changed, with お伝え |
 | ----------------------------- | ----------------------- | ------------- | --------------------------- |
@@ -2263,6 +2264,9 @@ broke the four in 美, 美咲, 美月, 美羽 and 美桜. With names off nothing
 - 日本山岳会 has 日本山, as in the table above. It is in two lines of all the texts.
 - な子 in 真面目な子 and その子 are names of the table too. The reading is the same, なこ and そのこ.
 - か乃愛 in とか乃愛 has か乃 かの.
+- 彼ト美シイ and 此ノ村ニ, as old texts write, still have とみ and のむら: names in katakana are found by their hiragana, and ト沢 and ニ美 are names too.
+
+**Accepted:** と志子, と志江, に子 and に奈 are given names in the table and are lost.
 
 ### A suru-verb noun proves its own kana tail, and the name walk refuses the same starts
 

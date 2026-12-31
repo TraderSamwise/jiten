@@ -66,6 +66,8 @@ const WORDS = [
   ["美", "び", "n"],
   ["村", "むら", "n"],
   ["伝える", "つたえる", "v1"],
+  ["伝わる", "つたわる", "v5r"],
+  ["七", "なな", "num"],
   ["人達", "ひとたち", "n"],
   ["市内", "しない", "n"],
   ["内", "うち", "n"],
@@ -90,6 +92,7 @@ const NAMES: [string, string, number | null, string?][] = [
   ["と美", "とみ", null, "fem"],
   ["の村", "のむら", null],
   ["お伝", "おでん", 1, "fem"],
+  ["お七", "おしち", null, "given"],
   ["横浜", "よこはま", null, "place"],
   ["横浜市", "よこはまし", null, "place"],
   ["中区", "なかく", null, "place"],
@@ -181,6 +184,7 @@ describe("the furigana of names in the reader", () => {
     ["今見ると", "今 いま, 見 み"],
     ["横浜市民は", "横浜 よこはま, 市民 しみん"],
     ["お伝えください", "伝 つた"],
+    ["お伝わりです", "伝 つた"],
     ["一市民は", "一 いち, 市民 しみん"],
   ])("a name gives way to a word that it ends in, %s", async (text, ruby) => {
     expect(await rubyOn(text, settings(true, true))).toBe(ruby);
@@ -189,7 +193,9 @@ describe("the furigana of names in the reader", () => {
   it.each([
     ["今出さんは", "今出 いまで"],
     ["颯太と美咲は", "颯太 そうた, 美咲 みさき"],
+    ["颯太で美咲に", "颯太 そうた, 美咲 みさき"],
     ["お伝は", "お伝 おでん"],
+    ["お七という", "お七 おしち"],
     ["今出は", "今出 いまで"],
     ["純吉さんは", "純吉 じゅんきち"],
     ["颯太って誰", "颯太 そうた"],
