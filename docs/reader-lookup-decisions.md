@@ -551,7 +551,8 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   よう goes back from 様 to 酔う "to get drunk", which is 549 pieces.
 - **A JLPT level as further evidence**, for N5 and N4. It mends 1,220 more pieces and
   loses 202 more, and 35 everyday words still lose. Like the term that was removed, it
-  moves words that nobody asked about.
+  moves words that nobody asked about. That holds for points. Where the score is a tie the level is
+  asked, see "Nouns in kana that score the same".
 - **No points against a word of higher `priority`**, which is the shorter one. 20 everyday words lose,
   not 32, but よく goes back to 欲 "greed", また to 股 "groin" and いく to 幾: 2,762 pieces
   fewer are mended and 130 fewer lost.
@@ -562,6 +563,62 @@ it has, the JLPT level and the length of the word (`priority`), was tried and re
   mends 2,247 and loses 13.
 - **No mark on a later sense.** It mends 45 fewer, among them 見る, 来る and 行く, which
   answered 看る, 繰る and 幾 in みたら, くる and いく; in Bocchan 116 fewer.
+
+### Nouns in kana that score the same
+
+JTN-256. きょうは雨だ answered 京, きのう 機能, せんせい 先制 "first strike", ちち 乳 "milk" and いま 居間. 京 and 今日 are both common, spelled so and
+headwords, and in a tie nouns kept the order of the dictionary. Of 386,000 nouns in kanji in the index of Tatoeba, each put in kana
+and tapped alone, 84.5% had the right entry first, against 98.5% of the 525,000 that the page has in kana.
+
+1. **The easier noun goes first**, by its JLPT level (`nounInKanaUsage`). Only in a tie, so no word passes one with better evidence, and
+   as a tiebreak the level is right for nouns in kana, though not as points. With する behind it first a noun that takes it: げんしょうした is 減少
+   and not 現象.
+2. **A noun that also counts is first the noun**, ほん 本, えき 駅 and とおり 通り, which lost 240 points as counters. In kana, with no number
+   near, only an entry that is a counter first loses them. 3本, さんぼん, 二駅 and 五皿 are as before.
+
+They keep the order of the dictionary: a word in kanji; one kana alone, which is seldom a noun, or て of 持つて was 手 in 173 taps of the
+books; what is no noun, なんて and ああ; and loanwords, or ホール is a hole. The spans, the furigana, the marks of saved words and the search do
+not ask for this order. A drag does.
+
+Every tap in automatic mode, before and after, judged by the index:
+
+| 4,000 sentences each              | right before | right after |   won | lost | wrong both ways |
+| --------------------------------- | -----------: | ----------: | ----: | ---: | --------------: |
+| Tatoeba, its nouns put in kana    |       77.52% |      79.91% | 2,132 |  141 |             544 |
+| the same, 4,000 other sentences   |       77.69% |      79.98% | 2,049 |  151 |             633 |
+| Tatoeba as it is                  |       85.18% |      85.24% |    41 |    0 |              41 |
+| the same, 4,000 other sentences   |       85.08% |      85.13% |    38 |    5 |              34 |
+| the books, 118,962 taps, no index |              |             |       |      |     517 changed |
+
+No tap changes its span. Of 24,827 first words in kana one does, for the better, いまも in いまも目にあり, since 今 and not 居間 is its front. In the books あたり 辺り, いま 今 and わけ 訳 are most of it, and what is left of old spelling, しき of 正しき, goes from one
+wrong word to another. By the frequency of the words in Tatoeba, 362 readings are better first now and 119 worse, 49,600 occurrences for
+1,600.
+
+**Accepted, by name.** The word that was first is the second entry now, if nothing else is said:
+
+- Two everyday words: せき 咳 to 席, そば 蕎麦 to 側, あめ 飴 to 雨, かじ 家事 to 火事, じしん 自信 to 地震, とし 都市 to 年, はち 鉢 to 八 (蜂 is third), すき 隙 to 好き, たより 便り to
+  頼り, ひなん 非難 to 避難, いし 意志 to 石, まゆ 眉 to 繭.
+- By a level that looks odd: へい 塀 to 兵, きし 岸 to 騎士, ゆうかん 勇敢 to 夕刊, とうさん 倒産 to 父さん, ていこく 定刻 to 帝国, かいじゅう 怪獣 to
+  懐柔, がっしょう 合唱 to 合掌, もくせい 木星 to 木製, ひょうし 表紙 to 拍子, ていしょく 定食 to 抵触, とくてん 得点 to 特典.
+- しょく 職 to 食, きょく 曲 to 局 and さび 寂 to 錆.
+- The next by frequency: きゅう 急 to 九, but not きゅうに and きゅうな, しつ 室 to 質, してき 指摘 to 私的, せつ 節 to 説, とうしゃ 当社 to 投射, でんとう 伝統 to 電灯, どうき 動機 to
+  同期, たよう 多様 to 多用, こじ 孤児 to 誇示, ふきょう 不況 to 布教, しば 芝 to 柴, げんそく 原則 to 減速, じっせん 実践 to 実戦. About 80 more are rarer, such as せいざ 星座 to 正座 and けいご
+  敬語 to 警護.
+- Where both take する, the easier may be the wrong one: かいてんしている 回転 to 開店, さいかいした 再会 to 再開, こうぎした 抗議 to 講義, ほかんした 保管 to 補完.
+- The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
+  and now 空, けん 券, after 兼 and now 剣.
+- 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
+  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, so this belongs into the next dictionary.
+
+**Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日 share a level.
+奇怪 has the level of 機械 and is second for きかい, after 機会. 神 is third for かみ, after 紙 and 髪.
+
+**Rejected:**
+
+- **First what is usually written in kana, then the level.** It wins 然う 398 times and loses そう "seeming", 不安そうに, 451 times.
+- **The number of senses**, or that after the level: 15,027 won and 21,678 lost, and 1,012 more lost for 1,239 more won.
+- **する in any sense of a noun**, not only the first: 相対 would pass 早退 in そうたいした, and 教授 享受.
+- **Levels by twos**, or only a difference of two: 5,700 and 7,800 fewer won, for 600 and 1,600 fewer lost.
 
 ### An inflected form is first the commoner verb
 
@@ -1000,7 +1057,7 @@ shows both words, so it has five exceptions:
 - **Two words that both own the kanji on one level keep their order**: 綿 is めん in 綿100%, 額 がく in その額、 and 札 さつ before a
   stop. Before kana they are わた, ひたい and ふだ, as before.
 
-Before another kanji a tap is as it was.
+Before another kanji a tap was left as it was, until JTN-247: see "A kanji alone before another kanji".
 
 #### Measured
 
@@ -2485,13 +2542,105 @@ What was lost had the same answer behind a 。 before. If every paragraph in the
 change, and each answers now as it does behind a 。, a line break or an ideographic space. Of 100 at random 46 are better, 25
 were wrong and still are, and 29 are worse:
 
-- **A kanji alone before another kanji**, 14 of them: 木下 has もく, 野口 や, 神尾 しん and 旅七日 りょ, where the old path had the
-  word read kun. The same rule (`maybeSortSingleKanjiTapEntries`) is what makes 関羽, 孫権 and 平次 right. It
-  gives 今 こん in 今出発して and 其 し in 其時 too, 5 of the 29.
+- **A kanji alone before another kanji**, 14 of them, 木下 as もく and 野口 as や, and 其 as し, 5. Mended since, see "A kanji alone
+  before another kanji".
 - The rest are さては, されば, こよなき and other words that lose their end, as elsewhere.
 
 やしろの前 is や and しろ now, where it was 社. No sentence and no paragraph measured begins so. 疾き僕, 甘き雫 and 近きも遠きも have
 no word any more, and in auto mode a name: 6 of the 39,558. The old path had 疾く, 上手く and 近く.
+
+### A kanji alone before another kanji
+
+2026-12-31, JTN-247. A tap on 今 in 今出発していいですか answered こん, on 君 in 君次第だ くん and on 時 in 病気の時見舞いに来た じ. Before a kanji
+the tap preferred the word read on, as if the two were a compound. But a compound in the dictionary is found whole, so a kanji
+that is left alone is mostly a word. The furigana asked `wordOfLoneKanji` there and was right. The tap and the drag now ask, in
+this order (`usualWordOfLoneKanjiFirst`):
+
+- **The counter of the page behind any number** (`counterBehindNumber`), before kana as well: 十数年 is ねん and not とし, 二三人 にん, 何枚
+  まい and not ビラ. The furigana asked that table already. 棟 とう is in it since, on the page and in the tap: 二棟 にとう.
+- **An affix, by the dictionary's tags** (`affixBeforeKanji`): behind a number a counter, and where neither a number nor a noun
+  stands before it a prefix, 数 in 数羽飛ぶ. A prefix only where that spelling of it is common, so こん is none and 今出発 has いま.
+- **Behind a number** (`wordBehindNumber`) a word that is read on, by the readings of the kanji, need not be common: ２杯飲む is はい,
+  not さかずき. It has to be the kanji's own word, 条 じょう and not すじ, 筋. It goes before a suffix that is read kun, 字 じ in 140字以内, not あざ.
+  100元 is げん and 20種 しゅ, both by name, as the words tagged as counters are もと, of plants, and くさ.
+- **Behind a noun all is as it was**: what is read on goes first, せん in ブラジル戦先発 and ちゅう in 会議中話す, and the names are not asked. Only the
+  usual word goes before it if it is a suffix as well, まえ in 二年前死んだ and ころ in ６時頃起きた, but not たか in 開成高出身, as
+  こう is a suffix as well, a rarer one.
+- **The word that a name begins with** (`wordInName`): 関 かん in 関羽, 平 へい in 平次, but 木 き in 木下. The name only picks among the words of the
+  kanji and is not shown. It needs no frequency, and must not cut the next word, inflected or not: 星一 is none in 星一つ, nor
+  間持 in 少しの間持っていて (`spanCutsAWord`, `beginsInflected`).
+- **The usual word**, as before kana: `wordOfLoneKanji`.
+
+Before all of these, 今 is こん before a term or an event, a closed list (`THIS_PERIOD_OR_EVENT`): 今学期, 今大会, 今会期, 今四半期, 今中間期, 今定例会,
+今臨時国会 and the like. 今国会, 今年度, 今世紀 and 今季 are words of the dictionary. 国会は今会期中である and 今学期末だ are いま, where the sentence ends so, but
+今会期中に and 今学期末で are not, nor is 今大会 one in 今大会社. Of 110 sentences written without knowing it the list wins 12 and loses 2, 今四半期決算, mended since, and 今大会の受付が終わった. 今学期末試験の真っ最中 is こん too. The
+furigana asks the same function (`readingOfThis`): of 7,513 Tatoeba sentences with 今 14 change, all right, and no page of Bocchan. **Left
+out**, as they are いま as often: 今場所, 今議会, 今公演, 今試合, 今合宿, 今選挙, 今五輪, 今遠征,
+今調査, 今研究, 今企画 and 今改正.
+
+In the 147 books one in 12 of the 238,375 places with two kanji was tapped, 19,865, and 753 answers changed. Of 100 changes read at
+random before the names were asked, 51 were better, 34 worse and 15 wrong before and after. With them it is:
+
+| the same 100 places    | better | worse | wrong before and after | as before |
+| ---------------------- | -----: | ----: | ---------------------: | --------: |
+| affixes and usual word |     51 |    34 |                     15 |         0 |
+| names as well          |     50 |    19 |                     16 |        15 |
+
+Of 100 answers that only the names change, 79 are better, 8 worse and 13 neither. One of the 8 is mended since, 土 in 土深く.
+
+| Tatoeba, right entry first                     | before |  after | won | lost |
+| ---------------------------------------------- | -----: | -----: | --: | ---: |
+| a word of one kanji before a kanji, 4,243 taps |  1,047 |  1,825 | 782 |    4 |
+| the same in automatic mode, as readers have it |  1,034 |  1,793 | 763 |    4 |
+| every tap in 2,000 sentences, 33,730           | 28,566 | 28,580 |  14 |    0 |
+| 2,547 sentences dragged whole, 19,894 words    | 16,957 | 16,959 |   3 |    1 |
+
+The first two rows are against master with #273. The others, and the books above, were counted on the first version, which had no
+uncommon counters and no 今, and took suffixes behind a noun by their tags.
+
+In Bocchan 49 of 37,411 taps change in automatic mode and 6 are worse, 端渓 and 高柏寺; in word mode it is 58 and 11, 華山 as well.
+
+Of the 100 most frequent such phrases none is worse, 今学期 only since the list, and 杯飲む is right only since the uncommon
+counters. The first row was seen by the rule's author, so half of all places in the Tatoeba sentences without an index, 64,926, were
+tapped too. In automatic mode 273 answers change: 248 are better, 15 worse and 10 neither. No answer covers other characters than
+before, in either set.
+
+120 sentences by somebody who did not know the rule: 78 right before, 105 after, none worse. A second reader's sentences found 条, 元,
+弾, 基 and 字 worse than before behind a number, and 等, 戦, 者 and 場 behind a noun, and none of these is now. So 1,181 kanji were tapped behind
+20, behind a noun in katakana and behind 昨日, and every change read: behind the nouns 14 change. The 209 counters of one kanji in the
+counter table, behind 12 and 三 each: 266 of 418 have the reading of the table before, 371 after. 袋 behind a number is たい, as in the
+table, and was ふくろ, which is said as well.
+
+**Before a word that older books write with a kana less**, 今始る, a kanji alone is what it is before 始まる. The 159 such words that begin
+with a kanji, in two forms each behind 12 kanji: 22 of 3,816 differ, most by a name, 朝加, or a whole word, 人懐かしい. 時明す, 後明す,
+間明す, 後静る and 朝晴す are read as a name begins, as `beginsInflected` does not know the short spelling. The word behind answers
+as before in all.
+
+A tap takes no measurable time more, though the names are asked also where a longer word wins in the end.
+
+**Accepted, by name.** The 19 that stay worse are:
+
+- **Old or Sino-Japanese compounds that the dictionary does not have**, 9: 徴號, 金波玉液, 金帛, 事歴, 角風呂, 陰凉軒, 菊水帖, 下将 and 夷将. So is
+  心字, which a test had as しん.
+- **Names that it does not have, or has read otherwise**, 4: 関平, 孫乾, 高幹 and 裴元紹.
+- **Affixes that are not tagged so, or not as common**, 6: 小歴史, 非社的, シケリア島, 予州の牧, 醍醐寺蔵 and けれ共.
+
+In modern sentences the 4 lost are 高関税, 高福祉政策, 仏政府 and 三対一. 14 more were 今学期 before the list. 長安, 私本 and 調里坊 have the reading of
+another name: なが, もと and さと.
+
+Also worse in modern sentences, a few each: **a prefix that is not marked as common** or not tagged, 高報酬, 今場所, 金価格, 仏大統領,
+露大統領, 西英辞典, 金選手, 他大学, 三対一; **a place or compound that the dictionary does not have**, 台南, 店休, 浄閑寺, 江枫, 白先.
+
+**Rejected:**
+
+- **An uncommon counter before every common word**: 2 won words lost again, ２行目 as こう.
+- **No word as a counter that is a noun first**, for 元: バナナ二房 loses ふさ.
+- **Suffixes behind a noun by the tags**, せん, しゃ and だい though not common, 金 and 社 by name, and no suffix behind 昨日 or 結局: 107 of 113
+  taps of the index behind a noun are right, 100 without it and 88 before. It needs four lists of words for 7 taps in 4,243.
+- **To leave out the old rule and ask only the usual word**: 771 won and 94 lost, 大科学者 as おお and 会議中 as なか.
+- **Names before affixes**: 55 modern taps lost, 大科学者 as おお and 就寝中 as なか.
+- **Only names that people were seen with**: 関羽, 孫策 and 栄之丞 have no frequency.
+- **Names without asking what they cut**: 24 modern taps lost, 星一つ, 床一面 and 今野球.
 
 ### A particle does not begin a word that the next character knows better
 
@@ -2649,8 +2798,8 @@ The 11 are good either way, 7 of them いっしょに. Among the sentences witho
 - **Accepted, by name:** うんと in うんと云った is "a lot", and ただに会ったことがない has 唯に. In kana ばかに見える is "awfully", はたと 旗と "suddenly", ちと 血と
   "a little" and たかがとぶ 鷹が "only", しまいに 姉妹に "in the end", and a name しずか or はるか with に is the adverb. ははは with a comma or a
   space behind it is laughter, though it may be 母は in a book for children. むくと has "abruptly" and not 剥くと.
-- **Not mended:** こころみに, てんで, たんと, あわや, いまも, つぎに, ためしに and ガチで are cut as before, as they look like なべに to the
-  dictionary. With the first words of Tatoeba put in kana つぎに and いまも are the most of them.
+- **Not mended:** こころみに, てんで, たんと, あわや, つぎに, ためしに and ガチで are cut as before, as they look like なべに to the
+  dictionary. With the first words of Tatoeba put in kana つぎに is the most of them. いまも is whole since 今 goes before 居間, see "Nouns in kana that score the same".
 - **Not taken:** what is a particle as well, ものを and ほどに.
 
 ### A verb on a stem lends its class

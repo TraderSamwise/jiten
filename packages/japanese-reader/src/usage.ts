@@ -8,6 +8,7 @@ const VERB_OR_ADJECTIVE = /^(v[1-5]|vk|vn|vr|vs-|vz|adj-i)/;
 /** What is read so mostly beside another word: どおり, and おろか "not to mention". */
 const DEPENDENT = /^(n-)?(suf|pref)$|^(ctr|exp)$/;
 const SUFFIX = /^(n-)?suf$/;
+const NOUN = /^(n|n-suf|n-pref|pn|num|adj-na|adj-no)$/;
 
 interface UsedWord {
   common: boolean;
@@ -78,6 +79,26 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
     Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
+}
+
+/**
+ * Words whose level is wrong in the dictionary, as it comes in part from a list of frequencies: easier than 胸, 写生,
+ * 舞台 and 首相, though each is by far the rarer. To go when a new dictionary has them right.
+ */
+const RARER_THAN_LISTED = new Set(["棟", "射精", "部隊", "殊勝"]);
+
+/**
+ * The same for a noun by its kana, where nothing else tells two apart: 今日 before 京 for きょう and 先生 before 先制 for
+ * せんせい. With する behind it first the one that takes it, 減少 and not 現象 in げんしょうした. Null keeps the order of the
+ * dictionary: in kanji, for one kana alone, which is seldom a noun, for what is none, なんて, and for loanwords, ホール.
+ */
+function nounInKanaUsage(entry: UsedWord, word: string, isInflected: boolean): Usage | null {
+  const [spelling] = entry.kanji;
+  if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
+  const tags = entry.senses[0]?.partOfSpeech;
+  if (!tags?.some((tag) => NOUN.test(tag))) return null;
+  const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
+  return [Number(isInflected && tags.includes("vs")), level];
 }
 
 /**
@@ -312,7 +333,7 @@ function tradePlaces<T>(
 }
 
 /**
- * `entries` by `score`, and by use where that is equal: 居る before 要る. In kana a verb also
+ * `entries` by `score`, and by use where that is equal: 居る before 要る, and in kana 今日 before 京. There a verb also
  * goes before nouns that are all harder, よい 良い before 宵, but はる stays 春 and not 張る. What a short
  * spelling stands for is first of all, あつまる before たかる for 集る.
  */
@@ -320,14 +341,18 @@ export function sortByScoreAndUse<T extends UsedWord>(
   entries: readonly T[],
   word: string,
   score: (entry: T) => number,
+  isInflected = false,
 ): T[] {
   const sorted = [...entries].sort((a, b) => score(b) - score(a));
-  const byUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
+  const verbsByUse = tradePlaces(sorted, score, (entry) => usageOf(entry, word));
   if (fullSpelling(word)) {
     const isMeant = (entry: T) => isByFullSpelling(word, entry.kanji);
-    return [...byUse.filter(isMeant), ...byUse.filter((entry) => !isMeant(entry))];
+    return [...verbsByUse.filter(isMeant), ...verbsByUse.filter((entry) => !isMeant(entry))];
   }
-  if (KANJI.test(word)) return byUse;
+  if (KANJI.test(word)) return verbsByUse;
+  const byUse = tradePlaces(verbsByUse, score, (entry) =>
+    nounInKanaUsage(entry, word, isInflected),
+  );
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;

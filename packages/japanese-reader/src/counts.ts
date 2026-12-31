@@ -43,6 +43,7 @@ const COUNTERS: Record<string, string> = {
   台: "だい",
   秒: "びょう",
   種類: "しゅるい",
+  棟: "とう",
 };
 
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
