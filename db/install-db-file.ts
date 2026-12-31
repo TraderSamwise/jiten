@@ -1,3 +1,5 @@
+import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+
 // expo-file-system spoils the file at the path it is given when a download fails:
 // Android truncates it before the bytes arrive, and both platforms save an error page
 // there. So a download goes beside the installed file and replaces it only once whole.
@@ -83,11 +85,19 @@ export async function installDbFile(options: {
   try {
     // Not stopped when the app leaves the foreground: iOS goes on with it by itself, and
     // Android for as long as it lets the app run.
-    const result = await fileSystem
-      .createDownloadResumable(url, downloadPath, {}, (data) =>
-        onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
-      )
-      .downloadAsync();
+    const result = await askAgainIfRefused(async () => {
+      const answer = await fileSystem
+        .createDownloadResumable(url, downloadPath, {}, (data) =>
+          onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
+        )
+        .downloadAsync();
+      if (!answer || !isRefusal(answer.status)) return answer;
+      // The page that says so has arrived, and stands where the file is to go.
+      await remove(downloadPath);
+      onProgress?.(0);
+      const name = Object.keys(answer.headers ?? {}).find((key) => /^retry-after$/i.test(key));
+      throw new RefusedError(name && answer.headers[name]);
+    });
     if (result?.status !== 200) {
       throw new Error(`${label} download failed with status ${result?.status}`);
     }
