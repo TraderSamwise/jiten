@@ -133,7 +133,7 @@ Five frames, six steps. Each step reads data that already exists.
 | 2. **Recognise** | kanji → keyword, 4-way choice                        | `heisig_keyword` + distractors                                         |
 | 3. **Identify**  | keyword → kanji, 4-way choice                        | `kanji_similarity` (ranked lookalikes)                                 |
 | 4. **Assemble**  | tap this kanji's primitives, in order                | `kanji_primitives.position`, `PrimitiveGlyph`                          |
-| 5. **Write**     | keyword → draw it, self-graded                       | `kanji_strokes`, `StrokeOrderDiagram`, Skia                            |
+| 5. **Write**     | keyword → draw it, self-graded                       | `kanji_strokes`, `StrokeOrderDiagram`, `react-native-svg`              |
 | 6. **Cloze**     | your story, keyword blanked, typed                   | `user_kanji_notes.mnemonic`, `keyword_synonyms`                        |
 
 A frame with no story (Skip) still drills steps 2–5 and drops step 6 — the same rule
