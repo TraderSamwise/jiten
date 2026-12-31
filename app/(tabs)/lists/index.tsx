@@ -59,7 +59,8 @@ export default function ListsIndexScreen() {
   const [importing, setImporting] = useState<number | null>(null);
   /** Null, drawn as closed, until the user or the page opens or closes them. */
   const [defaultsExpanded, setDefaultsExpanded] = useState<boolean | null>(null);
-  const [defaultsReady, setDefaultsReady] = useState(false);
+  /** Not while they are closed: a screen reader and the Tab key would still find them. */
+  const [areDefaultsDrawn, setAreDefaultsDrawn] = useState(false);
   const animatedMaxHeight = useSharedValue(0);
   const chevronRotation = useSharedValue(0);
 
@@ -74,12 +75,17 @@ export default function ListsIndexScreen() {
     setDefaultsExpanded(next);
     chevronRotation.value = withTiming(next ? 180 : 0, { duration: 250 });
     if (next) {
-      if (!defaultsReady) setDefaultsReady(true);
+      setAreDefaultsDrawn(true);
       animatedMaxHeight.value = withTiming(expandedMaxHeight, { duration: 250 });
     } else {
       animatedMaxHeight.value = withTiming(0, { duration: 250 });
     }
-  }, [defaultsExpanded, defaultsReady, expandedMaxHeight]);
+  }, [defaultsExpanded, expandedMaxHeight]);
+  useEffect(() => {
+    if (defaultsExpanded !== false) return;
+    const timer = setTimeout(() => setAreDefaultsDrawn(false), 300); // once they have closed
+    return () => clearTimeout(timer);
+  }, [defaultsExpanded]);
   // More can come while they are open, as the lessons do with the course.
   useEffect(() => {
     if (defaultsExpanded)
@@ -434,7 +440,7 @@ export default function ListsIndexScreen() {
               </Animated.View>
             </Pressable>
 
-            {defaultsReady && (
+            {areDefaultsDrawn && (
               <Animated.View style={animatedContainerStyle}>
                 <View
                   className="pt-2"

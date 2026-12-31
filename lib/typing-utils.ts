@@ -1,5 +1,6 @@
 import { toHiragana } from "wanakana";
 import type { DictEntry } from "@/db/types";
+import { spellingOf } from "@/lib/word-spelling";
 
 export type CharStatus = "correct" | "wrong" | "pending" | "untyped";
 
@@ -36,11 +37,13 @@ export function toHira(s: string): string {
 }
 
 export function getTargetReading(entry: DictEntry): string {
-  return entry.kana[0]?.text ?? "";
+  const { text, beside, isKana } = spellingOf(entry);
+  return isKana ? text : (beside ?? "");
 }
 
+/** For a word in kana the same as its reading. */
 export function getDisplayText(entry: DictEntry): string {
-  return entry.kanji[0]?.text ?? entry.kana[0]?.text ?? "";
+  return spellingOf(entry).text;
 }
 
 export function getEnglishGloss(entry: DictEntry): string {
@@ -109,9 +112,10 @@ export function isReadingComplete(typedKana: string, entry: DictEntry): boolean 
   return isReadingCompleteFor(typedKana, getAcceptedReadings(entry));
 }
 
-/** Every string that counts as a correct answer for an entry: its readings and its kanji forms. */
+/** Every string that counts as a correct answer for an entry, the one it is shown with first. */
 export function getAcceptedReadings(entry: DictEntry): string[] {
-  return [...entry.kana.map((k) => k.text), ...entry.kanji.map((k) => k.text)];
+  const forms = [...entry.kana, ...entry.kanji].map((form) => form.text);
+  return [...new Set([getTargetReading(entry), ...forms])];
 }
 
 export function isValidPrefix(typedKana: string, entry: DictEntry): boolean {

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { setAiConsent } from "./ai-consent";
-import { AiUnavailableError } from "./ai-errors";
+import { AiUnavailableError, isSettledAiFailure } from "./ai-errors";
 import { requestContextSentences } from "./context-sentences";
 import { requestFillBlankQuestions } from "./fill-blank";
 import { requestKanjiMnemonic } from "./kanji-mnemonic-ai";
@@ -145,9 +145,12 @@ describe.each(REQUESTS)("%s", (_name, request) => {
     expect(await messageOf(request(signedIn))).toMatch(tooLong);
   });
 
-  test("ends when the sign-in is not confirmed", async () => {
-    vi.stubGlobal("fetch", vi.fn(silent));
-    expect(await messageOf(request(never))).toMatch(noConnection);
+  test("ends soon when the sign-in is not confirmed, and is not tried again", async () => {
+    const outcome = request(never).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const err = await Promise.race([outcome, Promise.resolve("still waiting")]);
+    expect(err).toMatchObject({ message: expect.stringMatching(/^Could not reach Jiten/) });
+    expect(isSettledAiFailure(err)).toBe(true);
   });
 
   test.each(["Failed to fetch", "Network request failed"])("offline, as %s", async (reason) => {

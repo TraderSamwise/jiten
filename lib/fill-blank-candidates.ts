@@ -1,6 +1,6 @@
 import { HAS_KANJI } from "./japanese-surface";
-import { shouldHide } from "./tags";
-import { toHira } from "./typing-utils";
+import { getTargetReading, toHira } from "./typing-utils";
+import { spellingOf } from "./word-spelling";
 import type { DictEntry } from "@/db/types";
 
 /**
@@ -11,13 +11,11 @@ import type { DictEntry } from "@/db/types";
 export const MIN_FILL_BLANK_WORDS = 4;
 
 /**
- * The form shown in the choices. Unlike Read in Context, a kana-only word is
+ * The form shown in the choices, する and not 為る. Unlike Read in Context, a kana-only word is
  * perfectly playable here — this game tests which word fits, not how to read it.
  */
 export function getFillBlankHeadword(entry: DictEntry): string | null {
-  const kanji = entry.kanji.find((form) => !shouldHide(form.tags))?.text;
-  if (kanji) return kanji;
-  return entry.kana.find((form) => !shouldHide(form.tags))?.text ?? null;
+  return spellingOf(entry).text || null;
 }
 
 /**
@@ -37,7 +35,7 @@ export function toPlayableFillBlankEntries(entries: DictEntry[]): DictEntry[] {
   return playable;
 }
 
-const soundOf = (entry: DictEntry) => toHira(entry.kana[0]?.text ?? "");
+const soundOf = (entry: DictEntry) => toHira(getTargetReading(entry));
 
 /** 箸 for 橋, or 母 and お母さん for each other, may be right as well: never offered. */
 function mayFitToo(answer: DictEntry, choice: DictEntry): boolean {

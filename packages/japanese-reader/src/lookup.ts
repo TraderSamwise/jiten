@@ -108,6 +108,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
+import { isNoOlderForm, isOlderForm } from "./old-okurigana";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -639,6 +640,8 @@ async function beginsInflected(
   const forms = [2, 3, 4, 5]
     .filter((length) => length <= text.length)
     .flatMap((length) => deinflect(text.slice(0, length)))
+    // 近し in 接近しそう begins none.
+    .filter((form) => !isOlderForm(form))
     .filter(({ reasons }) => reasons.length > 0 && !reasons.includes(SURU_NOUN_REASON));
   const found = await lookupMany([...new Set(forms.map(({ word }) => word))]);
   return forms.some((form) =>
@@ -1357,6 +1360,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
+    if (isNoOlderForm(candidate, candidates[0].word, before, onPage)) continue;
     if (await isNounWithSuru(candidate.word, onPage, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
@@ -1733,6 +1737,15 @@ async function findOkuriganaStarts(
         // reaches 赴任する, which no dictionary spells, and then 赴任, which
         // every dictionary does. That step does not count towards the bound.
         words: deinflect(text.slice(head, end + 1))
+          .filter(
+            (form) =>
+              !isNoOlderForm(
+                form,
+                text.slice(head, end + 1),
+                text.slice(0, head),
+                text.slice(head),
+              ),
+          )
           .filter(
             (candidate) =>
               candidate.reasons.filter((reason) => reason !== SURU_NOUN_REASON).length <= 1,
@@ -3115,6 +3128,68 @@ function boundariesOf(text: string, { boundaries }: TapCaches) {
   return known;
 }
 
+/** What a verb goes on with behind its stem: 書き留め|た, 駆け出し|ます, but not the plural of 落ちこぼれ|たち. */
+const BEHIND_STEM = /^(?:た(?!ち)|[てろ]|な[いかくけ]|ま[すしせ]|よう|れば|られ|ちゃ|ず)/;
+const STEM_ENDINGS = new Map(
+  [..."いきぎしちにびみり"].map((i, at) => [i, "うくぐすつぬぶむる"[at]]),
+);
+
+/** Whether a noun is the stem of this verb: 駆け出し of 駆け出す, but 集い not of 集く. */
+function isStemOf(noun: string, { kanji, kana }: ReaderDictEntry): boolean {
+  const godan = noun.slice(0, -1) + STEM_ENDINGS.get(noun.slice(-1));
+  return [...kanji, ...kana].some(({ text }) => text === `${noun}る` || text === godan);
+}
+
+/**
+ * The longer word that an answer is only the beginning or the end of: いちいち for いちい 一位, or the verb 書き留めた for the
+ * noun 書留. Not a word and its particle, どれ|も.
+ */
+async function longerWord(
+  text: string,
+  { matchStart = 0, matchedText, deinflectReasons, entries }: LookupResult,
+  { isDearer, isPart, isUnsure, isWord, leavesWords }: ReturnType<typeof makeWordBoundaries>,
+  refused: Set<string>,
+  walk: () => Promise<LookupResult[]>,
+): Promise<LookupResult[] | null> {
+  const end = matchStart + matchedText.length;
+  // さかさ leaves a scrap of さかさま. からい in おしおはからい does not, and is common enough to stand beside はからい.
+  const isShort =
+    /^[ぁ-ゖー]{2,}$/.test(matchedText) &&
+    isPart(matchStart, end) &&
+    !isUnsure(matchStart, end) &&
+    (!leavesWords(matchStart, end) || isDearer(matchStart, end, false, !!entries[0]?.common));
+  const isStem = deinflectReasons.length === 0 && BEHIND_STEM.test(text.slice(end));
+  if (!isShort && !isStem) return null;
+  refused.add(`${matchStart}:${matchedText.length}`);
+  for (let tries = 0; tries < 3; tries++) {
+    const found = await walk();
+    if (found.length === 0) return null;
+    const { matchStart: start = 0, matchedText: longer, deinflectReasons: reasons } = found[0];
+    const longerEnd = start + longer.length;
+    if (isStem && start === matchStart && longerEnd > end && reasons.length > 0)
+      return isStemOf(matchedText, found[0].entries[0]) ? found : null;
+    // できました gives way to another form of 出来る, and not to one of てく.
+    const isFormOfOther = reasons.length > 0 && found[0].entries[0]?.id !== entries[0]?.id;
+    // In いくらかんがえても and いくらかお the か begins the next word, and in いくらかの it does not.
+    const rest = start === matchStart ? text.slice(end, longerEnd) : "";
+    const behind = text.slice(longerEnd);
+    const isWithParticle =
+      /^[もはがを]$/.test(rest) ||
+      (rest === "か" && /^[ぁ-ん]/.test(behind) && !/^[はがをのにもで]/.test(behind));
+    // たまえ in たまえさん is 玉恵, and not 給え.
+    const isNameHere = TITLE_BEHIND_NAME.test(text.slice(longerEnd - 1));
+    // あのような is one word of the division, and あのよう leaves only its な, but あのよ あの世 a scrap.
+    const isWhole =
+      isWord(start, longerEnd) ||
+      (isPart(start, longerEnd) && leavesWords(start, longerEnd) && !leavesWords(matchStart, end));
+    if (isShort && isWhole && start <= matchStart && end <= longerEnd)
+      return isFormOfOther || isWithParticle || isNameHere ? null : found;
+    if (refused.has(`${start}:${longer.length}`)) return null;
+    refused.add(`${start}:${longer.length}`);
+  }
+  return null;
+}
+
 /**
  * What `smartLookupWithOffset` finds before it asks the next character. An answer that is cut out of the words of the
  * page is refused and the next one taken, and kept only if there is no other.
@@ -3142,7 +3217,8 @@ async function tapOnce(
         boundaries.leavesWords(matchStart, end),
       );
       const isCommon = !!entries[0]?.common;
-      if (!boundaries.isCut(matchStart, end, isPhrase, isCommon)) return found;
+      if (!boundaries.isCut(matchStart, end, isPhrase, isCommon))
+        return (await longerWord(text, found[0], boundaries, refused, walk)) ?? found;
     }
     if (found !== first && !boundaries.crosses(matchStart, end)) {
       // 風波 ふうは is seldom meant by ふう|は. ある of じゃ|あるまい is right, but おか of おかげ is found before おかげ.
@@ -3192,7 +3268,8 @@ async function longestFromTap(
     const verbForms = new Set<string>();
     for (const form of verbFormsAtEdges(text, start, end)) {
       for (const candidate of deinflect(form)) {
-        if (!isClearlyVerbForm(candidate.word, candidate.reasons)) continue;
+        if (isOlderForm(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
+          continue;
         const verbs = (await lookupOnce(candidate.word)).filter(
           (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
         );
@@ -3991,7 +4068,8 @@ export async function decomposeWord(
       let best: Hit | null = null;
 
       for (const candidate of deinflect(substr)) {
-        if (candidate.word === word) continue;
+        // 咲き of 咲き乱れる is no 咲い, わらい.
+        if (candidate.word === word || isOlderForm(candidate)) continue;
         const entries = await lookupExactJapanese(dictDb, candidate.word);
         if (entries.length > 0) {
           const isCommon = entries.some((e) => e.common);

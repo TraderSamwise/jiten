@@ -10,6 +10,7 @@ import {
 } from "./db-errors";
 import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
+import { addStudiedWords } from "@/lib/studied-words";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
 import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
@@ -84,6 +85,8 @@ interface SyncContextType {
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
   resolveFirstSyncChoice: (choice: SyncChoice) => void;
+  /** What an answer to either question sets off, while the screens still have no database. */
+  answering: "sign-out" | "prepare" | null;
 }
 
 interface ReplaceOptions {
@@ -171,6 +174,7 @@ const SyncContext = createContext<SyncContextType>({
   resolveReconciliation: () => {},
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
+  answering: null,
 });
 
 export function useSync() {
@@ -200,6 +204,9 @@ export function SyncProvider({
   const userDb = useUserDb();
   const userDbRef = useRef(userDb);
   userDbRef.current = userDb;
+  const { dictDb, triggerBackgroundDownloads } = useDatabase();
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const isRealUser = userId !== "local" && isSyncEnabled();
   const [syncStatus, setSyncStatus] = useState<SyncContextType["syncStatus"]>(
     isRealUser ? "idle" : "disabled",
@@ -215,6 +222,7 @@ export function SyncProvider({
   const [accountChecks, setAccountChecks] = useState(0);
   const checkFailedRef = useRef(false);
   const [needsFirstSyncChoice, setNeedsFirstSyncChoice] = useState(false);
+  const [answering, setAnswering] = useState<SyncContextType["answering"]>(null);
   // The database found to hold this account's data. Until then the screens get none:
   // what they showed and wrote could be another account's.
   const [settledDb, setSettledDb] = useState<typeof userDb>(null);
@@ -400,6 +408,7 @@ export function SyncProvider({
         setUnsentChanges(unsent);
         setNeedsReconciliation(true);
       }
+      setAnswering(null);
       if (!checkFailedRef.current) return;
       checkFailedRef.current = false;
       setSyncStatus("idle");
@@ -409,6 +418,7 @@ export function SyncProvider({
       if (cancelled || isClosedUserDbConnectionError(err)) return;
       if (!checkFailedRef.current) captureException(err, { tags: { type: "account_switch" } });
       checkFailedRef.current = true;
+      setAnswering(null);
       setSyncStatus("error");
       setLastError(err instanceof Error ? err.message : String(err));
       // The screens get no database before this has worked. There may be room again soon.
@@ -426,9 +436,11 @@ export function SyncProvider({
       // The session can end while the question is on screen.
       if (!mountedRef.current) return;
       setNeedsReconciliation(false);
+      setAnswering(proceed ? "prepare" : "sign-out");
       try {
         if (!proceed) {
-          await onSignOut?.();
+          // Clerk waits for its server without end.
+          if (onSignOut) await withLimit(onSignOut(), CONNECT_LIMIT_MS);
           return;
         }
         // Not the database of the render that asked: it may be closed by now.
@@ -437,6 +449,7 @@ export function SyncProvider({
         await changeDataOwner(db, userId, wipeAccountData);
         await hydrateUserStores(db);
         setSettledDb(db);
+        setAnswering(null);
       } catch (err) {
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
@@ -454,6 +467,7 @@ export function SyncProvider({
     async (choice: SyncChoice) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
+      setAnswering("prepare");
       try {
         if (choice === "use-cloud") await requireCloud();
         await changeDataOwner(userDb, userId, async (tx) => {
@@ -463,6 +477,7 @@ export function SyncProvider({
         });
         if (choice === "use-cloud") await hydrateUserStores(userDb);
         setSettledDb(userDb);
+        setAnswering(null);
       } catch (err) {
         if (!mountedRef.current) return;
         if (!isNetworkError((err as Error).cause))
@@ -470,6 +485,7 @@ export function SyncProvider({
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
+        setAnswering(null);
       }
     },
     [userId, userDb, requireCloud],
@@ -742,6 +758,12 @@ export function SyncProvider({
           beforeClearing,
           onProgress: setSyncProgress,
           onLabel: setSyncLabel,
+          onCardsPulled: async () => {
+            if (dictDbRef.current)
+              await addStudiedWords(userDb, dictDbRef.current).catch((err) =>
+                console.warn("[SyncProvider] Adding studied words to the lists failed:", err),
+              );
+          },
           onPullApplied: async (pulledRows) => {
             pulledRowsAppliedDuringSync = pulledRows;
             setLastPullAt(new Date().toISOString());
@@ -839,7 +861,6 @@ export function SyncProvider({
 
   // Start background downloads (audio, extended DB) after initial sync completes.
   // This ensures sync data is available before large downloads begin.
-  const { triggerBackgroundDownloads } = useDatabase();
   const bgDownloadsTriggered = useRef(false);
 
   useEffect(() => {
@@ -884,6 +905,7 @@ export function SyncProvider({
         resolveReconciliation,
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
+        answering,
       }}
     >
       {/* The screens start afresh after the wait, as they do after a sign-in. */}
