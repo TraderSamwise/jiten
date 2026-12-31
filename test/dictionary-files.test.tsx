@@ -938,6 +938,37 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         ]);
       });
 
+      it("lets the others go on once it is there, if there is Wi-Fi by then", async () => {
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        device.whileDownloading = () =>
+          device.downloads.at(-1) === FILES.course ? held : Promise.resolve();
+        await askForIt();
+        await waitFor(() => expect(device.downloads).toEqual([FILES.course]));
+        device.onWifi = true;
+        // Answered once the course is there, or two would load the same mock at once, which
+        // gives one of them the real module.
+        let answer = () => {};
+        device.askedForNetwork = new Promise((resolve) => (answer = resolve));
+        await comeBack();
+        await act(async () => release());
+        await waitFor(() => expect(shown.current.course).not.toBeNull());
+        await settle();
+        await act(async () => answer());
+        await waitFor(() => expect(jobs().extended).toBe("ready"));
+        expect(device.downloads.filter((file) => file === FILES.course)).toHaveLength(1);
+        expect(device.downloads).toContain(FILES.audio);
+      });
+
+      it("says so if the phone has no room for it", async () => {
+        device.free = 0;
+        await askForIt();
+        await waitFor(() => expect(jobs().course).toBe("error"));
+        await waitFor(() =>
+          expect(device.alerts).toEqual([expect.stringMatching(/room for: Course/)]),
+        );
+      });
+
       it("is tried again after a download that broke off, also on the return to the app", async () => {
         const bytes = device.served[FILES.course];
         device.served[FILES.course] = bytes.subarray(0, 5000);
