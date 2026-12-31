@@ -130,12 +130,28 @@ function isWordAcross(before: string, kindOf: KindOf): boolean {
   return across !== null && across !== "rare";
 }
 
+/** The surname, but not all over a place, 秋田中, 成田中 and 早稲田中. */
+const TANAKA = /(?<![秋成羽神町蒲稲反])田中$/;
+/** Frequent names in 中 and 月 that are in no word. Not 川中 and 谷中, as 隅田川 and 世田谷 are in none either. */
+const NAME_IN_NO_WORD = /(?:[竹畑浜濱畠里弘広廣安]中|[美菜奈沙紗香結優柚彩咲夏若]月)$/;
+
+/**
+ * Whether two kanji that are in no word together are a name: 広末 alone, 竹中 and 美月 behind other kanji if no word ends
+ * in front of the last one, 授業中, and 田中, though 下田 is a word in 部下田中. A noun may be in no word too, 合唱祭中.
+ */
+function isNameInNoWord(before: string, kindOf: KindOf): boolean {
+  if (TWO_KANJI.test(before) || TANAKA.test(before)) return true;
+  const inFront = wordsInFrontOfKanji(before.slice(0, -1));
+  const endsWord = inFront.some((word) => word.length > 1 && kindOf(word) !== null);
+  return NAME_IN_NO_WORD.test(before) && !endsWord;
+}
+
 /**
  * Whether a name ends like a time: two kanji that are in no word together, 田中, or in one that is not common, 山中 and
  * 越前. 正月, 元日 and 食後 are common, and so are three names.
  */
 function isNameLikeTime(before: string, word: string, kindOf: KindOf): boolean {
-  if (word.length === 1) return /[中日月秋末]/.test(word) && TWO_KANJI.test(before);
+  if (word.length === 1) return /[中日月秋末]/.test(word) && isNameInNoWord(before, kindOf);
   if (!/^\p{Script=Han}[中日月秋前後末]$/u.test(word) || isWordAcross(before, kindOf)) return false;
   return kindOf(word) === "rare" || /^(?:望月|野中|朝日)$/.test(word);
 }

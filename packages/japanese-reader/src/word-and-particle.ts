@@ -104,8 +104,9 @@ const SEVERAL_INSIDE_CLAUSE = new Set(
 const ADVERBS_IN_NI = new Set(["ことに", "時に", "ときに", "時には", "ときには"]);
 /** They are one word behind these too: 月夜はことに低い, 彼は時に笑う and 彼女時には怒る. */
 const BEFORE_ADVERB = /(?:[はがにもでを僕俺私彼]|彼女|しかし|そして|また)$/;
-/** 時には behind these too: だから時には and 笑って時には, not 行く時には and いざって時には, and not 行かないってことに. */
-const BEFORE_TOKI_NI_HA = /(?:から|けれ?ど|だって|ながら|[しるかな]く|(?<![ぁ-ゖ]っ)て|[ただ]り)$/;
+/** 時には behind these too: だから時には and わらって時には, not 行く時には and いざって時には, and not 行かないってことに. */
+const BEFORE_TOKI_NI_HA =
+  /(?:から|けれ?ど|だって|ながら|[しるかな]く|(?<!(?:[いうただるざぞん]|[㐀-鿿][くぐすつぬぶむ])っ)て|[ただ]り)$/;
 
 /** Phrases that are several words by what stands around them: whether they are so between `before` and `after`. */
 const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string) => boolean>> = {
@@ -124,9 +125,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
-  // 何と言いますか, and not 何と美しい, 何といい天気 and 何と申し込みが.
+  // 何と言いますか, and not 何と美しい, 何といい天気, 何と書類が and 何と申し込みが.
   何と: (_, after) =>
-    /^(?!(?:言|い)っても|言[葉語]|申し?込)(?:[言云仰呼読申書]|答(?!え[がはもの])|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
+    /^(?!(?:言|い)っても|申し込)(?:[言云仰呼読申書](?=[ぁ-ゖ])|答(?!え[がはもの])|お(?:っしゃ|礼)|い(?:いま|いた[いく]|う|え|っ[たて]|わ)|する|し[たて])/.test(
       after,
     ),
   // お忙しいところを, 遠いところを and 寒いところをわざわざ are one.
@@ -150,9 +151,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
 };
 const GOES_ON_AFTER_KITE =
   /^(?:い(?:る|た|な[いか]|ま[すし])|から|も(?:[いらよ]|$)|く(?:れ|だ)|下さ|ほし|欲し)/;
-/** ている, てくる and ていく, and not 言う, いただく, いくら, 来年 and 行う. */
+/** ている, てくる and ていく, and not 言う, いただく, いくら, くれぐれも, 来年 and 行う. */
 const GOES_ON_AS_VERB =
-  /^(?:い(?:る|た(?!だ)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く(?![らつ]))|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ)|き(?:た|て|ま[しす])|来[たてるれなまらよ])/;
+  /^(?:い(?:る|た(?!だ|ずら)|な[いか]|ま(?:す|せん|し[たて])|れ[ばる]|け|く(?![らつ]))|ゆ[くけき]|行[かきくけこ]|く(?:る(?!ま)|れ(?!ぐれ))|き(?:た(?!い)|て|ま[しす])|来[たてるれなまらよ])/;
 
 export function isSeveralWordsSomewhere(word: string): boolean {
   return (
@@ -377,13 +378,13 @@ function beginsOnSecondLetter(text: string, start: number, end: number): boolean
 
 /**
  * Everyday words that a phrase seems to end in: 何で in 何|ですか, にも in に|もっと, これはと in これは|とても, にしても in
- * に|して|もらう, ことので in ことの|できる, しかも in しか|もたない, まいとし in まい|とした and ではないか in ではない|かもしれない.
+ * に|して|もらう, ことので in ことの|できる, しかも in しか|もたない, まいとし in 泣くまい|とした and ではないか in ではない|かもしれない.
  */
 const WORD_THAT_IS_CUT = new RegExp(
   "(?<=[にでをはがともへ])もっと|(?<=[でとに])もう(?=[一１少]|ひと|すこ|すぐ|い[いっ]|[0-9０-９]|だめ|\\p{Script=Han})|" +
     "(?<!ま)で(?:す(?=[かがよけの]|ね(?![ちてるた])|[^\\p{L}]|$)|しょう(?!ゆ|が(?:な[いかく]|ね[えぇー]|[をや焼])|も[なね])|した(?=[かがねよ]|けど|[^\\p{L}]|$))|" +
     "(?<=[はもが])とても|(?<=[てで])もら[わいうえおっ]|(?<=[のがは])でき[るなたまれてず]|" +
-    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=まい)とし(?:て|た(?!くさ|のし))|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]",
+    "(?<=しか)も(?:た[なず]|って[いな]|ら[わえっ])|(?<=(?:[ぁ-ゖ](?<![はがもにでのをとへや])|[見出来得寝居似])まい)とし(?:[たて]|ながら|まし)|(?<=ない)かも(?:しれ|知れ)|(?<=ちょっと)見[せたてるなれ]",
   "uy",
 );
 const LONGEST_CUT = 5;
