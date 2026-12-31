@@ -4498,7 +4498,7 @@ Of all places in the texts where the lookup can come to a spelling on the list:
 
 | text                   | characters | places that change |  taps |
 | ---------------------- | ---------: | -----------------: | ----: |
-| Bocchan                |     40,000 |                  5 |    16 |
+| Bocchan                |     40,000 |                  5 |    17 |
 | Older books of Aozora  |  4,973,003 |                672 | 2,253 |
 | Tatoeba, all sentences |  4,742,127 |                  3 |    10 |
 
@@ -4506,7 +4506,7 @@ Of all places in the texts where the lookup can come to a spelling on the list:
   same texts, so new ones will do a little worse. The places in Bocchan and Tatoeba were read one by one, and of the others some 300.
 - All five of Bocchan are better: 恐しい twice, 澄した, 染った and 伸して. So are two of Tatoeba, 教った and 待ち暮した; the third is 集る.
 - `yarn sweep:render` has 5 of 100 chunks changed, and `yarn check:tap-consistency` stays at 98.9% in automatic mode.
-- A tap takes as long as before, 9.4 ms and 9.5 in the middle for Bocchan and 5.4 and 5.3 for Tatoeba.
+- A tap takes as long as before, 7.1 ms in the middle for Bocchan and 5.5 for Tatoeba.
 - A reader who had not seen the list wrote 780 sentences. The first version failed at 照された, 重り, 開始って and 10％減した;
   each has a rule above and a test.
 
