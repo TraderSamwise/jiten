@@ -7,14 +7,14 @@ import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ReducedMotionConfig, ReduceMotion } from "react-native-reanimated";
-import { AuthProvider, useAuth } from "@/lib/auth";
+import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
-import { SyncProvider, useSync } from "@/db/sync-provider";
+import { SyncProvider, useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { AiConsent } from "@/components/AiConsent";
 import { AssociationBackfill } from "@/components/AssociationBackfill";
@@ -23,7 +23,7 @@ import { KeyboardDismissView } from "@/components/KeyboardDismissView";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { useThemeEffect } from "@/lib/theme-effect";
 import { confirm } from "@/lib/confirm";
-import { initSentry, setSentryUser, captureException } from "@/lib/sentry";
+import { initSentry, captureException } from "@/lib/sentry";
 
 import "../global.css";
 
@@ -45,8 +45,8 @@ function ReconciliationCheck() {
     prompted.current = true;
 
     const question = hasUnsentChanges
-      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync. Continue?"
-      : "This device has data from a different account. Signing in will replace local data with your cloud data. Continue?";
+      ? "This device has data from a different account, and some of its changes may not have been uploaded. If you continue, they will be lost. To keep them, cancel and sign in to that account again so it can sync, or cancel and export your data in Settings first. Continue?"
+      : "This device has data from a different account. Signing in will replace local data with your cloud data. To keep a copy, cancel and export your data in Settings first. Continue?";
     // One dialog for both: on Android a second one would close the first.
     confirm("Different account", switchError ? `${switchError}\n\n${question}` : question).then(
       (proceed) => {
@@ -62,10 +62,22 @@ function ReconciliationCheck() {
 function FirstSyncCheck() {
   const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
 
+  // A new account's cloud is empty, so one wrong tap could take all there is.
+  const choose = async (choice: SyncChoice) => {
+    const isSure =
+      choice === "merge" ||
+      (await confirm(
+        "Delete the data on this device?",
+        "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
+      ));
+    if (isSure) resolveFirstSyncChoice(choice);
+    return isSure;
+  };
+
   return (
     <SyncChoiceModal
       visible={needsFirstSyncChoice}
-      onChoice={resolveFirstSyncChoice}
+      onChoice={choose}
       description={switchError ? `${switchError}\n\nPlease choose again.` : undefined}
     />
   );
@@ -94,6 +106,7 @@ function LeaveAuthScreen() {
 
 function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useAuth();
+  const isAccountConfirmed = useIsAccountConfirmed();
   const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
@@ -109,9 +122,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isLoaded) {
       setRecoverySignedIn(!!isSignedIn);
-      setSentryUser(userId ?? null);
     }
-  }, [isLoaded, isSignedIn, userId]);
+  }, [isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || !isLoaded) return;
@@ -131,7 +143,12 @@ function AppShell({ children }: { children: React.ReactNode }) {
       <DictDownloadGate>
         {/* Everything below holds one account's data, so none of it outlives the account. */}
         <UserDatabaseProvider key={effectiveUserId} userId={effectiveUserId}>
-          <SyncProvider userId={effectiveUserId} onSignOut={signOut} getToken={getToken}>
+          <SyncProvider
+            userId={effectiveUserId}
+            isAccountConfirmed={isAccountConfirmed}
+            onSignOut={signOut}
+            getToken={getToken}
+          >
             <ReconciliationCheck />
             <FirstSyncCheck />
             <AssociationBackfill />

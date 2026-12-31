@@ -63,6 +63,7 @@ import {
   takeDatabase,
 } from "./web-lock";
 import { announce } from "@/lib/announce";
+import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 import { isFeatureOn, useFeature } from "@/stores/flags";
@@ -723,7 +724,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const detail = err instanceof Error ? err.message : String(err);
       show({
         state: "error",
-        message: `Could not reach dictionary server: ${detail}`,
+        message:
+          err instanceof RefusedError ? detail : `Could not reach dictionary server: ${detail}`,
       });
     }
     setIsReady(true);

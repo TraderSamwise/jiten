@@ -174,7 +174,16 @@ const start = (children?: React.ReactNode) =>
       <Probe>{children}</Probe>
     </DatabaseProvider>,
   );
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+/** A while, and until the browser's database has had nothing to do for some turns. */
+const settle = () =>
+  act(async () => {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await pause(60);
+    for (let idle = 0; idle < 5; idle++) {
+      await pause(0);
+      if (ModelIndexedDb.underWay > 0) idle = -1;
+    }
+  });
 const jobs = () =>
   Object.fromEntries(shown.current.backgroundStatus.map(({ key, state }) => [key, state]));
 
@@ -188,6 +197,7 @@ beforeEach(async () => {
   device.whileDownloading = async () => {};
   device.root = fs.mkdtempSync(path.join(tmpdir(), "dictionary-files-"));
   device.reloads = 0;
+  device.refusals = [];
   device.served = Object.fromEntries(
     Object.entries(FILES).map(([key, file]) => [file, databaseBytes(`new ${key}`)]),
   );
@@ -198,6 +208,8 @@ beforeEach(async () => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
       device.downloads.push(file);
+      const status = device.refusals.shift();
+      if (status) return new Response("Too many requests", { status });
       const bytes = new Uint8Array(device.served[file]);
       const body = new ReadableStream({
         start(controller) {
@@ -474,6 +486,7 @@ function opensWithoutTheNetwork(
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe(label));
     expect(isShown()).toBe(true);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
   });
 
   it("downloads in the background by a list that comes late", async () => {
@@ -598,13 +611,84 @@ function opensWithoutTheNetwork(
     cleanup();
     startApp();
     await waitFor(async () => expect((await labels()).dict).toBe("new mini"));
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+  });
+
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+  it("asks for a file again that is refused, but not twice at once", async () => {
+    await AsyncStorage.removeItem("strokes-db-version");
+    device.refusals = [429, 403];
+    fakeTimers();
+    try {
+      startApp();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.downloads).toHaveLength(1));
+      await comeBack();
+      expect(device.downloads).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(jobs().strokes).toBe("ready"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(device.downloads).toEqual(Array(3).fill(FILES.strokes));
+    expect((await labels()).strokes).toBe("new strokes");
   });
 
   describe("on a first start", () => {
     beforeEach(() => AsyncStorage.removeItem("dict-db-version"));
     afterEach(() => void vi.useRealTimers());
-    const fakeTimers = () =>
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+
+    /** Refuses the list so many times. Tells how often it was asked for. */
+    function refuseTheList(times: number) {
+      const real = fetch;
+      const asked = vi.fn();
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (!url.endsWith(".json")) return real(url);
+        asked();
+        return asked.mock.calls.length > times
+          ? real(url)
+          : new Response("You have triggered a rate limit", { status: 429 });
+      });
+      return asked;
+    }
+
+    it("asks again for a list that is refused", async () => {
+      fakeTimers();
+      const asked = refuseTheList(2);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      expect(asked).toHaveBeenCalledTimes(3);
+    });
+
+    it("says why there is no list after the third time, and asks on Retry", async () => {
+      fakeTimers();
+      const asked = refuseTheList(3);
+      startApp();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(asked).toHaveBeenCalledTimes(3);
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    });
+
+    it("says why there is no dictionary after the third time, and has it on Retry", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      device.refusals = [429, 503, 403];
+      fakeTimers();
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await screen.findByText(/^The dictionary server has too much to do just now/);
+      expect(device.downloads).toEqual(Array(3).fill(FILES.mini));
+      fireEvent.click(screen.getByText("Retry"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect((await labels()).dict).toBe("new mini");
+      await settle();
+    });
 
     it.each([
       ["the network never answers", SILENT],
@@ -658,8 +742,12 @@ function opensWithoutTheNetwork(
       await act(async () => list());
       await comeBack();
       expect(shown.current.downloadStatus.state).toBe("downloading");
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
       await act(async () => arrive());
       await waitFor(() => expect(isShown()).toBe(true));
+      // The rest would go on into the next test, and store the full dictionary there.
+      await waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
       expect(device.downloads.filter((file) => file === FILES.mini)).toHaveLength(1);
     });
   });
@@ -1048,6 +1136,15 @@ class ModelIndexedDb {
   room = Infinity;
   /** Ends the next writes with these. */
   failures: DOMException[] = [];
+  /** Requests and transactions that have not ended. */
+  static underWay = 0;
+  private later(end: () => void) {
+    ModelIndexedDb.underWay++;
+    setTimeout(() => {
+      ModelIndexedDb.underWay--;
+      end();
+    });
+  }
 
   size = (values = this.values) =>
     [...values.values()].reduce<number>(
@@ -1063,31 +1160,43 @@ class ModelIndexedDb {
 
   private answer(result: unknown) {
     const request: Props = { result };
-    setTimeout(() => request.onsuccess?.());
+    this.later(() => request.onsuccess?.());
     return request;
   }
 
+  /**
+   * What it changes is done as it ends, to what is there by then: with a copy from its beginning
+   * put back, one that only read would undo what another has stored meanwhile.
+   */
   private transaction(writes: boolean) {
     const next = new Map(this.values);
+    const changes: ((values: Map<string, unknown>) => void)[] = [];
+    const change = (each: (values: Map<string, unknown>) => void) => {
+      each(next);
+      changes.push(each);
+    };
     const tx: Props = { error: null, abort: () => (aborted = true) };
     let aborted = false;
     const store = {
       get: (key: string) => this.answer(next.get(key)),
-      put: (value: unknown, key: string) => void next.set(key, value),
-      delete: (key: string | { lower: string; upper: string }) => {
-        for (const each of [...next.keys()])
-          if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
-            next.delete(each);
-      },
-      clear: () => next.clear(),
+      put: (value: unknown, key: string) => change((values) => values.set(key, value)),
+      delete: (key: string | { lower: string; upper: string }) =>
+        change((values) => {
+          for (const each of [...values.keys()])
+            if (typeof key === "string" ? each === key : each >= key.lower && each <= key.upper)
+              values.delete(each);
+        }),
+      clear: () => change((values) => values.clear()),
     };
-    setTimeout(() => {
+    this.later(() => {
       if (aborted) return tx.onabort?.();
       if (!writes) return tx.oncomplete?.();
       const failure = writes ? this.failures.shift() : undefined;
-      if (!failure && this.size(next) <= this.room) {
+      const after = new Map(this.values);
+      for (const each of changes) each(after);
+      if (!failure && this.size(after) <= this.room) {
         this.values.clear();
-        next.forEach((value, key) => this.values.set(key, value));
+        after.forEach((value, key) => this.values.set(key, value));
         return tx.oncomplete?.();
       }
       // A request that fails ends the transaction, which has no error of its own until then.

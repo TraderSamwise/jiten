@@ -33,12 +33,12 @@ const word = ({ matchedText, entries: [top] }: LookupResult) =>
   top ? `${matchedText} ${top.kana[0].text}` : `${matchedText} (a name)`;
 
 /** The words that a tap finds on each character in brackets, once each. */
-async function taps(sentence: string, lookup = smartLookupWithOffset) {
+async function taps(sentence: string, lookup = smartLookupWithOffset, words = wrap(dict!)) {
   const [before, part] = sentence.split(/[[\]]/);
   const text = sentence.replace(/[[\]]/g, "");
   const found = new Set<string>();
   for (let i = 0; i < part.length; i++) {
-    const [top] = await lookup(text, before.length + i, wrap(dict!), wrap(ext!));
+    const [top] = await lookup(text, before.length + i, words, wrap(ext!));
     found.add(word(top));
   }
   return [...found];
@@ -94,7 +94,7 @@ describe("several words in kana that the dictionary has as one", () => {
     expect(withoutWordAndParticle("殊に", [entry], () => [])).toEqual([entry]);
     expect(withoutWordAndParticle("ほうが", [entry], () => [])).toEqual([]);
     expect(mayBeSeveralWords("ことに")).toBe(true);
-    for (const text of ["ことにする", "からだ", "のうち", "もっとも"]) {
+    for (const text of ["ことにする", "あたま", "のうち", "もっとも"]) {
       expect(mayBeSeveralWords(text)).toBe(false);
     }
   });
@@ -426,6 +426,180 @@ describe("several words in kana that the dictionary has as one", () => {
   });
 });
 
+describe("phrases that only seem to stand there (JTN-290)", () => {
+  const isSeveral = (marked: string) => {
+    const [before, word, after] = marked.split(/[[\]]/);
+    return isSeveralWordsHere(word, before, after);
+  };
+  it.each([
+    "昼は[何を]食べよう。",
+    "[何と]言いますか。",
+    "この字は[何と]読むの。",
+    "ずっと[について]くれた。",
+    "雨が降る[ときには]寝る。",
+    "海に行く[時には]帽子をかぶる。",
+    "いざって[時には]頼りになる。",
+    "ここぞって[時には]頼りになる。",
+    "今日は休むって[時には]連絡してね。",
+    "知らなかったって[ことに]気づいた。",
+    "当たり前だって[ことに]気づいた。",
+    "出かけようって[時に]雨が降ってきた。",
+    "これ[なんです]か。",
+    "席[について]くれ。",
+    "疲れた[からだ]と思う。",
+    "７[時には]帰る。",
+    "[本の]値段は高い。",
+    "寝ている[ところを]見た。",
+    "時間がない[からだ]。",
+    "電話は母[からだ]った。",
+    "[その実]験は失敗だ。",
+    "お金[をもって]いる。",
+    "シャツ[について]いる。",
+    "静かな[所が]いい。",
+    "どれでも[いいから]選べ。",
+    "結婚した[ということは]本当だ。",
+  ])("%s is several words", (marked) => expect(isSeveral(marked)).toBe(true));
+
+  it.each([
+    "「[何を]！」",
+    "「[何を]、生意気な」",
+    "[何と]美しい。",
+    "[時には]失敗する。",
+    "彼は[時には]笑う。",
+    "彼女[時には]怒る。",
+    "[本の]少し待って。",
+    "[何と]いっても彼が一番だ。",
+    "私の父も[なんです]。",
+    "遠い[ところを]ありがとう。",
+    "お忙しい[ところを]すみません。",
+    "弱い[からだ]を鍛える。",
+    "[その実]、彼は弱い。",
+    "書面[をもって]知らせる。",
+    "それ[について]話す。",
+    "[所が]、雨が降った。",
+    "だから[時には]休もう。",
+    "まじめな人だけど[時には]冗談も言う。",
+    "誰だって[時には]泣きたくなる。",
+    "厳しく[時には]優しく教える。",
+    "明るく[時には]厳しい先生だ。",
+    "泣いて笑って[時には]喧嘩もした。",
+    "笑ったり[時には]泣いたりした。",
+    "とにかく[いいから]座って。",
+    "雨の[ところを]ご苦労さまです。",
+    "寒い[ところを]待たせてごめんね。",
+    "[何と]答えが全部同じだった。",
+    "わらって[時には]おこる。",
+    "[何と]書類が多いことか。",
+    "この件[について]くれぐれも口外しないで。",
+    "安全性[について]いたずらに不安をあおる。",
+    "この件[について]きちんと話す。",
+    "母はとてもおしゃれ[なんです]。",
+    "欲しいのはこれ[なんです]。",
+    "寒い[ところを]わざわざありがとう。",
+    "忙しい[ところを]悪いね。",
+    "暑い[ところを]お越しくださり感謝します。",
+    "[何と]いい天気だろう。",
+    "[何と]申し込みが千件も来た。",
+    "[何と]言葉を失うほどだ。",
+    "計画[について]来期の予算を決める。",
+    "費用[について]いくらか補助が出る。",
+    "本日[をもって]来店ポイントを終了します。",
+    "[その実]中身は空っぽだ。",
+    "弱い[からだ]と心を鍛える。",
+    "疲れている[からだ]を休める。",
+  ])("%s is one", (marked) => expect(isSeveral(marked)).toBe(false));
+
+  describe.skipIf(!hasBothDbs)("in the dictionary", () => {
+    it.each([
+      ["これは[何]ですか。", "何 なに"],
+      ["箱の中身は[何]でしょうか。", "何 なに"],
+      ["若い人[に]もっとください。", "に に"],
+      ["泣く[ま]いとした。", "まい まい"],
+      ["誰にも見られ[ま]いとして隠れた。", "まい まい"],
+      ["信じ[ま]いとして黙った。", "まい まい"],
+      ["これは[と]ても大きい。", "とても とても"],
+      ["一週間[しか]もたない。", "しか しか"],
+      ["買い物をし[に]行く。", "に に"],
+      ["この本は理解[し]にくい。", "しにくい しにくい"],
+      ["留守[だ]し、寝る。", "だ だ"],
+      ["[木]の下で寝る。", "木 き"],
+      ["車[の]なかで寝る。", "の の"],
+      ["[何]と言いますか。", "何 なに"],
+      ["シャツ[に]ついている。", "に に"],
+      ["疲れている[か]らだ。", "から から"],
+      ["道に迷っている[か]に見えた。", "か か"],
+      ["敵もそう思っている[か]も知れん。", "か か"],
+      ["ここにいる[か]らいい。", "から から"],
+    ])("%s is %s", async (sentence, expected) => {
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+        expect(await taps(sentence, lookup)).toEqual([expected]);
+    });
+
+    it.each([
+      ["[何で]そんなことを言うの。", "何で なんで"],
+      ["[時には]失敗する。", "時には ときには"],
+      ["それ[について]話す。", "について について"],
+      ["何かの役[にも]立つ。", "にも にも"],
+      ["[なんで]しょうゆをかけるの。", "なんで なんで"],
+      ["[それで]しょうがなく帰った。", "それで それで"],
+      ["[まいとし]たくさんの人が来る。", "まいとし まいとし"],
+      ["おばあさんに[まいとし]てがみを送る。", "まいとし まいとし"],
+      ["疲れている[かもしれない]。", "かもしれない かもしれない"],
+      ["池にいる[かえる]を見た。", "かえる かえる"],
+      ["港にいる[かもめ]を撮った。", "かもめ カモメ"],
+      ["屋根にいる[からす]がうるさい。", "からす カラス"],
+      ["岩の下にいる[かに]をつかまえた。", "かに かに"],
+      ["売っている[からい]カレーを食べた。", "からい からい"],
+      ["煮干[だし]、みそ、豆腐を用意する。", "だし だし"],
+      ["和風[だし]、しょうゆを混ぜる。", "だし だし"],
+    ])("%s stays %s", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual([expected]);
+    });
+
+    it("has き over 木 in 木の下, and not このした", async () => {
+      expect(await furigana("木の下で寝る。")).toEqual(["き", "した", "ね"]);
+    });
+  });
+});
+
+describe.skipIf(!hasBothDbs)("もの behind a count is も and の (JTN-296)", () => {
+  it.each([
+    "５０人[も]の乗客が死んだ。",
+    "何十[も]の家が焼けた。",
+    "４０％[も]の生徒が進学する。",
+    "２億１６００万丁[も]の鉄砲がある。",
+    "１．５Ｋｍ[も]の長さになる。",
+    "何百万ドル[も]の損失だ。",
+    "１ヶ月以上[も]の間、病気だった。",
+    "２００本[も]の木がある。",
+    "三つ[も]の疑問がある。",
+    "何百年[も]のあいだ続いた。",
+    "数千[も]のアメリカ人が来た。",
+    "十二か国[も]の代表が集まった。",
+    "三時間半[も]の長い会議だった。",
+  ])("%s", async (sentence) => {
+    for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+      expect(await taps(sentence, lookup)).toEqual(["も も"]);
+  });
+
+  it.each([
+    ["彼の車は２年[もの]だ。", "もの もの"],
+    ["これは何年[もの]？", "もの もの"],
+    ["この歌劇は５幕[もの]です。", "もの もの"],
+    ["百円[もの]を買う。", "もの もの"],
+    ["二十年[もの]のウイスキーを開けた。", "もの もの"],
+    ["あの二人[ものの]五分で仲直りした。", "ものの ものの"],
+    ["子ども二人[ものの]数分で平らげた。", "ものの ものの"],
+    ["荷物を二人[ものの]半時間で片づけた。", "ものの ものの"],
+    ["読んだ[ものの]わからない。", "ものの ものの"],
+    ["誰一人[もの]は言わない。", "もの もの"],
+    ["正体は[何もの]一人知らない。", "何もの なにもの"],
+    ["大切な[もの]一つを選ぶ。", "もの もの"],
+  ])("%s stays %s", async (sentence, expected) => {
+    expect(await taps(sentence)).toEqual([expected]);
+  });
+});
+
 describe("今日は is きょう and は, and only as a clause of its own the greeting", () => {
   it.each([
     ["。", false],
@@ -597,6 +771,81 @@ describe.skipIf(!hasBothDbs)(
       ["こうした行って参る。", ["い", "まい"]],
     ])("%s", async (text, expected) => {
       expect(await furigana(text)).toEqual(expected);
+    });
+  },
+);
+
+describe.skipIf(!hasBothDbs)(
+  "no word reaches from the side into ところ, おかげ, という or いいから",
+  () => {
+    it.each([
+      ["あぶない[とこ]ろを助けてもらった。", "ところ ところ"],
+      ["準備をしていない[とこ]ろを襲われた。", "ところ ところ"],
+      ["おもしろい[とこ]ろが好きだ。", "ところ ところ"],
+      ["静か[な]ところに住む。", "な だ"],
+      ["みんなの[おかげで]す。", "おかげで おかげで"],
+      ["あなたの[おかげ]だ。", "おかげ おかげ"],
+      ["再会できた[という]ことは、嬉しい。", "という という"],
+      ["これは[なん]ですか。", "なん なん"],
+      ["これは[なん]でしょう。", "なん なん"],
+      ["どうすれば[いい]の。", "いい いい"],
+      ["連絡してくれればいい[から]。", "から から"],
+      ["時間がある[とき]には読む。", "とき とき"],
+      ["村のなか[まで]見た。", "まで まで"],
+      ["続ければいいだけだ[し]。", "し し"],
+      ["わいだんするくらい[だ]し。", "だ だ"],
+      ["ジャケット[に]ついている。", "に に"],
+      ["クラスのもの[に]ついていけない。", "に に"],
+      ["もう追いつかない[か]もしれぬ。", "か か"],
+      ["もう来ない[かもしれない]。", "かもしれない かもしれない"],
+      ["もう[それ]で十分だ。", "それ それ"],
+      ["[それで]すっかり忘れていた。", "それで それで"],
+      ["[おととい]うちに来た。", "おととい おととい"],
+      ["[ふとい]うどんが好きだ。", "ふとい ふとい"],
+      ["とうふ[という]食べ物だ。", "という という"],
+      ["[てくだ]さえ通じない。", "てくだ てくだ"],
+      ["ここに[きて]ください。", "きて くる"],
+      ["ここに[きて]くださりありがとう。", "きて くる"],
+      ["そふ[という]人だ。", "という という"],
+      ["母が[ある]ときこう言った。", "あるとき あるとき"],
+      ["おか[げん]はいかがですか。", "かげん かげん"],
+      ["痛みも[う]そのように消えた。", "うそのよう うそのよう"],
+      ["とにかく[それ]は嫌だ。", "それ それ"],
+      ["今頃はもう[ここ]にいるはずだ。", "ここ ここ"],
+      ["これは誰の[おかげ]なのですか。", "おかげ おかげ"],
+      ["家を出た[とき]には、雨だった。", "とき とき"],
+      ["クリスマスまでもう[すぐ]です。", "もうすぐ もうすぐ"],
+      ["えっ、[なん]ですって。", "なん なん"],
+      ["[あるとき]、旅人が来た。", "あるとき あるとき"],
+      ["[いとこ]が来た。", "いとこ いとこ"],
+      ["その[いとこ]を見た。", "いとこ いとこ"],
+      ["[ひところ]より寒い。", "ひところ ひところ"],
+      ["早く[しね]！", "しね しぬ"],
+    ])("%s is %s", async (sentence, expected) => {
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+        expect(await taps(sentence, lookup)).toEqual([expected]);
+    });
+
+    /** The small dictionary, which a new user starts with, has おかげで and not おかげ. */
+    it("おかげです is おかげで also without the word おかげ", async () => {
+      const whole = wrap(dict!);
+      const without = (params: unknown[] = []) =>
+        params.map((one) => (one === "おかげ" ? "" : one));
+      const small: typeof whole = {
+        getAllAsync: (sql, params) => whole.getAllAsync(sql, without(params)),
+        getFirstAsync: (sql, params) => whole.getFirstAsync(sql, without(params)),
+      };
+      for (const lookup of [smartLookupWithOffset, autoLookupWithOffset])
+        for (const sentence of ["みんなの[おかげで]す。", "あなたの[おかげで]した。"])
+          expect((await taps(sentence, lookup, small))[0]).toMatch(/^おかげで/);
+    });
+
+    it.each([
+      ["もう仕事[だしね]。", ["だ だ", "し し", "ね ね"]],
+      ["友達[だしね]！", ["だ だ", "し し", "ね ね"]],
+      ["今日は忙しい[しね]。", ["し し", "ね ね"]],
+    ])("%s has no しね", async (sentence, expected) => {
+      expect(await taps(sentence)).toEqual(expected);
     });
   },
 );

@@ -11,6 +11,7 @@ import {
 } from "./install-db-file";
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
+import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 import { withLimit } from "@/lib/with-limit";
 
 /** With an `update` it is about one that is offered beside the dictionary in use. */
@@ -106,13 +107,18 @@ const MANIFEST_LIMIT_MS = 15_000;
 
 export async function fetchManifest(): Promise<DictManifest> {
   const manifestUrl = env.DICT_MANIFEST_URL;
-  const request = new AbortController();
-  const load = async () => {
-    const res = await fetch(manifestUrl, { signal: request.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
+  const load = () => {
+    const request = new AbortController();
+    const answer = async () => {
+      const res = await fetch(manifestUrl, { signal: request.signal });
+      if (isRefusal(res.status)) throw new RefusedError(res.headers.get("retry-after"));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    };
+    return withLimit(answer(), MANIFEST_LIMIT_MS, () => request.abort());
   };
-  const data = await withLimit(load(), MANIFEST_LIMIT_MS, () => request.abort()).catch((err) => {
+  const data = await askAgainIfRefused(load).catch((err) => {
+    if (err instanceof RefusedError) throw err;
     throw new Error(`Fetch failed for ${manifestUrl}: ${err instanceof Error ? err.message : err}`);
   });
 
@@ -321,7 +327,11 @@ async function fetchChunks(
   const request = new AbortController();
   const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
 
-  const res = await orStall(fetch(url, { signal: request.signal }));
+  const res = await askAgainIfRefused(async () => {
+    const answer = await orStall(fetch(url, { signal: request.signal }));
+    if (isRefusal(answer.status)) throw new RefusedError(answer.headers.get("retry-after"));
+    return answer;
+  });
   if (!res.ok) throw new Error(`${label} download failed with status ${res.status}`);
   const reader = res.body?.getReader();
   if (!reader) throw new Error("ReadableStream not supported");
