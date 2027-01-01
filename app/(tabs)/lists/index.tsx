@@ -274,7 +274,7 @@ export default function ListsIndexScreen() {
         !!data.studyHistory?.srsCards?.length ||
         !!data.simpleSrsData?.cards?.length ||
         // Of a list studied in order that is all there is.
-        !!data.studyHistory?.studyPosition;
+        !!(data.studyHistory ?? data.simpleSrsData)?.studyPosition;
       let importStudy = false;
 
       const kanji = data.entries.filter((entry) => "kanjiLiteral" in entry).length;

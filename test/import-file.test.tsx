@@ -141,6 +141,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   it.each([
     ["an empty file", new Uint8Array()],
     ["a file of blank lines", utf8("\ufeff\r\n　\r\n")],
+    ["a file of nothing that can be seen", utf8("\u200b\ufeff\n\u200b\u2060\n")],
     ["a web page without text", utf8("<!doctype html><html><body><img src='a.png'></body></html>")],
   ])("refuses %s", async (_name, file) => {
     await importFile(file);

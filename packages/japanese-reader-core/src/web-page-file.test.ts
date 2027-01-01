@@ -41,6 +41,11 @@ describe("webPageFileToText", () => {
     ['<p title="a>一</p><p>二</p>', "一\n\n二"],
     ["<ruby>駅<rt>えき</ruby>と<ruby>雨<rp>(<rt>あめ<rp>)</ruby>", "｜駅《えき》と｜雨《あめ》"],
     ["<ruby>駅と", "駅と"],
+    [
+      "<p><ruby>駅<rt>えき</rt>の戸</p><p>山に<ruby>雨<rt>あめ</rt></ruby>が</p>",
+      "｜駅《えき》の戸\n\n山に｜雨《あめ》が",
+    ],
+    ["<ruby>駅<rt>えき</rt>と<ruby>雨<rt>あめ</rt></ruby>", "｜駅《えき》と｜雨《あめ》"],
     ["1 < 2 と <3", "1 < 2 と <3"],
     ["一<!-- x > --><!-- y -->二<!-- z", "一二"],
     ["<textarea>一</textarea><?php echo 1 ?>二", "一二"],
@@ -64,6 +69,8 @@ describe("webPageFileToText", () => {
     "<rp>",
     "&",
     '<a b="',
+    '<a =">" ',
+    "<img ",
     "</",
     " \n",
   ])("is quick with a page of %j again and again", (piece) => {
@@ -71,6 +78,8 @@ describe("webPageFileToText", () => {
     webPageFileToText(`<html><body>${piece.repeat(200_000)}一</body></html>`);
     webPageFileToText(`<html><div class="main_text">${"</div> ".repeat(200_000)}</html>`);
     webPageFileToText(piece.repeat(200_000));
+    webPageFileToText(`<html><body>${piece.repeat(200_000)}></ruby></body></html>`);
+    webPageFileToText(`<html><body><ruby>${"駅の戸".repeat(200_000)}</ruby></body></html>`);
     expect(performance.now() - start).toBeLessThan(2000);
   });
 

@@ -254,6 +254,20 @@ describe("an import", () => {
     ).toEqual([{ place: 1 }]);
   });
 
+  it("keeps the place of a list that is studied in simple SRS by now, and has no card yet", async () => {
+    const simple = {
+      ...file,
+      list: { ...file.list, flashcardMode: "simple_srs" },
+      simpleSrsData: { studyPosition: 1, cards: [] },
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(simple)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(
+      await h.userDb.getAllAsync("SELECT study_position AS place FROM lists WHERE name = 'New'"),
+    ).toEqual([{ place: 1 }]);
+  });
+
   it("is not called failed if the account changed once it was stored", async () => {
     const comeBack = leaveAfterImport();
     fireEvent.click(screen.getByText("Import"));

@@ -159,7 +159,8 @@ export default function LibraryScreen() {
 
       const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
       const content = webPageFileToText(text);
-      if (!content.trim()) throw new Error("There is no text in this file.");
+      if (!/[^\s\0-\x1f\u200b-\u200f\u2060\ufeff]/.test(content))
+        throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",

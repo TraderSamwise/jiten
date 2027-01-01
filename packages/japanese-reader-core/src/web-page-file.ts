@@ -50,18 +50,21 @@ const nameCharacters = (html: string) =>
  */
 function simplify(html: string): string {
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
-  const last = new Map<string, number>();
-  /** Where it is next, or -1. */
+  const found = new Map<string, { from: number; at: number }>();
+  /** Where it is next, or -1. Each place is looked for once, as the same one can be asked for often. */
   const find = (what: string, from: number) => {
-    if (!last.has(what)) last.set(what, lower.lastIndexOf(what));
-    return last.get(what)! < from ? -1 : lower.indexOf(what, from);
+    const known = found.get(what);
+    if (known && known.from <= from && (known.at < 0 || known.at >= from)) return known.at;
+    const at = lower.indexOf(what, from);
+    found.set(what, { from, at });
+    return at;
   };
   /** Behind the tag at `from`. A value can have a > in it, if its quotes end. */
   const endOfTag = (from: number) => {
     const end = lower.indexOf(">", from) + 1;
     const marks = /=\s*(["'])|>/g;
     marks.lastIndex = from;
-    for (let values = 0; values < 1000; values++) {
+    for (let values = 0; values < 30; values++) {
       const mark = marks.exec(html);
       if (!mark) return end;
       if (!mark[1]) return marks.lastIndex;
@@ -73,11 +76,18 @@ function simplify(html: string): string {
 
   let out = "";
   let pre = 0;
-  /** The `rt` or `rp` that is open. Many pages do not end them. */
+  /** The `rt` or `rp` that is open, and whether a word with a reading is. Many pages do not end them. */
   let open = "";
+  let isInRuby = false;
   const close = () => {
     if (open) out += `</${open}>`;
     open = "";
+  };
+
+  const endRuby = () => {
+    close();
+    if (isInRuby) out += "</ruby>";
+    isInRuby = false;
   };
 
   for (let at = 0; at < html.length; ) {
@@ -103,8 +113,8 @@ function simplify(html: string): string {
       if (end < 0) break;
       at = find(">", end) + 1 || html.length;
     } else if (name === "img") {
-      // One that stands for a character. Any other is no tag for the text.
-      const shown = replaceGaiji(html.slice(next, at), (note) => `※${note}`);
+      // One that stands for a character. Any other is no tag for the text, nor is one of any length.
+      const shown = replaceGaiji(html.slice(next, Math.min(at, next + 2000)), (note) => `※${note}`);
       if (!shown.startsWith("<")) out += shown;
     } else if (name === "rt" || name === "rp") {
       if (!slash) {
@@ -112,16 +122,23 @@ function simplify(html: string): string {
         open = name;
         out += `<${name}>`;
       } else if (name === open) close();
-    } else if (name === "ruby" || name === "rb") {
+    } else if (name === "ruby") {
+      endRuby();
+      // One without a reading is only text.
+      const reading = slash ? -1 : find("<rt", at);
+      const end = find("</ruby", at);
+      isInRuby = reading >= 0 && (end < 0 || reading < end);
+      if (isInRuby) out += "<ruby>";
+    } else if (name === "rb") {
       close();
-      // Without an end it would take all of the page for the word.
-      if (slash || find(`</${name}`, at) >= 0) out += `<${slash}${name}>`;
     } else if (BREAKS_LINE.test(name)) {
+      // No word goes on in the next line.
+      if (name !== "br") endRuby();
       if (name === "pre") pre = Math.max(0, pre + (slash ? -1 : 1));
       out += `<${slash}${name}>`;
     }
   }
-  close();
+  endRuby();
   return out;
 }
 
