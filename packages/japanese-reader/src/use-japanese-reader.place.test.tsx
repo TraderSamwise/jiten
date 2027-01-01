@@ -320,6 +320,27 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(shownText()).toContain(TEXT.at(-1));
   });
 
+  test("measures by one range, as a browser has each to keep up to date at the next jump", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const make = vi.spyOn(document, "createRange");
+    // With its end still in another text, a WebKit before June 2026 goes through all behind both.
+    const { setStart } = Range.prototype;
+    let across = 0;
+    vi.spyOn(Range.prototype, "setStart").mockImplementation(function (this: Range, node, at) {
+      if (this.endContainer !== node && this.endContainer !== document) across++;
+      setStart.call(this, node, at);
+    });
+    for (const percent of [1, 100, 50]) {
+      await reader.jump(percent);
+      await reader.settle();
+      reader.back();
+      await reader.settle();
+    }
+    expect(make.mock.calls.length).toBeLessThan(10);
+    expect(across).toBeLessThan(10);
+    await reader.close();
+  });
+
   test("offers the way back from a jump until three pages were turned since", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     const { result } = reader.hook;
