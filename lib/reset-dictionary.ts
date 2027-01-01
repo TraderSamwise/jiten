@@ -1,6 +1,6 @@
-import { Platform } from "react-native";
 import { deleteDownloadedData, fetchManifest } from "@/db/dict-download";
 import { alert } from "@/lib/confirm";
+import { restartApp } from "@/lib/restart-app";
 
 /** Deletes what was downloaded, and nothing of the user's, and starts again, which loads it anew. */
 export async function resetDictionary(): Promise<void> {
@@ -22,14 +22,5 @@ export async function resetDictionary(): Promise<void> {
     alert("Reset incomplete", `${reason}\n\nPlease close and reopen the app.`);
     return;
   }
-  if (Platform.OS === "web") {
-    window.location.reload();
-    return;
-  }
-  try {
-    const Updates = await import("expo-updates");
-    await Updates.reloadAsync();
-  } catch {
-    alert("Restart required", "Please close and reopen the app to complete the reset.");
-  }
+  await restartApp("Please close and reopen the app to complete the reset.");
 }

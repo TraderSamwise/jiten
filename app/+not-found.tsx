@@ -5,7 +5,7 @@ import { Text } from "@/components/ui/text";
 export default function NotFoundScreen() {
   return (
     <>
-      <Stack.Screen options={{ title: "Oops!" }} />
+      <Stack.Screen options={{ title: "Oops!", headerBackTitle: "Back" }} />
       <View className="flex-1 items-center justify-center bg-background p-5">
         <Text className="text-xl font-bold">This screen doesn't exist.</Text>
         <Link href="/dictionary" className="mt-4 py-4">

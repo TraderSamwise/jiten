@@ -171,7 +171,14 @@ If you have the Jiten source code:
 yarn build:jlpt
 ```
 
-`.cache/` needs the English file of [jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases), which `yarn build:db` downloads. Take release `3.6.2+20260202123847`, the one the published dictionary was built from: with a later one entries come and go.
+The words are those of one release of [jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases), the one the published dictionary was built from: `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`. This command and `yarn build:db` download it.
+
+To raise it, which no change of the dictionary needs:
+
+1. Change that line, and run `yarn check:jmdict`. It names every common word that has no level in this list yet, and every word of the list that is not in the new release. `yarn build:db` stops at the same check before it deletes anything.
+2. Read both. With the release of 28 December 2026 it is 117 words without a level, such as お得 and お客, and 3 that are gone. Of all entries, common or not, 84 are gone and 4,606 new: a word that a user has saved can be among the 84.
+3. Carry the entries that are gone over from the published dictionary, so that no saved word loses its entry. The build does not do that yet: it comes with the first newer release.
+4. Run `yarn build:jlpt`, which gives the new words their level, and read how the others change. It stops at an audited word that is gone, with that release 就いて (1854750): its row in `jlpt-audit-frequency.csv` has to go first.
 
 The command downloads the Waller CSVs and frequency data (cached in `.cache/`), loads audit override files from `data/jlpt-audit-*.csv`, and writes `data/jlpt-words.csv`.
 
@@ -400,11 +407,15 @@ shared names and fall on no particular reading.
 ## What the counts are not
 
 **Undercounts, not probabilities.** A fifth of the input finds no consistent
-split and contributes nothing. Two consequences, both load-bearing:
+split and contributes nothing. Three consequences, all load-bearing:
 
 - **Never compare counts across spellings.** 高遠's 4 and 洋子's 267 say nothing
   about each other. The reader uses them only to order readings of one spelling.
-  Name search orders its list by them, where a wrong count only moves a row.
+  Name search orders its list by them, where a wrong count only moves a row. The page of a name
+  does the same with the other spellings of its reading, and shows the first eight.
+- **Nor as parts of a whole.** A person with a name item is counted for it and for the reading of their
+  own, and an item with two readings counts for both: 飯塚 has いいずか 83 times by that alone. So the page
+  of a name shows no percentages, only which reading has three times as many as the next.
 - **Zero is not evidence against a reading**, only the absence of evidence —
   and most readings have none.
 

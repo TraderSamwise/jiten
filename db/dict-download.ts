@@ -1,12 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import { runClientDictMigrations } from "./dict-client-migrations";
+import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
+import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
   brokenOff,
   deleteDbFile,
   finishInstall,
   installDbFile,
+  isOnDisk,
   NotWholeError,
   openDbFile,
   requireWholeDatabase,
@@ -16,6 +18,7 @@ import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./we
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 import type { AudioPacks } from "@/lib/audio-packs";
 import { partsOf } from "@/lib/file-parts";
+import { isOnWifi } from "@/lib/wifi";
 import { withLimit } from "@/lib/with-limit";
 
 /** With an `update` it is about one that is offered beside the dictionary in use. */
@@ -115,7 +118,7 @@ export async function setDictFull(): Promise<void> {
   await AsyncStorage.setItem(FULL_DB_KEY, "true");
 }
 
-export async function clearDictFull(): Promise<void> {
+async function clearDictFull(): Promise<void> {
   await AsyncStorage.removeItem(FULL_DB_KEY);
 }
 
@@ -215,6 +218,20 @@ export async function deleteDownloadedData(): Promise<void> {
   if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`);
 }
 
+/**
+ * An update brings the full file alone, and the version on record is then that one's. Once it is
+ * lost, the small file that is left answers for itself: it may be too old, or have an update.
+ */
+export async function noteSmallVersion(): Promise<void> {
+  // Whatever its mark says: it may still be on its way to its place, or have failed to open once.
+  if (Platform.OS === "web" || (await isOnDisk(FULL_DB_NAME))) return;
+  const noted = await getLocalVersion();
+  if (noted === null) return;
+  const small = await openDbFile(DB_NAME);
+  const own = await readFileVersion(small).finally(() => small.closeAsync());
+  if (own !== null && own < noted) await AsyncStorage.setItem(VERSION_KEY, String(own));
+}
+
 /** Get the locally stored dict version (for use by provider init). */
 export async function getStoredDictVersion(): Promise<number | null> {
   return getLocalVersion();
@@ -255,24 +272,31 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
-/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
-export function sizeOfRest(manifest: DictManifest): string | null {
+/**
+ * Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. Who only needs
+ * a newer dictionary has the other files.
+ */
+export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): string | null {
   const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
   // The website with packs fetches a recording as it is played.
   const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
-  const bytes =
-    (isFullFirst ? 0 : manifest.sizeBytes) +
+  const others =
     (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
     (manifest.strokes?.sizeBytes ?? 0) +
     (manifest.extended?.sizeBytes ?? 0);
+  const bytes = (isFullFirst ? 0 : manifest.sizeBytes) + (hasOtherFiles ? 0 : others);
   return bytes > 0 ? megabytes(bytes) : null;
 }
 
-/** Of all that an accepted update brings: the full dictionary, and newer audio. */
+/** Of what an accepted update brings now: the full dictionary, and on Wi-Fi newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
   // The website with packs never takes another file with all recordings.
   const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
-  const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  const bringsAudio =
+    !hasPacks &&
+    (await hasInstalledAudioDb()) &&
+    !(await isAudioReady(manifest)) &&
+    (await isOnWifi());
   return megabytes(manifest.sizeBytes + (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0));
 }
 
@@ -506,6 +530,7 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
     requireWholeDatabase(data, data.byteLength);
     const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
     console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
+    noteFileWork(`storing ${keyPrefix}, ${data.byteLength} bytes`);
 
     await changeStored((store) => {
       // Delete old single-value key if it exists (migration from pre-chunk format)
@@ -521,58 +546,56 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
         store.put(data.slice(start, end), `${keyPrefix}:chunk:${i}`);
       }
     });
+    noteFileWork(`stored ${keyPrefix}`);
   } catch (err) {
     throw err instanceof NotWholeError ? err : new NotStoredError(err);
   }
 }
 
-/** Load chunked DB bytes from IndexedDB, reassembling into a single Uint8Array. */
+/**
+ * The stored file in one piece. In one transaction, or a window that stores a newer one meanwhile
+ * would leave this one with pieces of both.
+ */
 async function loadDbBytes(keyPrefix: string = IDB_KEY): Promise<Uint8Array | null> {
   const db = await openIdb();
-
-  // Try chunked format first
-  const meta: { numChunks: number; totalBytes: number } | undefined = await new Promise(
-    (resolve, reject) => {
+  try {
+    return await new Promise<Uint8Array | null>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get(`${keyPrefix}:meta`);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    },
-  );
-
-  if (meta?.numChunks) {
-    const result = new Uint8Array(meta.totalBytes);
-    let offset = 0;
-
-    for (let i = 0; i < meta.numChunks; i++) {
-      const chunk: Uint8Array | undefined = await new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(`${keyPrefix}:chunk:${i}`);
-        req.onsuccess = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error ?? new Error("Transaction aborted"));
+      const store = tx.objectStore(IDB_STORE);
+      const read = <T>(key: string, take: (value: T | undefined) => void) => {
+        const req = store.get(key);
         req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          try {
+            take(req.result);
+          } catch (err) {
+            // Such as no memory for the whole file, which the transaction would not tell.
+            reject(err);
+          }
+        };
+      };
+
+      read<{ numChunks: number; totalBytes: number }>(`${keyPrefix}:meta`, (meta) => {
+        // Before files were stored in chunks they had no such record.
+        if (!meta?.numChunks) {
+          return read<Uint8Array>(keyPrefix, (data) => resolve(data ?? null));
+        }
+        const result = new Uint8Array(meta.totalBytes);
+        // One after the other, as all at once would be in memory twice.
+        const readChunk = (i: number, offset: number) =>
+          read<Uint8Array>(`${keyPrefix}:chunk:${i}`, (chunk) => {
+            if (!chunk) return resolve(null);
+            result.set(chunk, offset);
+            if (i + 1 === meta.numChunks) return resolve(result);
+            readChunk(i + 1, offset + chunk.byteLength);
+          });
+        readChunk(0, 0);
       });
-      if (!chunk) {
-        db.close();
-        return null;
-      }
-      result.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
+    });
+  } finally {
     db.close();
-    return result;
   }
-
-  // Fallback: try old single-value format (migration path)
-  const data: Uint8Array | undefined = await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readonly");
-    const req = tx.objectStore(IDB_STORE).get(keyPrefix);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-
-  db.close();
-  return data ?? null;
 }
 
 /** Deserialize raw SQLite bytes into an in-memory database. */
@@ -613,9 +636,13 @@ async function openStoredWebDb(
   await ensureLockAvailable();
   const data = await loadDbBytes(keyPrefix);
   if (!data) return null;
+  noteFileWork(`read ${keyPrefix}, ${data.byteLength} bytes`);
   // Opening now would take the lock back from the window it was handed to.
   if (handedOver()) throw new DatabaseElsewhereError();
-  const db = await deserializeWebDb(data, label);
+  const db = await deserializeWebDb(data, label).catch((err) => {
+    logDamage(keyPrefix, err);
+    throw err;
+  });
   if (handedOver()) throw new DatabaseElsewhereError();
   return db;
 }

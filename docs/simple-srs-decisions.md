@@ -73,12 +73,13 @@ because the opposite was asserted before it was checked.
 it after the unseen cards that were answered. A fresh one each time would let ten taps introduce a
 hundred new cards to a learner who only meant to go on.
 
-"Study 10 more new cards" beside it does give a fresh allowance, on purpose:
+"Study 10 more new cards" does give a fresh allowance, on purpose. It is mostly alone on that page, as
+"Continue Studying" is there only while it would find a card:
 
 - **It was possible all along.** Opening the list again begins a session with ten new cards, so the
   cap was never one for the day. The button only saves leaving the list and coming back.
-- **It says what it does.** The number of new cards is on it, and it is a button of its own, which
-  nobody presses to finish what is due.
+- **It says what it does.** The number of new cards is on it, and it is a button of its own: what
+  is due is finished without it.
 - **The schedule is the same.** It clears what the session counted and loads the queue, as opening
   the list does. A test studies a list both ways and compares the words asked, each card's stage and
   interval, and the sessions.

@@ -3,6 +3,7 @@ import { practiceEvents, practiceSessions, confusionPairs, confusionEvents } fro
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
 import { getDayShift } from "./day-boundary";
+import { daysOfSession } from "./session-days";
 
 export type PracticeMode =
   | "flashcard"
@@ -78,6 +79,11 @@ export async function deleteSessionAnswer(
   await db.delete(practiceEvents).where(inArray(practiceEvents.id, last));
 }
 
+function daysOf(sessionId: string) {
+  const [before, after] = daysOfSession("?").split("?");
+  return sql<string>`${sql.raw(before)}${sessionId}${sql.raw(after)}`;
+}
+
 export async function logSessionSummary(
   db: UserDrizzle,
   summary: {
@@ -102,6 +108,7 @@ export async function logSessionSummary(
       durationMs: Math.max(0, summary.durationMs),
       totalItems: summary.totalItems,
       correctCount: summary.correctCount,
+      days: daysOf(summary.sessionId),
     })
     .onConflictDoNothing();
 }

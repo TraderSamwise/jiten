@@ -108,6 +108,96 @@ describe("searchNames", () => {
     expect(await search("ジョン", "place")).toEqual([]);
   });
 
+  test("a place that is also a surname is found as both, and in its place", async () => {
+    raw.close();
+    open([]);
+    const add = raw.prepare(
+      `INSERT INTO names (kanji, kana, name_type, translation, category, name_freq)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    add.run("東京", "とうきょう", "place,surname", "Tokyo", "person", 1);
+    add.run("東京駅", "とうきょうえき", "station", "Tokyo Station", "place", null);
+    add.run("東郷", "とうきょう", "surname", "Toukyou", "person", 30);
+    raw.exec("INSERT INTO names_fts (names_fts) VALUES ('rebuild')");
+    for (const query of ["tokyo", "とうきょう"]) {
+      expect(await search(query, "place")).toEqual(["東京", "東京駅"]);
+      expect(await search(query, "person")).toEqual(["東郷", "東京"]);
+      expect(await search(query)).toEqual(["東郷", "東京", "東京駅"]);
+    }
+    expect(await search("東京", "place")).toEqual(["東京", "東京駅"]);
+  });
+
+  describe("under places, known ones come first", () => {
+    type Place = [kanji: string | null, kana: string, translation: string, freq?: number];
+    const openPlaces = (...places: Place[]) => {
+      raw.close();
+      open([]);
+      const add = raw.prepare(
+        `INSERT INTO names (kanji, kana, name_type, translation, category, name_freq)
+         VALUES (?, ?, 'place,surname', ?, 'person', ?)`,
+      );
+      for (const [kanji, kana, translation, freq = null] of places)
+        add.run(kanji, kana, translation, freq);
+      raw.exec("INSERT INTO names_fts (names_fts) VALUES ('rebuild')");
+    };
+
+    test("a prefecture, then a city, a ward, and one with a station", async () => {
+      openPlaces(
+        ["茨野", "いばらき", "Ibaraki", 90],
+        ["茨木", "いばらき", "Ibaraki", 50],
+        ["荊木", "いばらき", "Ibaraki", 40],
+        ["伊原木", "いばらき", "Ibaraki", 30],
+        ["茨城", "いばらき", "Ibaraki"],
+        [null, "いばらき", "Ibaraki"],
+        ["伊原木駅", "いばらきえき", "Ibaraki Station"],
+        ["荊木区", "いばらきく", "Ibaraki (ward)"],
+        // A city and a station are less than a prefecture.
+        ["茨木市", "いばらきし", "Ibaraki (city)"],
+        ["茨木駅", "いばらきえき", "Ibaraki Station"],
+        ["茨城県", "いばらきけん", "Ibaraki Prefecture"],
+      );
+      for (const query of ["ibaraki", "いばらき"]) {
+        const found = await search(query, "place");
+        expect(found.slice(0, 6)).toEqual(["茨城", "茨木", "荊木", "伊原木", "茨野", "いばらき"]);
+        // None is lost.
+        expect(found).toHaveLength(11);
+        expect((await search(query)).slice(0, 2)).toEqual(["茨野", "茨木"]);
+        expect((await search(query, "person")).slice(0, 2)).toEqual(["茨野", "茨木"]);
+      }
+    });
+
+    test("only by a longer name that is read alike", async () => {
+      openPlaces(
+        ["神戸", "こうべ", "Kōbe"],
+        ["河辺", "こうべ", "Kōbe"],
+        ["河辺駅", "かべえき", "Kabe Station"],
+        ["五日市", "いつかいち", "Itsukaichi", 2],
+        ["五日", "いつかいち", "Itsukaichi"],
+        ["本所", "ほんじょ", "Honjo", 2],
+        ["本庄", "ほんじょ", "Honjo"],
+        ["本庄駅", "ほんじょうえき", "Honjou Station"],
+      );
+      expect((await search("こうべ", "place"))[0]).toBe("神戸");
+      expect((await search("いつかいち", "place"))[0]).toBe("五日市");
+      expect((await search("ほんじょ", "place"))[0]).toBe("本所");
+    });
+
+    test("not for what is typed in kanji or in katakana", async () => {
+      openPlaces(
+        ["金田", "かなだ", "Kanada"],
+        ["金田駅", "かなだえき", "Kanada Station"],
+        [null, "カナダ", "Canada"],
+        ["津", "しん", "Shin", 5],
+        ["津", "つ", "Tsu"],
+        ["津市", "つし", "Tsu (city)"],
+      );
+      expect((await search("カナダ", "place")).slice(0, 2)).toEqual(["カナダ", "金田"]);
+      expect((await search("かなだ", "place"))[0]).toBe("金田");
+      const readings = (await searchNames(db, "津", 30, "place")).map(({ kana }) => kana);
+      expect(readings.slice(0, 2)).toEqual(["しん", "つ"]);
+    });
+  });
+
   test("a filter does not read all the names of its category", async () => {
     raw.exec(`CREATE INDEX by_kanji ON names(kanji); CREATE INDEX by_kana ON names(kana);
       CREATE INDEX by_category ON names(category);`);
@@ -138,6 +228,7 @@ describe("whole names come first in letters", () => {
     ["oota", ["太田"]],
     // 広岡 is Hirooka.
     ["hiroka", ["広香"]],
+    ["ouchi", ["大内"]],
     // A translation that is the text, also one of several or with a country, before a longer one.
     ["London", ["ロンドン", "ロンドーニョ"]],
     ["Paris", ["パリ", "パリーゼ"]],
@@ -151,6 +242,7 @@ describe("whole names come first in letters", () => {
       ["里美", "さとみ", "Satomi", 2000],
       ["里", "さと", "Sato", 18],
       ["佐藤", "さとう", "Satō", 1582],
+      ["大内", "おおうち", "Oouchi", 178],
       ["広岡", "ひろおか", "Hirooka", 30],
       ["広香", "ひろか", "Hiroka"],
       [null, "ロンドーニョ", "Londono; London Bridge"],
@@ -173,6 +265,11 @@ describe("whole names come first in letters", () => {
     const found = (await web.searchNames(withoutFts, query)).map((name) => name.kanji ?? name.kana);
     expect(found).toEqual(expect.arrayContaining(names));
     expect(found[0]).toBe(names[0]);
+    if (query !== "London" && query !== "Paris") return;
+    // It also comes first where there is no room for all.
+    expect(await search(query, "all", 1)).toEqual([names[0]]);
+    const [only] = await web.searchNames(withoutFts, query, 1);
+    expect(only.kana).toBe(names[0]);
   });
 });
 

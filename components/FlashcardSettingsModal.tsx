@@ -46,10 +46,22 @@ const FACE_OPTIONS: { key: CardFace; label: string }[] = [
   { key: "mnemonic", label: "Mnemonic" },
 ];
 
-const MODE_OPTIONS: { key: FlashcardMode; label: string }[] = [
-  { key: "add_order", label: "Sequential" },
-  { key: "simple_srs", label: "Simple SRS" },
-  { key: "srs", label: "FSRS" },
+const MODE_OPTIONS: { key: FlashcardMode; label: string; about: string }[] = [
+  {
+    key: "add_order",
+    label: "Sequential",
+    about: "Every card once, in the order of the list. Those you miss are asked again.",
+  },
+  {
+    key: "simple_srs",
+    label: "Simple SRS",
+    about: "Cards you know come back later and later, and those you miss come back soon.",
+  },
+  {
+    key: "srs",
+    label: "FSRS",
+    about: "Like Simple SRS, but it works out for each card when you would begin to forget it.",
+  },
 ];
 
 /** Of "Sequential" and of "Normal". On the narrowest phone they fit beside each other so. */
@@ -329,7 +341,7 @@ export function FlashcardSettingsModal({
     >
       {/* Mode toggle */}
       <Text className="mt-3 text-sm font-medium text-muted-foreground mb-2">Mode</Text>
-      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-4">
+      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-2">
         {MODE_OPTIONS.map(({ key, label }) => (
           <Choice
             key={key}
@@ -341,6 +353,10 @@ export function FlashcardSettingsModal({
           />
         ))}
       </View>
+
+      <Text className="mb-4 text-xs text-muted-foreground">
+        {MODE_OPTIONS.find(({ key }) => key === mode)?.about}
+      </Text>
 
       {/* Learning steps (FSRS only) */}
       {mode === "srs" && (

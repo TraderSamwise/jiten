@@ -94,7 +94,7 @@ export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
   },
 ];
 
-async function readFileVersion(db: SQLiteDatabase): Promise<number | null> {
+export async function readFileVersion(db: SQLiteDatabase): Promise<number | null> {
   const row = await db
     .getFirstAsync<{ value: string }>("SELECT value FROM dict_meta WHERE key = 'version'")
     .catch(() => null);

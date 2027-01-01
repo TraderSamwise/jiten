@@ -298,6 +298,18 @@ export function setCourse(isThere: boolean) {
   h.databases = { ...h.databases, course: isThere ? { frames, db: queries(db) } : null };
 }
 
+/** What the extended data has of names: two readings of 田中, and another spelling of one. */
+function names() {
+  const db = new Database(":memory:");
+  db.exec(`
+    CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT,
+      translation TEXT, category TEXT, name_freq INTEGER);
+    INSERT INTO names VALUES (1, '田中', 'たなか', 'surname', 'Tanaka', 'person', 1392),
+      (2, '田中', 'でんちゅう', 'given', 'Denchuu', 'person', 1),
+      (3, '田仲', 'たなか', 'surname', 'Tanaka', 'person', 5);`);
+  return db;
+}
+
 /** The databases of a test: one list with the four words of the dictionary, and a book. */
 export async function openDatabases(): Promise<UserDb> {
   const userDb = createTestDb();
@@ -305,7 +317,7 @@ export async function openDatabases(): Promise<UserDb> {
   const dictDb = queries(dictionary());
   h.databases = {
     dictDb,
-    extendedDb: queries(new Database(":memory:")),
+    extendedDb: queries(names()),
     strokesDb: queries(new Database(":memory:")),
     recordings: { isFetched: false, has: async () => true, read: async () => null, prepare() {} },
     optionalDataSource: {},

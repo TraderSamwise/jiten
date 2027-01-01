@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   useSearchInAddress: vi.fn(),
   announce: vi.fn(),
   firstWord: undefined as string | undefined,
+  firstName: undefined as object | undefined,
   small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
@@ -28,12 +29,14 @@ vi.mock("react-native", () => {
     ),
     ActivityIndicator: () => <i>busy</i>,
     Platform: { OS: "web" },
-    SectionList: ({ sections, ListHeaderComponent, ListEmptyComponent }: any) => (
+    SectionList: ({ sections, renderItem, ListHeaderComponent, ListEmptyComponent }: any) => (
       <div>
         {ListHeaderComponent}
         {sections.length === 0
           ? ListEmptyComponent
-          : sections.flatMap((s: any) => s.data.map((e: any) => <p key={e.id}>{e.id}</p>))}
+          : sections.flatMap((s: any) =>
+              s.data.map((item: any) => <p key={item.id}>{renderItem({ item, section: s })}</p>),
+            )}
       </div>
     ),
     useWindowDimensions: () => ({ width: 400, height: 800 }),
@@ -64,7 +67,7 @@ vi.mock("@/components/ui/text", () => ({
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
-vi.mock("@/components/EntryCard", () => ({ EntryCard: () => null }));
+vi.mock("@/components/EntryCard", () => ({ EntryCard: ({ entry }: any) => entry.id }));
 vi.mock("@/components/GlossGroupCard", () => ({ GlossGroupCard: () => null }));
 vi.mock("@/components/KanjiCard", () => ({ KanjiCard: ({ kanji }: any) => kanji.literal }));
 vi.mock("@/components/NameCard", () => ({ NameCard: ({ name }: any) => name.id }));
@@ -78,7 +81,8 @@ vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/db/search", () => ({
   searchDictionary: async (_db: unknown, query: string) => {
     await h.answer;
-    return { japanese: [{ id: `word ${query}` }], english: [], firstWord: h.firstWord };
+    const { firstWord, firstName } = h;
+    return { japanese: firstName ? [] : [{ id: `word ${query}` }], firstWord, firstName };
   },
 }));
 vi.mock("@/db/name-search", () => ({
@@ -88,7 +92,7 @@ vi.mock("@/db/name-search", () => ({
   },
 }));
 vi.mock("@/db/counter-search", () => ({
-  searchCounters: async (_db: unknown, query: string) => {
+  searchCounters: async (_extDb: unknown, _dictDb: unknown, query: string) => {
     await h.answer;
     return [{ counterId: `counter ${query}` }];
   },
@@ -143,7 +147,7 @@ beforeEach(() => {
   h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
   h.params = {};
   h.answer = Promise.resolve();
-  h.firstWord = undefined;
+  h.firstWord = h.firstName = undefined;
   h.push = push.mockClear();
 });
 afterEach(() => {
@@ -267,6 +271,19 @@ it.each([
   },
 );
 
+it("shows the name that a text begins with", async () => {
+  await open("normal");
+  h.firstWord = "田中";
+  h.firstName = { id: "name 田中" };
+  await type("田中さんが来た");
+  expect(text()).toContain("No entry for the whole text. Results for 田中:name 田中");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith(
+    "No entry for the whole text. Results for 田中: 1 result",
+  );
+});
+
 it("has an example of each kind on the first page, until something is typed", async () => {
   await open("normal");
   const shown = () => ["water", "食べる", "arigatou"].filter((each) => screen.queryByText(each));
@@ -307,7 +324,7 @@ it("says for which word the results are if no entry is for the whole text", asyn
 });
 
 describe("a search by radicals", () => {
-  const radical = (name: string) => fireEvent.click(screen.getByText(name));
+  const radical = (name: string) => fireEvent.click(screen.getAllByText(name)[0]);
 
   it("keeps what was typed before, for the next mode", async () => {
     await open("normal");
@@ -319,6 +336,19 @@ describe("a search by radicals", () => {
     act(() => store().setSearchMode("names"));
     await settle();
     expect(text()).toContain("name neko");
+  });
+
+  it("lets go of all radicals at once", async () => {
+    await open("radical");
+    expect(screen.queryByText("Clear")).toBeNull();
+    radical("艹");
+    radical("田");
+    await settle();
+    expect(text()).toContain("艹 田");
+    fireEvent.click(screen.getByText("Clear"));
+    await settle();
+    expect(store().selectedRadicals).toEqual([]);
+    expect(text()).toContain("Select radicals above");
   });
 
   it("shows nothing once the radical was taken back", async () => {

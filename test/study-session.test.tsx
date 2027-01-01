@@ -34,6 +34,8 @@ import {
   wordsOpened,
 } from "./study-screen";
 import { dropSpareCards } from "@/db/missing-cards";
+import { allowMoreNewWords } from "@/db/new-words";
+import type { WrappedUserDb } from "@/db/user-db";
 import { singleList } from "@/lib/list-scope";
 
 import { getUserDrizzle } from "@/db/drizzle";
@@ -1398,6 +1400,35 @@ describe("the end of a session", () => {
       expect([has(/more new card/), has("Return to List")]).toEqual([false, true]);
     });
 
+    it("has its buttons at once, as soon as it is counted what is left", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await openStudy();
+      const count = bench.hold((sql) => sql.startsWith("SELECT COUNT(*)"));
+      await finish();
+      const buttons = () => [has("Return to List"), has("Study 2 more new cards")];
+      expect([has(/^You studied/), ...buttons()]).toEqual([true, false, false]);
+      count();
+      await settle();
+      expect(buttons()).toEqual([true, true]);
+    });
+
+    it("has a way out after two seconds if it takes long to count", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await openStudy();
+      const count = bench.hold((sql) => sql.startsWith("SELECT COUNT(*)"));
+      await finish();
+      await wait(1500);
+      expect(has("Return to List")).toBe(false);
+      await wait(600);
+      const buttons = () => ["Return to List", "Continue Studying", /more new card/].map(has);
+      expect(buttons()).toEqual([true, true, false]);
+      count();
+      await settle();
+      expect(buttons()).toEqual([true, true, false]); // none comes in between any more
+      await comeBack();
+      expect(buttons()).toEqual([true, false, true]);
+    });
+
     it("lets the learner look for more if it cannot be counted", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const bench = await openBench({ mode, words: 3, list });
@@ -1429,6 +1460,20 @@ describe("the end of a session", () => {
       await press("Continue Studying");
       expect(shown()).not.toBeNull();
     });
+  });
+
+  it("offers no fewer new cards than the day still has, as after a reset of the progress", async () => {
+    const list = { new_per_session: 3, learning_steps: '["1d"]' };
+    const bench = await openBench({ mode: "srs", words: 9, list });
+    await allowMoreNewWords(bench.db as unknown as WrappedUserDb, LIST, 0, 6); // none was begun yet
+    for (const table of ["list_entries", "srs_cards"])
+      await bench.db.runAsync(`UPDATE ${table} SET deleted_at = 'x' WHERE entry_id > 1`);
+    await openStudy();
+    await press(/^Pass/);
+    await bench.db.runAsync("UPDATE list_entries SET deleted_at = NULL");
+    await comeBack();
+    await press("Study 5 more new cards");
+    expect(document.body.textContent!.replaceAll("\u00a0", " ")).toContain("0 / 5 new");
   });
 
   it("goes on with failed cards that are too many for one session", async () => {

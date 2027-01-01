@@ -257,7 +257,7 @@ describe("searchDictionary on conjugated words", () => {
         pos: ["v5u"],
         glosses: ["to buy", "to value"],
       },
-      { kanji: "蛾", kana: "が", romaji: "ga", pos: ["n"], glosses: ["tabeta moth"] },
+      { kanji: "蛾", kana: "が", romaji: "ga", pos: ["n"], glosses: ["tabeta"] },
     ];
     words.forEach((word, i) => addWord(raw, 2000001 + i, { level: 5, ...word }));
   });
@@ -469,6 +469,156 @@ describe("searchDictionary on conjugated words", () => {
     expect(results.englishMatches?.map((m) => m.matchedGloss)).toEqual(["to eat"]);
   });
 
+  describe("romaji as learners write it", () => {
+    const word = (kanji: string, kana: string, gloss: string, pos = "n"): Word => ({
+      ...{ kanji, kana, romaji: toRomaji(kana), pos: [pos], glosses: [gloss], level: 4 },
+    });
+    const add = (...words: Word[]) => words.forEach((w, i) => addWord(raw, 2000201 + i, w));
+    const rare = (kanji: string) =>
+      raw
+        .prepare(
+          `UPDATE entries SET common = 0, priority = 0, jlpt_level = NULL
+           WHERE id IN (SELECT entry_id FROM kanji WHERE text = ?)`,
+        )
+        .run(kanji);
+    const first = async (query: string) => {
+      const { japanese, englishMatches } = await searchDictionary(db, query);
+      const entry = englishMatches?.length ? englishMatches[0].entry : japanese[0];
+      return entry && headword(entry);
+    };
+
+    test.each([
+      ["okii", "大きい", "おおきい"],
+      ["gakko", "学校", "がっこう"],
+      ["toko", "投稿", "とうこう"],
+      ["okasan", "お母さん", "おかあさん"],
+      ["onesan", "お姉さん", "おねえさん"],
+      ["kuki", "空気", "くうき"],
+      ["shimbun", "新聞", "しんぶん"],
+      ["honya", "本屋", "ほんや"],
+      ["renai", "恋愛", "れんあい"],
+      ["nihonichi", "日本一", "にほんいち"],
+      ["zeninicchi", "全員一致", "ぜんいんいっち"],
+      ["byoin", "病院", "びょういん"],
+      ["tuzuki", "続き", "つづき"],
+      ["onna no ko", "女の子", "おんなのこ"],
+      ["Mo ichido", "もう一度", "もういちど"],
+      ["konnichi wa", "今日は", "こんにちは"],
+      ["ki o tsukete", "気を付けて", "きをつけて"],
+      ["ki wo tsukete", "気を付けて", "きをつけて"],
+    ])("%s is %s", async (query, kanji, kana) => {
+      add(word(kanji, kana, "x"));
+      expect(await first(query)).toBe(kanji);
+    });
+
+    test.each([
+      ["nonde", "飲む"],
+      ["ikimasho", "行く"],
+      ["benkyou suru", "勉強"],
+    ])("%s is a form of %s, before meanings that contain it", async (query, kanji) => {
+      add(word("例", "れい", `an example with ${query}`));
+      expect(await first(query)).toBe(kanji);
+    });
+
+    test("a common word with just that reading is not read in another way", async () => {
+      add(word("此処", "ここ", "here"), word("高校", "こうこう", "high school"));
+      expect((await searchDictionary(db, "koko")).japanese.map(headword)).toEqual(["此処"]);
+    });
+
+    test("a rare word with just that reading comes after the common one", async () => {
+      add(word("今日", "きょう", "today"), word("距", "きょ", "nectary"));
+      rare("距");
+      expect(await first("kyo")).toBe("今日");
+    });
+
+    test("a rare word is not found by another spelling", async () => {
+      add(word("校旗", "こうき", "school flag"));
+      rare("校旗");
+      expect(await first("koki")).toBeUndefined();
+    });
+
+    test("a rare phrase is found, though one of its words is in a meaning", async () => {
+      add(word("気を付けて", "きをつけて", "take care"), word("気", "き", "ki or vital energy"));
+      rare("気を付けて");
+      expect(await first("ki o tsukete")).toBe("気を付けて");
+    });
+
+    test("a rare word is not what two English words are together", async () => {
+      add(word("袴", "はかま", "worn over a kimono"), word("秋物", "あきもの", "autumn clothing"));
+      rare("秋物");
+      expect(await first("a kimono")).toBe("袴");
+    });
+
+    test.each([
+      ["a bite", "盗み食い", "浴びる", "あびる", "v1"],
+      ["lai", "虐殺", "愛", "あい", "n"],
+      ["canto", "詩編", "関東", "かんとう", "n"],
+    ])("%s is no romaji", async (query, kanji, other, kana, pos) => {
+      add(word(kanji, "x", `some ${query}`), word(other, kana, "x", pos));
+      expect(await first(query)).toBe(kanji);
+    });
+
+    test("several words that a meaning begins with, though of a rare word, are no romaji", async () => {
+      add(
+        word("お元気ですか", "おげんきですか", "how are you doing?"),
+        word("呆れる", "ほわれる", "x", "v1"),
+      );
+      rare("お元気ですか");
+      const { englishMatches } = await searchDictionary(db, "how are you");
+      expect(englishMatches?.map((m) => headword(m.entry))).toEqual(["お元気ですか"]);
+    });
+
+    test("a loanword does not come before a rare word with just that reading", async () => {
+      add(word("清水", "しみず", "spring water"), word("シミーズ", "シミーズ", "chemise"));
+      rare("清水");
+      expect((await searchDictionary(db, "shimizu")).japanese.map(headword)).toEqual([
+        "清水",
+        "シミーズ",
+      ]);
+      raw.prepare("DELETE FROM kana WHERE text = 'しみず'").run();
+      expect(await first("shimizu")).toBe("シミーズ");
+    });
+
+    test("a loanword does not come before a verb in the form that is typed", async () => {
+      add(word("買う", "かう", "to buy", "v5u"), word("カッター", "カッター", "cutter"));
+      expect(await first("katta")).toBe("買う");
+    });
+
+    test("a loanword comes before a rare verb in the form that is typed", async () => {
+      add(word("似る", "にる", "x", "v1"), word("ニーズ", "ニーズ", "needs"));
+      expect(await first("nizu")).toBe("似る");
+      rare("似る");
+      expect(await first("nizu")).toBe("ニーズ");
+    });
+
+    test("the particle e is read as it is written, へ", async () => {
+      add(word("外へ出る", "そとへでる", "to go out", "v1"));
+      expect(await first("soto e deru")).toBe("外へ出る");
+    });
+
+    test("several words are read as one from 7 letters on", async () => {
+      const example = word("例", "れい", "both ki no ko and aki no ki");
+      add(example, word("茸", "きのこ", "x"), word("秋の木", "あきのき", "x"));
+      expect(await first("ki no ko")).toBe("例");
+      expect(await first("aki no ki")).toBe("秋の木");
+    });
+
+    test.each([true, false])(
+      "an English word comes first, common or not (%s)",
+      async (isCommon) => {
+        add(word("曹達", "ソーダ", "soda"), word("相だ", "そうだ", "so it is"));
+        if (!isCommon) rare("曹達");
+        expect(await first("soda")).toBe("曹達");
+      },
+    );
+
+    test("finds them in a list", async () => {
+      add(word("学校", "がっこう", "school"), word("月光", "げっこう", "moonlight"));
+      expect(await searchListEntries(db, "gakko", new Set([2000201, 2000202]))).toEqual([2000201]);
+      expect(await searchListEntries(db, "gakko", new Set([2000202]))).toEqual([]);
+    });
+  });
+
   test("reads zu as ず and づ, and ji as じ and ぢ", async () => {
     const verb = (kanji: string, kana: string, pos: string): Word => ({
       ...{ kanji, kana, romaji: toRomaji(kana), pos: [pos], glosses: ["x"], level: 4 },
@@ -486,7 +636,7 @@ describe("searchDictionary on conjugated words", () => {
     expect(await japanese("shinjita")).toEqual(["信じる"]);
   });
 
-  test("leaves letters that match English to the English search", async () => {
+  test("leaves letters that are a common English meaning to the English search", async () => {
     const results = await searchDictionary(db, "tabeta");
     expect(results.japanese).toEqual([]);
     expect(results.english.map(headword)).toEqual(["蛾"]);
@@ -1229,6 +1379,68 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       add(6100000, "修士", 1, "n", "master's");
       add(6100001, "名人", 3, "n", "master");
       expect(await search("master's")).toEqual(["修士", "名人"]);
+    });
+
+    test.each([
+      [5, ["公園", "パーク"]],
+      [3, ["公園", "パーク"]],
+      [2, ["パーク", "公園"]],
+      [undefined, ["パーク", "公園"]],
+    ])(
+      "a (public) park of level %s stands with a rarer park of level 3 as %j",
+      async (level, words) => {
+        add(6100000, "パーク", 3, "n", "park");
+        add(6100001, "公園", level ?? 0, "n", "(public) park");
+        add(6100002, "遊園", 1, "n", "garden; park");
+        raw.prepare("UPDATE entries SET priority = 60 WHERE id = 6100000").run();
+        expect((await search("park")).filter((word) => word !== "遊園")).toEqual(words);
+      },
+    );
+
+    test("a harder word with a note stays just behind the first", async () => {
+      add(6100000, "パーク", 3, "n", "park");
+      add(6100001, "公園", 2, "n", "(public) park");
+      add(6100002, "遊園", 3, "n", "garden", "park");
+      expect(await search("park")).toEqual(["パーク", "公園", "遊園"]);
+    });
+
+    test("a harder word with a note stays behind a first one that has more than the word", async () => {
+      add(6100000, "園芸", 3, "n", "garden; big park");
+      add(6100001, "公園", 2, "n", "(public) big park");
+      expect(await search("big park")).toEqual(["園芸", "公園"]);
+    });
+
+    test.each([
+      ["not the same word", "few", "n", ["(a) few"]],
+      ["not the same word", "little", "n", ["(a) little"]],
+      ["the opposite", "anything", "n", ["(not) anything"]],
+      ["in a later sense", "park", "n", ["garden", "(public) park"]],
+      ["not the whole meaning", "park", "n", ["(public) park bench"]],
+      ["for an adverb with と", "slowly", "adv adv-to", ["(dragging) slowly"]],
+    ])("a meaning with a note stays behind: %s", async (_, query, pos, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", 5, pos, ...senses);
+      expect(await search(query)).toEqual(["甲", "乙"]);
+    });
+
+    test.each(["get", "become", "grow", "feel"])("to %s angry is first for angry", async (verb) => {
+      add(6100000, "怒号", 1, "n", "angry");
+      add(6100001, "怒る", 4, "v5r", `to ${verb} angry; to be mad`);
+      expect(await search("angry")).toEqual(["怒る", "怒号"]);
+    });
+
+    test.each([
+      ["of the same level", "angry", 3, ["to get angry"]],
+      ["in a later sense", "angry", 5, ["to scold", "to get angry"]],
+      ["as a later meaning", "angry", 5, ["to scold; to get angry"]],
+      ["with more behind it", "angry", 5, ["to get angry at"]],
+      ["which is a direction", "off", 5, ["to get off"]],
+      ["which is a direction", "up", 5, ["to get up"]],
+      ["which is a small word", "to", 5, ["to get to"]],
+    ])("a verb for becoming stays behind: %s", async (_, query, level, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", level, "v5r", ...senses);
+      expect((await search(query))[0]).toBe("甲");
     });
 
     test.each([

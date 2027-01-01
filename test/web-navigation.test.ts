@@ -385,6 +385,7 @@ it.each([
   ["word/1", "the tab", () => app.press("Dictionary")],
   ["kanji/水", "the back arrow", () => app.press("back")],
   ["counter/1", "a search", () => app.search("cat")],
+  ["name/5543705", "the back arrow", () => app.press("back")],
   ["primitive/7", "the tab", () => app.press("Dictionary")],
 ])("the dictionary's %s, opened by a link, leads to the start page by %s", async (...test) => {
   const [page, , leave] = test;
