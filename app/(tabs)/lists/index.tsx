@@ -8,7 +8,7 @@ import {
   RefreshControl,
 } from "react-native";
 import Animated, { useSharedValue, useAnimatedStyle, withTiming } from "react-native-reanimated";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -152,6 +152,18 @@ export default function ListsIndexScreen() {
     const task = InteractionManager.runAfterInteractions(loadLists);
     return () => task.cancel();
   }, [userDb]);
+
+  // Back from a session, the bars are to show what was learned there.
+  useFocusEffect(
+    useCallback(() => {
+      const { listsLoaded, loadProgress } = useListsStore.getState();
+      if (!userDb || !listsLoaded) return;
+      loadProgress(userDb).catch((err) => {
+        if (!isClosedUserDbConnectionError(err))
+          console.warn("could not read how far the lists are studied:", err);
+      });
+    }, [userDb]),
+  );
 
   async function loadLists() {
     if (userDb) await useListsStore.getState().load(userDb);

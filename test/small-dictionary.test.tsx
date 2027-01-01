@@ -4,13 +4,11 @@
 import React from "react";
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, pressKey, settle } from "./real-pages";
+import { databases, closePage, openDatabases, openPage, pressKey, settle } from "./real-pages";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
-import * as provider from "@/db/provider";
 import SearchScreen from "@/app/(tabs)/dictionary/index";
 import { useSearchStore } from "@/stores/search";
 
-const databases = () => provider.useDatabase() as any;
 /** Of a phone or a browser that has the small dictionary, and this of the full one. */
 function setFull(state?: string, reason?: string) {
   databases().backgroundStatus = state ? [{ key: "full-dict", state, progress: 0, reason }] : [];

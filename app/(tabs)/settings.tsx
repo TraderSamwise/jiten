@@ -4,6 +4,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { useAtom } from "jotai";
 import { useRouter } from "expo-router";
 import { alert, confirm } from "@/lib/confirm";
+import { countOf } from "@/lib/describe-count";
 import { Pressable } from "@/components/ui/pressable";
 import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
@@ -476,7 +477,7 @@ export default function SettingsScreen() {
                 importStatus === "importing"
                   ? "Importing..."
                   : importStatus === "done"
-                    ? `Imported ${importResult?.totalRows ?? 0} rows`
+                    ? `Imported ${countOf(importResult?.totalRows ?? 0, "row")}`
                     : "Import Data"
               }
               disabled={importStatus === "importing"}
@@ -523,7 +524,7 @@ export default function SettingsScreen() {
                     const failed = result.failed.map((f) => f.table).join(", ");
                     alert(
                       "Partial import",
-                      `Imported ${result.succeeded.length} tables (${result.totalRows} rows).\nLeft out, as they could not be restored: ${result.refusedRows} rows${failed && `\nFailed: ${failed}`}`,
+                      `Imported ${countOf(result.succeeded.length, "table")} (${countOf(result.totalRows, "row")}).\nLeft out, as they could not be restored: ${countOf(result.refusedRows, "row")}${failed && `\nFailed: ${failed}`}`,
                     );
                   }
                 } catch (err) {
@@ -547,7 +548,7 @@ export default function SettingsScreen() {
                 {importResult.succeeded.length > 0 &&
                   `Restored: ${importResult.succeeded.filter(isNamed).join(", ")}`}
                 {importResult.keptRows > 0 &&
-                  `\nKept as they are, already the same or newer here: ${importResult.keptRows} rows`}
+                  `\nKept as they are, already the same or newer here: ${countOf(importResult.keptRows, "row")}`}
                 {importResult.failed.length > 0 &&
                   `\nFailed: ${importResult.failed.map((f) => f.table).join(", ")}`}
                 {importResult.skipped.filter(isNamed).length > 0 &&

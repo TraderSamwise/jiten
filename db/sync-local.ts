@@ -15,6 +15,8 @@ export const ROWS_OF = "built_in_lists_of";
  * can have got there. Another one there is from a device that did not know of what was done here.
  */
 export const KNOWN_VERSIONS = "built_in_known:";
+/** `sync_meta` key for the place and the settings of each of those versions. */
+export const VERSIONS_KEPT = "built_in_versions:";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
@@ -24,6 +26,11 @@ export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";
  */
 export const COMPARED_VERSION_KEY = "compared_at_version";
 export const COMPARED_AT_KEY = "compared_at";
+/**
+ * COMPARED_VERSION_KEY as noted only by builds that know `built_in_lists`. After an update, or after some
+ * time on an older build, the two differ, and then what the cloud has in that table is unknown.
+ */
+export const LISTS_VERSION_KEY = "built_in_lists_at_version";
 /** `moveCardsInCloud` has looked for cards that the cloud has under an old list id. */
 export const CARDS_MOVED_KEY = "cards_moved_in_cloud";
 

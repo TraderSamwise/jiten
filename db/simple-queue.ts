@@ -154,6 +154,20 @@ export async function loadSimpleQueuePools({
   };
 }
 
+/** Whether any card was never seen, but for those that the session cannot show. */
+export async function hasUnseenCards(
+  userDb: WrappedUserDb,
+  { clause, args }: SimpleQueueScope,
+  excludeIds: ReadonlySet<string>,
+): Promise<boolean> {
+  const unseen = await userDb.getFirstAsync(
+    `SELECT 1 FROM srs_cards WHERE ${clause} AND simple_stage IS NULL AND deleted_at IS NULL
+       AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    [...args, JSON.stringify([...excludeIds])],
+  );
+  return unseen != null;
+}
+
 /**
  * What a session of a list begins with: its due cards, by the session's own queries, and how
  * many of the words not seen yet it adds to them.

@@ -5,6 +5,7 @@ import {
   KNOWN_VERSIONS,
   ROWS_OF,
   STORED_KEY,
+  VERSIONS_KEPT,
   writeForSure,
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -188,7 +189,7 @@ const onlyHere = () => ({
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
   sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
-    OR key LIKE '${KNOWN_VERSIONS}%'`,
+    OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${VERSIONS_KEPT}%'`,
 });
 
 /**

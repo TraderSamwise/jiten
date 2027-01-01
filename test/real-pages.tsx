@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   userDb: null as unknown,
   onUserDb: new Set<() => void>(),
   databases: {} as Record<string, unknown>,
+  onDatabases: new Set<() => void>(),
   params: {} as Record<string, string>,
   accountDeletion: undefined as AccountDeletion | undefined,
   isFocused: true,
@@ -180,7 +181,13 @@ vi.mock("@/db/user-provider", () => {
   };
   return { useUserDb: () => React.useSyncExternalStore(subscribe, () => h.userDb) };
 });
-vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
+vi.mock("@/db/provider", () => {
+  const subscribe = (listener: () => void) => {
+    h.onDatabases.add(listener);
+    return () => h.onDatabases.delete(listener);
+  };
+  return { useDatabase: () => React.useSyncExternalStore(subscribe, () => h.databases) };
+});
 vi.mock("@/db/sync-provider", () => {
   const sync = {
     syncStatus: "idle",
@@ -361,6 +368,27 @@ export function setFocused(isFocused: boolean) {
 /** As while another window still had it. */
 export function closeExtendedDb() {
   h.databases = { ...h.databases, extendedDb: null };
+}
+
+/** What `useDatabase()` gives a page, for the test itself, which cannot call a hook. */
+export const databases = () => h.databases as any;
+
+/** Before a page opens: the small dictionary, which has every word but `lacking`. */
+export function openSmallDictionary(...lacking: number[]) {
+  const small = dictionary();
+  for (const table of ["entries", "kanji", "kana", "senses"])
+    small
+      .prepare(
+        `DELETE FROM ${table} WHERE ${table === "entries" ? "id" : "entry_id"} IN (SELECT value FROM json_each(?))`,
+      )
+      .run(JSON.stringify(lacking));
+  h.databases = { ...h.databases, dictDb: queries(small) };
+}
+/** It takes the place of the small one, under the page. */
+export async function openFullDictionary() {
+  h.databases = { ...h.databases, dictDb: queries(dictionary()) };
+  await act(async () => h.onDatabases.forEach((listener) => listener()));
+  await settle(200);
 }
 
 /** Undefined as for someone without an account. */

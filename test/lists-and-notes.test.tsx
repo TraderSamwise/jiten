@@ -98,6 +98,8 @@ const useFocusEffect = (effect: () => void) => {
   React.useEffect(() => {
     h.focus.push(effect);
     effect();
+    // Or coming back would also do what the page no longer does.
+    return () => void h.focus.splice(h.focus.indexOf(effect), 1);
   }, [effect]);
 };
 vi.mock("expo-router", () => ({
@@ -171,7 +173,9 @@ vi.mock("@/components/ui/card", () => ({
   CardDescription: h.span,
 }));
 vi.mock("@/components/CustomHeaderScreen", () => ({ CustomHeaderScreen: () => null }));
-vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
+vi.mock("@/components/ProgressBar", () => ({
+  StudyProgressBar: (p: any) => <i>{`${p.learned}+${p.learning} of ${p.total}`}</i>,
+}));
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/lib/seed-default-lists", async (original) => ({
   ...(await original<object>()),
@@ -257,7 +261,9 @@ import ListDetailScreen from "@/app/(tabs)/lists/[id]";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
+import { getUserDrizzle } from "@/db/drizzle";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
+import { answerInPlace, startOver } from "@/lib/study-place";
 import { useListSortMode } from "@/stores/list-sort";
 import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
@@ -806,6 +812,68 @@ describe("the page of all lists", () => {
   });
 });
 
+describe("the bar of a list on the page that was left open", () => {
+  const bar = () => screen.queryByText(/ of 3$/)?.textContent;
+  const comeBack = async () => {
+    await act(async () => h.focus.forEach((effect) => effect()));
+    await settle();
+  };
+  const addCard = (word: number, columns: string, ...values: number[]) =>
+    h.userDb.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, created_at, updated_at, state, ${columns})
+       VALUES (?, ?, 'one', '', 1, 1, 1, 1, 1, 0, '', '', ?, ?)`,
+      [`c${word}`, word, ...values],
+    );
+  async function open(mode: string) {
+    for (const word of [1, 2, 3]) await addWord(word);
+    await h.userDb.runAsync("UPDATE lists SET configured = 1, flashcard_mode = ?", [mode]);
+    await show(<ListsIndexScreen />);
+    await screen.findByText("One");
+    expect(bar()).toBeUndefined();
+  }
+
+  it.each([
+    ["srs", 2, 0],
+    ["simple_srs", 0, 1],
+  ])("has what a session made of its cards (%s)", async (mode, state, stage) => {
+    await open(mode);
+    await addCard(1, "simple_stage", state, stage);
+    await comeBack();
+    expect(bar()).toBe("1+0 of 3");
+    await addCard(2, "simple_stage", 1, 0);
+    await comeBack();
+    expect(bar()).toBe("1+1 of 3");
+  });
+
+  it("has the words passed in a list studied in order, without a failed one", async () => {
+    await open("add_order");
+    const drizzle = getUserDrizzle(h.userDb);
+    await answerInPlace(drizzle, "one", "w1", false);
+    await answerInPlace(drizzle, "one", "w2", true);
+    await comeBack();
+    expect(bar()).toBe("1+0 of 3");
+    for (const word of ["w1", "w3"]) await answerInPlace(drizzle, "one", word, true);
+    await comeBack();
+    expect(bar()).toBe("3+0 of 3");
+    expect(await startOver(drizzle, "one", async (rows) => rows)).toBe(true);
+    await comeBack();
+    expect(bar()).toBeUndefined();
+  });
+
+  it("stays as it was if the cards cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await open("srs");
+    await addCard(1, "simple_stage", 2, 0);
+    await comeBack();
+    const read = h.userDb.getAllAsync;
+    h.userDb.getAllAsync = async () => Promise.reject(new Error("disk I/O error"));
+    await comeBack();
+    expect([bar(), warn.mock.calls.length]).toEqual(["1+0 of 3", 1]);
+    h.userDb.getAllAsync = read;
+  });
+});
+
 describe("renaming a list", () => {
   const rename = (name: "One" | "Two") =>
     fireEvent.click(screen.getAllByText("Rename")[name === "One" ? 0 : 1]);
@@ -923,18 +991,63 @@ describe("the bookmark menu", () => {
     expect(h.markDirty).toHaveBeenCalled();
   });
 
-  it("makes one list however often Create is tapped", async () => {
-    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+  const createList = async (name: string) => {
     fireEvent.click(screen.getByText("New List..."));
-    fireEvent.change(screen.getByPlaceholderText("List name..."), { target: { value: " N5 " } });
+    fireEvent.change(screen.getByPlaceholderText("List name..."), { target: { value: name } });
     const create = screen.getByText("Create");
     fireEvent.click(create);
     fireEvent.click(create);
     await settle();
+  };
+  const words = (sql = "deleted_at IS NULL") =>
+    h.userDb.getAllAsync(
+      `SELECT l.name, e.entry_id, e.kanji_literal FROM list_entries e
+       JOIN lists l ON l.id = e.list_id WHERE e.${sql}`,
+    );
+
+  it.each([
+    ["word", { entryId: 7 }, { entry_id: 7, kanji_literal: null }],
+    ["kanji", { kanjiLiteral: "食" }, { entry_id: 0, kanji_literal: "食" }],
+  ])("makes one list with the %s in it, however often Create is tapped", async (_, of, saved) => {
+    const toggled = vi.fn();
+    await useListsStore.getState().load(h.userDb); // without the lists of the test before
+    await show(<BookmarkPopover visible onClose={() => {}} {...of} onListToggled={toggled} />);
+    await createList(" N5 ");
     expect(await h.userDb.getAllAsync("SELECT name FROM lists WHERE id <> 'one'")).toEqual([
       { name: "N5" },
     ]);
     expect(screen.getAllByText("N5")).toHaveLength(1);
+    expect(await words()).toEqual([{ name: "N5", ...saved }]);
+    expect(screen.getAllByText("tick")).toHaveLength(1);
+    expect(toggled.mock.calls.map(([, added]) => added)).toEqual([true]);
+    expect(useListsStore.getState().lists.find((list) => list.name === "N5")?.entryCount).toBe(1);
+
+    fireEvent.click(screen.getByText("N5"));
+    await settle();
+    expect(await words()).toEqual([]);
+    expect(screen.queryByText("tick")).toBeNull();
+  });
+
+  it("shows the new list without the word if that could not be saved", async () => {
+    const write = h.userDb.runAsync;
+    h.userDb.runAsync = async (sql, params) => {
+      if (/insert into "?list_entries/i.test(sql)) throw new Error("refused");
+      return write(sql, params);
+    };
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await createList("N5");
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).toHaveBeenCalledOnce();
+    expect([screen.queryByText("N5"), screen.queryByText("tick")]).toEqual([
+      expect.anything(),
+      null,
+    ]);
+    h.userDb.runAsync = write;
+    fireEvent.click(screen.getByText("N5"));
+    await settle();
+    expect(await words()).toHaveLength(1);
   });
 
   it("takes no other name while a list is being created, as that would be lost", async () => {

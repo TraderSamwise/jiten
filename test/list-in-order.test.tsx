@@ -14,7 +14,13 @@ import { DueCardsSection } from "@/components/DueCardsSection";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getCardStateDistribution } from "@/lib/practice-stats";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
-import { answerInPlace, changeList, resetPlace, startOver } from "@/lib/study-place";
+import {
+  answerInPlace,
+  changeList,
+  nextSequentialCards,
+  resetPlace,
+  startOver,
+} from "@/lib/study-place";
 import { useListsStore } from "@/stores/lists";
 
 let db: UserDb;
@@ -136,6 +142,54 @@ describe("a list begun again", () => {
     expect(await statistics()).toMatch(/Times finished before1$/);
   });
 
+  it.each([
+    ["starting over", () => beginAgain(2)],
+    ["a reset", () => resetPlace(drizzle(), "l")],
+  ])("still asks a word the dictionary lacked if %s was refused", async (_, begin) => {
+    await nextSequentialCards(drizzle(), "l", 9, async (rows) =>
+      rows.map((row) => (row.entry_id === 2 ? null : row)),
+    );
+    await finish([1, 3, 4]);
+    expect(await button()).toBe("Study (1 left)");
+    const write = db.runAsync;
+    db.runAsync = async (sql, params) => {
+      if (/^\s*UPDATE lists/i.test(sql)) throw new Error("refused");
+      return write(sql, params);
+    };
+    await expect(begin()).rejects.toThrow();
+    db.runAsync = write;
+    expect(await button()).toBe("Study (1 left)");
+  });
+
+  it("is begun though only the note of it was refused", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await finish();
+    const write = db.runAsync;
+    let notes = 0;
+    db.runAsync = async (sql, params) => {
+      if (/app_flags/.test(sql) && ++notes === 2) throw new Error("refused");
+      return write(sql, params);
+    };
+    expect(await beginAgain()).toBe(true);
+    db.runAsync = write;
+    expect(await statistics()).toBe("Total4StudiedRemaining4");
+  });
+
+  it("is not called reset if how often it was finished could not be forgotten", async () => {
+    await finish();
+    await beginAgain();
+    const write = db.runAsync;
+    let notes = 0;
+    db.runAsync = async (sql, params) => {
+      if (/app_flags/.test(sql) && ++notes === 2) throw new Error("refused");
+      return write(sql, params);
+    };
+    await expect(resetPlace(drizzle(), "l")).rejects.toThrow();
+    db.runAsync = write;
+    await resetPlace(drizzle(), "l");
+    expect(await statistics()).toBe("Total4StudiedRemaining4");
+  });
+
   it("keeps how often it was finished when its settings are changed, until it is reset", async () => {
     await finish();
     await beginAgain();
@@ -146,6 +200,12 @@ describe("a list begun again", () => {
     await resetPlace(drizzle(), "l");
     expect(await statistics()).toBe("Total4StudiedRemaining4");
   });
+});
+
+it("has one card, not one cards", async () => {
+  await db.runAsync("UPDATE list_entries SET deleted_at = 'x' WHERE entry_id > 1");
+  await db.runAsync("UPDATE lists SET configured = 0");
+  expect(await button()).toBe("Study (1 card)");
 });
 
 it("has no word left to count once it is empty", async () => {
