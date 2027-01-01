@@ -1649,12 +1649,37 @@ async function findFirstWord(
 
 // ─── Main search ───
 
+/** `db` for one search, which fails at its next statement once `isWanted` says no. */
+function whileWanted(db: SQLite.SQLiteDatabase, isWanted: () => boolean): SQLite.SQLiteDatabase {
+  const check = () => {
+    if (!isWanted()) throw new Error("The search is outdated");
+  };
+  const asked = {
+    getAllAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
+      check();
+      return db.getAllAsync<T>(source, params);
+    },
+    getFirstAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
+      check();
+      return db.getFirstAsync<T>(source, params);
+    },
+  };
+  return Object.assign(Object.create(db), asked);
+}
+
+/**
+ * A browser runs one statement at a time, and a search there has several slow ones. So one that
+ * nobody waits for any more makes the next one wait, unless it stops: then the promise is rejected.
+ */
 export async function searchDictionary(
-  db: SQLite.SQLiteDatabase,
+  dictDb: SQLite.SQLiteDatabase,
   query: string,
   limit: number = 50,
-  extendedDb?: SQLite.SQLiteDatabase | null,
+  extDb?: SQLite.SQLiteDatabase | null,
+  isWanted: () => boolean = () => true,
 ): Promise<SearchResults> {
+  const db = whileWanted(dictDb, isWanted);
+  const extendedDb = extDb && whileWanted(extDb, isWanted);
   const results = await searchWholeText(db, query, limit, extendedDb);
   const text = normalizeQuery(query);
   if (!isInJapanese(text)) return results;
