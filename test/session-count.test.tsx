@@ -106,6 +106,29 @@ describe("the top of a first session", () => {
   });
 });
 
+describe("the top after the end of a session", () => {
+  it("begins anew with the words that are studied beyond today's (FSRS)", async () => {
+    await open("srs", 1, 1);
+    await press(PASS);
+    await press(PASS);
+    await press(/^Review Now/);
+    expect(top()).toEqual(["1 / 1 due · 0 / 1 new", 67]);
+    await press(PASS);
+    await press(/^Study 1 more new card/);
+    expect(top()).toEqual(["0 / 1 new", 0]);
+  });
+
+  it("begins anew with what Continue Studying finds (simple)", async () => {
+    await open("simple_srs", 1, 1);
+    await press(PASS);
+    for (let i = 0; i < 3; i++) await press(PASS);
+    // As on the next morning, or after a sync: the session has used up its new words.
+    await db.runAsync("UPDATE srs_cards SET simple_n = 1, simple_interval = 1 WHERE id = 'c1'");
+    await press(/^Continue Studying/);
+    expect(top()).toEqual(["0 / 1 due", 0]);
+  });
+});
+
 describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)", (mode) => {
   it("counts what is due and what is new, and turns green with the last due card", async () => {
     await open(mode, 2);

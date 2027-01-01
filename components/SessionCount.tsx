@@ -11,7 +11,7 @@ export function SessionCount({ parts, isDueDone }: Pick<SessionProgress, "parts"
     ({ kind, done, all }) => `${done} of ${all}${WORDS[kind]} ${all === 1 ? "card" : "cards"} done`,
   );
   return (
-    <View role="img" accessible accessibilityLabel={spoken.join(", ")} className="flex-1 px-2">
+    <View role="img" accessible accessibilityLabel={spoken.join(", ")} className="flex-1">
       <Text className="text-center text-sm text-muted-foreground">
         {parts.map(({ kind, done, all }, i) => (
           <React.Fragment key={kind}>
