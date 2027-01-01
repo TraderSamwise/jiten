@@ -68,6 +68,8 @@ let trouble: { request: RegExp; status: number } | null = null;
 
 /** What the host says of all databases together, and how often it was asked. */
 let planUsage: object | null = null;
+/** Its status if it says nothing. */
+let planStatus = 500;
 let looks = 0;
 /** Until then it does not say it. */
 let planTrouble: Promise<void> | null = null;
@@ -86,7 +88,7 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   if (url.pathname === "/v1/organizations/org/usage") {
     looks++;
     await planTrouble;
-    return planUsage ? Response.json(planUsage) : new Response("trouble", { status: 500 });
+    return planUsage ? Response.json(planUsage) : new Response("trouble", { status: planStatus });
   }
   const [, name] = /^\/v1\/organizations\/org\/databases(?:\/([^/]+))?/.exec(url.pathname)!;
   const request = `${method} ${url.pathname.replace("/v1/organizations/org/databases", "")}`;
@@ -140,6 +142,7 @@ beforeEach(() => {
   asked.length = events.length = looks = 0;
   planUsage = { organization: { usage: { storage_bytes: 1 }, databases: [] } };
   sentryStatus = 200;
+  planStatus = 500;
   planTrouble = null;
   trouble = making = usageTrouble = hostTrouble = null;
   rowsRead = 0;
@@ -771,8 +774,16 @@ describe("the usage of all databases together", () => {
     ["has other fields", { organization: { usage: { rows: 1 }, databases: {} } }],
     ["is empty", {}],
     ["is nothing", null],
+    [
+      "has a word for a number",
+      { organization: { usage: { storage_bytes: 1, rows_read: "460,000,000" } } },
+    ],
+    ["is a refusal (401)", 401],
+    ["is a refusal (404)", 404],
+    ["is a failure", 500],
   ])("is told of once a day if the answer %s, and not once an hour", async (_, answer) => {
-    planUsage = { toJSON: () => answer };
+    planUsage = typeof answer === "number" ? null : { toJSON: () => answer };
+    if (typeof answer === "number") planStatus = answer;
     for (let hour = 0; hour < 5; hour++, wait(1)) {
       expect((await fromAnother()).status).toBe(200);
       expect((await access("ann")).status).toBe(200);
@@ -781,6 +792,27 @@ describe("the usage of all databases together", () => {
     wait(24);
     await fromAnother();
     expect(told()).toHaveLength(2);
+  });
+
+  it.each([
+    ["nothing", null],
+    ["no numbers", { uuid: "x", usage: { rows_read: "many" }, total: null }],
+  ])("is told also if the host says %s of a database", async (_, odd) => {
+    use([460e6]);
+    (planUsage as any).organization.databases.push(odd);
+    await fromAnother();
+    expect(told()).toEqual([expect.stringMatching(/over 90%.*Most by user-0: 460,000,000$/)]);
+  });
+
+  it("is told with the id if the list of databases does not come", async () => {
+    use([460e6]);
+    vi.stubGlobal("fetch", (address: string, init: { method: string; body?: string }) =>
+      init.method === "GET" && /databases$/.test(address)
+        ? new Promise(() => {})
+        : host(address, init),
+    );
+    await fromAnother();
+    expect(told()).toEqual([expect.stringMatching(/Most by the one with the id id of user-0/)]);
   });
 
   it("goes by what the databases say if that is more, or if the whole is left out", async () => {
@@ -825,11 +857,8 @@ describe("the usage of all databases together", () => {
     expect(told()).toEqual([expect.stringContaining("Most by the one with the id id of user-0")]);
   });
 
-  it.each([
-    ["fails", () => (planUsage = null)],
-    ["does not answer", () => (planTrouble = new Promise(() => {}))],
-  ])("stands in nobody's way if the host %s", async (_, begin) => {
-    begin();
+  it("stands in nobody's way if the host does not answer", async () => {
+    planTrouble = new Promise(() => {});
     const from = performance.now();
     expect((await fromAnother()).status).toBe(200);
     expect(performance.now() - from).toBeLessThan(2_300);

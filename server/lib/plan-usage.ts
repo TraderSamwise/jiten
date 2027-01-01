@@ -18,27 +18,33 @@ const WARN_AT_PERCENT = [90, 75, 50];
 const HOUR = 3_600;
 /** A token waits no longer than this for all of it. What is not told by then is at the next look. */
 const TIMEOUT_MS = 2_000;
+/** Nor the message than this for a name. */
+const NAME_TIMEOUT_MS = 500;
 
-type Used = Partial<Record<Key, number>>;
+/** What the host says, which can be anything. */
+type Used = Partial<Record<Key, unknown>> | null;
 interface DatabaseUsage {
-  uuid: string;
+  uuid?: string;
   usage?: Used;
   total?: Used;
 }
 /** `usage` is what was used, as in the host's own programs. Its documentation calls it what is allowed. */
 interface PlanUsage {
-  organization?: { usage?: Used; databases?: DatabaseUsage[] };
+  organization?: { usage?: Used; databases?: (DatabaseUsage | null)[] };
 }
 
-const usedBy = (key: Key, { usage, total }: DatabaseUsage) =>
-  Math.max(usage?.[key] ?? 0, total?.[key] ?? 0);
+const numberOr0 = (said: unknown) => (typeof said === "number" ? said : 0);
+const usedBy = (key: Key, database: DatabaseUsage | null) =>
+  Math.max(numberOr0(database?.usage?.[key]), numberOr0(database?.total?.[key]));
 
 /** The name that the host has for a database, which its usage leaves out, or the id. */
-async function nameOf(uuid: string): Promise<string> {
+async function nameOf(uuid: string | undefined): Promise<string> {
   const isIt = ({ DbId }: { DbId: string }) => DbId === uuid;
   try {
-    const list = (await askHost("GET", "/databases", [])).json();
-    const { databases } = (await list) as { databases: { DbId: string; Name: string }[] };
+    const list = askHost("GET", "/databases", []).then((response) => response.json());
+    const { databases } = (await withLimit(list, NAME_TIMEOUT_MS)) as {
+      databases: { DbId: string; Name: string }[];
+    };
     return databases.find(isIt)!.Name;
   } catch {
     return `the one with the id ${uuid}`;
@@ -53,12 +59,15 @@ async function tellOnce(topic: string, inWords: () => Promise<string>): Promise<
 
 async function look(): Promise<void> {
   if (!(await isFirstIn(HOUR, "plan-usage"))) return;
-  const answer = await askHost("GET", "/usage", []);
-  const { organization } = ((await answer.json().catch(() => null)) ?? {}) as PlanUsage;
-  const usage = organization?.usage;
-  const databases = Array.isArray(organization?.databases) ? organization.databases : [];
+  const answer = await askHost("GET", "/usage", [])
+    .then((response) => response.json() as Promise<PlanUsage | null>)
+    .catch(() => null);
+  const usage = answer?.organization?.usage;
+  const listed = answer?.organization?.databases;
+  const databases = Array.isArray(listed) ? listed : [];
   // One that is left out can mean none. All of them cannot, as there is always something stored.
-  if (!KEYS.some((key) => typeof usage?.[key] === "number"))
+  const said = KEYS.map((key) => usage?.[key]).filter((number) => number !== undefined);
+  if (said.length === 0 || said.some((number) => typeof number !== "number"))
     await tellOnce(
       "plan-usage-unknown",
       async () => "The host does not say how much of the plan is used",
@@ -68,13 +77,13 @@ async function look(): Promise<void> {
   const check = async (key: Key) => {
     const { most, what } = LIMITS[key];
     const sum = databases.reduce((total, database) => total + usedBy(key, database), 0);
-    const used = Math.max(usage?.[key] ?? 0, sum);
+    const used = Math.max(numberOr0(usage?.[key]), sum);
     const percent = WARN_AT_PERCENT.find((step) => used >= (most * step) / 100);
     if (!percent) return;
     // By month, as Sentry may tell of something only when it is new.
     await tellOnce(`plan-${key}-${percent}-${month}`, async () => {
       const number = (n: number) => n.toLocaleString("en-US");
-      const first = databases.toSorted((a, b) => usedBy(key, b) - usedBy(key, a)).at(0);
+      const [first] = databases.toSorted((a, b) => usedBy(key, b) - usedBy(key, a));
       const by = first ? ` Most by ${await nameOf(first.uuid)}: ${number(usedBy(key, first))}` : "";
       return `Turso: over ${percent}% of the plan, ${number(used)} of ${number(most)} ${what}.${by}`;
     });

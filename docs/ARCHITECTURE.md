@@ -1885,7 +1885,7 @@ shared budget.
   to the function, so it is not counted. No address is stored, only a keyed hash that changes
   each day. Rows of windows that are over are removed when a server process starts.
 - **Syncs and books do not depend on the counters**, nor wait for them for more than a second
-  or two. The limits hold without them too.
+  or two. Requests are still limited then.
 - **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
   limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
   goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
