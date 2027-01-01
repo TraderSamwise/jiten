@@ -312,6 +312,22 @@ it("the page of a book is not read out behind its settings", async () => {
   expect(isHidden()).toBe(true);
 });
 
+it("the settings of a book take the focus and give it back, and the book keeps its size", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  const room = () => screen.getByTestId("header-room").outerHTML;
+  const withBook = room();
+  for (const close of ["Cancel", "Save"]) {
+    fireEvent.click(button("Reader settings"));
+    await settle();
+    expect(document.activeElement!.textContent).toBe("Reader Settings");
+    // No browser lays this out here: both headers have the same thing that says how high they are.
+    expect(room()).toBe(withBook);
+    fireEvent.click(button(close));
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("article"));
+  }
+});
+
 it("the button for the search mode names the mode", async () => {
   await openPage(<Header />);
   await pressKey(button("Search mode: words"), " ");
