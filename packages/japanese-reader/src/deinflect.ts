@@ -1625,7 +1625,8 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
     }
   }
   // 来られん and 来させん: the rule for ～ん asks for a kanji, and this is kana.
-  return ending.endsWith("ん") ? readingOfKuru(`${ending.slice(0, -1)}る`) : null;
+  const inRu = ending.replace(/ん(?:かった)?$/, "る");
+  return inRu === ending ? null : readingOfKuru(inRu);
 }
 
 // ─── Substring generation (pure) ───

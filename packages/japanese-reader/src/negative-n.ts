@@ -14,7 +14,7 @@ export const N_STEM_OF_ICHIDAN =
 const IN_KANA = /^(?:せ|でき|くれ|いら|やら|しら|おら|かまわ|もらわ)ん(?:かった)?$/;
 /** 何もせん and 勉強せん, but not 十せん, このせん or そして|せんがん. */
 export const BEFORE_SEN =
-  /(?:^|(?:早|はや)く|[^ぁ-んァ-ヶー々一二三四五六七八九十百千万何数0-9０-９]|[はがもをに]|(?:しっか|はっき|うっか|すっき)り|きちんと)$/;
+  /(?:^|(?:早|はや)く|[^ぁ-んァ-ヶー々一二三四五六七八九十百千万何数0-9０-９]|[はがもをに]|(?:しっか|はっき|うっか|すっき)り|(?:きちん|ちゃん|さっさ)と)$/;
 /** 誰もおらん, but not な|おらん or と|おらん. */
 const BEFORE_IN_KANA: Readonly<Record<string, RegExp>> = {
   せ: BEFORE_SEN,
@@ -44,8 +44,8 @@ export function isNoNegativeInN(surface: string, before: string, onPage: string)
   }
   if (/^[だで]/.test(after) && /[をに][^をに]+ん$/.test(surface)) return true;
   if (/^[話渡出消戻示]さん/u.test(surface) && /[\p{Script=Han}ァ-ヺー]$/u.test(before)) return true;
-  // 心|配せん, and 負けん気.
-  if (/^\p{Script=Han}せん/u.test(surface) && /\p{Script=Han}$/u.test(before)) return true;
+  // 心|配せん, but 絶対|許せん, and 負けん気.
+  if (/^[^\P{Script=Han}許]せん/u.test(surface) && /\p{Script=Han}$/u.test(before)) return true;
   if (/^(?:負け|聞か|利か)ん$/.test(surface) && after.startsWith("気")) return true;
   // 知らんふり, 比べ|物にならん, and んと欲する, ほっする, which is a phrase of its own.
   if (surface === "知らん" && /^(?:[ふぷ]り|顔|かお)/.test(after)) return true;
