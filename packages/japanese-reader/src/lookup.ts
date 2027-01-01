@@ -121,6 +121,7 @@ import {
   isSeveralWordsSomewhere,
   isParticleBehindNoun,
   maybeNounsBeforeParticle,
+  BEFORE_ZARU_WO_ENAI,
   runsAcrossWords,
   startOfKanaBeforeParticle,
   mayBeSeveralWords,
@@ -3464,6 +3465,8 @@ async function longestFromTap(
         }
       }
       candidates.push(...respelled);
+      if (BEFORE_ZARU_WO_ENAI.test(text.slice(start + len)))
+        candidates.push(...deinflect(`${substr}ざる`).filter(({ reasons }) => reasons.length > 0));
       // No rule makes する of し, which is mostly the particle or a part of another word.
       if (substr === "し" && wordOfForm(substr, text.slice(0, start), "") === "する")
         candidates.push({ word: "する", reasons: ["masu-stem"], entryMask: SURU_ITSELF });

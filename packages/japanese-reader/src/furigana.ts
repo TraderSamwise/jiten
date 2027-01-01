@@ -1117,7 +1117,8 @@ export async function resolveFuriganaBatch(
         candidate.word.endsWith("する") &&
         surface.startsWith(candidate.word.slice(0, -1)) &&
         !/^[るれり]/.test(surface.slice(candidate.word.length - 1));
-      if (!isForm && isOfSu) return [];
+      // 通 in 通過ぎる is not the noun 通い.
+      if (!isForm && (isOfSu || candidate.reasons.includes("excess"))) return [];
       // 重た of 重たい is no form of 重る, 重なる, and 始て none of 始る.
       if (!isForm && listed.asListed !== undefined) {
         return listed.asListed ? [{ ...candidate, found: listed.asListed, isForm }] : [];
@@ -2028,13 +2029,13 @@ export function applyFuriganaToHtml(
         }
 
         // Emit trailing okurigana (chars after kanjiPart within the matched surface)
-        if (surfaceChars.length > entry.kanjiPartLen) {
-          const trailing = surfaceChars.slice(entry.kanjiPartLen).join("");
-          out += escapeHtmlText(trailing);
-        }
+        // 過ぎる behind 狭 has a reading of its own.
+        const inKana = surfaceChars.indexOf("過", entry.kanjiPartLen);
+        const end = inKana < 0 ? surfaceChars.length : inKana;
+        out += escapeHtmlText(surfaceChars.slice(entry.kanjiPartLen, end).join(""));
 
         // Advance past the matched characters in the raw HTML
-        i = advanceHtmlPastChars(html, i, surfaceChars.length);
+        i = advanceHtmlPastChars(html, i, end);
         const count = countOf(surface);
         counted = count && { count, end: i };
         matched = true;

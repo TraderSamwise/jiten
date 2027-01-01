@@ -1141,6 +1141,19 @@ of them, and neither Tatoeba nor the books have such text. Count on the kind of 
 
 Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
 
+### 狭すぎる, 言わざる and 行っちゃった are forms
+
+No rule undid ～すぎる behind an adjective, nor ～ざる, so the lone kanji was read: 狭 さ, 暑 しょ, 言 げん, 断 だん (JTN-294). ～ちゃう had rules, but they came to 行って as a form in う only, and
+行っちゃった was 行う. ～ちゃ, ～ちゃえ and ～ちまう had none.
+
+In the 6,822 lines of Tatoeba and the books with such an ending 178 places changed before すぎる, 191 before ざる and 190 before ちゃ and ちま. Read group by group they are won but for 入らざる, いらざる,
+which is はいらざる now and was いり. Many had no reading at all before, 思わざる and 聞いちゃ.
+
+- **高すぎる is an entry** and is found as one word, and 狭すぎる is now too, so a tap on its すぎる answers 狭い. 難しすぎる stays two, 難し and すぎる.
+- **過ぎる keeps its own reading** behind 狭, and 通過ぎる is not the noun 通い.
+- **笑わざるを得ない** is 笑わ and the phrase ざるを得ない, as it was.
+- **～ちゃ alone** needs a kanji in front, and a whole stem where nothing but て was lost: 光ちゃん is no 光る.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
