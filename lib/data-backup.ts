@@ -48,6 +48,8 @@ export interface ImportResult {
   keptRows: number;
   /** Things that could not be restored as rows, those of the tables in `failed` included. */
   refusedRows: number;
+  /** The names given to lists of which the file had only the words. */
+  recoveredLists: string[];
 }
 
 /** What `failed` says when only a part of a table could be read. */
@@ -883,9 +885,50 @@ interface Waiting {
   values: any[];
 }
 
+const RECOVERED = "Recovered list";
+const isRecovered = (name: unknown) => new RegExp(`^${RECOVERED}( \\d+)?$`).test(String(name));
+
+/**
+ * Lists for the words that name one which neither the file nor this device has, as the backup of a
+ * damaged database can lack the row of a list. Under the same id, and older than any list, so that
+ * the real one takes its place as soon as the cloud or another file brings it. Built-in lists and
+ * those of the course are made anyway, and temporary ones are not missed.
+ */
+async function findLostLists(db: WrappedUserDb, tables: Record<string, any[]>): Promise<any[]> {
+  // Spoilt, which is reported as for any table.
+  if (tables.lists && !Array.isArray(tables.lists)) return [];
+  const rowsOf = (table: string) =>
+    (Array.isArray(tables[table]) ? tables[table] : []).filter(isRow) as Record<string, any>[];
+  const here = await db.getAllAsync<{ id: string; name: string }>("SELECT id, name FROM lists");
+  const known = new Set([...here, ...rowsOf("lists")].map(({ id }) => id));
+  const names = new Set([...here, ...rowsOf("lists")].map(({ name }) => name));
+  const since = new Map<string, string>();
+  for (const { list_id: id, added_at, deleted_at } of rowsOf("list_entries")) {
+    if (typeof id !== "string" || deleted_at != null || known.has(id)) continue;
+    if (/^(default-|_smart_|_marked_)/.test(id) || isCourseList(id)) continue;
+    const first = since.get(id);
+    if (first === undefined || added_at < first) since.set(id, String(added_at ?? ""));
+  }
+  // How it was studied, or its cards would not be asked.
+  const modes = new Map<string, string>();
+  for (const { list_id: id, simple_stage, reps } of since.size > 0 ? rowsOf("srs_cards") : [])
+    if (simple_stage != null) modes.set(id, "simple_srs");
+    else if (reps > 0 && !modes.has(id)) modes.set(id, "srs");
+  let n = 1;
+  return [...since]
+    .sort(([, a], [, b]) => compare(a, b))
+    .map(([id, created_at]) => {
+      let name = RECOVERED;
+      while (names.has(name)) name = `${RECOVERED} ${++n}`;
+      names.add(name);
+      const mode = modes.has(id) ? { flashcard_mode: modes.get(id), configured: 1 } : {};
+      return { id, name, is_default: 0, ...mode, created_at, updated_at: UNTOUCHED_DATE };
+    });
+}
+
 async function restoreTables(
   db: WrappedUserDb,
-  { tables, history, historyOf }: Backup,
+  { tables: fromFile, history, historyOf }: Backup,
   totalRowCount: number,
   onProgress?: (percent: number, label: string) => void,
 ): Promise<ImportResult> {
@@ -896,7 +939,20 @@ async function restoreTables(
     totalRows: 0,
     keptRows: 0,
     refusedRows: 0,
+    recoveredLists: [],
   };
+  const lost = await findLostLists(db, fromFile);
+  result.recoveredLists = lost.map(({ name }) => name);
+  const madeNow = new Set(lost.map(({ id }) => id));
+  const madeBefore = new Map(
+    (await db.getAllAsync<Record<string, any>>("SELECT * FROM lists")).flatMap((list) => {
+      // Untouched it is older than any, and gives way by that.
+      const isUsed = isRecovered(list.name) && list.updated_at !== UNTOUCHED_DATE;
+      return isUsed ? [[list.id, list]] : [];
+    }),
+  );
+  const tables =
+    lost.length > 0 ? { ...fromFile, lists: [...(fromFile.lists ?? []), ...lost] } : fromFile;
   let processedRows = 0;
   /** Built-in lists whose place is that of the file now. */
   const placedByFile = new Set<unknown>();
@@ -999,6 +1055,19 @@ async function restoreTables(
         // visit. That does not happen for a deletion from a file, so it is not taken over.
         if (tableName === "lists" && row.is_default && row.deleted_at != null && local)
           return "keep";
+        if (tableName === "lists") {
+          // Not dated as restored now, or it would win over the real one.
+          if (madeNow.has(row[pk])) return row;
+          // The file has the real one. It replaces what an earlier restore made, used or not.
+          const made = madeBefore.get(row[pk]);
+          if (made && row.deleted_at == null && !isRecovered(row.name)) {
+            const study_position = Math.max(
+              made.study_position ?? 0,
+              Number(row.study_position) || 0,
+            );
+            return { ...row, study_position, updated_at: now, deleted_at: null };
+          }
+        }
         return version ? resolveRow(row, local, synced.justNow ? now : null) : row;
       };
 

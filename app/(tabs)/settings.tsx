@@ -550,6 +550,8 @@ export default function SettingsScreen() {
                   `Restored: ${importResult.succeeded.filter(isNamed).join(", ")}`}
                 {importResult.keptRows > 0 &&
                   `\nKept as they are, already the same or newer here: ${countOf(importResult.keptRows, "row")}`}
+                {importResult.recoveredLists.length > 0 &&
+                  `\nOnly the words were in the file, so the list has a new name: ${importResult.recoveredLists.join(", ")}`}
                 {importResult.failed.length > 0 &&
                   `\nFailed: ${importResult.failed.map((f) => f.table).join(", ")}`}
                 {importResult.skipped.filter(isNamed).length > 0 &&

@@ -72,6 +72,7 @@ interface Engine
   setDataOwner?: (db: WrappedUserDb, userId: string) => Promise<void>;
   /** Not in a build before January 2027. */
   makeMissingSummaries?: (db: WrappedUserDb) => Promise<void>;
+  importBackup: (db: WrappedUserDb, file: string) => Promise<unknown>;
   deleteSelectedData: (db: WrappedUserDb, turso: null, what: Set<string>) => Promise<void>;
   sync: (db: WrappedUserDb, turso: Client, options?: object) => Promise<{ ok: boolean }>;
 }
@@ -84,6 +85,7 @@ async function loadEngine(root: string): Promise<() => Engine> {
   const contents = [
     'export { sync } from "@/db/sync-engine";',
     'export { deleteSelectedData } from "@/db/sync-helpers";',
+    'export { importBackup } from "@/lib/data-backup";',
     'export { createMigratedDb, createTestDb } from "@/test/test-db";',
     'export { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";',
     'export { makeDefaultListId, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";',
@@ -166,6 +168,8 @@ const IS_SHOWN = `started_at > COALESCE(
 const CONTENTS = {
   notes: "SELECT literal, mnemonic, updated_at, deleted_at FROM user_kanji_notes ORDER BY 1",
   sessions: `SELECT id FROM practice_sessions WHERE ${IS_SHOWN} ORDER BY 1`,
+  recovered: `SELECT lists.name, entry_id FROM lists LEFT JOIN list_entries ON list_id = lists.id
+    AND list_entries.deleted_at IS NULL WHERE lists.id = 'own' ORDER BY 2`,
   books: `SELECT id, raw_content, updated_at, deleted_at FROM books WHERE is_default = 0 ORDER BY 1`,
 };
 const count = { lost: 0, copies: 0, failed: 0 };
@@ -297,12 +301,35 @@ async function runOnce(run: Run): Promise<Problems> {
      VALUES (?, 'The book', 1, 'its text', ?, ?)`,
     [BOOK, start, start],
   );
+  // A list of which the first or the second device restores a damaged file, with only its words. In
+  // two of three runs the cloud has the real one, and else the other device alone, until it compares.
+  const [damaged, intact] = seed % 2 ? [0, 1] : [1, 0];
+  const isInCloud = seed % 3 > 0;
+  const restoredAt = 5 + (seed % 20);
+  const ownWords = [1, 2, 3, 4, 5].map((entry_id) => ({
+    ...{ id: `own-${entry_id}`, list_id: "own", entry_id, added_at: start },
+    ...{ position: entry_id, updated_at: start, deleted_at: null },
+  }));
+  const addOwnList = async (db: WrappedUserDb) => {
+    await db.runAsync(
+      `INSERT INTO lists (id, name, created_at, updated_at) VALUES ('own', 'My list', ?, ?)`,
+      [start, start],
+    );
+    for (const { id, entry_id, position } of ownWords)
+      await db.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+         VALUES (?, 'own', ?, ?, ?, ?)`,
+        [id, entry_id, start, position, start],
+      );
+  };
+  if (isInCloud) await addOwnList(devices[intact].db);
   for (const [i, { db, engine }] of devices.entries()) {
     now += 1000;
     await engine.seedDefaultListsIfNeeded(db, DICTIONARIES[i]);
     now += 1000;
     await engine.sync(db, connect(cloud), { userId: "me" });
   }
+  if (!isInCloud) await addOwnList(devices[intact].db);
 
   const readChoices = async (db: WrappedUserDb) => {
     const book = await db.getFirstAsync<{ charOffset: number; fontSize: number }>(
@@ -366,6 +393,14 @@ async function runOnce(run: Run): Promise<Problems> {
       const { isOlder, raw } = devices[2];
       Object.assign(devices[2], install(isOlder ? thisBuild : other!, raw));
       trace(`device 3 ${isOlder ? "gets" : "loses"} the update`);
+    }
+    if (step === restoredAt) {
+      const { db: own, engine, name } = devices[damaged];
+      await sync(devices[damaged], true); // as the settings do
+      await own.runAsync("DELETE FROM lists WHERE id = 'own'");
+      const file = { version: 1, tables: { list_entries: ownWords } };
+      await engine.importBackup(own, JSON.stringify(file));
+      trace(`${name} restores the words of a list without it`);
     }
     const device = devices[random(devices.length)];
     const { db } = device;
@@ -478,6 +513,7 @@ async function runOnce(run: Run): Promise<Problems> {
       notes: await db.getAllAsync(CONTENTS.notes),
       sessions: await db.getAllAsync(CONTENTS.sessions),
       books: await db.getAllAsync(CONTENTS.books),
+      recovered: await db.getAllAsync(CONTENTS.recovered),
     });
   const there = Object.fromEntries(
     Object.entries(CONTENTS).map(([name, sql]) => [name, cloud.prepare(sql).all()]),
@@ -500,6 +536,11 @@ async function runOnce(run: Run): Promise<Problems> {
     if (isThere !== at > clearedAt)
       problems.push(`session ${id} ${isThere ? "came back" : "is missing"}`);
   }
+  const isWhole = there.recovered.every(
+    ({ name, entry_id }, i) => name === "My list" && entry_id === i + 1,
+  );
+  if (!isWhole || there.recovered.length !== ownWords.length)
+    problems.push(`the list is ${JSON.stringify(there.recovered)}`);
   for (const id of books)
     if (there.books.find((book) => book.id === id)?.raw_content !== "its text")
       problems.push(`book ${id} is not whole`);
