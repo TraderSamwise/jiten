@@ -2,9 +2,9 @@
 
 /** The connect game's screen: what it says when it cannot start, and its pause. */
 import React from "react";
-import { act, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { AppState } from "react-native";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDefaultStore } from "jotai";
 import { has, leaveStudy, openBench, openScreen, press, wait, useStudyClock } from "./study-screen";
 import { connectBubbleKindsAtom, connectGameModeAtom } from "@/stores/settings";
@@ -19,6 +19,7 @@ vi.mock("@/components/connect-game/PlayField", () => ({
 }));
 
 import * as search from "@/db/search";
+import * as scores from "@/lib/game-scores";
 import ConnectGameScreen from "@/app/(tabs)/lists/connect-game";
 
 beforeEach(() => {
@@ -65,6 +66,7 @@ it("does not count a pause as time played when the game is ended from it", async
   await openScreen(ConnectGameScreen);
   await press("Start");
   await wait(3000);
+  field.state!.matchesMade = 1; // or nothing would be stored
   await press("Pause");
   await wait(20_000);
   await press("X");
@@ -82,6 +84,7 @@ it("shows and stores no time below zero when the clock is set back", async () =>
   await openScreen(ConnectGameScreen);
   await press("Start");
   await wait(3000);
+  field.state!.matchesMade = 1;
   vi.setSystemTime(Date.now() - 2 * 3_600_000);
   await press("X");
   expect(has("Game Over")).toBe(true);
@@ -106,4 +109,70 @@ it("keeps the player's pause when the app comes back, and lifts its own", async 
   expect(has("Paused")).toBe(false);
   expect(field.state!.pausedFor.size).toBe(0);
   expect(screen.queryByText("Pause")).not.toBeNull();
+});
+
+describe("what the end says", () => {
+  /** Ends a game that went like this, and gives what is then on the page. */
+  async function endWith(mode: "timed" | "survival", went: Partial<GameState>) {
+    getDefaultStore().set(connectGameModeAtom, mode);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await openScreen(ConnectGameScreen);
+    await press("Start");
+    Object.assign(field.state!, went);
+    // At once, before words run out and take points away.
+    field.state!.startedAt -= 120_000;
+    if (mode === "timed") await wait(100);
+    else await press("X");
+    expect(has("Game Over")).toBe(true);
+    return document.body.textContent!;
+  }
+
+  it("does not call a game that the player ended out of lives", async () => {
+    await openBench({ mode: "srs", words: 4 });
+    expect(await endWith("survival", { lives: 3 })).toContain("Game ended");
+    await leaveStudy();
+    await openBench({ mode: "srs", words: 4 });
+    expect(await endWith("survival", { lives: 0 })).toContain("Out of lives");
+  });
+
+  it("gives the longest run, and an accuracy only to who swiped", async () => {
+    const { db } = await openBench({ mode: "srs", words: 4 });
+    const played = { matchesMade: 26, invalidSwipes: 2, maxCombo: 26, score: 900 };
+    const text = await endWith("timed", played);
+    expect(text).toContain("Best combo26Accuracy93%");
+    expect(text).toContain("New High Score!");
+    await press("Play Again");
+    expect(has("Best: 900")).toBe(true);
+    await leaveStudy();
+
+    const idle = await openBench({ mode: "srs", words: 4 });
+    const none = await endWith("timed", {});
+    expect(none).toContain("Best combo0Accuracy—");
+    expect(none).not.toMatch(/High Score|Best:/);
+    await press("Play Again");
+    expect(has(/Best:/)).toBe(false);
+    expect(await idle.db.getAllAsync("SELECT * FROM game_scores")).toEqual([]);
+    expect(await db.getAllAsync("SELECT accuracy, max_combo FROM game_scores")).toEqual([
+      { accuracy: 93, max_combo: 26 },
+    ]);
+  });
+
+  it("compares a game with those before it", async () => {
+    const { db } = await openBench({ mode: "srs", words: 4 });
+    await endWith("timed", { matchesMade: 1, score: 500 });
+    cleanup();
+    expect(await endWith("timed", { matchesMade: 1, score: 400 })).toContain("Best: 500");
+    expect(await db.getAllAsync("SELECT score FROM game_scores ORDER BY rowid")).toEqual([
+      { score: 500 },
+      { score: 400 },
+    ]);
+  });
+
+  it("says nothing of a best score that could not be read", async () => {
+    await openBench({ mode: "srs", words: 4 });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(scores, "getHighScore").mockRejectedValue(new Error("refused"));
+    const text = await endWith("timed", { matchesMade: 1, score: 500 });
+    expect(text).not.toMatch(/High Score|Best:/);
+  });
 });

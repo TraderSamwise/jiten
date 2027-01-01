@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { RomajiHint } from "@/components/RomajiHint";
 import { measureInViewport } from "@/lib/viewport-position";
 import { FloatingLabel } from "@/components/FloatingLabel";
 import { letterClass } from "@/components/typing-colors";
@@ -1045,6 +1046,7 @@ function TypingGameScreen() {
               labelClassName="text-base"
             />
           </View>
+          <RomajiHint />
         </GameSelectScreen>
       )}
 

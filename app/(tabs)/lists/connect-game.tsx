@@ -32,6 +32,7 @@ import {
   pauseGame,
   resumeGame,
 } from "@/lib/connect-game/engine";
+import { accuracyOf } from "@/lib/connect-game/scoring";
 import { saveGameScore, getHighScore } from "@/lib/game-scores";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
@@ -79,7 +80,7 @@ function ConnectGameScreen() {
   const [endedAt, setEndedAt] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<WordFilterMode>("all");
   const [highScore, setHighScore] = useState<number | null>(null);
-  const [prevBest, setPrevBest] = useState<number | null>(null);
+  const [prevBest, setPrevBest] = useState<number | null>();
   const gameRef = useRef<GameState | null>(null);
   const rafRef = useRef<number>(0);
   const lastTickRef = useRef(0);
@@ -157,25 +158,25 @@ function ConnectGameScreen() {
   // ─── Save score ───
 
   const saveScore = useCallback(
-    (state: GameState, endTime: number) => {
-      if (!drizzleDb || !listId) return;
-      const durationMs = endTime - state.startedAt;
-      const accuracy =
-        state.totalSwipes > 0
-          ? Math.round(((state.totalSwipes - state.invalidSwipes) / state.totalSwipes) * 100)
-          : 100;
-      setPrevBest(highScore);
-      saveGameScore(drizzleDb, {
+    async (state: GameState, endTime: number) => {
+      setPrevBest(undefined);
+      const accuracy = accuracyOf(state);
+      if (!drizzleDb || !listId || accuracy === null) return;
+      const { mode, speedPreset } = state;
+      await getHighScore(drizzleDb, listId, "connect", mode, speedPreset)
+        .then(setPrevBest)
+        .catch((err) => console.warn("could not read the best score:", err));
+      await saveGameScore(drizzleDb, {
         listId,
         gameType: "connect",
-        gameMode: state.mode,
-        speedPreset: state.speedPreset,
+        gameMode: mode,
+        speedPreset,
         score: state.score,
         matchesMade: state.matchesMade,
         triplesMade: state.triplesMade,
         maxCombo: state.maxCombo,
         accuracy,
-        durationMs,
+        durationMs: endTime - state.startedAt,
       })
         .then(() => {
           if (!sessionDirtyRef.current) {
@@ -185,7 +186,7 @@ function ConnectGameScreen() {
         })
         .catch(() => {});
     },
-    [drizzleDb, listId, highScore, markDirty],
+    [drizzleDb, listId, markDirty],
   );
 
   // ─── Pausing ───

@@ -173,7 +173,6 @@ export function createInitialState(
     matchesMade: 0,
     pairsMade: 0,
     triplesMade: 0,
-    totalSwipes: 0,
     invalidSwipes: 0,
     bubbles: [],
     entryQueue: entryIds,
