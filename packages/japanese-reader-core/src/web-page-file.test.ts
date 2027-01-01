@@ -21,7 +21,7 @@ function expectToGrowWith(pageOf: (times: number) => string) {
   const [page, longer] = [pageOf(2_500), pageOf(20_000)];
   let [limit, time] = [0, 1];
   for (let tries = 0; time > limit && tries < 4; tries++)
-    [limit, time] = [24 * bestTimeOf(page) + 20, timeOf(longer)];
+    [limit, time] = [16 * bestTimeOf(page) + 20, timeOf(longer)];
   expect(time).toBeLessThanOrEqual(limit);
 }
 
