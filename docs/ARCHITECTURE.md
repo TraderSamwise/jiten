@@ -1499,7 +1499,7 @@ If the server refuses the token in use and no new one can be had, the sync fails
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
 - Anything else, a refused token included: the error banner, for 15 seconds
 
-A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that can read the whole library; the others leave it to the ten minutes between compares.
 
 Until a first sync has got through, somebody who has just signed in sees none of the account's data. So after a failure the first page of each tab says that it is still to come, with a button to try now (`components/FirstSyncNotice.tsx`, `isFirstSyncLate` of the sync provider). That covers a hard sync that cleared the device and could not download. The wait for a new account's database is left out as above, and so is an account that has nothing elsewhere (`lib/nothing-elsewhere.ts`): one that was made on this device, or for which the server has said `no_database`. That is kept for the next start, until a sync with the cloud is complete. The notice ends once the download is through (`onAllPulled` of `sync()`), which `has_pulled_all` in `sync_meta` keeps: a full cloud can refuse the upload for good.
 
@@ -1565,6 +1565,9 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `last_sync_completed_at`  | ISO timestamp of last successful sync                                                            |
 | `compared_at_version`     | The server's version when this device last knew all it holds                                     |
 | `compared_at`             | When it last compared                                                                            |
+| `compared_at_tag`         | That version, and the tag of its [note of changed rows](#comparing)                              |
+| `compared_whole_at`       | When it last compared everything                                                                 |
+| `has_pulled_all`          | `"1"` once this device has had all that the cloud had                                            |
 | `last_pushed_at`          | Edits since then go with the next push                                                           |
 | `last_pulled_at`          | When this device last held all that the server had                                               |
 | `last_seen_push_version`  | As older builds use it, for a rollback                                                           |
@@ -1579,7 +1582,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `removed_book:<id>`       | Taken out of the library, here or elsewhere                                                      |
 | `letter_size:<id>`        | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
 | `letter_size_unsure:<id>` | The version of a book whose letter size got there, if it was dated here since                    |
-| `letter_sizes_noted`      | This build has noted each size here that the cloud did not have                                  |
+| `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON)  |
 | `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
 | `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
 | `mark_in_cloud`           | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
