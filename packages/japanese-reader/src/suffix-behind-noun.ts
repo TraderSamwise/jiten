@@ -276,6 +276,15 @@ const VOICED_BEHIND_NOUN: ReadonlyMap<
         !(TIME_OR_ADVERB.test(before) && ON_THE_STREET.test(behind)),
     },
   ],
+  // 10日付け, and not 10日付けた.
+  [
+    "付け",
+    {
+      reading: "づけ",
+      isHere: (before, behind) =>
+        /[0-9０-９〇一二三四五六七八九十]日$/.test(before) && !/^[たてるまなよら]/.test(behind),
+    },
+  ],
   [
     "振り",
     {

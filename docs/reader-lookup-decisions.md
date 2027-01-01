@@ -3440,6 +3440,10 @@ places changed. Accepted: 何時か知りました, 何時か分からないほ�
 **頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃, 三ヶ月頃, 1980年代頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139. Behind a name for a time, 正月頃 and 夕方頃, it is
 still ころ, and a tap on 頃 alone answers ころ.
 
+**五分間 is ごふん, ６月末 まつ and 10日付 づけ** (`countInPlace`, `readingBehindTime`), 101 places in Tatoeba and two sets of books, each read and each right now. In kanji 五分 is ごぶ by itself, 十分 じゅうぶん and 一分 いちぶ. They are minutes before 間, 前, 後, 以内, おき, ごと, 近く and 足らず,
+where no text here means a part, behind あと, and 五分 and 十分 before ほど too. 一分ほど減った, 十分|間に合う, 十分|後悔 and 十分|前向き are none. 末 behind a year or a month was すえ and is まつ, but 四月末日 and 三月末頃 are words, and 一月 before it is いちがつ and not ひとつき. 付 and
+付け behind a day are づけ, and not in 10日付けたまま. **Still so:** 五分で, 五分も and 五分の stay ごぶ, as either is meant there: 五分の魂 and 徒歩五分の場所. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
+
 **A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
 三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
 number: 九大学院 and 三分野辺 are two such. On the page 一部屋 and 二部屋 are ひと and ふた, 4 and 7 before such a word よん and なな, 数 すう and 何 なん, but なに in 何大学 and 何大陸; a tap on the number

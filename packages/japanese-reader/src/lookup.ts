@@ -25,6 +25,7 @@ import type { ReaderSqlDb } from "./backend";
 import {
   beginsInsideNumber,
   countAt,
+  countInPlace,
   isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
@@ -516,7 +517,10 @@ function sortEntriesForMatchedSurface(
     readingBehindNoun(matchedText, () => before, after) ??
     readingOfHou(matchedText, before, after) ??
     placeOverWord(matchedText, after);
-  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  const asCount = countInPlace(matchedText, before, after);
+  const suffix =
+    (asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix)) ||
+    (asCount && sorted.find(({ kana }) => kana.some(({ text }) => text === asCount)));
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
