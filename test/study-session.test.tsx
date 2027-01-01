@@ -1502,11 +1502,34 @@ describe("the place in a sequential list", () => {
     expect(await Promise.all(places)).toEqual([0]);
   });
 
+  it("goes on with a word added elsewhere, before the page knew of it and after", async () => {
+    const bench = await open(3, 3);
+    await openStudy();
+    await addEntryToList(getUserDrizzle(bench.db), 4, LIST);
+    await press("Start Over");
+    expect([shown(), await position(bench)]).toEqual([4, 3]);
+    await press(/^Pass/);
+    expect(has("List finished!")).toBe(true);
+    await addEntryToList(getUserDrizzle(bench.db), 5, LIST);
+    await comeBack();
+    expect(shown()).toBe(5);
+  });
+
+  it("offers no start over where nothing was passed yet", async () => {
+    await open(2);
+    lackWords(1, 2);
+    await openStudy();
+    expect([
+      has("2 cards could not be shown: the installed dictionary does not have their entries."),
+      has("Start Over"),
+    ]).toEqual([true, false]);
+  });
+
   it("stays at the end if starting over is refused, and says so", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const bench = await open(2, 2);
     await openStudy();
-    bench.refuse((sql) => /^(UPDATE lists|INSERT OR REPLACE INTO app_flags)/.test(sql));
+    bench.refuse((sql) => sql.startsWith("UPDATE lists"));
     await press("Start Over");
     expect(alerts).toHaveBeenCalledOnce();
     expect([has("List finished!"), await position(bench)]).toEqual([true, 2]);
