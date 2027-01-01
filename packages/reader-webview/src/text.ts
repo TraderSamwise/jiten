@@ -181,16 +181,33 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
 
 /**
  * Where a selection ends at a point: in the gap that the browser names, also behind the last character of
- * a word with a reading, where a tap would have the word. Over its reading, it is the gap beside that.
+ * a word with a reading, where a tap would have the word. Over its reading and in the white beside that,
+ * where the browser names a gap in the reading, it is the gap beside the point.
  */
 export function resolveSelectionEndAt(x: number, y: number): { node: Node; offset: number } | null {
-  const ruby = document.elementFromPoint(x, y)?.closest("rt")?.closest("ruby");
-  const word = ruby && rubyBaseText(ruby);
-  const box = word && characterRange({ node: word.node, offset: 0 })?.getBoundingClientRect();
-  const caret = document.caretRangeFromPoint(box ? (box.left + box.right) / 2 : x, y);
+  let caret = document.caretRangeFromPoint(x, y);
+  const named = caret?.startContainer;
+  const on = [document.elementFromPoint(x, y), named, named?.parentElement] as (Element | null)[];
+  const ruby = on.find((at) => at?.closest?.("rt"))?.closest("ruby");
+  const box = ruby && nearestCharacterBox(ruby, x, y);
+  if (box) caret = document.caretRangeFromPoint((box.left + box.right) / 2, y);
   const node = caret?.startContainer;
   if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return resolveCaretAt(x, y);
   return { node, offset: caret!.startOffset };
+}
+
+/** Of a word with a reading, which a browser may break over two lines, the character nearest to a point. */
+function nearestCharacterBox(ruby: Element, x: number, y: number): DOMRect | null {
+  let [nearest, least]: [DOMRect | null, number] = [null, Infinity];
+  const walker = textWalker(ruby);
+  while (walker.nextNode()) {
+    for (let i = 0; i < walker.currentNode.textContent!.length; i++) {
+      const box = boxOf(walker.currentNode, i, i + 1);
+      const distance = Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2);
+      if (distance < least) [nearest, least] = [box, distance];
+    }
+  }
+  return nearest;
 }
 
 /**

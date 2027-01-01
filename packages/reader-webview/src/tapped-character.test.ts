@@ -283,16 +283,20 @@ it("cuts no kanji in half in the text around a drag", () => {
 });
 
 describe("a selection beside a word with a reading", () => {
-  const TEXT = `<p>それで${RUBY}は</p>`;
   type Point = [index: number, part: number, right?: number];
   /** What is selected from one point to another, in text that has none yet. */
-  const select = (from: Point, to: Point) => {
-    const at = show(TEXT);
+  const select = (from: Point, to: Point, { before = "それで", on = "reading" } = {}) => {
+    const at = show(`<p>${before}${RUBY}は</p>`);
     const [start, end] = [from, to].map(([index, part, right = 0]) => {
       const { x, y } = at(index, part);
       return { x: x + right, y };
     });
-    if (to[2]) document.elementFromPoint = () => state.pageEl!.querySelector("rt");
+    const reading = state.pageEl!.querySelector("rt")!;
+    if (to[2] && on === "reading") document.elementFromPoint = () => reading;
+    const inReading = document.createRange();
+    inReading.setStart(reading, 1);
+    document.caretRangeFromPoint = (x, y) =>
+      on === "white" && x === end.x ? inReading : caretFromPoint(x, y);
     const said = vi.fn<(message: string) => void>();
     vi.stubGlobal("ReactNativeWebView", { postMessage: said });
     beginDrag(start.x, start.y);
@@ -312,9 +316,24 @@ describe("a selection beside a word with a reading", () => {
     expect(select([0, 0.2], [4, 0.8, 15])).toBe("それで杏子");
   });
 
+  it("has it as well in the white beside that, where the browser names a gap in the reading", () => {
+    expect(select([0, 0.2], [4, 0.8, 15], { on: "white" })).toBe("それで杏子");
+  });
+
+  it("has it as well where the word goes over two lines", () => {
+    expect(select([0, 0.2], [4, 0.8, 8], { before: "それでは" })).toBe("それでは杏");
+    expect(select([0, 0.2], [5, 0.8, 8], { before: "それでは" })).toBe("それでは杏子");
+  });
+
   it("begins at the character before the word, over both its halves", () => {
     expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
     expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
     expect(select([2, 0.8], [0, 0.2])).toBe("それで");
+  });
+
+  it("has the word if it is made backwards from its last character", () => {
+    expect(select([4, 0.8], [1, 0.2])).toBe("れで杏子");
+    expect(select([4, 0.8], [4, 0.2])).toBe("子");
+    expect(select([4, 0.8], [5, 0.8])).toBe("杏子は");
   });
 });

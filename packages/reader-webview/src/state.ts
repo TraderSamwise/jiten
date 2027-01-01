@@ -15,7 +15,8 @@ export const state = {
   dragMode: "idle" as "idle" | "undecided" | "swiping" | "selecting",
 
   // Where a selection by mouse or finger began and where it is. Global, as lastTapCharOffset.
-  dragStart: null as number | null,
+  /** Where a selection begins: on a word with a reading, before it or behind the character. */
+  dragStart: null as { onward: number; backward: number } | null,
   dragEnd: null as number | null,
 
   // Highlight-scroll: extra shift when dragging near page edge

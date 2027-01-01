@@ -23,7 +23,9 @@ export function beginDrag(x: number, y: number): void {
   const caret = resolveCaretAt(x, y);
   // Behind the last character of a text, as before a word with a reading, is none in the same node.
   const begins = isOnJapanese(caret) || isOnJapanese(resolveCharacterAt(x, y));
-  state.dragStart = caret && begins ? globalOf(caret) : null;
+  const gap = resolveSelectionEndAt(x, y);
+  state.dragStart =
+    caret && gap && begins ? { onward: globalOf(caret), backward: globalOf(gap) } : null;
   state.dragEnd = null;
 }
 
@@ -36,8 +38,10 @@ export function endDrag(): void {
 
 function draggedRange(): [number, number] | null {
   if (state.dragStart === null || state.dragEnd === null) return null;
-  const ends = [state.dragStart, state.dragEnd].map((at) => at - state.sliceCharOffset);
-  const [from, to] = [Math.min(...ends), Math.max(...ends)];
+  const { onward, backward } = state.dragStart;
+  const isBackward = state.dragEnd < backward;
+  const from = (isBackward ? state.dragEnd : onward) - state.sliceCharOffset;
+  const to = (isBackward ? backward : state.dragEnd) - state.sliceCharOffset;
   return to > from ? [from, to] : null;
 }
 
