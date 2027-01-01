@@ -4002,9 +4002,12 @@ export async function autoSelectionLookup(
 
   // A drag over exactly 新宿 or 諸葛亮 says where the name ends, if no word is so long or goes on in kana, 明日|来る.
   const dragged = text.trim();
+  // A drag over 野 of 上野 answers 上野, which begins in front of it.
+  const before = options?.prefix ?? "";
+  const line = before + text + (options?.suffix ?? "");
   const behindOf = (word: string) => {
-    const at = dragged.indexOf(word);
-    return at < 0 ? "" : dragged.slice(at + word.length) + (options?.suffix ?? "");
+    const at = line.indexOf(word, Math.max(0, before.length - word.length + 1));
+    return at < 0 ? "" : line.slice(at + word.length);
   };
   const namesOf = async (word: string) =>
     (await nameLookup(word, extDb)).map((name) => asPersonBeforeTitle(name, behindOf(word)));

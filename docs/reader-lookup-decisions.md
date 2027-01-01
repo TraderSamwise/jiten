@@ -4015,11 +4015,12 @@ with names on. What the texts say was looked up for each of the 112.
 None was lost. In the texts 299 places change, mostly 河内, 上野, 安土, 上田, 烏丸 and 厚木, and nearly all are better. Worse are 春日 in a month of spring, 大洲観音 おおす, which was たいしゅう, 鞍馬 the gymnasts' horse, 宮城等を周覧,
 and 向日 and 湖西 in Chinese verse. Of 12,000 other lines 13 change, all to the place.
 
-170 sentences that a reader wrote who had not seen the code, 90 with a place, 30 with a person, 30 with a word and 20 with more kanji beside the place: 57 were right on the page with names on and 157 are now, and 43 and 142 on a tap. Of
+170 sentences that a reader wrote who had not seen the code, 90 with a place, 30 with a person, 30 with a word and 20 with more kanji beside the place: 57 were right on the page with names on and 157 are now, and 43 and 141 on a tap. Of
 the 90 places 86 are right, and none was. Without names it is 39 and 97: a name that is no word is not shown there.
 
 **Accepted:** 武生 as a given name and 米子 as a woman are the cities, and so is a surname without a title, 担当の松阪. 茅野さん is ちの, as 12 and 13 people say. 都城 as a capital of China is みやこのじょう, 宮城の一部 in a book of the war みやぎ,
-ローマの水道橋 すいどうばし, and a field is no more じょうでん or げでん. 三重にある and 三重では without a comma stay さんじゅう.
+ローマの水道橋 すいどうばし, and a field is no more じょうでん or げでん. 三重にある and 三重では without a comma stay
+さんじゅう, and 大分の, 大分は, 大分が and 大分と だいぶ. 三重から通した糸 and 大分ではしゃいだ are the places.
 
 **Left as they are**, as the texts mean the word or the person: 高山, 平野, 川口, 青梅, 国立, 取手, 中原, 南国, 北上, 日向, 上京, 御所, 中間, 出水 and 三次; 古河, as 古河財閥 and most people are ふるかわ; 熊谷, 三田, 竹田, 麻生, 角田, 長田, 柏原, 八代 and 新城; 豊島, which is mostly a person,
 とよしま, and 秦野, as 秦野屋 はたのや is a merchant in 89 of 92.
