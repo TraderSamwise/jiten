@@ -1,6 +1,12 @@
 import React, { useState } from "react";
 import { useSignIn } from "@clerk/clerk-expo";
-import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import {
+  CodeField,
+  CodeSent,
+  EmailField,
+  FormError,
+  PasswordField,
+} from "@/components/auth/fields";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
@@ -31,8 +37,8 @@ interface ResetFactor {
 interface ResetPasswordProps {
   email: string;
   onChangeEmail: (email: string) => void;
-  /** The new password is set. Goes on with what Clerk says to that. */
-  onReset: (signIn: SignIn) => void;
+  /** The new password is set. Goes on with what Clerk says to that, and this step waits for it. */
+  onReset: (signIn: SignIn) => Promise<void>;
   onBack: () => void;
 }
 
@@ -42,6 +48,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const [step, setStep] = useState<"email" | "code" | "password">("email");
   const [factor, setFactor] = useState<ResetFactor | null>(null);
   const [code, setCode] = useState("");
+  const [sent, setSent] = useState(0);
   const [password, setPassword] = useState("");
 
   /** Null if there is no account with this address, or it has no password. */
@@ -72,6 +79,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
       if (!/\S@\S/.test(email)) throw new SignInError(NO_EMAIL);
       // Nobody is told that there is no such account: the next step looks the same.
       setFactor(await askForCode(way));
+      setSent((n) => (step === "code" ? n + 1 : 1));
       setCode("");
       setStep("code");
     }, "The code could not be sent");
@@ -90,7 +98,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const savePassword = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      onReset(
+      await onReset(
         await answered(signIn, (r) => r.resetPassword({ password, signOutOfOtherSessions: true })),
       );
     }, "The password could not be changed");
@@ -104,6 +112,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
         <EmailField
           value={email}
           onChangeText={onChangeEmail}
+          autoFocus
           returnKeyType="go"
           onSubmitEditing={() => sendCode(null)}
         />
@@ -126,9 +135,9 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   if (step === "code")
     return (
       <>
-        <AnnouncedText className="text-muted-foreground text-center mb-4">
-          {`If there is an account with a password for ${email.trim()}, we sent a code to that address.`}
-        </AnnouncedText>
+        <CodeSent sent={sent}>
+          {`If there is an account with a password for ${email.trim()}, we sent a ${sent > 1 ? "new " : ""}code to that address.`}
+        </CodeSent>
         <CodeField value={code} onChangeText={setCode} onSubmitEditing={verifyCode} />
         <FormError error={error} />
         <Button
@@ -165,7 +174,8 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
         label="New password"
         value={password}
         onChangeText={setPassword}
-        textContentType="newPassword"
+        autoComplete="new-password"
+        autoFocus
         onSubmitEditing={savePassword}
       />
       <FormError error={error} />

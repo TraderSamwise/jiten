@@ -116,6 +116,7 @@ import { dependsOnPlace, isNoFormHere } from "./form-in-place";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
+  asksTheHour,
   beginsWithHourAndParticle,
   isCry,
   isReasonMono,
@@ -3867,6 +3868,7 @@ async function autoTapOnce(
   const possibleNames = allNameResults.filter(
     ({ matchedText, matchStart }) =>
       !isSeveralWordsSomewhere(matchedText) &&
+      !asksTheHour(text.slice(matchStart), text.slice(0, matchStart)) &&
       !isSeveralWordsInKana(matchedText) &&
       !beginsInsideSoreNi(text, matchStart ?? 0) &&
       !boundariesOf(text, caches).isCut(
