@@ -69,7 +69,7 @@ vi.mock("expo-router", async () => {
     Stack: Object.assign(Stack, { Screen: () => null }),
     useSegments: () => [useSyncExternalStore(h.subscribe, () => h.page)],
     useRouter: () => ({
-      replace: (page: string) => {
+      dismissTo: (page: string) => {
         h.went.push(`${page} ${h.hasPages ? "in the app" : "too early"}`);
         h.page = "(tabs)";
         h.tell.forEach((tell) => tell());

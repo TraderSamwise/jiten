@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Platform, View } from "react-native";
 import { Tabs, useRouter } from "expo-router";
+import { BottomTabBar } from "@react-navigation/bottom-tabs";
 import { useColorScheme } from "nativewind";
 import { Search, BookOpen, BookText, GraduationCap, Settings } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
@@ -9,6 +10,7 @@ import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { captureException } from "@/lib/sentry";
 import { webHeaderStyle } from "@/lib/navigation";
 import { markSessionNavigated } from "@/lib/session-navigation";
+import { SignedOutNotice } from "@/components/SignedOutNotice";
 import { SyncButton } from "@/components/SyncButton";
 import { useFeature } from "@/stores/flags";
 
@@ -48,6 +50,13 @@ export default function TabLayout() {
     <View style={{ flex: 1 }}>
       <Tabs
         backBehavior="history"
+        // At the bottom either way. On the web the tabs are at the top.
+        tabBar={(props) => (
+          <>
+            {!isWeb && <SignedOutNotice />}
+            <BottomTabBar {...props} />
+          </>
+        )}
         screenListeners={({ navigation }) => ({
           tabPress: (e) => {
             // Switching tabs counts as navigating, so a first visit to the
@@ -132,6 +141,7 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
+      {isWeb && <SignedOutNotice />}
       {isWeb && <SyncButton />}
     </View>
   );

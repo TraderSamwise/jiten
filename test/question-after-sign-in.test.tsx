@@ -90,15 +90,14 @@ vi.mock("expo-router", () => {
     const Page = h.pages[usePage()];
     return <Page />;
   };
+  const leave = () => {
+    set({ page: "(tabs)" });
+    setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
+  };
   return {
     Stack: Object.assign(Stack, { Screen: nothing }),
     useSegments: () => [usePage()],
-    useRouter: () => ({
-      replace: () => {
-        set({ page: "(tabs)" });
-        setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
-      },
-    }),
+    useRouter: () => ({ canDismiss: () => true, dismissAll: leave, dismissTo: leave }),
   };
 });
 vi.mock("react-native", () => {

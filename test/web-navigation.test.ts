@@ -120,6 +120,61 @@ it.each(["/lists", "/sign-in"])("leads from sign-up, opened on %s, to sign-in", 
   expect([app.address, app.page]).toEqual(["/sign-in", "/sign-in 0"]);
 });
 
+describe("a sign-in", () => {
+  const NOTICE = "You are signed out. Your lists and progress are kept on this device. Sign in";
+  const openExpired = (address: string) =>
+    WebApp.open(address, undefined, undefined, undefined, true);
+
+  /** The pages are built anew, so they do not say any more where they are. */
+  const isLeft = () =>
+    app.shows("Tap") && !app.shows("The sign-in") && !app.shows("Already have an account? Sign In");
+
+  it("that has expired is renewed from the notice, and ends where it began", async () => {
+    app = await openExpired("/reader");
+    await app.press("Tap");
+    await app.press(NOTICE);
+    expect([app.address, app.shows(NOTICE)]).toEqual(["/sign-in", false]);
+    await app.press("Leave");
+    expect([app.address, app.page, app.shows(NOTICE)]).toEqual(["/reader", "/reader 1", true]);
+    await app.press(NOTICE);
+    expect(app.shows("The sign-in")).toBe(true);
+    await app.signIn();
+    expect([app.address, isLeft(), app.shows(NOTICE)]).toEqual(["/reader", true, false]);
+    await app.follow((router) => router.push("/reader/b"));
+    await app.press("Leave");
+    expect(app.address).toBe("/reader");
+  });
+
+  it("does not show the notice beside a book", async () => {
+    app = await openExpired("/reader");
+    await app.follow((router) => router.push("/reader/b"));
+    expect(app.shows(NOTICE)).toBe(false);
+    await app.press("Leave");
+    expect(app.shows(NOTICE)).toBe(true);
+    await app.press("Close");
+    expect(app.shows(NOTICE)).toBe(false);
+    await app.press("Lists");
+    expect([app.address, app.shows(NOTICE)]).toEqual(["/lists", false]);
+  });
+
+  it.each(["/settings", "/lists/L1"])("by way of the sign-up ends on %s too", async (address) => {
+    app = await WebApp.open(address);
+    await app.follow((router) => router.push("/sign-in"));
+    await app.follow((router) => router.push("/sign-up"));
+    await app.signIn();
+    expect([app.address, isLeft()]).toEqual([address, true]);
+  });
+
+  it.each(["/sign-in", "/sign-up"])(
+    "opened by its address ends on the start page (%s)",
+    async (address) => {
+      app = await WebApp.open(address);
+      await app.signIn();
+      expect([app.address, isLeft()]).toEqual(["/dictionary", true]);
+    },
+  );
+});
+
 it("leads from sign-up, opened by its address, to the start page", async () => {
   app = await WebApp.open("/sign-up");
   await app.press("Back");

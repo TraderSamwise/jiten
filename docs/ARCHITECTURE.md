@@ -1028,7 +1028,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
-Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
+Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users back to the page they came from, or to the dictionary if they opened the sign-in by its address, from beside the pages (`components/LeaveAuthScreen.tsx`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
 Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form in the middle above the keyboard, and scrolls where a small phone or large text leaves too little room. Every step after the first starts in its field. `useAuthRequest()` runs the requests: it shows their errors, and gives a button the focus back that a browser takes from it while it is disabled.
 
@@ -1506,8 +1506,11 @@ A slim progress bar + label displayed above the tab bar (native) or below the na
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
 - **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
-- **Session expired**: blue "Signed out — Sign in to sync" banner, auto-dismisses after 30 seconds
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
+
+Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
+
+**A sign-in that has expired** is told by `components/SignedOutNotice.tsx`, for data that had an owner (`hasHadOwner()`): that lists and progress are kept on the device, with the way to the sign-in. It stays until it is closed, so it has a row of its own, above the tab bar on phones and at the bottom on the web, and is only on the first page of each tab. A book or a study session keeps its room. Once closed it does not come back while the app runs, or in the same browser tab, unless another sign-in expires.
 
 Progress animates smoothly — moves 1% per 30ms tick toward the target, with snap-ahead logic if the target jumps more than 30%.
 
@@ -1617,6 +1620,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `db/sync-helpers.ts`                      | `softDelete()`, `resetLocalUserData()`, push filters, data categories       |
 | `server/lib/user-database.ts`             | Names, makes and deletes each user's database, and gives access to it       |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
+| `components/SignedOutNotice.tsx`          | Notice of an expired sign-in                                                |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
 | `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |
