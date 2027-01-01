@@ -350,6 +350,12 @@ export const USER_DB_MIGRATIONS = [
     deleted_at TEXT
   )`,
   dateAfterFutureOne("built_in_lists"),
+
+  // All that the library shows of a book. The table has most of it behind the texts, which
+  // SQLite would go through to get there, for every book each time the library is opened.
+  `CREATE INDEX IF NOT EXISTS idx_books_library ON books(
+    deleted_at, saved, source, is_default, id, title, author, aozora_id, source_id, char_offset,
+    total_chars, font_size, created_at, updated_at, last_read_at, source_url, image_url, read_complete)`,
 ];
 
 /**
@@ -379,6 +385,9 @@ export function partAddedBy(sql: string): string | null {
     /^\s*CREATE (?:UNIQUE )?(?:TABLE|INDEX|TRIGGER) IF NOT EXISTS (\w+)/i.exec(sql)?.[1] ?? null
   );
 }
+
+/** Whether a step only makes queries faster. To make an index can need room, or fail on a damaged text. */
+export const isForSpeed = (sql: string) => /^\s*CREATE INDEX\b/i.test(sql);
 
 // The repair of already-ratcheted intervals is deliberately NOT here. It is
 // keyed to an `app_flags` row rather than `PRAGMA user_version`, and the flag is

@@ -601,6 +601,10 @@ export async function fetchText(
   return text;
 }
 
+/** How to ask the server for the text of a book by its id. */
+export const bookTextsOf = (turso: Client) => (id: string) =>
+  fetchText(turso, { name: "books", pk: "id", col: "raw_content" }, id);
+
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(
   localDb: WrappedUserDb,
