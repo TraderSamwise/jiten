@@ -907,16 +907,17 @@ async function withRecoveredLists(
   if (tables.lists && !Array.isArray(tables.lists)) return nothing;
   const rowsOf = (table: string) =>
     (Array.isArray(tables[table]) ? tables[table] : []).filter(isRow) as Record<string, any>[];
-  const here = await db.getAllAsync<{ id: string; name: string; deleted_at: string | null }>(
-    "SELECT id, name, deleted_at FROM lists",
+  // All columns, as a database from an older build can lack `deleted_at`.
+  const here = await db.getAllAsync<{ id: string; name: string; deleted_at?: string | null }>(
+    "SELECT * FROM lists",
   );
   const nameOf = new Map([...rowsOf("lists"), ...here].map(({ id, name }) => [id, name]));
   const names = new Set(nameOf.values());
   // Nobody would see them in a list that was deleted here. One in the file comes back with them.
-  const isLive = (list: { deleted_at: string | null }) => list.deleted_at == null;
+  const isLive = (list: { deleted_at?: string | null }) => list.deleted_at == null;
   const known = new Set([...rowsOf("lists"), ...here.filter(isLive)].map(({ id }) => id));
   const since = new Map<string, string>();
-  for (const { list_id: id, added_at, deleted_at } of rowsOf("list_entries")) {
+  for (const { list_id: id, added_at, deleted_at } of newestOfEach(rowsOf("list_entries"), "id")) {
     if (typeof id !== "string" || deleted_at != null || known.has(id)) continue;
     if (/^(default-|_smart_|_marked_)/.test(id) || isCourseList(id)) continue;
     const first = since.get(id);
@@ -957,13 +958,24 @@ async function withRecoveredLists(
         ? { ...row, id: recoveredId(row.id), [column]: recoveredId(row[column]) }
         : row,
     );
-  const changed: Record<string, any[]> = { ...tables, lists: [...(tables.lists ?? []), ...lists] };
+  // The file can have an earlier one of the same words that was deleted, which would win.
+  const made = new Set(lists.map(({ id }) => id));
+  const replaced = new Set(
+    rowsOf("lists").flatMap((list) => (made.has(list.id) && !isLive(list) ? list.id : [])),
+  );
+  const isReplaced = (row: any, column: string) =>
+    isRow(row) && row.deleted_at != null && replaced.has(row[column]);
+  const listsInFile = (tables.lists ?? []).filter((list) => !isReplaced(list, "id"));
+  const changed: Record<string, any[]> = { ...tables, lists: [...listsInFile, ...lists] };
   for (const [table, column, lost] of [
     ["list_entries", "list_id", since],
     ["srs_cards", "list_id", since],
     ["review_logs", "card_id", cards],
   ] as const)
-    if (Array.isArray(tables[table])) changed[table] = withOwnIds(tables[table], column, lost);
+    if (Array.isArray(tables[table])) {
+      const rows = tables[table].filter((row) => !isReplaced(row, column));
+      changed[table] = withOwnIds(rows, column, lost);
+    }
   return {
     names: lists.map(({ name }) => name),
     backup: {

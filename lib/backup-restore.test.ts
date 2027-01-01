@@ -968,6 +968,33 @@ describe("the words of a list that is not in the file", () => {
     }
   });
 
+  it("come even if the file has an earlier recovered list of them that was deleted", async () => {
+    const db = device();
+    await addReal(db);
+    const file = await backupOf(db);
+    const fresh = device();
+    await restore(fresh, without(file, "a"));
+    tick();
+    await deleteList(fresh, "recovered-a_");
+    await restore(fresh, file);
+    const damagedAgain = without(await backupOf(fresh), "a");
+    for (const where of [device(), fresh]) {
+      if (where === fresh) await deleteList(fresh, "a");
+      const result = await restore(where, damagedAgain);
+      expect(result).toMatchObject({ recoveredLists: ["Recovered list"], refusedRows: 0 });
+      expect(await seen(where, "recovered-a_")).toMatchObject(recovered);
+    }
+  });
+
+  it("make no list of a word that was deleted, if the file has it twice", async () => {
+    const old = device();
+    await add(old, "a");
+    const data = JSON.parse(without(await backupOf(old), "a"));
+    const [word] = data.tables.list_entries;
+    data.tables.list_entries.push({ ...word, updated_at: T1, deleted_at: T1 });
+    expect((await importBackup(device(), JSON.stringify(data))).recoveredLists).toEqual([]);
+  });
+
   it("go everywhere with their list, and the same file brings them back", async () => {
     const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
     await addReal(owner);
