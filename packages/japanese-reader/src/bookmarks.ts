@@ -29,6 +29,7 @@ import {
   withoutShortRivals,
 } from "./short-okurigana";
 import { isNoFormHere } from "./form-in-place";
+import { nounsBeforeToru, TE_ORU_REASON } from "./te-oru";
 import { mayBeSuffixAndMore } from "./suffix-behind-noun";
 import { makeWordBoundaries } from "./word-boundaries";
 import type { ReaderBookmarkMembership } from "./types";
@@ -1119,6 +1120,7 @@ export async function analyseHtmlForBookmarks(
     return possible.some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (isNoFormHere(candidate, surface, before, surface + after)) return false;
+      if (isBehindNoun(candidate, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
       // 開始 and って, not 始って.
       const onPage = surface + after;
@@ -1129,11 +1131,21 @@ export async function analyseHtmlForBookmarks(
     });
   };
 
+  /** 値上げ|とった, which is no form of 上げる. */
+  const isBehindNoun = (
+    { reasons }: { reasons: readonly string[] },
+    before: string,
+    onPage: string,
+  ) =>
+    reasons[0] === TE_ORU_REASON &&
+    nounsBeforeToru(before, onPage).some((noun) => isWord(noun, "", ""));
+
   const nounsInsteadOf = (surface: string, before: string, onPage: string) =>
     (surfaceCandidates.get(surface) ?? [])
       .filter(
         (candidate) =>
           isNoFormHere(candidate, surface, before, onPage) ||
+          isBehindNoun(candidate, before, onPage) ||
           isNounWithSuru(candidate.word, onPage) ||
           (fullSpelling(candidate.word) !== null &&
             (isNounInstead(candidate, before, onPage) ||
