@@ -214,15 +214,28 @@ it.each([
 it.each([
   ["phone", "there is no connection", unreachable, unreachable, false],
   ["offline browser", "there is no connection", unreachable, unreachable, false],
+  ["browser", "the server cannot be reached", unreachable, unreachable, false],
+  ["phone", "only the settings come", unreachable, undefined, false],
+  ["offline browser", "only the settings come", unreachable, undefined, false],
   ["phone", "the session has expired", () => json({ response: client([]) }), undefined, true],
   ["browser", "the session has expired", () => json({ response: client([]) }), undefined, true],
   ["phone", "the client is gone as well", () => json({ response: null }), undefined, true],
   ["browser", "the client is gone as well", () => json({ response: null }), undefined, true],
+  [
+    "phone",
+    "only the answer that it is gone comes",
+    () => json({ response: null }),
+    unreachable,
+    true,
+  ],
   ["phone", "somebody is there", () => json({ response: client([session]) }), undefined, false],
 ] as const)(
   "says in a %s whether nobody is signed in if %s",
   async (device, _, ofClient, ofSettings, is) => {
     openOn(device);
+    // Those of a test before: Clerk makes up a user from them where the server does not answer.
+    for (const cookie of document.cookie.split("; "))
+      document.cookie = `${cookie.split("=")[0]}=; max-age=0`;
     await start(ofClient, ofSettings);
     expect(h.seen.isSignedOut).toBe(is);
   },
@@ -250,7 +263,8 @@ it.each([
   answer = () => json({ response: sameSession.user, client: client(sessions) });
   h.comeBack("active");
   for (let step = 0; step < 20; step++) await pass(500);
-  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId });
+  const isSignedOut = !userId;
+  expect(h.seen).toMatchObject({ userId, isConfirmed: true, isOn: !!userId, isSignedOut });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
 });
@@ -270,7 +284,7 @@ it.each([
   );
   for (let step = 0; step < 100; step++) await pass(500);
   expect(await isDone).toBe(!userId);
-  expect(h.seen).toMatchObject({ userId, isOn: !!userId });
+  expect(h.seen).toMatchObject({ userId, isOn: !!userId, isSignedOut: !userId });
   expect(h.wasGone).toBe(false);
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
