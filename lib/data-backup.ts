@@ -886,7 +886,8 @@ interface Waiting {
 }
 
 const RECOVERED = "Recovered list";
-const recoveredId = (id: unknown) => (id == null ? id : `recovered-${id}`);
+/** With another ending too, as a compare knows a row by the last characters of its id and its date. */
+const recoveredId = <T>(id: T) => (id == null ? id : `recovered-${id}_`);
 
 /**
  * With a list for the words that name one which neither the file nor this device has, as the backup
@@ -936,12 +937,13 @@ async function withRecoveredLists(
   const lists = [...since]
     .sort(([, a], [, b]) => compare(a, b))
     .map(([lost]) => {
-      const id = `recovered-${lost}`;
+      const id = recoveredId(lost);
       let name = known.get(id) ?? RECOVERED;
       while (!known.has(id) && names.has(name)) name = `${RECOVERED} ${++n}`;
       names.add(name);
       const mode = modes.has(lost) ? { flashcard_mode: modes.get(lost), configured: 1 } : {};
-      return { id, name, is_default: 0, ...mode, created_at: now, updated_at: dates.get(lost) };
+      const updated_at = dates.get(lost);
+      return { id, name, is_default: 0, ...mode, created_at: now, updated_at, deleted_at: null };
     });
 
   const withOwnIds = (rows: any[], column: string, lost: { has(id: unknown): boolean }) =>

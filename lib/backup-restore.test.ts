@@ -799,15 +799,15 @@ describe("the words of a list that is not in the file", () => {
     expect(result.recoveredLists).toEqual(["Recovered list", "Recovered list 2"]);
     expect(await wordsOn(fresh)).toEqual([
       { id: "c", list_id: "c", entry_id: 1 },
-      { id: "recovered-a", list_id: "recovered-a", entry_id: 1 },
-      { id: "recovered-b", list_id: "recovered-b", entry_id: 1 },
+      { id: "recovered-a_", list_id: "recovered-a_", entry_id: 1 },
+      { id: "recovered-b_", list_id: "recovered-b_", entry_id: 1 },
     ]);
     expect(
       await fresh.getAllAsync("SELECT id, name, flashcard_mode AS mode FROM lists ORDER BY id"),
     ).toMatchObject([
       { id: "c", name: "c" },
-      { id: "recovered-a", name: "Recovered list", mode: "simple_srs" },
-      { id: "recovered-b", name: "Recovered list 2", mode: "srs" },
+      { id: "recovered-a_", name: "Recovered list", mode: "simple_srs" },
+      { id: "recovered-b_", name: "Recovered list 2", mode: "srs" },
     ]);
     // A third one gets a name that is free.
     await add(old, "d");
@@ -882,7 +882,7 @@ describe("the words of a list that is not in the file", () => {
 
   it.each([
     ["left alone", async () => {}],
-    ["deleted", (db: TestDb) => deleteList(db, "recovered-a")],
+    ["deleted", (db: TestDb) => deleteList(db, "recovered-a_")],
     [
       "renamed and studied",
       async (db: TestDb) => {
@@ -903,16 +903,32 @@ describe("the words of a list that is not in the file", () => {
       } else {
         await restoreSignedIn(fresh, cloud, file);
         await syncOk(third, cloud);
-        expect(await seen(third, "recovered-a")).toMatchObject(recovered);
+        expect(await seen(third, "recovered-a_")).toMatchObject(recovered);
       }
       tick();
       await use(fresh);
-      const theirs = await seen(fresh, "recovered-a");
+      const theirs = await seen(fresh, "recovered-a_");
       for (const db of [fresh, owner, third, fresh, owner]) await syncOk(db, cloud);
       for (const db of [owner, fresh, third, cloud]) {
         expect(await seen(db, "a")).toEqual(real(9));
-        expect(await seen(db, "recovered-a")).toEqual(theirs);
+        expect(await seen(db, "recovered-a_")).toEqual(theirs);
       }
+    }
+  });
+
+  it("are told from the real ones by the compare, which knows an id by its ending", async () => {
+    const [owner, fresh, cloud] = [device(), device(), device()];
+    await add(owner, "a-long-id");
+    // Both have synced before, and then the cloud has only the one list and the device the other.
+    for (const db of [owner, fresh]) await syncOk(db, cloud);
+    for (const table of ["srs_cards", "list_entries", "lists"])
+      await fresh.runAsync(`DELETE FROM ${table} WHERE id = 'a-long-id'`);
+    vi.setSystemTime(Date.now() + 3_600_000); // Just after a sync they would be dated now.
+    await restore(fresh, without(await backupOf(owner), "a-long-id"));
+    for (const db of [fresh, owner]) await syncOk(db, cloud);
+    for (const db of [fresh, owner, cloud]) {
+      expect((await seen(db, "a-long-id")).words).toEqual([1]);
+      expect((await seen(db, "recovered-a-long-id_")).words).toEqual([1]);
     }
   });
 
@@ -923,14 +939,14 @@ describe("the words of a list that is not in the file", () => {
     await restoreSignedIn(fresh, cloud, file);
     await syncOk(third, cloud);
     tick();
-    await deleteList(third, "recovered-a");
+    await deleteList(third, "recovered-a_");
     for (const db of [third, fresh]) await syncOk(db, cloud);
-    for (const db of [fresh, third, cloud]) expect(await seen(db, "recovered-a")).toEqual(nothing);
+    for (const db of [fresh, third, cloud]) expect(await seen(db, "recovered-a_")).toEqual(nothing);
     const { recoveredLists } = await restoreSignedIn(fresh, cloud, file);
     expect(recoveredLists).toEqual(["Recovered list"]);
     await syncOk(third, cloud);
     for (const db of [fresh, third, cloud])
-      expect(await seen(db, "recovered-a")).toMatchObject(recovered);
+      expect(await seen(db, "recovered-a_")).toMatchObject(recovered);
   });
 
   it("stay beside the real list if the whole file comes later, each with its reviews", async () => {
@@ -940,12 +956,12 @@ describe("the words of a list that is not in the file", () => {
     await restore(fresh, without(file, "a"));
     expect((await restore(fresh, file)).recoveredLists).toEqual([]);
     expect(await seen(fresh, "a")).toEqual(real());
-    expect(await seen(fresh, "recovered-a")).toMatchObject(recovered);
+    expect(await seen(fresh, "recovered-a_")).toMatchObject(recovered);
     expect(await fresh.getAllAsync("SELECT id, card_id FROM review_logs ORDER BY id")).toEqual([
       { id: "r1", card_id: "a" },
       { id: "r2", card_id: "a" },
-      { id: "recovered-r1", card_id: "recovered-a" },
-      { id: "recovered-r2", card_id: "recovered-a" },
+      { id: "recovered-r1_", card_id: "recovered-a_" },
+      { id: "recovered-r2_", card_id: "recovered-a_" },
     ]);
     // With the real list here, the damaged file is about that.
     expect((await restore(fresh, without(file, "a"))).recoveredLists).toEqual([]);
@@ -960,8 +976,8 @@ describe("the words of a list that is not in the file", () => {
     await change(fresh, "UPDATE lists SET name = 'Mine', updated_at = ?");
     await change(fresh, "UPDATE srs_cards SET reps = 5, updated_at = ?");
     expect((await restore(fresh, file)).recoveredLists).toEqual(["Mine"]);
-    expect(await listsOn(fresh)).toMatchObject([{ id: "recovered-a", name: "Mine" }]);
-    expect((await seen(fresh, "recovered-a")).reps).toEqual([5]);
+    expect(await listsOn(fresh)).toMatchObject([{ id: "recovered-a_", name: "Mine" }]);
+    expect((await seen(fresh, "recovered-a_")).reps).toEqual([5]);
   });
 
   it("make no list of a spoilt table of lists, which is told as before", async () => {

@@ -176,7 +176,7 @@ const CONTENTS = {
   notes: "SELECT literal, mnemonic, updated_at, deleted_at FROM user_kanji_notes ORDER BY 1",
   sessions: `SELECT id FROM practice_sessions WHERE ${IS_SHOWN} ORDER BY 1`,
   real: inList("own"),
-  recovered: inList("recovered-own"),
+  recovered: inList("recovered-own_"),
   books: `SELECT id, raw_content, updated_at, deleted_at FROM books WHERE is_default = 0 ORDER BY 1`,
 };
 const count = { lost: 0, copies: 0, failed: 0, deleted: 0 };
