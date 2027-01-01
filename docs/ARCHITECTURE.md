@@ -1972,7 +1972,7 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 
 ### Due cards on the Lists page (`db/due-counts.ts`)
 
-`countDueByList()` counts for all lists in one query, each in its own mode, and gives the number that the session of the list would show at its top. `useDueCounts()` asks it at each visit to the page, after a sync and as a study day begins. A list studied in order has no due cards, and neither has a lesson of the course with no mode chosen yet: its cards are due in the Review of the course.
+`countDueByList()` counts for all lists in one query, each in its own mode, and gives the number that the session of the list would show at its top. Only cards whose word the installed dictionary lacks are counted too, here and on the Study button, and the session leaves them out. `useDueCounts()` asks it at each visit to the page, after a sync and as a study day begins. A list studied in order has no due cards, and neither has a lesson of the course with no mode chosen yet: its cards are due in the Review of the course.
 
 ### Simple SRS (`stores/simple-srs.ts`)
 

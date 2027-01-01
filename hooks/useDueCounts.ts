@@ -8,37 +8,46 @@ import { useUserDb } from "@/db/user-provider";
 import { useRecount } from "@/hooks/useRecount";
 import { dayResetHourAtom } from "@/stores/settings";
 
+interface DueCounts {
+  dueIn: ReadonlyMap<string, number>;
+  /** Why they could not be counted. */
+  failure: string | null;
+  countAgain: () => void;
+}
+
 /** The due cards of each list, counted anew at each visit, after a sync and on a new study day. */
-export function useDueCounts(): { dueIn: ReadonlyMap<string, number>; hasFailed: boolean } {
+export function useDueCounts(): DueCounts {
   const userDb = useUserDb();
-  const { lastSyncAt } = useSync();
+  // A sync that breaks off can have brought cards, and then only tells of the pull.
+  const { lastSyncAt, lastPullAt } = useSync();
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
   // None before the page is in view.
-  const [visits, noteVisit] = useReducer((n: number) => n + 1, 0);
-  useFocusEffect(useCallback(() => noteVisit(), []));
+  const [asked, countAgain] = useReducer((n: number) => n + 1, 0);
+  useFocusEffect(useCallback(() => countAgain(), []));
   const [dueIn, setDueIn] = useState<ReadonlyMap<string, number>>(new Map());
-  const [hasFailed, setHasFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!userDb || visits === 0) return;
+    if (!userDb || asked === 0) return;
     let isCurrent = true;
     countDueByList(userDb, dayResetHour)
       .then((counts) => {
         if (!isCurrent) return;
         setDueIn(counts);
-        setHasFailed(false);
+        setFailure(null);
       })
       .catch((err) => {
         if (!isCurrent || isClosedUserDbConnectionError(err)) return;
         console.error("could not count the due cards of the lists:", err);
         setDueIn(new Map());
-        setHasFailed(true);
+        const reason = err instanceof Error ? err.message : String(err);
+        setFailure(`The due cards could not be counted: ${reason}`);
       });
     return () => {
       isCurrent = false;
     };
-  }, [userDb, visits, lastSyncAt, dayResetHour, recount]);
+  }, [userDb, asked, lastSyncAt, lastPullAt, dayResetHour, recount]);
 
-  return { dueIn, hasFailed };
+  return { dueIn, failure, countAgain };
 }

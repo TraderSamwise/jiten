@@ -169,7 +169,8 @@ describe("the Lists page", () => {
       await openLists();
       expect([shown(), isNamed("Animals, 3 due")]).toEqual([["3 due"], true]);
       // Told once, with the name.
-      expect(screen.getByText("3 due").getAttribute("aria-hidden")).toBe("true");
+      const box = screen.getByText("3 due").parentElement!; // the phones do not hide a text
+      expect(box.getAttribute("aria-hidden")).toBe("true");
       expect(await startSession()).toBe("0 / 3");
     },
   );
@@ -202,7 +203,12 @@ describe("the Lists page", () => {
       return read(sql, params);
     };
     await openPage(<ListsScreen />);
-    expect(screen.queryByText("The due cards could not be counted.")).not.toBeNull();
+    const reason = "The due cards could not be counted: disk I/O error";
+    expect(screen.getAllByText(reason)).not.toEqual([]); // also announced
     expect([shown(), isNamed("Animals")]).toEqual([null, true]);
+    db.getAllAsync = read;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect([shown(), isNamed("Try again")]).toEqual([["1 due"], false]);
   });
 });

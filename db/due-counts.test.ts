@@ -1,4 +1,4 @@
-/** The due cards of all lists in one query, held against what the session of each list loads. */
+/** The due cards of all lists in one query, held against the count that the page of each list has. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { countDueByList } from "./due-counts";

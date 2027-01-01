@@ -29,6 +29,7 @@ import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
+import { LoadFailed } from "@/components/LoadFailed";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { PreparingLists } from "@/components/BuiltInLists";
 import { useBuiltInLists } from "@/hooks/useBuiltInLists";
@@ -44,7 +45,7 @@ export default function ListsIndexScreen() {
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
   const lists = useListsStore((s) => s.lists);
-  const { dueIn, hasFailed: isDueUnknown } = useDueCounts();
+  const { dueIn, failure: dueFailure, countAgain } = useDueCounts();
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -106,6 +107,7 @@ export default function ListsIndexScreen() {
   }, [hasOnlyDefaults, defaultsExpanded, toggleDefaults]);
 
   const handleRefresh = useCallback(async () => {
+    countAgain();
     if (syncStatus === "disabled") {
       // Not signed in — just reload from DB
       await loadLists();
@@ -325,8 +327,12 @@ export default function ListsIndexScreen() {
           <CardDescription className="flex-1">
             {describeCount(item.entryCount ?? 0, item.kanjiCount)}
           </CardDescription>
-          {/* A screen reader has it with the name. */}
-          {due > 0 && <CardDescription aria-hidden>{`${due} due`}</CardDescription>}
+          {due > 0 && (
+            // A screen reader has it with the name. The phones only hide a View.
+            <View aria-hidden>
+              <CardDescription>{`${due} due`}</CardDescription>
+            </View>
+          )}
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
@@ -430,11 +436,7 @@ export default function ListsIndexScreen() {
           </View>
         )}
 
-        {isDueUnknown && (
-          <Text className="mb-2 text-sm text-muted-foreground">
-            The due cards could not be counted.
-          </Text>
-        )}
+        {dueFailure && <LoadFailed message={dueFailure} onRetry={countAgain} />}
 
         {customLists.map(renderListCard)}
 
