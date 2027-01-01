@@ -4,6 +4,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  comeBack,
   has,
   leaveStudy,
   LIST,
@@ -56,20 +57,39 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(alerts).not.toHaveBeenCalled();
   });
 
-  it("goes on with the card in view if it only cannot be loaded anew", async () => {
+  it("shows no card of the mode before if those of another cannot be loaded", async () => {
     await openBench({ mode, words: 3 });
     await openStudy();
     const failure = failDictionary();
     await press("Settings");
     await press("Options");
-    await press("Voice"); // a change that loads the cards again
+    await press(mode === "srs" ? "Simple SRS" : "FSRS");
     await press("Save");
+    expect(has("The list could not be loaded: disk I/O error")).toBe(true);
+    expect(hasRating()).toBe(false);
     failure.mockRestore();
-    expect(alerts.mock.calls.flat().join()).toContain("The list could not be loaded: disk");
+    await press("Try again");
     expect(shown()).toBe(1);
-    expect(has(/could not be loaded/)).toBe(false);
+    expect(alerts).not.toHaveBeenCalled();
   });
 });
+
+it.each(["srs", "simple_srs"] as const)(
+  "a session (%s) goes on with the card in view if it only cannot be loaded anew",
+  async (mode) => {
+    const bench = await openBench({ mode, words: 3 });
+    await openStudy();
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 9 WHERE id = 'card2'");
+    bench.failReads((sql) => /deleted_at IS NULL/.test(sql));
+    await comeBack(); // finds an answer that was given elsewhere
+    bench.failReads(null);
+    expect(alerts).toHaveBeenCalledOnce();
+    expect(alerts.mock.calls[0][0]).toContain("The list could not be loaded: disk I/O error");
+    expect(shown()).toBe(1);
+    await press(/^Pass/);
+    expect(await bench.db.getAllAsync("SELECT entry_id FROM practice_events")).toHaveLength(1);
+  },
+);
 
 describe("a list that is not known yet", () => {
   const openUnknown = async () => {
