@@ -2297,6 +2297,8 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists). The page of each JLPT list says that levels can change and its words stay, as the level shown with a word or kanji can then differ from the list it is in.
 
+**How common a word is stands in `entries.frequency`**, from version 32, for the words with a level. Before that the level stood in for it, in search and in taps in kana, and still does with an older dictionary: there is no migration for a phone. [data/README.md](../data/README.md#word-frequency-word-frequencycsv) says how it is made. It is computed from the levels in `data/jlpt-words.csv`, so after a change there run `yarn build:word-freq`.
+
 #### Word origins
 
 `kanji_characters.glyph_origin` is the "Glyph origin" of the English Wiktionary for the 3,000 kanji of the course, which every kanji page shows. Migration 25 asks for them, one page at a time, for about 13 minutes. Wiktionary turns some requests away; those are tried again, and if any stay without an answer the migration stops and names them, as they would be published as if there were none. Run it again then: what came is kept, as it is written there, in `.cache/wiktionary-glyph-sections.json`. So a change to `lib/wikitext.ts` asks for nothing again.

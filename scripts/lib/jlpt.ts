@@ -93,11 +93,13 @@ export interface ListedWord {
 }
 
 /** The words of `data/jlpt-words.csv`. */
-export function readWordList(): ListedWord[] {
+export function readWordList(): (ListedWord & { kanji: string; reading: string })[] {
   const list = fs.readFileSync(path.resolve(__dirname, "../../data/jlpt-words.csv"), "utf-8");
   const rows = list.trim().split("\n").slice(1).map(parseCsvLine);
-  return rows.map(([id, , , level, rank]) => ({
+  return rows.map(([id, kanji, reading, level, rank]) => ({
     id: Number(id),
+    kanji,
+    reading,
     level: Number(level),
     frequencyRank: rank ? Number(rank) : Infinity,
   }));
