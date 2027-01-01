@@ -138,10 +138,9 @@ export const EntrySummary = React.memo(function EntrySummary({
         {rightAccessory ? <View className="shrink-0">{rightAccessory}</View> : null}
       </View>
       {sensesToShow.map((sense, i) => {
-        // Before the meaning, as the end of a long one is cut off.
-        const sensePos =
-          formatPartsOfSpeech(sense.partOfSpeech).join(", ") +
-          (showsMarks ? markOfSense(sense.misc) : "");
+        // The mark before the meaning, as the end of a long one is cut off.
+        const mark = showsMarks ? ` ${markOfSense(sense.misc)}` : "";
+        const sensePos = (formatPartsOfSpeech(sense.partOfSpeech).join(", ") + mark).trim();
         const senseGloss = sense.glosses
           .filter((g) => g.lang === "eng")
           .map((g) => g.text)

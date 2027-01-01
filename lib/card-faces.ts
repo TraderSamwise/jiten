@@ -168,7 +168,8 @@ export function getFaceText(entry: DictEntry, face: CardFace): string {
       const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ") + markOfSense(sense.misc);
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
         return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");

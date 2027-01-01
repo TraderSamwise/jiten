@@ -63,10 +63,12 @@ describe("the words of one meaning", () => {
     closePage();
 
     await openDatabases();
+    await databases().dictDb.getAllAsync("UPDATE senses SET misc = 'uk, sl' WHERE entry_id = 2");
     await openPage(<GlossGroupScreen />, { gloss: "to eat", ids: "2,1,2" });
     expect(screen.getByText("to eat")).toBeTruthy();
     const words = entries.map(({ kanji }) => kanji[0].text);
     for (const word of words) expect(screen.getByText(word)).toBeTruthy();
+    expect(document.body.textContent!.match(/\(slang\)/g)).toHaveLength(1);
   });
 
   it("are not there for an address without any", async () => {

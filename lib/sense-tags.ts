@@ -262,10 +262,10 @@ const codesAmong = (misc: string | null | undefined, wanted: string[]) =>
     .map((code) => code.trim())
     .filter((code) => wanted.includes(code));
 
-/** What has to be said of a sense wherever its meaning stands alone: " (derogatory, slang)", or nothing. */
+/** What has to be said of a sense wherever its meaning stands alone: "(derogatory, slang)", or nothing. */
 export function markOfSense(misc: string | null | undefined): string {
   const codes = codesAmong(misc, [...CRUDE_CODES, ...SLANG_CODES]);
-  return codes.length > 0 ? ` (${formatSenseMisc(codes.join(", ")).join(", ")})` : "";
+  return codes.length > 0 ? `(${formatSenseMisc(codes.join(", ")).join(", ")})` : "";
 }
 
 export const isCrudeSense = (misc: string | null | undefined) =>
