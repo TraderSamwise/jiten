@@ -33,7 +33,7 @@ import {
   counterAtStart,
   counterBehindWhat,
   isAlsoAWord,
-  isVoicedAsThree,
+  isSaidAsCounted,
   counterOnPage,
   cutsNumberedWord,
   beginsAnotherWord,
@@ -1240,11 +1240,8 @@ export async function resolveFuriganaBatch(
       // ８頭 is no 八頭 はちがしら, ８巻 no はちまち and ４足 no しそく.
       const isOnlyCount = !!count && isAlsoAWord(count.counter) && /[0-9０-９]/.test(surface);
       const word = asCounted[0] ?? (isOnlyCount ? undefined : listed[0]);
-      // The dictionary has はちほん before はっぽん. But しちにん is as good as ななにん.
-      const isPlain = !!count && !!word?.kanaForm.endsWith(count.counterReading);
       const changesSound =
-        (isPlain && !!counted?.includes("っ")) ||
-        (!!count && !!counted && isVoicedAsThree(counted, count.counter));
+        !!count && !!counted && isSaidAsCounted(counted, word?.kanaForm ?? "", count);
       const isAsCounted =
         asCounted.length > 0 && (changesSound || isOnlyCount || CLOCK.test(surface));
       const reading = isAsCounted ? counted : (word?.kanaForm ?? counted);
