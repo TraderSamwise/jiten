@@ -399,10 +399,17 @@ describe("a kanji page", () => {
     expect(cards()).toEqual(["國內よみ1"]);
   });
 
-  it("says that a kanji could not be loaded", async () => {
-    dict.exec("DROP TABLE kanji_characters");
+  it("says that a kanji could not be loaded, and loads it at another try", async () => {
+    addKanji("猫");
+    dict.exec("ALTER TABLE kanji_characters RENAME TO lost");
     await open(<KanjiDetail literal="猫" />);
-    expect(text()).toContain("This kanji could not be loaded.");
+    expect(text()).toMatch(/Could not be loaded: [^.]*this kanji/);
+    expect(text()).not.toContain("Loading");
+    dict.exec("ALTER TABLE lost RENAME TO kanji_characters");
+    fireEvent.click(screen.getByText("Try again"));
+    await settle();
+    expect(text()).not.toContain("Could not be loaded");
+    expect(text()).not.toContain("Loading");
   });
 
   describe("parts of it that cannot be loaded", () => {

@@ -13,10 +13,11 @@ const namesOf = (files: { label: string }[]) => files.map(({ label }) => label).
  * notes of their own.
  */
 export function MissingFilesNote() {
-  const { backgroundStatus, retryBackgroundDownloads, audioDb, strokesDb, extendedDb } =
+  const { backgroundStatus, retryBackgroundDownloads, recordings, strokesDb, extendedDb } =
     useDatabase();
   const inUse: Record<string, unknown> = {
-    audio: audioDb,
+    // In a browser a page can also have them in packs.
+    audio: recordings,
     strokes: strokesDb,
     extended: extendedDb,
   };
@@ -33,7 +34,7 @@ export function MissingFilesNote() {
         {[
           failed.length > 0 && `Could not be loaded: ${namesOf(failed)}.`,
           ...refusals,
-          waiting.length > 0 && `Downloaded once you are on Wi-Fi: ${namesOf(waiting)}.`,
+          waiting.length > 0 && `Will be downloaded once you are on Wi-Fi: ${namesOf(waiting)}.`,
         ]
           .filter(Boolean)
           .join(" ")}
