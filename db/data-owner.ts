@@ -92,8 +92,6 @@ async function beginWithCloud(db: WrappedUserDb): Promise<void> {
   // Which books were removed is no note of a cloud, and every cloud has to hear it.
   await forgetCloud(db, `key LIKE '${REMOVED_BOOK_KEY}%'`);
   await noteOwnSessions(db);
-  // Written from `lists` again, as what the new cloud has is not known yet.
-  await db.runAsync("DELETE FROM built_in_lists");
 }
 
 /**
