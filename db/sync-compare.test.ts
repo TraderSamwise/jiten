@@ -22,19 +22,19 @@ import {
   getOrCreateSmartList,
   insertEphemeralList,
 } from "@/lib/smart-review";
-import { ROWS_OF } from "./built-in-lists";
 import { getUserDrizzle } from "./drizzle";
 import { compare } from "./sync-compare";
 import { noteClockSetBack, REFUSED_KEY, sync } from "./sync-engine";
 import {
   COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
+  DATA_OWNER_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  ROWS_OF,
   STORED_KEY,
 } from "./sync-local";
 import {
   DATA_CATEGORIES,
-  DATA_OWNER_KEY,
   deleteSelectedData,
   MUTABLE_TABLES,
   resetLocalUserData,

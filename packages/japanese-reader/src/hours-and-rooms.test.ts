@@ -29,6 +29,8 @@ describe("the rules", () => {
     ["", "何時か分かりますよ", false],
     ["今", "何時かなって思った", true],
     ["今が", "何時かも分からない", true],
+    ["今", "何時か教えてくれる？", true],
+    ["今", "何時か教えてあげる", false],
     ["", "何時頃の到着ですか", true],
     ["今は", "何時か会える", false],
     ["", "何時か行きたい", false],
@@ -71,6 +73,7 @@ describe("the rules", () => {
     ["一部", "屋上に", false],
     ["二世", "帯同居", true],
     ["二世", "帯刀を", false],
+    ["一種", "目に見えない", false],
     ["二世", "代表", false],
     ["十分", "野外で", false],
   ])("%s before %s cuts a word: %s", (span, behind, cuts) => {

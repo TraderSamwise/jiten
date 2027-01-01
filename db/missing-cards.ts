@@ -170,8 +170,13 @@ export async function readLiveCard(
   );
 }
 
-/** Words an FSRS session would show as new, with or without a card yet. */
-export async function countNewWords(userDb: WrappedUserDb, listId: string): Promise<number> {
+/** Words a session of this mode would show as new, with or without a card yet. */
+export async function countNewWords(
+  userDb: WrappedUserDb,
+  listId: string,
+  mode: "srs" | "simple_srs" = "srs",
+): Promise<number> {
+  const isBegun = mode === "srs" ? "state != 0" : "simple_stage IS NOT NULL";
   const words = (await isLessonUnderWay(userDb, listId)) ? "srs_cards" : "list_entries";
   const row = await userDb.getFirstAsync<{ count: number }>(
     `SELECT COUNT(*) AS count FROM (
@@ -179,7 +184,7 @@ export async function countNewWords(userDb: WrappedUserDb, listId: string): Prom
        WHERE list_id = ? AND deleted_at IS NULL
        EXCEPT
        SELECT entry_id, COALESCE(kanji_literal, '') FROM srs_cards
-       WHERE list_id = ? AND deleted_at IS NULL AND state != 0)`,
+       WHERE list_id = ? AND deleted_at IS NULL AND ${isBegun})`,
     [listId, listId],
   );
   return row?.count ?? 0;
