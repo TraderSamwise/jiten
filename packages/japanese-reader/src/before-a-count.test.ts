@@ -119,6 +119,8 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["一城一兵も", "一城", 2, ["一 (いち)", "城 (じょう)"]],
     ["百八の星", "百八", 2, ["百八 (ひゃくはち)"]],
     ["三月三日に", "三月", 4, ["三月 (さんがつ)", "三日 (みっか)"]],
+    ["順二夫人は", "順二", 4, ["順二 じゅんじ", "夫人 (ふじん)"]],
+    ["憲三二十五歳", "憲三", 2, ["憲三 けんぞう"]],
   ])("leaves what goes on with the numeral, %s", async (line, name, characters, expected) => {
     expect(await taps(line, name, characters)).toEqual(expected);
   });
@@ -210,6 +212,11 @@ describe.skipIf(!hasBothDbs)("the page with names", () => {
     "明[みょう]三日[みっか]に",
     "正[せい]八時[はちじ]に",
     "中央[ちゅうおう]一部[いちぶ]の",
+    "国[くに]一五〇[ひゃくごじゅう]の",
+    "兵[へい]二三[にさん]百[ひゃく]を",
+    // 丁目 and 大事 are words as well, and cut neither 三丁目 nor 一大事.
+    "日本橋[にっぽんばし]通[つう]三丁[さんちょう]目[め]の",
+    "鈴木[すずき]一大事[いちだいじ]だ",
   ])("ends a name before the numeral of what follows, %s", async (page) => {
     expect(await read(page.replace(/\[.*?\]/g, ""))).toBe(page);
   });
@@ -238,6 +245,16 @@ describe.skipIf(!hasBothDbs)("the page with names", () => {
     "鈴木一[すずきはじめ]氏[し]は",
     // 博士 crosses the edge of 一博, a given name.
     "鈴木一[すずきはじめ]博士[はかせ]は",
+    // 三大, 一来 and 三投 are words or counts, and 夫人, 大佐, 来た and 投手 cross their end.
+    "順二[じゅんじ]夫人[ふじん]は",
+    "憲三[けんぞう]大佐[たいさ]は",
+    "俊三[しゅんぞう]社長[しゃちょう]は",
+    "武一[ぶいち]来[き]た",
+    "文三[ぶんぞう]投手[とうしゅ]が",
+    // 三二十 is no number, nor is 三四十 before 八.
+    "憲三[けんぞう]二十五歳[にじゅうごさい]",
+    "憲三[けんぞう]四十八歳[よんじゅうはっさい]",
+    "鈴木一[すずきはじめ]三十歳[さんじゅっさい]",
   ])("leaves a name its own numeral, %s", async (page) => {
     expect(await read(page.replace(/\[.*?\]/g, ""))).toBe(page);
   });

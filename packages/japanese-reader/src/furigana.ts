@@ -2413,9 +2413,16 @@ function isNameCutByWord(
 /** A numeral that a name ends in, and no number, 百八. */
 const ENDS_IN_ONE_NUMERAL = /[^〇一二三四五六七八九十百千万][一二三四五六七八九十百千万]$/u;
 
+const DIGITS = "一二三四五六七八九";
+const NEIGHBOURS = "一二|二三|三四|四五|五六|六七|七八|八九";
+/** 二十, 一五〇, 二三百 and 三丁目, but not 三二十 in 憲三二十五歳, nor 二三十 before 五. */
+const NUMBER_BEHIND = new RegExp(
+  `^(?:[${DIGITS}][十百千万]|[${DIGITS}]{2}〇|(?:${NEIGHBOURS})[十百千万](?![${DIGITS}])|[${DIGITS}]丁目)`,
+);
+
 /**
- * Whether the numeral that a name ends in begins what stands behind: 井上|一郎, 鈴木|一行 and 国|二十二, but not in 鈴木一氏 and
- * 鈴木一|博士. 金田一 is a surname itself. Alone 保己 is another name than in 保己一, and 伝 of 伝七|郎 つて.
+ * Whether the numeral that a name ends in begins what stands behind: 井上|一郎, 鈴木|一行 and 国|二十二, but not in 鈴木一氏,
+ * 鈴木一|博士 and 順二|夫人. 金田一 is a surname itself. Alone 保己 is another name than in 保己一, and 伝 of 伝七|郎 つて.
  */
 function endsInOthersNumeral(
   name: string,
@@ -2428,12 +2435,16 @@ function endsInOthersNumeral(
   if (name.length > 2 && entry.isSurname) return false;
   if (TITLE.test(line.slice(name.length))) return false;
   const behind = line.slice(name.length - 1);
-  if (/^[一二三四五六七八九][〇一二三四五六七八九]?[〇十百千万]/.test(behind)) return true;
-  const word = behind.slice(0, 2);
-  if (word.length < 2 || !furiganaMap.has(word)) return false;
-  if (name.length === 2) return front.readingPattern === "mostly_onyomi";
-  if (!front.isSurname && !entry.reading.startsWith(front.reading)) return false;
-  return !isCutByWord(word, behind, furiganaMap);
+  if (NUMBER_BEHIND.test(behind)) return true;
+  if (name.length === 2 && front.readingPattern !== "mostly_onyomi") return false;
+  if (name.length > 2 && !front.isSurname && !entry.reading.startsWith(front.reading)) return false;
+  // 大事 does not cut 一大事, which is a word itself, but 大佐 cuts 三大 in 三大佐.
+  return [3, 2].some((length) => {
+    const word = behind.slice(0, length);
+    return (
+      word.length === length && furiganaMap.has(word) && !isCutByWord(word, behind, furiganaMap)
+    );
+  });
 }
 
 /** 大分 in 大分市 is だいぶ without its 市, and 宮城 in 宮城県 きゅうじょう. But 仙台市内 is 仙台 and 市内. */

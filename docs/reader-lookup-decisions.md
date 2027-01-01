@@ -4233,18 +4233,18 @@ takes the longest name, and the numeral belongs to what stands behind.
 
 **A name that ends in one numeral gives way where that numeral begins something with what follows** (`endsInOthersNumeral`, asked by the page and by a tap):
 
-- **a number that goes on**, 国|二十二, 兵|二万 and 朝倉|一五〇, or
-- **a word, a count or a name of the data**, 井上|一郎, 鈴木|一行 and 明|三日.
+- **a number that goes on**, 国|二十二, 兵|二万, 兵|二三百 and 朝倉|一五〇. 三二十 is none, and 憲三|二十五歳 keeps its name. Or
+- **a word, a count or a name of the data** of two or three characters, 井上|一郎, 鈴木|一行, 明|三日 and 鈴木|一大事.
 
 It keeps its numeral
 
-- before a title, 鈴木一氏, and where a common word crosses the end of the other, 鈴木一|博士, though 一博 is a given name. Of names in two kanji the second holds back 日本橋通|三丁目 and 剣|一振, and is not asked;
+- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
 - where it is a surname itself, 金田一|春子. Names in two kanji are so many that this is no evidence there: 兵三 and 金五 are surnames of the data as well;
 - where what remains is read otherwise alone and is no surname: 保己一, as 保己 is やすみ, and 喜久三. Of two kanji the first has to be read by its sound alone: 伝七|郎, as 伝 is つて, and 角三;
 - where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八.
 
 Every line of the books and Tatoeba in which a name of the data ends in a numeral with a kanji behind it was rendered before and after, 7,514 in all. 277 change, in 492 places, and every kind of change was read. The ages in a chronicle are the most, 国|二十二 and 春|四十一 where くにじ and はるよ
-stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in nine more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
+stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in eight more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
 with such a name 37 change, and 祐八 is the one that is worse. Names off and every other line stay as they were.
 
 **The tap has one rule less.** Of its own it had a rule for 小平二冊, which is this one. It still has 鈴木 first in 鈴木一は, where the page shows すずきはじめ: a card names the person second, and a page can show one reading.
@@ -4256,11 +4256,12 @@ with such a name 37 change, and 祐八 is the one that is worse. Names off and e
 - 祐八字子哲 (1) has 祐 and 八字 for 祐八, on the page and on a tap;
 - 半七郎 (8) has 半 and 七郎 for 半七 and 郎, which sounds the same.
 
-井上一師 かずし and 明三教授 would be others, and are in none of the texts.
+In none of the texts, and worse if they come: one character behind a name that makes a word, a count or a name with its numeral. 憲三宅 has 憲 and 三宅, 善一師 and 井上一師 かずし, and a credit, 憲三作, 憲三訳, 鈴木一編 and 多喜二作, has 三作 and 一編. Nothing crosses there, and the same characters are what mends 明|三日. A name seen 20 times or more, 誠一 and 健二,
+gives way to nothing. 伝七百両 has 七百 and 佐久二三十歳 二三, which can be meant.
 
-**Still wrong:** 井上一二三 has 一二 and 三, and 金田一郎 きんだいち. The nickname 鎮三山 ちんさんざん was しげみ and やま, and is ちん and さんやま. What stands behind is right and not always its reading, 二里 にさと, which is no matter of this rule.
+**Still wrong:** 井上一二三 has 一二 and 三, and 金田一郎 きんだいち. The nickname 鎮三山 ちんさんざん was しげみ and やま, and is ちん and さんやま. 相一男児 and 唱一歌人 (1 each) are still そういち and しょういち, as 男児 and 歌人 cross the end like 夫人 in 順二夫人. What stands behind is right and not always its reading, 二里 にさと, which is no matter of this rule.
 
-**Rejected:** asking for names in two kanji too **whether a common word crosses the end**, which loses 通|三丁目, 剣|一振, 相|一男児 and 唱|一歌人. **Any two numerals as a number**, which makes 道|三一|行 of 道三|一行. And **surnames that give way as well**, which makes 金田|一春|子.
+**Rejected:** **not asking names in two kanji whether a common word crosses the end**, which has 一男児 and 一歌人 right, and cuts 順二夫人, 憲三大佐, 俊三社長 and 武一来た, which newer books are full of and these texts are not. **Any two numerals as a number**, which makes 道|三一|行 of 道三|一行. And **surnames that give way as well**, which makes 金田|一春|子.
 
 ### The page reads a person without a count as a tap does
 
