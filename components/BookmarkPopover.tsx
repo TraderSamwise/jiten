@@ -142,6 +142,8 @@ export function BookmarkPopover({
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
     setNewListName("");
     setShowNewList(false);
+    // It was made for this word.
+    await toggleList(list.id);
   }
 
   const place = placeMenu({

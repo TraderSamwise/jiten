@@ -19,6 +19,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  LISTS_VERSION_KEY,
   MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
@@ -458,10 +459,17 @@ async function send(
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
   onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number; pushes: number }> {
+): Promise<{
+  left: SentRow[];
+  version: number;
+  raised: number;
+  pushed: number;
+  pushes: number | null;
+}> {
   const left: SentRow[] = [];
   let version = NaN;
-  let pushes = 0;
+  /** Null if the cloud does not have the mark, which it may have refused. */
+  let pushes: number | null = null;
   let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
@@ -486,7 +494,7 @@ async function send(
         if (pushed > pushedBefore) raised++;
         const [now] = results[results.length - 1].rows;
         version = Number(now.version ?? 0);
-        pushes = Number(now.pushes ?? 0);
+        pushes = now.pushes == null ? null : Number(now.pushes);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -740,6 +748,7 @@ async function isCompareDue(
   // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
     return true;
+  if ((await getSyncMeta(db, LISTS_VERSION_KEY)) !== compared) return true;
   if (await isClockSetBack(db)) return true;
   if (Number(compared) === version) return false;
   return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
@@ -883,7 +892,8 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
-      if (pushed > 0 && mark) await notePushes(localDb, mark, sent.pushes);
+      // Also if nothing was new to it, as after a push that it took without its answer arriving.
+      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);
@@ -893,6 +903,7 @@ export async function sync(
     await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
     if (seen !== null) {
       await setSyncMeta(localDb, COMPARED_VERSION_KEY, String(seen));
+      await setSyncMeta(localDb, LISTS_VERSION_KEY, String(seen));
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }

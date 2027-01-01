@@ -9,6 +9,7 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createTestDb, withStatements } from "@/test/test-db";
 import { oldSync } from "@/test/old-app";
 import { requireKnownCloud } from "./lost-cloud";
+import { noteSessionsAdded } from "./cleared-history";
 import { setDataOwner } from "./data-owner";
 import { emptyCloud } from "./empty-cloud";
 import { deleteSelectedData } from "./sync-helpers";
@@ -106,11 +107,11 @@ async function fill(device: Device) {
   );
   await study(device, "s");
 }
-const study = ({ db }: Device, id: string) =>
+const study = ({ db }: Device, id: string, at = now()) =>
   db.runAsync(
     `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms, total_items, correct_count)
      VALUES (?, ?, 'flashcard', ?, 0, 1, 1)`,
-    [id, id, now()],
+    [id, id, at],
   );
 const QUERIES = {
   notes: "SELECT literal, mnemonic, updated_at, deleted_at FROM user_kanji_notes",
@@ -447,6 +448,31 @@ describe("a database that is still the same", () => {
     expect(inCloud().books).toEqual(before.books);
   });
 
+  it("is not taken for lost if it refused the mark and then took what was sent", async () => {
+    const a = await addDevice();
+    const turso = connect(server);
+    const refusing = (isHeard: boolean) =>
+      ({
+        ...turso,
+        execute: async (statement) => {
+          if (/INSERT OR IGNORE INTO sync_meta/.test(JSON.stringify(statement)))
+            throw Object.assign(new Error("writes are blocked"), { code: "BLOCKED" });
+          return turso.execute(statement);
+        },
+        migrate: async (statements) => {
+          const results = await turso.migrate(statements);
+          if (!isHeard) throw new Error("Network request failed");
+          return results;
+        },
+      }) as Client;
+    await saveNote(a, "水");
+    expect(await a.sync(refusing(false))).toMatchObject({ ok: false });
+    await a.sync(refusing(true), true);
+    for (let n = 0; n < 2; n++) expect(await a.sync()).toMatchObject({ ok: true });
+    expect(Number(meta("push_version"))).toBeLessThan(1000);
+    expect(inCloud().notes).toHaveLength(1);
+  });
+
   it("stays empty if its owner has emptied it", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await fill(a);
@@ -538,6 +564,87 @@ describe("an older copy in place of the account's database", () => {
       expect(inCloud().sessions).toEqual([{ id: "later" }, { id: "s" }]);
       expect(await notes(b)).toContain("火");
     }
+  });
+
+  it("is noticed by a device that never heard the answer to its push", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await expectInStep(a, b);
+    const copy = server.serialize();
+    await study(a, "s");
+    const turso = connect(server);
+    const unheard = {
+      ...turso,
+      migrate: async (statements) => {
+        await turso.migrate(statements);
+        throw new Error("Network request failed");
+      },
+    } as Client;
+    expect(await a.sync(unheard, true)).toMatchObject({ ok: false });
+    expect(inCloud().sessions).toEqual([{ id: "s" }]);
+    // In the background, where the next compare, which would tell of the version, can wait.
+    expect(await a.sync(connect(server), true)).toMatchObject({ ok: true, pushed: 0 });
+    newServer(copy);
+    await expectInStep(a, b);
+    expect(inCloud().sessions).toEqual([{ id: "s" }]);
+  });
+
+  describe("from just before the practice history was cleared", () => {
+    /** Nothing was sent after the clearing, so no version and no count tells of the loss. */
+    async function cleared() {
+      const [a, b] = [await addDevice(), await addDevice()];
+      await study(a, "old");
+      await expectInStep(a, b);
+      const copy = server.serialize();
+      await deleteSelectedData(a.db, null, new Set(["practice"]));
+      await expectInStep(a, b);
+      const version = meta("push_version");
+      newServer(copy);
+      expect(meta("push_version")).toBe(version);
+      expect(inCloud().sessions).toEqual([{ id: "old" }]);
+      return { a, b };
+    }
+
+    it.each([true, false])(
+      "keeps it cleared (the device that did it first: %s)",
+      async (isFirst) => {
+        const { a, b } = await cleared();
+        await (isFirst ? a : b).sync();
+        expect(inCloud().sessions).toEqual([]);
+        await expectInStep(b, a);
+        const c = await addDevice();
+        await expectInStep(c, a, b);
+        expect(inCloud().sessions).toEqual([]);
+      },
+    );
+
+    it("keeps it cleared if the sync breaks off and the cloud is lost once more", async () => {
+      for (let n = 1, broke = true; broke; n++) {
+        newServer();
+        const { a, b } = await cleared();
+        // b has yet to hear of the clearing, and still has the session.
+        await b.db.runAsync("DELETE FROM sync_meta WHERE key = 'sessions_cleared_until'");
+        await study(b, "old", new Date(Date.UTC(2027, 0, 1)).toISOString());
+        let asked = 0;
+        broke = !(await a.sync(connect(server, () => ++asked === n))).ok;
+        newServer();
+        await expectInStep(b, a);
+        expect(inCloud().sessions).toEqual([]);
+      }
+    });
+
+    it("lets a history stand that another device has brought in since, and goes on syncing", async () => {
+      const { a, b } = await cleared();
+      // As a backup that is restored, or a first sign-in with sessions of its own.
+      const c = await addDevice();
+      await study(c, "brought in");
+      await noteSessionsAdded(c.db, now(), ["brought in"]);
+      await c.sync();
+      for (let n = 0; n < 3; n++)
+        for (const device of [a, b]) expect(await device.sync()).toMatchObject({ ok: true });
+      await expectInStep(a, b, c);
+      expect(inCloud().sessions).toContainEqual({ id: "brought in" });
+      expect(Number(meta("push_version"))).toBeLessThan(1000);
+    });
   });
 });
 

@@ -9,9 +9,10 @@ import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { setDataOwner } from "./data-owner";
+import { changeDataOwner, setDataOwner } from "./data-owner";
 import { dateNewSizes } from "./letter-sizes";
 import { sync } from "./sync-engine";
+import { resetLocalUserData, wipeAccountData } from "./sync-helpers";
 import { hasChangedSince, hasUnsentChanges, thisMoment } from "./unsent-changes";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -411,6 +412,39 @@ describe("a letter size", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await syncOn(db as Db);
     expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
+  });
+
+  describe("and the other notes of a cloud", () => {
+    const NOTES = [
+      "letter_size:b",
+      "letter_sizes_noted",
+      "built_in_versions:l",
+      "built_in_known:l",
+    ];
+    const left = async (db: Db) => {
+      const rows = await db.getAllAsync<{ key: string }>("SELECT key FROM sync_meta");
+      return NOTES.filter((note) => rows.some(({ key }) => key === note));
+    };
+    beforeEach(async () => {
+      for (const note of NOTES)
+        await tablet.runAsync("INSERT OR REPLACE INTO sync_meta VALUES (?, '{}')", [note]);
+    });
+
+    it("stays alone when data without an owner begins with the cloud of an account", async () => {
+      await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'data_owner'");
+      await setDataOwner(tablet, "me");
+      expect(await left(tablet)).toEqual(["letter_size:b"]);
+    });
+
+    it("goes with the book in a hard sync, which keeps those of the lists it keeps", async () => {
+      await resetLocalUserData(tablet);
+      expect(await left(tablet)).toEqual(["built_in_versions:l", "built_in_known:l"]);
+    });
+
+    it("goes with all others when the data is given to another account", async () => {
+      await changeDataOwner(tablet, "another", wipeAccountData);
+      expect(await left(tablet)).toEqual([]);
+    });
   });
 
   it("costs no question to the cloud while only this device has sent something", async () => {
