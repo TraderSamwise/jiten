@@ -13,7 +13,7 @@
 import Database from "better-sqlite3";
 import { writeFileSync } from "fs";
 import { DICT_DB_PATH } from "../test/dictionary-db";
-import { readWordList } from "./lib/jlpt";
+import { readWordList, type ListedWord } from "./lib/jlpt";
 import { indexedSentences, readTatoeba, sumOf } from "./lib/tatoeba";
 import {
   countEntries,
@@ -22,11 +22,11 @@ import {
   WORD_FREQUENCY_CSV,
 } from "./lib/word-frequency";
 
-function countIn(folder: string, day: string): Map<number, number> {
+function countIn(folder: string, day: string, list: readonly ListedWord[]): Map<number, number> {
   const dict = new Database(DICT_DB_PATH, { readonly: true });
   const files = readTatoeba(folder);
   const sentences = [...indexedSentences(...files)];
-  const counts = countEntries(dict, sentences);
+  const counts = countEntries(dict, sentences, list);
   dict.close();
   console.log(`${sentences.length} sentences of ${day}`);
   console.log(`sha256 of the files: ${files.map(sumOf).join(" ")}`);
@@ -38,8 +38,9 @@ function main() {
   if (folder && !/^\d{4}-\d\d-\d\d$/.test(day ?? ""))
     throw new Error("Usage: yarn build:word-freq [<folder> <yyyy-mm-dd>]");
 
-  const words = new Map(readWordList().map((word) => [word.id, word]));
-  const counts = folder ? countIn(folder, day) : readWordCounts();
+  const list = readWordList();
+  const words = new Map(list.map((word) => [word.id, word]));
+  const counts = folder ? countIn(folder, day, list) : readWordCounts();
   const isNew = (id: number) => !folder && !counts.has(id);
   const added = [...words]
     .filter(([id]) => isNew(id))

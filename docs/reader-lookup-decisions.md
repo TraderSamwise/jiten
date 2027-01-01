@@ -669,10 +669,10 @@ a word that the list files under another, as 治る under 直る, and numerals, 
 | ------------------------- | -----------: | ----------: | -----: | -----: | -----------------------------: |
 | search in kana            |       77.69% |      79.16% |    237 |    101 |                       188 : 52 |
 | a tap on the word in kana |       75.85% |      77.10% |    237 |     94 |                       184 : 48 |
-| search in English         |              |             |    791 |    264 |                      572 : 131 |
+| search in English         |              |             |    790 |    265 |                      572 : 132 |
 
 "Right" is by occurrences, and no fixed order can be right always: かん is many words. Of the 50 most frequent changes 44 are better in the
-search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,388 begin with another word: "to do" with
+search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,386 begin with another word: "to do" with
 為る and not 遣る, "thing" with 事.
 
 **The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of,
@@ -690,7 +690,7 @@ The second row breaks less for less, the third the other way round. The level st
 
 **Six words that were wrong in the plan, without a list by hand:**
 
-- **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 146 of them are the ending of 食べやすい, which no longer counts.
+- **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 148 of them are the ending of 食べやすい, which no longer counts.
   In BCCWJ 易い by itself is there 4 times, and 安い 3,766.
 - **かた** 方 and **いがい** 以外 are right, and **つく** is as before, 着く in the search and 付く on a tap.
 - **うち** is 家 as before, in the search and on a tap. 内 is second, and has "one's home" and "I, me" too.
@@ -703,7 +703,9 @@ is the same. What gains is the search, and text that has in kana what is usually
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
 (結晶), 済む for すむ (住む), 共産 for きょうさん (協賛), 注 for ちゅう on a tap (中), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
-second. かみ is 神 and no longer 紙, which is a third as frequent. "love" begins with 愛する, and 愛 is second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
+second. かみ is 神 in the search, three times as frequent as 紙, which has more weight here by a hair and stays first on a tap: 神 has more meanings, and
+a meaning is a tenth of a point. In English "love" begins with 愛する, and 愛 is second, "address" with 話しかける and not 住所, "wave" with 振る and not
+波, and "right" with 正しい and not 右. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 

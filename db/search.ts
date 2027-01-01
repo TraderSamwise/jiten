@@ -537,7 +537,7 @@ async function weighSpellings(
     const usuallyKana = !kanji || /\buk\b/.test(misc ?? "");
     // For a side spelling, as いえ is of いいえ and 案 of 机.
     let weighed = 0;
-    // Only between equals, less than one step of the length: いる is 居る before it is 要る.
+    // Nearly only between equals, less than a tenth of a level: いる is 居る before it is 要る.
     let meanings = Math.min(senses, 9) / 10;
     if (kanji && spellings.has(kanji)) {
       if (!AFFIX.test(pos ?? "")) weighed = usuallyKana ? level - 1 : level;

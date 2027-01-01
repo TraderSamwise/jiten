@@ -16,12 +16,11 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File                 | Description                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `jlpt-words.csv`     | Final combined JLPT classifications (22,590 entries)                                            |
-| `jlpt-audit-*.csv`   | Audit override records with reasoning                                                           |
-| `tatoeba-counts.csv` | How often each word stands in Tatoeba's Japanese index, for the order of the word lists         |
-| `word-sets.csv`      | Words that the word lists keep together, in this order, where they stand at the latest, and why |
+| File               | Description                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv` | Audit override records with reasoning                                                           |
+| `word-sets.csv`    | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -182,9 +181,9 @@ Changed levels reach a dictionary that is already built, and the ones on phones,
 
 ### The order of the word lists
 
-`tatoeba-counts.csv` is made by `yarn build:word-counts <folder>` from `jpn_indices.csv` and `jpn_sentences.tsv` of [Tatoeba](https://tatoeba.org/downloads), and the built dictionary. The index names the word behind each piece of a sentence. Where several words have the spelling, and the index gives no reading, the easiest one counts, then the most frequent. A sentence that is there twice counts once, and a word that is not in the file was not seen. The present one is of the download of 2026-12-29, the same as for `packages/japanese-reader/src/word-costs.ts`, which has the sums of the two files.
+It goes by the ranking above and by how often Tatoeba has a word, which is in the column `tatoeba` of [`word-frequency.csv`](#word-frequency-word-frequencycsv).
 
-How the order is made from it is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
+How the order is made from them is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
 
 ## License
 
@@ -229,16 +228,17 @@ Each is wrong in its own way. Tatoeba has 弾く 218 times and 引く 83, novels
 the level is for learners. Tatoeba alone, or only the first two, break more first answers than all
 three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
 
-- **A suffix does not count as the word.** 易い is in the index 161 times, 146 of them as in 食べやすい,
+- **A suffix does not count as the word.** 易い is in the index 161 times, 148 of them as in 食べやすい,
   which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
   verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
-  食べ始める.
-- **A spelling of several words** counts for the only common one, else for the only one of these that is
-  usually spelled so, or for none. 歯 is は and not よわい, which is 齢. 居る without a reading is left out.
+  食べ始める, but not 得る うる of なり得る, which inflects as verbs did of old. What is never anything else
+  counts everywhere, as たい, にくい and っ放し.
+- **Of several words with one spelling** the one counts that the sentence has in kana: 居る is いる where it
+  says いた, and 先 is さっき where it says that. Without that it is the common one, then the one usually spelled so, 歯 は and not よわい, which
+  is 齢, then the easiest, then the more frequent in the ranking. 博士 counts for はかせ.
 - **Words without a level have no frequency**, and stay behind all that have one.
-- **These are not the counts of `tatoeba-counts.csv`**, by which the word lists are ordered. Those count suffixes too, and give
-  a spelling of several words to the easiest. 128 of the 22,590 words differ.
-- The counts say little where they are small. 6,321 of the 22,590 words have none and go by the other
+- **The word lists go by the same counts**, see [the order of the word lists](#the-order-of-the-word-lists).
+- The counts say little where they are small. 6,319 of the 22,590 words have none and go by the other
   two.
 
 ## Regenerating
