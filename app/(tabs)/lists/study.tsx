@@ -1690,11 +1690,11 @@ function StudyScreen() {
     loadQueue();
   }
 
-  /** The queue has cards to ask. */
-  function beginAsking() {
+  /** The queue has cards to ask, now or later today. */
+  function beginAsking(phase: "studying" | "waiting" = "studying") {
     if (isNewSessionRef.current) startSession();
     isNewSessionRef.current = false;
-    setSessionPhase("studying");
+    setSessionPhase(phase);
   }
 
   // An effect, so that the queue is that of the mode and settings just saved
@@ -1714,7 +1714,10 @@ function StudyScreen() {
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
     // A finished list may have been begun again there, or have got more words.
-    if (sessionMode === "add_order" && sessionPhase === "done") return continueStudying();
+    if (sessionMode === "add_order" && sessionPhase === "done") {
+      isNewSessionRef.current = true;
+      return reloadQueue();
+    }
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
@@ -2196,7 +2199,8 @@ function StudyScreen() {
           if (dueItems.length > 0 || newItems.length > 0) {
             beginAsking();
           } else {
-            setSessionPhase(awaited.length > 0 ? "waiting" : "done");
+            if (awaited.length > 0) beginAsking("waiting");
+            else setSessionPhase("done");
           }
           countSession([...dueItems, ...awaited], newItems);
           duePoolRef.current = dueItems;
@@ -2214,6 +2218,7 @@ function StudyScreen() {
       // Another one may have begun meanwhile, which then ends it.
       if (!isStale()) {
         isLoadingQueueRef.current = false;
+        isNewSessionRef.current = false;
         setLoading(false);
       }
     }
@@ -3470,7 +3475,7 @@ function StudyScreen() {
             {pendingTimerCount} card{pendingTimerCount === 1 ? "" : "s"} waiting
           </Text>
           <Text className="text-sm text-muted-foreground text-center mb-6">
-            {describeAnswers(givenRef.current)}
+            {givenRef.current.length > 0 && describeAnswers(givenRef.current)}
           </Text>
           <Button className="w-64 mb-3" label="Review Now" onPress={reviewPendingNow} />
           <Button
@@ -3530,7 +3535,8 @@ function StudyScreen() {
             />
           )}
           {isInOrder
-            ? canStartOver && (
+            ? canStartOver &&
+              !isEmptyList && (
                 <>
                   <Text className="mt-2 text-center text-sm text-muted-foreground">
                     If you start over, the count of learned words begins anew.

@@ -1535,6 +1535,26 @@ describe("the place in a sequential list", () => {
     expect([ids.length, new Set(ids).size]).toEqual([2, 2]);
   });
 
+  it("keeps what the page says at the end as the learner comes back to it", async () => {
+    await open(2);
+    lackWords(2);
+    await openStudy();
+    await press(/^Pass/);
+    const said = () => [has("All done!"), has("You studied 1 card: 1 answer, 1 right.")];
+    expect(said()).toEqual([true, true]);
+    await comeBack();
+    expect(said()).toEqual([true, true]);
+  });
+
+  it("offers no start over of a list whose words are all removed", async () => {
+    const bench = await open(1);
+    await openStudy();
+    await press(/^Pass/);
+    await remove(bench, 1);
+    await reopen();
+    expect([has("This list has no words yet."), has("Start Over")]).toEqual([true, false]);
+  });
+
   it("offers no start over where nothing was passed yet", async () => {
     await open(2);
     lackWords(1, 2);

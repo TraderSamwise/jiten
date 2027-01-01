@@ -175,6 +175,21 @@ describe("a list begun again", () => {
     expect(await statistics()).toBe("Total4StudiedRemaining4");
   });
 
+  it("is not called reset if how often it was finished could not be forgotten", async () => {
+    await finish();
+    await beginAgain();
+    const write = db.runAsync;
+    let notes = 0;
+    db.runAsync = async (sql, params) => {
+      if (/app_flags/.test(sql) && ++notes === 2) throw new Error("refused");
+      return write(sql, params);
+    };
+    await expect(resetPlace(drizzle(), "l")).rejects.toThrow();
+    db.runAsync = write;
+    await resetPlace(drizzle(), "l");
+    expect(await statistics()).toBe("Total4StudiedRemaining4");
+  });
+
   it("keeps how often it was finished when its settings are changed, until it is reset", async () => {
     await finish();
     await beginAgain();
