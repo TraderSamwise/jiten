@@ -169,13 +169,13 @@ export default function LibraryScreen() {
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
       const id = await addImported(userDb, title, content);
 
-      setLoading(false);
-      await loadBooks();
       triggerSync();
+      // The library is read anew as it is come back to.
       router.push(`/reader/${id}`);
     } catch (err) {
-      setLoading(false);
       alert("Import failed", err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
     }
   }
 

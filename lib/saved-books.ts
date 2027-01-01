@@ -1,4 +1,4 @@
-import { decodeHtmlEntities } from "@tradersamwise/jiten-reader-core";
+import { decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
 import { REMOVED_BOOK, REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
@@ -198,6 +198,25 @@ export async function addDownloaded(
 }
 
 /**
+ * The imported book that came here without its text, as from a backup or a sync, if this can be
+ * the text. Builds have counted a text differently, so its length need only be about the same.
+ */
+async function findWithoutText(db: WrappedUserDb, title: string, rawContent: string) {
+  const books = await startsEdit(
+    db.getAllAsync<{ id: string; saved: 0 | 1; length: number }>(
+      `SELECT id, saved, total_chars AS length FROM books
+       WHERE source = 'import' AND title = ? AND raw_content IS NULL AND deleted_at IS NULL
+         AND total_chars > 0
+       ORDER BY saved DESC, last_read_at DESC`,
+      [title],
+    ),
+  );
+  if (books.length === 0) return;
+  const { totalChars } = parseStoredBook("import", rawContent);
+  return books.find(({ length }) => Math.abs(length - totalChars) <= totalChars / 10);
+}
+
+/**
  * Store an imported file, or put the book it already is back in the library, with
  * the place that was reached in it. Returns its id. Another text under the same
  * name is another book.
@@ -219,6 +238,15 @@ export async function addImported(
     if (!known.saved) await setBookSaved(db, known.id, 1);
     return known.id;
   }
+  const withoutText = await findWithoutText(db, title, rawContent);
+  if (withoutText) {
+    await db.runAsync("UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL", [
+      rawContent,
+      withoutText.id,
+    ]);
+    if (!withoutText.saved) await setBookSaved(db, withoutText.id, 1);
+    return withoutText.id;
+  }
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
@@ -227,6 +255,28 @@ export async function addImported(
     [id, title, rawContent, now, now],
   );
   return id;
+}
+
+/** What to tell the reader of a book that is here without its text, or null if there is none. */
+export async function describeMissingText(
+  db: WrappedUserDb,
+  bookId: string,
+  canSync: boolean,
+): Promise<string | null> {
+  const book = await db.getFirstAsync<{ title: string; source: string }>(
+    "SELECT title, source FROM books WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL",
+    [bookId],
+  );
+  if (!book) return null;
+  const again =
+    {
+      import: "import its file again, and the book goes on where you were.",
+      article: "open the page again and share it to Jiten.",
+    }[book.source] ?? "download it again.";
+  const missing = `The text of “${book.title}” is not on this device.`;
+  return canSync
+    ? `${missing} The next sync brings it if another device has sent it. Otherwise, ${again}`
+    : `${missing} ${again[0].toUpperCase()}${again.slice(1)}`;
 }
 
 /** Put a book in the library, or take it out and leave it among the recent ones. */

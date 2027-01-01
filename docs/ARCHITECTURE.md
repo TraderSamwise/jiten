@@ -527,6 +527,8 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
 - Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused, and so is one that is no text, such as a PDF, an RTF, an EPUB or a picture
 - Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
+- **A book without its text** comes from a backup of before 28 December 2026, or from a sync that has not fetched it yet. Opening it says so, and where to get the text (`describeMissingText()`). Importing its file again gives it the text, and it keeps its place and the readings pinned in it. Only if the name is the same and the length is within a tenth of the one that was counted, as another file can have the same name
+- **The library is read from an index**, `idx_books_library`, which has every column it shows. Most of a book's row lies behind its text, and SQLite goes through the text to get there: 30 novels took over a second in a browser each time the library was opened. A column that the library is to show has to be in there too
 
 #### Personal ebook OCR import
 

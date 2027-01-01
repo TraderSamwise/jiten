@@ -9,6 +9,7 @@ import React, { useEffect } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Encoding from "encoding-japanese";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseStoredBook } from "@tradersamwise/jiten-reader-core";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => ({
@@ -190,6 +191,32 @@ describe("the same file again", () => {
     expect(await h.db.getAllAsync("SELECT id, saved FROM books")).toEqual([{ id, saved: 1 }]);
   });
 
+  it("goes on where the reader was if only the text is gone", async () => {
+    await importFile(utf8(TEXT));
+    const [{ id }] = await books();
+    await h.db.runAsync(
+      "UPDATE books SET raw_content = NULL, char_offset = 7, total_chars = ?, updated_at = '2026'",
+      [parseStoredBook("import", TEXT).totalChars],
+    );
+    await h.db.runAsync(
+      `INSERT INTO furigana_pins (id, book_id, surface, reading, created_at, updated_at)
+       VALUES ('p', ?, '吾輩', 'わがはい', '', '')`,
+      [id],
+    );
+    expect(await importAgain(utf8(TEXT))).toBe(`/reader/${id}`);
+    expect(
+      await h.db.getAllAsync("SELECT id, raw_content, char_offset, updated_at FROM books"),
+    ).toEqual([{ id, raw_content: TEXT, char_offset: 7, updated_at: "2026" }]);
+    expect(await h.db.getAllAsync("SELECT book_id FROM furigana_pins")).toEqual([{ book_id: id }]);
+  });
+
+  it("does not give another book's text to one of the same name that lacks its own", async () => {
+    await importFile(utf8(TEXT));
+    await h.db.runAsync("UPDATE books SET raw_content = NULL, char_offset = 7, total_chars = 9000");
+    await importAgain(utf8(TEXT));
+    expect((await books()).map((book: any) => book.raw_content)).toEqual([null, TEXT]);
+  });
+
   it("adds a book when the text or the name is another, or the first was deleted", async () => {
     await importFile(utf8(TEXT));
     await importAgain(utf8(TEXT + "続き。"));
@@ -201,6 +228,40 @@ describe("the same file again", () => {
     await importAgain(utf8(TEXT));
     expect(await books()).toHaveLength(4);
   });
+});
+
+it("says that it imports until the book is opened", async () => {
+  const { getAllAsync: read, runAsync: write } = h.db;
+  // The library is slow to read if it has many books.
+  const isSlow = (sql: string) => /FROM books WHERE deleted_at IS NULL/.test(sql);
+  h.db = {
+    ...h.db,
+    getAllAsync: (sql: string, params: any[]) =>
+      isSlow(sql) ? new Promise(() => {}) : read(sql, params),
+    runAsync: async (sql: string, params: any[]) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return write(sql, params);
+    },
+  };
+  const shown: boolean[] = [];
+  h.push.mockImplementation(() => shown.push(screen.queryByText("busy") !== null));
+  h.file = utf8(TEXT);
+  render(<LibraryScreen />);
+  fireEvent.click(screen.getByText("Import"));
+  await waitFor(() => expect(shown).toEqual([true]));
+  await waitFor(() => expect(screen.queryByText("busy")).toBeNull());
+  h.db.getAllAsync = read;
+  expect(await books()).toHaveLength(1);
+});
+
+it("lists the books without reading through their texts", async () => {
+  const read = vi.spyOn(h.db, "getAllAsync");
+  render(<LibraryScreen />);
+  const listing = /FROM books WHERE deleted_at IS NULL/;
+  await waitFor(() => expect(read.mock.calls.some(([sql]) => listing.test(`${sql}`))).toBe(true));
+  const [sql] = read.mock.calls.find(([sql]) => listing.test(`${sql}`))!;
+  const plan = await h.db.getAllAsync(`EXPLAIN QUERY PLAN ${sql}`);
+  expect(plan.map((step: any) => step.detail).join()).toMatch(/books USING COVERING INDEX/);
 });
 
 it("says so when the library is not open, and does not stay busy", async () => {

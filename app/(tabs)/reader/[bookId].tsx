@@ -65,8 +65,8 @@ import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
-import { confirm } from "@/lib/confirm";
-import { setBookSaved } from "@/lib/saved-books";
+import { alert, confirm } from "@/lib/confirm";
+import { describeMissingText, setBookSaved } from "@/lib/saved-books";
 
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
@@ -614,7 +614,8 @@ export default function BookReaderScreen() {
   const isDark = colorScheme === "dark";
   const userDb = useUserDb();
   const { dictDb, extendedDb } = useDatabase();
-  const { markDirty, triggerSync, lastPullAt } = useSync();
+  const { markDirty, triggerSync, lastPullAt, syncStatus } = useSync();
+  const canSync = syncStatus !== "disabled";
   const { getToken } = useAuth();
   const { webBgStyle } = useWebBackdrop(15);
   const [readerHeight, setReaderHeight] = useState(Dimensions.get("window").height);
@@ -792,8 +793,13 @@ export default function BookReaderScreen() {
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(
     useCallback(() => {
-      if (missingBook) goBack();
-    }, [goBack, missingBook]),
+      if (!missingBook) return;
+      goBack();
+      if (!userDb || !bookId) return;
+      describeMissingText(userDb, bookId, canSync)
+        .then((message) => message && alert("Text missing", message))
+        .catch((err) => console.warn("[reader] could not tell what the book lacks:", err));
+    }, [goBack, missingBook, userDb, bookId, canSync]),
   );
 
   const handleChooseFuriganaReading = useCallback(
