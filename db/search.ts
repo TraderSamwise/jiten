@@ -495,7 +495,7 @@ const GRAMMAR = /"(prt|cop|aux|aux-v|aux-adj)"/;
 /** Only a suffix, prefix or counter: 力 by itself is ちから before it is りょく. */
 const AFFIX = /^\["(n-suf|suf|n-pref|pref|ctr)"(,"(n-suf|suf|n-pref|pref|ctr)")*\]$/;
 
-/** More than the levels are apart: typed as カツ, the cutlet is before 勝つ. */
+/** Nearly all that the levels are apart: typed as カツ, the cutlet is before 勝つ. */
 const KATAKANA_GAIN = 5;
 
 /** A verb or an adjective, but not a noun that する can follow. */
@@ -624,7 +624,7 @@ async function searchRomaji(
 /** Lifts common dictionary forms above the beginnings, and leaves them below the whole matches. */
 const DICTIONARY_FORM_LIFT = 900;
 
-/** More than the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
+/** As much as the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
 const RULE_COST = 60;
 
 /** As much as six meanings. With a whole level all forms of いった would be 要る before 行く. */
@@ -689,13 +689,15 @@ async function addDictionaryForms(
     const { word } = forms.get(id)!;
     return new Set([word, toHiragana(word)]);
   };
+  // Before they are weighed, as a common word can weigh less than that in another spelling.
+  const common = new Set(rows.filter((r) => r.frequency >= COMMON).map((r) => r.entry_id));
   await weighSpellings(db, new Map(rows.map((r) => [r.entry_id, r])), spellingsOf, FORM_KANA_GAIN);
   // A rare word stays among the beginnings: かれ is the beginning of 彼ら before it is 嗄れる.
   const scored = rows.map(({ entry_id, frequency }) => ({
     entryId: entry_id,
     score:
       beginnings +
-      (frequency < COMMON ? 0 : DICTIONARY_FORM_LIFT) +
+      (common.has(entry_id) ? DICTIONARY_FORM_LIFT : 0) +
       frequency -
       forms.get(entry_id)!.cost,
   }));

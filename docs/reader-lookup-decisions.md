@@ -657,7 +657,7 @@ on the scale of the levels, so that every other rule works as before. How it is 
   is out long before the last phone has the new dictionary.
 - **Only for a word in kana.** In kanji a tap still goes by the level, as the furigana does, and the two have to agree.
 - **Points are as they were.** The frequency is asked where the level was asked: only between equals in a tap. So やすい is still 易い on a
-  tap, and うち 家, both of which win by points for being written in kana.
+  tap, which wins by points for being written in kana.
 
 **The judge is another corpus.** The counts are from Tatoeba, so its sentences cannot judge them. These numbers are from the word list of
 BCCWJ, NINJAL's balanced corpus of books, magazines, newspapers, questions and blogs, each of the six parts weighing the same. It names
@@ -667,23 +667,23 @@ a word that the list files under another, as 治る under 直る, and numerals, 
 
 |                           | right before | right after | mended | broken | where one is twice as frequent |
 | ------------------------- | -----------: | ----------: | -----: | -----: | -----------------------------: |
-| search in kana            |       77.69% |      79.28% |    236 |    101 |                       188 : 52 |
-| a tap on the word in kana |       75.85% |      77.10% |    237 |     93 |                       182 : 46 |
-| search in English         |              |             |    796 |    265 |                      576 : 131 |
+| search in kana            |       77.69% |      79.17% |    236 |    101 |                       188 : 52 |
+| a tap on the word in kana |       75.85% |      77.10% |    237 |     94 |                       182 : 46 |
+| search in English         |              |             |    795 |    262 |                      576 : 130 |
 
 "Right" is by occurrences, and no fixed order can be right always: かん is many words. Of the 50 most frequent changes 44 are better in the
-search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,395 begin with another word: "to do" with
+search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,389 begin with another word: "to do" with
 為る and not 遣る, "thing" with 事.
 
 **The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of:
 
 | places in                                         |  right | mended | broken |
 | ------------------------------------------------- | -----: | -----: | -----: |
-| **Tatoeba 1/2, ranking of novels 1/4, level 1/4** | 79.28% |    236 |    101 |
-| a third each                                      | 79.08% |    222 |     88 |
-| Tatoeba and the ranking, half each                | 79.53% |    284 |    127 |
-| Tatoeba alone                                     | 79.00% |    299 |    162 |
-| the ranking plus twice Tatoeba, not as logarithms | 78.51% |    295 |    143 |
+| **Tatoeba 1/2, ranking of novels 1/4, level 1/4** | 79.17% |    236 |    101 |
+| a third each                                      | 79.07% |    222 |     89 |
+| Tatoeba and the ranking, half each                | 79.48% |    284 |    128 |
+| Tatoeba alone                                     | 78.87% |    299 |    163 |
+| the ranking plus twice Tatoeba, not as logarithms | 78.48% |    296 |    144 |
 
 The second row breaks less for less, the third the other way round. The level stays in, as it holds the words of a beginner in place.
 
@@ -692,12 +692,12 @@ The second row breaks less for less, the third the other way round. The level st
 - **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 146 of them are the ending of 食べやすい, which no longer counts.
   In BCCWJ 易い by itself is there 4 times, and 安い 3,766.
 - **かた** 方 and **いがい** 以外 are right, and **つく** is as before, 着く in the search and 付く on a tap.
-- **うち** is 内 in the search, and that is right: the entry also has "one's home" and "I, me".
+- **うち** is 家 as before, in the search and on a tap. 内 is second, and has "one's home" and "I, me" too.
 - **じしん** is 自身 and no longer 地震. By BCCWJ it is more than twice as frequent, so this is accepted.
 
 **In Bocchan** 26 of 40,000 taps in automatic mode have another first word, and none another span. Three are right now, 着物は[き]られまい,
-five are wrong, ふんどしを[し]めている with 閉める before 締める, and 18 were and are wrong, as しめた "got it!". In sentences of Tatoeba as they are, 8
-of 12,004 taps on words in kana change: 扇ぐ, four letters, is lost to 仰ぐ, and the other four were wrong before. So a page of ordinary text
+five are wrong, ふんどしを[し]めている with 閉める before 締める, and 18 were and are wrong, as しめた "got it!". In sentences of Tatoeba as they are, 5
+of 12,004 taps on words in kana change: 扇ぐ, four letters, is lost to 仰ぐ, and the other was wrong before. So a page of ordinary text
 is the same. What gains is the search, and text that has in kana what is usually in kanji.
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
@@ -710,7 +710,7 @@ by default and is named there. The other words of that list answer as before whe
 
 - **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
   Tatoeba, where this has 259 and 39.
-- **No suffix behind a noun either**, 先生 of 田中先生. It changes 10 of the 6,642 readings and mends one less, and 以外 would lose 90 of its 134 uses.
+- **No suffix behind a noun either**, 先生 of 田中先生. It changed 10 of the 6,642 readings and mended one less, and 以外 lost 90 of its 134 uses.
 - **Words without a level** too. 29 more readings are mended by Tatoeba, none broken; it waits.
 
 ### An inflected form is first the commoner verb

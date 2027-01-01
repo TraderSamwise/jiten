@@ -54,7 +54,7 @@ export const CREDITS: Credit[] = [
   },
   {
     source: "Tatoeba",
-    text: "How often a word is seen in kana was counted in the Japanese sentences of Tatoeba and their index.",
+    text: "How often a word is used, and how often it is seen in kana, was counted in the Japanese sentences of Tatoeba and their index.",
     licence: "CC BY 2.0 FR",
     url: "https://tatoeba.org/",
   },

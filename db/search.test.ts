@@ -319,6 +319,22 @@ describe("searchDictionary on conjugated words", () => {
     }
   });
 
+  // 312 / 100 * 10 and back again is a little less than it was.
+  test.each([312, 417, 457, 462, 60])(
+    "a common word in a side spelling stays above the beginnings, with a frequency of %i",
+    async (frequency) => {
+      const draw = { ...verb("描く", "えがく", 3, "v5k"), altKanji: "画く", misc: "uk" };
+      // Forms are only weighed against each other.
+      const other = { ...verb("劃する", "かくする", 1, "v5k"), altKanji: "画く" };
+      add(draw, verb("画いた物", "かいたもの", 1, "n"), other);
+      raw.exec("ALTER TABLE entries ADD COLUMN frequency INTEGER");
+      raw.exec("UPDATE entries SET frequency = 650 WHERE id = 2100001");
+      raw.exec("UPDATE entries SET frequency = 50 WHERE id = 2100002");
+      raw.exec(`UPDATE entries SET frequency = ${frequency} WHERE id = 2100000`);
+      expect((await japanese("画いた")).at(-1)).toBe("画いた物");
+    },
+  );
+
   test("one rule less counts for more than any level", async () => {
     add(verb("続く", "つづく", 5, "v5k", 9), verb("続ける", "つづける", 1, "v1"));
     expect(await japanese("続けた")).toEqual(["続ける", "続く"]);
