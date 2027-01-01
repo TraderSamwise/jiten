@@ -26,7 +26,11 @@ const page = () => (
 afterEach(cleanup);
 
 it.each([
-  ["needsFirstSyncChoice", "Existing Local Data", ["Merge", "Use Cloud Data"]],
+  [
+    "needsFirstSyncChoice",
+    "Existing Local Data",
+    ["Merge", "Use Cloud Data", "Sign Out, Change Nothing"],
+  ],
   ["needsReconciliation", "Different account", ["Show the question"]],
   ["answering", "One moment", []],
 ])("keeps the screens out of reach while it is there (%s)", (state, title, buttons) => {
