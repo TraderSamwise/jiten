@@ -3456,8 +3456,8 @@ still ころ, and a tap on 頃 alone answers ころ.
 between あと and で, だ, しか or の, and 五分 and 十分 before ほど and 程度 too. Not in 一分ほど減った, 十分|間に合う, 十分|後悔 and 十分|前もって, in あと四分の三, nor as a tenth of what stands in front, 打率三割五分前後 and 三十七度五分ほど. 末 behind a year or a month was すえ and is まつ, but 四月末日
 and 三月末頃 are words, and 一月 is いちがつ before it and before 上旬, 中旬 and 下旬. 付 and 付け behind a day are づけ, and not in 10日付けたまま and 三日付け忘れた.
 
-**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** 五分で, 五分も and 五分の stay ごぶ, as either is meant there, 五分の魂 and 徒歩五分の場所, and so do 三分ほどたって,
-あと五分！, 五分間隔を守る and 今度十分ほど待って, as 度 is not asked for a number in front. 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
+**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** あと五分！ and 五分間隔を守る stay ごぶ, 三分ほどたって さんぶん and 今度十分ほど待って じゅうぶん, as 度 is not asked for a number in front. 五分で着く, 五分も待った
+and 徒歩五分の場所 are minutes since, see "Counts that a rarer word takes". 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
 
 **A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
 三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
