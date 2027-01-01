@@ -27,8 +27,9 @@ const fake = {
       round = setTimeout(
         () => {
           round = undefined;
-          // An end comes after every error, and after a round that went well.
+          // An end comes after every error, and after what was heard, if only that it was no word.
           if (!isSound) tell("error", { error, message: "" });
+          else tell("nomatch");
           tell("end");
         },
         isSound ? 1000 : 10,
@@ -42,6 +43,7 @@ const fake = {
         tell("end");
       }, 3);
     },
+    getStateAsync: async () => (round ? "recognizing" : "inactive"),
     requestPermissionsAsync: async () => ({ granted: true }),
   },
   ExpoSpeechRecognitionModuleEmitter: {
