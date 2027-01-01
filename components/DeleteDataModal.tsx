@@ -80,7 +80,9 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
       // Also without a connection so far: another device may just have made the account's database.
-      await triggerSync();
+      // Nobody waits for that, as it can take a while and the data here is deleted.
+      const sent = triggerSync();
+      if (tursoClient) await sent;
       if (notForgotten) throw notForgotten;
 
       close();

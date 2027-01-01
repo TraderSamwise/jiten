@@ -47,11 +47,11 @@ it("does all the rest if the copy of a reset cannot be deleted, and says so", as
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it("asks for a sync, though there was no connection to the cloud yet", async () => {
-  expect(useSync().tursoClient).toBeFalsy();
-  const ask = vi.spyOn(useSync(), "triggerSync");
+it("asks for a sync without a connection to the cloud too, and does not wait for it", async () => {
+  const ask = vi.spyOn(useSync(), "triggerSync").mockReturnValue(new Promise(() => {}));
   await deleteWithout("Books");
   expect(ask).toHaveBeenCalledOnce();
+  expect(alert).toHaveBeenCalledExactlyOnceWith("Deleted", "The data that you chose is deleted.");
 });
 
 it("leaves the copy of a reset if only some of the data is deleted", async () => {

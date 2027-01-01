@@ -315,7 +315,7 @@ export function SyncProvider({
   const retryRef = useRef<SyncRequest | null>(null);
   /** The last failure, so that the loop does not announce it again at every tick. */
   const failureRef = useRef<{ error: string; told: boolean } | null>(null);
-  /** Since the cloud had nothing for the account, until a sync or a deletion gets through. */
+  /** Since the cloud had nothing for the account, until a sync gets through or a deletion reaches it. */
   const backoffRef = useRef<Backoff | null>(null);
   const lastSyncCompletedRef = useRef(0);
   /** Whether this device has had all that the cloud has, or knows that it has nothing. */
