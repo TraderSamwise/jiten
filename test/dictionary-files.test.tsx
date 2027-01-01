@@ -772,6 +772,11 @@ function opensWithoutTheNetwork(
       vi.stubGlobal("fetch", (url: string) => (url.endsWith(".json") ? real(url) : lost()));
       fireEvent.click(screen.getByText(/^Download Dictionary/));
       await screen.findByText("The download broke off. Check your connection, then try again.");
+      // All that is left of the reason.
+      expect(console.warn).toHaveBeenCalledWith(
+        "[DB] A download broke off:",
+        expect.objectContaining({ message: "unexpected end of stream" }),
+      );
       device.whileDownloading = async () => {};
       vi.stubGlobal("fetch", real);
       fireEvent.click(screen.getByText("Retry"));
@@ -1169,11 +1174,19 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
   });
 
-  it("says that there is no room if that runs out during the download", async () => {
+  it.each([
+    ["leaves none", () => void (device.free = 0)],
+    [
+      "was enough for the system to fail",
+      () => {
+        throw new Error('Error Domain=NSPOSIXErrorDomain Code=28 "デバイスに空き領域がありません"');
+      },
+    ],
+  ])("says that there is no room if something else %s during the download", async (_, take) => {
     manifest.version = DICT_VERSION + 1;
     start();
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    device.whileDownloading = async () => void (device.free = 1);
+    device.whileDownloading = async () => take();
     await act(() => shown.current.startDownload());
     expect(shown.current.downloadStatus).toMatchObject({
       state: "error",
