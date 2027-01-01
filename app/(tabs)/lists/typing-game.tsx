@@ -55,6 +55,7 @@ import {
   getEnglishGloss,
   getAcceptedReadings,
   getKanjiColor,
+  isReadingCompleteFor,
   type CharStatus,
 } from "@/lib/typing-utils";
 import {
@@ -427,7 +428,7 @@ function TypingGameScreen() {
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
   /** The reading of another word that was typed last. */
   const [otherTold, setOtherTold] = useState<string | null>(null);
-  /** Until then what is typed was meant for the next word. */
+  /** Until then what is typed was meant for the next word. Goes on while the player does. */
   const deafUntil = useRef(0);
   const takenByPauseAt = useRef(0);
   /** Typed after a word was done, so it is the next one's. */
@@ -822,19 +823,22 @@ function TypingGameScreen() {
   }
 
   /** Is no answer: the word goes on being asked, and nothing is stored. */
-  function tellOther(reading: string) {
+  function tellOther(typed: string) {
+    const { entry, otherReadings } = words[currentWordIndex];
+    // As the dictionary has it: kin is きん, and れい may be レイ.
+    const reading = otherReadings.find((other) => isReadingCompleteFor(typed, [other])) ?? typed;
     setTypedRomaji("");
     setWaitingFor(null);
     setOtherTold(reading);
-    announce(describeOther(reading, words[currentWordIndex].entry));
+    announce(describeOther(reading, entry));
   }
 
   /** Takes a whole reading, of the word or of another, that could go on. False if there is none. */
   function takeWaitingAnswer(waited = 0): boolean {
     if (phase !== "playing" || isAnswered) return false;
-    const { waiting, answer, twin, converted } = evaluate(typedRomaji);
+    const { waiting, answer, twin } = evaluate(typedRomaji);
     if (twin === "whole") {
-      tellOther(converted);
+      tellOther(confirmRomaji(typedRomaji));
       return true;
     }
     if (!waiting || !answer) return false;
@@ -855,7 +859,10 @@ function TypingGameScreen() {
   function handleInput(raw: string) {
     if (phase !== "playing" || isAnswered) return;
 
-    if (Date.now() < deafUntil.current) return;
+    if (Date.now() < deafUntil.current) {
+      deafUntil.current = Date.now() + ANSWER_PAUSE_MS;
+      return;
+    }
     setTypedRomaji(raw);
 
     const currentEntry = words[currentWordIndex].entry;
@@ -1159,8 +1166,8 @@ function TypingGameScreen() {
                   typedRomaji === "" && Date.now() - takenByPauseAt.current < ANSWER_PAUSE_MS;
                 if (isForLastWord) return;
                 if (otherTold && typedRomaji === "") return setOtherTold(null);
-                const { twin, converted } = evaluate(typedRomaji);
-                if (twin === "either") return tellOther(converted);
+                if (evaluate(typedRomaji).twin === "either")
+                  return tellOther(confirmRomaji(typedRomaji));
                 if (autoFuriganaRevealed) {
                   advanceWord(typedRomaji, false);
                 } else {

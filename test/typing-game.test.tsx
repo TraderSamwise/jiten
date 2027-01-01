@@ -389,6 +389,31 @@ describe("the reading of another word with the same spelling", () => {
     expect(rows).toEqual([{ correct: 1, assisted: 0 }]);
   });
 
+  it("is shown as the dictionary has it, also with a last n", async () => {
+    giveOtherReadings({ 1: ["キン"] });
+    const bench = await start(1);
+    await type("kin");
+    await wait(500);
+    expect(has("word1 is also read キン, but as another word. Type how this one is read.")).toBe(
+      true,
+    );
+    expect(await events(bench)).toEqual([]);
+  });
+
+  it("drops what goes on behind it for as long as it goes on", async () => {
+    const bench = await startWithOther();
+    for (const typed of ["ninki", "ninkia"]) await type(typed);
+    for (const letter of "tarashiizo") {
+      await type(letter);
+      await wait(200);
+    }
+    expect(has(TOLD)).toBe(true);
+    expect(await events(bench)).toEqual([]);
+    await wait(300);
+    await type(reading(1));
+    expect(await events(bench)).toEqual(["1:1"]);
+  });
+
   it("leaves a mistake a mistake", async () => {
     const bench = await startWithOther();
     await type("nigate");

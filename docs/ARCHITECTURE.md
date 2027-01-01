@@ -1905,8 +1905,8 @@ implementation.
 - **The typing game has twins too: words with the same spelling.** It shows 人気 and no meaning, so にんき is
   no mistake where ひとけ is asked. `readOtherReadings()` (`db/same-spelling.ts`) reads them with each page:
   those of the list, and of the rest of the dictionary the common ones, or さん would do for 山. Who types
-  right on, as after an answer that was taken, is told as well, and the next half second of typing is
-  dropped, as it was meant for the next word. Read in Context has none: there the sentence decides.
+  right on, as after an answer that was taken, is told as well, and the letters after that are dropped
+  until half a second passes without one, as they were meant for the next word. Read in Context has none: there the sentence decides.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is

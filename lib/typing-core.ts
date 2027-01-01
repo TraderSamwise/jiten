@@ -156,7 +156,8 @@ export function evaluateTypingInput({
   );
   let twin: TypingInputEvaluation["twin"] = null;
   if (!isCorrect && !waiting) {
-    if (isWhole(raw, twinReadings)) twin = onTheWay ? "either" : "whole";
+    // A last n is ん by then: おん does not lead to おと.
+    if (isWhole(raw, twinReadings)) twin = isBeginning(confirmRomaji(raw)) ? "either" : "whole";
     else if (isTwinBegun && !onTheWay && !flickPending) twin = "begun";
   }
   const isTwin = twin === "begun" || twin === "whole";
