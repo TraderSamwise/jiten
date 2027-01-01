@@ -31,7 +31,9 @@ import {
   countLikeName,
   counterAtStart,
   counterBehindWhat,
-  counterBehindNumber,
+  isAlsoAWord,
+  isVoicedAsThree,
+  counterOnPage,
   cutsNumberedWord,
   countOf,
   endsInsideCount,
@@ -42,6 +44,7 @@ import {
   type CountOnPage,
   numberBeforeCounter,
   readingBehindTime,
+  readingOfHowMany,
   readingOfCount,
   readingsToTen,
   wordsOutOfCounter,
@@ -1219,10 +1222,16 @@ export async function resolveFuriganaBatch(
       const listed = spellingsOfCount(surface).flatMap((word) => lookupMap.get(word) ?? []);
       const counted = countReadings.get(surface) ?? readingOnTheClock(surface);
       const asCounted = listed.flatMap((match) => (counted && match.readAs(counted)) || []);
-      const word = asCounted[0] ?? listed[0];
+      // ８頭 is no 八頭 はちがしら, and ８巻 no はちまき.
+      const isOnlyCount = !!count && isAlsoAWord(count.counter) && /[0-9０-９]/.test(surface);
+      const word =
+        asCounted[0] ??
+        listed.find(({ kanaForm }) => !isOnlyCount || kanaForm.endsWith(count.counterReading));
       // The dictionary has はちほん before はっぽん. But しちにん is as good as ななにん.
       const isPlain = !!count && !!word?.kanaForm.endsWith(count.counterReading);
-      const changesSound = isPlain && !!counted?.includes("っ");
+      const changesSound =
+        (isPlain && !!counted?.includes("っ")) ||
+        (!!count && !!counted && isVoicedAsThree(counted, count.counter));
       const isAsCounted = asCounted.length > 0 && (changesSound || CLOCK.test(surface));
       const reading = isAsCounted ? counted : (word?.kanaForm ?? counted);
       // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
@@ -1231,7 +1240,15 @@ export async function resolveFuriganaBatch(
         !word &&
         sightings.length > 0 &&
         nameMayOverrideShorterWord(surface, Math.max(...sightings));
-      if (reading && !isName) {
+      // 七種 is ななくさ with counters off, and the table has ななしゅ.
+      const isLeftToTable =
+        !!count &&
+        isAlsoAWord(count.counter) &&
+        !!word &&
+        !word.common &&
+        !isAsCounted &&
+        counterLookupMap.has(surface);
+      if (reading && !isName && !isLeftToTable) {
         resolved.set(surface, {
           kanjiPart: surface,
           reading,
@@ -1253,7 +1270,7 @@ export async function resolveFuriganaBatch(
     if (counterMatch) {
       const { kanjiPart, reading, kanjiPartLen } = stripOkurigana(
         counterMatch.kanjiForm,
-        counterMatch.kanaForm,
+        readingOfHowMany(surface) ?? counterMatch.kanaForm,
       );
       if (reading) {
         resolved.set(surface, {
@@ -2019,9 +2036,7 @@ export function applyFuriganaToHtml(
           const start = out.length;
           const reading =
             (isCount ? entry.asCount : null) ??
-            (standsAfterBreak(html, at)
-              ? null
-              : counterBehindNumber(before, surface, textBehind)) ??
+            (standsAfterBreak(html, at) ? null : counterOnPage(before, surface, textBehind)) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
@@ -2415,7 +2430,8 @@ function readingOfWhat(
   if (POWER_OF_TEN.test(behind) || countsWithWhat(behind)) return "なん";
   const counter = counterBehindWhat(behind);
   if (!counter) return null;
-  if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;
+  const isSure = !!counterAtStart(behind) && !isAlsoAWord(counter);
+  if (!isSure && beginsLongerWord(behind, furiganaMap)) return null;
   const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
   return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
     ? null
@@ -2542,9 +2558,9 @@ function standsBetween(
   }
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
-  // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
+  // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に, and 種目 in 三種目.
   const isOfCount = isOfNumber(before.slice(-1)) && !!counterAtStart(surface[0]);
-  if (/^(?!夜中).[目中頃]/.test(surface) && isOfCount) return false;
+  if (/^(?!夜中|種目).[目中頃]/.test(surface) && isOfCount) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.

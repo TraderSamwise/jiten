@@ -52,32 +52,50 @@ const COUNTERS: Record<string, string> = {
   種類: "しゅるい",
   棟: "とう",
   夜: "や",
+  軒: "けん",
+  杯: "はい",
+  足: "そく",
+  羽: "わ",
+  頭: "とう",
+  体: "たい",
+  種: "しゅ",
+  巻: "かん",
+  社: "しゃ",
+  脚: "きゃく",
+  首: "しゅ",
+  戸: "こ",
+  畳: "じょう",
+};
+/** Those of them that are words as well, 足 and 頭, and so no counter in 世界一足が速い and 第一頭. */
+const ALSO_A_WORD = "軒杯足羽頭体種巻社脚首戸畳";
+export const isAlsoAWord = (counter: string) => ALSO_A_WORD.includes(counter);
+/** Where the table has the plain sound, さんけん, さんそく and さんわ. */
+const THREE: Record<string, string> = { 軒: "さんげん", 足: "さんぞく", 羽: "さんば" };
+/** Whether `reading` of a count is voiced as さんぞく is, where the dictionary has さんそく first. */
+export const isVoicedAsThree = (reading: string, counter: string) =>
+  counter in THREE && reading.endsWith(THREE[counter].slice(1));
+/** 何 changes the sound behind it as 三 does, but for 何羽 なんわ. */
+const BEHIND_NAN: Record<string, string> = {
+  本: "ぼん",
+  匹: "びき",
+  杯: "ばい",
+  軒: "げん",
+  足: "ぞく",
+  分: "ぷん",
+  階: "がい",
 };
 
 /** Counters that are only read by themselves behind a number, 三 and けん. No count of them was checked. */
 const BY_ITSELF: Record<string, string> = {
-  羽: "わ",
-  軒: "けん",
-  頭: "とう",
-  社: "しゃ",
-  杯: "はい",
-  脚: "きゃく",
-  巻: "かん",
-  体: "たい",
-  種: "しゅ",
-  戸: "こ",
-  畳: "じょう",
   話: "わ",
   色: "しょく",
   床: "しょう",
-  足: "そく",
   問: "もん",
   位: "い",
   条: "じょう",
   項: "こう",
   国: "こく",
   丈: "じょう",
-  首: "しゅ",
   等: "とう",
   基: "き",
   尾: "び",
@@ -216,6 +234,10 @@ export function concernsCount(surface: string): boolean {
   );
 }
 
+/** Whether the 一 that `before` ends in is of a word in front of `counter`, 世界一 and 第一. */
+const isOfWordInOne = (before: string, counter: string) =>
+  WORD_IN_ONE.test(before) || AFTER_FIRST.test(`${before}|${counter}`);
+
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
 export function counterBehindNumber(
   before: string,
@@ -223,14 +245,26 @@ export function counterBehindNumber(
   behind: string,
 ): string | null {
   // Ａ社 and ボーイング社.
-  if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return BY_ITSELF[surface];
+  if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return COUNTERS[surface];
   if (!isOfNumber(before.slice(-1))) return null;
-  if (COUNTERS[surface]) return COUNTERS[surface];
-  const place = `${before}|${surface}`;
-  if (WORD_IN_ONE.test(before) || AFTER_FIRST.test(place)) return null;
+  const reading = COUNTERS[surface];
+  if (reading && !isAlsoAWord(surface)) return reading;
+  if (isOfWordInOne(before, surface)) return null;
   if (NOT_BY_ITSELF[surface]?.test(`${before}|${behind}`)) return null;
   if (/[何数數]$/.test(before) && NO_COUNTER_BUT.test(surface + behind)) return null;
-  return BY_ITSELF[surface] ?? null;
+  return reading ?? BY_ITSELF[surface] ?? null;
+}
+
+/** 何軒 なんげん, 何足 なんぞく and 何階 なんがい, which the table has with the plain sound. */
+export function readingOfHowMany(surface: string): string | null {
+  const voiced = surface[0] === "何" && BEHIND_NAN[surface.slice(1)];
+  return voiced ? `なん${voiced}` : null;
+}
+
+/** The same with its sound behind 何, for the page: 本 ぼん in 何本. */
+export function counterOnPage(before: string, surface: string, behind: string): string | null {
+  const reading = counterBehindNumber(before, surface, behind);
+  return (reading && before.endsWith("何") && BEHIND_NAN[surface]) || reading;
 }
 
 /**
@@ -266,7 +300,7 @@ export function counterAtStart(text: string): string | null {
 /** The same behind 何 なん and 数 すう, which are read so before more counters than were checked. */
 export function counterBehindWhat(text: string): string | null {
   const counter = counterAtStart(text);
-  if (counter) return counter;
+  if (counter && !isAlsoAWord(counter)) return counter;
   return NO_COUNTER_BUT.test(text) ? null : (BEHIND_WHAT.exec(text)?.[0] ?? null);
 }
 
@@ -276,7 +310,7 @@ export function counterBehindWhat(text: string): string | null {
  */
 const NUMBERED_WORD = new RegExp(
   "^(?:部(?:屋(?![根外内台敷号上形])|門(?![下外限前])|隊(?![員列])|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食合頭])|陸(?![軍上橋])|学(?![問説長派部生園者都寮会術友食]))|" +
-    "世(?:代(?![表理わ])|帯(?!刀|同(?![居士時])))|言語(?![らりるれろっ気尾])|種目(?![立新標的安障]|を引|に見え)|球団(?![子体])|分野(?![球菜原外心性営次党良]))",
+    "世(?:代(?![表理わ])|帯(?!刀|同(?![居士時])))|言語(?![らりるれろっ気尾])|種目(?![立新標的安障]|を引|に見)|球団(?![子体])|分野(?![球菜原外心性営次党良]))",
 );
 const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
 
@@ -393,6 +427,11 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const isFraction =
       /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|率|一(?![〇つ\u4e00-\u9fff]))/;
     if (counter === "分" && isFraction.test(text.slice(end))) return null;
+    if (isAlsoAWord(counter) && isOfWordInOne(before + digits, counter)) return null;
+    // 二戸 and 八戸 are places, and 戸 is no more than こ with names off.
+    if (counter === "戸" && /^[一二三四五六七八九十]$/.test(digits)) return null;
+    // 3種目 is three events, and not the third kind.
+    if (isAlsoAWord(counter) && cutsNumberedWord(digits + counter, text.slice(end))) return null;
     // Minutes have no 第, so 分 is of 分団 in 第2分団.
     if (counter === "分" && before.endsWith("第")) return null;
     return {
@@ -433,6 +472,7 @@ export async function readingsToTen(
     [spelled, counterReading],
   );
   const known = new Map(rows.map((row) => [row.number_kanji, row.reading]));
+  if (THREE[counter]) known.set("三", THREE[counter]);
   return numbers.every((number) => known.has(number)) ? numbers.map((n) => known.get(n)!) : null;
 }
 

@@ -1236,7 +1236,7 @@ A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる �
 
 With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
 kanji is alone, 六杯 さかずき, 三軒 のき, 二羽 はね, ２頭 あたま, and 何 before them なに (JTN-294). 37 more have their reading now (`BY_ITSELF` in `counts.ts`), chosen by reading every place of them in Tatoeba
-and the books. No count of theirs is put together, as none was checked: 三軒 is さん and けん, and not さんげん.
+and the books. No count of theirs was put together, as none was checked: 三軒 was さん and けん. For 13 of them that is mended, in the next section.
 
 - **何 is なん and 数 すう** before most of them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. 何 stays なに in 何色, 何国, 何語, 何町 and 何等, before a longer word, 何位牌, and before
   what is no counter there, 何足りない, 何話した, 何首突っ込んでるの (`NO_COUNTER_BUT`).
@@ -1252,6 +1252,24 @@ entry read so, and as before says すう for 数 in 数足りない and 一足 i
 
 **Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
 何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
+
+### 三軒 is さんげん, one reading over the whole count
+
+2027-01-01, JTN-294. 軒, 杯, 足, 羽, 頭, 体, 種, 巻, 社, 脚, 首, 戸 and 畳 are counted as 本 and 匹 are (`COUNTERS`): さんげん, ろっぱい, じゅっとう, さんじゅっしゃ and じゅうよじょう. They are those of the 37 whose sound
+changes, that the texts have most and whose rows in `counter_readings` are right from 1 to 10. Three rows are not as people say it, 三軒 さんけん, 三足 さんそく and 三羽 さんわ: さんげん, さんぞく and さんば are set
+by hand (`THREE`), and with them 千軒 せんげん and 一万足 いちまんぞく. Each was read with 24 numbers up to 10,000.
+
+- **何 changes the sound behind it too**: 何本 is なん and ぼん, 何匹 なん and びき, 何軒 なん and げん. They were ほん, ひき and けん. 何羽 is なんわ. 何 and its counter stay two readings, and a tap on 本 has ほん.
+- **A tap answers the whole count**, 三軒 as 軒 with さんげん, where it had 三 or 軒 alone.
+- **No count:** 世界一足が速い, 安全第一頭に, 何足りないの, 三種目 しゅもく, and 二戸 to 九戸 in kanji, which are places, so 戸 stays こ behind them.
+- **A rare word gives way where the number is in digits**, ８頭 はっとう and ８巻 はっかん. In kanji it stays, 八頭 はちがしら, 八巻 はちまち, 六体 りくたい, 四足 しそく and 七種 ななくさ.
+
+In 1,158 lines of Tatoeba and the books with such a count or 何 253 places change. Two are worse, both in Chinese verse, 二頭陀 and 一三〇社稷. Of 180 sentences that a reader wrote who had not seen the code 121
+were right before and 174 are, none lost.
+
+**Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.
+
+**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん.
 
 ### A lone kanji is the word it is the usual spelling of
 
@@ -3414,8 +3432,8 @@ in 何時までも, 何時まで経っても, 何時まで待っても, 何時�
 何時から好きだったの are なんじ too, and wrong. So are two places in the books, 何時から江戸へ and 何時までお芝居を.
 **何時ごろ and 何時頃 ask the hour too** (`asksTheHour`), in all 19 places of Tatoeba and the books but one, where the book prints いつごろ over it. いつごろ stays in 何時頃からか, 何時頃建てられた and 何時頃の作品,
 写真 and もの. Others that ask for a year are なんじ now and wrong, 何時頃から日本に伝わった and 結婚したのは何時頃, as the verb that tells them from 何時頃から雨が降る is not asked. **何時か** is なんじか where something
-behind it says so, 何時か分かりますか, 何時か教えてください, 何時かな。 and 何時か？, or 今 in front, 今何時かなって and 今が何時かも分からない, and else いつか, 何時か行きたい, 何時か分かる日 and 何時か忘れた夢. With them 31
-places changed. Accepted: 何時か知りました is なんじ in any sense.
+behind it says so, 何時か分かりますか, 何時か教えてください, 何時かな。 and 何時か？, or 今 in front, 今何時かなって, 今何時か教えて and 今が何時かも分からない, and else いつか, 何時か行きたい, 何時か分かる日 and 何時か忘れた夢. With them 31
+places changed. Accepted: 何時か知りました, 何時か分からないほど昔 and 何時か教えてもらえる日 are なんじ in any sense.
 
 **頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃, 三ヶ月頃, 1980年代頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139. Behind a name for a time, 正月頃 and 夕方頃, it is
 still ころ, and a tap on 頃 alone answers ころ.
