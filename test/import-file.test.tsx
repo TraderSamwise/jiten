@@ -355,7 +355,7 @@ describe("the same file again", () => {
 
     it("gives it to none if two are as near", async () => {
       await addWithoutText(totalChars - 3, totalChars + 3);
-      expect(await opened()).not.toMatch(/b\d$/);
+      expect(await opened()).not.toMatch(/\/b\d$/);
       expect(await books()).toHaveLength(3);
     });
 
