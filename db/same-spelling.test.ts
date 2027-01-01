@@ -47,6 +47,8 @@ describe("how other words with the same spelling are read", () => {
       ["ひとげ", 0, "ok"],
     ],
   );
+  add(7, 1, [["人事"]], [["じんじ"]]);
+  add(8, 1, [["人事"], ["他人事"]], [["ひとごと"], ["たにんごと", 0]]);
   add(3, 1, [["市場"]], [["いちば"]]);
   add(4, 1, [["市場"]], [["しじょう"], ["いちば"], ["しば", 0]]);
   add(5, 1, [["為る"]], [["する"]], "uk");
@@ -66,6 +68,10 @@ describe("how other words with the same spelling are read", () => {
     expect(await read([1])).toEqual({ 1: [] });
     expect(await read([1, 2])).toEqual({ 1: ["ひとけ"], 2: ["にんき"] });
     expect(await read([1], [1, 2])).toEqual({ 1: ["ひとけ"] });
+  });
+
+  it("leaves out a rare reading, which may be that of another spelling", async () => {
+    expect((await read([7, 8]))[7]).toEqual(["ひとごと"]);
   });
 
   it("has none for a word that is shown in kana, nor by a spelling of old", async () => {

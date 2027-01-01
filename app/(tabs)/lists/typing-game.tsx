@@ -430,6 +430,8 @@ function TypingGameScreen() {
   const [otherTold, setOtherTold] = useState<string | null>(null);
   /** Until then what is typed was meant for the next word. Goes on while the player does. */
   const deafUntil = useRef(0);
+  /** Until then Backspace is for letters that the game took away, not for the word before. */
+  const takingBackUntil = useRef(0);
   const takenByPauseAt = useRef(0);
   /** Typed after a word was done, so it is the next one's. */
   const carriedOver = useRef("");
@@ -829,6 +831,7 @@ function TypingGameScreen() {
     const reading = otherReadings.find((other) => isReadingCompleteFor(typed, [other])) ?? typed;
     setTypedRomaji("");
     setWaitingFor(null);
+    takingBackUntil.current = Date.now() + ANSWER_PAUSE_MS;
     setOtherTold(reading);
     announce(describeOther(reading, entry));
   }
@@ -917,9 +920,10 @@ function TypingGameScreen() {
     if (e.nativeEvent.key !== "Backspace") return;
     if (typedRomaji !== "" || currentWordIndex === 0) return;
     if (phase !== "playing" || isAnswered) return;
-    // The field was emptied for the player, who may still be taking letters back.
-    if (otherTold) {
-      if (Date.now() >= deafUntil.current) setOtherTold(null);
+    const isTakingBack = Date.now() < takingBackUntil.current;
+    if (otherTold || isTakingBack) {
+      takingBackUntil.current = Date.now() + ANSWER_PAUSE_MS;
+      if (!isTakingBack) setOtherTold(null);
       return;
     }
 

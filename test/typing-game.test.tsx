@@ -414,6 +414,28 @@ describe("the reading of another word with the same spelling", () => {
     expect(await events(bench)).toEqual(["1:1"]);
   });
 
+  it("does not undo the word before while the player takes letters back", async () => {
+    giveOtherReadings({ 1: ["にんき"], 2: ["にんき"] });
+    const bench = await start(2);
+    const [first, second] = page();
+    await type(reading(first));
+    await type("ninki");
+    await wait(600);
+    const back = async (ms: number) => {
+      fireEvent.keyDown(input(), { key: "Backspace" });
+      await wait(ms);
+    };
+    for (let i = 0; i < 5; i++) await back(200);
+    expect(await events(bench)).toEqual([`${first}:1`]);
+    await wait(500);
+    await back(600); // takes the line away
+    expect(await events(bench)).toEqual([`${first}:1`]);
+    await back(0);
+    expect(await events(bench)).toEqual([]);
+    for (const id of [first, second]) await type(reading(id));
+    expect(await events(bench)).toEqual([`${first}:1`, `${second}:1`]);
+  });
+
   it("leaves a mistake a mistake", async () => {
     const bench = await startWithOther();
     await type("nigate");

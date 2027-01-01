@@ -303,9 +303,10 @@ describe("a twin that ends in a last n", () => {
       isKanaInput: false,
     }).twin;
 
-  test("is whole, unless the word itself goes on with ん", () => {
+  test("is whole, unless the n may belong to the word itself", () => {
     expect(twinOf("on", "おと", "おん")).toBe("whole");
-    expect(twinOf("nan", "なに", "なん")).toBe("whole");
+    expect(twinOf("nan", "なに", "なん")).toBe("either");
+    expect(twinOf("nann", "なに", "なん")).toBe("whole");
     expect(twinOf("nan", "なんぷん", "なん")).toBe("either");
     expect(twinOf("choko", "チョコレート", "チョコ")).toBe("either");
   });

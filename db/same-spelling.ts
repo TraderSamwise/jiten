@@ -1,7 +1,7 @@
 import type * as SQLite from "expo-sqlite";
 
 import { shouldDeEmphasize } from "@/lib/tags";
-import { getAcceptedReadings, toHira } from "@/lib/typing-utils";
+import { getAcceptedReadings, getTargetReading, toHira } from "@/lib/typing-utils";
 import { kanjiSpellingOf } from "@/lib/word-spelling";
 import type { DictEntry } from "./types";
 import { getEntries } from "./search";
@@ -22,15 +22,19 @@ export async function readOtherReadings(
   );
   const inList = new Set(listIds);
   const readings = new Map<string, string[]>();
-  for (const { id, common, kanji, kana } of await getEntries(
+  for (const other of await getEntries(
     dictDb,
     rows.map((row) => row.id),
   )) {
+    const isInList = inList.has(other.id);
+    if (!isInList && !other.common) continue;
     const isInUse = (form: { common: boolean; tags: string[] }) =>
-      !shouldDeEmphasize(form.tags) && (inList.has(id) || (common && form.common));
-    for (const { text } of kanji.filter(isInUse)) {
-      const others = kana.filter(isInUse).map((form) => form.text);
-      readings.set(text, [...(readings.get(text) ?? []), ...others]);
+      !shouldDeEmphasize(form.tags) && (form.common || isInList);
+    // Its rare ones may belong to another of its spellings: たにんごと is 他人事, not 人事.
+    const first = isInList ? getTargetReading(other) : null;
+    const others = other.kana.filter((form) => form.common || form.text === first);
+    for (const { text } of other.kanji.filter(isInUse)) {
+      readings.set(text, [...(readings.get(text) ?? []), ...others.map((form) => form.text)]);
     }
   }
   return new Map(
