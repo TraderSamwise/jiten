@@ -19,7 +19,9 @@ import {
   writeInKana,
   type StudyBench,
 } from "./study-screen";
+import { getDefaultStore } from "jotai";
 import * as search from "@/db/search";
+import { typingFuriganaModeAtom } from "@/stores/settings";
 import { getDayShift } from "@/lib/day-boundary";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
@@ -443,4 +445,58 @@ describe("the reading of another word with the same spelling", () => {
     expect(await events(bench)).toEqual(["1:0"]);
     expect(has(TOLD)).toBe(false);
   });
+});
+
+describe("help", () => {
+  const sessions = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT total_items, correct_count, duration_ms FROM practice_sessions");
+  const answers = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT correct, assisted FROM practice_events ORDER BY rowid");
+  afterEach(() => getDefaultStore().set(typingFuriganaModeAtom, "auto"));
+
+  it.each([
+    ["is a reading that is shown from the start", false, { correct: 1, assisted: 1 }, 0],
+    [
+      "is none to a word in kana, which shows as much without",
+      true,
+      { correct: 1, assisted: 0 },
+      1,
+    ],
+  ])("%s", async (_, isInKana, answer, graded) => {
+    getDefaultStore().set(typingFuriganaModeAtom, "on");
+    if (isInKana) writeInKana(1);
+    const bench = await start(1);
+    await wait(2000);
+    await type(reading(1));
+    expect(await answers(bench)).toEqual([answer]);
+    expect(await sessions(bench)).toEqual([
+      { total_items: graded, correct_count: graded, duration_ms: 2000 },
+    ]);
+  });
+
+  it("is in no total of the session, and a mistake after it is", async () => {
+    const bench = await start(3);
+    const [a, b] = page();
+    await type("ぬ");
+    await type("");
+    await type(reading(a));
+    await type(reading(b));
+    await type("ぬぬぬ");
+    expect(has("Done!")).toBe(true);
+    expect((await answers(bench))[0]).toEqual({ correct: 1, assisted: 1 });
+    expect(await sessions(bench)).toMatchObject([{ total_items: 2, correct_count: 1 }]);
+  });
+});
+
+it("stores what was answered when the game is given up, once", async () => {
+  const bench = await start(5);
+  const [a, b] = page();
+  await type(reading(a));
+  await type(reading(b));
+  fireEvent.keyDown(input(), { key: "Backspace" }); // takes the second one back
+  await settle();
+  expect(await summary(bench)).toEqual([]);
+  await press("X");
+  await press("X");
+  expect(await summary(bench)).toEqual([{ total_items: 1, correct_count: 1 }]);
 });

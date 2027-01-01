@@ -128,7 +128,10 @@ describe.each(ZONES)("in %s", (zone) => {
     cleanup();
 
     const week = render(
-      <WeeklyBarChart today={today} data={[{ day: "2026-05-14", reviews: 2, correct: 1 }]} />,
+      <WeeklyBarChart
+        today={today}
+        data={[{ day: "2026-05-14", reviews: 2, correct: 1, helped: 0 }]}
+      />,
     );
     expect(week.container.querySelectorAll("i").length).toBeGreaterThan(0);
     expect(week.container.textContent).toContain("FriSatSunMonTueWedThu");
