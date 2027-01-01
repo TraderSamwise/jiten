@@ -183,6 +183,75 @@ Changed levels reach a dictionary that is already built, and the ones on phones,
 
 ---
 
+# Word frequency (`word-frequency.csv`)
+
+How common each word of `jlpt-words.csv` is. Built into the column `entries.frequency` of the
+dictionary, by which search results and the words of a tap in kana are ordered.
+
+| Column      | Description                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| `jmdict_id` | JMdict entry sequence ID                                                         |
+| `kanji`     | Primary kanji form (empty for kana-only words)                                   |
+| `reading`   | Primary kana reading                                                             |
+| `tatoeba`   | How often Tatoeba's index has the word by itself                                 |
+| `frequency` | 650 for the most common word to 50 for the rarest, in hundredths of a JLPT level |
+
+## Why it exists
+
+The JLPT level stood in for it, and says how hard a word is rather than how common: 漢字 is N5 and
+感じ N3, but かんじ is mostly 感じ. The scale is that of the levels, so that it can stand in their
+place: as many words are at 450 and above as N5 has, at 350 and above as N5 and N4 have, and so on.
+
+## How it is made
+
+A word has a place in three orders, and goes by the mean of the logarithms of the places:
+
+| Weight | Order                                                                                 |
+| ------ | ------------------------------------------------------------------------------------- |
+| 1/2    | its uses in the Japanese index of Tatoeba, where people chose the word for each piece |
+| 1/4    | `frequency_rank` of `jlpt-words.csv`, mostly novels and games                         |
+| 1/4    | its JLPT level                                                                        |
+
+Each is wrong in its own way. Tatoeba has 弾く 218 times and 引く 83, novels have 部隊 before 舞台, and
+the level is for learners. Tatoeba alone, or only the first two, break more first answers than all
+three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
+
+- **A suffix does not count as the word.** 易い is in the index 161 times, 146 of them as in 食べやすい,
+  which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
+  verb. Behind a noun it counts: 先生 of 田中先生 is the word.
+- **A spelling of several words** counts for the only common one, or for none.
+- **Words without a level have no frequency**, and stay behind all that have one.
+- The counts say little where they are small. 6,321 of the 22,590 words are not in Tatoeba at all and go
+  by the other two.
+
+## Regenerating
+
+```bash
+yarn build:word-freq <folder> <day>   # counts Tatoeba anew
+yarn build:word-freq                  # after a change of jlpt-words.csv, with the counts there are
+```
+
+`<folder>` holds `jpn_indices.csv` and `jpn_sentences.tsv`, unpacked from
+[tatoeba.org/downloads](https://tatoeba.org/downloads). `assets/dictionary.db` is needed to know which
+entry a word of the index is. The file was made from the download of 29 December 2026, the same as
+`word-costs.ts` of the reader (152,364 sentences, sha256):
+
+```
+e66508b18dcab23fa5f8f0fdd5963a8b6586fd3ef16264a5ca23968cb94c1725  jpn_indices.csv
+481fdd772754c030b4f6b051c4b5d6e7341a3bf065fa40a6c2c6ca0878f6b097  jpn_sentences.tsv
+```
+
+A test fails if the file no longer fits `jlpt-words.csv`. It reaches the app with a published
+dictionary only, by version 32.
+
+## License
+
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences and index by the contributors of [tatoeba.org](https://tatoeba.org)
+- **The other two orders**: see [the JLPT word list](#license)
+- **This derived list**: CC-BY-SA 4.0
+
+---
+
 # RTK Primitives (`rtk-primitives.json`)
 
 Per-kanji Heisig keyword, RTK 6th-edition frame number, stroke count, and ordered

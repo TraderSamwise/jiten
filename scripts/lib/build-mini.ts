@@ -69,10 +69,20 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   // ATTACH the full DB and copy common entries + kanji tables
   miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
+  // The columns that later versions added to the words, such as `frequency`.
+  const columnsOf = (table: string) =>
+    miniDb.pragma(`${table}.table_info(entries)`) as { name: string; type: string }[];
+  const ownColumns = new Set(columnsOf("main").map(({ name }) => name));
+  const entryColumns = columnsOf("source");
+  for (const { name, type } of entryColumns)
+    if (!ownColumns.has(name)) miniDb.exec(`ALTER TABLE entries ADD COLUMN ${name} ${type}`);
+
   // Copy common entries and their associated data, and お酒, which only has a level: the JLPT
   // lists of a new user are made from this file.
+  const names = entryColumns.map(({ name }) => name).join(", ");
   miniDb.exec(
-    `INSERT INTO entries SELECT * FROM source.entries WHERE common = 1 OR jlpt_level IS NOT NULL`,
+    `INSERT INTO entries (${names}) SELECT ${names} FROM source.entries
+     WHERE common = 1 OR jlpt_level IS NOT NULL`,
   );
   miniDb.exec(
     `INSERT INTO kanji SELECT * FROM source.kanji WHERE entry_id IN (SELECT id FROM entries)`,
