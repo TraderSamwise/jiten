@@ -102,7 +102,7 @@ async function addList(name: string) {
 /** As libsql gives it on, in the documented words of the host. */
 function refusing(cloud: Client): Client {
   const isWrite = (statement: string | { sql: string }) =>
-    !/^\s*(SELECT|PRAGMA)/i.test(typeof statement === "string" ? statement : statement.sql);
+    !/^\s*(SELECT|WITH|PRAGMA)/i.test(typeof statement === "string" ? statement : statement.sql);
   const check = (statements: (string | { sql: string })[]) => {
     const refusesWrites = refuses === "writes" || refuses === "growth";
     if (refuses !== "all" && !(refusesWrites && statements.some(isWrite))) return;
