@@ -4238,10 +4238,10 @@ takes the longest name, and the numeral belongs to what stands behind.
 
 It keeps its numeral
 
-- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. Before a number only the words of a short list are asked (`WORD_LIKE_NUMBER`), as 百人 and 十人 would hold back 三百人: 十月, 十字架, 百姓, 百科, 千葉, 千島, 万国, 万一 and the like. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
+- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. Before a number only the words of a short list are asked (`WORD_LIKE_NUMBER`), as 百人 and 十人 would hold back 三百人: 十月, 十字架, 百姓, 百科, 千葉, 千島, 万国, 万一 and the like. 又は, 共に, 両人 and 両名 are never counted. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
 - where it is a surname itself, 金田一|春子. Names in two kanji are so many that this is no evidence there: 兵三 and 金五 are surnames of the data as well;
 - where what remains is read otherwise alone and is no surname: 保己一, as 保己 is やすみ, and 喜久三. Of two kanji the first has to be read by its sound alone: 伝七|郎, as 伝 is つて, and 角三;
-- where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八. Nothing begins with kana: 三とい in 憲三という人 and 三して are forms of 三つ and 三する to the dictionary.
+- where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八. Nothing begins with hiragana, as it does in 三カ国: 三とい in 憲三という人 and 三して are forms of 三つ and 三する to the dictionary.
 
 Every line of the books and Tatoeba in which a name of the data ends in a numeral with a kanji behind it was rendered before and after, 7,514 in all. 275 change, in 327 places, and every kind of change was read. The ages in a chronicle are the most, 国|二十二 and 春|四十一 where くにじ and はるよ
 stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in eight more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
@@ -4257,7 +4257,7 @@ with such a name 36 change, and 祐八 is the one that is worse. Names off and e
 - 半七郎 (8) has 半 and 七郎 for 半七 and 郎, which sounds the same.
 
 In none of the texts, and worse if they come: a word of three characters that takes the numeral, 武一時代 with 一時代, 武一家族 and 憲三番組, which the same rule needs for 剣|一振り and 鈴木|一大事. And one character behind a name that makes a word, a count or a name with its numeral. 憲三宅 has 憲 and 三宅, 善一師 and 井上一師 かずし, and a credit, 憲三作, 憲三訳 and 鈴木一編, has 三作, 三訳 みわけ and 一編. Nothing crosses there, and the same characters are what mends 明|三日. A name seen 20 times or more, 誠一 and 健二,
-gives way to nothing. 伝七百両 has 七百, which can be meant, and two names side by side, 順二三郎, have 二三郎.
+gives way to nothing. 伝七百両 has 七百, which can be meant, and two names side by side, 順二三郎, have 二三郎. Of 兵|三万一 the page makes 兵三 and 万一.
 
 **Still wrong:** 井上一二三 has 一二 and 三, and 金田一郎 きんだいち. The nickname 鎮三山 ちんさんざん was しげみ and やま, and is ちん and さんやま. 相一男児 and 唱一歌人 (1 each) are still そういち and しょういち, as 男児 and 歌人 cross the end like 夫人 in 順二夫人. What stands behind is right and not always its reading, 二里 にさと, which is no matter of this rule.
 

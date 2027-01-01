@@ -2422,9 +2422,11 @@ const NUMBER_BEHIND = new RegExp(
 );
 /** What begins in a numeral and is no number: 千葉 in 憲三千葉県. But 国 stands before 二万一千. */
 const WORD_LIKE_NUMBER = new RegExp(
-  `^(?:十(?:[一二]?月|字[架路])|百[姓貨合科]|千(?:[葉鶴島鳥]|秋楽)|` +
-    `万(?:[引能全事国葉博華病物民屋]|里子|一(?![〇十百千万${DIGITS}])))`,
+  `^(?:十(?:[一二]?月|字[架路])|百[姓貨合科]|千(?:[葉鶴島鳥切]|秋楽)|` +
+    `万(?:[引能全事国葉博華病物民屋]|里(?:子|の長)|一(?![〇十百千万${DIGITS}])))`,
 );
+/** What no numeral counts behind a name, though 一又 is a name and 三両 a count. */
+const NEVER_COUNTED = /^(?:又は|共に|両[人名])/;
 /** 一十 and 三一 in 憲三一行 are no words, as 二三 in 二三巻 is. */
 const NO_WORD_OF_DIGITS = new RegExp(`^(?:一十|(?!${NEIGHBOURS})[${DIGITS}]{2})`);
 /** 三とい in 憲三という人 would be read as a form of 三つ. */
@@ -2444,7 +2446,7 @@ function endsInOthersNumeral(
   if (!front || !ENDS_IN_ONE_NUMERAL.test(name)) return false;
   if (name.length > 2 && entry.isSurname) return false;
   const next = line.slice(name.length);
-  if (TITLE.test(next) || WORD_LIKE_NUMBER.test(next)) return false;
+  if ([TITLE, WORD_LIKE_NUMBER, NEVER_COUNTED].some((kept) => kept.test(next))) return false;
   const behind = line.slice(name.length - 1);
   if (NUMBER_BEHIND.test(behind)) return true;
   if (NO_WORD_OF_DIGITS.test(behind) || PARTICLE_BEHIND.test(behind)) return false;
