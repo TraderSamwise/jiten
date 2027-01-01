@@ -1336,6 +1336,8 @@ function StudyScreen() {
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
   const isLoadingQueueRef = useRef(false);
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const [pendingTimerCount, setPendingTimerCount] = useState(0);
   const [nextTimerDue, setNextTimerDue] = useState<Date | null>(null);
   const [countdownText, setCountdownText] = useState("");
@@ -1652,19 +1654,19 @@ function StudyScreen() {
   }, [hasDictionary, userDb, list?.id, scope]);
 
   // The full dictionary takes the place of the small one in the first session of a new user, which
-  // goes on with the cards it has. What only the full one has comes as the queue is next loaded.
-  const dictDbRef = useRef(dictDb);
+  // goes on with the cards it has. At its end, or while it waits, the words it lacked come at once.
+  const servedByRef = useRef(dictDb);
   useEffect(() => {
-    const before = dictDbRef.current;
-    dictDbRef.current = dictDb;
+    const before = servedByRef.current;
+    servedByRef.current = dictDb;
     if (!before || !dictDb || before === dictDb) return;
+    // In order they are not noted here.
+    const hadLacking = unresolvableIdsRef.current.size > 0 || sessionMode === "add_order";
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
-    // In order the words it lacks are not counted.
-    const hadLacking = unresolvableCount > 0 || sessionMode === "add_order";
-    const isWaitingForWords = sessionPhase === "done" && reviewedCount === 0 && hadLacking;
     if (isLoadingQueueRef.current) loadQueue();
-    else if (isWaitingForWords) continueStudying();
+    else if (hadLacking && sessionPhase === "waiting") loadQueue();
+    else if (hadLacking && sessionPhase === "done") continueStudying();
   }, [dictDb]);
 
   // An effect, so that the queue is that of the mode and settings just saved
@@ -1997,6 +1999,8 @@ function StudyScreen() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
     const load = ++loadsRef.current;
+    // Overtaken by another load, or about to be, as another dictionary is there.
+    const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
     isLoadingQueueRef.current = true;
     clearAllTimers();
     revealTimeRef.current = 0;
@@ -2029,7 +2033,7 @@ function StudyScreen() {
           resolveWords,
           markDirty,
         );
-        if (load !== loadsRef.current) return;
+        if (isStale()) return;
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         if (items.length === 0) setSessionPhase("done");
@@ -2075,7 +2079,7 @@ function StudyScreen() {
 
           const dueItems = await resolveCards(dueRows);
           const newItems = await resolveCards(newRows);
-          if (load !== loadsRef.current) return;
+          if (isStale()) return;
           if (dueItems.length > 0 || newItems.length > 0) {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
@@ -2132,7 +2136,7 @@ function StudyScreen() {
           // Their step is not over yet. A timer brings them, and those of today are waited for.
           const laterItems = await resolveCards(learningRows.filter((row) => row.due > nowISO));
           const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
-          if (load !== loadsRef.current) return;
+          if (isStale()) return;
           setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
             setSessionPhase("studying");
@@ -2150,10 +2154,10 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      if (load === loadsRef.current) console.error("loadQueue error:", err);
+      if (!isStale()) console.error("loadQueue error:", err);
     } finally {
       // Another one may have begun meanwhile, which then ends it.
-      if (load === loadsRef.current) {
+      if (!isStale()) {
         isLoadingQueueRef.current = false;
         setLoading(false);
       }

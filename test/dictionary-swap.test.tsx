@@ -105,7 +105,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(text()).not.toContain("could not be shown");
   });
 
-  it("asks a word that only the full dictionary has once it goes on", async () => {
+  it("asks a word that only the full dictionary has at its end, and not before", async () => {
     openSmallDictionary(1);
     await open(mode);
     const before = page();
@@ -117,6 +117,20 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
       await press(next ? new RegExp(`^${next}`) : /^(Pass|Good)/);
     }
     expect((await answers()).at(-1)).toMatchObject({ entry_id: 1 });
+  });
+
+  it("goes on by itself with such a word if it was at its end, or waited", async () => {
+    openSmallDictionary(1);
+    await open(mode);
+    const isOver = () =>
+      ["Learning in progress", "All done!"].some((title) => screen.queryByText(title));
+    // In order the list begins again at once, as it is now.
+    for (let i = 0; i < 3 * 3 && !isOver(); i++) await press(/^(Pass|Good)/);
+    if (mode === "add_order") return;
+    expect(isOver()).toBe(true);
+    await openFullDictionary();
+    expect(isOver()).toBe(false);
+    expect(text()).toContain(mode === "srs" ? "0 / 3 due · 0 / 1 new" : "0 / 1 new");
   });
 
   it("begins by itself where the small dictionary had no word to show", async () => {
