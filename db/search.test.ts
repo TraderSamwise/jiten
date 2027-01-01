@@ -341,6 +341,39 @@ describe("searchDictionary on conjugated words", () => {
       expect((await shown("猫")).firstWord).toBeUndefined();
     });
 
+    const add = (id: number, kanji: string, kana: string, pos: string[]) =>
+      addWord(raw, id, { kanji, kana, romaji: toRomaji(kana), pos, glosses: [`sense ${id}`] });
+
+    test("leaves a verb or adjective that is still being typed alone", async () => {
+      add(2200001, "動", "どう", ["n"]);
+      add(2200002, "動かす", "うごかす", ["v5s"]);
+      expect(await shown("動か")).toEqual({ firstWord: undefined, words: ["動かす"] });
+      add(2200003, "手", "て", ["n"]);
+      add(2200004, "手がない", "てがない", ["exp", "adj-i"]);
+      add(2200005, "手が込む", "てがこむ", ["v5m"]);
+      expect(await shown("手が")).toMatchObject({ firstWord: "手" });
+    });
+
+    test("gives no first word if that is all of the text", async () => {
+      add(2200001, "行き始める", "いきはじめる", ["v1"]);
+      raw.exec(`INSERT INTO kanji_characters (literal, readings_kun) VALUES ('行', '["い.く"]')`);
+      expect(await shown("行きはじめる")).toEqual({ firstWord: undefined, words: ["行き始める"] });
+    });
+
+    test("leaves the longer entries of a text in kana alone", async () => {
+      add(2200001, "猫", "ねこ", ["n"]);
+      add(2200002, "猫が鳴く", "ねこがなく", ["exp"]);
+      expect(await shown("ねこが")).toEqual({ firstWord: undefined, words: ["猫が鳴く"] });
+    });
+
+    test("leaves an entry that has the text itself alone", async () => {
+      add(2200001, "本", "ほん", ["n"]);
+      add(2200002, "本の", "ほんの", ["adj-pn"]);
+      add(2200003, "本の虫", "ほんのむし", ["exp", "n"]);
+      const { firstWord, words } = await shown("本の");
+      expect([firstWord, words[0]]).toEqual([undefined, "本の"]);
+    });
+
     test.each(["たかいえ", "がこう", "xyz"])("%s is no word with something after it", async (q) => {
       expect(await shown(q)).toEqual({ firstWord: undefined, words: [] });
     });

@@ -1312,21 +1312,35 @@ const PARTICLE =
 const BEHIND_KANA =
   /^(?:[、。，．！？!?\s]|[がをはにのともへでだ]|から|まで|より|じゃ|って|なら|ください)/;
 
+/** Somebody typing 動かす is at 動か, which is not 動 and a particle. */
+const isStemOf = (text: string, { kanji, senses }: DictEntry) =>
+  kanji.some(
+    (spelling) =>
+      spelling.text.startsWith(text) && /^[ぁ-ん]+$/.test(spelling.text.slice(text.length)),
+  ) &&
+  senses.some(
+    ({ partOfSpeech }) => !partOfSpeech.includes("exp") && posTagsToTypeMask(partOfSpeech) !== 0,
+  );
+
 /**
  * The word that `text` begins with, as the reader finds it, where `found` has nothing for the
  * whole text. Beginnings of an entry count as something unless only a particle is left: 猫が.
+ * `word` is left out if that is the whole text, in a spelling no entry has.
  */
 async function findFirstWord(
   db: SQLite.SQLiteDatabase,
   text: string,
   found: DictEntry[],
   extendedDb?: SQLite.SQLiteDatabase | null,
-): Promise<{ word: string; entryIds: number[] } | undefined> {
+): Promise<{ word?: string; entryIds: number[] } | undefined> {
   const isLonger = (entry: DictEntry) => {
     const spellings = [...entry.kanji, ...entry.kana].map((spelling) => spelling.text);
     return !spellings.includes(text) && spellings.some((spelling) => spelling.includes(text));
   };
   if (!found.every(isLonger)) return undefined;
+  const isInKana = !/\p{Script=Han}/u.test(text);
+  if (found.length > 0 && (isInKana || found.some((entry) => isStemOf(text, entry))))
+    return undefined;
 
   const start = toFullWidth(text.slice(0, LENGTH_FROM_TAP));
   const [result] = await autoLookupWithOffset(start, 0, db, extendedDb);
@@ -1334,11 +1348,12 @@ async function findFirstWord(
   const word = text.slice(0, result.matchedText.length);
   const rest = text.slice(word.length);
   if (!hasJapanese(word)) return undefined;
-  const isInKana = !/\p{Script=Han}/u.test(text);
-  if (isInKana && (found.length > 0 || word.length < 2 || !BEHIND_KANA.test(rest)))
-    return undefined;
+  const entryIds = result.entries.map((entry) => entry.id);
   if (found.length > 0 && !PARTICLE.test(rest)) return undefined;
-  return { word, entryIds: result.entries.map((entry) => entry.id) };
+  // 行きはじめる is in no entry, but the reader reads it as 行き始める.
+  if (!rest) return { entryIds };
+  if (isInKana && (word.length < 2 || !BEHIND_KANA.test(rest))) return undefined;
+  return { word, entryIds };
 }
 
 // ─── Main search ───

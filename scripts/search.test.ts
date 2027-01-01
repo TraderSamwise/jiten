@@ -447,7 +447,7 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, query), kanji);
     });
 
-    test("'looked' → 見る within five, before the nouns for a look", async () => {
+    test("'looked' → 見る within five", async () => {
       expectContainsKanji((await searchDictionary(db, "looked")).slice(0, 5), "見る");
     });
 

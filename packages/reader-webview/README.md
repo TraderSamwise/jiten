@@ -57,7 +57,7 @@ budget = (charOffset - startChar) + charsPerPage * 3
 slice = sliceContent(model, startChar, budget)
 ```
 
-The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 1,000 characters is taken in whole, and a longer one is cut between its sentences. Those two are the positions given to the WebView.
+The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 1,000 characters is taken in whole, and a longer one is cut between its sentences. Markup is cut only where a line of it ends, and nothing of the cut shows: text of a slice goes on in the same block. Those two are the positions given to the WebView.
 
 **Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
 
@@ -77,7 +77,7 @@ A report can cross on the bridge with a message that changes what it describes, 
 - `reloadContent` sets `repeatTurns` when RN has not listened to the page so far: a page that iOS ended starts again at the place the book was opened at, and RN then sends it where the reader is. Pages turned until that arrives are turned again from there. A jump does not ask for it.
 - `scroll` says where its loaded content ends (`loadedEndChar`), because a forward prefetch moves the end after the page last looked.
 - `isLastPage` means nothing after what is shown. It is measured, because a page opened at a place is off the page grid and the page number can round up to the last one early.
-- A book that ships its own ruby is sent whole, with no `loadedEndChar`. The page counts it and reports the length, because only `placeWalker()` counts it the way positions are counted (`<rp>` text, line endings as parsed).
+- A book that ships its own ruby is sent as its own markup, in slices like any other. `placeWalker()` counts that as the model does: all but the readings, so `<rp>` text and line endings too. A tap and a drag give the place of a character by it (`placeOfChar()`), and not its number in the text that shows.
 
 ## Text Walker
 

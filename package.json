@@ -76,6 +76,7 @@
     "proxy:bookmarks": "tsx scripts/make-proxy-bookmarks.ts",
     "simulate:srs": "tsx scripts/simulate-simple-srs.ts",
     "simulate:fsrs": "tsx scripts/simulate-fsrs-days.ts",
+    "simulate:review-now": "tsx scripts/simulate-review-now.ts",
     "simulate:sync": "tsx scripts/simulate-sync.ts"
   },
   "dependencies": {

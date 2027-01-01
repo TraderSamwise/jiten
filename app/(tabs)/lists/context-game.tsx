@@ -55,7 +55,9 @@ import { env } from "@/lib/env";
 import { X, Settings, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
-import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
@@ -157,7 +159,7 @@ function ContextGameScreen() {
   const gameRef = useRef<View>(null);
   const isKanaInput = useRef(false);
   const roundStartTime = useRef(0);
-  const sessionIdRef = useRef("");
+  const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
   const answeredRef = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -267,22 +269,11 @@ function ContextGameScreen() {
     answeredThisRound,
   ]);
 
-  useEffect(() => {
-    if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
-    logSessionSummary(drizzleDb, {
-      sessionId: sessionIdRef.current,
-      listId,
-      practiceMode: "context_game",
-      startedAt: new Date(startTime).toISOString(),
-      durationMs: Date.now() - startTime,
-      totalItems: correctCount + assistedCount + incorrectCount,
-      correctCount,
-    })
-      .then(markDirty)
-      .catch(() => {});
-    // Logged once, when the round ends
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "context_game",
+    isDone: phase === "done",
+  });
 
   const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
@@ -316,7 +307,6 @@ function ContextGameScreen() {
     setAnswers({});
     answeredRef.current = false;
     setEndTime(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     setPhase("loading");
 
     try {
@@ -328,6 +318,7 @@ function ContextGameScreen() {
     }
 
     setStartTime(Date.now());
+    sessionRef.current = beginGameSession();
     roundStartTime.current = Date.now();
     setPhase("playing");
     setTimeout(() => inputRef.current?.focus(), 200);
@@ -394,6 +385,8 @@ function ContextGameScreen() {
     // Via the ref: the grace timer's closure predates an Enter press that revealed
     // the answer, and would otherwise log an assisted miss as a plain one.
     const wasAssisted = revealedRef.current;
+    const session = sessionRef.current;
+    if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
     const target = round.sentence.targetReading;
     // Re-evaluated rather than read from state: the keystroke that got here set
     // that state in the same pass, so it hasn't landed yet.
@@ -431,7 +424,7 @@ function ContextGameScreen() {
         assisted: wasAssisted,
         responseMs: Date.now() - waited - roundStartTime.current,
         typedAnswer: evaluation.converted,
-        sessionId: sessionIdRef.current,
+        sessionId: sessionRef.current?.id,
       }).catch(() => {});
     }
 
@@ -771,6 +764,7 @@ function ContextGameScreen() {
                     return (
                       <View
                         key={i}
+                        className="overflow-hidden rounded-2xl border border-border bg-card"
                         style={{
                           position: "absolute",
                           left: i * slideDistance,
@@ -786,7 +780,7 @@ function ContextGameScreen() {
                             the keyboard leaves. The pan fails on vertical movement,
                             so this still gets the gesture. */}
                         <GestureScrollView
-                          className="flex-1 rounded-2xl border border-border bg-card"
+                          style={{ flex: 1 }}
                           contentContainerStyle={{
                             flexGrow: 1,
                             justifyContent: "center",

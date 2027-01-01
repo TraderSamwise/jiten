@@ -9,7 +9,7 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
-import { getSelectedText, resolveCaretAt, resolveCharacterAt } from "./text";
+import { getSelectedText, placeOfChar, resolveCaretAt, resolveCharacterAt } from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -51,6 +51,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("tells the place of a character with the brackets that do not show, as the book counts", () => {
+  show(`<p>それで${RUBY}は</p>`);
+  state.sliceCharOffset = 100;
+  expect([2, 3, 4, 5].map(placeOfChar)).toEqual([102, 103, 104, 107]);
+  state.sliceCharOffset = 0;
 });
 
 describe("the character under a point", () => {
@@ -240,6 +247,27 @@ describe("a press on the far half of a word's last kanji", () => {
     expect(sent()).toMatchObject({ type: "selection", text: "で杏" });
     vi.unstubAllGlobals();
   });
+});
+
+it("a drag of a finger tells its place with the brackets that do not show", () => {
+  const post = vi.fn<(message: string) => void>();
+  vi.stubGlobal("ReactNativeWebView", { postMessage: post });
+  layout.charsPerLine = 9;
+  const at = show(`<p>それ${RUBY}は帰った。</p>`);
+  setupTouchHandlers();
+  const points = [at(5, 0.25), at(7, 0.25)];
+  for (const [type, i] of [
+    ["touchstart", 0],
+    ["touchmove", 1],
+    ["touchend", 1],
+  ] as const) {
+    const touches = [{ clientX: points[i].x, clientY: points[i].y }];
+    const event = Object.assign(new Event(type), { touches, changedTouches: touches });
+    state.contentEl!.dispatchEvent(event);
+  }
+  const sent = post.mock.calls.map(([raw]) => JSON.parse(raw));
+  expect(sent.at(-1)).toMatchObject({ type: "selection", text: "帰っ", place: 7 });
+  vi.unstubAllGlobals();
 });
 
 /** A drag sends its text and ten code units on either side of it. */

@@ -108,6 +108,19 @@ function ConfettiParticle({ data, triggered }: { data: ParticleData; triggered: 
 
 // ─── Bubble ───
 
+/** Over the border of the tile, `rounded-xl`, when a swipe over it was wrong. */
+const INVALID_BORDER = {
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+  borderWidth: 1,
+  borderRadius: 12,
+  borderColor: "rgb(239, 68, 68)",
+  pointerEvents: "none",
+} as const;
+
 interface BubbleProps {
   bubble: BubbleType;
   fieldWidth: number;
@@ -182,12 +195,7 @@ export const BubbleView = React.memo(function BubbleView({
     opacity: opacity.value,
   }));
 
-  const innerStyle = useAnimatedStyle(() => {
-    const flash = borderFlash.value;
-    return {
-      borderColor: flash > 0 ? `rgba(239, 68, 68, ${flash})` : undefined,
-    };
-  });
+  const flashStyle = useAnimatedStyle(() => ({ opacity: borderFlash.value }));
 
   if (!isVisible) return null;
 
@@ -215,15 +223,14 @@ export const BubbleView = React.memo(function BubbleView({
         animatedStyle,
       ]}
     >
-      <Animated.View
-        className={`flex-1 items-center justify-center rounded-xl border ${
+      <View
+        className={`flex-1 items-center justify-center overflow-hidden rounded-xl border ${
           bubble.matched
             ? "border-green-400 bg-green-600"
             : bubble.collected
-              ? "border-yellow-400 bg-yellow-950/40"
+              ? "border-yellow-400 bg-yellow-950/80"
               : "border-zinc-600 bg-zinc-900/80"
         }`}
-        style={[{ overflow: "hidden" }, innerStyle]}
       >
         {bubble.kind === "reading" && pitchAccent ? (
           <PitchAccent
@@ -279,7 +286,8 @@ export const BubbleView = React.memo(function BubbleView({
             />
           </View>
         )}
-      </Animated.View>
+      </View>
+      <Animated.View style={[INVALID_BORDER, flashStyle]} />
 
       {/* Confetti burst on match */}
       {bubble.matched &&

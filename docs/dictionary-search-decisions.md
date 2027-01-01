@@ -502,6 +502,11 @@ home" took 1.1 s before and after, as the phrase with "go" was looked for alread
 - **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
 - **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
   倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
+- **Adjectives in -ed and -ing** that are a later meaning of a word, place before and after: "needed" 必要 (1, 6),
+  "crowded" 賑やか (1, 10), "delighted" 嬉しい (1, 8), "entertaining" 面白い (1, 12), "hated" 嫌い (1, 3).
+  "interested" begins with 暑い and has 興味 seventh, as a noun without する is none for the form of a verb. So it is
+  with the nouns for "mistaken", "lying", "lied", "surprising" and "wounded".
+- **Two more:** "shoes" has 靴 fifth, before second, and "lay" 敷く third, before first.
 
 ### Not mended
 
@@ -537,8 +542,13 @@ being typed or misspelled, so it depends on what was found for the whole text:
 - **Nothing, and the text is in kana alone:** the first word if it has two letters or more and a particle,
   ください or a punctuation mark comes behind it.
 - **Only longer entries, and the text has kanji:** the first word if no more than a particle or です is left, as
-  in 猫が, with 猫 before the proverb.
+  in 猫が, with 猫 before the proverb. But not if one of the entries is a verb, an adjective or a noun with する that
+  goes on in kana: 動か is the beginning of 動かす, and not 動 and a particle.
 - **Only longer entries, in kana alone:** no first word.
+
+If the reader reads the whole text as one word, as 行きはじめる for 行き始める, its entries are shown without
+that line. With the small dictionary the page also says that only common words are there, as it does below
+"No results found": 鰯雲 is not in it, and then shows 鰯.
 
 ### Results
 
@@ -557,16 +567,24 @@ No other query changes, in English, romaji or Japanese.
 
 These queries are few and picked by hand, so the rule was also run on words drawn from dictionary 33:
 
-| Text                                                                  |     n | Shows a first word |
-| --------------------------------------------------------------------- | ----: | ------------------ |
-| Each beginning of 150 common and 150 rare words, in kana              | 1,257 | 0                  |
-| The same in kanji                                                     |   490 | 6                  |
-| A word of N5 to N3 in kanji with a particle or the rest of a sentence |   260 | 258                |
-| The same in kana                                                      |   300 | 270                |
+| Text                                         |     n | Shows a first word |
+| -------------------------------------------- | ----: | -----------------: |
+| Each beginning of common words, in kana      | 1,931 |                  0 |
+| The same in kanji                            |   698 |                  3 |
+| Each beginning of rare words, in kana        | 3,233 |                  0 |
+| The same in kanji                            | 1,424 |                 32 |
+| A word of N5 to N3 in kanji, with a particle |   503 |                495 |
+| The same, with the rest of a sentence        |   503 |                499 |
+| A word of N5 to N3 in kana, with a particle  |   600 |                462 |
+| The same, with the rest of a sentence        |   600 |                594 |
 
-The 6 are a word and a particle themselves, such as 養子に of 養子に行く, and their list goes on with the longer
-entries. Of the 528 in the last two rows 21 begin with another entry than the word drawn, mostly one that is
-written or read the same: しっそう 失踪 and not 疾走.
+The 35 beginnings are a word and a particle themselves, such as 背が of 背が高い, and their list goes on with the
+longer entries. Of the 2,050 in the last four rows that show a word 79 begin with another entry than the word
+drawn, mostly one that is written or read the same: しんちょう 慎重 and not 身長.
+
+Typing the 2,169 beginnings of words with a level that have kanji and end in kana was counted by itself. 168
+show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
+looking for a verb or adjective that goes on in kana it was 262 and 21.
 
 ### Time
 
@@ -578,6 +596,8 @@ to 190 for a whole sentence. Nothing was measured on a phone.
 - **A sentence shows its first word alone.** 私は毎日日本語を勉強します gives 私.
 - **Names.** 田中さんは学生です finds nothing, as the names are searched in their own mode.
 - **A list number before the text,** as in "1. 猫が好き".
+- **A particle that is also okurigana:** 仮と, 心も and 未練が show only 仮綴じ, 心もとない and 未練がましい. Of 1,500
+  words with a particle these are the 3 that lose their word by it.
 - **Kana with longer entries:** ゆびが and バスの show only what begins like that.
 - **Spaces within a word.** 食 べ る shows 食.
 - **いってみたい** and the like in kana, as みたい is none of what may come behind a word there.

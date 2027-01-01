@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { countPlaces, placeToChar, placeToNodeOffset, placeWalker } from "./text";
+import { boxOf, countPlaces, placeToChar, placeWalker, shownLength } from "./text";
 
 declare const window: Window & {
   __READER_CONFIG__: {
@@ -87,15 +87,6 @@ export function setupContent(): void {
     state.pageEl!.appendChild(raw.firstChild);
   }
   raw.remove();
-}
-
-/**
- * RN gives no end for a book it sends whole. Only the page can count that text
- * the way it counts positions, so it says how long the book is.
- */
-export function setLoadedEnd(loadedEndChar = 0): void {
-  state.loadedEndChar = loadedEndChar || countPlaces();
-  if (loadedEndChar === 0) state.totalChars = state.loadedEndChar;
 }
 
 // Responsive sizing
@@ -197,28 +188,28 @@ function padBeginToGrid(offset: number): void {
   state.pageEl!.insertBefore(spacer, state.pageEl!.firstChild);
 }
 
+const boxOfChar = (text: Node, offset: number) =>
+  boxOf(text, offset, Math.min(offset + 1, text.textContent!.length));
+
 // Find the nearest char to absOffset that has a non-zero bounding rect.
 // Scans forward first (up to 50 chars), then backward.
 function findRenderedChar(absOffset: number): number {
-  const range = document.createRange();
+  const isRendered = ({ node, offset }: { node: Node; offset: number }) => {
+    const box = boxOfChar(node, offset);
+    return box.width > 0 || box.height > 0;
+  };
   // Try forward
   for (let delta = 0; delta <= 50; delta++) {
     const pos = placeToChar(absOffset + delta);
     if (!pos) break;
-    range.setStart(pos.node, pos.offset);
-    range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-    const r = range.getBoundingClientRect();
-    if (r.width > 0 || r.height > 0) return absOffset + delta;
+    if (isRendered(pos)) return absOffset + delta;
   }
   // Try backward
   for (let delta = 1; delta <= 50; delta++) {
     if (absOffset - delta < 0) break;
     const pos = placeToChar(absOffset - delta);
     if (!pos) break;
-    range.setStart(pos.node, pos.offset);
-    range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-    const r = range.getBoundingClientRect();
-    if (r.width > 0 || r.height > 0) return absOffset - delta;
+    if (isRendered(pos)) return absOffset - delta;
   }
   return absOffset; // give up, use original
 }
@@ -243,10 +234,7 @@ export function alignToTargetChar(targetLocalChar: number): void {
 
   // Measure char position with scrollLeft reset to 0
   state.pageEl!.scrollLeft = 0;
-  const range = document.createRange();
-  range.setStart(pos.node, pos.offset);
-  range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-  const charRect = range.getBoundingClientRect();
+  const charRect = boxOfChar(pos.node, pos.offset);
 
   // The place asked for stays the place, though it is not a character that shows.
   state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
@@ -290,9 +278,7 @@ export function measureLastVisibleChar(): number {
     }
 
     // Get the bounding rect of the whole text node
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const nodeRect = range.getBoundingClientRect();
+    const nodeRect = boxOf(node);
 
     // Skip non-rendered nodes (whitespace between elements)
     // Use < 1 threshold for subpixel values that round to 0
@@ -318,9 +304,7 @@ export function measureLastVisibleChar(): number {
 
     // Node is at least partially visible — check each char
     for (let i = 0; i < len; i++) {
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const charRect = range.getBoundingClientRect();
+      const charRect = boxOf(node, i, i + 1);
       if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
       // Character is visible if its horizontal center is within the viewport
       const cx = (charRect.left + charRect.right) / 2;
@@ -356,9 +340,7 @@ export function measureFirstVisibleChar(): number {
       continue;
     }
 
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const nodeRect = range.getBoundingClientRect();
+    const nodeRect = boxOf(node);
 
     // Skip non-rendered nodes (whitespace between elements)
     if (nodeRect.width < 1 && nodeRect.height < 1) {
@@ -382,9 +364,7 @@ export function measureFirstVisibleChar(): number {
 
     // Node is at least partially visible — find first visible char
     for (let i = 0; i < len; i++) {
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const charRect = range.getBoundingClientRect();
+      const charRect = boxOf(node, i, i + 1);
       if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
       const cx = (charRect.left + charRect.right) / 2;
       if (cx >= viewRect.left && cx <= viewRect.right) {
@@ -399,15 +379,37 @@ export function measureFirstVisibleChar(): number {
   return afterEarlierText;
 }
 
+const BLOCK = /^(?:BLOCKQUOTE|DIV|DL|H\d|OL|P|TABLE|UL)$/;
+
+/**
+ * Starts at the character, or behind the first line that ends between it and the one before. What
+ * stands there has no place, such as a picture or a blank line, and comes with the text after it.
+ */
+function rangeFromLineOf(char: { node: Node; offset: number }): Range {
+  const range = document.createRange();
+  range.setStart(char.node, char.offset);
+  const walker = placeWalker();
+  walker.currentNode = char.node;
+  let at = char.offset === 0 ? walker.previousNode() : null;
+  while (at && at.textContent === "") at = walker.previousNode();
+  while (at && at !== state.pageEl) {
+    const next: Node | null = at.nextSibling;
+    at = next ?? at.parentNode!;
+    const isBlock = BLOCK.test(at.nodeName);
+    if (next && isBlock) range.setStartBefore(at);
+    else if (isBlock || at.nodeName === "BR") range.setStartAfter(at);
+    if (isBlock || at.nodeName === "BR" || (next && at.contains(char.node))) break;
+  }
+  return range;
+}
+
 // Replace content after localCharIndex with new HTML.
-// localCharIndex is 0-based within the current WebView content.
-export function replaceOffscreenContent(localCharIndex: number, newHtml: string): void {
-  // Delete everything from this character to end of #page. From the end of the one
-  // before it, that would take the reading of a word that ends there.
-  const next = placeToChar(localCharIndex);
+// localCharIndex is 0-based within the current WebView content, or null if all of that stays.
+export function replaceOffscreenContent(localCharIndex: number | null, newHtml: string): void {
+  // Delete everything from this character to end of #page, with what begins its line.
+  const next = localCharIndex === null ? null : placeToChar(localCharIndex);
   if (next) {
-    const range = document.createRange();
-    range.setStart(next.node, next.offset);
+    const range = rangeFromLineOf(next);
     range.setEndAfter(state.pageEl!.lastChild!);
     range.deleteContents();
   }
@@ -463,7 +465,11 @@ function reportPageRendered(): void {
   if (lastChar >= 0) {
     postSliceReport({
       type: "pageRendered",
-      lastCharOffset: state.sliceCharOffset + lastChar,
+      // Should a browser make more or fewer characters of markup than were counted, the end is where
+      // it is laid out. The reader would wait for the others, or go on behind what it has sent.
+      lastCharOffset: isEndShown()
+        ? state.loadedEndChar - 1
+        : Math.min(state.sliceCharOffset + lastChar, state.loadedEndChar - 1),
       localPage: state.currentPage,
     });
   }
@@ -678,7 +684,8 @@ export function reportEndArrived(): void {
 
 // Prepend content for backward navigation.
 // Adjusts scrollLeft by the exact prepend width to keep content stable.
-export function prependBackSlice(html: string, charCount?: number): void {
+// Gives how many characters it put there that show.
+export function prependBackSlice(html: string, charCount?: number): number {
   // The rest of a turn would scroll to where its page was before the prepend.
   const turned = cancelPageAnimation();
   // So would letting go of a selection that has shifted the page.
@@ -693,6 +700,7 @@ export function prependBackSlice(html: string, charCount?: number): void {
   // Prepend HTML to #page
   const temp = document.createElement("div");
   temp.innerHTML = html;
+  const shown = shownLength(temp);
   const frag = document.createDocumentFragment();
   while (temp.firstChild) frag.appendChild(temp.firstChild);
   state.pageEl!.insertBefore(frag, state.pageEl!.firstChild);
@@ -717,4 +725,5 @@ export function prependBackSlice(html: string, charCount?: number): void {
   reportPageRendered();
 
   postSliceReport({ type: "backPrefetchDone" });
+  return shown;
 }
