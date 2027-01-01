@@ -75,7 +75,7 @@ it("says that a look-up in a book failed, and finds the word at the next tap", a
 
 it("says so if the readings for a long press cannot be looked up, also after a tap", async () => {
   await openPage(<BookScreen />, { bookId: "b" });
-  breakDictionary(200);
+  breakDictionary(20);
   await tellFromBook({ type: "tap", text: "猫である", tapOffset: 0, place: 0 });
   await tellFromBook({ type: "furiganaPin", run: "猫", currentReading: "ねこ" });
   await settle(1500);
