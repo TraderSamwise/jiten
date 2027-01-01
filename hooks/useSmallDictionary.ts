@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
-import type { BackgroundDownloadItem } from "@/db/dict-download";
+import { megabytes, type BackgroundDownloadItem } from "@/db/dict-download";
 import { whyNotStored } from "@/db/not-stored";
 import { useDatabase } from "@/db/provider";
 import { hasAllEntries } from "@/db/search";
@@ -20,12 +20,13 @@ const known = new WeakMap<object, boolean>();
 interface SmallDictionary {
   /** That it is the small one, and what becomes of the full one. */
   text: string;
+  next: string;
   action: { label: string; onPress: () => void } | null;
 }
 
 /** Null with the full dictionary, and until it is known which one is open. */
 export function useSmallDictionary(): SmallDictionary | null {
-  const { dictDb, backgroundStatus, retryBackgroundDownloads } = useDatabase();
+  const { dictDb, backgroundStatus, fullDownload, retryBackgroundDownloads } = useDatabase();
   const [, setAnswered] = useState<object | null>(null);
   useEffect(() => {
     if (!dictDb || known.has(dictDb)) return;
@@ -47,9 +48,17 @@ export function useSmallDictionary(): SmallDictionary | null {
   const hasFailed = full?.state === "error";
   // The browser cannot store it, so it is not downloaded again in this tab.
   const refusal = hasFailed && Platform.OS === "web" && whyNotStored("full-dict");
-  const next = refusal || (full && NEXT[full.state]) || "The full dictionary is still to come.";
+  const next =
+    refusal ||
+    (hasFailed && full.reason) ||
+    (full && NEXT[full.state]) ||
+    "The full dictionary is still to come.";
   const text = `Only the most common words are here so far. ${next}`;
   if (hasFailed && !refusal)
-    return { text, action: { label: "Try again", onPress: retryBackgroundDownloads } };
-  return { text, action: null };
+    return { text, next, action: { label: "Try again", onPress: retryBackgroundDownloads } };
+  if (full?.state === "deferred" && fullDownload) {
+    const label = `Download now (${megabytes(fullDownload.sizeBytes)})`;
+    return { text, next, action: { label, onPress: fullDownload.startNow } };
+  }
+  return { text, next, action: null };
 }

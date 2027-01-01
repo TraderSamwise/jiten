@@ -1480,7 +1480,7 @@ A download that arrived whole and could not be stored in the browser is not trie
 
 "Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. Their space is free once they are closed: on iOS as the app restarts, on Android only as its process ends, since expo-sqlite does not close them there.
 
-On native, background downloads are WiFi-gated. On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
+On native, background downloads are WiFi-gated. The full dictionary and the course can be had at once with "Download now" (`fullDownload` and `courseDownload` of the provider): the file comes alone, and the others go on waiting. That holds until it is there or the app is closed, so a try that failed goes on. "Try again" starts the full dictionary beside a file that is on its way (`takeFullNow`). On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
 
 ### Sync UI (`components/BackgroundDownloadBanner.tsx`)
 
@@ -2180,7 +2180,7 @@ The mini DB contains:
 
 On first install, users download only the mini DB (~31MB; the compressed sizes in the manifest are not what is fetched). The full dictionary downloads as the first background task. Once the full DB is ready, the provider swaps it in atomically (open new → swap refs) and marks it via `dict-db-full` in AsyncStorage. If the download is interrupted (app close, network drop), it retries on next app foreground via the visibility handler.
 
-Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`. Where a search or a tap in the reader finds nothing, `SmallDictionaryNote` says below it that only the most common words are here, and what the full dictionary waits for.
+Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`. Where a search or a tap in the reader finds nothing, and in Settings, `SmallDictionaryNote` says that only the most common words are here, and what the full dictionary waits for. A tap can also find just a part of a word that is not here (合った of 受け合った), so below each word found in the reader `SmallDictionaryLine` says the same in small, until the user hides it for as long as the book is open.
 
 #### Two-tier versioning
 

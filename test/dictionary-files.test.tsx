@@ -99,6 +99,7 @@ for (const name of [
   vi.doMock(`@/components/${name}`, () => ({ [name]: () => null }));
 vi.mock("@/components/AiConsent", () => ({ AiSettingsCard: () => null }));
 vi.mock("@/components/ui/text", async () => ({ Text: (await import("react-native")).Text }));
+vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/card", async () => {
   const { View } = await import("react-native");
@@ -1058,6 +1059,96 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         expect(device.downloads).toEqual([FILES.course]);
       });
     });
+  });
+
+  describe("the full dictionary on mobile data, asked for with the button", () => {
+    const askForIt = () => act(async () => shown.current.fullDownload!.startNow());
+    const isHere = () => waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    beforeEach(async () => {
+      device.onWifi = false;
+      Object.assign(manifest, { strokes: 2, extended: 2 });
+      await AsyncStorage.multiRemove(["dict-db-full", "audio-db-version"]);
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("deferred"));
+    });
+
+    it("comes alone, and the other files go on waiting for Wi-Fi", async () => {
+      await comeBack();
+      expect(device.downloads).toEqual([]);
+      await askForIt();
+      await isHere();
+      await settle();
+      await comeBack();
+      expect(device.downloads).toEqual([FILES.full]);
+      expect(jobs()).toMatchObject({ audio: "deferred", strokes: "deferred" });
+      device.onWifi = true;
+      await comeBack();
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      expect(device.downloads).toEqual([FILES.full, FILES.audio, FILES.strokes, FILES.extended]);
+    });
+
+    it("is offered in Settings", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      cleanup();
+      start(<SettingsScreen />);
+      await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+      // The dictionaries of this file have one word, which makes each of them a small one.
+      act(() => shown.current.triggerBackgroundDownloads());
+      fireEvent.click(await screen.findByText(/^Download now/));
+      await isHere();
+    });
+
+    it("is tried again after a download that broke off, also on the return to the app", async () => {
+      const bytes = device.served[FILES.full];
+      device.served[FILES.full] = bytes.subarray(0, 5000);
+      await askForIt();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("error"));
+      device.served[FILES.full] = bytes;
+      await comeBack();
+      await isHere();
+      expect(device.downloads).toEqual([FILES.full, FILES.full]);
+    });
+
+    it("says why if there is no room for it, each time it is tried", async () => {
+      device.free = 0;
+      const full = () => shown.current.backgroundStatus.find(({ key }) => key === "full-dict")!;
+      await askForIt();
+      for (let i = 0; i < 2; i++) {
+        await waitFor(() => expect(full().reason).toMatch(/not enough room.*Full dictionary/));
+        await act(async () => shown.current.retryBackgroundDownloads());
+        await settle();
+      }
+      expect(device.alerts).toEqual([expect.stringMatching(/room for: Full dictionary/)]);
+      device.free = Infinity;
+      await act(async () => shown.current.retryBackgroundDownloads());
+      await isHere();
+      expect(full().reason).toBeUndefined();
+    });
+  });
+
+  it("tries the full dictionary again at once, beside a file that is on its way", async () => {
+    await AsyncStorage.multiRemove(["dict-db-full", "audio-db-version"]);
+    const bytes = device.served[FILES.full];
+    device.served[FILES.full] = bytes.subarray(0, 5000);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    device.whileDownloading = () =>
+      device.downloads.at(-1) === FILES.audio ? held : Promise.resolve();
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() =>
+      expect(jobs()).toMatchObject({ "full-dict": "error", audio: "downloading" }),
+    );
+    device.served[FILES.full] = bytes;
+    await act(async () => shown.current.retryBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    expect(jobs().audio).toBe("downloading");
+    await act(async () => release());
+    await waitFor(() => expect(jobs().extended).toBe("ready"));
+    expect(device.downloads).toEqual([FILES.full, FILES.audio, FILES.full]);
   });
 
   describe("before the network", () =>

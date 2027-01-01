@@ -21,7 +21,7 @@ import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { getEnglishGloss } from "@/lib/typing-utils";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
-import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
+import { SmallDictionaryLine, SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -343,6 +343,8 @@ export function DictionaryPopup({
   const [mounted, setMounted] = useState(false);
   // Asked before the first tap, so that the popup does not grow once it is open.
   useSmallDictionary();
+  /** Until the book is opened again. */
+  const [isLineHidden, setIsLineHidden] = useState(false);
   const isSegmentTransitioningRef = useRef(false);
   const pendingResetFrameRef = useRef<number | null>(null);
   const pendingFinalizeFrameRef = useRef<number | null>(null);
@@ -1142,6 +1144,7 @@ export function DictionaryPopup({
             )}
           </Animated.View>
         </GestureDetector>
+        {!isLineHidden && <SmallDictionaryLine onHide={() => setIsLineHidden(true)} />}
       </>
     );
   }
