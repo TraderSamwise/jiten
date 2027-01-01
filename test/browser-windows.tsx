@@ -99,7 +99,12 @@ const STUBS: Record<string, string> = {
     export const dismissedDictUpdateAtom = atom(null);`,
   "@/lib/announce": `export const announce = () => {};`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async (name, pieces) => void window.host.files.push([...pieces].join(""));`,
+  "@/lib/file-transfer": `
+    export const makeFile = async (name, pieces) => {
+      let text = "";
+      for await (const piece of pieces) text += piece;
+      return { share: async () => void window.host.files.push(text) };
+    };`,
 };
 
 const stubs: Plugin = {

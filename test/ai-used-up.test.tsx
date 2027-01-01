@@ -68,7 +68,7 @@ const PAGES: [string, () => Promise<unknown>, string, string][] = [
       await openPage(<NodeScreen />, { unit: "10", node: "0" });
     },
     "Generate",
-    "Write it",
+    "Write a story",
   ],
   [
     "a book",

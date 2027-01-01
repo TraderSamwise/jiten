@@ -540,8 +540,8 @@ export function FlashcardSettingsModal({
       ) : null}
       {inputMode === "cloze" ? (
         <Text className="mb-1 text-xs text-muted-foreground">
-          Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you have not
-          written a story for is asked as usual.
+          A kanji card shows your own story, and you fill in its keyword. A kanji without a story is
+          asked as usual.
         </Text>
       ) : null}
     </Dialog>

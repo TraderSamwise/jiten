@@ -11,6 +11,7 @@ import {
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
 import { columnsOf } from "./dictionary-columns";
+import { whileWanted } from "./while-wanted";
 import { baseForms, comparedForms, isFormOfVerb } from "./english-forms";
 import type {
   DictEntry,
@@ -1646,28 +1647,7 @@ async function findFirstWord(
 
 // ─── Main search ───
 
-/** `db` for one search, which fails at its next statement once `isWanted` says no. */
-function whileWanted(db: SQLite.SQLiteDatabase, isWanted: () => boolean): SQLite.SQLiteDatabase {
-  const check = () => {
-    if (!isWanted()) throw new Error("The search is outdated");
-  };
-  const asked = {
-    getAllAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
-      check();
-      return db.getAllAsync<T>(source, params);
-    },
-    getFirstAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
-      check();
-      return db.getFirstAsync<T>(source, params);
-    },
-  };
-  return Object.assign(Object.create(db), asked);
-}
-
-/**
- * A browser runs one statement at a time, and a search there has several slow ones. So one that
- * nobody waits for any more makes the next one wait, unless it stops: then the promise is rejected.
- */
+/** Runs to its end, unless `isWanted` says no before one of its statements: then it is rejected. */
 export async function searchDictionary(
   dictDb: SQLite.SQLiteDatabase,
   query: string,

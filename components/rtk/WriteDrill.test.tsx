@@ -99,7 +99,7 @@ function drill(handlers: {
 describe("the question", () => {
   it("asks for the keyword, not the kanji", () => {
     drill({});
-    expect(screen.getByText("Write it")).toBeTruthy();
+    expect(screen.getByText(/^Draw the kanji from memory/)).toBeTruthy();
     expect(screen.getByText("parent")).toBeTruthy();
     expect(screen.queryByText("親")).toBeNull();
   });

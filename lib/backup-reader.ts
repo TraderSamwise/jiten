@@ -24,8 +24,8 @@ const NEWEST_VERSION = 2;
 const PIECE_BYTES = 1_000_000;
 /** About how many characters of rows are given at once. */
 const BATCH_LENGTH = 500_000;
-/** The long ones. They are only counted at first, and read again as they are wanted. */
-const HISTORY = new Set(["review_logs", "practice_events"]);
+/** The long tables. They are only counted at first, and read again as they are wanted. */
+export const HISTORY = new Set(["review_logs", "practice_events"]);
 
 /** UTF-8 by what every engine does natively: on a phone `TextDecoder` is slow JavaScript. */
 function decode(bytes: Uint8Array): string {
@@ -146,8 +146,9 @@ class JsonText {
       while (end - this.at < BATCH_LENGTH) {
         const comma = this.skipSpaces(end);
         if (this.text[comma] !== ",") break;
-        const next = this.findEnd(this.skipSpaces(comma + 1));
-        if (next < 0) break;
+        const begin = this.skipSpaces(comma + 1);
+        const next = this.findEnd(begin);
+        if (next <= begin) break;
         end = next;
       }
       yield this.parse(end, "[", "]") as unknown[];
@@ -190,6 +191,8 @@ class JsonText {
   private async endOfValue(): Promise<number> {
     for (;;) {
       const end = this.findEnd(this.at);
+      // A comma too many would otherwise pass for an empty value.
+      if (end === this.at) throw new UnreadableBackupError();
       if (end >= 0) return end;
       // A number or a word can also end with the file.
       if (!(await this.readMore())) throw new UnreadableBackupError();
@@ -241,6 +244,7 @@ export interface Backup {
 /** With the names of the columns, if a row has only its values. */
 function asRows(values: unknown[], columns: string[] | undefined): any[] {
   if (!columns) return values;
+  if (columns.length === 0 && values.length > 0) throw new UnreadableBackupError();
   return values.map((row) => {
     if (!Array.isArray(row) || row.length !== columns.length) throw new UnreadableBackupError();
     return Object.fromEntries(columns.map((column, i) => [column, row[i]]));
@@ -322,8 +326,13 @@ export async function openBackup(file: FileToRead): Promise<Backup> {
     async *historyOf(table) {
       const found = places.get(table);
       if (!found) return;
-      for await (const values of new JsonText(file, found.place).values())
+      let left = counts[table];
+      for await (const values of new JsonText(file, found.place).values()) {
+        left -= values.length;
         yield asRows(values, found.columns);
+      }
+      // The file has changed since it was read to its end.
+      if (left !== 0) throw new UnreadableBackupError();
     },
   };
 }

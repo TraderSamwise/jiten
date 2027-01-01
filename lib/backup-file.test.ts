@@ -3,21 +3,17 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import Database from "better-sqlite3";
 import type { DocumentPickerAsset } from "expo-document-picker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
-import { createTestDb } from "@/test/test-db";
-import { saveBackupFile } from "./backup-file";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
+import { makeBackupFile } from "./backup-file";
 import { fileOfText, openBackup, UnreadableBackupError } from "./backup-reader";
-import { attemptBackup, importBackup } from "./data-backup";
-import {
-  saveAndShareFile as saveOnPhone,
-  withPickedFile as pickedOnPhone,
-} from "./file-transfer.native";
-import {
-  saveAndShareFile as saveInBrowser,
-  withPickedFile as pickedInBrowser,
-} from "./file-transfer.web";
+import { importBackup } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
+import { makeFile as makeOnPhone, withPickedFile as pickedOnPhone } from "./file-transfer.native";
+import { makeFile as makeInBrowser, withPickedFile as pickedInBrowser } from "./file-transfer.web";
 import { jsonPieces, PIECE_LENGTH } from "./json-pieces";
 
 const phone = vi.hoisted(() => ({
@@ -168,30 +164,149 @@ describe("JSON in pieces", () => {
   });
 });
 
+const saveOnPhone = async (...file: Parameters<typeof makeOnPhone>) =>
+  (await makeOnPhone(...file)).share();
+
 describe("a backup file", () => {
-  it("holds everything, and restores as the indented ones of older versions do", async () => {
-    const [old, fromNew, fromOld] = [createTestDb(), createTestDb(), createTestDb()];
+  it("names the columns of a table once, and gives back all that was in the app", async () => {
+    const [old, fresh] = [createTestDb(), createTestDb()];
+    await importBackup(old, fixture("december-2026-indented"));
     await old.runAsync(
-      `INSERT INTO books (id, title, raw_content, created_at, updated_at)
-       VALUES ('b', '本', '一行目\n「二行目」', '2026-01-01', '2026-01-01')`,
+      `INSERT INTO books (id, title, raw_content, created_at, updated_at, deleted_at)
+       VALUES ('gone', '本', 'its text', '2026-01-01', '2026-01-02', '2026-01-02')`,
     );
-    const { unread, ...backup } = await attemptBackup(old);
+    const backup = await attemptBackup(old);
     const downloads = browser();
-    await saveBackupFile({ ...backup, unread });
+    const made = await makeBackupFile(old);
+    expect(made).toMatchObject({ failed: [], succeeded: backup.succeeded });
+    expect(downloads).toEqual([]);
+    await made.share();
     expect(downloads).toHaveLength(1);
     expect(downloads[0].name).toMatch(/^jiten-backup-\d{4}-\d\d-\d\d\.json$/);
-    const file = await downloads[0].blob.text();
-    const { exportedAt, ...rest } = JSON.parse(file);
-    expect(Date.parse(exportedAt)).not.toBeNaN();
-    expect(rest).toEqual({ version: 1, ...backup });
 
-    await importBackup(fromNew, file);
-    await importBackup(fromOld, JSON.stringify({ version: 1, exportedAt, ...backup }, null, 2));
-    const { tables } = await attemptBackup(fromNew);
-    expect(tables).toEqual(backup.tables);
-    expect((await attemptBackup(fromOld)).tables).toEqual(tables);
-    for (const db of [old, fromNew, fromOld]) db.close();
+    const file = await downloads[0].blob.text();
+    const { version, data, counts, tables } = JSON.parse(file);
+    expect(version).toBe(2);
+    // Builds that know only the first layout look for this, and then take nothing.
+    expect(tables).toBeUndefined();
+    expect(Object.keys(data)).toEqual(backup.succeeded);
+    expect(counts).toMatchObject({ lists: 3, review_logs: 6, books: 2, course_progress: 0 });
+    expect(file.match(/"flashcard_mode"/g)).toHaveLength(1);
+    expect(file).not.toContain("its text");
+
+    expect(await importBackup(fresh, file)).toMatchObject({ failed: [], refusedRows: 0 });
+    // Each device gives the words of a built-in list ids of its own.
+    const shared = ({ tables }: typeof backup) => ({
+      ...tables,
+      list_entries: tables.list_entries.map(({ id, ...word }) =>
+        word.list_id === "own" ? { id, ...word } : word,
+      ),
+    });
+    expect(shared(await attemptBackup(fresh))).toEqual(shared(backup));
+    for (const db of [old, fresh]) db.close();
   });
+
+  it("holds a long history once, which is read some thousand rows at a time", async () => {
+    const db = createTestDb();
+    await importBackup(db, fixture("december-2026-indented"));
+    await db.runAsync(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000)
+       INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+       SELECT 'many' || i, i, 'flashcard', 1, '2026-12-30' FROM n`,
+    );
+    await db.runAsync("DELETE FROM practice_events WHERE entry_id % 7 = 3");
+    const all = await db.getAllAsync<{ id: string }>(
+      "SELECT id FROM practice_events ORDER BY rowid",
+    );
+    let largest = 0;
+    const watched = withStatements(db, (own) => ({
+      getAllAsync: async (sql, params) => {
+        const rows = await own.getAllAsync<any>(sql, params);
+        if (/FROM practice_events/.test(sql)) largest = Math.max(largest, rows.length);
+        return rows;
+      },
+    }));
+    const downloads = browser();
+    await (await makeBackupFile(watched)).share();
+    const { historyOf } = await openBackup(fileOfText(await downloads[0].blob.text()));
+    const ids: string[] = [];
+    for await (const rows of historyOf("practice_events")) ids.push(...rows.map((row) => row.id));
+    expect(ids).toEqual(all.map(({ id }) => id));
+    expect(largest).toBe(5001); // With the row that tells the end.
+    db.close();
+  });
+
+  it("is whole also if some tables could not be read, and says which", async () => {
+    const db = createTestDb();
+    await importBackup(db, fixture("december-2026-indented"));
+    const failing = withStatements(db, (own) => ({
+      getAllAsync: async (sql, params) => {
+        if (/FROM (lists|game_scores)/.test(sql)) throw new Error("locked");
+        return own.getAllAsync<any>(sql, params);
+      },
+    }));
+    const downloads = browser();
+    const made = await makeBackupFile(failing);
+    expect(made.failed).toEqual(["lists", "game_scores"]);
+    await made.share();
+    const text = await downloads[0].blob.text();
+    const { tables, history } = await openBackup(fileOfText(text));
+    expect(tables.lists).toBeUndefined();
+    expect(tables.srs_cards).toHaveLength(2);
+    expect(history).toEqual({ review_logs: 6, practice_events: 6 });
+    db.close();
+  });
+});
+
+it("has the names of the columns also if the first pages of a table are damaged", async () => {
+  const db = createMigratedDb();
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+    INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+      SELECT 'e' || i, i, 'flashcard', 1, '2026-12-30' FROM n`);
+  const pages = db
+    .prepare(
+      "SELECT pageno FROM dbstat WHERE name = 'practice_events' AND pagetype = 'leaf' ORDER BY path",
+    )
+    .pluck()
+    .all() as number[];
+  const file = db.serialize();
+  db.close();
+  for (const page of pages.slice(0, 2)) file.fill(0xa5, (page - 1) * 4096, page * 4096);
+  const [damaged, fresh] = [createTestDb(new Database(file)), createTestDb()];
+  const downloads = browser();
+  const made = await makeBackupFile(damaged);
+  expect(made.failed).toEqual(["some practice_events"]);
+  const [{ rows }] = made.unread;
+  await made.share();
+  await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
+  const kept = await fresh.getAllAsync<{ id: string; entry_id: number }>(
+    "SELECT id, entry_id FROM practice_events ORDER BY entry_id",
+  );
+  expect(kept).toHaveLength(2000 - rows!);
+  expect(kept.at(-1)).toEqual({ id: "e2000", entry_id: 2000 });
+  for (const one of [damaged, fresh]) one.close();
+});
+
+it("gives a book with an empty text back as it was", async () => {
+  const [db, fresh] = [createTestDb(), createTestDb()];
+  await db.runAsync(
+    `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+     VALUES ('b', 'B', '', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+  );
+  const downloads = browser();
+  await (await makeBackupFile(db)).share();
+  await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
+  expect(await fresh.getAllAsync("SELECT raw_content FROM books")).toEqual([{ raw_content: "" }]);
+  for (const one of [db, fresh]) one.close();
+});
+
+it("does not take rows without the names of their columns", async () => {
+  const text = JSON.stringify({
+    version: 2,
+    data: { lists: { columns: [], rows: [[], []] } },
+    counts: { lists: 2 },
+  });
+  await expect(openBackup(fileOfText(text))).rejects.toThrow(UnreadableBackupError);
 });
 
 /** Restores a file as the page does, once picked. */
@@ -210,7 +325,12 @@ const restoreOn = {
 };
 
 /** Each written by the app of its time, from the same few rows. */
-const FORMATS = ["march-2026", "december-2026-indented", "january-2027-compact"];
+const FORMATS = [
+  "march-2026",
+  "december-2026-indented",
+  "january-2027-compact",
+  "january-2027-columns",
+];
 const fixture = (name: string) =>
   fs.readFileSync(path.resolve(__dirname, `../test/fixtures/backups/${name}.json`), "utf8");
 
@@ -242,7 +362,9 @@ describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) =>
       ["こころ", hasText ? "私はその人を常に\n「先生」と呼んでいた。\t}],{" : null, 12],
     ]);
     expect(await all("SELECT mnemonic FROM user_kanji_notes")).toEqual([["Water *flows* — 𠮷"]]);
-    const { tables } = JSON.parse(text);
+    const { tables, historyOf } = await openBackup(fileOfText(text));
+    for (const table of ["review_logs", "practice_events"])
+      for await (const rows of historyOf(table)) tables[table] = rows;
     const inOrder = (rows: { id: string }[]) => rows.sort((a, b) => (a.id < b.id ? -1 : 1));
     for (const table of ["review_logs", "practice_events", "practice_sessions", "game_scores"])
       if (tables[table])
@@ -269,7 +391,7 @@ describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) =>
     const broken = [
       ...[0, 0.1, 0.5, 0.8, 0.99].map((part) => text.slice(0, Math.floor(text.length * part))),
       text.replace('"typed_answer"', "typed_answer").replace('"rating"', "rating"),
-      text.replace(/"version": ?1/, '"version":3'),
+      text.replace(/"version": ?\d/, '"version":3'),
     ];
     for (const file of broken)
       await expect(restoreOn[place](db, file)).rejects.toThrow(UnreadableBackupError);
@@ -348,14 +470,14 @@ const failing = function* () {
 describe("in a browser", () => {
   it("downloads nothing if a piece could not be made", async () => {
     const downloads = browser();
-    await expect(saveInBrowser("a.json", failing(), "application/json")).rejects.toThrow("memory");
+    await expect(makeInBrowser("a.json", failing(), "application/json")).rejects.toThrow("memory");
     expect(downloads).toEqual([]);
   });
 
   it("downloads nothing if the browser has no room for the pieces", async () => {
     const downloads = browser();
     vi.spyOn(Blob.prototype, "arrayBuffer").mockRejectedValue(new Error("could not be read"));
-    await expect(saveInBrowser("a.json", ["[1]"], "application/json")).rejects.toThrow("read");
+    await expect(makeInBrowser("a.json", ["[1]"], "application/json")).rejects.toThrow("read");
     expect(downloads).toEqual([]);
   });
 });
@@ -393,7 +515,39 @@ describe("on a phone", () => {
       yield "]";
     };
     await saveOnPhone("a.json", pieces(), "application/json");
-    expect(seen).toEqual([["unfinished-export"]]);
+    expect(seen).toEqual([[expect.stringMatching(/^unfinished-export-\d+$/)]]);
+  });
+
+  it("makes several files at once, also of one name", async () => {
+    const slowly = async function* (text: string) {
+      for (const piece of text) yield await new Promise<string>((go) => setTimeout(go, 1, piece));
+    };
+    const saved = await Promise.allSettled([
+      saveOnPhone("a.json", slowly("[1,2,3]"), "application/json"),
+      saveOnPhone("b.json", failing(), "application/json"),
+      saveOnPhone("c.json", slowly("[4]"), "application/json"),
+      saveOnPhone("a.json", slowly("[5]"), "application/json"),
+    ]);
+    expect(saved.map(({ status }) => status)).toEqual([
+      ...["fulfilled", "rejected", "fulfilled", "fulfilled"],
+    ]);
+    expect(phone.shared.sort()).toEqual(["[1,2,3]", "[4]", "[5]"]);
+    expect(inCache()).toEqual(["a.json", "c.json"]);
+  });
+
+  it("does not wait for a file whose pieces wait for it", async () => {
+    let made = () => {};
+    const other = new Promise<void>((go) => (made = go));
+    const waiting = async function* () {
+      yield "[1,";
+      await other;
+      yield "2]";
+    };
+    const first = saveOnPhone("a.json", waiting(), "application/json");
+    await saveOnPhone("b.json", ["[3]"], "application/json");
+    made();
+    await first;
+    expect(phone.shared).toEqual(["[3]", "[1,2]"]);
   });
 
   it("says why, if the file cannot be made or shared", async () => {
