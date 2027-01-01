@@ -6,7 +6,7 @@ import {
   isClosedUserDbConnectionError,
   isServerFullError,
   isStorageFullError,
-  SERVER_FULL_MESSAGE,
+  serverRefusalMessage,
 } from "./db-errors";
 import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
@@ -118,8 +118,7 @@ const reasonOf = (err: unknown) => {
   if (/timed out/i.test(String(err)))
     return "The cloud did not answer in time. The connection may be too slow.";
   if (isNetworkError(err)) return "There is no connection to the cloud.";
-  if (isServerFullError(err)) return SERVER_FULL_MESSAGE;
-  return err instanceof Error ? err.message : String(err);
+  return serverRefusalMessage(err) ?? (err instanceof Error ? err.message : String(err));
 };
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };

@@ -39,7 +39,7 @@ const MAX_GLOBAL_DAILY_LIMIT = 1_000_000;
 const REQUEST_LIMITS = {
   /** In units, so 20 of the larger requests. The app sends them one after the other. */
   ai: { limit: 40, seconds: 60 },
-  /** A device asks once a week, and twice a minute for as long as it gets none. */
+  /** A device asks once a day, and twice a minute for as long as it gets none. */
   tursoToken: { limit: 60, seconds: 600 },
   /** What Vercel answers from its own copy is not counted. A school can share an address. */
   proxy: { limit: 300, seconds: 600 },
@@ -49,6 +49,8 @@ export type RequestLimit = keyof typeof REQUEST_LIMITS;
 const USER_TABLE = "ai_user_usage";
 const GLOBAL_TABLE = "ai_global_usage";
 const REQUEST_TABLE = "request_counts";
+/** Which size limit the host was last told for a user's database. */
+const SIZE_TABLE = "database_size_limits";
 const TIMEOUT_MS = 5_000;
 /** For a request that is answered even if it could not be counted. */
 const SHORT_TIMEOUT_MS = 1_000;
@@ -182,6 +184,7 @@ async function ensureTables(db: Client, timeoutMs: number): Promise<void> {
            count INTEGER NOT NULL,
            PRIMARY KEY (ends_at, name, who)
          ) WITHOUT ROWID`,
+        `CREATE TABLE IF NOT EXISTS ${SIZE_TABLE} (name TEXT PRIMARY KEY, size_limit TEXT NOT NULL)`,
       ],
       "write",
     ),
@@ -239,6 +242,31 @@ function canCount(isForAi: boolean): boolean {
   if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
   return false;
 }
+
+/** Runs one statement on the size limits. Throws if that takes longer than a moment. */
+async function onSizeLimits(sql: string, args: Record<string, string>) {
+  const db = getClient();
+  await ensureTables(db, SHORT_TIMEOUT_MS);
+  return (await withLimit(db.execute({ sql, args }), SHORT_TIMEOUT_MS)).rows;
+}
+
+/** The limit that the host was told for a database, or null if that is not known. */
+export async function readSizeLimit(name: string): Promise<string | null> {
+  const rows = await onSizeLimits(`SELECT size_limit FROM ${SIZE_TABLE} WHERE name = :name`, {
+    name,
+  });
+  return rows.length > 0 ? String(rows[0].size_limit) : null;
+}
+
+export const noteSizeLimit = (name: string, limit: string) =>
+  onSizeLimits(
+    `INSERT INTO ${SIZE_TABLE} (name, size_limit) VALUES (:name, :limit)
+     ON CONFLICT (name) DO UPDATE SET size_limit = :limit`,
+    { name, limit },
+  );
+
+export const forgetSizeLimit = (name: string) =>
+  onSizeLimits(`DELETE FROM ${SIZE_TABLE} WHERE name = :name`, { name });
 
 /**
  * Count a request of `who`, a user or an address, and throw if there were too many of late.
