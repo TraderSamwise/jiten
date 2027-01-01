@@ -266,6 +266,7 @@ pass to hook, by design.
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                                                       |
 | `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                                                             |
+| `packages/reader-webview/src/drag.ts`         | The selection by mouse or finger, in positions that stay with their characters                                               |
 | `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection                                               |
 | `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position                                              |
 | `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press                                               |

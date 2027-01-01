@@ -10,10 +10,6 @@ import {
   resetPageShift,
 } from "./pagination";
 
-declare const window: Window & {
-  ReactNativeWebView: { postMessage(msg: string): void };
-};
-
 export function setupMouseHandlers(): void {
   let mouseStartX = 0;
   let mouseStartY = 0;
@@ -52,9 +48,8 @@ export function setupMouseHandlers(): void {
 
   state.contentEl!.addEventListener("mousemove", function (e: MouseEvent) {
     if (!(e.buttons & 1)) return;
-    // If touch handler already committed, don't interfere
-    if (state.dragMode === "selecting" && state.dragStart === null) return;
-    if (state.dragMode === "swiping" && state.dragStart === null) return;
+    // Decided, and done when the button is let go of.
+    if (state.dragMode === "swiping") return;
     const dx = Math.abs(e.clientX - mouseStartX);
     const dy = Math.abs(e.clientY - mouseStartY);
 

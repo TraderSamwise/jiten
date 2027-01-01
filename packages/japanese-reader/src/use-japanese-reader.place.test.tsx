@@ -1107,9 +1107,12 @@ describe("a download that begins with a blank line, as Aozora's do", () => {
     });
     const { state } = await import("../../reader-webview/src/state");
     const shown = shownText();
-    // On the first line of what is loaded.
-    state.pageEl!.querySelector(".picture")!.getBoundingClientRect = () =>
-      new DOMRect(layout.contentWidth - state.pageEl!.scrollLeft - 20, 0, 20, 70);
+    // Its words begin on the first line of what is loaded, and go on over the page.
+    const wordsOn = (lines: number) =>
+      new DOMRect(layout.contentWidth - state.pageEl!.scrollLeft - 20 * lines, 0, 20 * lines, 70);
+    const picture = state.pageEl!.querySelector(".picture")!;
+    picture.getClientRects = () => [wordsOn(1)] as unknown as DOMRectList;
+    picture.getBoundingClientRect = () => wordsOn(20);
     reader.resize();
     await reader.settle();
     expect(isBackOff()).toBe(false);
