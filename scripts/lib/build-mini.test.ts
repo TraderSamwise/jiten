@@ -32,9 +32,9 @@ it("takes both levels of a kanji and the frequency of a word into the small dict
     built.prepare("SELECT literal, jlpt_level, jlpt_list_level FROM kanji_characters").all(),
   ).toEqual([{ literal: "椅", jlpt_level: 5, jlpt_list_level: 3 }]);
   expect(built.prepare("SELECT * FROM entries").all()).toEqual([
+    { id: 1212250, common: 1, priority: 60, jlpt_level: 3, frequency: 427 },
     // お酒 is not marked as common and has a level.
     { id: 1329015, common: 0, priority: 60, jlpt_level: 5, frequency: 420 },
-    { id: 1212250, common: 1, priority: 60, jlpt_level: 3, frequency: 427 },
   ]);
   built.close();
   fs.rmSync(dir, { recursive: true });
