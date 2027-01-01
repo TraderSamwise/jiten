@@ -2227,7 +2227,7 @@ There are two types of dictionary updates:
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), and 31, which [orders the word lists](#built-in-lists), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), and 32, which [says how common a word is](#jlpt-levels), are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 

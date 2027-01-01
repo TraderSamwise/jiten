@@ -667,15 +667,16 @@ a word that the list files under another, as 治る under 直る, and numerals, 
 
 |                           | right before | right after | mended | broken | where one is twice as frequent |
 | ------------------------- | -----------: | ----------: | -----: | -----: | -----------------------------: |
-| search in kana            |       77.69% |      79.17% |    236 |    101 |                       188 : 52 |
-| a tap on the word in kana |       75.85% |      77.10% |    237 |     94 |                       182 : 46 |
-| search in English         |              |             |    795 |    262 |                      576 : 130 |
+| search in kana            |       77.69% |      79.16% |    237 |    101 |                       188 : 52 |
+| a tap on the word in kana |       75.85% |      77.10% |    237 |     94 |                       184 : 48 |
+| search in English         |              |             |    791 |    264 |                      572 : 131 |
 
 "Right" is by occurrences, and no fixed order can be right always: かん is many words. Of the 50 most frequent changes 44 are better in the
-search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,389 begin with another word: "to do" with
+search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,388 begin with another word: "to do" with
 為る and not 遣る, "thing" with 事.
 
-**The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of:
+**The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of,
+measured before the greetings got easier levels, which moved two of the readings:
 
 | places in                                         |  right | mended | broken |
 | ------------------------------------------------- | -----: | -----: | -----: |
@@ -702,7 +703,7 @@ is the same. What gains is the search, and text that has in kana what is usually
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
 (結晶), 済む for すむ (住む), 共産 for きょうさん (協賛), 注 for ちゅう on a tap (中), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
-second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
+second. かみ is 神 and no longer 紙, which is a third as frequent. "love" begins with 愛する, and 愛 is second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 
@@ -711,6 +712,8 @@ by default and is named there. The other words of that list answer as before whe
 - **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
   Tatoeba, where this has 259 and 39.
 - **No suffix behind a noun either**, 先生 of 田中先生. It changed 10 of the 6,642 readings and mended one less, and 以外 lost 90 of its 134 uses.
+- **A lead for the meaning as it was typed**, "love" before "to love". A lead of five points changes 29 of the 8,893 meanings, 16 for the better and
+  7 for the worse, with "address" and "wave" among the better ones. It would also change the answers of older dictionaries.
 - **Words without a level** too. 29 more readings are mended by Tatoeba, none broken; it waits.
 
 ### An inflected form is first the commoner verb
