@@ -194,6 +194,18 @@ describe("the Lists page", () => {
     expect(shown()).toEqual(["1 due"]);
   });
 
+  it("counts again once an answer is saved that was under way as the page came into view", async () => {
+    await makeList("srs", null, [{ state: 2 }, { state: 2 }]);
+    await useListsStore.getState().load(db);
+    await openPage(<ListsScreen />);
+    await screen.findByText("2 due");
+    // As the session does that was left meanwhile.
+    await db.runAsync("UPDATE srs_cards SET due = '2026-06-01T00:00:00.000Z' WHERE id = 'c1'");
+    await act(() => useListsStore.getState().loadProgress(db));
+    await settle();
+    expect(screen.queryByText("1 due")).not.toBeNull();
+  });
+
   it("says that it could not count, and shows the lists all the same", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await makeList("srs", null, [DUE]);
