@@ -2,14 +2,14 @@ import { numberInKanji } from "@tradersamwise/jiten-reader-react-native";
 import type { DictEntry } from "@/db/types";
 import { getAcceptedReadings, toHira } from "@/lib/typing-utils";
 
-/** By the vowel of the kana before: all that makes it long, ー also as toHira turns it. */
+/** What makes the vowel of a kana longer. Another え behind せい, or お behind こう, is a new one. */
 const LONG_VOWEL = [
-  ["あかがさざただなはばぱまやらわゃぁ", "あ"],
-  ["いきぎしじちぢにひびぴみりぃ", "い"],
-  ["うくぐすずつづぬふぶぷむゆるゅぅ", "う"],
-  ["えけげせぜてでねへべぺめれぇ", "えい"],
-  ["おこごそぞとどのほぼぽもよろをょぉ", "おう"],
-].map(([kana, vowels]) => `[${kana}][${vowels}${toHira("ー")}]+`);
+  ["あかがさざただなはばぱまやらわゃぁ", "[あー]*"],
+  ["いきぎしじちぢにひびぴみりぃ", "[いー]*"],
+  ["うくぐすずつづぬふぶぷむゆるゅぅ", "[うー]*"],
+  ["えけげせぜてでねへべぺめれぇ", "え*[いー]*"],
+  ["おこごそぞとどのほぼぽもよろをょぉ", "お*[うー]*"],
+].map(([kana, vowels]) => `[${kana}]${toHira(vowels)}`);
 const LONG_VOWELS = new RegExp(LONG_VOWEL.join("|"), "g");
 
 /** Speech recognition writes 3日 for 三日 and ショー for しょう, and may end with 。 */
