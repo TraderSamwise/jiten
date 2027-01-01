@@ -890,13 +890,15 @@ function ListDetailScreen() {
           >
             {studyLoading && <ActivityIndicator size="small" className="text-primary-foreground" />}
           </Button>
-          <Button
-            className="flex-1"
-            variant="outline"
-            label="Games"
-            onPress={() => setGamesModalVisible(true)}
-            disabled={totalCount === 0}
-          />
+          {/* They are all played with words. */}
+          {totalCount > kanjiCount && (
+            <Button
+              className="flex-1"
+              variant="outline"
+              label="Games"
+              onPress={() => setGamesModalVisible(true)}
+            />
+          )}
         </View>
       </View>
 
