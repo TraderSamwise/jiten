@@ -125,7 +125,7 @@ export function BackgroundDownloadBanner() {
     ? "Your data opens once the work of the last account is saved. This can take a few seconds."
     : showError
       ? lastError === SYNC_UNAVAILABLE
-        ? SYNC_UNAVAILABLE
+        ? `${SYNC_UNAVAILABLE} It is tried again by itself.`
         : `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
       : isSyncing
         ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`

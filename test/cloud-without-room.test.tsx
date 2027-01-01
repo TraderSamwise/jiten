@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   db: null as unknown,
   cloud: null as unknown,
   stored: new Map<string, string>(),
+  triggerDownloads: vi.fn(),
 }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
@@ -27,7 +28,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ dictDb: null, triggerBackgroundDownloads() {} }),
+  useDatabase: () => ({ dictDb: null, triggerBackgroundDownloads: h.triggerDownloads }),
 }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "https://api" } }));
@@ -39,6 +40,7 @@ vi.mock("@/db/turso-client", () => ({
 vi.stubGlobal("React", React);
 
 import { setDataOwner } from "@/db/data-owner";
+import { getSyncMeta } from "@/db/sync-local";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 
@@ -53,6 +55,7 @@ let refusals: number;
 /** What the banner said. */
 let told: string[];
 const shown = { current: null as unknown as ReturnType<typeof useSync> };
+const sync = () => shown.current;
 
 function Banner() {
   const sync = useSync();
@@ -88,7 +91,7 @@ async function addList(name: string) {
   await db.runAsync("INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)", [
     ...[name, name, at, at],
   ]);
-  await act(async () => shown.current.markDirty());
+  await act(async () => sync().markDirty());
 }
 
 /** As libsql gives it on, in the documented words of the host. */
@@ -156,10 +159,20 @@ describe.each(["database", "writes", "all"] as const)("if the cloud refuses (%s)
     expect(await lists(db)).toEqual(["mine"]);
   });
 
+  it("lets the downloads begin at a start that does not ask, and has the reason for Settings", async () => {
+    await pass(HOUR);
+    const before = refusals;
+    h.triggerDownloads.mockClear();
+    await startApp();
+    expect(h.triggerDownloads).toHaveBeenCalledOnce();
+    expect(sync().lastError).toBe(SYNC_UNAVAILABLE);
+    expect(refusals).toBe(before);
+  });
+
   it("tries at once and says it again if the user asks", async () => {
     await pass(10 * MINUTE);
     const before = refusals;
-    await act(async () => void shown.current.triggerSync(true));
+    await act(async () => void sync().triggerSync(true));
     await pass(5_000);
     expect(refusals).toBeGreaterThan(before);
     expect(told).toEqual([SYNC_UNAVAILABLE, SYNC_UNAVAILABLE]);
@@ -170,7 +183,7 @@ describe.each(["database", "writes", "all"] as const)("if the cloud refuses (%s)
     refuses = null;
     await pass(6 * HOUR + MINUTE);
     expect(await lists(cloudDb)).toEqual(["mine"]);
-    expect([shown.current.lastError, shown.current.isDirty]).toEqual([null, false]);
+    expect([sync().lastError, sync().isDirty]).toEqual([null, false]);
     await addList("another");
     await pass(MINUTE);
     expect(await lists(cloudDb)).toEqual(["mine", "another"]);
@@ -181,4 +194,37 @@ describe.each(["database", "writes", "all"] as const)("if the cloud refuses (%s)
     await pass(2 * MINUTE);
     expect(told).toEqual([SYNC_UNAVAILABLE]);
   });
+});
+
+it("says it to who only comes for short visits", async () => {
+  refuses = "database";
+  await startApp();
+  for (let i = 0; i < 3; i++) {
+    await pass(50_000);
+    cleanup();
+    await pass(8 * HOUR);
+    await startApp();
+  }
+  expect(told).toEqual([SYNC_UNAVAILABLE]);
+});
+
+it("does not count what it says as the app is left", async () => {
+  await startApp();
+  refuses = "all";
+  const app = AppState as unknown as { currentState: string; _simulateChange: (s: string) => void };
+  const at = new Date().toISOString();
+  await db.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('a', 'a', ?, ?)",
+    [...[at, at]],
+  );
+  await act(async () => sync().markDirty());
+  app.currentState = "background";
+  await act(async () => app._simulateChange("background"));
+  await pass(5_000);
+  // Steps within one `act` are drawn as one, so this looks at what is noted.
+  const isTold = async () => JSON.parse((await getSyncMeta(db, "sync_unavailable"))!).isTold;
+  expect([refusals > 0, await isTold()]).toEqual([true, false]);
+  app.currentState = "active";
+  await pass(2 * MINUTE);
+  expect(await isTold()).toBe(true);
 });

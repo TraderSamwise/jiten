@@ -131,6 +131,12 @@ const reasonOf = (err: unknown) => {
   return serverRefusalMessage(err) ?? (err instanceof Error ? err.message : String(err));
 };
 
+/** Whether somebody can read the banner. A sync also begins as the app is left. */
+const isInView = () =>
+  Platform.OS === "web"
+    ? document.visibilityState === "visible"
+    : AppState.currentState !== "background" && AppState.currentState !== "inactive";
+
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
 const CONNECT_LIMIT_MS = 10_000; // Clerk alone can go on trying for minutes
@@ -703,6 +709,8 @@ export function SyncProvider({
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
       if (!asked && isTooEarly(backoffRef.current)) {
         retryRef.current ??= { silent: true, compareNow };
+        // Settings says so, and the downloads wait for how the first sync ends.
+        setLastError(SYNC_UNAVAILABLE);
         return { ok: false, error: SYNC_UNAVAILABLE, pulled: 0, pushed: 0 };
       }
 
@@ -750,15 +758,17 @@ export function SyncProvider({
           retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
-        const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
+        const hasLasted = !!tursoRef.current || !!backoffRef.current;
+        const worthTelling = before ? !before.told || !silent : hasLasted;
         const isUnavailable = error === SYNC_UNAVAILABLE;
         const wasTold = isUnavailable && !!backoffRef.current?.isTold;
         const tell = asked || (!offline && worthTelling && !wasTold);
-        if (isUnavailable) {
-          backoffRef.current = nextBackoff(backoffRef.current, tell, asked);
+        const isRead = tell && (!isUnavailable || isInView());
+        if (isUnavailable && mountedRef.current) {
+          backoffRef.current = nextBackoff(backoffRef.current, isRead, asked);
           noteBackoff(userDb, backoffRef.current).catch(() => {});
         }
-        if (asked || !offline) failureRef.current = { error, told: tell || !!before?.told };
+        if (asked || !offline) failureRef.current = { error, told: isRead || !!before?.told };
         // Being offline is no news by itself, but it replaces an older reason.
         setLastError((last) => (asked || !offline || last ? error : null));
         setSyncStatus(tell ? "error" : "idle");

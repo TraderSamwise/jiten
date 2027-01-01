@@ -213,6 +213,21 @@ describe("asking for access", () => {
 
   describe("once the plan has no more room", () => {
     const told = () => events.map(({ fingerprint, message }) => [fingerprint[0], message]);
+    // Each topic is told once a day.
+    let day = Date.UTC(2027, 0, 1);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: (day += 24 * 60 * 60 * 1000) });
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("tells us once a day, however often somebody is refused", async () => {
+      trouble = { request: /^POST $/, status: 403 };
+      for (let i = 0; i < 10; i++) expect((await access(i % 2 ? "ann" : "ben")).status).toBe(503);
+      expect(told()).toHaveLength(1);
+      vi.setSystemTime((day += 24 * 60 * 60 * 1000));
+      await access("ann");
+      expect(told()).toHaveLength(2);
+    });
     /** So many others, and then one for ann. */
     const makeAfter = async (others: number) => {
       databases.clear();
@@ -234,11 +249,7 @@ describe("asking for access", () => {
       await makeAfter(69);
       await makeAfter(78);
       await makeAfter(79);
-      expect(told().map(([topic]) => topic)).toEqual([
-        "databases-70",
-        "databases-70",
-        "databases-80",
-      ]);
+      expect(told().map(([topic]) => topic)).toEqual(["databases-70", "databases-80"]);
       expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
     });
 
