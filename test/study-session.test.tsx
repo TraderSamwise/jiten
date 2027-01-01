@@ -1053,6 +1053,58 @@ describe.each(["srs", "simple_srs"] as const)("the number of due cards (%s)", (m
   });
 });
 
+describe("the end of a session", () => {
+  const studied = (text: string) => has(`You studied ${text}.`);
+
+  it.each([
+    ["simple_srs", "2 cards: 7 answers, 6 right"],
+    ["srs", "2 cards: 2 answers, 1 right"], // a step of a day ends with either answer
+  ] as const)("says how many cards and answers there were (%s)", async (mode, text) => {
+    await openBench({ mode, words: 2, list: { learning_steps: '["1d"]' } });
+    await openStudy();
+    await press(/^Fail/);
+    for (let i = 0; i < 9 && !has("All done!"); i++)
+      await press(has("Review Now") ? "Review Now" : /^Pass/);
+    expect(studied(text)).toBe(true);
+  });
+
+  it("does not count an answer that was taken back", async () => {
+    await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await press(/^Fail/);
+    await back(1);
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    expect(studied("1 card: 3 answers, 3 right")).toBe(true);
+  });
+
+  it("is said the same way while the last cards are waited for", async () => {
+    await openBench({ mode: "srs", words: 1 });
+    await openStudy();
+    await press(/^Fail/);
+    expect(has("Learning in progress")).toBe(true);
+    expect(has("1 card: 1 answer, 0 right")).toBe(true);
+  });
+
+  it.each([
+    [3, "No cards are due, and the new cards of this session are done."],
+    [2, "No cards are due and no new cards remain."],
+  ])("does not say that no new card remains while one does (%i words)", async (words, text) => {
+    await openBench({ mode: "simple_srs", words, list: { new_per_session: 2 } });
+    await openStudy();
+    for (let i = 0; i < 6; i++) await press(/^Pass/);
+    await press("Continue Studying");
+    expect([has("Nothing to study!"), has(text)]).toEqual([true, true]);
+  });
+
+  it("counts no word as one that remains if the dictionary lacks it", async () => {
+    await openBench({ mode: "simple_srs", words: 3 });
+    lackWords(1, 2, 3);
+    await openStudy();
+    expect(has("No cards are due and no new cards remain.")).toBe(true);
+    expect(has(/^3 cards could not be shown/)).toBe(true);
+  });
+});
+
 describe("the session's summary", () => {
   it("is one, though the last answer ends while a card is on its way back", async () => {
     const bench = await openBench({ mode: "srs", words: 2, list: { learning_steps: '["1m"]' } });

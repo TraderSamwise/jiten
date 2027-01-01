@@ -87,6 +87,7 @@ import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
+import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
 import { readTwinReadings } from "@/db/same-meaning";
@@ -134,6 +135,7 @@ import {
 import { dropFocus, isComposing, isStudyKey, keepFocusOffClicked } from "@/lib/study-keys";
 import { getSimilarKanjiAsync, getKanjiBatchAsync } from "@/db/kanji-search";
 import { useSync } from "@/db/sync-provider";
+import { listItemKey } from "@/db/types";
 import type { DictEntry, KanjiCharacter, CardFace, SrsCardRow, FlashcardMode } from "@/db/types";
 import type { Card as FsrsCard, Grade } from "ts-fsrs";
 
@@ -1286,7 +1288,10 @@ function StudyScreen() {
    * the pre-answer row, so a counter spent a slot every walk-back.
    */
   const newAnsweredAtRef = useRef<Map<string, number>>(new Map());
-  const [reviewedCount, setReviewedCount] = useState(0);
+  /** Every answer since the session began that was not taken back. Its summary may be stored already. */
+  const givenRef = useRef<GivenAnswer[]>([]);
+  /** Simple SRS: whether words are left that this session may not begin. */
+  const [hasUnseenLeft, setHasUnseenLeft] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
@@ -1972,7 +1977,7 @@ function StudyScreen() {
 
   function startSession() {
     sessionRef.current = newSession();
-    setReviewedCount(0);
+    givenRef.current = [];
   }
 
   async function loadQueue() {
@@ -2083,6 +2088,12 @@ function StudyScreen() {
             setCards([]);
             setCursor(0);
             setDueAtStart(0);
+            const unseen = await userDb.getFirstAsync(
+              `SELECT 1 FROM srs_cards WHERE ${inScope.clause} AND simple_stage IS NULL
+                 AND deleted_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+              [...inScope.args, JSON.stringify([...unresolvableIdsRef.current])],
+            );
+            setHasUnseenLeft(unseen != null);
             setSessionPhase("done");
             setLoading(false);
             return;
@@ -2197,6 +2208,7 @@ function StudyScreen() {
   function recordAnswer(item: QueueItem, correct: boolean): string | null {
     sessionRef.current.answered++;
     if (correct) sessionRef.current.correct++;
+    givenRef.current.push({ word: listItemKey(item), correct });
     if (!drizzleDb || !listId) return null;
     const id = generateId();
     const word =
@@ -2422,8 +2434,6 @@ function StudyScreen() {
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    setReviewedCount((c) => c + 1);
-
     // Advance
     if (isSrsMode) {
       advanceDeque(updatedCards, cursor);
@@ -2484,8 +2494,6 @@ function StudyScreen() {
     cardsRef.current = updatedCards;
     setCards(updatedCards);
 
-    setReviewedCount((c) => c + 1);
-
     advanceDeque(updatedCards, cursor);
   }
 
@@ -2535,8 +2543,6 @@ function StudyScreen() {
     };
     cardsRef.current = updatedCards;
     setCards(updatedCards);
-
-    setReviewedCount((c) => c + 1);
 
     advanceDeque(updatedCards, cursor);
   }
@@ -3005,11 +3011,10 @@ function StudyScreen() {
       await deletePracticeEvent(drizzleDb, studyCard.practiceEventId);
     }
     sessionRef.current.answered--;
-    // Decrement reviewed count for pass/easy/hard
-    if (studyCard.rating !== "fail") {
-      sessionRef.current.correct--;
-      setReviewedCount((c) => Math.max(0, c - 1));
-    }
+    if (studyCard.rating !== "fail") sessionRef.current.correct--;
+    const word = listItemKey(studyCard.item);
+    const last = givenRef.current.findLastIndex((answer) => answer.word === word);
+    if (last >= 0) givenRef.current.splice(last, 1);
   }
 
   /**
@@ -3416,8 +3421,7 @@ function StudyScreen() {
             {pendingTimerCount} card{pendingTimerCount === 1 ? "" : "s"} waiting
           </Text>
           <Text className="text-sm text-muted-foreground text-center mb-6">
-            {reviewedCount} reviewed
-            {sessionRef.current.correct > 0 ? `, ${sessionRef.current.correct} correct` : ""}
+            {describeAnswers(givenRef.current)}
           </Text>
           <Button className="w-64 mb-3" label="Review Now" onPress={reviewPendingNow} />
           <Button
@@ -3438,6 +3442,7 @@ function StudyScreen() {
   if (sessionPhase === "done") {
     const isOfferingMore = sessionMode === "srs" && moreNewWords > 0;
     const isInOrder = sessionMode === "add_order";
+    const hasAnswered = givenRef.current.length > 0;
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     return (
@@ -3445,22 +3450,20 @@ function StudyScreen() {
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
           <Text className="text-4xl mb-4">
-            {isListFinished
-              ? "List finished!"
-              : reviewedCount > 0
-                ? "All done!"
-                : "Nothing to study!"}
+            {isListFinished ? "List finished!" : hasAnswered ? "All done!" : "Nothing to study!"}
           </Text>
           <Text className="text-lg text-muted-foreground text-center mb-2">
             {isListFinished
               ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
-              : reviewedCount > 0
-                ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"}.`
+              : hasAnswered
+                ? `You studied ${describeAnswers(givenRef.current)}.`
                 : isInOrder
                   ? "There is nothing left to ask in this list."
                   : isOfferingMore
                     ? "No cards are due, and today's new cards are done."
-                    : "No cards are due and no new cards remain."}
+                    : sessionMode === "simple_srs" && hasUnseenLeft
+                      ? "No cards are due, and the new cards of this session are done."
+                      : "No cards are due and no new cards remain."}
           </Text>
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
