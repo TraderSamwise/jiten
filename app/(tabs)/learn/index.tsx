@@ -8,6 +8,7 @@ import { Text } from "@/components/ui/text";
 import { ChevronRight, GraduationCap } from "@/lib/icons";
 import { CourseNotReady } from "@/components/CourseNotReady";
 import { useRtkPath } from "@/hooks/useRtkPath";
+import { nodeName } from "@/lib/rtk-course";
 import { useSidePadding } from "@/lib/use-container-width";
 
 /**
@@ -38,7 +39,7 @@ export default function LearnHome() {
           <View className="ml-3 flex-1">
             <Text className="text-base font-semibold text-foreground">Remembering the Kanji</Text>
             <Text className="text-xs text-muted-foreground">
-              Heisig volume 1 · 56 lessons · five frames at a time
+              2,200 kanji by their meaning, with a story for each. 56 lessons, five kanji at a time.
             </Text>
           </View>
           <ChevronRight size={20} className="text-muted-foreground" />
@@ -52,7 +53,7 @@ export default function LearnHome() {
               <View className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
             </View>
             <Text className="mt-1.5 text-xs text-muted-foreground">
-              {summary.earned} of {summary.possible} crowns
+              {summary.earned} of {summary.possible} rounds done
             </Text>
           </View>
         ) : null}
@@ -67,7 +68,11 @@ export default function LearnHome() {
         >
           <Text className="text-base font-semibold text-primary-foreground">Continue</Text>
           <Text className="text-xs text-primary-foreground/80">
-            Lesson {next.unit} · node {next.node + 1}
+            Lesson {next.unit} ·{" "}
+            {nodeName(
+              summary?.rows.find(({ unit }) => unit === next.unit),
+              next.node,
+            )}
           </Text>
         </Pressable>
       ) : null}

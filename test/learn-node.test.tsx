@@ -470,7 +470,7 @@ describe("a node's first visit", () => {
     h.crown = 0;
     render(<LearnNodeScreen />);
     await screen.findByText(/^MEET:/);
-    fireEvent.click(screen.getByLabelText("Leave node"));
+    fireEvent.click(screen.getByLabelText("Close"));
     expect(h.goBack).toHaveBeenCalled();
   });
 
@@ -763,7 +763,7 @@ describe("without the strokes tier", () => {
     fireEvent.click(screen.getByText("seen"));
 
     // The node is finished: there is no third question to wait for.
-    expect(await screen.findByText("Back to the path")).toBeTruthy();
+    expect(await screen.findByText("Back to the course")).toBeTruthy();
     expect(screen.queryByText(/^WRITE:/)).toBeNull();
   });
 });
@@ -782,7 +782,7 @@ describe("finishing a node", () => {
     fireEvent.click(screen.getByText("built"));
     fireEvent.click(screen.getByText("seen"));
 
-    expect(await screen.findByText("Crowned")).toBeTruthy();
+    expect(await screen.findByText("Round done")).toBeTruthy();
     expect(h.awardCrown).toHaveBeenCalledTimes(1);
     expect(h.awardCrown.mock.calls[0][2]).toBe(2);
     expect(h.graduateFrames).toHaveBeenCalledTimes(1);
@@ -805,12 +805,12 @@ describe("finishing a node", () => {
     fireEvent.click(screen.getByText("seen"));
 
     const again = await screen.findByText("Try again");
-    expect(screen.queryByText("Crowned")).toBeNull();
+    expect(screen.queryByText("Round done")).toBeNull();
     // A crown without its cards would leave nothing to come back for.
     expect(h.awardCrown).toHaveBeenCalledTimes(crowns);
 
     fireEvent.click(again);
-    expect(await screen.findByText("Crowned")).toBeTruthy();
+    expect(await screen.findByText("Round done")).toBeTruthy();
     expect(h.graduateFrames).toHaveBeenCalledTimes(2);
     expect(h.awardCrown).toHaveBeenCalledTimes(crowns + 1);
   });

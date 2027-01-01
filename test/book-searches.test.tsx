@@ -98,6 +98,16 @@ describe.each([
     expect(screen.queryByText(/Nothing was found/)).toBeNull();
   });
 
+  it("says to search in Japanese if somebody did not", async () => {
+    render(<Screen />);
+    search("cat");
+    await waitFor(() =>
+      expect(
+        screen.getByText(/^Nothing was found for "cat"\. .*in Japanese, such as 猫\.$/),
+      ).toBeTruthy(),
+    );
+  });
+
   it("does not say so of a search that failed", async () => {
     asked.mockRejectedValue(new Error("offline"));
     render(<Screen />);
