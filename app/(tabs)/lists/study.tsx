@@ -1666,6 +1666,9 @@ function StudyScreen() {
   // The full dictionary takes the place of the small one in the first session of a new user, which
   // goes on with the cards it has. At its end, or while it waits, the words it lacked come at once.
   const servedByRef = useRef(dictDb);
+  const haveWordsComeRef = useRef(false);
+  /** Whether the cards of the next load are a session of their own. */
+  const isNewSessionRef = useRef(false);
   useEffect(() => {
     const before = servedByRef.current;
     servedByRef.current = dictDb;
@@ -1674,10 +1677,25 @@ function StudyScreen() {
     const hadLacking = unresolvableIdsRef.current.size > 0 || unresolvableCount > 0;
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
+    haveWordsComeRef.current = hadLacking;
     if (isLoadingQueueRef.current) loadQueue();
-    else if (hadLacking && sessionPhase === "waiting") loadQueue();
-    else if (hadLacking && sessionPhase === "done") continueStudying();
+    else goOnWithNewWords();
   }, [dictDb]);
+  useEffect(goOnWithNewWords, [sessionPhase]);
+
+  /** Only at the end or while it waits. If none may be asked today, the page stays as it is. */
+  function goOnWithNewWords() {
+    if (!haveWordsComeRef.current || sessionPhase === "studying") return;
+    isNewSessionRef.current = sessionPhase === "done";
+    loadQueue();
+  }
+
+  /** The queue has cards to ask. */
+  function beginAsking() {
+    if (isNewSessionRef.current) startSession();
+    isNewSessionRef.current = false;
+    setSessionPhase("studying");
+  }
 
   // An effect, so that the queue is that of the mode and settings just saved
   // and not of the render whose button was tapped.
@@ -2027,6 +2045,7 @@ function StudyScreen() {
     // Overtaken by another load, or about to be, as another dictionary is there.
     const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
     isLoadingQueueRef.current = true;
+    haveWordsComeRef.current = false;
     clearAllTimers();
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
@@ -2070,7 +2089,7 @@ function StudyScreen() {
         setUnresolvableCount(items.length === 0 ? lacking : 0);
         if (progress) setCanStartOver(progress.isBegun);
         if (items.length === 0) setSessionPhase("done");
-        else setSessionPhase("studying");
+        else beginAsking();
       } else if (sessionMode === "simple_srs") {
         // Simple SRS mode
         {
@@ -2123,7 +2142,7 @@ function StudyScreen() {
             const seeded = refillDeque([], 0);
             setCards(seeded);
             setCursor(0);
-            setSessionPhase("studying");
+            beginAsking();
           } else {
             duePoolRef.current = [];
             newPoolRef.current = [];
@@ -2175,7 +2194,7 @@ function StudyScreen() {
           if (isStale()) return;
           setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
-            setSessionPhase("studying");
+            beginAsking();
           } else {
             setSessionPhase(awaited.length > 0 ? "waiting" : "done");
           }

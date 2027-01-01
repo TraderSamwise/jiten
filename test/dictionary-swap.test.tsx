@@ -112,11 +112,29 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(before.text).toContain(mode === "add_order" ? "1 / 3" : "0 / 3 new");
     await openFullDictionary();
     expect(page()).toEqual(before);
-    for (let i = 0; i < 30 && !(await answers()).some((row: any) => row.entry_id === 1); i++) {
-      const next = ["Continue Studying", "Review Now"].find((name) => screen.queryByText(name));
-      await press(next ? new RegExp(`^${next}`) : /^(Pass|Good)/);
-    }
+    for (let i = 0; i < 30 && !(await answers()).some((row: any) => row.entry_id === 1); i++)
+      await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
     expect((await answers()).at(-1)).toMatchObject({ entry_id: 1 });
+  });
+
+  it("keeps the page of its end if the limit of new words is used up", async () => {
+    openSmallDictionary(1);
+    await open(mode, 3);
+    const finish = async () => {
+      for (let i = 0; i < 30 && !screen.queryByText("All done!"); i++)
+        await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
+    };
+    await finish();
+    if (mode === "simple_srs") {
+      // The place of the word that could not be shown is given to another one.
+      await press(/^Continue Studying/);
+      await finish();
+    }
+    const before = text().match(/You studied \d+ cards?: \d+ answers, \d+ right\./)?.[0];
+    await openFullDictionary();
+    if (mode === "add_order") return expect(text()).toContain("1 / 1"); // it has no limit
+    expect(text()).toContain("All done!");
+    expect(before && text().includes(before)).toBe(true);
   });
 
   it("goes on by itself with such a word if it was at its end, or waited", async () => {
