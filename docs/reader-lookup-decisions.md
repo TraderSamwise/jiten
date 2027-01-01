@@ -1269,7 +1269,7 @@ In 1,158 lines of Tatoeba and the books with such a count or 何 another reading
 
 **Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.
 
-**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん. A tap on 三足 lists さんそく first, as the dictionary does. A compound that is not common is cut behind the number,
+**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん. A compound that is not common is cut behind the number,
 五頭蓋骨, 二首輪 and 三羽目板, and so is a name in 一 to 三 without its particle, 健一足が速い, as in 健一本. Where a word in kana follows without a particle and looks like 足りる or 足す, the count is lost on the page,
 三足しっかり, 三足しまった and 三足らしい; 三巻ください and 三巻くれた have the verb 巻く, as before.
 
@@ -4106,10 +4106,33 @@ words of the dictionary.
 **Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 弘賢 ひろかた and 正遠 まさとお, is answered こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
 Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji. 蘇門 does too, for the words.
 
-**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍.
+**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍. A numeral behind it is none, 関羽一人.
 
 **Rejected:** every such name where **no word begins at either of its kanji**, and every one that **stands there again nearby**. Of the places judged on the first set of books 319 of 1,213 and 291 of 1,469 were wrong in
 the Chinese works, 176 of 405 and 126 of 329 in the others, and both together 248 of 1,090 and 100 of 267. The data often has a Japanese name in the same kanji, かえ for 花栄 かえい.
+
+### A name in front of a number keeps its last kanji, 田中|一人
+
+2027-01-01, JTN-251. A tap on 中 of 田中一人 had 中一, on 藤 of 佐藤一斎 とういち, and on 生 of 柳生一刀流 only 生. Of names as long the walk takes the one that begins at the tap, and 生一 is a name of the data, though one
+that then loses to the single kanji. The page reads these places right.
+
+**The name in front comes first** (`nameBeforeNumeral`) where the answer begins inside it and has its numeral behind it, and where **more people were seen with it** than with the answer, or the text proves it a person. It is
+the name from where the kanji begin to the numeral, and nothing then begins inside it.
+
+- 中一の弟 has no name in front, and 鵜川庄三 and 平田森三 keep their given names: 川庄 and 田森 do not begin where the kanji do.
+- A word has to end in the numeral: 羽二重 stays in 黒羽二重. A name may have it in the middle, so 岡八郎, a person of the data, no longer hides 片岡 and 八郎 in 片岡八郎.
+- No name that begins or ends in a numeral is in front: 一城一兵 is two counts, and 五十 in 金五十銭 one number.
+- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. 保己一 is a given name, and stays.
+- **A numeral behind a person that the text proves does not touch it**: 関羽一人 and 柏軒七歳. But 鉄三郎 is the name in 子鉄三郎.
+
+Every name without a word of its own that stands alone in front of a numeral, 1,386 places in the books and Tatoeba, was tapped on each kanji. Both had the name in 647, and have it in 867. All 220 changes were read, and 216
+are better. Of 2,000 random taps, half of them beside a numeral, one changes, 一郎 in 田中一郎. A tap in front of a numeral asks 167 queries for 165 and takes no longer.
+
+**The reading that a count has on the page is the first on the card**: さんぞく for 三足, はっぽん for 八本 and じゅっかい for 十回, by the question the page asks (`isSaidAsCounted`). Of 1,254 counts in two kanji these three change.
+
+**Accepted:** 中平六年 and 隆安五年 are eras of China, and have the persons なかひら and たかやす; 河北 is かわきた, and 園中 そのなか. They were single kanji, and 中一.
+
+**Rejected:** the **page's reading first for every count** that has it in its entry: 一箱 いっぱこ, 三尊 さんそん and 五色 ごしょく. And **every start inside a name closed**, whatever the answer: 羽二重 is lost in 黒羽二重.
 
 ### The page reads a person without a count as a tap does
 
