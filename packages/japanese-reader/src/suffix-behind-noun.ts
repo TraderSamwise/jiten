@@ -334,8 +334,9 @@ export function readingOfRareWordHere(
 ): string | null {
   const isHere = RARE_WORDS.get(word);
   if (isHere) return isHere(before, behind) ? (word === "難し" ? "がた" : rare) : null;
-  // しょうゆ漬け, but not よく漬け、.
-  const isBehindKana = word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before) && !/^、/.test(behind);
+  // しょうゆ漬け and らっきょう漬け、, but not よく漬け、.
+  const isVerb = /(?:く|っくり)$/.test(before) && behind.startsWith("、");
+  const isBehindKana = word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before) && !isVerb;
   return ENDS_IN_NOUN.test(before) || isBehindKana ? rare : null;
 }
 
