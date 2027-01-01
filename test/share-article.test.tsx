@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import React from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractExpoPathFromURL } from "expo-router/build/fork/extractPathFromURL";
@@ -27,12 +27,18 @@ vi.mock("expo-share-extension", () => ({ openHostApp: h.openHostApp, close: () =
 vi.mock("react-native", () => ({
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ActivityIndicator: () => null,
   StyleSheet: { create: (styles: unknown) => styles },
   Platform: { OS: "ios" },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/components/ui/text", () => ({ Text: () => null }));
+vi.mock("@/components/ui/button", () => ({
+  Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button onClick={onPress}>{label}</button>
+  ),
+}));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("expo-router", () => ({
@@ -89,20 +95,25 @@ function arrive(path: string): Record<string, string> {
   );
 }
 
-/** Share it, and open the link as expo-router does. */
+const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+const importIt = () => press("Import");
+
+/** Share it, open the link as expo-router does, and agree if the app asks. */
 async function share(preprocessingResults: unknown) {
   render(<ShareExtension {...({ preprocessingResults } as any)} />);
   h.params = arrive(h.openHostApp.mock.lastCall![0]);
   render(<ImportArticleScreen />);
-  await waitFor(() =>
-    expect(h.replace.mock.calls.length + h.dispatch.mock.calls.length).toBeGreaterThan(0),
-  );
+  const isOver = () => h.replace.mock.calls.length + h.dispatch.mock.calls.length > 0;
+  await waitFor(() => expect(isOver() || !!screen.queryByText("Import")).toBe(true));
+  if (!isOver()) await importIt();
+  await waitFor(() => expect(isOver()).toBe(true));
   return h.db.getFirstAsync("SELECT * FROM books");
 }
 
 it("takes the first of each parameter that a link repeats", async () => {
   h.params = { title: ["題", "x"], content: [LONG, "x"], url: [URL_OF_PAGE, "x"] } as any;
   render(<ImportArticleScreen />);
+  await importIt();
   await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
   expect(await h.db.getFirstAsync("SELECT * FROM books")).toMatchObject({ title: "題" });
 });
@@ -178,6 +189,7 @@ describe("sharing an article", () => {
   it("takes what the extension of an older build sends", async () => {
     h.params = { title: "題", content: "本文", url: "https://example.com/" };
     render(<ImportArticleScreen />);
+    await importIt();
     await waitFor(() => expect(h.dispatch).toHaveBeenCalled());
     expect(await h.db.getFirstAsync("SELECT title, raw_content FROM books")).toEqual({
       title: "題",
@@ -235,10 +247,12 @@ describe("sharing an article", () => {
           );
         h.params = { title: "ログイン | 新聞", content: "ログイン" };
         const { rerender } = render(<ImportArticleScreen />);
+        await importIt();
         await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
 
         h.params = { title: "本物の記事", content: LONG };
         rerender(<ImportArticleScreen />);
+        await importIt();
         await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
         expect(await titles()).toEqual(["本物の記事"]);
 

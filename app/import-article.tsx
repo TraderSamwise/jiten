@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Platform, View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
@@ -91,8 +91,8 @@ function ImportArticle({ params }: { params: LinkParams }) {
       refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
     };
 
-    /** With `mayGo`, no other unsaved article goes for it. */
-    const store = async (mayGo?: string[]) => {
+    /** No other unsaved article than `mayGo` goes for it. */
+    const store = async (mayGo: string[]) => {
       const isWanted =
         !looksLikeSignInPage(data) ||
         (await confirm(
@@ -146,11 +146,6 @@ function ImportArticle({ params }: { params: LinkParams }) {
       );
     };
 
-    // Only iOS has the share extension. Anywhere else the user is asked first.
-    if (Platform.OS === "ios") {
-      store().catch(fail);
-      return;
-    }
     findPushedOutBy(userDb, data).then((pushedOut) => {
       const mayGo = pushedOut.map(({ id }) => id);
       setOffer({ article: data, pushedOut, store: () => void store(mayGo).catch(fail) });
@@ -174,9 +169,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }}>
       <ActivityIndicator size="large" />
-      <Text className="mt-4 text-muted-foreground">
-        {Platform.OS === "ios" ? "Importing article…" : "Opening article…"}
-      </Text>
+      <Text className="mt-4 text-muted-foreground">Opening article…</Text>
       {isLate && !userDb && (
         <AnnouncedText className="mt-4 text-center text-foreground">
           The article is not saved yet, as your library has not opened. If this stays so, close
