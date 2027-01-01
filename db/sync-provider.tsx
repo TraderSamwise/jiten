@@ -185,7 +185,7 @@ const SyncContext = createContext<SyncContextType>({
 
 /**
  * Two years of data took 18 seconds, on a busy disk and with every index and both repairs still to
- * be made. To start again then loses little: each step that is done stays done.
+ * be made. To start again then loses little of that: each step that is done stays done.
  */
 const LATE_AFTER_S = 30;
 

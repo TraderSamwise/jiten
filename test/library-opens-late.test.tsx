@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   reload: vi.fn(async () => {}),
   alert: vi.fn(),
   isFocused: true,
+  announce: vi.fn(),
 }));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<any>("react-native-web");
@@ -38,6 +39,7 @@ vi.mock("expo-sqlite", () => ({ openDatabaseAsync: h.openInBrowser }));
 vi.mock("expo-updates", () => ({ reloadAsync: h.reload }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: () => new Promise(() => {}) }));
 vi.mock("@/lib/backup-file", () => ({ saveBackupFile: async () => {} }));
+vi.mock("@/lib/announce", () => ({ announce: h.announce }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException() {} }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError() {} }));
@@ -57,9 +59,13 @@ import * as browser from "@/db/user-provider.web";
 function Page() {
   return <p>{phone.useUserDb() ? "the library" : "Loading..."}</p>;
 }
-const app = (userId: string, { UserDatabaseProvider } = phone as typeof phone | typeof browser) => (
+const app = (
+  userId: string,
+  { UserDatabaseProvider } = phone as typeof phone | typeof browser,
+  isConfirmed = true,
+) => (
   <UserDatabaseProvider key={userId} userId={userId}>
-    <SyncProvider userId={userId} isAccountConfirmed getToken={async () => null}>
+    <SyncProvider userId={userId} isAccountConfirmed={isConfirmed} getToken={async () => null}>
       <AccountQuestion>
         <Page />
         <LateLibraryNotice />
@@ -73,7 +79,8 @@ async function after(seconds: number) {
   for (let passed = 0; passed < seconds * 2; passed++)
     await act(() => vi.advanceTimersByTimeAsync(500));
 }
-const said = () => screen.queryByText(/It opens by itself if it still can/)?.textContent;
+const said = () =>
+  screen.queryByText(/It opens by itself if it still can|taking unusually long/)?.textContent;
 const offer = () => screen.queryByRole("button", { name: "Try again" });
 
 let raw: Database.Database;
@@ -137,7 +144,7 @@ describe("on a phone", () => {
     expect(h.alert).toHaveBeenCalledWith("Restart required", expect.stringContaining("close"));
   });
 
-  it("says so if the work of the last account does not end, in place of the banner", async () => {
+  it("says so if the work of the last account does not end, and what a restart would lose", async () => {
     holding("a long import");
     const db: { current: ReturnType<typeof phone.useUserDb> } = { current: null };
     const Saving = () => ((db.current = phone.useUserDb()), null);
@@ -152,8 +159,9 @@ describe("on a phone", () => {
     await after(2);
     expect(screen.getByText(/work of the last account/)).toBeTruthy();
     await after(30);
-    expect(said()).toBeTruthy();
-    expect(screen.queryByText(/work of the last account/)).toBeNull();
+    // Once, and with what another start would cost.
+    expect(screen.getAllByText(/work of the last account/)).toHaveLength(1);
+    expect(said()).toMatch(/not saved yet is lost/);
     letGo();
     await after(1);
     expect(screen.getByText("the library")).toBeTruthy();
@@ -171,7 +179,9 @@ describe("on a phone", () => {
     render(app("ann"));
     await after(100);
     expect(screen.getByText("Loading...")).toBeTruthy();
-    expect(said()).toMatch(/could not be opened yet: The database could not say whose data/);
+    expect(said()).toMatch(
+      /could not be opened yet: The database could not say whose data it holds\. It opens/,
+    );
     isFull = false;
     await after(61);
     expect(screen.getByText("the library")).toBeTruthy();
@@ -211,6 +221,50 @@ describe("on a phone", () => {
   });
 });
 
+it("is silent for an account that is not confirmed yet, as its pages have a library", async () => {
+  render(app("ann", phone, false));
+  await after(60);
+  expect(screen.getByText("the library")).toBeTruthy();
+  expect(said()).toBeUndefined();
+});
+
+it("waits as long again the next time", async () => {
+  raw.exec(`INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'mine', '1', '1');
+    INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')`);
+  const driver = likeOpSqlite(raw, false);
+  const gates = ["PRAGMA user_version", "PRAGMA foreign_keys = OFF"].map((text) => {
+    let open!: () => void;
+    return { text, opened: new Promise<void>((resolve) => (open = resolve)), open: () => open() };
+  });
+  const execute = async (sql: string, params?: any[]) => {
+    for (const { text, opened } of gates) if (sql.includes(text)) await opened;
+    return driver.execute(sql, params);
+  };
+  h.open.mockReturnValue({ ...driver, execute });
+  render(app("ann"));
+  await after(31);
+  expect(said()).toBeTruthy();
+  gates[0].open();
+  await after(1);
+  fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+  await after(20);
+  expect(screen.getByRole("heading").textContent).toBe("One moment");
+  expect(said()).toBeUndefined();
+  await after(11);
+  expect(said()).toBeTruthy();
+  gates[1].open();
+  await after(1);
+});
+
+it("says so in a browser whose database hangs after another tab had it", async () => {
+  h.os = "web";
+  h.openInBrowser.mockRejectedValueOnce(new Error("Access Handles cannot be created"));
+  h.openInBrowser.mockReturnValue(new Promise(() => {}));
+  render(app("local", browser));
+  await after(40);
+  expect(said()).toBeTruthy();
+});
+
 it("says so in a browser, on the page that is shown", async () => {
   h.os = "web";
   h.openInBrowser.mockReturnValue(new Promise(() => {}));
@@ -218,7 +272,10 @@ it("says so in a browser, on the page that is shown", async () => {
   await after(31);
   expect(said()).toBeTruthy();
   expect(offer()).toBeTruthy();
-  h.isFocused = false;
-  rerender(app("local", browser));
-  expect(said()).toBeUndefined();
+  for (const isFocused of [false, true, false]) {
+    h.isFocused = isFocused;
+    rerender(app("local", browser));
+    expect(!!said()).toBe(isFocused);
+  }
+  expect(h.announce).toHaveBeenCalledOnce();
 });
