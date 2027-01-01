@@ -15,9 +15,19 @@ vi.mock("react-native", async () => ({
 }));
 
 import { firstLine, installLayout, layout, shownText } from "../../../test/vertical-layout";
-import type { ReaderBookSource } from "./backend";
+import type { JapaneseReaderBackend, ReaderBookSource } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+
+const rendering = vi.hoisted(() => ({ fails: false }));
+vi.mock("@tradersamwise/jiten-reader-core", async (importActual) => {
+  const core = await importActual<typeof import("@tradersamwise/jiten-reader-core")>();
+  const bookTextToHtml: typeof core.bookTextToHtml = (...args) => {
+    if (rendering.fails) throw new Error("no room");
+    return core.bookTextToHtml(...args);
+  };
+  return { ...core, bookTextToHtml };
+});
 
 const NO_LEVELS = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
 const SETTINGS: JapaneseReaderSettings = {
@@ -59,7 +69,13 @@ const app = AppState as unknown as { _simulateChange: (to: string) => void; _res
 
 const undo: (() => void)[] = [];
 
-async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = false } = {}) {
+async function open(
+  row: Partial<ReaderBookRecord> = {},
+  {
+    pageAnimations = false,
+    backend = BACKEND,
+  }: { pageAnimations?: boolean; backend?: JapaneseReaderBackend } = {},
+) {
   const rawContent = row.rawContent ?? MODEL_BOOK;
   const book: ReaderBookRecord = {
     id: "b1",
@@ -94,7 +110,7 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       useJapaneseReader({
         bookId: "b1",
         bookSource: source,
-        backend: BACKEND,
+        backend,
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
@@ -242,6 +258,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** At the end of the book it can be pressed, and says so. */
+const isNextOff = () =>
+  document.querySelector("#btn-next")!.matches(":disabled, [aria-disabled=true]");
+
 const BOOKS = [
   ["with a text model", MODEL_BOOK],
   ["given to the page whole", RUBY_BOOK],
@@ -282,6 +302,89 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     },
   );
 
+  test("tells of each try to turn past the last page, and of no turn before it", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 2 - LINE });
+    const times = () => reader.hook.result.current.timesPastEnd;
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
+      reader.next();
+      await reader.settle();
+      expect(times()).toBe(0);
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    reader.next();
+    await reader.settle();
+    expect(times()).toBe(1);
+    await act(async () => document.getElementById("btn-next")!.click());
+    await reader.settle();
+    expect(times()).toBe(2);
+    expect(shownText()).toContain(TEXT.at(-1));
+  });
+
+  test("offers the way back from a jump until three pages were turned since", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const { result } = reader.hook;
+    const jump = async (percent: number) => {
+      await act(() => result.current.jumpToPercent(percent));
+      await reader.settle();
+    };
+    expect(result.current.wayBack).toBeNull();
+    await jump(30);
+    const percent = ((700 / TEXT.length) * 100).toFixed(1);
+    expect(result.current.wayBack).toBe(percent);
+    await jump(60);
+    reader.next();
+    await reader.settle();
+    reader.back();
+    await reader.settle();
+    expect(result.current.wayBack).toBe(percent);
+    await act(() => result.current.goWayBack());
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(700);
+    expect(result.current.wayBack).toBeNull();
+
+    await jump(30);
+    for (let turned = 1; turned <= 3; turned++) {
+      reader.next();
+      await reader.settle();
+      expect(result.current.wayBack).toBe(turned < 3 ? percent : null);
+    }
+    await reader.close();
+  });
+
+  test("the word at the end goes as soon as the page is another", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const { result } = reader.hook;
+    reader.next();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBeGreaterThan(0);
+    expect(new Set(reader.saves.map((save) => save.charOffset))).toEqual(
+      new Set([TEXT.length - PAGE]),
+    );
+    reader.back();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBe(0);
+  });
+
+  test("a try to go on finishes a book that was opened at its end", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE, readComplete: false });
+    reader.next();
+    await reader.settle();
+    expect(reader.saves.at(-1)).toMatchObject({ readComplete: true });
+  });
+
+  test("a finished book is finished again on the way back from a jump", async () => {
+    // Finished on a larger screen, where the end was on this page.
+    const charOffset = TEXT.length - PAGE * 2;
+    const reader = await open({ rawContent, charOffset, readComplete: true });
+    for (const percent of [100, 30]) {
+      await act(() => reader.hook.result.current.jumpToPercent(percent));
+      await reader.settle();
+    }
+    await act(() => reader.hook.result.current.goWayBack());
+    await reader.settle();
+    expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
+  });
+
   test("the first page is the first one, however it was reached", async () => {
     const reader = await open({ rawContent, charOffset: 0 });
     reader.back();
@@ -308,11 +411,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     "1: is finished by turning pages to its end, from line %i",
     async (line) => {
       const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 4 + LINE * line });
-      for (
-        let i = 0;
-        i < 4 && !document.querySelector<HTMLButtonElement>("#btn-next")!.disabled;
-        i++
-      ) {
+      for (let i = 0; i < 4 && !isNextOff(); i++) {
         document.getElementById("btn-next")!.click();
         await reader.settle();
       }
@@ -440,7 +539,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     for (let i = 0; i < 4; i++) reader.next();
     await reader.settle();
     expect(shownText()).toContain(TEXT[LINE * 12 - 1]);
-    expect(document.querySelector<HTMLButtonElement>("#btn-next")!.disabled).toBe(true);
+    expect(isNextOff()).toBe(true);
   });
 
   test("7: a page turned before a reload is laid out turns from where it goes", async () => {
@@ -676,6 +775,151 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test("the button for the next page tells of the end wherever the book was opened", async () => {
+  const button = () => document.querySelector<HTMLButtonElement>("#btn-next")!;
+  for (let before = PAGE; before <= PAGE * 10; before += LINE) {
+    const reader = await open({ charOffset: TEXT.length - before });
+    for (let i = 0; i < 12 && !isNextOff(); i++) {
+      button().click();
+      await reader.settle();
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    expect({ before, isOff: button().disabled }).toEqual({ before, isOff: false });
+    button().click();
+    await reader.settle();
+    expect(reader.hook.result.current.timesPastEnd).toBeGreaterThan(0);
+    await reader.close();
+  }
+});
+
+test("a way back that is overtaken by a jump that fails is still there", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  await act(async () => {
+    const back = result.current.goWayBack();
+    rendering.fails = true;
+    await Promise.allSettled([back, result.current.jumpToPercent(60)]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(280);
+  expect(result.current.wayBack).toBe("50.0");
+  await reader.close();
+});
+
+test("a way back that a repaint overtakes is gone once the page is there", async () => {
+  /** The questions to the dictionary that wait, in their order, or null while none has to. */
+  let waiting: (() => void)[] | null = null;
+  const ask = async <T,>(answer: T) => {
+    const queue = waiting;
+    if (queue) await new Promise<void>((resolve) => queue.push(resolve));
+    return answer;
+  };
+  const db = { getAllAsync: () => ask([]), getFirstAsync: () => ask(null) };
+  const backend = { dictDb: db, extendedDb: db } as unknown as JapaneseReaderBackend;
+  const reader = await open({ charOffset: 700 }, { backend });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  const queue: (() => void)[] = (waiting = []);
+  let back: Promise<void> | undefined;
+  // Still being rendered as the readings change, which takes longer.
+  act(() => void (back = result.current.goWayBack()));
+  reader.repaint();
+  await reader.think();
+  expect(queue.length).toBeGreaterThan(0);
+  while (queue.length > 0) {
+    queue.shift()!();
+    await reader.think();
+  }
+  waiting = null;
+  await act(() => back!);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("a way back that fails is gone if the jump before it never landed", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  // To a place that is rendered anew.
+  for (let turned = 0; turned < 2; turned++) {
+    reader.next();
+    await reader.settle();
+  }
+  let jump: Promise<void> | undefined;
+  act(() => void (jump = result.current.jumpToPercent(5)));
+  rendering.fails = true;
+  await act(async () => {
+    await expect(result.current.goWayBack()).rejects.toThrow("no room");
+    await jump;
+  });
+  rendering.fails = false;
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("of two jumps at once, the second fails: the page has not moved, and there is no way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(async () => {
+    const first = result.current.jumpToPercent(20);
+    rendering.fails = true;
+    const second = expect(result.current.jumpToPercent(60)).rejects.toThrow("no room");
+    await Promise.allSettled([first, second]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("back and on again at the end, before the page has moved, is at the end", async () => {
+  const charOffset = TEXT.length - PAGE;
+  const reader = await open({ charOffset }, { pageAnimations: true });
+  reader.back();
+  reader.next();
+  await reader.settle();
+  await reader.animate(600);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(charOffset);
+  expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
+});
+
+test("a jump that fails changes nothing about the way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  const turn = async () => {
+    reader.next();
+    await reader.settle();
+  };
+  const go = async (jump: () => Promise<void>, fails = false) => {
+    rendering.fails = fails;
+    await act(() => (fails ? expect(jump()).rejects.toThrow("no room") : jump()));
+    rendering.fails = false;
+    await reader.settle();
+  };
+  await go(() => result.current.jumpToPercent(20), true);
+  expect(result.current.wayBack).toBeNull();
+  await turn();
+  await turn();
+  await go(() => result.current.jumpToPercent(20));
+  const wayBack = result.current.wayBack;
+  expect(wayBack).toBe(((770 / TEXT.length) * 100).toFixed(1));
+  await go(() => result.current.goWayBack(), true);
+  expect(result.current.wayBack).toBe(wayBack);
+  await go(() => result.current.goWayBack());
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
 test("a download that ends in blank lines ends on the page with its last text", async () => {
   // As it was stored: the line breaks after the text are counted.
   const book = {
@@ -689,7 +933,7 @@ test("a download that ends in blank lines ends on the page with its last text", 
       charOffset: TEXT.length - PAGE * 2 - LINE * line,
     });
     const next = document.querySelector<HTMLButtonElement>("#btn-next")!;
-    for (let i = 0; i < 9 && !next.disabled; i++) {
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
       expect(shownText()).not.toContain(TEXT.at(-1));
       next.click();
       await reader.settle();

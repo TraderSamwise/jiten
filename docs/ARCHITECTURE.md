@@ -454,6 +454,12 @@ For the same reason opening a book does not date its row: a tab that the browser
 
 A text that is all on the page it opens at is the exception, as finishing it takes no page turn: that is dated, so that the other devices hear of it. If a smaller screen had a later place in it, that place goes back to the start.
 
+#### Jumps, and the end of a book
+
+- **The way back from a jump.** The slider goes by whole percents, which are 3,400 letters of a long novel, so also a touch that was not meant loses the place. `jumpToPercent()` keeps the place that it leaves, and the foot of the page offers it (`WayBack` in `app/(tabs)/reader/[bookId].tsx`), until three pages were turned since (`TURNS_TO_READ_ON`), where quick turns that overtake each other count as one, or until the page is at that place again. A jump that fails leaves it as it was, and it is announced as it comes up. Of several jumps in a row it is the first one's place. It is kept in memory only: where the jump went is saved as the place at once, and a book that is closed there has no way back.
+- **The end.** `nextPage()` in the web view tells of each try to turn past the last page (`pastEnd`), by a swipe, a key or the button, once the turn to it is over. The app then says "End of the book" over the page, for three seconds or until the place is another, and to a screen reader. So the button for the next page can still be pressed there (`aria-disabled`, and as pale as when it is off). Not while more of the book, or a jump, is still on its way.
+- **100 percent** in the library and on the slider is only for a book whose last page was reached (`read_complete`). Short of it they say 99 at most.
+
 #### The letter size (`db/letter-sizes.ts`)
 
 The size is in the row of the book, and there the newest row wins with all that it has. So a size chosen on a device that had not synced for a while used to take the place back to where that device had last seen it. Now a new size does not date the row. `saveLetterSize()` notes it in `sync_meta` (`letter_size:<id>`), and the next sync puts it on top of the newest version of the book, 1 ms later. `db/letter-sizes.test.ts` and `test/book-place-and-letter-size.test.tsx` cover what follows.
