@@ -3,8 +3,8 @@ import type { SrsCardRow } from "@/db/types";
 import { SIMPLE_SRS_REQUIRED_CORRECT } from "@/stores/simple-srs";
 import { createNewCard, Rating, reviewCard } from "@/stores/srs";
 
-/** "chosen" are those of Smart Review and Marked for Review, which the learner knows already. */
-type Kind = "due" | "new" | "chosen";
+/** "studied" are all of a list in order, and "chosen" those of Smart Review and Marked for Review, which the learner knows already. */
+type Kind = "due" | "new" | "chosen" | "studied";
 
 /** The cards a session counts, by id, and how many right answers each needs. */
 export type SessionCards = Map<string, { kind: Kind; atStart: number; left: number }>;
@@ -59,6 +59,13 @@ export interface SessionProgress {
   isDueDone: boolean;
   percent: number;
 }
+
+/** Of a list studied in order the whole list counts, as on its own page. */
+export const sumUpOrder = (done: number, all: number): SessionProgress => ({
+  parts: [{ kind: "studied", done, all }],
+  isDueDone: false,
+  percent: all > 0 ? (done / all) * 100 : 0,
+});
 
 export function sumUpSession(cards: SessionCards): SessionProgress {
   const all = [...cards.values()];

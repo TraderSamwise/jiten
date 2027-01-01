@@ -2098,6 +2098,8 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   - The new pool is capped at `lists.new_per_session` (default 10), read from the row
     inside `loadQueue`, less the unseen cards this session has already answered — so
     "Continue Studying" tops the session up to the cap rather than granting another one.
+    "Study 10 more new cards" at the end does grant one: it clears what the session counted, as
+    opening the list again does, and nothing of a schedule is different
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
     session that runs over it gets the new day's cards
@@ -2133,6 +2135,11 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
     where it was
   - The bar and the number of due cards turn green once those are done, also while new ones are left
+- **The top of a session in order** is "40 / 200 studied": the words of the list that were passed, as
+  "Studied" in its statistics and what "Study (160 left)" leaves. A failed word counts once it is passed
+- **The end of a session** has "Continue Studying" only while there is something to ask
+  (`hasMoreToAsk()`), such as failed cards beyond the cap. It looks again when the page or the app comes
+  back, after a sync and as a study day begins
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.
