@@ -32,6 +32,7 @@ import { parseListImport, importListToDb } from "@/lib/list-transfer";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { PreparingLists } from "@/components/BuiltInLists";
 import { useBuiltInLists } from "@/hooks/useBuiltInLists";
+import { useDueCounts } from "@/hooks/useDueCounts";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
@@ -43,6 +44,7 @@ export default function ListsIndexScreen() {
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
   const lists = useListsStore((s) => s.lists);
+  const { dueIn, hasFailed: isDueUnknown } = useDueCounts();
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -293,6 +295,7 @@ export default function ListsIndexScreen() {
 
   function renderListCard(item: WordList) {
     const open = () => router.push(`/lists/${item.id}`);
+    const due = dueIn.get(item.id) ?? 0;
     const card = (
       <PressableCard className="mb-2" pressedBy="pointer" onPress={open}>
         {renamingId === item.id ? (
@@ -309,12 +312,21 @@ export default function ListsIndexScreen() {
             selectTextOnFocus
           />
         ) : (
-          <Pressable pressedBy="keys" className="active:opacity-80" onPress={open}>
+          <Pressable
+            pressedBy="keys"
+            className="active:opacity-80"
+            onPress={open}
+            accessibilityLabel={due > 0 ? `${item.name}, ${due} due` : undefined}
+          >
             <CardTitle>{item.name}</CardTitle>
           </Pressable>
         )}
-        <View className="flex-row items-center justify-between">
-          <CardDescription>{describeCount(item.entryCount ?? 0, item.kanjiCount)}</CardDescription>
+        <View className="flex-row items-center gap-3">
+          <CardDescription className="flex-1">
+            {describeCount(item.entryCount ?? 0, item.kanjiCount)}
+          </CardDescription>
+          {/* A screen reader has it with the name. */}
+          {due > 0 && <CardDescription aria-hidden>{`${due} due`}</CardDescription>}
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
@@ -416,6 +428,12 @@ export default function ListsIndexScreen() {
               No lists yet. Create one to start collecting words.
             </Text>
           </View>
+        )}
+
+        {isDueUnknown && (
+          <Text className="mb-2 text-sm text-muted-foreground">
+            The due cards could not be counted.
+          </Text>
         )}
 
         {customLists.map(renderListCard)}

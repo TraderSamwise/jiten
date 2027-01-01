@@ -15,9 +15,11 @@ const h = vi.hoisted(() => ({
   choose: null as ((choice: string) => void) | null,
 }));
 
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    AppState,
     View: Box,
     ScrollView: ({
       children,
