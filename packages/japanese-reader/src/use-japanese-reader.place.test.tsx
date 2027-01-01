@@ -1304,6 +1304,36 @@ describe("a novel in pieces, with readings of its own", () => {
   }
   const loaded = () => document.getElementById("page")!.textContent!.length;
 
+  /** A dictionary with WORD alone, which is saved. */
+  function withWordSaved(): JapaneseReaderBackend {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
+      CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER, tags TEXT);
+      CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
+      CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
+      CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
+      INSERT INTO entries VALUES (1, 1, 3);
+      INSERT INTO kanji VALUES (1, 1, '${WORD}', 1, NULL);
+      INSERT INTO kana VALUES (1, 1, 'やまいぬ');
+      INSERT INTO senses VALUES (1, 1, '["n"]', NULL);
+    `);
+    const dictDb: ReaderSqlDb = {
+      getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        db.prepare(sql).all(...params) as T[],
+      getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        (db.prepare(sql).get(...params) as T) ?? null,
+    };
+    return { dictDb, bookmarks: { version: "1", hasEntryId: (id) => id === 1 } };
+  }
+  /** That WORD is marked wherever it is on the page, and nothing else. */
+  function expectMarksOnWord() {
+    const page = document.getElementById("page")!;
+    const marked = [...page.querySelectorAll(".bookmarked-word")].map((each) => each.textContent);
+    expect(marked.length).toBeGreaterThan(3);
+    expect(marked).toEqual(Array(page.textContent!.split(WORD).length - 1).fill(WORD));
+  }
+
   test.each([7, 10, 16])(
     "has each line once, read to its end and back at size %i",
     async (size) => {
@@ -1392,28 +1422,7 @@ describe("a novel in pieces, with readings of its own", () => {
   });
 
   test("a tap, a drag and a mark are on the right characters, pieces further on", async () => {
-    const db = new Database(":memory:");
-    db.exec(`
-      CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
-      CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER, tags TEXT);
-      CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
-      CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
-      CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
-      INSERT INTO entries VALUES (1, 1, 3);
-      INSERT INTO kanji VALUES (1, 1, '${WORD}', 1, NULL);
-      INSERT INTO kana VALUES (1, 1, 'やまいぬ');
-      INSERT INTO senses VALUES (1, 1, '["n"]', NULL);
-    `);
-    const dictDb: ReaderSqlDb = {
-      getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
-        db.prepare(sql).all(...params) as T[],
-      getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
-        (db.prepare(sql).get(...params) as T) ?? null,
-    };
-    const reader = await openNovel({
-      dictDb,
-      bookmarks: { version: "1", hasEntryId: (id) => id === 1 },
-    });
+    const reader = await openNovel(withWordSaved());
     const first = loaded();
     for (let pieces = 1, before = first; pieces < 5; before = loaded()) {
       reader.next();
@@ -1468,10 +1477,317 @@ describe("a novel in pieces, with readings of its own", () => {
     }
     expect(Math.min(tried.taps, tried.drags)).toBeGreaterThan(2);
 
-    const marked = [...page.querySelectorAll(".bookmarked-word")].map((each) => each.textContent);
-    expect(marked.length).toBeGreaterThan(3);
-    expect(marked).toEqual(Array(page.textContent!.split(WORD).length - 1).fill(WORD));
+    expectMarksOnWord();
     await reader.close();
-    db.close();
+  });
+
+  describe("lets go of pages that were read long ago", () => {
+    /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
+    async function read(
+      reader: Awaited<ReturnType<typeof open>>,
+      turn: "next" | "back",
+      count = 1,
+    ) {
+      const pages = [];
+      for (let turned = 0; turned < count; turned++) {
+        reader[turn]();
+        await reader.settle();
+        const shown = shownText();
+        pages.push(kanjiOf(shown));
+        await reader.animate(1);
+        await reader.settle();
+        expect(shownText()).toBe(shown);
+      }
+      return pages;
+    }
+    const BOOKS_TO_READ = [
+      ["with readings of its own", NOVEL, "aozora"],
+      ["without", COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n"), "import"],
+      // Such a paragraph is cut between its sentences, and each part has lines of its own.
+      [
+        "with long paragraphs",
+        [...kanjiOf(COUNTED)]
+          .map(
+            (char, i) => char + (i % 29 === 9 || i % 31 === 0 ? "。" : "") + (i % 2200 ? "" : "\n"),
+          )
+          .join(""),
+        "import",
+      ],
+    ] as const;
+
+    test.each(BOOKS_TO_READ)(
+      "and has them again as one turns back: a book %s",
+      async (_, rawContent, source) => {
+        const reader = await open({ rawContent, source, totalChars: 0 });
+        const first = kanjiOf(shownText());
+        let most = 0;
+        const there = [first];
+        for (let turned = 0; turned < 90; turned++) {
+          there.push(...(await read(reader, "next")));
+          most = Math.max(most, loaded());
+        }
+        expect(there.join("")).toBe(
+          kanjiOf(rawContent.replace(/<rt>.*?<\/rt>|<[^>]*>/g, "")).slice(0, there.join("").length),
+        );
+        // 40 pages of up to 35 characters, and what is loaded ahead.
+        expect(most).toBeLessThan(40 * 35 + 400);
+        const back = await read(reader, "back", 90);
+        expect(back.reverse()).toEqual(there.slice(0, -1));
+        // A line break can come before the first character that shows.
+        expect((await reader.close()).charOffset).toBeLessThan(2);
+      },
+    );
+
+    test.each(BOOKS_TO_READ)(
+      "and has the way back to a place behind which they went: a book %s",
+      async (_, rawContent, source) => {
+        const reader = await open({ rawContent, source, totalChars: 0 });
+        const { result } = reader.hook;
+        const all = kanjiOf(rawContent.replace(/<rt>.*?<\/rt>|<[^>]*>/g, ""));
+        let there = kanjiOf(shownText());
+        for (const page of await read(reader, "next", 60)) there += page;
+        expect(all.startsWith(there)).toBe(true);
+        const left = kanjiOf(shownText())[0];
+        expect(document.getElementById("page")!.textContent).not.toContain(all[0]);
+
+        await reader.jump(95);
+        await reader.settle();
+        await read(reader, "next");
+        await act(() => result.current.goWayBack());
+        await reader.settle();
+        // In a long paragraph, which is cut in other places now, a line can begin elsewhere.
+        expect(firstLine()).toContain(left);
+        const here = kanjiOf(shownText());
+
+        // And all that went is there again, in both directions.
+        const back = await read(reader, "back", 50);
+        const text = back.reverse().join("");
+        expect(text.length).toBeGreaterThan(600);
+        expect(all).toContain(text + here);
+        const on = (await read(reader, "next", 55)).join("");
+        expect(all).toContain(on);
+        expect(on).toContain(left);
+        await reader.close();
+      },
+    );
+
+    test("and has them in time as one leafs back fast, and it takes them a while", async () => {
+      const reader = await openNovel();
+      const there = [kanjiOf(shownText()), ...(await read(reader, "next", 90))];
+      const view = reader.hook.result.current.readerViewRef.current!;
+      const { postMessage } = view;
+      view.postMessage = (raw: string) => {
+        if (raw.includes("setPrevContent")) setTimeout(() => postMessage(raw), 900);
+        else postMessage(raw);
+      };
+      const back = [];
+      for (let turned = 0; turned < 90; turned++) {
+        back.push(...(await read(reader, "back")));
+        await reader.animate(299);
+        await reader.settle();
+      }
+      expect(back.reverse()).toEqual(there.slice(0, -1));
+      await reader.close();
+    });
+
+    /** How many nodes the page goes through after each of `count` turns, to see what can go. */
+    async function nodesSeen(reader: Awaited<ReturnType<typeof open>>, count: number) {
+      const walk = vi.spyOn(TreeWalker.prototype, "nextNode");
+      const seen = [];
+      for (let turned = 0; turned < count; turned++) {
+        reader.next();
+        await reader.settle();
+        walk.mockClear();
+        await reader.animate(1);
+        // The layout that stands in for a browser's goes through all there is.
+        const own = (walk.mock.contexts as TreeWalker[]).filter(
+          ({ whatToShow }) => whatToShow !== NodeFilter.SHOW_ALL,
+        );
+        seen.push(own.length);
+      }
+      walk.mockRestore();
+      return seen;
+    }
+
+    test("and keeps them where the page has other characters than were counted, and counts once", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      await read(reader, "next", 10);
+      state.pageEl!.querySelector("br")!.after("犬");
+      const at = state.sliceCharOffset;
+      const seen = await nodesSeen(reader, 60);
+      expect(state.sliceCharOffset).toBe(at);
+      expect(seen.filter((nodes) => nodes > 0)).toHaveLength(1);
+      // What is sent anew is counted anew.
+      await act(async () => reader.repaint());
+      await reader.settle();
+      await read(reader, "next", 50);
+      expect(state.sliceCharOffset).toBeGreaterThan(at);
+      await reader.close();
+    });
+
+    test("and of those before a paragraph that is longer than all that stays, which costs no more", async () => {
+      const lines = NOVEL.split("<br />\n");
+      const long = lines
+        .slice(40)
+        .join("")
+        .replace(/<(?!\/?r)[^>]*>/g, "");
+      const rawContent = [...lines.slice(0, 40), long].join("<br />\n");
+      const reader = await open({ rawContent, source: "aozora", totalChars: 0 });
+      await read(reader, "next", 80);
+      const page = document.getElementById("page")!;
+      const shownIn = (html: string) => kanjiOf(html.replace(/<rt>.*?<\/rt>|<[^>]*>/g, ""));
+      const shown = shownIn(page.innerHTML);
+      expect(shown.endsWith(shownIn(long))).toBe(true);
+      // Its own piece begins up to three pages before it.
+      expect(shown.length - shownIn(long).length).toBeLessThan(3 * 36);
+      expect(Math.max(...(await nodesSeen(reader, 10)))).toBeLessThan(10);
+      await reader.close();
+    });
+
+    test("and sends what is before them, though that was on its way as they went", async () => {
+      let held: Promise<void> | undefined;
+      const answer = async () => {
+        const wait = held;
+        held = undefined;
+        await wait;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const [, rawContent, source] = BOOKS_TO_READ[1];
+      const reader = await open({ rawContent, source, totalChars: 0 }, { backend: { dictDb } });
+      await reader.jump(50);
+      // With readings, which the dictionary is asked for.
+      await act(async () => reader.repaint());
+      await reader.settle();
+      const { state } = await import("../../reader-webview/src/state");
+      const at = state.sliceCharOffset;
+      let arrive = () => {};
+      held = new Promise((resolve) => (arrive = resolve));
+      while (held) await read(reader, "back");
+      while (state.sliceCharOffset === at) await read(reader, "next");
+      arrive();
+      await reader.settle();
+      while (!state.btnPrev!.disabled) await read(reader, "back");
+      expect(state.sliceCharOffset).toBe(0);
+      await reader.close();
+    });
+
+    test("but not of the last twenty, which are there without being sent again", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      const behind = [];
+      for (let turned = 0; turned < 80; turned++) {
+        await read(reader, "next");
+        behind.push(-state.pageEl!.scrollLeft / state.columnWidth);
+      }
+      expect(Math.max(...behind)).toBeLessThan(41);
+      expect(Math.min(...behind.slice(20))).toBeGreaterThanOrEqual(20);
+      const before = loaded();
+      await read(reader, "back", 17);
+      expect(loaded()).toBe(before);
+      await reader.close();
+    });
+
+    test("and marks the words on those that come again, where a tap finds its place", async () => {
+      const reader = await openNovel(withWordSaved());
+      await read(reader, "next", 70);
+      expectMarksOnWord();
+      await read(reader, "back", 60);
+      expectMarksOnWord();
+      const { placeOfChar } = await import("../../reader-webview/src/text");
+      const page = document.getElementById("page")!.cloneNode(true) as HTMLElement;
+      page.querySelectorAll("rt, rp").forEach((each) => each.remove());
+      for (const [i, char] of [...page.textContent!].entries())
+        if (isThereOnce(char)) expect(placeOfChar(i)).toBe(COUNTED.indexOf(char));
+      await reader.close();
+    });
+
+    test("and not during a drag", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { state } = await import("../../reader-webview/src/state");
+      const at = loaded();
+      reader.next();
+      await reader.settle();
+      state.dragMode = "selecting";
+      await reader.animate(1);
+      expect(loaded()).toBeGreaterThanOrEqual(at);
+      state.dragMode = "idle";
+      await read(reader, "next");
+      expect(loaded()).toBeLessThan(at);
+      await reader.close();
+    });
+
+    test("and not as the next page is being turned already", async () => {
+      const reader = await open(
+        { rawContent: NOVEL, source: "aozora", totalChars: 0 },
+        { pageAnimations: true },
+      );
+      const turn = async () => {
+        reader.next();
+        await reader.settle();
+        await reader.animate(300);
+        await reader.settle();
+      };
+      for (let turned = 0; turned < 39; turned++) await turn();
+      const { state } = await import("../../reader-webview/src/state");
+      const at = state.sliceCharOffset;
+      const { ReactNativeWebView: hears } = window as unknown as {
+        ReactNativeWebView: { postMessage: (raw: string) => void };
+      };
+      const { postMessage } = hears;
+      let isTurned = false;
+      hears.postMessage = (raw) => {
+        postMessage(raw);
+        if (isTurned || !raw.includes("pageRendered")) return;
+        isTurned = true;
+        reader.next();
+      };
+      reader.next();
+      await reader.settle();
+      // The first turn has ended, and the second has not.
+      await reader.animate(240);
+      expect(isTurned).toBe(true);
+      expect(state.sliceCharOffset).toBe(at);
+      await reader.settle();
+      await reader.animate(300);
+      expect(state.sliceCharOffset).toBeGreaterThan(at);
+      await reader.close();
+    });
+
+    test("and not while a selection has shifted the page", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { state } = await import("../../reader-webview/src/state");
+      const { expandPageForHighlight } = await import("../../reader-webview/src/pagination");
+      const at = state.sliceCharOffset;
+      reader.next();
+      await reader.settle();
+      state.pageEl!.scrollTo = (({ left }: ScrollToOptions) =>
+        (state.pageEl!.scrollLeft = left!)) as Element["scrollTo"];
+      expandPageForHighlight();
+      expect(state.shiftOffset).not.toBe(0);
+      await reader.animate(0);
+      expect(state.sliceCharOffset).toBe(at);
+      await reader.close();
+    });
+
+    test("and not while a word is highlighted", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { applyHighlight, clearHighlight } = await import("../../reader-webview/src/highlight");
+      const { state } = await import("../../reader-webview/src/state");
+      const at = loaded();
+      state.lastTapCharOffset = state.sliceCharOffset + 5;
+      applyHighlight(0, 2);
+      await read(reader, "next", 5);
+      expect(loaded()).toBeGreaterThanOrEqual(at);
+      expect(document.querySelector(".highlight")).not.toBeNull();
+      clearHighlight();
+      await read(reader, "next");
+      expect(loaded()).toBeLessThan(at);
+      await reader.close();
+    });
   });
 });

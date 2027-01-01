@@ -47,6 +47,7 @@ vi.mock("react-native", async () => {
         return { cancel() {} };
       },
     },
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("react-native-reanimated", () => ({
@@ -283,4 +284,12 @@ it("counts the due cards again when someone without an account pulls the page do
   fireEvent.click(screen.getByText("refresh"));
   await settle();
   expect(screen.queryByText("1 due")).toBeNull();
+});
+
+it("says that the lists are not open if one is to be imported meanwhile", async () => {
+  cleanup();
+  h.userDb = null as unknown as WrappedUserDb;
+  render(<ListsIndexScreen />);
+  fireEvent.click(screen.getByText("Import"));
+  expect(alerts).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/lists are not open/));
 });

@@ -35,6 +35,7 @@ vi.mock("react-native", async () => {
     Text: box,
     Switch: nothing,
     ActivityIndicator: nothing,
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 
@@ -65,6 +66,23 @@ loader._load = (request, ...rest) => {
   return load(request, ...rest);
 };
 
+vi.mock("@/components/ErrorScreen", async () => {
+  const React = await import("react");
+  const button = ({ label, onPress }: Props) =>
+    React.createElement("button", { onClick: onPress }, label);
+  return {
+    checkForUpdates() {},
+    ErrorScreen: ({ title, primaryAction, secondaryAction }: Props) =>
+      React.createElement(
+        "div",
+        null,
+        title,
+        button(primaryAction),
+        secondaryAction && button(secondaryAction),
+      ),
+  };
+});
+vi.mock("@/components/DbRecoveryScreen", () => ({ DbRecoveryScreen: () => "Database Error" }));
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/auth", () => ({
@@ -132,6 +150,7 @@ import {
 } from "@/db/dict-download";
 import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
+import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { useFlagsStore } from "@/stores/flags";
 import { device, fileSystem, sqlite } from "./native-files";
 
@@ -156,6 +175,17 @@ function databaseBytes(label: string): Buffer {
   const bytes = fs.readFileSync(file);
   fs.rmSync(file);
   return bytes;
+}
+
+/** As whole as the header says, and opens, but what is in a table is lost, or what tables there are. */
+function damagedBytes(what: "table" | "schema" = "table"): Buffer {
+  const bytes = databaseBytes("damaged");
+  if (what === "schema") {
+    const at = bytes.indexOf("CREATE TABLE word");
+    return bytes.fill("?", at, at + 12);
+  }
+  const pageSize = bytes.readUInt16BE(16);
+  return bytes.fill(0xff, pageSize, 2 * pageSize);
 }
 
 const FILES = {
@@ -201,6 +231,23 @@ const start = (children?: React.ReactNode) =>
       <Probe>{children}</Probe>
     </DatabaseProvider>,
   );
+/** The app with a dictionary that is damaged, and a page that asks it for a word. */
+async function askDamaged() {
+  vi.stubGlobal("ErrorUtils", { setGlobalHandler() {} });
+  render(
+    <GlobalErrorHandler>
+      <DatabaseProvider>
+        <Probe>the page</Probe>
+      </DatabaseProvider>
+    </GlobalErrorHandler>,
+  );
+  const ask = async () => {
+    await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+    await act(() => shown.current.dictDb!.getAllAsync("SELECT label FROM word").catch(() => {}));
+  };
+  await ask();
+  return ask;
+}
 /** A while, and until the browser's database has had nothing to do for some turns. */
 const settle = () =>
   act(async () => {
@@ -1594,6 +1641,48 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     });
   });
 
+  describe("a damaged dictionary", () => {
+    beforeEach(() => {
+      fs.writeFileSync(path.join(sqliteDir(), "dictionary-full.db"), damagedBytes());
+      fs.writeFileSync(path.join(sqliteDir(), "user.db"), "the user's");
+    });
+    const load = async () => {
+      fireEvent.click(screen.getByText("Load the dictionary again"));
+      await waitFor(() => expect(device.reloads + device.alerts.length).toBe(1));
+    };
+
+    it("is told of, and loaded again without touching the user's database", async () => {
+      await askDamaged();
+      expect(screen.getByText("The dictionary is damaged")).toBeTruthy();
+      expect(screen.queryByText("Database Error")).toBeNull();
+      await load();
+      expect(fs.readdirSync(sqliteDir())).toEqual(["user.db"]);
+      expect(fs.readFileSync(path.join(sqliteDir(), "user.db"), "utf8")).toBe("the user's");
+      expect([device.reloads, device.alerts]).toEqual([1, []]);
+    });
+
+    it("stays as long as no other can be loaded", async () => {
+      await askDamaged();
+      vi.stubGlobal("fetch", async () => Response.error());
+      await load();
+      expect(device.alerts).toEqual([expect.stringMatching(/^Nothing was deleted: .*connection/)]);
+      expect(fs.readdirSync(sqliteDir())).toContain("dictionary-full.db");
+    });
+
+    it("is told of too if its schema is what is damaged", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), "dictionary-full.db"), damagedBytes("schema"));
+      await askDamaged();
+      expect(screen.getByText("The dictionary is damaged")).toBeTruthy();
+    });
+
+    it("is told of once to whoever goes on with it", async () => {
+      const ask = await askDamaged();
+      fireEvent.click(screen.getByText("Not now"));
+      await ask();
+      expect(screen.getByText("the page")).toBeTruthy();
+    });
+  });
+
   describe("a run that cannot find out what is there", () => {
     /** What cannot be read now, and for how many times. */
     let refused: Record<string, number>;
@@ -2501,6 +2590,14 @@ describe("in a browser", () => {
       await waitFor(() => expect(jobs().audio).toBe("ready"));
       expect(device.downloads).toEqual([FILES.audio]);
     });
+  });
+
+  it("tells of a damaged dictionary, and loads it again", async () => {
+    idb.store("dictionary", new Uint8Array(damagedBytes()));
+    await askDamaged();
+    expect(screen.queryByText("Database Error")).toBeNull();
+    fireEvent.click(screen.getByText("Load the dictionary again"));
+    await waitFor(() => expect([...idb.values.keys()]).toEqual([]));
   });
 
   it("frees the room of every downloaded file on Reset Dictionary", async () => {

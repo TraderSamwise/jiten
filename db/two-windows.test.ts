@@ -62,7 +62,11 @@ it("can still back up the data when an error screen takes the app's place", asyn
   origin.userFile.exec(
     "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann@'), ('last_sync_completed_at', '2026-01-01')",
   );
-  page.reportUnhandled("no such table: lists");
+  // As the page's own handle gives it, which tells nobody of it: see `alone`.
+  const read = page.userDb!.alone((own) => own.getAllAsync("SELECT * FROM missing"));
+  const failed = read.catch((err) => err);
+  await wait(100);
+  page.reportUnhandled(await failed);
   await wait(1000);
   expect(page.text).toContain("This device last synced");
   page.press("Back Up Data");

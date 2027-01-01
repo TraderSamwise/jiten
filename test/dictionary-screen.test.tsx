@@ -36,6 +36,7 @@ vi.mock("react-native", () => {
           : sections.flatMap((s: any) => s.data.map((e: any) => <p key={e.id}>{e.id}</p>))}
       </div>
     ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("@shopify/flash-list", () => ({

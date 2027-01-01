@@ -19,6 +19,7 @@ const FIRST = [
   "db/cleared-history",
   "db/data-owner",
   "db/lost-cloud",
+  "db/receipts",
   "db/missing-cards",
   "db/moved-cards",
   "db/new-words",

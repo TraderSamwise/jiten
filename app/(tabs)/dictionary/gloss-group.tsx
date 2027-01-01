@@ -5,8 +5,11 @@ import { Text } from "@/components/ui/text";
 import { EntryCard } from "@/components/EntryCard";
 import { useSearchStore } from "@/stores/search";
 import type { DictEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 export default function GlossGroupScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const group = useSearchStore((s) => s.selectedGlossGroup);
 
   const renderItem = useCallback(({ item }: { item: DictEntry }) => <EntryCard entry={item} />, []);
@@ -21,14 +24,14 @@ export default function GlossGroupScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 pt-4 pb-2">
+      <View className="pt-4 pb-2" style={{ paddingHorizontal: rowSide }}>
         <Text className="text-xl font-bold text-foreground capitalize">{group.gloss}</Text>
       </View>
       <FlashList
         data={group.entries}
         renderItem={renderItem}
         keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20 }}
       />
     </View>
   );

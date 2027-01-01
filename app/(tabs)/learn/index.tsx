@@ -8,12 +8,14 @@ import { Text } from "@/components/ui/text";
 import { ChevronRight, GraduationCap } from "@/lib/icons";
 import { CourseNotReady } from "@/components/CourseNotReady";
 import { useRtkPath } from "@/hooks/useRtkPath";
+import { useSidePadding } from "@/lib/use-container-width";
 
 /**
  * The Learn tab's root. Today it holds one course; it is a hub rather than the
  * RTK path itself so a second course is another card, not a rewrite.
  */
 export default function LearnHome() {
+  const side = useSidePadding("list");
   const router = useRouter();
   const { summary, unavailable } = useRtkPath();
 
@@ -25,7 +27,9 @@ export default function LearnHome() {
   const pct = summary && summary.possible > 0 ? (summary.earned / summary.possible) * 100 : 0;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+    <ScrollView
+      contentContainerStyle={{ paddingTop: 16, paddingHorizontal: side, paddingBottom: 32 }}
+    >
       <Text className="text-sm text-muted-foreground">Courses that build your deck as you go.</Text>
 
       <PressableCard onPress={() => go("/learn/rtk")} className="mt-3 p-4">

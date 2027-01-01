@@ -3,14 +3,21 @@ import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ OS: "ios", outer: {} as any, inner: {} as any }));
+const h = vi.hoisted(() => ({
+  OS: "ios",
+  width: 375,
+  outer: {} as any,
+  inner: {} as any,
+  column: {} as any,
+}));
 vi.mock("react-native", () => ({
   Platform: {
     get OS() {
       return h.OS;
     },
   },
-  useWindowDimensions: () => ({ height: 667 }),
+  useWindowDimensions: () => ({ width: h.width, height: 667 }),
+  View: (props: any) => ((h.column = props), props.children),
   KeyboardAvoidingView: (props: any) => ((h.outer = props), props.children),
   ScrollView: (props: any) => ((h.inner = props), props.children),
 }));
@@ -48,4 +55,14 @@ it("stays clear of the bars of Android, which has no sheet", async () => {
 it("takes a tap on a button while the keyboard is open", async () => {
   await show("ios");
   expect(h.inner.keyboardShouldPersistTaps).toBe("handled");
+});
+
+it("is a column of 500 on a tablet, where iOS shows it in a sheet narrower than the window", async () => {
+  await show("ios");
+  expect(h.column.style).toBeUndefined();
+  cleanup();
+  h.width = 744;
+  await show("ios");
+  expect(h.column.style).toEqual({ width: "100%", maxWidth: 500, alignSelf: "center" });
+  h.width = 375;
 });

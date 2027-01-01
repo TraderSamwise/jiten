@@ -32,6 +32,7 @@ import {
 } from "@/db/kanji-search";
 import { groupByGloss } from "@/lib/gloss-groups";
 import type { DictEntry, GlossGroup, KanjiCharacter, NameEntry, CounterEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface Section {
   title: string;
@@ -75,6 +76,8 @@ const useSearchFailure = () =>
 // ─── Radical Mode View ───
 
 function RadicalSearchView() {
+  const side = useSidePadding("list");
+  const gridSide = useSidePadding("list", 12);
   const { dictDb, isReady } = useDatabase();
   const selectedRadicals = useSearchStore((s) => s.selectedRadicals);
   const toggleRadical = useSearchStore((s) => s.toggleRadical);
@@ -134,7 +137,13 @@ function RadicalSearchView() {
       {/* Radical grid */}
       <ScrollView
         className="max-h-48 border-b border-border"
-        contentContainerStyle={{ padding: 12, flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+        contentContainerStyle={{
+          paddingVertical: 12,
+          paddingHorizontal: gridSide,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 6,
+        }}
       >
         {allRadicals.map((r) => {
           const selected = selectedRadicals.includes(r);
@@ -169,7 +178,7 @@ function RadicalSearchView() {
         keyExtractor={(item) => item.literal}
         renderItem={({ item }) => <KanjiCard kanji={item} />}
         keyboardShouldPersistTaps="always"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         ListEmptyComponent={
           failed ? (
             failed
@@ -191,6 +200,8 @@ function RadicalSearchView() {
 // ─── Main Screen ───
 
 export default function SearchScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { dictDb, extendedDb, isReady } = useDatabase();
   const query = useSearchStore((s) => s.query);
   const results = useSearchStore((s) => s.results);
@@ -461,7 +472,7 @@ export default function SearchScreen() {
           data={kanjiResults}
           keyExtractor={(item) => item.literal}
           renderItem={({ item }) => <KanjiCard kanji={item} />}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -509,7 +520,7 @@ export default function SearchScreen() {
         )}
 
         {/* Filter chips */}
-        <View className="flex-row gap-2 px-4 pt-2 pb-1">
+        <View className="flex-row gap-2 pt-2 pb-1" style={{ paddingHorizontal: rowSide }}>
           {filterChips.map(({ key, label }) => (
             <Pressable
               key={key}
@@ -535,7 +546,7 @@ export default function SearchScreen() {
           keyExtractor={(item) => `${item.id}`}
           renderItem={({ item }) => <NameCard name={item} />}
           keyboardShouldPersistTaps="always"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -579,7 +590,7 @@ export default function SearchScreen() {
           keyExtractor={(item) => `${item.counterId}`}
           renderItem={({ item }) => <CounterCard counter={item} />}
           keyboardShouldPersistTaps="always"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -619,7 +630,7 @@ export default function SearchScreen() {
           if ("gloss" in item) return `gloss-${item.gloss}-${index}`;
           return `${(item as DictEntry).id}-${index}`;
         }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         stickySectionHeadersEnabled={false}
         initialNumToRender={15}
         windowSize={5}

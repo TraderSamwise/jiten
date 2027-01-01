@@ -17,6 +17,7 @@ vi.mock("react-native", () => ({
   View: ({ children }: Box) => <div>{children}</div>,
   ActivityIndicator: () => null,
   SectionList: ({ ListEmptyComponent }: any) => ListEmptyComponent,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: Box) => <p>{children}</p> }));

@@ -12,7 +12,7 @@ import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ import { decomposeWord, type LookupResult } from "@tradersamwise/jiten-reader-re
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestWordExampleSentences, type WordExampleSentences } from "@/lib/word-examples";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
 const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
@@ -56,6 +57,7 @@ interface WordDetailProps {
 }
 
 export function WordDetail({ entryId }: WordDetailProps) {
+  const side = useSidePadding("list");
   const { dictDb, extendedDb, isReady } = useDatabase();
   const { getToken } = useAuth();
   const navigation = useNavigation();
@@ -66,21 +68,13 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entryId}`));
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmark(entryId, isBookmarked);
-  const bookmarkRef = useRef<View>(null);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
+  const menuButton = useMenuButton();
   const [wordParts, setWordParts] = useState<LookupResult[]>([]);
   const [counters, setCounters] = useState<CounterOfWord[]>([]);
   const [examples, setExamples] = useState<WordExampleSentences | null>(null);
   const [examplesLoading, setExamplesLoading] = useState(false);
   const [examplesError, setExamplesError] = useState<string | null>(null);
   const examplesRequest = useRef(0);
-
-  function measureAndRun(callback: () => void) {
-    measureMenuButton(bookmarkRef.current, (button) => {
-      setMenuButton(button);
-      callback();
-    });
-  }
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
@@ -204,13 +198,16 @@ export function WordDetail({ entryId }: WordDetailProps) {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      className="flex-1 bg-background"
+      contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
+    >
       <View className="flex-row justify-end items-center gap-2 mb-1">
         <PlayAudioButton entryId={entryId} size={22} />
         <Pressable
-          ref={bookmarkRef}
-          onPress={() => measureAndRun(handlePress)}
-          onLongPress={() => measureAndRun(handleLongPress)}
+          ref={menuButton.ref}
+          onPress={() => menuButton.measure(handlePress)}
+          onLongPress={() => menuButton.measure(handleLongPress)}
           accessibilityLabel="Bookmark"
           selected={isBookmarked}
           className="p-1"
@@ -497,10 +494,10 @@ export function WordDetail({ entryId }: WordDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setMenuButton(undefined);
+          menuButton.forget();
         }}
         entryId={entryId}
-        button={menuButton}
+        button={menuButton.button}
         onListToggled={onListToggled}
       />
     </ScrollView>
