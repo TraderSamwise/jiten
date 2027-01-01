@@ -1,0 +1,73 @@
+/**
+ * What a report has of something that the website's content policy (vercel.json) refuses, or would. Like the reports of
+ * errors, it has nothing that tells what the user opened: no address of a page, and a host only where that is the
+ * app's own choice.
+ */
+
+/** As the browser names them, and the event has one of them. */
+const DIRECTIVES = [
+  ...["default-src", "script-src", "script-src-elem", "script-src-attr", "style-src"],
+  ...["style-src-elem", "style-src-attr", "img-src", "font-src", "media-src", "connect-src"],
+  ...["worker-src", "frame-src", "child-src", "object-src", "manifest-src", "base-uri"],
+  ...["form-action", "frame-ancestors"],
+];
+/** What stands in the place of an address. */
+const NOT_ADDRESSES = ["inline", "eval", "wasm-eval", "data", "blob", "about", "filesystem"];
+
+/** Only code of the app, or of its services, asks for these. */
+const CHOSEN_BY_THE_APP = ["script-src", "script-src-elem", "worker-src", "frame-src"];
+/** Hosts that can be named anywhere. A book or the picture of an article can be on any other. */
+const SERVICES = [
+  ...["jiten.tokyo", "clerk.com", "clerk.accounts.dev", "cloudflare.com", "turso.io"],
+  ...["sentry.io", "m3edge.workers.dev", "vercel.live", "vercel.com"],
+];
+
+type ViolationEvent = Pick<
+  SecurityPolicyViolationEvent,
+  "effectiveDirective" | "blockedURI" | "documentURI" | "sourceFile" | "lineNumber" | "columnNumber"
+>;
+
+export interface Violation {
+  /** "connect-src refused clerk.com". */
+  text: string;
+  /** The app's own bundle, or a script of a service, without what follows its name. */
+  source: { filename: string; lineno: number; colno: number } | null;
+}
+
+const hostOf = (address: string) =>
+  /^(?:https?|wss?):\/\/([a-z0-9.-]{1,100})(?=[:/?#]|$)/i.exec(address)?.[1];
+
+/** The service that a host belongs to. No name below it, as that of a user's database is one. */
+const serviceOf = (host: string) =>
+  SERVICES.find((service) => host === service || host.endsWith(`.${service}`));
+
+function blockedOf({ blockedURI, documentURI, effectiveDirective }: ViolationEvent): string {
+  if (NOT_ADDRESSES.includes(blockedURI)) return blockedURI;
+  const host = hostOf(blockedURI);
+  if (!host) return "something else";
+  const service = serviceOf(host);
+  if (service) return service;
+  // The reader's page, which holds a book, has no address.
+  const isReader = !/^https?:/.test(documentURI);
+  return !isReader && CHOSEN_BY_THE_APP.includes(effectiveDirective) ? host : "another site";
+}
+
+function sourceOf({ sourceFile, lineNumber, columnNumber }: ViolationEvent): Violation["source"] {
+  const [, path, name] =
+    /^https?:\/\/[^/?#]+(\/[^?#]*\/)([\w.@-]{1,100}\.js)(?:[?#]|$)/.exec(sourceFile) ?? [];
+  if (!name) return null;
+  const place = { lineno: lineNumber, colno: columnNumber };
+  const [, bundle] = /-([0-9a-f]{32})\.js$/.exec(name) ?? [];
+  if (bundle && path === "/_expo/static/js/web/")
+    return { filename: `app:///${bundle}.js`, ...place };
+  const service = serviceOf(hostOf(sourceFile) ?? "");
+  return service ? { filename: `${service}/${name}`, ...place } : null;
+}
+
+/** Null for what an extension of the browser does, which is none of the app's. */
+export function describeViolation(event: ViolationEvent): Violation | null {
+  const { effectiveDirective, blockedURI, sourceFile } = event;
+  if ([blockedURI, sourceFile].some((address) => /^[a-z-]+-extension\b/.test(address))) return null;
+  const directive = DIRECTIVES.includes(effectiveDirective) ? effectiveDirective : "a directive";
+  return { text: `${directive} refused ${blockedOf(event)}`, source: sourceOf(event) };
+}
