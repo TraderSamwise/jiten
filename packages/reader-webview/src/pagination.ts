@@ -415,10 +415,10 @@ function rangeFromLineOf(char: { node: Node; offset: number }): Range {
 }
 
 // Replace content after localCharIndex with new HTML.
-// localCharIndex is 0-based within the current WebView content.
-export function replaceOffscreenContent(localCharIndex: number, newHtml: string): void {
+// localCharIndex is 0-based within the current WebView content, or null if all of that stays.
+export function replaceOffscreenContent(localCharIndex: number | null, newHtml: string): void {
   // Delete everything from this character to end of #page, with what begins its line.
-  const next = placeToChar(localCharIndex);
+  const next = localCharIndex === null ? null : placeToChar(localCharIndex);
   if (next) {
     const range = rangeFromLineOf(next);
     range.setEndAfter(state.pageEl!.lastChild!);
@@ -476,9 +476,11 @@ function reportPageRendered(): void {
   if (lastChar >= 0) {
     postSliceReport({
       type: "pageRendered",
-      // At the end by what is laid out, should a browser make fewer characters of markup than were
-      // counted. The reader would wait for the others, and load no more.
-      lastCharOffset: isEndShown() ? state.loadedEndChar - 1 : state.sliceCharOffset + lastChar,
+      // Should a browser make more or fewer characters of markup than were counted, the end is where
+      // it is laid out. The reader would wait for the others, or go on behind what it has sent.
+      lastCharOffset: isEndShown()
+        ? state.loadedEndChar - 1
+        : Math.min(state.sliceCharOffset + lastChar, state.loadedEndChar - 1),
       localPage: state.currentPage,
     });
   }
