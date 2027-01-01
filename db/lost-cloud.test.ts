@@ -242,6 +242,41 @@ describe("an empty database in place of the account's", () => {
     expect(inCloud().sessions).toEqual([{ id: "new" }]);
   });
 
+  it("keeps the history cleared also for a device whose clock is ahead", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await study(a, "old");
+    await expectInStep(a, b);
+    pass(30 * 60_000);
+    const ahead = 2 * 60 * 60_000;
+    /** The clock of a, and not that of the cloud or of b. */
+    const onA = async <T>(work: () => Promise<T>) => {
+      pass(ahead);
+      const result = await work();
+      pass(-ahead);
+      return result;
+    };
+    const late = () => createSyncServer(() => Date.now() - skew, server.serialize());
+    let skew = 0;
+    const syncA = () =>
+      onA(async () => {
+        skew = ahead;
+        const cloud = late();
+        const result = await a.sync(connect(cloud));
+        server = cloud;
+        opened.push(cloud);
+        skew = 0;
+        return result;
+      });
+    await onA(() => deleteSelectedData(a.db, null, new Set(["practice"])));
+    await syncA();
+    expect(inCloud().sessions).toEqual([]);
+    newServer();
+    await syncA();
+    for (const sync of [b.sync, syncA, b.sync]) expect(await sync()).toMatchObject({ ok: true });
+    expect(inCloud().sessions).toEqual([]);
+    for (const device of [a, b]) expect((await contents(device)).sessions).toEqual([]);
+  });
+
   it("is restored by two devices at the same time", async () => {
     for (let n = 0; n < 12; n++) {
       newServer();
@@ -282,6 +317,21 @@ describe("an empty database in place of the account's", () => {
       if (!broke) expect(n).toBeGreaterThan(8);
       await expectInStep(a, b);
       expect(inCloud()).toEqual(before);
+    }
+  });
+
+  it("has a version that no older build knew, wherever the only device breaks off", async () => {
+    for (let n = 1, broke = true; broke; n++) {
+      newServer();
+      const a = await addDevice();
+      await saveNote(a, "水");
+      await a.sync();
+      newServer();
+      let asked = 0;
+      broke = !(await a.sync(connect(server, () => ++asked === n))).ok;
+      expect(await a.sync()).toMatchObject({ ok: true });
+      expect(Number(meta("push_version"))).toBeGreaterThan(1000);
+      expect(inCloud().notes).toHaveLength(1);
     }
   });
 });
@@ -383,6 +433,20 @@ describe("a database that is still the same", () => {
     expect(await notes(a)).toEqual(inCloud().notes.map((row) => (row as any).literal));
   });
 
+  it("wakes no other device if only a column was missing", async () => {
+    const a = await addDevice();
+    await fill(a);
+    await a.sync();
+    const before = inCloud();
+    for (let n = 0; n < 3; n++) {
+      server.exec("ALTER TABLE srs_cards DROP COLUMN simple_stage");
+      await a.db.runAsync("UPDATE srs_cards SET reps = ?, updated_at = ?", [n, now()]);
+      expect(await a.sync()).toMatchObject({ ok: true });
+    }
+    expect(Number(meta("push_version"))).toBeLessThan(1000);
+    expect(inCloud().books).toEqual(before.books);
+  });
+
   it("stays empty if its owner has emptied it", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await fill(a);
@@ -438,6 +502,8 @@ describe("an older copy in place of the account's database", () => {
       expect(inCloud()).toEqual(before);
       await expectInStep(a, b);
       expect(inCloud()).toEqual(before);
+      // So that older builds compare as well.
+      expect(Number(meta("push_version"))).toBeGreaterThan(1000);
     }
   });
 
@@ -510,5 +576,7 @@ describe("another database that was set up", () => {
     await expect(requireKnownCloud(a.db, connect(server))).rejects.toThrow("Sync first");
     await a.sync();
     await expect(requireKnownCloud(a.db, connect(server))).resolves.toBeUndefined();
+    const offline = connect(server, () => true);
+    await expect(requireKnownCloud(a.db, offline)).rejects.toThrow("Network request failed");
   });
 });

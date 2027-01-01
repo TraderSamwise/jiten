@@ -6,10 +6,15 @@
  */
 import type { Client, InStatement } from "@libsql/client/web";
 import { KNOWN_VERSIONS } from "./built-in-lists";
-import { askServer, SESSIONS_CLEARED_UNTIL_KEY, type ServerState } from "./cleared-history";
+import {
+  askServer,
+  sendClearing,
+  SESSIONS_CLEARED_UNTIL_KEY,
+  type ServerState,
+} from "./cleared-history";
 import { isStorageFullError, serverRefusalMessage } from "./db-errors";
 import { generateId } from "./helpers";
-import { SESSIONS_CLEARED_HERE_KEY, takeNothingAsSent } from "./sync-helpers";
+import { takeNothingAsSent } from "./sync-helpers";
 import {
   CARDS_MOVED_KEY,
   COMPARED_VERSION_KEY,
@@ -105,20 +110,20 @@ export function isLostCloud(err: unknown): boolean {
   return (
     err instanceof Error &&
     err.name.startsWith("Libsql") &&
-    /no such (table|column)/i.test(err.message)
+    /no such (table|column)|has no column named/i.test(err.message)
   );
 }
 
-/** Throws if the cloud was lost. For before this device gives up its own data. */
+/** Throws unless the cloud is known to have what was sent. For before this device gives it up. */
 export async function requireKnownCloud(db: WrappedUserDb, turso: Client): Promise<void> {
-  const lost = await askCloud(db, turso).then(
-    () => null,
-    (err) => err,
-  );
-  if (isLostCloud(lost))
+  try {
+    await askCloud(db, turso);
+  } catch (err) {
+    if (!isLostCloud(err)) throw err;
     throw new Error("The cloud has lost what this device had sent. Sync first, to send it again.", {
-      cause: lost,
+      cause: err,
     });
+  }
 }
 
 /**
@@ -126,26 +131,33 @@ export async function requireKnownCloud(db: WrappedUserDb, turso: Client): Promi
  * last: should this break off, the next sync sees it too.
  */
 export async function beginAnew(db: WrappedUserDb, turso: Client): Promise<void> {
-  const version = Number((await getSyncMeta(db, COMPARED_VERSION_KEY)) ?? 0);
+  const [mark, pushes = 0] = ((await getSyncMeta(db, MARK_KEY)) ?? "").split(" ");
+  const compared = Number((await getSyncMeta(db, COMPARED_VERSION_KEY)) ?? 0);
+  const clearedUntil = await getSyncMeta(db, SESSIONS_CLEARED_UNTIL_KEY);
   await writeForSure(db, async (tx) => {
     await takeNothingAsSent(tx);
-    // Another device may still have that history, and send it.
-    await tx.runAsync(
-      `INSERT INTO sync_meta (key, value) SELECT ?, value FROM sync_meta WHERE key = ?
-       ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
-      [SESSIONS_CLEARED_HERE_KEY, SESSIONS_CLEARED_UNTIL_KEY],
-    );
     // Nor does a built-in list there go back to what is here, so the larger place stays.
     await tx.runAsync(
-      `DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%' OR key IN (?, ?, ?, ?)`,
-      [SCHEMA_VERSION_KEY, COLUMNS_CACHE_KEY, CARDS_MOVED_KEY, SESSIONS_CLEARED_UNTIL_KEY],
+      `DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%' OR key IN (?, ?, ?)`,
+      [SCHEMA_VERSION_KEY, COLUMNS_CACHE_KEY, CARDS_MOVED_KEY],
     );
   });
   await prepareServer(db, turso);
-  await turso.execute({
-    sql: `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', ${VERSION_STEP} +
-      MAX(?, COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'push_version'), 0)))`,
-    args: [version],
-  });
+  const version =
+    "COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'push_version'), 0)";
+  await turso.batch(
+    [
+      {
+        // Not if only a column was missing, or a fault of ours there would wake every device.
+        sql: `INSERT OR REPLACE INTO sync_meta (key, value)
+          SELECT 'push_version', ${VERSION_STEP} + MAX(?, ${version}) WHERE ${version} < ? OR
+            COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = ?), -1) < ?`,
+        args: [compared, compared, mark, Number(pushes)],
+      },
+      // Another device may still have that history, and send it. The date is by the server's clock.
+      ...(clearedUntil ? sendClearing(clearedUntil, clearedUntil) : []),
+    ],
+    "write",
+  );
   await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [MARK_KEY, COMPARED_VERSION_KEY]);
 }

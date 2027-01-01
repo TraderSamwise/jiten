@@ -219,7 +219,7 @@ export async function settleClearedHistory(
 }
 
 /** Clear the server's history until `at`, unless one was brought in after `madeAt`. */
-function sendClearing(at: string, madeAt: string): InStatement[] {
+export function sendClearing(at: string, madeAt: string): InStatement[] {
   const isLast = `NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = '${SESSIONS_ADDED_AT_KEY}' AND value >= ?)`;
   return [
     {
