@@ -28,7 +28,6 @@ const PLACE_OVER_WORD: ReadonlyMap<string, string> = new Map([
   ["東山", "ひがしやま"],
   ["岩国", "いわくに"],
   ["岩倉", "いわくら"],
-  ["古河", "こが"],
   ["大洲", "おおず"],
   ["都城", "みやこのじょう"],
   ["向日", "むこう"],
@@ -44,21 +43,29 @@ const PLACE_OVER_WORD: ReadonlyMap<string, string> = new Map([
   ["大分", "おおいた"],
   ["三重", "みえ"],
 ]);
-const GOES_OR_LIVES = "(?:行|い[っくき]|来|住|着|帰|戻|向か|引っ?越|旅|出張|あ[るり])";
+/** And not 行う, 来襲, 帰結, 着る, いくつ and いったん. */
+const GOES_OR_LIVES =
+  "(?:行(?:[かきくけこ]|っ[たて])|い(?:っ[たて](?!ん)|く(?![つら])|きま|きた)|来(?:[たてまる]|な[いか])|住|" +
+  "着(?:い|く(?!ず)|き(?!込))|帰(?!結)|戻|向か|引っ?越|旅行|出張)";
 /** What stands behind some of them where they are the place. 大分 is mostly だいぶ, 三重 さんじゅう, and 宮城前 きゅうじょうまえ. */
 const ONLY_BEFORE: ReadonlyMap<string, RegExp> = new Map([
-  ["上野", /^(?!介|の?国(?![際立]))/],
-  ["宮城", /^(?!前|内|門|の[森門濠堀])/],
+  ["上野", /^(?!介|守|の?国(?![際立]))/],
+  ["宮城", /^(?!前|内|門|外苑|遥拝|へ参|を拝|の(?:[森門濠堀]|二重橋))/],
   ["春日", /^(?!の[候光]|遅)/],
+  ["名寄", /^(?!帳)/],
   [
     "大分",
     new RegExp(
-      `^(?:から|まで|で|へ|に(?:は|も)?(?:${GOES_OR_LIVES}|い[るた])|を(?:出|離|訪|旅)|出身|空港|駅|市内)`,
+      `^(?:から(?!だ|い|か[わっいう])|まで|で(?:[はもの、。]|す|し[たょ]|\\p{Script=Han})|へ(?:[はもの、。]|\\p{Script=Han})|` +
+        `に(?:[はも]|${GOES_OR_LIVES}|い(?:る|た|ま[すし])|あ[るりっ])|を(?:出|離|訪|旅)|出身|空港|駅|市内)`,
+      "u",
     ),
   ],
   [
     "三重",
-    new RegExp(`^(?:から(?!な|成)|では|(?:へ|まで|に(?:は|も)?)${GOES_OR_LIVES}|出身|市内)`),
+    new RegExp(
+      `^(?:から(?:来|帰|戻|参|通|引っ?越)|では、|(?:へ|まで|に(?:は|も)?)${GOES_OR_LIVES}|出身|市内)`,
+    ),
   ],
 ]);
 
@@ -67,6 +74,10 @@ export function placeOverWord(word: string, behind: string): string | null {
   if (ONLY_BEFORE.get(word)?.test(behind) === false) return null;
   return PLACE_OVER_WORD.get(word) ?? null;
 }
+
+/** Whether `name` is such a place with its kind behind it, 三宮駅. */
+export const isPlaceOverWordWithKind = (name: string) =>
+  /^.{2,}[駅市区町]$/u.test(name) && PLACE_OVER_WORD.has(name.slice(0, -1));
 
 /**
  * 向島駅 むかいじま is in Kyoto, and a book means the quarter of Tokyo, whose stations are 東向島 and 曳舟. The others are
@@ -86,7 +97,7 @@ const READ_BY_HAND: ReadonlyMap<string, string> = new Map([
 ]);
 /** With a city behind it, a name is the place up to so many people: 西宮 and 尼崎, but not 熊谷 and 三田. */
 const SELDOM_A_PERSON = 16;
-/** 秦野屋 はたのや is a merchant in all 92 places of the books. */
+/** 秦野屋 はたのや is a merchant in 89 of the 92 places of the books. */
 const RATHER_A_PERSON = "秦野";
 
 interface ListedName {

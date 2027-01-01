@@ -6,7 +6,7 @@ import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-
 import type { ReaderSqlDb } from "./backend";
 import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
 import { defaultReaderFuriganaSettings } from "./furigana-types";
-import { autoLookupWithOffset } from "./lookup";
+import { autoLookupWithOffset, autoSelectionLookup } from "./lookup";
 import { placeOverWord, readingsOfPlaces } from "./place-names";
 
 const wrap = (db: Database.Database): ReaderSqlDb => ({
@@ -29,6 +29,14 @@ describe("the rules", () => {
     ["三重", "に住む", "みえ"],
     ["三重", "に巻く", null],
     ["三重", "から成る", null],
+    ["三重", "ではない", null],
+    ["三重", "に行われた", null],
+    ["三重", "に行った", "みえ"],
+    ["大分", "でかい", null],
+    ["大分", "からかわれた", null],
+    ["大分", "へった", null],
+    ["大分", "で生まれた", "おおいた"],
+    ["古河", "に行く", null],
     ["宮城", "の仙台", "みやぎ"],
     ["宮城", "前の広場", null],
     ["高山", "に登る", null],
@@ -132,11 +140,25 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["|尼崎で降りる。", "あまがさき"],
     ["|西宮さんが来た。", "にしみや"],
     ["|上野国の武士。", "こうずけ"],
+    ["|三宮駅で会う。", "さんのみやえき"],
+    ["|都城さんが来た。", "みやこのじょう"],
   ])("a tap at %s answers %s", async (marked, kana) => {
     const text = marked.replace("|", "");
     const [top] = await autoLookupWithOffset(text, marked.indexOf("|"), wrap(dict!), wrap(ext!));
     const reading =
       top.lookupKind === "name" ? top.nameMatches?.[0]?.kana : top.entries[0]?.kana[0]?.text;
     expect(reading).toBe(kana);
+  });
+
+  it.each([
+    ["西宮", "さんが来た。", "にしみや"],
+    ["西宮", "に行った。", "にしのみや"],
+    ["上野", "国の武士。", "こうずけ"],
+    ["上野", "に行った。", "うえの"],
+    ["宮城", "前の広場。", "きゅうじょう"],
+  ])("a drag over %s before %s answers %s", async (word, suffix, kana) => {
+    const [top] = await autoSelectionLookup(word, wrap(dict!), wrap(ext!), { prefix: "", suffix });
+    const isName = top.lookupKind === "name";
+    expect(isName ? top.nameMatches?.[0]?.kana : top.entries[0]?.kana[0]?.text).toBe(kana);
   });
 });

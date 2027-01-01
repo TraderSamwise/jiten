@@ -70,6 +70,7 @@ import { personInText, type TextNear } from "./person-names";
 import {
   isOtherwiseAPerson,
   isPersonBefore,
+  isPlaceOverWordWithKind,
   placeOverWord,
   SPELLED_LIKE_PLACE,
 } from "./place-names";
@@ -354,7 +355,8 @@ function asNoPlace(result: LookupResult): LookupResult {
 }
 
 /** `result` with the commonest name of people before that of a place, if they are called otherwise: 西宮さん is にしみや. */
-function asPersonFirst(result: LookupResult): LookupResult {
+function asPersonBeforeTitle(result: LookupResult, behind: string): LookupResult {
+  if (!isPersonBefore(behind) || placeOverWord(result.matchedText, behind)) return result;
   const [place, ...others] = result.nameMatches ?? [];
   if (!place?.isPlace) return result;
   const person = others.reduce((a, b) => ((b.freq ?? 0) > (a.freq ?? 0) ? b : a), place);
@@ -1950,11 +1952,12 @@ function chooseAutoLookupVariants(
     (nameConfidence >= nameOnlyConfidence ||
       (!cutsAWord &&
         nameSpellingIsSurface(bestName) &&
-        nameMayOverrideShorterWord(
-          bestName.matchedText,
-          bestName.nameMatches?.[0]?.freq,
-          bestName.nameMatches?.[0]?.isPlace || bestName.nameMatches?.[0]?.isInText,
-        )))
+        (isPlaceOverWordWithKind(bestName.matchedText) ||
+          nameMayOverrideShorterWord(
+            bestName.matchedText,
+            bestName.nameMatches?.[0]?.freq,
+            bestName.nameMatches?.[0]?.isPlace || bestName.nameMatches?.[0]?.isInText,
+          ))))
   ) {
     return taggedNames;
   }
@@ -2002,11 +2005,14 @@ function chooseAutoLookupVariants(
 function attachAutoSelectionAlternates(
   wordResults: LookupResult[],
   nameMatchesByText: Map<string, LookupResult[]>,
+  behindOf: (word: string) => string,
 ): LookupResult[] {
   return wordResults.map((result) => {
     const variants = chooseAutoLookupVariants(
       result,
       nameMatchesByText.get(result.matchedText) ?? [],
+      false,
+      behindOf(result.matchedText),
     );
     if (variants.length <= 1) return variants[0];
     return {
@@ -3930,15 +3936,10 @@ async function autoTapOnce(
     !isKanjiAt(text, front.length - 1) && !isKanjiAt(text, behind)
       ? await withPersonFirst(topName, textNear, dictDb)
       : null;
+  const names = nameResults.map((name) => asPersonBeforeTitle(name, text.slice(behind)));
   const asScored = chooseAutoLookupResults(
     wordResults,
-    person
-      ? [person]
-      : isPersonBefore(text.slice(behind))
-        ? nameResults.map(asPersonFirst)
-        : isCutFromNoun
-          ? nameResults.map(asNoPlace)
-          : nameResults,
+    person ? [person] : isCutFromNoun ? names.map(asNoPlace) : names,
     cutsAWord,
     text.slice(behind),
   );
@@ -4001,13 +4002,19 @@ export async function autoSelectionLookup(
 
   // A drag over exactly 新宿 or 諸葛亮 says where the name ends, if no word is so long or goes on in kana, 明日|来る.
   const dragged = text.trim();
+  const behindOf = (word: string) => {
+    const at = dragged.indexOf(word);
+    return at < 0 ? "" : dragged.slice(at + word.length) + (options?.suffix ?? "");
+  };
+  const namesOf = async (word: string) =>
+    (await nameLookup(word, extDb)).map((name) => asPersonBeforeTitle(name, behindOf(word)));
   const isOfWords = wordResults.some(
     ({ matchedText }) =>
       matchedText.length >= dragged.length ||
       (/[ぁ-ゖ]$/.test(matchedText) && !dragged.includes(matchedText)),
   );
   if (SPELLED_LIKE_PLACE.test(dragged) && !isOfWords) {
-    const [found] = await nameLookup(dragged, extDb);
+    const [found] = await namesOf(dragged);
     const name = (await withPersonFirst(found, options?.textNear, dictDb)) ?? found;
     const listed = name?.matchedText === dragged ? name.nameMatches?.[0] : undefined;
     // 家の前 is a name too, and 自由が丘 a place.
@@ -4018,15 +4025,13 @@ export async function autoSelectionLookup(
   }
 
   const uniqueTexts = [...new Set(wordResults.map((result) => result.matchedText))];
-  const nameLookups = await Promise.all(
-    uniqueTexts.map((matchedText) => nameLookup(matchedText, extDb)),
-  );
+  const nameLookups = await Promise.all(uniqueTexts.map(namesOf));
   const nameMatchesByText = new Map<string, LookupResult[]>();
   uniqueTexts.forEach((matchedText, index) => {
     nameMatchesByText.set(matchedText, nameLookups[index]);
   });
 
-  return attachAutoSelectionAlternates(wordResults, nameMatchesByText);
+  return attachAutoSelectionAlternates(wordResults, nameMatchesByText, behindOf);
 }
 
 // ---------------------------------------------------------------------------
