@@ -2141,8 +2141,10 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   - Both pools are loaded by `loadSimpleQueuePools` in `db/simple-queue.ts`, which is where
     the SQL lives so a test can run it rather than a copy of it
   - The new pool is capped at `lists.new_per_session` (default 10), read from the row
-    inside `loadQueue`, less the unseen cards this session has already answered — so
+    in `readSimplePools`, less the unseen cards this session has already answered — so
     "Continue Studying" tops the session up to the cap rather than granting another one.
+    "Study 10 more new cards" at the end does grant one: it clears what the session counted, as
+    opening the list again does, and nothing of a schedule is different.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
     session that runs over it gets the new day's cards
@@ -2161,7 +2163,7 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
 - **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event, its timer, the confusions it recorded and the flag that Hard set by itself. If there is a later answer, the learner is asked first
 - **No answer to a card just shown**: a tap or a key within 300 ms (`STRAY_TAP_MS`) of a card coming into view is the second of a double tap meant for the card before, and is dropped. The same goes for the 300 ms after the menu or a dialog closed, as either lies over the rating buttons, but not after Cancel in the action sheet that is the menu on iOS. So is a key that repeats because it is held down. A tap is not queued for later either
 - **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
-- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's. A session already open can hold the card that was dropped, so each answer first looks for the one the word still has (`readLiveCard()`)
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens, and as its end page counts what is left. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's. A session already open can hold the card that was dropped, so each answer first looks for the one the word still has (`readLiveCard()`)
 - **Kanji of the course** get their cards as a node is crowned, so `addMissingCards()` leaves a lesson alone once it has one. `addCrownedCards()` gives a crowned node those it lacks each time the Learn tab or the path is opened. Early versions could crown a node without them. And two devices that each took back their answer to a kanji before syncing can each drop the card that the other kept. A kanji removed from its lesson stays without on that device (the words of built-in lists do not sync). After the flashcards are deleted in the settings, the crowned kanji come back as new cards, as the words of other lists do
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
@@ -2178,6 +2180,12 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
     where it was
   - The bar and the number of due cards turn green once those are done, also while new ones are left
+- **The top of a session in order** is "40 / 200 studied": the words of the list that were passed, as
+  "Studied" in its statistics and what "Study (160 left)" leaves. A failed word counts once it is passed
+- **The end of a session** has "Continue Studying" only while there is something to ask,
+  such as failed cards beyond the cap, and offers the new cards beyond the limit. `lookAhead()` counts
+  both, and counts again when the page or the app comes
+  back, after a sync and as a study day begins
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.
