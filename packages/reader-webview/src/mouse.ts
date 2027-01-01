@@ -1,12 +1,5 @@
 import { state } from "./state";
-import { isJapanese } from "./japanese";
-import {
-  nodeOffsetToAbsolute,
-  placeOfChar,
-  getAbsRangeBounds,
-  getSelectedText,
-  resolveCaretAt,
-} from "./text";
+import { beginDrag, dragTo, endDrag, reportDragged } from "./drag";
 import { clearHighlight, highlightAbsRange } from "./highlight";
 import { reportFuriganaPinTarget } from "./furigana-pin";
 import {
@@ -24,8 +17,6 @@ declare const window: Window & {
 export function setupMouseHandlers(): void {
   let mouseStartX = 0;
   let mouseStartY = 0;
-  let mouseStartAbs = -1;
-  let mouseEndAbs = -1;
   let prevMouseX = 0;
 
   const DECIDE_THRESHOLD = 15;
@@ -55,22 +46,15 @@ export function setupMouseHandlers(): void {
     mouseStartX = e.clientX;
     prevMouseX = e.clientX;
     mouseStartY = e.clientY;
-    mouseStartAbs = -1;
-    mouseEndAbs = -1;
     state.dragMode = "undecided";
-    const caret = resolveCaretAt(e.clientX, e.clientY);
-    if (caret && caret.node.nodeType === Node.TEXT_NODE) {
-      if (isJapanese(caret.node.textContent!, caret.offset)) {
-        mouseStartAbs = nodeOffsetToAbsolute(caret.node, caret.offset);
-      }
-    }
+    beginDrag(e.clientX, e.clientY);
   });
 
   state.contentEl!.addEventListener("mousemove", function (e: MouseEvent) {
     if (!(e.buttons & 1)) return;
     // If touch handler already committed, don't interfere
-    if (state.dragMode === "selecting" && mouseStartAbs < 0) return;
-    if (state.dragMode === "swiping" && mouseStartAbs < 0) return;
+    if (state.dragMode === "selecting" && state.dragStart === null) return;
+    if (state.dragMode === "swiping" && state.dragStart === null) return;
     const dx = Math.abs(e.clientX - mouseStartX);
     const dy = Math.abs(e.clientY - mouseStartY);
 
@@ -78,8 +62,8 @@ export function setupMouseHandlers(): void {
     if (state.dragMode === "undecided" && (dx > DECIDE_THRESHOLD || dy > DECIDE_THRESHOLD)) {
       if (dx > dy * 1.5) {
         state.dragMode = "swiping";
-        mouseStartAbs = -1;
-      } else if (mouseStartAbs >= 0) {
+        endDrag();
+      } else if (state.dragStart !== null) {
         state.dragMode = "selecting";
         state.suppressClick = true;
         clearHighlight();
@@ -88,7 +72,7 @@ export function setupMouseHandlers(): void {
       }
     }
 
-    if (state.dragMode === "selecting" && mouseStartAbs >= 0) {
+    if (state.dragMode === "selecting" && state.dragStart !== null) {
       // Peek page only if cursor is in edge zone AND moving toward that edge
       const rect = state.contentEl!.getBoundingClientRect();
       const fontSize = parseFloat(getComputedStyle(state.contentEl!).fontSize);
@@ -102,14 +86,7 @@ export function setupMouseHandlers(): void {
         prevMouseX = e.clientX;
       }
 
-      const endCaret = resolveCaretAt(e.clientX, e.clientY);
-      if (!endCaret || endCaret.node.nodeType !== Node.TEXT_NODE) return;
-      const endAbs = nodeOffsetToAbsolute(endCaret.node, endCaret.offset);
-      clearHighlight();
-      const lo = Math.min(mouseStartAbs, endAbs);
-      const hi = Math.max(mouseStartAbs, endAbs);
-      mouseEndAbs = endAbs;
-      if (hi > lo) highlightAbsRange(lo, hi);
+      dragTo(e.clientX, e.clientY);
     }
   });
 
@@ -117,7 +94,7 @@ export function setupMouseHandlers(): void {
     const dx = e.clientX - mouseStartX;
 
     // Page swipe — only if we own this gesture
-    if (state.dragMode === "swiping" && mouseStartAbs === -1 && Math.abs(dx) > 50) {
+    if (state.dragMode === "swiping" && state.dragStart === null && Math.abs(dx) > 50) {
       state.swipeHandled = true;
       state.suppressClick = true;
       state.dragMode = "idle";
@@ -126,38 +103,11 @@ export function setupMouseHandlers(): void {
       }, 50);
       if (dx > 0) nextPage();
       else prevPage();
-      mouseEndAbs = -1;
       return;
     }
 
-    // Highlight selection
-    if (state.dragMode === "selecting" && mouseStartAbs >= 0 && mouseEndAbs >= 0) {
-      const lo = Math.min(mouseStartAbs, mouseEndAbs);
-      const hi = Math.max(mouseStartAbs, mouseEndAbs);
-      if (hi > lo) {
-        if (hi - lo <= 1000) {
-          const selected = getSelectedText(lo, hi);
-          const bounds = getAbsRangeBounds(lo, hi);
-          window.ReactNativeWebView.postMessage(
-            JSON.stringify({
-              type: "selection",
-              ...selected,
-              place: placeOfChar(lo),
-              startX: mouseStartX,
-              startY: mouseStartY,
-              selectionX: bounds?.centerX,
-              selectionTop: bounds?.top,
-            }),
-          );
-        } else {
-          window.ReactNativeWebView.postMessage(
-            JSON.stringify({ type: "error", message: "Selection too long" }),
-          );
-        }
-      }
-    }
-    mouseStartAbs = -1;
-    mouseEndAbs = -1;
+    if (state.dragMode === "selecting") reportDragged(mouseStartX, mouseStartY);
+    endDrag();
     state.dragMode = "idle";
     setTimeout(function () {
       state.suppressClick = false;

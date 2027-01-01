@@ -20,8 +20,8 @@ import {
   caretFromPoint,
   firstLine,
   installLayout,
-  layout,
   layOut,
+  layout,
   pointOn,
   shownText,
 } from "../../../test/vertical-layout";
@@ -1330,6 +1330,65 @@ describe("9: earlier pages arriving", () => {
     const shown = shownText();
     await reader.settle();
     expect(shownText()).toBe(shown);
+  });
+});
+
+describe("a selection that text arrives in front of meanwhile", () => {
+  const pointer = {
+    mouse: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) =>
+      new MouseEvent(`mouse${type}`, { clientX: x, clientY: y, buttons: type === "up" ? 0 : 1 }),
+    finger: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) => {
+      const event = new Event({ down: "touchstart", move: "touchmove", up: "touchend" }[type]);
+      const touches = [{ clientX: x, clientY: y }];
+      return Object.assign(event, {
+        touches: type === "up" ? [] : touches,
+        changedTouches: touches,
+      });
+    },
+  };
+
+  test.each(["mouse", "finger"] as const)("is what was selected, by %s", async (by) => {
+    document.caretRangeFromPoint = caretFromPoint;
+    document.elementFromPoint = () => document.getElementById("page");
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    const reader = await open({ charOffset: PAGE * 32 });
+    const { state } = await import("../../reader-webview/src/state");
+    while (state.currentPage > 6) {
+      reader.back();
+      await reader.settle();
+    }
+    const start = state.sliceCharOffset;
+    // The page has told of this turn, and the hook has yet to hear it.
+    reader.back();
+    const shown = shownText();
+    const from = TEXT.indexOf(shown[8]);
+    const send = (type: "down" | "move" | "up", place: number) => {
+      for (const [node, lines] of layOut().lines)
+        for (const i of lines.keys())
+          if (node.textContent![i] === TEXT[place])
+            state.contentEl!.dispatchEvent(pointer[by](type, pointOn(node, i, 0.2)));
+    };
+    const said: Record<string, unknown>[] = [];
+    const { ReactNativeWebView: hears } = window as unknown as {
+      ReactNativeWebView: { postMessage: (raw: string) => void };
+    };
+    const { postMessage } = hears;
+    hears.postMessage = (raw) => {
+      said.push(JSON.parse(raw));
+      postMessage(raw);
+    };
+    send("down", from);
+    send("move", from + 3);
+    await reader.settle();
+    expect(state.sliceCharOffset).toBeLessThan(start);
+    expect(shownText()).toBe(shown);
+    send("move", from + 5);
+    send("up", from + 5);
+    expect(said.find(({ type }) => type === "selection")).toMatchObject({
+      text: TEXT.slice(from, from + 5),
+      place: from,
+    });
+    await reader.close();
   });
 });
 

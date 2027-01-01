@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupMessageListener } from "./bridge";
 import { applyHighlight, clearHighlight } from "./highlight";
+import { setupMouseHandlers } from "./mouse";
 import { goToPage, reportScroll } from "./pagination";
 import { state } from "./state";
 
@@ -87,6 +88,28 @@ describe("what the page reports about its slice", () => {
     goToPage(1);
     expect(reports("scroll")).toMatchObject([{ isLastPage: false }]);
     expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: 106 }]);
+  });
+
+  it("keeps a selection that is being made, as more than one can have is put in front", () => {
+    setupMouseHandlers();
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    const text = state.pageEl!.querySelector("p")!.firstChild!;
+    const drag = (type: string, buttons: number, offset: number, clientY: number) => {
+      const range = document.createRange();
+      document.caretRangeFromPoint = () => {
+        range.setStart(text, offset);
+        return range;
+      };
+      state.contentEl!.dispatchEvent(new MouseEvent(type, { buttons, clientY }));
+    };
+    drag("mousedown", 1, 2, 0);
+    drag("mousemove", 1, 4, 40);
+    const ruby = "<ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
+    const html = `<p>${ruby}${"零".repeat(1197)}</p>`;
+    receive({ type: "setPrevContent", html, charCount: 1200, endChar: 100 });
+    drag("mouseup", 0, 4, 40);
+    expect(reports("error")).toEqual([]);
+    expect(reports("selection")).toMatchObject([{ text: "三四", place: 102 }]);
   });
 
   it("names the new slice from the moment a reload replaces the old one", () => {

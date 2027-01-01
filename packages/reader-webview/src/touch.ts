@@ -1,12 +1,5 @@
 import { state } from "./state";
-import { isJapanese } from "./japanese";
-import {
-  nodeOffsetToAbsolute,
-  placeOfChar,
-  getAbsRangeBounds,
-  getSelectedText,
-  resolveCaretAt,
-} from "./text";
+import { beginDrag, dragTo, endDrag, reportDragged } from "./drag";
 import { clearHighlight, highlightAbsRange } from "./highlight";
 import {
   postFuriganaPinTarget,
@@ -30,8 +23,6 @@ export function setupTouchHandlers(): void {
   let touchStartX = 0;
   let touchStartY = 0;
   let touchStartTime = 0;
-  let dragStartAbs = -1;
-  let dragEndAbs = -1;
   let prevTouchX = 0;
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
   let longPressFired = false;
@@ -91,18 +82,10 @@ export function setupTouchHandlers(): void {
       prevTouchX = touchStartX;
       touchStartY = e.touches[0].clientY;
       touchStartTime = Date.now();
-      dragStartAbs = -1;
-      dragEndAbs = -1;
       state.swipeHandled = false;
       state.dragMode = "undecided";
 
-      // Get caret at touch point for potential drag selection
-      const caret = resolveCaretAt(touchStartX, touchStartY);
-      if (caret && caret.node.nodeType === Node.TEXT_NODE) {
-        if (isJapanese(caret.node.textContent!, caret.offset)) {
-          dragStartAbs = nodeOffsetToAbsolute(caret.node, caret.offset);
-        }
-      }
+      beginDrag(touchStartX, touchStartY);
 
       // Hold still on a kanji run to be asked which reading it should carry.
       cancelLongPress();
@@ -161,8 +144,8 @@ export function setupTouchHandlers(): void {
       if (state.dragMode === "undecided" && (dx > DECIDE_THRESHOLD || dy > DECIDE_THRESHOLD)) {
         if (dx > dy * 1.5) {
           state.dragMode = "swiping";
-          dragStartAbs = -1;
-        } else if (dragStartAbs >= 0) {
+          endDrag();
+        } else if (state.dragStart !== null) {
           state.dragMode = "selecting";
           state.suppressClick = true;
           clearHighlight();
@@ -185,17 +168,7 @@ export function setupTouchHandlers(): void {
           prevTouchX = cx;
         }
 
-        const endCaret = resolveCaretAt(cx, cy);
-        if (endCaret && endCaret.node.nodeType === Node.TEXT_NODE) {
-          const endAbs = nodeOffsetToAbsolute(endCaret.node, endCaret.offset);
-          clearHighlight();
-          const lo = Math.min(dragStartAbs, endAbs);
-          const hi = Math.max(dragStartAbs, endAbs);
-          dragEndAbs = endAbs;
-          if (hi > lo) {
-            highlightAbsRange(lo, hi);
-          }
-        }
+        dragTo(cx, cy);
       }
     },
     { passive: true },
@@ -211,8 +184,7 @@ export function setupTouchHandlers(): void {
       // Page swipe — only if not selecting
       if (state.dragMode !== "selecting" && Math.abs(dx) > 50 && dt < 500) {
         state.swipeHandled = true;
-        dragStartAbs = -1;
-        dragEndAbs = -1;
+        endDrag();
         state.suppressClick = true;
         state.dragMode = "idle";
         setTimeout(function () {
@@ -224,31 +196,8 @@ export function setupTouchHandlers(): void {
       }
 
       if (state.dragMode === "selecting") {
-        const lo = Math.min(dragStartAbs, dragEndAbs);
-        const hi = Math.max(dragStartAbs, dragEndAbs);
-        if (hi > lo) {
-          if (hi - lo <= 1000) {
-            const selected = getSelectedText(lo, hi);
-            const bounds = getAbsRangeBounds(lo, hi);
-            window.ReactNativeWebView.postMessage(
-              JSON.stringify({
-                type: "selection",
-                ...selected,
-                place: placeOfChar(lo),
-                startX: touchStartX,
-                startY: touchStartY,
-                selectionX: bounds?.centerX,
-                selectionTop: bounds?.top,
-              }),
-            );
-          } else {
-            window.ReactNativeWebView.postMessage(
-              JSON.stringify({ type: "error", message: "Selection too long" }),
-            );
-          }
-        }
-        dragStartAbs = -1;
-        dragEndAbs = -1;
+        reportDragged(touchStartX, touchStartY);
+        endDrag();
         state.dragMode = "idle";
         setTimeout(function () {
           state.suppressClick = false;
@@ -256,7 +205,7 @@ export function setupTouchHandlers(): void {
         return;
       }
 
-      dragStartAbs = -1;
+      endDrag();
       state.swipeHandled = false;
       state.dragMode = "idle";
       releaseLongPressClickGuard();
@@ -269,8 +218,7 @@ export function setupTouchHandlers(): void {
     function () {
       cancelLongPress();
       suppressNativeSelection(false);
-      dragStartAbs = -1;
-      dragEndAbs = -1;
+      endDrag();
       state.swipeHandled = false;
       state.dragMode = "idle";
       releaseLongPressClickGuard();
