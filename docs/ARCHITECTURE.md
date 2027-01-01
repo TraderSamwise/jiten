@@ -120,6 +120,14 @@ test("example", async () => {
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
 
+### The bundles have to start
+
+`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. Three packages may throw, as they refuse to load without their native part. It does not see what only Android does, nor what loads later, such as the web workers.
+
+- **How it comes about.** Modules that import each other run in the order in which the first of them is asked for. What one of them uses at once, such as a key in a template string at the top level, may not be there yet. Put it into a module that imports neither, or use it only in a function.
+- **Nothing else says so.** A browser throws "Cannot access … before initialization", and the website stays blank. Hermes gives `undefined` without a word, so on a phone a query has "undefined" in it. Vitest gives `undefined` too, and has another order than the bundle.
+- `db/load-order.test.ts` runs each of the sync's modules first, in an order that no bundle may have today.
+
 ### React component tests (jsdom)
 
 Tests that render React components (hooks, providers) use `@testing-library/react` with jsdom. Add `@vitest-environment jsdom` as a doc comment at the top of the test file — vitest picks this up automatically.
@@ -2036,7 +2044,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
     of the queue. A deck left by the uncapped session has thousands of stage-0 cards all
-    due at once; `DueCardsSection` applies the same cap to its "due today" count
+    due at once
+  - The list's Study button and `DueCardsSection` count with `countSimpleCards()`, which runs the
+    queries of the session. So the button says the number that the session then shows at its top
   - When active deque drops below 10 pending cards, pulls more from due pool first, then new pool
   - This naturally introduces new cards as the deque thins out
 - **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event, its timer, the confusions it recorded and the flag that Hard set by itself

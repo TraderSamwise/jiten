@@ -42,6 +42,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check:env": "node scripts/check-release-env.js",
+    "check:bundle-start": "expo export -p web -p ios --no-minify --no-bytecode --output-dir node_modules/.cache/bundle-start && node scripts/check-bundle-start.mjs node_modules/.cache/bundle-start",
     "check:ota-native-deps": "node scripts/check-ota-native-deps.js",
     "check:tap-consistency": "npx tsx scripts/tap-consistency.ts",
     "format": "prettier --write .",
