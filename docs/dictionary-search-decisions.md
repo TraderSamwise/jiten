@@ -31,6 +31,14 @@ written down, and for the first meanings of N5 to N3: run it before and after wi
 The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
 locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
 
+## An outdated search stops (2027-01-01)
+
+A browser runs one statement after the other, and without full-text search an English word takes several slow
+ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
+statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
+mode and when the page is left. The statement that is running ends first, as nothing can interrupt it there. What a
+search finds is the same.
+
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
 **From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see

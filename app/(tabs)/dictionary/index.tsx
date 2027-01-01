@@ -302,7 +302,8 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb);
+        const isWanted = () => gen === searchGenRef.current;
+        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb, isWanted);
         if (gen !== searchGenRef.current) return;
         setResults(searchResults);
       } catch (err) {
