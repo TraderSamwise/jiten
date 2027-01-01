@@ -3939,7 +3939,9 @@ async function startsInsideName(
     const seen = name.nameMatches?.[0]?.freq ?? 0;
     const [other] = await lookupExactName(extDb, answer.matchedText);
     const isMeant =
-      seen > (other?.freq ?? 0) || (await withPersonFirst(name, textNear, dictDb)) !== null;
+      seen > (other?.freq ?? 0) ||
+      // 子鉄 is in the text again and again, and is no person in 子|鉄三郎.
+      (cut.endsInNumeral && (await withPersonFirst(name, textNear, dictDb)) !== null);
     if (isMeant) return [...cut.name].slice(1).map((_, i) => cut.start + 1 + i);
   }
   return [];

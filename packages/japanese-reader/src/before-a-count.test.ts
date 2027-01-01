@@ -18,6 +18,11 @@ describe("the name in front of a number", () => {
   ])("in %s, which %s is cut out of", (text, matchedText, matchStart, name) => {
     expect(nameBeforeNumeral(text, { matchedText, matchStart })?.name).toBe(name);
   });
+  it("may be cut by a name with the numeral in it, but by no such word", () => {
+    const answer = { matchedText: "岡八郎", matchStart: 1, lookupKind: "name" } as const;
+    expect(nameBeforeNumeral("片岡八郎", answer)?.name).toBe("片岡");
+    expect(nameBeforeNumeral("片岡八郎", { ...answer, lookupKind: "word" })).toBeNull();
+  });
   it.each([
     ["中一の弟", "中一", 0],
     ["の中一", "中一", 1],
@@ -73,6 +78,8 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["竹内数馬の", "竹内", ["竹内 たけうち", "数馬 かずま"]],
     // 井上一 is a person of the data.
     ["井上一郎は", "井上", ["井上 いのうえ", "一郎 いちろう"]],
+    // 岡八郎 is a person of the data.
+    ["片岡八郎は", "片岡", ["片岡 かたおか", "八郎 はちろう"]],
     // Proved by the text.
     ["関羽一人が来た。", "関羽", ["関羽 かんう", "一人 (ひとり)"]],
     ["曹操三人が来た。", "曹操", ["曹操 そうそう", "三人 (さんにん)"]],

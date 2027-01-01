@@ -6,23 +6,29 @@ import { isKanjiAt } from "@tradersamwise/jiten-reader-core";
 
 import type { LookupResult } from "./types";
 
-const ENDS_IN_NUMERAL = /[一二三四五六七八九十百千万数]$/;
+const NUMERALS = "一二三四五六七八九十百千万数";
+const FIRST_NUMERAL = new RegExp(`(?<!^)[${NUMERALS}]`);
 /** Not 一城 in 一城一兵, two counts, nor 金五 in 金五十銭, where all of 五十 is the number. */
-const NAME =
-  /^(?![一二三四五六七八九十百千万数])\p{Script=Han}{1,3}(?![一二三四五六七八九十百千万数])\p{Script=Han}$/u;
+const NAME = new RegExp(
+  `^(?![${NUMERALS}])\\p{Script=Han}{1,3}(?![${NUMERALS}])\\p{Script=Han}$`,
+  "u",
+);
 
 /**
- * The name that `answer` may be cut out of, 田中 for 中一 in 田中一人: from where the kanji begin to the numeral at its
- * end. Nothing for 中一 in 中一の弟, or where the word goes on, 羽二重.
+ * The name that `answer` may be cut out of, from where the kanji begin to its numeral: 田中 for 中一 in 田中一人, and 片岡
+ * for the name 岡八郎 in 片岡八郎. Nothing for 中一 in 中一の弟, or where a word goes on behind the numeral, 羽二重.
  */
 export function nameBeforeNumeral(
   text: string,
-  answer: Pick<LookupResult, "matchedText" | "matchStart"> | undefined,
-): { name: string; start: number } | null {
+  answer: Pick<LookupResult, "matchedText" | "matchStart" | "lookupKind"> | undefined,
+): { name: string; start: number; endsInNumeral: boolean } | null {
   const at = answer?.matchStart;
-  if (!answer || at === undefined || !ENDS_IN_NUMERAL.test(answer.matchedText)) return null;
+  const numeral = answer?.matchedText.search(FIRST_NUMERAL) ?? -1;
+  if (!answer || at === undefined || numeral < 0) return null;
+  const endsInNumeral = numeral === answer.matchedText.length - 1;
+  if (!endsInNumeral && answer.lookupKind !== "name") return null;
   let start = at;
   while (isKanjiAt(text, start - 1)) start--;
-  const name = text.slice(start, at + answer.matchedText.length - 1);
-  return start < at && NAME.test(name) ? { name, start } : null;
+  const name = text.slice(start, at + numeral);
+  return start < at && NAME.test(name) ? { name, start, endsInNumeral } : null;
 }
