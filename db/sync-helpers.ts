@@ -17,11 +17,16 @@ import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
 /** Soft-delete a row: set deleted_at and updated_at */
-export async function softDelete(db: WrappedUserDb, table: string, where: string, params: any[]) {
-  const now = new Date().toISOString();
+export async function softDelete(
+  db: WrappedUserDb,
+  table: string,
+  where: string,
+  params: any[],
+  at = new Date().toISOString(),
+) {
   await db.runAsync(`UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE ${where}`, [
-    now,
-    now,
+    at,
+    at,
     ...params,
   ]);
 }

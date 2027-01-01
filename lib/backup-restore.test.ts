@@ -14,6 +14,7 @@ import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { describeUnread, importBackup, SOME_BOOKS } from "./data-backup";
+import { deleteList } from "./delete-list";
 import { attemptBackup } from "@/test/backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
@@ -907,6 +908,60 @@ describe("the words of a list that is not in the file", () => {
       for (const db of [fresh, third, cloud]) expect(await seen(db)).toEqual(whole);
     },
   );
+
+  it.each(["only on another device", "in the cloud"])(
+    "come back with the real list %s, if the recovered one was deleted unused",
+    async (where) => {
+      const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
+      await addReal(owner);
+      const file = without(await backupOf(owner), "a");
+      if (where === "in the cloud") {
+        await syncOk(owner, cloud);
+        await restore(fresh, file); // without a connection
+      } else {
+        await restoreSignedIn(fresh, cloud, file);
+        await syncOk(third, cloud);
+      }
+      tick();
+      await deleteList(fresh, "a");
+      expect(await listsOn(fresh)).toEqual([]);
+      expect(await wordsOn(fresh)).toHaveLength(3);
+      for (const db of [fresh, owner, third, fresh, owner]) await syncOk(db, cloud);
+      for (const db of [owner, fresh, third, cloud]) expect(await seen(db)).toEqual(whole);
+    },
+  );
+
+  it("go from every device with the recovered list, if there is no real one", async () => {
+    const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
+    await addReal(owner);
+    await restoreSignedIn(fresh, cloud, without(await backupOf(owner), "a"));
+    await syncOk(third, cloud);
+    expect(await listsOn(third)).toMatchObject([{ name: "Recovered list" }]);
+    tick();
+    await deleteList(fresh, "a");
+    for (const db of [fresh, third]) await syncOk(db, cloud);
+    for (const db of [fresh, third, cloud]) expect(await listsOn(db)).toEqual([]);
+  });
+
+  it.each([
+    ["renamed", "UPDATE lists SET name = 'Mine', updated_at = ?"],
+    ["given a word", "UPDATE list_entries SET position = 9, updated_at = ? WHERE entry_id = 2"],
+    ["studied", "UPDATE srs_cards SET reps = 5, updated_at = ?"],
+  ])("are deleted as those of any list once it was %s", async (_, use) => {
+    const [owner, fresh, cloud] = [device(), device(), device()];
+    await addReal(owner);
+    await syncOk(owner, cloud);
+    await restore(fresh, without(await backupOf(owner), "a"));
+    tick();
+    await fresh.runAsync(use, [new Date().toISOString()]);
+    tick();
+    await deleteList(fresh, "a");
+    for (const db of [fresh, owner]) await syncOk(db, cloud);
+    for (const db of [owner, fresh, cloud]) {
+      expect(await listsOn(db)).toEqual([]);
+      expect((await seen(db))[1]).toEqual([]);
+    }
+  });
 
   it("do not make an older file outdo the cloud, if nobody used the recovered list", async () => {
     const [owner, fresh, cloud] = [device(), device(), device()];

@@ -73,6 +73,7 @@ interface Engine
   /** Not in a build before January 2027. */
   makeMissingSummaries?: (db: WrappedUserDb) => Promise<void>;
   importBackup: (db: WrappedUserDb, file: string) => Promise<unknown>;
+  deleteList: (db: WrappedUserDb, id: string) => Promise<void>;
   deleteSelectedData: (db: WrappedUserDb, turso: null, what: Set<string>) => Promise<void>;
   sync: (db: WrappedUserDb, turso: Client, options?: object) => Promise<{ ok: boolean }>;
 }
@@ -86,6 +87,7 @@ async function loadEngine(root: string): Promise<() => Engine> {
     'export { sync } from "@/db/sync-engine";',
     'export { deleteSelectedData } from "@/db/sync-helpers";',
     'export { importBackup } from "@/lib/data-backup";',
+    'export { deleteList } from "@/lib/delete-list";',
     'export { createMigratedDb, createTestDb } from "@/test/test-db";',
     'export { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";',
     'export { makeDefaultListId, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";',
@@ -302,7 +304,8 @@ async function runOnce(run: Run): Promise<Problems> {
     [BOOK, start, start],
   );
   // A list of which the first or the second device restores a damaged file, with only its words. In
-  // two of three runs the cloud has the real one, and else the other device alone, until it compares.
+  // two of three runs the cloud has the real one, and else the other device alone, until it compares. In one
+  // of four the recovered list is deleted at once. The real one has to be everywhere in the end.
   const [damaged, intact] = seed % 2 ? [0, 1] : [1, 0];
   const isInCloud = seed % 3 > 0;
   const restoredAt = 5 + (seed % 20);
@@ -401,6 +404,10 @@ async function runOnce(run: Run): Promise<Problems> {
       const file = { version: 1, tables: { list_entries: ownWords } };
       await engine.importBackup(own, JSON.stringify(file));
       trace(`${name} restores the words of a list without it`);
+      if (seed % 4 === 0) {
+        await engine.deleteList(own, "own"); // It looks like a leftover.
+        trace(`${name} deletes the recovered list`);
+      }
     }
     const device = devices[random(devices.length)];
     const { db } = device;

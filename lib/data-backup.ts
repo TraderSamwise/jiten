@@ -894,7 +894,11 @@ const isRecovered = (name: unknown) => new RegExp(`^${RECOVERED}( \\d+)?$`).test
  * the real one takes its place as soon as the cloud or another file brings it. Built-in lists and
  * those of the course are made anyway, and temporary ones are not missed.
  */
-async function findLostLists(db: WrappedUserDb, tables: Record<string, any[]>): Promise<any[]> {
+async function findLostLists(
+  db: WrappedUserDb,
+  tables: Record<string, any[]>,
+  now: string,
+): Promise<any[]> {
   // Spoilt, which is reported as for any table.
   if (tables.lists && !Array.isArray(tables.lists)) return [];
   const rowsOf = (table: string) =>
@@ -917,12 +921,13 @@ async function findLostLists(db: WrappedUserDb, tables: Record<string, any[]>): 
   let n = 1;
   return [...since]
     .sort(([, a], [, b]) => compare(a, b))
-    .map(([id, created_at]) => {
+    .map(([id]) => {
       let name = RECOVERED;
       while (names.has(name)) name = `${RECOVERED} ${++n}`;
       names.add(name);
       const mode = modes.has(id) ? { flashcard_mode: modes.get(id), configured: 1 } : {};
-      return { id, name, is_default: 0, ...mode, created_at, updated_at: UNTOUCHED_DATE };
+      // What is newer than `created_at` was done with it since: see `deleteList()`.
+      return { id, name, is_default: 0, ...mode, created_at: now, updated_at: UNTOUCHED_DATE };
     });
 }
 
@@ -941,7 +946,8 @@ async function restoreTables(
     refusedRows: 0,
     recoveredLists: [],
   };
-  const lost = await findLostLists(db, fromFile);
+  const now = new Date().toISOString();
+  const lost = await findLostLists(db, fromFile, now);
   result.recoveredLists = lost.map(({ name }) => name);
   const madeNow = new Set(lost.map(({ id }) => id));
   const madeBefore = new Map(
@@ -956,7 +962,6 @@ async function restoreTables(
   let processedRows = 0;
   /** Built-in lists whose place is that of the file now. */
   const placedByFile = new Set<unknown>();
-  const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
   // The next sync compares everything, because rows that kept their dates are
