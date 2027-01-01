@@ -267,6 +267,7 @@ it("stays away with a history that was cleared, also as summaries are made later
   await b.db.runAsync("DELETE FROM app_flags");
   await makeMissingSummaries(b.db);
   await b.sync();
+  expect(server.prepare("SELECT * FROM practice_sessions").all()).toEqual([]);
   await a.sync();
   const c = await addPhone();
   await c.sync();
