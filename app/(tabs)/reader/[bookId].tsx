@@ -498,9 +498,14 @@ export default function BookReaderScreen() {
     readerHighlightExcludedListIdsAtom,
   );
   const allLists = useListsStore((state) => state.lists);
+  const areListsLoaded = useListsStore((state) => state.listsLoaded);
   const highlightableLists = useMemo(
     () => allLists.filter((list) => !list.isDefault && !list.id.startsWith("_")),
     [allLists],
+  );
+  // The reader marks words, and a list can be of kanji alone.
+  const hasWordsToMark = highlightableLists.some(
+    ({ entryCount = 0, kanjiCount = 0 }) => entryCount > kanjiCount,
   );
   const [readerCounterFurigana, setReaderCounterFurigana] = useAtom(readerCounterFuriganaAtom);
   const [readerNameFurigana, setReaderNameFurigana] = useAtom(readerNameFuriganaAtom);
@@ -1214,7 +1219,15 @@ export default function BookReaderScreen() {
                       className="gap-3"
                       labelClassName="font-medium"
                     />
-                    {draftSettings.readerBookmarkHighlights && highlightableLists.length > 0 && (
+                    {draftSettings.readerBookmarkHighlights &&
+                      areListsLoaded &&
+                      !hasWordsToMark && (
+                        <Text className="mt-3 text-xs text-muted-foreground">
+                          No words to mark yet: only those in your own lists are marked, not those
+                          in the default lists.
+                        </Text>
+                      )}
+                    {draftSettings.readerBookmarkHighlights && hasWordsToMark && (
                       <View className="mt-3 gap-2">
                         <Text className="text-xs text-muted-foreground">
                           Every list at once marks about a third of a page. Tap a list to leave it
