@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 
 import React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
+import type { SQLiteDatabase } from "expo-sqlite";
 import { noteUserDbError } from "@/db/db-errors";
+import { knowErrorsOf } from "@/db/dictionary-errors";
 
 vi.mock("@/components/ErrorScreen", () => ({
-  ErrorScreen: ({ message }: { message: string }) => <p>{message}</p>,
+  ErrorScreen: ({ message, secondaryAction }: any) => (
+    <p>
+      {message}
+      <button onClick={secondaryAction?.onPress}>{secondaryAction?.label}</button>
+    </p>
+  ),
   checkForUpdates: () => {},
 }));
 vi.mock("@/components/DbRecoveryScreen", () => ({ DbRecoveryScreen: () => <p>recovery</p> }));
@@ -50,4 +57,35 @@ it.each([
   reject(new Error(message));
   expect(screen.queryByText("recovery")).toBeNull();
   expect(screen.getByText(message)).toBeTruthy();
+});
+
+const damage = async (isDictionary = true) => {
+  const error = new Error("Error code 11: database disk image is malformed");
+  const db = knowErrorsOf(
+    { getAllAsync: () => Promise.reject(error) } as unknown as SQLiteDatabase,
+    isDictionary,
+  );
+  await act(async () => void (await db.getAllAsync("SELECT 1").catch(() => {})));
+  return error;
+};
+
+it("tells of a damaged dictionary once, also if the page that asked does not catch the error", async () => {
+  const reject = start();
+  reject(await damage());
+  expect(screen.getByText(/Your lists, cards and books/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Not now"));
+  reject(await damage());
+  expect(screen.getByText("the app")).toBeTruthy();
+});
+
+it("keeps the page that matters more if other errors follow", async () => {
+  const reject = start();
+  reject(await damage(false));
+  reject(new Error("something else"));
+  expect(screen.getByText(/Your lists, cards and books/)).toBeTruthy();
+  const error = new Error("no such table: lists");
+  noteUserDbError(error);
+  reject(error);
+  reject(new Error("something else"));
+  expect(screen.getByText("recovery")).toBeTruthy();
 });

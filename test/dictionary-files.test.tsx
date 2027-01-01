@@ -170,9 +170,13 @@ function databaseBytes(label: string): Buffer {
   return bytes;
 }
 
-/** As whole as the header says, and opens, but what is in its table is lost. */
-function damagedBytes(): Buffer {
+/** As whole as the header says, and opens, but what is in a table is lost, or what tables there are. */
+function damagedBytes(what: "table" | "schema" = "table"): Buffer {
   const bytes = databaseBytes("damaged");
+  if (what === "schema") {
+    const at = bytes.indexOf("CREATE TABLE word");
+    return bytes.fill("?", at, at + 12);
+  }
   const pageSize = bytes.readUInt16BE(16);
   return bytes.fill(0xff, pageSize, 2 * pageSize);
 }
@@ -1656,6 +1660,12 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await load();
       expect(device.alerts).toEqual([expect.stringMatching(/^Nothing was deleted: .*connection/)]);
       expect(fs.readdirSync(sqliteDir())).toContain("dictionary-full.db");
+    });
+
+    it("is told of too if its schema is what is damaged", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), "dictionary-full.db"), damagedBytes("schema"));
+      await askDamaged();
+      expect(screen.getByText("The dictionary is damaged")).toBeTruthy();
     });
 
     it("is told of once to whoever goes on with it", async () => {

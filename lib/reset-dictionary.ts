@@ -11,7 +11,7 @@ export async function resetDictionary(): Promise<void> {
     console.warn("[DB] The dictionary was not reset:", err);
     alert(
       "Nothing was deleted",
-      "The dictionary cannot be loaded right now. Check your connection, then try again.",
+      "The dictionary cannot be loaded right now. Check your connection, or try again later.",
     );
     return;
   }

@@ -136,19 +136,50 @@ function setupGlobalHandlers() {
   };
 }
 
+/** A later error does not take the place of one that matters more. */
+const weight = ({ database }: CaughtError) =>
+  database === "user" ? 2 : database === "dictionary" ? 1 : 0;
+
+function DamagedDictionary({ onDismiss }: { onDismiss: () => void }) {
+  const [isWaiting, setIsWaiting] = useState(false);
+  const load = async () => {
+    if (isWaiting) return;
+    setIsWaiting(true);
+    await resetDictionary().finally(() => setIsWaiting(false));
+  };
+  return (
+    <ErrorScreen
+      title="The dictionary is damaged"
+      source="Jiten has to load it again, and the recordings with it"
+      message="Your lists, cards and books are not part of it. They stay as they are."
+      primaryAction={{
+        label: isWaiting ? "Please wait..." : "Load the dictionary again",
+        onPress: load,
+      }}
+      secondaryAction={{ label: "Not now", onPress: onDismiss }}
+    />
+  );
+}
+
 export function GlobalErrorHandler({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<CaughtError | null>(null);
 
   useEffect(() => {
-    globalErrorSetter = setError;
-    setupGlobalHandlers();
     // Once per start: whoever goes on with it damaged should not be stopped by every search.
-    let isTold = false;
+    let isDamageTold = false;
+    const show = (next: CaughtError) => {
+      if (next.database === "dictionary") {
+        if (isDamageTold) return;
+        isDamageTold = true;
+      }
+      setError((shown) => (shown && weight(shown) > weight(next) ? shown : next));
+    };
+    globalErrorSetter = show;
+    setupGlobalHandlers();
     const stopHearing = onDictionaryDamage((err) => {
-      if (isTold || isDatabaseElsewhere()) return;
-      isTold = true;
+      if (isDamageTold || isDatabaseElsewhere()) return;
       captureException(err, { tags: { type: "database" } });
-      setError({ message: String(err), source: "Dictionary", database: "dictionary" });
+      show({ message: String(err), source: "Dictionary", database: "dictionary" });
     });
     return () => {
       stopHearing();
@@ -163,15 +194,7 @@ export function GlobalErrorHandler({ children }: { children: React.ReactNode }) 
       return <DbRecoveryScreen error={error} onDismiss={dismiss} />;
     }
     if (error.database === "dictionary") {
-      return (
-        <ErrorScreen
-          title="The dictionary is damaged"
-          source="Jiten has to load it again"
-          message="Your lists, cards and books are not part of it. They stay as they are."
-          primaryAction={{ label: "Load the dictionary again", onPress: resetDictionary }}
-          secondaryAction={{ label: "Not now", onPress: dismiss }}
-        />
-      );
+      return <DamagedDictionary onDismiss={dismiss} />;
     }
 
     return (

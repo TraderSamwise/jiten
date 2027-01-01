@@ -6,6 +6,7 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError: (...args: unknown[]) => notifyDbError(...args),
 }));
 
+import { isUserDbError } from "./db-errors";
 import { wrapUserDb } from "./user-db";
 
 function createRejectingDb(error: Error) {
@@ -29,6 +30,7 @@ describe("wrapUserDb", () => {
     await expect(wrapped.getFirstAsync("SELECT 1")).rejects.toThrow("SQLITE_ERROR");
 
     expect(notifyDbError).toHaveBeenCalledWith(err, "SELECT 1");
+    expect(isUserDbError(err)).toBe(true);
   });
 
   test("does not report closed database query failures to global recovery", async () => {

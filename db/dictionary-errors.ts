@@ -8,6 +8,9 @@ const METHODS = [
   "prepareAsync",
 ] as const satisfies (keyof SQLiteDatabase)[];
 
+/** Not "malformed" alone, as JSON and FTS have errors of their own that say so. */
+const IS_DAMAGE = /malformed database schema|disk image is malformed|not a database/i;
+
 const errors = new WeakSet<object>();
 let tell: ((err: unknown) => void) | null = null;
 
@@ -15,7 +18,7 @@ let tell: ((err: unknown) => void) | null = null;
 export const isDictionaryError = (err: unknown) => errors.has(Object(err));
 
 export const isDictionaryDamage = (err: unknown) =>
-  isDictionaryError(err) && /disk image is malformed|not a database/i.test(String(err));
+  isDictionaryError(err) && IS_DAMAGE.test(String(err));
 
 /** Hears of it also where the page that asked catches the error, as most do. */
 export function onDictionaryDamage(listener: (err: unknown) => void): () => void {
