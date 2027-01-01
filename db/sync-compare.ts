@@ -78,6 +78,21 @@ function pushable(name: string): Condition {
   return both({ sql: filter, args: [] }, { sql: ALSO[name] ?? "1", args: [] });
 }
 
+/** Whether a first compare would find anything to send, whatever its date. */
+export async function hasAnythingToCompare(db: WrappedUserDb): Promise<boolean> {
+  for (const { name } of TABLES) {
+    const { sql, args } = pushable(name);
+    const row = await db.getFirstAsync<{ found: number }>(
+      `SELECT EXISTS (SELECT 1 FROM ${name} WHERE ${sql}) AS found`,
+      args,
+    );
+    // Native gives no row for a read that failed.
+    if (!row) throw new Error("The database could not be read.");
+    if (row.found) return true;
+  }
+  return false;
+}
+
 const thisDevice = (db: WrappedUserDb): Side => ({
   ask: async (statements) => {
     const answers: Row[][] = [];

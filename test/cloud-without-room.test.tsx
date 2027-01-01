@@ -297,6 +297,26 @@ describe("an account that has no database in the cloud yet", () => {
     expect([isMade, await lists(cloudDb)]).toEqual([true, ["mine"]]);
   });
 
+  it("gets one for a list that is made while the server is asked", async () => {
+    await startApp();
+    const ask = fetch;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const response = await ask(url);
+      await held;
+      return response;
+    });
+    await act(async () => void sync().triggerSync(true));
+    await pass(5_000);
+    await addList("mine");
+    answer();
+    await pass(1_000);
+    expect([isMade, sync().isDirty]).toEqual([false, true]);
+    await pass(MINUTE);
+    expect([await lists(cloudDb), sync().isDirty]).toEqual([["mine"], false]);
+  });
+
   it("gets one for what was here before, at the first sync", async () => {
     // Of a build that gave it no date.
     await db.runAsync(

@@ -1513,7 +1513,7 @@ No external dependencies (NetInfo). Nothing remembers being offline: each tick f
 
 #### An account without a database
 
-Before a sync connects it asks `needsCloud()` (`db/unsent-changes.ts`): whether this device has data of the user's own, may hold something unsent, or has ever synced. If not, no database is made for the account, and without one the sync ends as if it had found nothing new. It looks again like any other sync, so what another device sends arrives as always. `last_sync_completed_at` is not stored then, as there is no cloud that has anything. A device that has synced always gets a database, since it may be all that can fill a new one if the old one is gone. Deleting such an account makes none either.
+Before a sync connects it asks `needsCloud()` (`db/unsent-changes.ts`): whether this device has a row that a first compare would send, whatever its date, may hold something else unsent, or has ever synced. If not, no database is made for the account, and without one the sync ends as if it had found nothing new. It looks again like any other sync, so what another device sends arrives as always. `last_sync_completed_at` is not stored then, as there is no cloud that has anything. A device that has synced always gets a database, since it may be all that can fill a new one if the old one is gone. Deleting such an account makes none either.
 
 #### A cloud without room
 
@@ -1874,10 +1874,10 @@ shared budget.
 
 `countRequest()` counts these in `request_counts` too, in windows that begin at fixed times:
 
-| Route              | Limit in 10 minutes                    | Why this many                                                                                              |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a day, and every 30 seconds for as long as it gets none                                 |
-| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
+| Route              | Limit in 10 minutes                    | Why this many                                                                                                 |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/api/turso-token` | 60 for a user                          | A device asks once a day, every 5 minutes and at a return without a database, every 30 seconds after an error |
+| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten    |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
   to the function, so it is not counted. No address is stored, only a keyed hash that changes

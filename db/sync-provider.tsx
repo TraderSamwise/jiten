@@ -834,7 +834,7 @@ export function SyncProvider({
         setIsSilentSync(false);
         // No device has sent anything, and this one has nothing to send: all is in sync.
         const isNothingYet = err instanceof NoDatabaseYetError;
-        if (isNothingYet) {
+        if (isNothingYet && mountedRef.current) {
           clearDirty(changesBeforeConnecting);
           noteSuccess();
         }

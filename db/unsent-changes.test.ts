@@ -612,11 +612,63 @@ describe("whether an account needs a database in the cloud", () => {
       "a story",
       "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'x', :at)",
     ],
-    ["a sync in the past", "INSERT INTO sync_meta VALUES ('remote_schema_version', '1')"],
   ])("is so with %s", async (_, sql) => {
     const db = await fresh();
     pass(60);
     await db.runAsync(sql.replaceAll(":at", `'${now()}'`));
     expect(await needsCloud(db)).toBe(true);
+  });
+
+  it("is so with a sync in the past, though all of it was sent", async () => {
+    const db = await fresh();
+    await sync(db, cloudFor(device()), { userId: "ann" });
+    await queueUnsentChanges(db, cloudFor(device()));
+    pass(60);
+    expect(await hasUnsentChanges(db)).toBe(false);
+    expect(await needsCloud(db)).toBe(true);
+  });
+
+  const N5 = makeDefaultListId("JLPT N5");
+  /** What a first sync sends, whatever its date: older builds gave some rows none, or that of 1970. */
+  it.each([
+    [
+      "a studied card in a built-in list",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', '${N5}', 1, :at, 3, 5, 1, 3, 4, 1, 2, :at, :at)`,
+    ],
+    [
+      "a reading chosen in a book",
+      `INSERT INTO furigana_pins (id, book_id, surface, reading, created_at, updated_at)
+       VALUES ('p', '${STARTER}', '猫', 'ねこ', :at, :at)`,
+    ],
+    [
+      "a practice session",
+      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+         duration_ms, total_items, correct_count)
+       VALUES ('s', 's', '${N5}', 'flashcard', :at, 1, 1, 1)`,
+    ],
+  ])("is so with %s of 1970", async (_, sql) => {
+    const db = await fresh();
+    await db.runAsync(sql.replaceAll(":at", "'1970-01-01T00:00:00.000Z'"));
+    expect(await needsCloud(db)).toBe(true);
+    expect(await sync(db, cloudFor(device()), { userId: "ann" })).toMatchObject({
+      ok: true,
+      pushed: 1,
+    });
+  });
+
+  it("is not so with what never leaves the device", async () => {
+    const db = await fresh();
+    pass(60);
+    await db.runAsync(
+      "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 1, ?, ?)",
+      [N5, now()],
+    );
+    await db.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('_smart_1', 'due', ?, ?)",
+      [now(), now()],
+    );
+    expect(await needsCloud(db)).toBe(false);
   });
 });
