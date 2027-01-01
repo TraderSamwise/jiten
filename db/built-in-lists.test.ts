@@ -1647,6 +1647,42 @@ describe("a setting changed on each of two devices", () => {
     await expectBoth([a, b], { mode: "srs", perSession: 7 });
   });
 
+  it.each([
+    ["studies on", (a: Device) => study(a, N5, 1)],
+    ["changes another setting", (a: Device) => set(a, { auto_play_audio: 1 })],
+  ])("does not come back if the answer was lost and that device %s", async (_, goOn) => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    await set(b, { new_per_session: 30 });
+    await b.sync();
+    await goOn(a);
+    await expectBoth([a, b], { mode: "srs", perSession: 30 });
+  });
+
+  it("starts over with the list on another device, though the answer was lost", async () => {
+    const [a, b] = await inStep();
+    await study(a, N5, 100);
+    await losesAnswer(a);
+    await b.sync();
+    expect(await passed(b, N5)).toHaveLength(WORDS.length);
+    expect(await startOver(getUserDrizzle(b.db), N5, async (rows) => rows)).toBe(true);
+    for (const { sync } of [b, a, b]) await sync();
+    for (const device of [a, b]) expect(await passed(device, N5)).toEqual([]);
+  });
+
+  it("can be chosen anew elsewhere though the answer to the same choice was lost", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    await set(b, { new_per_session: 7 });
+    await b.sync();
+    await study(a, N5, 1);
+    await expectBoth([a, b], { mode: "srs", perSession: 7 });
+  });
+
   it("is not undone after a hard sync that broke off either", async () => {
     const [a, b] = await inStep();
     await set(b, { new_per_session: 10 });

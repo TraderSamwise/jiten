@@ -6,6 +6,7 @@
 import type { Client } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { isStorageFullError } from "./db-errors";
+import type { Sent } from "./receipts";
 import { SENT_BOOK } from "./sync-helpers";
 import {
   getSyncMeta,
@@ -155,15 +156,11 @@ export async function settleLetterSizes(
 }
 
 /** The cloud has these books as they were sent. A size that was chosen since stays noted. */
-export async function noteSentSizes(
-  db: WrappedUserDb,
-  chosen: Map<string, string>,
-  sent: string[],
-): Promise<void> {
-  for (const id of sent)
-    if (chosen.has(id))
+export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<void> {
+  for (const { key, chosenAt } of sent)
+    if (chosenAt)
       await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
-        LETTER_SIZE_KEY + id,
-        chosen.get(id)!,
+        LETTER_SIZE_KEY + key,
+        chosenAt,
       ]);
 }

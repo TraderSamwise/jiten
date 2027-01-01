@@ -11,6 +11,7 @@ import { dropDoubledWords } from "@/lib/doubled-words";
 import { IN_ORDER, putWordsFirst, type Word } from "@/lib/list-order";
 import { inTurn } from "@/lib/study-place";
 import { isStorageFullError } from "./db-errors";
+import type { Sent } from "./receipts";
 import {
   COMPARED_VERSION_KEY,
   DATA_OWNER_KEY,
@@ -500,7 +501,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
 }
 
 /** Once the cloud has taken these versions: what it gets from others goes back to them. */
-export async function noteSentLists(db: WrappedUserDb, sent: { key: string; at: string }[]) {
+export async function noteSentLists(db: WrappedUserDb, sent: Sent[]): Promise<void> {
   if (sent.length === 0) return;
   const known = await readKnown(db);
   for (const { key, at } of sent) {

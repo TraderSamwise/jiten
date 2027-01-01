@@ -64,6 +64,17 @@ function cutOff(): Client {
   });
 }
 
+/** One that takes the next push, and whose answer to it never comes. */
+function unheard(): Client {
+  const turso = connect(server);
+  return Object.assign(Object.create(turso), {
+    migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+      await turso.migrate(statements);
+      throw new TypeError("Network request failed");
+    },
+  });
+}
+
 async function addDevice() {
   const db = createTestDb();
   await setDataOwner(db, "me");
@@ -150,6 +161,37 @@ describe("a letter size", () => {
     expect(await bookOn(tablet)).toEqual({ place: 0, size: 26 });
     await syncAll(tablet, phone);
     await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("does not come back over a later one if the answer to its upload was lost", async () => {
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await syncAll(phone);
+    expect(await bookOn(phone)).toEqual({ place: 0, size: 26 });
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("nor if two tabs sent it at once and neither heard of it", async () => {
+    await choose(tablet, 26);
+    const both = [syncOn(tablet, unheard()), syncOn(tablet, unheard())];
+    for (const result of await Promise.all(both)) expect(result).toMatchObject({ ok: false });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("is sent if it was chosen after such an upload", async () => {
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone);
+    await choose(tablet, 30);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 30 }, phone, tablet);
   });
 
   it("chosen during a sync is not taken for the one that was sent", async () => {
