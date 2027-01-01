@@ -2,7 +2,6 @@ import React from "react";
 import { ScrollView, View } from "react-native";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { KanjiLinks } from "@/components/KanjiLinks";
-import { formatNameType } from "@/components/NameCard";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Pressable } from "@/components/ui/pressable";
@@ -10,6 +9,7 @@ import { Text } from "@/components/ui/text";
 import { getNamePage } from "@/db/name-search";
 import { useFromExtendedData } from "@/hooks/useFromExtendedData";
 import { useTabRouter } from "@/lib/navigation";
+import { formatNameTypes } from "@/lib/sense-tags";
 import { useSidePadding } from "@/lib/use-container-width";
 
 const HEADING = "text-sm font-medium text-muted-foreground";
@@ -21,7 +21,7 @@ export function NameDetail({ nameId }: { nameId: number }) {
   if (instead) return instead;
   const { name, readings, usual, spellings } = data;
   const { kanji, kana } = name;
-  const type = formatNameType(name.nameType);
+  const type = formatNameTypes(name.nameType);
 
   return (
     <ScrollView
@@ -74,7 +74,7 @@ export function NameDetail({ nameId }: { nameId: number }) {
               >
                 <Text className="text-base text-foreground">{other.kana}</Text>
                 <Text className="flex-1 text-xs text-muted-foreground">
-                  {formatNameType(other.nameType)}
+                  {formatNameTypes(other.nameType)}
                 </Text>
               </Pressable>
             ))}

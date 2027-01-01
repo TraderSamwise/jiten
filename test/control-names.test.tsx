@@ -239,6 +239,22 @@ describe("every control has a name", () => {
     const [previous, next] = ["Previous entry", "Next entry"].map(button);
     expect([previous.disabled, next.disabled]).toEqual([true, false]);
   });
+
+  it("on a name that was looked up in a book, which leads to its page", async () => {
+    const name = {
+      kanji: "田中",
+      kana: "たなか",
+      nameType: "surname,place",
+      translation: "Tanaka",
+    };
+    const nameMatches = [1, 2].map((id) => ({ ...name, id }));
+    const found = { entries: [], nameMatches, matchedText: "田中", deinflectReasons: [] };
+    await openPage(<DictionaryPopup visible onClose={() => {}} results={[found]} />);
+    expect(nameless()).toEqual([]);
+    visited();
+    fireEvent.click(screen.getAllByRole("link", { name: /Tanaka/ })[1]);
+    expect(visited()).toEqual(["/reader/name/2"]);
+  });
 });
 
 describe("a tapped word is told", () => {

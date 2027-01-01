@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { SQLiteDatabase } from "expo-sqlite";
+import { DataNotReady } from "@/components/DataNotReady";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { hasInstalledExtendedDb } from "@/db/extended-download";
 import { useDatabase } from "@/db/provider";
 
-/** What was found for which id, or why there is none to show. */
+/** What was found for which id, or why there is none to show. Null if the data is not here. */
 interface Found<T> {
   id: number;
   data: T | null;
-  absence?: string;
+  absence?: string | null;
 }
 
 /**
@@ -31,14 +32,13 @@ export function useFromExtendedData<T>(
     if (!isReady) return;
     let cancelled = false;
     // It may be on the screen already, from the data that was open before.
-    const showAbsence = (reason: string) => {
+    const showAbsence = (absence: string | null) => {
       if (cancelled) return;
-      const absence = `This ${what} ${reason}.`;
       setFound((shown) => (shown?.data && shown.id === id ? shown : { id, data: null, absence }));
     };
     const showFailure = (err: unknown) => {
       console.warn(`could not load the ${what}:`, err);
-      showAbsence("could not be loaded");
+      showAbsence(`This ${what} could not be loaded.`);
     };
 
     if (extendedDb) {
@@ -52,9 +52,8 @@ export function useFromExtendedData<T>(
     } else {
       hasInstalledExtendedDb()
         .then((isInstalled) => {
-          if (!isInstalled) showAbsence("will be available after the extended data downloads");
-          else if (hasFailed) showAbsence("could not be loaded");
-          else showAbsence("will be available once the extended data is open");
+          const notYetOpen = `This ${what} will be available once its data is open.`;
+          showAbsence(isInstalled && !hasFailed ? notYetOpen : null);
         })
         .catch(showFailure);
     }
@@ -64,6 +63,14 @@ export function useFromExtendedData<T>(
   }, [extendedDb, hasFailed, isReady, what, id, read]);
 
   if (data) return { data, instead: null };
+  if (absence === null) {
+    const instead = (
+      <View className="flex-1 items-center justify-center bg-background">
+        <DataNotReady what={`This ${what}`} file="extended" />
+      </View>
+    );
+    return { data: null, instead };
+  }
   const instead = absence ? (
     <View className="flex-1 items-center justify-center p-6 bg-background">
       <AnnouncedText className="text-lg text-muted-foreground text-center">{absence}</AnnouncedText>

@@ -4,25 +4,7 @@ import { PressableCard } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import type { NameEntry } from "@/db/types";
 import { useTabRouter } from "@/lib/navigation";
-
-const TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
-
-export function formatNameType(nameType: string | null): string | null {
-  if (!nameType) return null;
-  return TYPE_LABELS[nameType] ?? nameType;
-}
+import { formatNameTypes } from "@/lib/sense-tags";
 
 interface NameCardProps {
   name: NameEntry;
@@ -30,7 +12,7 @@ interface NameCardProps {
 
 export const NameCard = React.memo(function NameCard({ name }: NameCardProps) {
   const tabRouter = useTabRouter();
-  const typeLabel = formatNameType(name.nameType);
+  const typeLabel = formatNameTypes(name.nameType);
 
   return (
     <PressableCard className="mb-2" onPress={() => tabRouter.pushName(name.id)}>

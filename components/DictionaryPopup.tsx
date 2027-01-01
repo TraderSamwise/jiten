@@ -33,22 +33,9 @@ import {
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
+import { formatNameTypes } from "@/lib/sense-tags";
 import { SignInButton } from "@/components/SignInButton";
 import { useIsSignedOut } from "@/lib/auth";
-
-const NAME_TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -713,9 +700,7 @@ export function DictionaryPopup({
             <View className="mb-3 flex-row items-start gap-3">
               <View className="flex-1">
                 {panelWordResult.nameMatches!.slice(0, 1).map((name: NameEntry) => {
-                  const typeLabel = name.nameType
-                    ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                    : null;
+                  const typeLabel = formatNameTypes(name.nameType);
                   return (
                     <View key={name.id} className="flex-row items-center flex-wrap gap-2">
                       {name.kanji && (
@@ -742,11 +727,15 @@ export function DictionaryPopup({
               {lookupSwitch}
             </View>
             {panelWordResult.nameMatches!.map((name: NameEntry) => {
-              const typeLabel = name.nameType
-                ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                : null;
+              const typeLabel = formatNameTypes(name.nameType);
               return (
-                <View key={name.id} className="flex-row items-center flex-wrap gap-2 mb-2">
+                <Pressable
+                  key={name.id}
+                  className="flex-row items-center flex-wrap gap-2 mb-2"
+                  accessibilityRole="link"
+                  disabled={!options?.isActive}
+                  onPress={() => router.push(`/reader/name/${name.id}`)}
+                >
                   {name.kanji && (
                     <Text className="text-lg font-bold text-foreground">{name.kanji}</Text>
                   )}
@@ -767,7 +756,7 @@ export function DictionaryPopup({
                   {name.translation && (
                     <Text className="text-sm text-muted-foreground">{name.translation}</Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </ScrollView>

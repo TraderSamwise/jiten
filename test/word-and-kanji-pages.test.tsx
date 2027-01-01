@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
     extendedDb: null as unknown,
     strokesDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   },
 }));
@@ -240,6 +241,7 @@ beforeEach(() => {
     extendedDb: adapter(extended),
     strokesDb: null,
     backgroundStatus: [],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   };
 });
@@ -382,7 +384,7 @@ describe("a kanji page", () => {
     dict.exec(`INSERT INTO kanji_similarity VALUES
       ('未', '末', 0.65, 1), ('未', '米', 0.497, 2), ('未', '辛', 0.48, 3), ('々', '宛', 0.53, 1)`);
     const view = await open(<KanjiDetail literal="未" />);
-    expect(text()).toContain("Similar Visually末65%米50%");
+    expect(text()).toContain("Similar Visually末米");
     expect(text()).not.toContain("辛");
     view.rerender(<KanjiDetail literal="々" />);
     await settle();
@@ -547,6 +549,103 @@ describe("a kanji page", () => {
     expect(text()).toContain("Used as Component in · first 30 of 31");
     expect(text()).toContain("Words · first 30 of 42");
     expect(cards()).toHaveLength(30);
+    for (const button of screen.getAllByText(/^Show \d+ more$/)) fireEvent.click(button);
+    await settle();
+    expect(text()).toMatch(/Used as Component in(?! ·)/);
+    expect(text()).toMatch(/Words(?! ·)/);
+    expect(screen.queryByText(/^Show \d+ more$/)).toBeNull();
+    expect(cards()).toHaveLength(42);
+  });
+
+  it("says so if more of them cannot be loaded, keeps those that are there, and tries again", async () => {
+    addKanji("木", "木");
+    for (let id = 1; id <= 42; id++) addWord(id, [`木${id}`]);
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 12 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: words.");
+    expect(text()).toContain("More could not be loaded.");
+    expect(cards()).toHaveLength(30);
+    dict.exec("ALTER TABLE lost RENAME TO kanji");
+    fireEvent.click(screen.getAllByText("Try again").at(-1)!);
+    await settle();
+    expect(text()).not.toContain("could not be loaded");
+    expect(cards()).toHaveLength(42);
+  });
+
+  it("says so of the kanji that it is a part of as well", async () => {
+    addKanji("木", "木");
+    for (const literal of someKanji(31)) addKanji(literal, "木");
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji_radicals RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: kanji with this component.");
+    expect(text()).toContain("More could not be loaded.");
+  });
+
+  it("drops what answers late for the kanji before this one", async () => {
+    addKanji("猫", "田");
+    addKanji("犬", "大");
+    addKanji("描", "猫");
+    addKanji("状", "犬");
+    addWord(1, ["猫"]);
+    addWord(2, ["犬"]);
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    const view = await open(<KanjiDetail literal="猫" />);
+    const first = release;
+    answer = Promise.resolve();
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    first();
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    expect(cards()).toEqual(["犬よみ2"]);
+    expect(text()).toContain("状");
+    expect(text()).not.toMatch(/猫|描/);
+  });
+
+  it("keeps the meanings of its components if those for the kanji before come late", async () => {
+    for (const [literal, part, meaning] of [
+      ["猫", "田", "field"],
+      ["犬", "大", "big"],
+    ]) {
+      addKanji(literal, part);
+      addKanji(part);
+      const meanings = JSON.stringify([meaning]);
+      dict
+        .prepare("UPDATE kanji_characters SET meanings = ? WHERE literal = ?")
+        .run(meanings, part);
+    }
+    const real = adapter(dict);
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const getAllAsync = async (sql: string, params: unknown[] = []) => {
+      if (/FROM kanji_characters WHERE literal IN/.test(sql) && params.includes("田")) await late;
+      return real.getAllAsync(sql, params);
+    };
+    h.databases = { ...h.databases, dictDb: { ...real, getAllAsync } };
+    const view = await open(<KanjiDetail literal="猫" />);
+    expect(section("Components")).toEqual(["田"]);
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+    release();
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+  });
+
+  it("names what cannot be loaded also where there are no details", async () => {
+    for (let id = 1; id <= 31; id++) addWord(id, [`內${id}`]);
+    await open(<KanjiDetail literal="內" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("The dictionary has no details on this kanji.");
+    expect(text()).toContain("Could not be loaded: words.");
   });
 
   it("does not count them if it shows them all", async () => {
@@ -738,7 +837,7 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(false);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available after the extended data downloads.");
+    expect(text()).toBe("This counter will be available once its data is downloaded.");
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
@@ -750,12 +849,14 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(true);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available once the extended data is open.");
+    expect(text()).toBe("This counter will be available once its data is open.");
 
     h.databases = { ...h.databases, backgroundStatus: [{ key: "extended", state: "error" }] };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
-    expect(text()).toBe("This counter could not be loaded.");
+    expect(text()).toMatch(/^This counter is not available, because its data could not be loaded/);
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.databases.retryBackgroundDownloads).toHaveBeenCalledOnce();
 
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);

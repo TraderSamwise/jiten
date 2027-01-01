@@ -1,5 +1,5 @@
 import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
-import { getVersionString, getVersionCode } from "@/lib/version";
+import { getVersionString } from "@/lib/version";
 import { Pressable } from "@/components/ui/pressable";
 
 interface ErrorScreenProps {
@@ -44,9 +44,7 @@ export function ErrorScreen({
         </Pressable>
       )}
 
-      <Text style={s.version}>
-        {getVersionString()} ({getVersionCode()})
-      </Text>
+      <Text style={s.version}>Version {getVersionString()}</Text>
 
       {stack && (
         <View style={s.section}>

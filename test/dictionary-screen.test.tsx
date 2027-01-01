@@ -307,7 +307,7 @@ it("says for which word the results are if no entry is for the whole text", asyn
 });
 
 describe("a search by radicals", () => {
-  const radical = (name: string) => fireEvent.click(screen.getByText(name));
+  const radical = (name: string) => fireEvent.click(screen.getAllByText(name)[0]);
 
   it("keeps what was typed before, for the next mode", async () => {
     await open("normal");
@@ -319,6 +319,19 @@ describe("a search by radicals", () => {
     act(() => store().setSearchMode("names"));
     await settle();
     expect(text()).toContain("name neko");
+  });
+
+  it("lets go of all radicals at once", async () => {
+    await open("radical");
+    expect(screen.queryByText("Clear")).toBeNull();
+    radical("艹");
+    radical("田");
+    await settle();
+    expect(text()).toContain("艹 田");
+    fireEvent.click(screen.getByText("Clear"));
+    await settle();
+    expect(store().selectedRadicals).toEqual([]);
+    expect(text()).toContain("Select radicals above");
   });
 
   it("shows nothing once the radical was taken back", async () => {

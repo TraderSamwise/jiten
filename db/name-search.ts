@@ -113,10 +113,11 @@ function withLongVowels(hiragana: string): string[] {
   const kana = [...hiragana];
   for (const [at, sign] of kana.entries()) {
     const vowel = toRomaji(sign).at(-1);
-    const isLong = /[うおー]/.test(kana[at + 1] ?? "");
+    const next = kana[at + 1] ?? "";
     const endings = [""];
-    if (!isLong && /[ou]/.test(vowel ?? "")) endings.push("う");
-    if (!isLong && vowel === "o" && at === 0) endings.push("お");
+    if (/[ou]/.test(vowel ?? "") && !/[うおー]/.test(next)) endings.push("う");
+    // Also before an う: おおうち, Ouchi.
+    if (vowel === "o" && at === 0 && !/[おー]/.test(next)) endings.push("お");
     spellings = spellings.flatMap((start) => endings.map((ending) => start + sign + ending));
     if (spellings.length > MOST_SPELLINGS) return [];
   }
