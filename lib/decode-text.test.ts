@@ -18,6 +18,18 @@ describe("decodeText", () => {
     expect(decodeText(new Uint8Array([0xfe, 0xff, ...as("UTF16BE")]))).toBe(TEXT);
   });
 
+  it.each([
+    ["Japanese", TEXT],
+    ["a line", "雨が降り出した。"],
+    ["a list of words", "駅（えき）\n雨（あめ）\n"],
+    ["English", "The station opens at six.\r\n"],
+  ])("reads UTF-16 without a byte order mark: %s", (_what, text) => {
+    expect(decodeText(as("UTF16LE", text))).toBe(text);
+    expect(decodeText(as("UTF16BE", text))).toBe(text);
+    // Cut off in its last character.
+    expect(decodeText(as("UTF16LE", text + "x").slice(0, -1))).toBe(text);
+  });
+
   it("drops a byte order mark", () => {
     expect(decodeText(utf8("\ufeff" + TEXT))).toBe(TEXT);
   });

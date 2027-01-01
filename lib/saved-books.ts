@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
+import { aozoraTitle, decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
 import { REMOVED_BOOK, REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
@@ -197,18 +197,20 @@ export async function addDownloaded(
   return copy;
 }
 
+const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",")})`;
+
 /**
  * The imported book that came here without its text, as from a backup or a sync, if this can be
  * the text. Builds have counted a text differently, so its length need only be about the same.
  */
-async function findWithoutText(db: WrappedUserDb, title: string, rawContent: string) {
+async function findWithoutText(db: WrappedUserDb, titles: string[], rawContent: string) {
   const books = await startsEdit(
     db.getAllAsync<{ id: string; saved: 0 | 1; length: number }>(
       `SELECT id, saved, total_chars AS length FROM books
-       WHERE source = 'import' AND title = ? AND raw_content IS NULL AND deleted_at IS NULL
-         AND total_chars > 0
+       WHERE source = 'import' AND ${titleIn(titles)} AND raw_content IS NULL
+         AND deleted_at IS NULL AND total_chars > 0
        ORDER BY saved DESC, last_read_at DESC`,
-      [title],
+      titles,
     ),
   );
   if (books.length === 0) return;
@@ -220,25 +222,33 @@ async function findWithoutText(db: WrappedUserDb, title: string, rawContent: str
  * Store an imported file, or put the book it already is back in the library, with
  * the place that was reached in it. Returns its id. Another text under the same
  * name is another book.
+ *
+ * A text of Aozora's has the title and the author it begins with, as they are not shown in it.
+ * One that was imported under the name of its file keeps that, and is known by it.
  */
 export async function addImported(
   db: WrappedUserDb,
-  title: string,
+  fileName: string,
   rawContent: string,
 ): Promise<string> {
+  const ownName = fileName.replace(/\.txt$/i, "");
+  // A Mac writes が as two characters.
+  const name = ownName.normalize("NFC").trim() || "Imported Book";
+  const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
+  const titles = [title, name, ownName];
   const known = await startsEdit(
     db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
       `SELECT id, saved FROM books
-       WHERE source = 'import' AND title = ? AND raw_content = ? AND deleted_at IS NULL
+       WHERE source = 'import' AND ${titleIn(titles)} AND raw_content = ? AND deleted_at IS NULL
        ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
-      [title, rawContent],
+      [...titles, rawContent],
     ),
   );
   if (known) {
     if (!known.saved) await setBookSaved(db, known.id, 1);
     return known.id;
   }
-  const withoutText = await findWithoutText(db, title, rawContent);
+  const withoutText = await findWithoutText(db, titles, rawContent);
   if (withoutText) {
     await db.runAsync("UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL", [
       rawContent,
@@ -251,8 +261,8 @@ export async function addImported(
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
-     VALUES (?, ?, '', 'import', ?, ?, ?)`,
-    [id, title, rawContent, now, now],
+     VALUES (?, ?, ?, 'import', ?, ?, ?)`,
+    [id, title, author, rawContent, now, now],
   );
   return id;
 }

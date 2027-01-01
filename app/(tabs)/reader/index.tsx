@@ -166,8 +166,7 @@ export default function LibraryScreen() {
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
 
-      const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const id = await addImported(userDb, title, content);
+      const id = await addImported(userDb, asset.name ?? "", content);
 
       triggerSync();
       // The library is read anew as it is come back to.
@@ -317,7 +316,7 @@ export default function LibraryScreen() {
             />
           )}
           <Button
-            label="Import"
+            label="Import .txt"
             variant="outline"
             size="sm"
             onPress={handleImport}

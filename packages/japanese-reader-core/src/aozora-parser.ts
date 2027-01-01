@@ -26,7 +26,7 @@ function toFullwidthPunctuation(text: string): string {
     );
 }
 
-const RULE = "-------------------------------------------------------";
+export const HEADER_RULE = "-------------------------------------------------------";
 
 /**
  * Strip Aozora bibliographic header and footer. Other text can have such lines
@@ -34,10 +34,10 @@ const RULE = "-------------------------------------------------------";
  */
 export function stripAozoraBoilerplate(rawText: string): string {
   let text = rawText;
-  const headerSep = text.indexOf(RULE);
-  const secondSep = headerSep < 0 ? -1 : text.indexOf(RULE, headerSep + 1);
+  const headerSep = text.indexOf(HEADER_RULE);
+  const secondSep = headerSep < 0 ? -1 : text.indexOf(HEADER_RULE, headerSep + 1);
   if (secondSep !== -1 && /記号について|：ルビ/.test(text.slice(headerSep, secondSep))) {
-    text = text.slice(secondSep + RULE.length);
+    text = text.slice(secondSep + HEADER_RULE.length);
   }
   const footerSep = [...text.matchAll(/^[ \u3000]*底本：/gm)].pop()?.index;
   if (footerSep !== undefined) {

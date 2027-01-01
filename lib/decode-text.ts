@@ -51,11 +51,34 @@ function convert(bytes: Uint8Array, from: "SJIS" | "EUCJP" | "JIS" | "UTF16LE" |
   return Encoding.codeToString(Encoding.convert(bytes, { to: "UNICODE", from }));
 }
 
+const KANA = /[\u3041-\u30fa]/g;
+/** All that is no character of a text in Japanese or English. */
+const STRANGE =
+  /[^\t\n\r\x20-\x7e\xa0-\xff\u2000-\u33ff\u3400-\u9fff\ud800-\udfff\uf900-\ufaff\uff00-\uffef]/;
+
+/**
+ * UTF-16 without a mark at its start, told by its first characters. Read like that, a file in
+ * another encoding has no kana: they would need the byte 0x30, which is only the digit 0 there.
+ */
+function findUtf16(bytes: Uint8Array): "UTF16LE" | "UTF16BE" | undefined {
+  const start = bytes.subarray(0, Math.min(2000, bytes.length - (bytes.length % 2)));
+  return (["UTF16LE", "UTF16BE"] as const).find((encoding) => {
+    const text = convert(start, encoding);
+    if (STRANGE.test(text)) return false;
+    const isEnglish = /^[\t\n\r\x20-\x7e]+$/.test(text);
+    return isEnglish || (text.match(KANA)?.length ?? 0) > text.length / 10;
+  });
+}
+
 function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return convert(bytes.subarray(2), "UTF16LE");
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return convert(bytes.subarray(2), "UTF16BE");
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
+  if (utf8.includes("\0") || utf8.includes("\ufffd")) {
+    const utf16 = findUtf16(bytes);
+    if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
+  }
   if (/\x1b\$[@B]/.test(utf8)) return convert(bytes, "JIS");
   const count = (chars: RegExp) => utf8.match(chars)?.length ?? 0;
   const bad = count(/\ufffd/g);

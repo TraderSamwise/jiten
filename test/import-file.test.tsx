@@ -82,7 +82,7 @@ const books = () => h.db.getAllAsync("SELECT id, title, raw_content FROM books")
 async function importFile(file: Uint8Array) {
   h.file = file;
   render(<LibraryScreen />);
-  fireEvent.click(screen.getByText("Import"));
+  fireEvent.click(screen.getByText("Import .txt"));
   await waitFor(() =>
     expect(h.push.mock.calls.length + h.alert.mock.calls.length).toBeGreaterThan(0),
   );
@@ -156,6 +156,52 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.alert).toHaveBeenCalledWith("Import failed", expect.stringMatching(/\.txt files/));
     expect(await books()).toEqual([]);
     expect(h.push).not.toHaveBeenCalled();
+  });
+
+  const AOZORA = `山の駅\r\n試験太郎\r\n\r\n${"-".repeat(55)}\r\n《》：ルビ\r\n${"-".repeat(55)}\r\n\r\n　駅《えき》。\r\n`;
+
+  it("names a text of Aozora's by its title and author", async () => {
+    await importFile(as("SJIS", AOZORA));
+    expect(await h.db.getAllAsync("SELECT title, author FROM books")).toEqual([
+      { title: "山の駅", author: "試験太郎" },
+    ]);
+  });
+
+  it("opens the one that was imported under the name of its file, and leaves it that", async () => {
+    await h.db.runAsync(
+      `INSERT INTO books (id, title, source, raw_content, created_at, updated_at)
+       VALUES ('old', '猫', 'import', ?, '', '')`,
+      [AOZORA],
+    );
+    await importFile(as("SJIS", AOZORA));
+    expect(h.push).toHaveBeenCalledWith("/reader/old");
+    expect(await h.db.getAllAsync("SELECT title, author FROM books")).toEqual([
+      { title: "猫", author: "" },
+    ]);
+  });
+
+  it("knows a name in the split letters of a Mac", async () => {
+    await h.db.runAsync(
+      `INSERT INTO books (id, title, source, raw_content, created_at, updated_at)
+       VALUES ('old', ?, 'import', ?, '', '')`,
+      ["がくもん".normalize("NFD"), TEXT],
+    );
+    const named = (name: string) =>
+      h.pick.mockResolvedValue({ canceled: false, assets: [{ uri: "file:x", name }] });
+    named("がくもん.txt".normalize("NFD"));
+    await importFile(utf8(TEXT));
+    expect(await books()).toHaveLength(1);
+    cleanup();
+    h.push.mockClear();
+    named("がっこう.txt".normalize("NFD"));
+    await importFile(utf8(TEXT));
+    expect((await books()).map((book: any) => book.title)).toContain("がっこう");
+  });
+
+  it.each([".txt", " .txt", "　.TXT"])("names a book whose file is %j", async (name) => {
+    h.pick.mockResolvedValue({ canceled: false, assets: [{ uri: "file:x", name }] });
+    await importFile(utf8(TEXT));
+    expect((await books())[0].title).toBe("Imported Book");
   });
 
   it("takes a text with NULs at its end, as some old devices fill a file up", async () => {
@@ -247,7 +293,7 @@ it("says that it imports until the book is opened", async () => {
   h.push.mockImplementation(() => shown.push(screen.queryByText("busy") !== null));
   h.file = utf8(TEXT);
   render(<LibraryScreen />);
-  fireEvent.click(screen.getByText("Import"));
+  fireEvent.click(screen.getByText("Import .txt"));
   await waitFor(() => expect(shown).toEqual([true]));
   await waitFor(() => expect(screen.queryByText("busy")).toBeNull());
   h.db.getAllAsync = read;
@@ -275,7 +321,7 @@ it("says so when the library is not open, and does not stay busy", async () => {
 it("does nothing when no file is chosen", async () => {
   h.pick.mockResolvedValue({ canceled: true, assets: null });
   render(<LibraryScreen />);
-  fireEvent.click(screen.getByText("Import"));
+  fireEvent.click(screen.getByText("Import .txt"));
   await waitFor(() => expect(h.pick).toHaveBeenCalled());
   expect(screen.queryByText("busy")).toBeNull();
   expect(await books()).toEqual([]);
