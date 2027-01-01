@@ -696,7 +696,9 @@ The second row breaks less for less, the third the other way round. The level st
 - **じしん** is 自身 and no longer 地震. By BCCWJ it is more than twice as frequent, so this is accepted.
 
 **In Bocchan** 26 of 40,000 taps in automatic mode have another first word, and none another span. Three are right now, 着物は[き]られまい,
-five are wrong, ふんどしを[し]めている with 閉める before 締める, and 18 were and are wrong, as しめた "got it!".
+five are wrong, ふんどしを[し]めている with 閉める before 締める, and 18 were and are wrong, as しめた "got it!". In sentences of Tatoeba as they are, 8
+of 12,004 taps on words in kana change: 扇ぐ, four letters, is lost to 仰ぐ, and the other four were wrong before. So a page of ordinary text
+is the same. What gains is the search, and text that has in kana what is usually in kanji.
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
 (結晶), 済む for すむ (住む), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
