@@ -19,6 +19,7 @@ const device = vi.hoisted(() => ({
   root: "",
   reply: undefined as unknown,
   whileDownloading: undefined as (() => void) | undefined,
+  free: Infinity,
   beforeMove: undefined as (() => void | Promise<void>) | undefined,
 }));
 
@@ -61,7 +62,7 @@ vi.mock("expo-file-system/legacy", () => {
 
   return {
     EncodingType: { Base64: "base64" },
-    getFreeDiskStorageAsync: async () => Infinity,
+    getFreeDiskStorageAsync: async () => device.free,
     getInfoAsync: async (uri: string) => {
       const file = fs.statSync(local(uri), { throwIfNoEntry: false });
       return file ? { exists: true, size: file.size } : { exists: false };
@@ -167,6 +168,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     device.root = fs.mkdtempSync(path.join(tmpdir(), "dict-install-"));
     device.whileDownloading = undefined;
     device.beforeMove = undefined;
+    device.free = Infinity;
     fs.mkdirSync(sqliteDir());
     (Platform as { OS: string }).OS = os;
     (AsyncStorage as unknown as { _clear: () => void })._clear();
@@ -338,6 +340,59 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     await downloadExtendedDb(URL, 1);
     expect(fs.readFileSync(installed(filename)).equals(after)).toBe(true);
     expect(fs.readdirSync(sqliteDir())).toEqual([filename]);
+  });
+
+  describe("a full dictionary in the place of an installed one", () => {
+    /** As an app leaves it that was killed during the migrations: with a journal beside it. */
+    const leaveCheckCutOff = () => {
+      const live = path.join(device.root, "live.db");
+      fs.writeFileSync(live, databaseBytes("bad"));
+      const db = new Database(live);
+      db.exec("UPDATE word SET label = 'half migrated'");
+      for (const suffix of ["", "-wal", "-shm"])
+        fs.copyFileSync(live + suffix, installed(`dictionary-full.db.download${suffix}`));
+      db.close();
+    };
+
+    it("is removed if it does not open, and the next try fetches a new one", async () => {
+      const before = databaseBytes("old");
+      const after = databaseBytes("new");
+      fs.writeFileSync(installed("dictionary-full.db"), before);
+      let fetched = 0;
+      device.whileDownloading = () => void fetched++;
+      setReply({ kind: "complete", bytes: Buffer.from(after).fill(0xff, 4096) });
+      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/malformed|not a database/);
+      expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(before)).toBe(true);
+
+      setReply({ kind: "complete", bytes: after });
+      await downloadFullDictionary(MANIFEST);
+      expect(fetched).toBe(2);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+    });
+
+    it("needs room beside the installed one, and is not fetched without", async () => {
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      let fetched = 0;
+      device.whileDownloading = () => void fetched++;
+      // What is free with the old one there. That it goes later does not count.
+      device.free = 999;
+      const full = { ...MANIFEST, sizeBytes: 1000 };
+      await expect(downloadFullDictionary(full)).rejects.toThrow(/not enough room/);
+      expect([fetched, fs.readdirSync(sqliteDir())]).toEqual([0, ["dictionary-full.db"]]);
+    });
+
+    it("lets no journal of a check that was cut off into the next one", async () => {
+      leaveCheckCutOff();
+      const seen: string[][] = [];
+      device.whileDownloading = () => void seen.push(fs.readdirSync(sqliteDir()));
+      setReply({ kind: "complete", bytes: databaseBytes("new") });
+      await downloadFullDictionary(MANIFEST);
+      expect(seen).toEqual([["dictionary-full.db.download"]]);
+      const db = new Database(installed("dictionary-full.db"));
+      expect(readLabels(db)).toEqual(["new"]);
+      db.close();
+    });
   });
 
   /** SQLite replays a -wal it finds beside a database, whichever file wrote it. */

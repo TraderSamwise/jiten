@@ -70,10 +70,11 @@ export async function openDbFile(filename: string) {
 /** Also while it is open, which expo-sqlite refuses. Its space is free once it is closed. */
 export async function deleteDbFile(filename: string): Promise<void> {
   const fileSystem = await import("expo-file-system/legacy");
-  for (const suffix of ["", ...JOURNAL_SUFFIXES, DOWNLOAD_SUFFIX]) {
-    const path = `${fileSystem.documentDirectory}SQLite/${filename}${suffix}`;
-    await fileSystem.deleteAsync(path, { idempotent: true });
-  }
+  for (const name of [filename, `${filename}${DOWNLOAD_SUFFIX}`])
+    for (const suffix of ["", ...JOURNAL_SUFFIXES]) {
+      const path = `${fileSystem.documentDirectory}SQLite/${name}${suffix}`;
+      await fileSystem.deleteAsync(path, { idempotent: true });
+    }
 }
 
 export async function installDbFile(options: {
@@ -95,8 +96,13 @@ export async function installDbFile(options: {
   const downloadPath = `${installedPath}${DOWNLOAD_SUFFIX}`;
   const remove = (path: string) => fileSystem.deleteAsync(path, { idempotent: true });
 
+  // With the journals of a check that was cut off, which would go into the next file.
+  const removeDownload = async () => {
+    for (const suffix of ["", ...JOURNAL_SUFFIXES]) await remove(`${downloadPath}${suffix}`);
+  };
+
   // An app killed mid-download leaves its file behind, and the space is needed.
-  await remove(downloadPath);
+  await removeDownload();
   if ((await fileSystem.getFreeDiskStorageAsync()) < sizeBytes) {
     throw new NoRoomError(label, sizeBytes);
   }
@@ -148,7 +154,7 @@ export async function installDbFile(options: {
     for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);
     await fileSystem.moveAsync({ from: downloadPath, to: installedPath });
   } catch (err) {
-    await remove(downloadPath).catch((cleanupErr) =>
+    await removeDownload().catch((cleanupErr) =>
       console.warn(`[DB] Could not remove ${filename}${DOWNLOAD_SUFFIX}:`, cleanupErr),
     );
     throw err;
