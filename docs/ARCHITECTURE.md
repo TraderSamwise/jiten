@@ -2306,12 +2306,12 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 
 **Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words from version 30 on without the greetings, and over 4,999 instead of 1,022 with N1.
 
-**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. Those of `data/jlpt-audit-greetings.csv` are N5 or N4 now: おはよう was N2. 1,637 words change, 861 of them by two levels or more, and 15 basic ones get a level that had none.
+**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. Those of `data/jlpt-audit-greetings.csv` are N5 or N4 now: おはよう was N2. 1,636 words change, 861 of them by two levels or more, and 15 basic ones get a level that had none.
 
 | Words            |  N5 |   N4 |   N3 |   N2 |    N1 |
 | ---------------- | --: | ---: | ---: | ---: | ----: |
 | up to version 29 | 800 | 1500 | 3700 | 6000 | 10575 |
-| from version 30  | 757 |  956 | 4491 | 6077 | 10309 |
+| from version 30  | 757 |  957 | 4490 | 6077 | 10309 |
 
 - **The 15 are not common**, so the small dictionary, which has them for the lists of a new user, marks them so. Apps would take it for the full one otherwise, and say of a word that is still to come that there is none. Their spellings keep their mark, by which the website knows that they have no recording. An English search has them higher until the full dictionary is there: お皿 is 1st for "plate", then 9th.
 - **They come with the published dictionary only.** There is no migration for a phone, and `db/jlpt-level-corrections.ts` stays as phones got it. Steps that order words by their level come after it.
