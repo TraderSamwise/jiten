@@ -105,7 +105,6 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
   const handlePanEnd = useCallback(
     (lastX: number, lastY: number) => {
       const collected = state.bubbles.filter((b) => collectedRef.current.has(b.id));
-      state.totalSwipes++;
 
       const { match, isInvalid } = evaluateSwipe(collected, state.combo, Date.now());
 

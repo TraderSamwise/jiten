@@ -33,10 +33,13 @@ import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteList } from "@/lib/delete-list";
+import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { markForReview } from "@/lib/review-marks";
 
 window.app.setSignedIn = setRecoverySignedIn;
 window.app.deleteList = (db) => deleteList(db, "x");
+window.app.chooseLetterSize = (db) =>
+  createJitenReaderBookSource(db, () => {}).savePreferences({ bookId: "x", fontSize: 30 });
 window.app.markForReview = (db) => markForReview(getUserDrizzle(db), 1, null, null, 4);
 
 function App() {
@@ -462,6 +465,11 @@ export class BrowserWindow {
   /** An edit through Drizzle, which reads before it writes. */
   markForReview(db: WrappedUserDb): Promise<string | null> {
     return (this.dom.window as any).app.markForReview(db);
+  }
+
+  /** Also in a transaction. */
+  chooseLetterSize(db: WrappedUserDb): Promise<void> {
+    return (this.dom.window as any).app.chooseLetterSize(db);
   }
 
   /** An edit in a transaction. */

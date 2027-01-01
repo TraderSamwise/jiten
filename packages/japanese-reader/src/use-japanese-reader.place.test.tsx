@@ -29,6 +29,16 @@ import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./bac
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
+const rendering = vi.hoisted(() => ({ fails: false }));
+vi.mock("@tradersamwise/jiten-reader-core", async (importActual) => {
+  const core = await importActual<typeof import("@tradersamwise/jiten-reader-core")>();
+  const bookTextToHtml: typeof core.bookTextToHtml = (...args) => {
+    if (rendering.fails) throw new Error("no room");
+    return core.bookTextToHtml(...args);
+  };
+  return { ...core, bookTextToHtml };
+});
+
 const NO_LEVELS = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
 const SETTINGS: JapaneseReaderSettings = {
   pageAnimations: false,
@@ -262,6 +272,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** At the end of the book it can be pressed, and says so. */
+const isNextOff = () =>
+  document.querySelector("#btn-next")!.matches(":disabled, [aria-disabled=true]");
+
 const BOOKS = [
   ["with a text model", MODEL_BOOK],
   ["with readings of its own", RUBY_BOOK],
@@ -313,6 +327,89 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     },
   );
 
+  test("tells of each try to turn past the last page, and of no turn before it", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 2 - LINE });
+    const times = () => reader.hook.result.current.timesPastEnd;
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
+      reader.next();
+      await reader.settle();
+      expect(times()).toBe(0);
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    reader.next();
+    await reader.settle();
+    expect(times()).toBe(1);
+    await act(async () => document.getElementById("btn-next")!.click());
+    await reader.settle();
+    expect(times()).toBe(2);
+    expect(shownText()).toContain(TEXT.at(-1));
+  });
+
+  test("offers the way back from a jump until three pages were turned since", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const { result } = reader.hook;
+    const jump = async (percent: number) => {
+      await act(() => result.current.jumpToPercent(percent));
+      await reader.settle();
+    };
+    expect(result.current.wayBack).toBeNull();
+    await jump(30);
+    const percent = ((700 / TEXT.length) * 100).toFixed(1);
+    expect(result.current.wayBack).toBe(percent);
+    await jump(60);
+    reader.next();
+    await reader.settle();
+    reader.back();
+    await reader.settle();
+    expect(result.current.wayBack).toBe(percent);
+    await act(() => result.current.goWayBack());
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(700);
+    expect(result.current.wayBack).toBeNull();
+
+    await jump(30);
+    for (let turned = 1; turned <= 3; turned++) {
+      reader.next();
+      await reader.settle();
+      expect(result.current.wayBack).toBe(turned < 3 ? percent : null);
+    }
+    await reader.close();
+  });
+
+  test("the word at the end goes as soon as the page is another", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const { result } = reader.hook;
+    reader.next();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBeGreaterThan(0);
+    expect(new Set(reader.saves.map((save) => save.charOffset))).toEqual(
+      new Set([TEXT.length - PAGE]),
+    );
+    reader.back();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBe(0);
+  });
+
+  test("a try to go on finishes a book that was opened at its end", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE, readComplete: false });
+    reader.next();
+    await reader.settle();
+    expect(reader.saves.at(-1)).toMatchObject({ readComplete: true });
+  });
+
+  test("a finished book is finished again on the way back from a jump", async () => {
+    // Finished on a larger screen, where the end was on this page.
+    const charOffset = TEXT.length - PAGE * 2;
+    const reader = await open({ rawContent, charOffset, readComplete: true });
+    for (const percent of [100, 30]) {
+      await act(() => reader.hook.result.current.jumpToPercent(percent));
+      await reader.settle();
+    }
+    await act(() => reader.hook.result.current.goWayBack());
+    await reader.settle();
+    expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
+  });
+
   test("the first page is the first one, however it was reached", async () => {
     const reader = await open({ rawContent, charOffset: 0 });
     reader.back();
@@ -339,11 +436,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     "1: is finished by turning pages to its end, from line %i",
     async (line) => {
       const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 4 + LINE * line });
-      for (
-        let i = 0;
-        i < 4 && !document.querySelector<HTMLButtonElement>("#btn-next")!.disabled;
-        i++
-      ) {
+      for (let i = 0; i < 4 && !isNextOff(); i++) {
         document.getElementById("btn-next")!.click();
         await reader.settle();
       }
@@ -471,7 +564,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     for (let i = 0; i < 4; i++) reader.next();
     await reader.settle();
     expect(shownText()).toContain(TEXT[LINE * 12 - 1]);
-    expect(document.querySelector<HTMLButtonElement>("#btn-next")!.disabled).toBe(true);
+    expect(isNextOff()).toBe(true);
   });
 
   test("7: a page turned before a reload is laid out turns from where it goes", async () => {
@@ -707,6 +800,196 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test.each([0, 700, TEXT.length - PAGE])(
+  "a book with pictures has the words for each once, opened at %i and read both ways",
+  async (charOffset) => {
+    const note = (i: number) => `［＃${i}番の図（fig.png）入る］`;
+    // On lines of their own, before the text of a line and after it.
+    const rawContent = LINES.map((line, i) =>
+      i % 3 ? line : [`${line}\n${note(i)}`, `${note(i)}${line}`, `${line}${note(i)}`][(i / 3) % 3],
+    ).join("\n");
+    const all = LINES.flatMap((_, i) => (i % 3 ? [] : [`[picture: ${i}番の図]`]));
+    const reader = await open({ rawContent, charOffset });
+    const check = () => {
+      const shown = [...document.querySelectorAll<HTMLElement>("#page .picture")].map(
+        ({ dataset }) => dataset.words!,
+      );
+      const from = all.indexOf(shown[0]);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(all.slice(from, from + shown.length));
+    };
+    check();
+    for (const turn of [reader.next, reader.back]) {
+      for (let turned = 0; turned < 12; turned++) {
+        const before = placeOf(firstLine());
+        turn();
+        await reader.settle();
+        check();
+        expect(Math.abs(placeOf(firstLine()) - before) % LINE).toBe(0);
+      }
+    }
+    await reader.close();
+  },
+);
+test("a book that ends in a picture is finished and tells of its end", async () => {
+  const rawContent = `${MODEL_BOOK}\n［＃挿絵（fig.png）入る］`;
+  const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 3 });
+  for (let i = 0; i < 9 && !isNextOff(); i++) {
+    reader.next();
+    await reader.settle();
+  }
+  reader.next();
+  await reader.settle();
+  expect(document.querySelectorAll("#page .picture")).toHaveLength(1);
+  expect(reader.hook.result.current.timesPastEnd).toBeGreaterThan(0);
+  expect(await reader.close()).toMatchObject({ readComplete: true, totalChars: TEXT.length });
+});
+
+test("the button for the next page tells of the end wherever the book was opened", async () => {
+  const button = () => document.querySelector<HTMLButtonElement>("#btn-next")!;
+  for (let before = PAGE; before <= PAGE * 10; before += LINE) {
+    const reader = await open({ charOffset: TEXT.length - before });
+    for (let i = 0; i < 12 && !isNextOff(); i++) {
+      button().click();
+      await reader.settle();
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    expect({ before, isOff: button().disabled }).toEqual({ before, isOff: false });
+    button().click();
+    await reader.settle();
+    expect(reader.hook.result.current.timesPastEnd).toBeGreaterThan(0);
+    await reader.close();
+  }
+});
+
+test("a way back that is overtaken by a jump that fails is still there", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  await act(async () => {
+    const back = result.current.goWayBack();
+    rendering.fails = true;
+    await Promise.allSettled([back, result.current.jumpToPercent(60)]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(280);
+  expect(result.current.wayBack).toBe("50.0");
+  await reader.close();
+});
+
+test("a way back that a repaint overtakes is gone once the page is there", async () => {
+  /** The questions to the dictionary that wait, in their order, or null while none has to. */
+  let waiting: (() => void)[] | null = null;
+  const ask = async <T,>(answer: T) => {
+    const queue = waiting;
+    if (queue) await new Promise<void>((resolve) => queue.push(resolve));
+    return answer;
+  };
+  const db = { getAllAsync: () => ask([]), getFirstAsync: () => ask(null) };
+  const backend = { dictDb: db, extendedDb: db } as unknown as JapaneseReaderBackend;
+  const reader = await open({ charOffset: 700 }, { backend });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  const queue: (() => void)[] = (waiting = []);
+  let back: Promise<void> | undefined;
+  // Still being rendered as the readings change, which takes longer.
+  act(() => void (back = result.current.goWayBack()));
+  reader.repaint();
+  await reader.think();
+  expect(queue.length).toBeGreaterThan(0);
+  while (queue.length > 0) {
+    queue.shift()!();
+    await reader.think();
+  }
+  waiting = null;
+  await act(() => back!);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("a way back that fails is gone if the jump before it never landed", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  // To a place that is rendered anew.
+  for (let turned = 0; turned < 2; turned++) {
+    reader.next();
+    await reader.settle();
+  }
+  let jump: Promise<void> | undefined;
+  act(() => void (jump = result.current.jumpToPercent(5)));
+  rendering.fails = true;
+  await act(async () => {
+    await expect(result.current.goWayBack()).rejects.toThrow("no room");
+    await jump;
+  });
+  rendering.fails = false;
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("of two jumps at once, the second fails: the page has not moved, and there is no way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(async () => {
+    const first = result.current.jumpToPercent(20);
+    rendering.fails = true;
+    const second = expect(result.current.jumpToPercent(60)).rejects.toThrow("no room");
+    await Promise.allSettled([first, second]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("back and on again at the end, before the page has moved, is at the end", async () => {
+  const charOffset = TEXT.length - PAGE;
+  const reader = await open({ charOffset }, { pageAnimations: true });
+  reader.back();
+  reader.next();
+  await reader.settle();
+  await reader.animate(600);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(charOffset);
+  expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
+});
+
+test("a jump that fails changes nothing about the way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  const turn = async () => {
+    reader.next();
+    await reader.settle();
+  };
+  const go = async (jump: () => Promise<void>, fails = false) => {
+    rendering.fails = fails;
+    await act(() => (fails ? expect(jump()).rejects.toThrow("no room") : jump()));
+    rendering.fails = false;
+    await reader.settle();
+  };
+  await go(() => result.current.jumpToPercent(20), true);
+  expect(result.current.wayBack).toBeNull();
+  await turn();
+  await turn();
+  await go(() => result.current.jumpToPercent(20));
+  const wayBack = result.current.wayBack;
+  expect(wayBack).toBe(((770 / TEXT.length) * 100).toFixed(1));
+  await go(() => result.current.goWayBack(), true);
+  expect(result.current.wayBack).toBe(wayBack);
+  await go(() => result.current.goWayBack());
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
 test("a download that ends in blank lines ends on the page with its last text", async () => {
   // As it was stored: the line breaks after the text are counted.
   const book = {
@@ -720,7 +1003,7 @@ test("a download that ends in blank lines ends on the page with its last text", 
       charOffset: TEXT.length - PAGE * 2 - LINE * line,
     });
     const next = document.querySelector<HTMLButtonElement>("#btn-next")!;
-    for (let i = 0; i < 9 && !next.disabled; i++) {
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
       expect(shownText()).not.toContain(TEXT.at(-1));
       next.click();
       await reader.settle();
@@ -964,6 +1247,11 @@ describe("a novel in pieces, with readings of its own", () => {
     };
     const ruby = () => `<ruby><rb>${kanji(2)}</rb><rp>（</rp><rt>よみ</rt><rp>）</rp></ruby>`;
     const line = (text: string) => `${text}<br />\n`;
+    /** In lines of their own, before the text of a line and after it, also where a piece begins. */
+    const withPicture = (text: string, i: number) => {
+      const img = `<img class="illustration" src="fig${i}.png" alt="${i}番の図" />`;
+      return [line(img) + line(text), line(img + text), line(text + img), line(text)][i % 4];
+    };
     return Array.from({ length: 200 }, (_, i) => {
       if (i % 40 === 7)
         return line(`<div class="jisage_3"><h3 class="o-midashi">${kanji(4)}</h3></div>\n`);
@@ -971,7 +1259,7 @@ describe("a novel in pieces, with readings of its own", () => {
         return `<div class="jisage_2">\n${[9, 15, 30].map((n) => line(kanji(n))).join("")}</div>\n`;
       if (i % 5 === 4) return line(`　${kanji(i % 13)}で${WORD}が${ruby()}いた。`);
       if (i % 17 === 3) return line("") + line(`　${kanji(60 + (i % 5) * 20)}${ruby()}`);
-      return line(`　${kanji(3 + (i % 23))}${ruby()}${kanji(i % 6)}`);
+      return withPicture(`　${kanji(3 + (i % 23))}${ruby()}${kanji(i % 6)}`, i);
     }).join("");
   })();
   const { totalChars } = parseStoredBook("aozora", NOVEL);
@@ -983,10 +1271,16 @@ describe("a novel in pieces, with readings of its own", () => {
 
   const openNovel = (backend?: JapaneseReaderBackend) =>
     open({ rawContent: NOVEL, source: "aozora", totalChars }, { backend });
-  const isOff = (button: string) => {
-    const { disabled, ariaDisabled } = document.querySelector<HTMLButtonElement>(button)!;
-    return disabled || ariaDisabled === "true";
-  };
+  const isBackOff = () => document.querySelector("#btn-prev")!.matches(":disabled");
+  const PICTURES = Array.from(NOVEL.matchAll(/alt="(.*?)"/g), ([, words]) => `[picture: ${words}]`);
+  /** That what is loaded has the words of each picture in it once, in order. */
+  function expectPicturesOnce() {
+    const shown = [...document.querySelectorAll<HTMLElement>("#page .picture")];
+    const words = shown.map(({ dataset }) => dataset.words!);
+    const from = PICTURES.indexOf(words[0]);
+    expect(words.length).toBeGreaterThan(0);
+    expect(words).toEqual(PICTURES.slice(from, from + words.length));
+  }
   const loaded = () => document.getElementById("page")!.textContent!.length;
 
   test.each([7, 10, 16])(
@@ -996,15 +1290,17 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.setFontSize(size);
       await reader.settle();
       const there = [kanjiOf(shownText())];
-      while (!isOff("#btn-next")) {
+      while (!isNextOff()) {
         reader.next();
         await reader.settle();
         there.push(kanjiOf(shownText()));
+        expectPicturesOnce();
       }
       expect(there.join("")).toBe(ALL);
+      expect(document.querySelectorAll("#page .picture")).toHaveLength(PICTURES.length);
       expect(there.length).toBeGreaterThan(40);
       const back = there.slice(-1);
-      while (!isOff("#btn-prev")) {
+      while (!isBackOff()) {
         reader.back();
         await reader.settle();
         back.unshift(kanjiOf(shownText()));
@@ -1021,7 +1317,7 @@ describe("a novel in pieces, with readings of its own", () => {
     const landed = kanjiOf(shownText());
     const atFirst = loaded();
     let read = landed;
-    while (!isOff("#btn-next")) {
+    while (!isNextOff()) {
       reader.next();
       await reader.settle();
       read += kanjiOf(shownText());
@@ -1036,9 +1332,41 @@ describe("a novel in pieces, with readings of its own", () => {
       reader.back();
       await reader.settle();
       read = kanjiOf(shownText()) + read;
+      expectPicturesOnce();
     }
     expect(loaded()).toBeGreaterThan(atFirst * 2);
     expect(ALL).toContain(read);
+    await reader.close();
+  });
+
+  test.each([20, 62, 95])("has the way back to the line it left at %i percent", async (percent) => {
+    const reader = await openNovel();
+    const { result } = reader.hook;
+    await reader.jump(percent);
+    await reader.settle();
+    for (let turned = 0; turned < 7; turned++) {
+      reader.next();
+      await reader.settle();
+    }
+    // The book is read from here, as the way back of the first jump is gone.
+    expect(result.current.wayBack).toBeNull();
+    // A line without text, such as a picture, can come before it: a place is of a character.
+    const firstKanji = () => kanjiOf(shownText())[0];
+    const left = firstKanji();
+    await reader.jump(percent === 20 ? 90 : 5);
+    await reader.settle();
+    reader.next();
+    await reader.settle();
+    expect(firstKanji()).not.toBe(left);
+    await act(() => result.current.goWayBack());
+    await reader.settle();
+    expect(firstKanji()).toBe(left);
+    expectPicturesOnce();
+    for (const turn of [reader.back, reader.back, reader.next, reader.next]) {
+      turn();
+      await reader.settle();
+    }
+    expect(firstKanji()).toBe(left);
     await reader.close();
   });
 

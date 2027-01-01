@@ -437,7 +437,7 @@ describe("a learning card whose step ends later in the study day", () => {
     await openStudy();
     await press(/^Fail/);
     await press(/^Fail/);
-    expect(has("Nothing to study!")).toBe(true); // it counts what was passed
+    expect(has("You studied 2 cards: 2 answers, 0 right.")).toBe(true);
     expect(Date.parse((await bench.card(1)).due)).toBeGreaterThan(Date.now() + minutes * 59_000);
     await wait(MINUTE);
     expect(shown()).toBeNull();
@@ -1053,6 +1053,72 @@ describe.each(["srs", "simple_srs"] as const)("the number of due cards (%s)", (m
   });
 });
 
+describe("the end of a session", () => {
+  const studied = (text: string) => has(`You studied ${text}.`);
+
+  it.each([
+    ["simple_srs", "2 cards: 7 answers, 6 right"],
+    ["srs", "2 cards: 2 answers, 1 right"], // a step of a day ends with either answer
+  ] as const)("says how many cards and answers there were (%s)", async (mode, text) => {
+    await openBench({ mode, words: 2, list: { learning_steps: '["1d"]' } });
+    await openStudy();
+    await press(/^Fail/);
+    for (let i = 0; i < 9 && !has("All done!"); i++)
+      await press(has("Review Now") ? "Review Now" : /^Pass/);
+    expect(studied(text)).toBe(true);
+  });
+
+  it("does not count an answer that was taken back", async () => {
+    await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await press(/^Fail/);
+    await back(1);
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    expect(studied("1 card: 3 answers, 3 right")).toBe(true);
+  });
+
+  it("is said the same way while the last cards are waited for", async () => {
+    await openBench({ mode: "srs", words: 1 });
+    await openStudy();
+    await press(/^Fail/);
+    expect(has("Learning in progress")).toBe(true);
+    expect(has("1 card: 1 answer, 0 right")).toBe(true);
+  });
+
+  it.each([
+    [3, "No cards are due, and the new cards of this session are done."],
+    [2, "No cards are due and no new cards remain."],
+  ])("does not say that no new card remains while one does (%i words)", async (words, text) => {
+    await openBench({ mode: "simple_srs", words, list: { new_per_session: 2 } });
+    await openStudy();
+    for (let i = 0; i < 6; i++) await press(/^Pass/);
+    await press("Continue Studying");
+    expect([has("Nothing to study!"), has(text)]).toEqual([true, true]);
+  });
+
+  it.each(["srs", "simple_srs", "add_order"] as const)(
+    "says that a list has no words yet, and offers nothing to go on with (%s)",
+    async (mode) => {
+      await openBench({ mode, words: 0 });
+      await openStudy();
+      expect(has("This list has no words yet.")).toBe(true);
+      expect([has("Continue Studying"), has("Start Over"), has("Return to List")]).toEqual([
+        false,
+        false,
+        true,
+      ]);
+    },
+  );
+
+  it("counts no word as one that remains if the dictionary lacks it", async () => {
+    await openBench({ mode: "simple_srs", words: 3 });
+    lackWords(1, 2, 3);
+    await openStudy();
+    expect(has("No cards are due and no new cards remain.")).toBe(true);
+    expect(has(/^3 cards could not be shown/)).toBe(true);
+  });
+});
+
 describe("the session's summary", () => {
   it("is one, though the last answer ends while a card is on its way back", async () => {
     const bench = await openBench({ mode: "srs", words: 2, list: { learning_steps: '["1m"]' } });
@@ -1093,7 +1159,6 @@ describe("the session's summary", () => {
       await wait(1000);
       await press(/^Pass/);
     }
-    // Past the end it starts over, so the summary is that of the answers so far.
     expect(await events(bench)).toHaveLength(12);
     const ids = await bench.db.getAllAsync("SELECT DISTINCT session_id FROM practice_events");
     expect(ids).toHaveLength(1);
@@ -1425,25 +1490,89 @@ describe("the place in a sequential list", () => {
     expect(await bench.db.getFirstAsync("SELECT * FROM lists")).toEqual(before);
   });
 
-  it("starts over at the end of the list", async () => {
+  it("is at the end once the list is finished, which the page says, also when opened again", async () => {
     const bench = await open(3);
     await openStudy();
     for (let i = 0; i < 3; i++) await press(/^Pass/);
-    expect(shown()).toBe(1);
-    expect(await position(bench)).toBe(0);
-    expect(await reopen()).toEqual([1]);
+    const finished = async () => [
+      has("List finished!"),
+      has("You have studied all of it: 3 words."),
+      await position(bench),
+    ];
+    expect(await finished()).toEqual([true, true, 3]);
+    expect(await sessions(bench)).toMatchObject([{ total_items: 3 }]);
+    expect(await reopen()).toEqual([null]);
+    expect(await finished()).toEqual([true, true, 3]);
   });
 
-  it("tells the sync when it starts over as it is opened, and only then", async () => {
+  it("goes back to the first word only if the learner starts over, and tells the sync", async () => {
     const bench = await openBench({ mode: "add_order", words: 2, list: { study_position: 2 } });
     const places: Promise<number>[] = [];
     onMarkDirty(() => places.push(position(bench)));
     await openStudy();
+    expect(places).toEqual([]);
+    await slowTaps("Start Over");
+    expect(shown()).toBe(1);
     expect(await Promise.all(places)).toEqual([0]);
-    await leaveStudy();
-    onMarkDirty(() => places.push(position(bench)));
+  });
+
+  it("goes on with a word added elsewhere, before the page knew of it and after", async () => {
+    const bench = await open(3, 3);
     await openStudy();
-    expect(places).toHaveLength(1);
+    await addEntryToList(getUserDrizzle(bench.db), 4, LIST);
+    await press("Start Over");
+    expect([shown(), await position(bench)]).toEqual([4, 3]);
+    await press(/^Pass/);
+    expect(has("List finished!")).toBe(true);
+    await addEntryToList(getUserDrizzle(bench.db), 5, LIST);
+    await comeBack();
+    expect(shown()).toBe(5);
+    await press(/^Pass/);
+    const rows = await bench.db.getAllAsync<{ session_id: string }>(
+      "SELECT session_id FROM practice_sessions",
+    );
+    const ids = rows.map((row) => row.session_id);
+    expect([ids.length, new Set(ids).size]).toEqual([2, 2]);
+  });
+
+  it("keeps what the page says at the end as the learner comes back to it", async () => {
+    await open(2);
+    lackWords(2);
+    await openStudy();
+    await press(/^Pass/);
+    const said = () => [has("All done!"), has("You studied 1 card: 1 answer, 1 right.")];
+    expect(said()).toEqual([true, true]);
+    await comeBack();
+    expect(said()).toEqual([true, true]);
+  });
+
+  it("offers no start over of a list whose words are all removed", async () => {
+    const bench = await open(1);
+    await openStudy();
+    await press(/^Pass/);
+    await remove(bench, 1);
+    await reopen();
+    expect([has("This list has no words yet."), has("Start Over")]).toEqual([true, false]);
+  });
+
+  it("offers no start over where nothing was passed yet", async () => {
+    await open(2);
+    lackWords(1, 2);
+    await openStudy();
+    expect([
+      has("2 cards could not be shown: the installed dictionary does not have their entries."),
+      has("Start Over"),
+    ]).toEqual([true, false]);
+  });
+
+  it("stays at the end if starting over is refused, and says so", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bench = await open(2, 2);
+    await openStudy();
+    bench.refuse((sql) => sql.startsWith("UPDATE lists"));
+    await press("Start Over");
+    expect(alerts).toHaveBeenCalledOnce();
+    expect([has("List finished!"), await position(bench)]).toEqual([true, 2]);
   });
 
   it("starts over when the statistics are cleared", async () => {
@@ -1478,7 +1607,7 @@ describe("the place in a sequential list", () => {
       expect(await reopen(3)).toEqual([5, 6, 8]);
     });
 
-    it("starts over when only those are left, a failed one too", async () => {
+    it("is not called finished when only those are left, a failed one too", async () => {
       const bench = await open(4);
       await openStudy();
       await press(/^Fail/);
@@ -1487,8 +1616,10 @@ describe("the place in a sequential list", () => {
       await leaveStudy();
       lackWords(1, 4);
       await openStudy();
-      expect(shown()).toBe(2);
-      expect(await position(bench)).toBe(0);
+      expect([shown(), has("List finished!")]).toEqual([null, false]);
+      expect(has(/^2 cards could not be shown/)).toBe(true);
+      await press("Start Over");
+      expect([shown(), await position(bench)]).toEqual([2, 0]);
     });
 
     it("stays where it is if there is no other", async () => {
@@ -1525,13 +1656,14 @@ describe("the place in a sequential list", () => {
       expect(await reopen()).toEqual([5]);
     });
 
-    it("asks them before the list starts over", async () => {
+    it("asks them before the list is finished", async () => {
       await open(3);
       await openStudy();
       await press(/^Fail/);
       await press(/^Pass/);
       await press(/^Pass/);
-      expect(await reopen(3)).toEqual([1, 1, 2]);
+      expect(await reopen(2)).toEqual([1, null]);
+      expect(has("List finished!")).toBe(true);
     });
 
     it("does not ask one that was removed, or passed after going back", async () => {

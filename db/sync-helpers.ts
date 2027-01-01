@@ -4,7 +4,10 @@ import {
   DATA_OWNER_KEY,
   KNOWN_VERSIONS,
   ROWS_OF,
+  SETTINGS_HAD_KEY,
+  SIZES_NOTED_KEY,
   STORED_KEY,
+  VERSIONS_KEPT,
   writeForSure,
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -39,6 +42,9 @@ const EPHEMERAL_LIST_ID_FILTER =
 export const REMOVED_BOOK_KEY = "removed_book:";
 export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
 
+/** What is sent of `books`: not one that was only previewed. */
+export const SENT_BOOK = `(saved = 1 OR ${REMOVED_BOOK})`;
+
 /** A removal the cloud has not heard of yet. Dropping the row would lose it. */
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
   COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`;
@@ -69,7 +75,7 @@ export const MUTABLE_TABLES = [
     name: "books",
     pk: "id",
     timestampCol: "updated_at",
-    pushFilter: `(saved = 1 OR ${REMOVED_BOOK})`,
+    pushFilter: SENT_BOOK,
     excludeCols: ["html_content", "raw_content"],
     // Synced once (push if remote missing, pull if local missing) — not on every delta cycle.
     // An unsaved book with no text came from the cloud, and is listed as recent.
@@ -187,8 +193,8 @@ const onlyHere = () => ({
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
-    OR key LIKE '${KNOWN_VERSIONS}%'`,
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}', '${SETTINGS_HAD_KEY}')
+    OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${VERSIONS_KEPT}%'`,
 });
 
 /**
@@ -221,9 +227,10 @@ export const resetLocalUserData = (
  * which are older than the sync cursors, and for a cloud that has lost its own.
  */
 export async function takeNothingAsSent(tx: WrappedUserDb) {
-  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?)", [
+  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?, ?)", [
     COMPARED_AT_KEY,
     SENT_UNTIL_KEY,
+    SIZES_NOTED_KEY,
   ]);
   await tx.runAsync(
     // Before even the epoch, which older builds gave to notes with no date.

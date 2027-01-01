@@ -146,6 +146,7 @@ describe("generateReaderHtml", () => {
       "line-height: 0;",
     ],
     ["a rule", "#page hr", "margin-left: -2px;"],
+    ["the words for a picture", ".picture::after", "line-height: 0;"],
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],

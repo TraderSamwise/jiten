@@ -35,11 +35,13 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { RomajiHint } from "@/components/RomajiHint";
 import { measureInViewport } from "@/lib/viewport-position";
 import { FloatingLabel } from "@/components/FloatingLabel";
 import { letterClass } from "@/components/typing-colors";
 import { X, Settings } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
+import { countOf } from "@/lib/describe-count";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
@@ -1044,6 +1046,7 @@ function TypingGameScreen() {
               labelClassName="text-base"
             />
           </View>
+          <RomajiHint />
         </GameSelectScreen>
       )}
 
@@ -1161,7 +1164,7 @@ function TypingGameScreen() {
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {completedTotal} words in {Math.round(elapsedSeconds)}s
+              {countOf(completedTotal, "word")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
               <Text className="text-2xl font-semibold text-success">{correctCount}</Text>

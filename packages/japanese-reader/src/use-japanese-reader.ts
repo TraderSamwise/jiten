@@ -78,6 +78,8 @@ const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: s
 const READER_LOAD_STEP_DURATION_MS = 1000;
 /** What a reload or a crash of the page can lose. Pages turned faster are saved together. */
 const READ_PROGRESS_FLUSH_MS = 250;
+/** After so many pages a jump was meant, and its way back goes. */
+const TURNS_TO_READ_ON = 3;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
@@ -167,6 +169,11 @@ export interface UseJapaneseReaderResult {
   dismissJumpSlider: () => void;
   jumpPercent: number;
   jumpToPercent: (percent: number) => Promise<void>;
+  /** Where the book was read before a jump, in percent. Gone once some pages were turned since. */
+  wayBack: string | null;
+  goWayBack: () => Promise<void>;
+  /** Another number each time somebody tries to turn a page past the last one, and 0 once they left it. */
+  timesPastEnd: number;
   createSettingsDraft: () => JapaneseReaderSettingsDraft;
   applySettingsDraft: (draft: JapaneseReaderSettingsDraft) => void;
   patchBook: (patch: Partial<ReaderBookRecord>) => void;
@@ -403,6 +410,17 @@ export function useJapaneseReader({
   const [copied, setCopied] = useState(false);
   const [lookupMode, setLookupMode] = useState<ReaderLookupMode>(initialLookupMode);
   const [showJumpSlider, setShowJumpSlider] = useState(false);
+  const [timesPastEnd, setTimesPastEnd] = useState(0);
+  const lastTimePastEndRef = useRef(0);
+  /** The place that a jump left, and the pages turned since. */
+  const [left, showLeft] = useState<{ charOffset: number; turns: number } | null>(null);
+  const leftRef = useRef(left);
+  /** A jump left the book finished there, and it is so again on the way back. */
+  const finishedAtRef = useRef<number | null>(null);
+  const setLeft = useCallback((next: typeof left) => {
+    leftRef.current = next;
+    showLeft(next);
+  }, []);
   const [hasSourceFurigana, setHasSourceFurigana] = useState(false);
   const [loadingState, setLoadingState] = useState<ReaderLoadingState>({
     runId: 0,
@@ -1247,6 +1265,8 @@ export function useJapaneseReader({
       } else {
         scrollPosRef.current = jumpTo;
         pendingReadCompleteRef.current = false;
+        // Here, as a repaint can have taken the place of the way back that was pressed.
+        if (leftRef.current?.charOffset === jumpTo) setLeft(null);
       }
       reloadRef.current = null;
       postReload(
@@ -1255,7 +1275,7 @@ export function useJapaneseReader({
         { repaint: jumpTo === null },
       );
     },
-    [abandonReload, newSlice, postReload, renderSliceHtml, updateReaderLoadStage],
+    [abandonReload, newSlice, postReload, renderSliceHtml, setLeft, updateReaderLoadStage],
   );
 
   const flushReadingProgress = useCallback(async () => {
@@ -1433,6 +1453,9 @@ export function useJapaneseReader({
         };
         // Only with the document that shows it: until then the place is that of the page before.
         const takePlace = (charOffset: number, totalChars: number) => {
+          setLeft(null);
+          finishedAtRef.current = null;
+          setTimesPastEnd(0);
           scrollPosRef.current = charOffset;
           totalCharsRef.current = totalChars;
           wasSavedHereRef.current = false;
@@ -1534,6 +1557,7 @@ export function useJapaneseReader({
     clearBaseAndTransformCaches,
     dictDb,
     extendedDb,
+    setLeft,
     finishReaderLoad,
     furiganaPins,
     getRuleLevelsCacheKey,
@@ -1799,6 +1823,15 @@ export function useJapaneseReader({
           setShowLookupPopup(true);
         } else if (msg.type === "scroll") {
           if (msg.sliceId !== sliceRef.current?.id) return;
+          if (msg.charOffset !== scrollPosRef.current) {
+            setTimesPastEnd(0);
+            // Not while a jump is on its way, which may fail.
+            if (leftRef.current && reloadRef.current?.jumpTo == null) {
+              const turns = leftRef.current.turns + 1;
+              const isBack = msg.charOffset === leftRef.current.charOffset;
+              setLeft(turns < TURNS_TO_READ_ON && !isBack ? { ...leftRef.current, turns } : null);
+            }
+          }
           scrollPosRef.current = msg.charOffset;
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
@@ -1807,8 +1840,9 @@ export function useJapaneseReader({
           });
           // A finished book opened where more of it fits after its place has not been unread.
           const staysFinished =
-            lastPersistedReadCompleteRef.current &&
-            msg.charOffset === lastPersistedCharOffsetRef.current;
+            (lastPersistedReadCompleteRef.current &&
+              msg.charOffset === lastPersistedCharOffsetRef.current) ||
+            msg.charOffset === finishedAtRef.current;
           pendingReadCompleteRef.current = finished || staysFinished;
           const flushMode = getReaderProgressFlushMode({
             initialScrollHandled: initialScrollFiredRef.current,
@@ -1927,6 +1961,12 @@ export function useJapaneseReader({
         } else if (msg.type === "backPrefetchDone") {
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
+        } else if (msg.type === "pastEnd") {
+          if (msg.sliceId !== sliceRef.current?.id || reloadRef.current?.jumpTo != null) return;
+          setTimesPastEnd(++lastTimePastEndRef.current);
+          // A book that was opened at its end has turned no page to it.
+          pendingReadCompleteRef.current = true;
+          scheduleReadingProgressFlush(true);
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -1952,6 +1992,7 @@ export function useJapaneseReader({
       openFuriganaPinSheet,
       postReload,
       reloadAtChar,
+      setLeft,
       renderSliceHtml,
       scheduleReadingProgressFlush,
       scheduleTapTooltipFallback,
@@ -2056,20 +2097,54 @@ export function useJapaneseReader({
   const jumpPercent = useMemo(() => {
     const totalChars = totalCharsRef.current;
     if (totalChars <= 0) return 0;
-    return Math.round((scrollPosRef.current / totalChars) * 100);
+    const percent = Math.round((scrollPosRef.current / totalChars) * 100);
+    return pendingReadCompleteRef.current ? percent : Math.min(99, percent);
   }, [showJumpSlider, loadingState.runId]);
+
+  const jumpTo = useCallback(
+    async (charOffset: number) => {
+      setTimesPastEnd(0);
+      // Where it was going may have been saved already, and it may fail.
+      await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
+    },
+    [reloadAtChar, scheduleReadingProgressFlush],
+  );
 
   const jumpToPercent = useCallback(
     async (percent: number) => {
       setShowJumpSlider(false);
       const totalChars = totalCharsRef.current;
       if (totalChars <= 0) return;
+      // Of two jumps in a row, the first one left the place where the book was read.
+      const before = leftRef.current;
+      const from = before?.charOffset ?? scrollPosRef.current;
       const charOffset = Math.round((percent / 100) * totalChars);
-      // Where it was going may have been saved already, and it may fail.
-      await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
+      if (!before) finishedAtRef.current = pendingReadCompleteRef.current ? from : null;
+      const left = charOffset === from ? null : { charOffset: from, turns: 0 };
+      setLeft(left);
+      try {
+        await jumpTo(charOffset);
+      } catch (error) {
+        // An earlier jump may not have landed either, as this one took its place.
+        const isThere = before?.charOffset === scrollPosRef.current;
+        if (leftRef.current === left) setLeft(isThere ? null : before);
+        throw error;
+      }
     },
-    [reloadAtChar, scheduleReadingProgressFlush],
+    [jumpTo, setLeft],
   );
+
+  const goWayBack = useCallback(async () => {
+    const left = leftRef.current;
+    if (!left) return;
+    await jumpTo(left.charOffset).finally(() => {
+      // Another jump can have overtaken it, and then failed. Or it failed itself, and so did the
+      // one that it is to undo.
+      if (leftRef.current === left && scrollPosRef.current === left.charOffset) setLeft(null);
+    });
+  }, [jumpTo, setLeft]);
+
+  const wayBack = left && ((left.charOffset / totalCharsRef.current) * 100).toFixed(1);
 
   return {
     book,
@@ -2102,6 +2177,9 @@ export function useJapaneseReader({
     dismissJumpSlider: () => setShowJumpSlider(false),
     jumpPercent,
     jumpToPercent,
+    wayBack,
+    goWayBack,
+    timesPastEnd,
     createSettingsDraft,
     applySettingsDraft,
     patchBook: (patch) => setBook((prev) => (prev ? { ...prev, ...patch } : prev)),

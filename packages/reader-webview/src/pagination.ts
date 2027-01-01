@@ -444,7 +444,11 @@ function updatePageInfo(): void {
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
   state.pageNumEl!.setAttribute("aria-label", pct + "%, go to another place");
-  state.btnNext!.disabled = isAtLastOffset();
+  // At the end of the book it can be pressed, and says so.
+  const isEnd = isAtEndOfBook();
+  state.btnNext!.disabled = isAtLastOffset() && !isEnd;
+  if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
+  else state.btnNext!.removeAttribute("aria-disabled");
   state.btnPrev!.disabled = state.currentPage <= 1;
 }
 
@@ -455,6 +459,9 @@ function lastOffset(): number {
 function isAtLastOffset(): boolean {
   return -state.pageEl!.scrollLeft >= lastOffset() - 1;
 }
+
+const isAtEndOfBook = () =>
+  state.paginated && isAtLastOffset() && state.loadedEndChar >= state.totalChars;
 
 /** Whether nothing of the content is still to come. The padding after it is not content. */
 function isEndShown(): boolean {
@@ -547,6 +554,14 @@ export function cancelPageAnimation(): boolean {
 }
 
 export function nextPage(): void {
+  layOutIfDue();
+  // No turn, so the place stays the one that is saved. A page that is moving has yet to get there.
+  const isStill = animTimer === null && state.shiftOffset === 0;
+  if (isStill && isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
+  else turnForward();
+}
+
+function turnForward(): void {
   state.turnsSinceStart++;
   layOutIfDue();
   cancelPageAnimation();
@@ -573,7 +588,7 @@ export function prevPage(): void {
 export function repeatTurns(): void {
   const turns = state.turnsSinceStart;
   for (let i = 0; i < Math.abs(turns); i++) {
-    if (turns > 0) nextPage();
+    if (turns > 0) turnForward();
     else prevPage();
   }
   state.turnsSinceStart = 0;
