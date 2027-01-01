@@ -151,6 +151,7 @@ import {
   sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
+import { forgetDamagedArrivals } from "@/db/damaged-downloads";
 import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
@@ -285,6 +286,7 @@ beforeEach(async () => {
   Object.assign(manifest, PUBLISHED);
   useFlagsStore.setState({ account: [] });
   storage._clear();
+  await forgetDamagedArrivals();
   vi.stubGlobal("fetch", async (url: string) => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
@@ -1256,7 +1258,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await settle();
       act(() => shown.current.triggerBackgroundDownloads());
       await screen.findByText(
-        /Stroke order: It arrived damaged twice, so it is not downloaded again/,
+        /Stroke order: The download arrived damaged twice, so it is not repeated/,
       );
 
       // The user can have it once more, and a newer one comes by itself.
@@ -1269,6 +1271,24 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await begin();
       await waitFor(async () => expect((await labels()).strokes).toBe("newest strokes"));
       expect(device.downloads).toHaveLength(4);
+    });
+
+    it("is fetched twice at most while the phone can store nothing", async () => {
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key === "downloads-damaged") throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      for (let i = 0; i < 4; i++) await comeBack();
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      const strokes = shown.current.backgroundStatus.find(({ key }) => key === "strokes");
+      expect(strokes).toMatchObject({
+        state: "error",
+        reason: expect.stringMatching(/damaged twice/),
+      });
     });
 
     it("is fetched anew though an update of the dictionary is on offer", async () => {

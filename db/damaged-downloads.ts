@@ -9,22 +9,41 @@ const KEY = "downloads-damaged";
 const MOST_TRIES = 2;
 
 type Tries = Record<string, { version: number; tries: number }>;
-const read = async (): Promise<Tries> => JSON.parse((await AsyncStorage.getItem(KEY)) ?? "{}");
-const triesOf = (all: Tries, file: string, version: number) =>
-  all[file]?.version === version ? all[file].tries : 0;
+/** Of this run of the app. It counts also if the storage takes nothing, as on a full phone. */
+let counted: Tries = {};
+
+async function readStored(): Promise<Tries> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(KEY)) ?? "{}");
+  } catch (err) {
+    console.warn("[DB] Could not read which downloads arrived damaged:", err);
+    return {};
+  }
+}
+
+async function triesOf(file: string, version: number): Promise<number> {
+  const all = [(await readStored())[file], counted[file]];
+  return Math.max(0, ...all.map((one) => (one?.version === version ? one.tries : 0)));
+}
 
 /** Throws if this version of the file has had its tries. */
 export async function requireTryLeft(file: string, version: number): Promise<void> {
-  if (triesOf(await read(), file, version) >= MOST_TRIES)
+  if ((await triesOf(file, version)) >= MOST_TRIES)
     throw new DamagedDownloadError(
-      "It arrived damaged twice, so it is not downloaded again by itself.",
+      "The download arrived damaged twice, so it is not repeated by itself.",
     );
 }
 
+/** Does not throw: whoever calls it has an error to tell already. */
 export async function noteDamagedArrival(file: string, version: number): Promise<void> {
-  const all = await read();
-  const tries = triesOf(all, file, version) + 1;
-  await AsyncStorage.setItem(KEY, JSON.stringify({ ...all, [file]: { version, tries } }));
+  counted = { ...counted, [file]: { version, tries: (await triesOf(file, version)) + 1 } };
+  const all = { ...(await readStored()), ...counted };
+  await AsyncStorage.setItem(KEY, JSON.stringify(all)).catch((err) =>
+    console.warn("[DB] Could not note which downloads arrived damaged:", err),
+  );
 }
 
-export const forgetDamagedArrivals = () => AsyncStorage.removeItem(KEY);
+export async function forgetDamagedArrivals(): Promise<void> {
+  counted = {};
+  await AsyncStorage.removeItem(KEY);
+}
