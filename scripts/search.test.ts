@@ -1008,26 +1008,46 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["鈴木や佐藤が来た", "鈴木", "すずき"],
       ["健は学生だ", "健", "けん"],
       ["マイケルです", "マイケル", "マイケル"],
+      ["たかしは学生だ", "たかし", "たかし"],
+      ["スミスさんは医者だ", "スミス", "スミス"],
+      ["田中君は学生だ", "田中", "たなか"],
+      ["健くんが来た", "健", "けん"],
+      ["健ちゃんが来た", "健", "けん"],
+      ["健さまが来た", "健", "けん"],
+      ["田中しか来なかった", "田中", "たなか"],
+      ["田中なのに", "田中", "たなか"],
       // The reader takes 曹 and 三 as words.
       ["曹操三人が来た。", "曹操", "そうそう"],
       ["三島由紀夫の本", "三島由紀夫", "みしまゆきお"],
+      ["三島由紀夫みたいな文章", "三島由紀夫", "みしまゆきお"],
     ])("%s finds the name it begins with", async (query, firstWord, kana) => {
       const results = await search(db, query, 50, extDb);
       expect(results).toMatchObject({ firstWord, firstName: { kana }, japanese: [] });
     });
 
-    // A word, a name alone, and verbs that are not finished or misspelled.
+    test("has the spelling in kanji only if the text has it", async () => {
+      const names = await Promise.all(
+        ["ももこは学生だ", "田中さんが来た。"].map((text) => search(db, text, 50, extDb)),
+      );
+      expect(names.map(({ firstName }) => firstName?.kanji)).toEqual([null, "田中"]);
+    });
+
     test.each([
-      "森さんは医者だ",
-      "床一面に水が流れていた",
-      "田中",
-      "曹操",
-      "追込た",
-      "押て",
-      "押って",
-      "殖や",
-    ])("%s finds no name", async (query) => {
-      expect((await search(db, query, 50, extDb)).firstName).toBeUndefined();
+      ["a word", "森さんは医者だ", "森"],
+      ["somebody who ends in a number", "床一面に水が流れていた", "床"],
+      ["a place after a word of one letter", "見日は", "見"],
+      ["a person before the end of a verb", "曹操った", "曹"],
+      ["a name alone", "田中", undefined],
+      ["a person alone", "曹操", "曹"],
+      ["the beginning of longer words", "宇賀の", undefined],
+      ["verbs that are not finished or misspelled", "殖た", undefined],
+      ["verbs that are not finished or misspelled", "読って", undefined],
+      ["verbs that are not finished or misspelled", "追込た", undefined],
+      ["half a name in katakana", "エリザベスは女王だ", undefined],
+    ])("%s is no name: %s", async (_what, query, firstWord) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results.firstName).toBeUndefined();
+      expect(results.firstWord).toBe(firstWord);
     });
 
     test.each([

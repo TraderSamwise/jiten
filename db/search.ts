@@ -1389,13 +1389,17 @@ const isStemOf = (text: string, { kanji, senses }: DictEntry) =>
   );
 
 const TITLE = /^(?:さん|くん|ちゃん|さま|[君様氏])/;
+const BEHIND_LONG_NAME =
+  /^(?:たち|しか|かも|こそ|さえ|など|なの|みたい|らしい|ほど|ばかり|っぽい|ったら|あたり|や|[^ぁ-ん])/;
 
-/** Whether `name` is one before `rest`: 追込た, 殖や and 押って are verbs, not 追込, 殖 and 押. */
-const isNameBefore = (name: string, rest: string) =>
-  TITLE.test(rest) ||
-  (name.length > 1
-    ? BEHIND_KANA.test(rest) || /^(?:や|[^ぁ-ん])/.test(rest)
-    : BEHIND_KANA.test(rest) && !rest.startsWith("って"));
+/** Whether `name` is one before `rest`: 追込た and 押って are verbs, エリザ is half a name in エリザベス. */
+const isNameBefore = (name: string, rest: string) => {
+  if (/[ァ-ヺー]$/.test(name) && /^[ァ-ヺー]/.test(rest)) return false;
+  if (TITLE.test(rest)) return true;
+  return name.length > 1
+    ? BEHIND_KANA.test(rest) || BEHIND_LONG_NAME.test(rest)
+    : BEHIND_KANA.test(rest) && !rest.startsWith("って");
+};
 
 /** 曹操, a person the names have in full, where the reader takes the one letter 曹 as a word. */
 async function findPersonNotLetter(text: string, word: string, extendedDb: SQLite.SQLiteDatabase) {
@@ -1404,8 +1408,8 @@ async function findPersonNotLetter(text: string, word: string, extendedDb: SQLit
   const [person] = await nameLookup(letters, extendedDb);
   const name = person?.matchedText ?? "";
   // 床一 is a person too, but not in 床一面.
-  if (name.length < 2 || name === text || /[一二三四五六七八九十百千万]$/.test(name))
-    return undefined;
+  if (name.length < 2 || /[一二三四五六七八九十百千万]$/.test(name)) return undefined;
+  if (!isNameBefore(name, text.slice(name.length))) return undefined;
   return person.nameMatches?.[0].nameType?.includes("person") ? person : undefined;
 }
 
@@ -1441,8 +1445,9 @@ async function findFirstWord(
   if (found.length > 0 && !PARTICLE.test(rest)) return undefined;
   // 行きはじめる is in no entry, but the reader reads it as 行き始める.
   if (!rest) return entryIds.length > 0 ? { entryIds } : undefined;
-  if (isInKana && (word.length < 2 || !BEHIND_KANA.test(rest))) return undefined;
-  if (entryIds.length > 0) return { word, entryIds };
+  if (isInKana && word.length < 2) return undefined;
+  if (entryIds.length > 0)
+    return isInKana && !BEHIND_KANA.test(rest) ? undefined : { word, entryIds };
   const name = result.nameMatches?.[0];
   if (!name || found.length > 0 || !isNameBefore(word, rest)) return undefined;
   // マイケル has no kanji, and たなか may be any of the names read like that.
