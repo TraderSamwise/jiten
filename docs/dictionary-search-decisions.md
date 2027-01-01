@@ -597,7 +597,7 @@ to 190 for a whole sentence. Nothing was measured on a phone.
 - **Names.** 田中さんは学生です finds nothing, as the names are searched in their own mode.
 - **A list number before the text,** as in "1. 猫が好き".
 - **A particle that is also okurigana:** 手が shows only 手がかり, 手がける and the like, 花は only 花恥ずかしい and a
-  proverb. Of 28,670 words of N5 to N3 with a particle 94 lose their word by it, and 目が, 人が and 雨も are among them.
+  proverb. Of 28,670 texts of a word of N5 to N3 and a particle 94 lose the word by it, among them 目が, 人が and 雨も.
 - **The form of a verb or adjective that is still being typed:** 動か shows 動かす and 動かない shows 動く, but 動かな
   in between shows 動 with the line, as no entry begins like that. So it is with 行かなか and 高かっ, and 分から has 分
   before 分からず屋. Of 1,379 such beginnings of forms 547 do not have the word meant within five. For 542 of them
