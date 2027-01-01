@@ -60,9 +60,15 @@ export const shownText = (html: string): string =>
     "",
   );
 
-/** Of what the page shows, the part near `line`, the text that a tap sends. Nothing if it is not there. */
-export function textAround(shown: string, line: string): string {
-  const at = shown.indexOf(line.replace(/\s/g, ""));
+/**
+ * Of what the page shows, the part near `line`, the text that a tap sends, where it stands nearest to `place`. Nothing if
+ * it is not there.
+ */
+export function textAround(shown: string, line: string, place: number): string {
+  const wanted = line.replace(/\s/g, "");
+  let at = shown.indexOf(wanted);
+  for (let next = at; next >= 0; next = shown.indexOf(wanted, next + 1))
+    if (Math.abs(next - place) < Math.abs(at - place)) at = next;
   return at < 0 ? "" : shown.slice(Math.max(0, at - NEAR), at + NEAR);
 }
 

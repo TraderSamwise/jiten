@@ -1706,11 +1706,13 @@ export function useJapaneseReader({
     if (!model) {
       if (wholeTextRef.current?.html !== slice.html)
         wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
-      return textAround(wholeTextRef.current.shown, line);
+      const { shown } = wholeTextRef.current;
+      // Spaces and line breaks count in a place, and are not in this text.
+      return textAround(shown, line, (place / totalCharsRef.current) * shown.length);
     }
     const from = Math.max(0, place - line.length - NEAR);
-    const { text } = sliceContent(model, from, place + line.length + NEAR - from);
-    return textAround(shownText(bookTextToHtml(text, formatRef.current)), line);
+    const { text, charOffset } = sliceContent(model, from, place + line.length + NEAR - from);
+    return textAround(shownText(bookTextToHtml(text, formatRef.current)), line, place - charOffset);
   }, []);
 
   const handleMessage = useCallback(

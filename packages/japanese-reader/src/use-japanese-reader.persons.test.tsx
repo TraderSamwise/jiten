@@ -108,11 +108,21 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
     expect(await answer(`${written}\n関羽が来た。\n関羽が笑った。`, message)).toBe("関羽 かんう");
   });
 
-  it("is found at the place of the tap, though the same line stands alone far in front", async () => {
-    const front = `関羽は3人と馬に乗った。\n${"山を見た。".repeat(2000)}\n`;
-    expect(await answer(front + book(""), { ...TAP, place: 10013 })).toBe("関羽 かんう");
-    expect(await answer(front + book(""), TAP)).toBe("羽");
-  });
+  it.each([
+    ["far", 2000, false],
+    ["so near that both are in the text", 297, false],
+    ["far, in a book with readings of its own", 2000, true],
+  ])(
+    "is found at the place of the tap, though its line stands %s in front too",
+    async (_, n, ruby) => {
+      const line = "関羽は3人と馬に乗った。";
+      const plain = `${line}\n${"山を見た。".repeat(n)}\n${book("")}`;
+      const text = ruby ? plain.replaceAll("関羽", "<ruby>関羽<rt>かんう</rt></ruby>") : plain;
+      const tap = ruby ? { ...TAP, text: line } : TAP;
+      expect(await answer(text, { ...tap, place: 13 + n * 5 })).toBe("関羽 かんう");
+      expect(await answer(text, tap)).toBe("羽");
+    },
+  );
 
   it("is not where the book has the name again only far behind", async () => {
     expect(await answer(book("山を見た。".repeat(400)), TAP)).toBe("羽");
