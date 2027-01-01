@@ -233,7 +233,7 @@ describe.each(["web", "android"])("without articles on %s", (os) => {
     tap("last", "Delete");
     await screen.findByTestId("book");
     expect(screen.queryByText("Articles")).toBeNull();
-    expect(screen.getByText("Import")).toBeTruthy();
+    expect(screen.getByText("Import .txt")).toBeTruthy();
   });
 });
 

@@ -527,8 +527,9 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 #### File import
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
-- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused, and so is one that is no text, such as a PDF, an RTF, an EPUB or a picture
+- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. Without a byte order mark UTF-16 is known by its line ends, spaces, 、 and 。, so a few words without any are not. A file without text is refused, and so is one that is no text, such as a PDF, an RTF, an EPUB or a picture
 - Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
+- **The title** is the name of the file, in the composed letters that a Mac splits. A text of Aozora's is named by its first lines, with its author, as the reader takes the header off: `aozoraTitle()`, which goes by the legend of Aozora's notation or by its line at the end of a text without notation. It was right for 129 of 129 files of twelve authors. A subtitle belongs to the title, and so does the first of two authors, as nothing tells them apart; an original title, translators and editors are left out. A book that was imported under the name of its file before keeps that, and importing its file again still opens it
 - **A book without its text** comes from a backup of before 28 December 2026, or from a sync that has not fetched it yet. Opening it says so, and where to get the text (`describeMissingText()`). Importing its file again gives it the text, and it keeps its place and the readings pinned in it (`findWithoutText()`). Another file can have the same name, so that goes by the length that was counted: the nearest within a tenth, or a book that was never opened, and none if two are as likely. With an account the cloud is asked first: if it has a text of that book, the book gets that one, as other devices have their place in it, and another edition becomes a book of its own. Without an answer only a text of the very same length is taken for the book's, and so for 本 (2).txt and a book 本, as that can be a browser's second download or another volume. What is left: if the cloud has no text, and two devices are given different editions of about the same length before either syncs, each keeps its own
 - **The library is read from an index**, `idx_books_library`, which has every column it shows. Most of a book's row lies behind its text, and SQLite goes through the text to get there: 30 novels took over a second in a browser each time the library was opened. A column that the library is to show has to be in there too, which a test looks after
 
@@ -822,7 +823,7 @@ A list that is made already gets this order once (`orderUntouchedLists()`), if n
 `lib/list-transfer.ts` writes a list to a `.jiten` file (JSON) and reads it back: its words in order, its card settings, and optionally its study progress. Removed words stay in the database as deleted rows, so every query here needs `deleted_at IS NULL`.
 
 - A field added to the format is optional, since older builds read newer files and the other way round. A new list setting has to be added here by hand.
-- People edit these files. `parseListImport()` refuses one with an entry it cannot read, and takes a word listed twice once.
+- People edit these files. `parseListImport()` says what is wrong with a file, and where a backup belongs. It refuses one with an entry it cannot read, and takes a word listed twice once.
 - Words are stored by dictionary id. One that this device's dictionary lacks is imported, and shown once the full dictionary arrives.
 
 ## Kanji notes
