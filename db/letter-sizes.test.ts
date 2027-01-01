@@ -64,6 +64,17 @@ function cutOff(): Client {
   });
 }
 
+/** One that takes the next push, and whose answer to it never comes. */
+function unheard(): Client {
+  const turso = connect(server);
+  return Object.assign(Object.create(turso), {
+    migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+      await turso.migrate(statements);
+      throw new TypeError("Network request failed");
+    },
+  });
+}
+
 async function addDevice() {
   const db = createTestDb();
   await setDataOwner(db, "me");
@@ -150,6 +161,145 @@ describe("a letter size", () => {
     expect(await bookOn(tablet)).toEqual({ place: 0, size: 26 });
     await syncAll(tablet, phone);
     await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("does not come back over a later one if the answer to its upload was lost", async () => {
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await syncAll(phone);
+    expect(await bookOn(phone)).toEqual({ place: 0, size: 26 });
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("nor if two tabs sent it at once and neither heard of it", async () => {
+    await choose(tablet, 26);
+    const both = [syncOn(tablet, unheard()), syncOn(tablet, unheard())];
+    for (const result of await Promise.all(both)) expect(result).toMatchObject({ ok: false });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("nor if the app was ended during a later part of that upload", async () => {
+    await choose(tablet, 26);
+    for (let i = 0; i < 600; i++) {
+      await tablet.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, font_size, created_at, updated_at)
+         VALUES (?, 'Another', 'x', 1, 26, '2026-01-01', '2026-01-01T00:00:00.000Z')`,
+        [`other ${i}`],
+      );
+      await tablet.runAsync("INSERT INTO sync_meta VALUES (?, ?)", [
+        `letter_size:other ${i}`,
+        new Date().toISOString(),
+      ]);
+    }
+    const turso = connect(server);
+    let batches = 0;
+    await new Promise<void>((ended) => {
+      const ending = Object.assign(Object.create(turso), {
+        migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+          const results = await turso.migrate(statements);
+          if (++batches === 1) return results;
+          ended();
+          return new Promise(() => {});
+        },
+      });
+      void syncOn(tablet, ending);
+    });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("nor if an earlier upload arrives after that one", async () => {
+    let arrive = () => {};
+    const turso = connect(server);
+    const slow = Object.assign(Object.create(turso), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        arrive = () => void turso.migrate(statements);
+        throw new TypeError("Network request timed out");
+      },
+    });
+    await choose(tablet, 24);
+    expect(await syncOn(tablet, slow)).toMatchObject({ ok: false });
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    arrive();
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  /** The first upload arrives after all while the next one is cut off, which has another date. */
+  async function arrivesLate(between = async () => {}) {
+    const turso = connect(server);
+    const failing = (first: (...sent: Parameters<Client["migrate"]>) => void): Client =>
+      Object.assign(Object.create(turso), {
+        migrate: async (...sent: Parameters<Client["migrate"]>) => {
+          first(...sent);
+          throw new TypeError("Network request failed");
+        },
+      });
+    let arrive = () => {};
+    const slow = failing((...sent) => (arrive = () => void turso.migrate(...sent)));
+    expect(await syncOn(tablet, slow)).toMatchObject({ ok: false });
+    await between();
+    expect(
+      await syncOn(
+        tablet,
+        failing(() => arrive()),
+      ),
+    ).toMatchObject({ ok: false });
+  }
+
+  it("gives way to a later one on its own device too if an earlier upload arrived late", async () => {
+    await choose(tablet, 24);
+    await arrivesLate();
+    await syncAll(phone);
+    await choose(phone, 25);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 25 }, phone, tablet);
+  });
+
+  it("and keeps a page that was read there before that upload arrived", async () => {
+    await choose(tablet, 24);
+    await arrivesLate(() => readTo(tablet, 5));
+    await syncAll(phone);
+    await choose(phone, 25);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 5, size: 25 }, phone, tablet);
+  });
+
+  it("gives way if one tab heard of its upload and the other one's was cut off", async () => {
+    await choose(tablet, 24);
+    const turso = connect(server);
+    const first = Object.assign(Object.create(turso), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+        return turso.migrate(statements);
+      },
+    });
+    expect(await syncOn(tablet, first)).toMatchObject({ ok: true });
+    await syncAll(phone);
+    await choose(phone, 25);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 25 }, phone, tablet);
+  });
+
+  it("is sent if it was chosen after such an upload", async () => {
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone);
+    await choose(tablet, 30);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 30 }, phone, tablet);
   });
 
   it("chosen during a sync is not taken for the one that was sent", async () => {
