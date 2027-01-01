@@ -1896,7 +1896,8 @@ export function useJapaneseReader({
             // Not while a jump is on its way, which may fail.
             if (leftRef.current && reloadRef.current?.jumpTo == null) {
               const turns = leftRef.current.turns + 1;
-              setLeft(turns < TURNS_TO_READ_ON ? { ...leftRef.current, turns } : null);
+              const isBack = msg.charOffset === leftRef.current.charOffset;
+              setLeft(turns < TURNS_TO_READ_ON && !isBack ? { ...leftRef.current, turns } : null);
             }
           }
           scrollPosRef.current = msg.charOffset;
@@ -2029,7 +2030,7 @@ export function useJapaneseReader({
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
         } else if (msg.type === "pastEnd") {
-          if (msg.sliceId !== sliceRef.current?.id) return;
+          if (msg.sliceId !== sliceRef.current?.id || reloadRef.current?.jumpTo != null) return;
           setTimesPastEnd(++lastTimePastEndRef.current);
           // A book that was opened at its end has turned no page to it.
           pendingReadCompleteRef.current = true;
@@ -2225,7 +2226,8 @@ export function useJapaneseReader({
     const left = leftRef.current;
     if (!left) return;
     await jumpTo(left.charOffset);
-    if (leftRef.current === left) setLeft(null);
+    // Another jump can have overtaken it, and then failed.
+    if (leftRef.current === left && scrollPosRef.current === left.charOffset) setLeft(null);
   }, [jumpTo, setLeft]);
 
   const wayBack = left && ((left.charOffset / totalCharsRef.current) * 100).toFixed(1);

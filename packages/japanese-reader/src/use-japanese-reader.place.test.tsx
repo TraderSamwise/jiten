@@ -769,6 +769,40 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test("the button for the next page tells of the end wherever the book was opened", async () => {
+  const button = () => document.querySelector<HTMLButtonElement>("#btn-next")!;
+  for (let before = PAGE; before <= PAGE * 10; before += LINE) {
+    const reader = await open({ charOffset: TEXT.length - before });
+    for (let i = 0; i < 12 && !isNextOff(); i++) {
+      button().click();
+      await reader.settle();
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    expect({ before, isOff: button().disabled }).toEqual({ before, isOff: false });
+    button().click();
+    await reader.settle();
+    expect(reader.hook.result.current.timesPastEnd).toBeGreaterThan(0);
+    await reader.close();
+  }
+});
+
+test("a way back that is overtaken by a jump that fails is still there", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  await act(async () => {
+    const back = result.current.goWayBack();
+    rendering.fails = true;
+    await Promise.allSettled([back, result.current.jumpToPercent(60)]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(280);
+  expect(result.current.wayBack).toBe("50.0");
+  await reader.close();
+});
+
 test("of two jumps at once, the second fails: the page has not moved, and there is no way back", async () => {
   const reader = await open({ charOffset: 700 });
   const { result } = reader.hook;
