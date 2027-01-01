@@ -6,6 +6,7 @@ import {
   handleInvalidSwipe,
   pauseGame,
   resumeGame,
+  setFieldSize,
   spawnWave,
   tick,
 } from "./engine";
@@ -259,6 +260,38 @@ describe("the room between bubbles", () => {
     expect(up).toBeLessThan(5);
     expect(state.activeEntryIds.size).toBe(up);
     expect(new Set([...state.entryQueue, ...state.activeEntryIds]).size).toBe(LONG.length);
+  });
+
+  it("puts as many words as fit in rows, and none in the queue twice", () => {
+    for (let n = 0; n < 100; n++) {
+      const state = game(LONG.slice(0, 7), KINDS[0], "hard", "timed");
+      Object.assign(state, { wave: 5, fieldWidth: 375, fieldHeight: 535 });
+      for (let wave = 0; wave < 4; wave++) {
+        state.bubbles = spawnWave(state, 0);
+        expect(close(state)).toBe(false);
+        // Six rows of 337: 224 and 60 side by side for each word, and two of 108 in a row.
+        expect(wordsIn(state.bubbles)).toBe(4);
+        const waiting = [...state.entryQueue];
+        expect(new Set(waiting).size).toBe(waiting.length);
+        state.activeEntryIds.clear();
+        state.bubbles = [];
+      }
+    }
+  });
+
+  it("deals the wave anew for a smaller field, and keeps one that fits", () => {
+    const state = game(LONG, KINDS[0], "normal", "timed");
+    state.wave = 5;
+    state.bubbles = spawnWave(state, 0);
+    const first = state.bubbles;
+    setFieldSize(state, state.fieldWidth, state.fieldHeight + 200, 1000);
+    expect(state.bubbles).toBe(first);
+    setFieldSize(state, 375, 480, 2000);
+    expect(close(state)).toBe(false);
+    expect(wordsIn(state.bubbles)).toBeGreaterThan(1);
+    expect(state.activeEntryIds.size).toBe(wordsIn(state.bubbles));
+    const all = [...state.entryQueue, ...state.activeEntryIds];
+    expect([all.length, new Set(all).size]).toEqual([LONG.length, LONG.length]);
   });
 
   it("shows one word on any field, if need be over each other", () => {

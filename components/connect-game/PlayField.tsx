@@ -12,7 +12,11 @@ import { getTargetReading } from "@/lib/typing-utils";
 import { kanjiSpellingOf } from "@/lib/word-spelling";
 import { evaluateSwipe } from "@/lib/connect-game/matcher";
 import { TOUCH_MARGIN } from "@/lib/connect-game/layout";
-import { applyMatch, handleInvalidSwipe } from "@/lib/connect-game/engine";
+import {
+  applyMatch,
+  handleInvalidSwipe,
+  setFieldSize as resizeField,
+} from "@/lib/connect-game/engine";
 
 interface RevealItem {
   key: number;
@@ -63,10 +67,14 @@ export function PlayField({ state, now, onStateChange, onMatch }: PlayFieldProps
   const collectedRef = useRef<Set<string>>(new Set());
   const debounceRef = useRef(false);
 
-  const onLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    setFieldSize({ width, height });
-  }, []);
+  const onLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      resizeField(state, width, height, Date.now());
+      setFieldSize({ width, height });
+    },
+    [state],
+  );
 
   const hitTest = useCallback(
     (x: number, y: number): Bubble | null => {

@@ -217,7 +217,9 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
     let entryId = takeFreeEntry(state, shown);
     if (entryId === null) {
       // Recycle the words already played, behind those still waiting
-      const played = [...state.entries.keys()].filter((id) => !state.entryQueue.includes(id));
+      const played = [...state.entries.keys()].filter(
+        (id) => !state.entryQueue.includes(id) && !state.activeEntryIds.has(id),
+      );
       shuffle(played);
       state.entryQueue.push(...played);
       entryId = takeFreeEntry(state, shown);
@@ -248,6 +250,24 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
   }
 
   return newBubbles;
+}
+
+/**
+ * The size that the field is drawn in, which only the page knows, and which can change. If bubbles
+ * are too close in it, the wave comes up anew.
+ */
+export function setFieldSize(state: GameState, width: number, height: number, time: number): void {
+  if (state.fieldWidth === width && state.fieldHeight === height) return;
+  Object.assign(state, { fieldWidth: width, fieldHeight: height });
+  const up = state.bubbles.filter(isUp);
+  const isClose = up.some((a, i) =>
+    up.slice(i + 1).some((b) => areTooClose(a, b, state.fieldWidth, state.fieldHeight)),
+  );
+  if (!isClose) return;
+  state.bubbles = state.bubbles.filter((bubble) => !isUp(bubble));
+  state.entryQueue.unshift(...state.activeEntryIds);
+  state.activeEntryIds.clear();
+  state.bubbles.push(...spawnWave(state, state.pausedFor.size > 0 ? state.pausedAt : time));
 }
 
 // ─── Pausing ───
@@ -335,7 +355,9 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
         (other) =>
           other !== bubble &&
           isUp(other) &&
-          areTooClose(bubble, other, state.fieldWidth, state.fieldHeight),
+          areTooClose(bubble, other, state.fieldWidth, state.fieldHeight) &&
+          // Those that had to come up over each other may drift apart
+          !areTooClose({ ...bubble, ...from }, other, state.fieldWidth, state.fieldHeight),
       );
       if (meets) {
         Object.assign(bubble, from);

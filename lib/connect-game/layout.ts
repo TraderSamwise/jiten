@@ -11,11 +11,13 @@ export const TOUCH_MARGIN = 8;
 const GAP = 2 * TOUCH_MARGIN;
 /** Attempts at a random place for a bubble, and at a whole wave. */
 const PLACE_ATTEMPTS = 30;
-const WAVE_ATTEMPTS = 8;
+const WAVE_ATTEMPTS = 4;
 /** Between the places looked at once random ones were all taken (pixels). */
 const GRID = 8;
 /** Margin from field edges (normalized) */
 const EDGE_MARGIN = 0.05;
+/** The part of the field's height that new bubbles come up in, as a hand covers the rest. */
+const LOWEST = 0.7;
 
 /** Estimate bubble width from text content */
 export function estimateBubbleWidth(text: string, kind: BubbleKind): number {
@@ -45,7 +47,7 @@ function findPlace(taken: Box[], size: Size, fieldWidth: number, fieldHeight: nu
   const minX = EDGE_MARGIN + halfW;
   const maxX = 1 - EDGE_MARGIN - halfW;
   const minY = EDGE_MARGIN + halfH;
-  const maxY = 0.7 - halfH;
+  const maxY = LOWEST - halfH;
   const isFree = (place: Box) =>
     !taken.some((other) => areTooClose(place, other, fieldWidth, fieldHeight));
 
@@ -59,6 +61,51 @@ function findPlace(taken: Box[], size: Size, fieldWidth: number, fieldHeight: nu
     for (let y = minY; y <= maxY; y += GRID / fieldHeight)
       if (isFree({ ...size, x, y })) free.push({ ...size, x, y });
   return free.length > 0 ? free[Math.floor(Math.random() * free.length)] : null;
+}
+
+/** Cuts what is left into parts of random size, and gives where each of them ends. */
+function randomOffsets(left: number, parts: number): number[] {
+  return Array.from({ length: parts }, () => Math.random() * left).sort((a, b) => a - b);
+}
+
+const inRandomOrder = <T>(items: T[]): T[] =>
+  items
+    .map((item) => ({ item, at: Math.random() }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
+
+/** In rows, which takes the least room, or null if that is too much as well. */
+function findPlacesInRows(sizes: Size[], fieldWidth: number, fieldHeight: number): Box[] | null {
+  const roomX = (1 - 2 * EDGE_MARGIN) * fieldWidth;
+  const roomY = (LOWEST - EDGE_MARGIN) * fieldHeight;
+  const rows: { used: number; items: number[] }[] = [];
+  const widestFirst = sizes.map((_, i) => i).sort((a, b) => sizes[b].width - sizes[a].width);
+  for (const i of widestFirst) {
+    const { width } = sizes[i];
+    const row = rows.find(({ used }) => used + GAP + width <= roomX);
+    if (row) {
+      row.used += GAP + width;
+      row.items.push(i);
+    } else if (width <= roomX) rows.push({ used: width, items: [i] });
+    else return null;
+  }
+  const height = Math.max(0, ...sizes.map((size) => size.height));
+  const leftY = roomY - rows.length * (height + GAP) + GAP;
+  if (leftY < 0) return null;
+
+  const places: Box[] = [];
+  const downBy = randomOffsets(leftY, rows.length);
+  inRandomOrder(rows).forEach(({ used, items }, r) => {
+    const y = EDGE_MARGIN + (downBy[r] + r * (height + GAP) + height / 2) / fieldHeight;
+    const rightBy = randomOffsets(roomX - used, items.length);
+    let start = 0;
+    inRandomOrder(items).forEach((i, n) => {
+      const x = EDGE_MARGIN + (rightBy[n] + start + sizes[i].width / 2) / fieldWidth;
+      places[i] = { ...sizes[i], x, y };
+      start += sizes[i].width + GAP;
+    });
+  });
+  return places;
 }
 
 /**
@@ -84,6 +131,7 @@ export function findPlaces(
     }
     if (Object.values(places).length === sizes.length) return places;
   }
-  if (!isForced) return null;
+  const inRows = taken.length === 0 ? findPlacesInRows(sizes, fieldWidth, fieldHeight) : null;
+  if (inRows || !isForced) return inRows;
   return sizes.map((size) => findPlace([], size, fieldWidth, fieldHeight)!);
 }

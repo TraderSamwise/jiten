@@ -42,8 +42,8 @@ export const scoredMode = (mode: GameMode, duration: TimedDuration) =>
   mode === "timed" ? `timed-${duration}` : mode;
 
 /**
- * Until January 2027 a timed game was stored without its duration. It was stored only if it was
- * played to the end, so the time it took tells which it was.
+ * Until January 2027 a timed game was stored without its duration. Nearly all of those were played
+ * to the end, so the time it took tells which it was.
  */
 function isMode(gameMode: string) {
   const duration = TIMED_DURATIONS.find((seconds) => gameMode === `timed-${seconds}`);
