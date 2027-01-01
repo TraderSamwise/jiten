@@ -63,7 +63,9 @@ describe("the words of one meaning", () => {
     closePage();
 
     await openDatabases();
-    await databases().dictDb.getAllAsync("UPDATE senses SET misc = 'uk, sl' WHERE entry_id = 2");
+    await databases().dictDb.getAllAsync(
+      "UPDATE senses SET misc = 'uk, sl' WHERE entry_id = 2 RETURNING id",
+    );
     await openPage(<GlossGroupScreen />, { gloss: "to eat", ids: "2,1,2" });
     expect(screen.getByText("to eat")).toBeTruthy();
     const words = entries.map(({ kanji }) => kanji[0].text);
