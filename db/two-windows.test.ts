@@ -610,6 +610,15 @@ describe("work under way at a hand-over", () => {
     expect(a.text).toContain(NOT_SAVED);
   });
 
+  it("tells of a letter size of a book that was not saved", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    await expect(a.chooseLetterSize(db)).rejects.toThrow("open in another window");
+    await wait(100);
+    expect(a.text).toContain(NOT_SAVED);
+  });
+
   it("does not report the sync's own writes, or a position, as an edit", async () => {
     const a = await openWindow("A");
     const db = a.userDb!;

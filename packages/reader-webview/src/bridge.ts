@@ -106,8 +106,9 @@ export function setupMessageListener(): void {
       } else if (msg.type === "clearHighlight") {
         clearHighlight();
       } else if (msg.type === "setNextContent") {
-        replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
+        // First, as the button for the next page goes by it.
         state.loadedEndChar = msg.loadedEndChar;
+        replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
         reportEndArrived();
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {

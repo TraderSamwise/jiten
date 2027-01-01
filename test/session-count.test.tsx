@@ -194,3 +194,33 @@ describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)",
     expect(top()).toEqual(before);
   });
 });
+
+it.each(["srs", "simple_srs", "add_order"] as const)(
+  "the bar on the Lists page has an answer that was still being saved as the session was left (%s)",
+  async (mode) => {
+    await db.runAsync(
+      `UPDATE lists SET flashcard_mode = ?, configured = 1, learning_steps = '["1d"]'`,
+      [mode],
+    );
+    await useListsStore.getState().load(db);
+    const progress = () => useListsStore.getState().lists[0].studyProgress;
+    await openPage(<StudyScreen />, { listId: "l" });
+    const write = db.runAsync;
+    let save = () => {};
+    const saved = new Promise<void>((resolve) => (save = resolve));
+    db.runAsync = async (sql, params) => {
+      await saved;
+      return write(sql, params);
+    };
+    await press(PASS);
+    closePage();
+    const reading = useListsStore.getState().loadProgress(db); // as the Lists page comes into view
+    save();
+    await reading;
+    await settle();
+    db.runAsync = write;
+    expect(progress()).toMatchObject(
+      mode === "simple_srs" ? { learning: 1 } : { learned: 1, learning: 0 },
+    );
+  },
+);
