@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { COLUMN_WIDTHS, useContainerWidth, useIsTablet } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -96,7 +96,7 @@ import { useRecount } from "@/hooks/useRecount";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
-import { alert } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
 import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -224,6 +224,12 @@ function RatingFloat({
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
+
+/** What rating an earlier card again costs, as the schedule of each answer builds on those before. */
+const describeTakenBack = (answers: number) =>
+  answers === 1
+    ? "The answer after this one is taken back as well."
+    : `The ${answers} answers after this one are taken back as well.`;
 
 const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
 
@@ -1250,6 +1256,7 @@ function StudyScreen() {
   const navigateBack = useSafeGoBack(fromLearn ? "/learn/rtk" : "/lists");
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
+  const isTablet = useIsTablet();
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
@@ -3177,6 +3184,11 @@ function StudyScreen() {
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
 
+    const later = cardsRef.current.slice(cursor + 1).filter((c) => c.status === "rated").length;
+    if (later > 0 && !(await confirm("Rate this card again?", describeTakenBack(later)))) return;
+    // The session may have been loaded anew behind the question.
+    if (cardsRef.current[cursor] !== card) return;
+
     const changedElsewhere = await findChangedElsewhere();
     if (changedElsewhere) {
       alert(
@@ -3920,8 +3932,8 @@ function StudyScreen() {
           <View
             className="z-10 mx-4 mb-8 rounded-2xl border border-border bg-background overflow-hidden"
             style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
+              Platform.OS === "web" || isTablet
+                ? { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }
                 : undefined
             }
           >

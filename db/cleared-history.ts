@@ -5,6 +5,7 @@
  */
 import type { Client, InStatement } from "@libsql/client/web";
 import { isStorageFullError } from "./db-errors";
+import { receiptKey, type Sent } from "./receipts";
 import {
   CLOUD_APPEND_TABLES,
   SESSIONS_ADDED_HERE_KEY,
@@ -52,9 +53,10 @@ const valueOf = (key: string) => `(SELECT value FROM sync_meta WHERE key = '${ke
 const readServer = (mark = ""): InStatement => ({
   sql: `SELECT ${valueOf("push_version")} AS version,
   (SELECT value FROM sync_meta WHERE key = ?) AS pushes,
+  (SELECT value FROM sync_meta WHERE key = ?) AS taken,
   ${valueOf(SESSIONS_CLEARED_UNTIL_KEY)} AS cleared, ${valueOf(SESSIONS_ADDED_AT_KEY)} AS added,
   (julianday('now') - ${UNIX_EPOCH_IN_DAYS}) * 86400000 AS now`,
-  args: [mark],
+  args: [mark, receiptKey(mark)],
 });
 
 const KEEP_LATER = "ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)";
@@ -68,6 +70,8 @@ export interface ServerState {
   version: number;
   /** How many pushes of this device it has counted, or null if it does not know it. */
   pushes: number | null;
+  /** What it took of the last of them, if its answer matters. */
+  taken: Sent[];
   /** The date until which the practice history is cleared. */
   until: string | null;
   /** How long the answer took. */
@@ -92,6 +96,7 @@ export async function askServer(
   return {
     version: Number(row.version ?? 0),
     pushes: row.pushes == null ? null : Number(row.pushes),
+    taken: JSON.parse(String(row.taken ?? "[]")) as Sent[],
     until: row.cleared == null ? null : String(row.cleared),
     took: answeredAt - askedAt,
     slowBy: Math.max(0, serverTime - askedAt),

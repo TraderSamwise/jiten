@@ -114,6 +114,8 @@ async function sweep(out: string) {
         if (withoutFts && sql.includes("MATCH")) throw new Error("no such module: fts5");
         return db.prepare(sql).all(...params);
       },
+      getFirstAsync: async (sql: string, params: unknown[] = []) =>
+        db.prepare(sql).get(...params) ?? null,
     }) as unknown as Parameters<typeof searchDictionary>[0];
   const [dictDb, extDb] = [wrap(dict), wrap(extended)];
 

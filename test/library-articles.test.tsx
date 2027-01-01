@@ -41,6 +41,7 @@ vi.mock("react-native", () => ({
     ));
   },
   Linking: { openURL: h.openURL },
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: h.push }) }));
