@@ -4,13 +4,12 @@
 import React from "react";
 import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage } from "./real-pages";
+import { databases, closePage, openDatabases, openPage } from "./real-pages";
 
 // What the components get as "react-native".
 const { Dimensions } = await vi.importActual<typeof import("react-native")>("react-native-web");
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 
-import { useDatabase } from "@/db/provider";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,7 +21,7 @@ const phoneWith = (fontScale: number) =>
 
 beforeEach(async () => {
   await openDatabases();
-  const { dictDb } = useDatabase() as unknown as { dictDb: Record<string, unknown> };
+  const { dictDb } = databases() as { dictDb: Record<string, unknown> };
   for (const method of ["getFirstAsync", "getAllAsync"]) {
     const read = dictDb[method] as (sql: string, params: unknown[]) => Promise<unknown>;
     dictDb[method] = async (sql: string, params: unknown[]) => {
