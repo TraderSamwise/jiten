@@ -72,8 +72,11 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
   おごる: [{ meant: "奢る", before: /(?:^|[^に])$/, after: /^(?!こと|者)/ }],
   がち: [{ meant: "勝ち" }],
   かむ: [{ meant: "擤む", before: new RegExp(`(?:鼻|はな)${NEAR}`) }, { meant: "噛む" }],
-  // Not 思いわずらう and 心をわずらう.
-  わずらう: [{ meant: "患う", before: /(?:^|[^いきちにみり寝])(?<!心を|末を)$/ }],
+  // 煩う in 思いわずらう and 心をわずらう.
+  わずらう: [
+    { meant: "患う", before: /(?:^|[^いきちにみり寝])(?<!心を|末を)$/ },
+    { meant: "煩う" },
+  ],
   // Not 天才とうたわれる.
   うたう: [{ meant: "歌う", before: /(?:^|[^と])$/ }],
   たつ: [{ meant: "経つ", before: LENGTH_OF_TIME }],

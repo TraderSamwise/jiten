@@ -127,6 +127,21 @@ describe("which of two words a page more likely means", () => {
     expect(order([yoiNoun, spring, yoi], "よい")).toEqual(["春", "宵", "良い"]);
   });
 
+  it("goes by the frequency of verbs in kana, and by their level in kanji", () => {
+    const [hard, easy] = [
+      { ...entry({ jlpt: 5, kanji: ["切る*"] }), frequency: 300 },
+      { ...entry({ jlpt: 4, kanji: ["着る*"] }), frequency: 400 },
+    ];
+    const isCommoner = (word: string) =>
+      compareUsage(usageOf(easy, word)!, usageOf(hard, word)!) > 0;
+    expect(isCommoner("きる")).toBe(true);
+    expect(isCommoner("切る")).toBe(false);
+    expect(usageOfForm(easy, "きる")![2]).toBe(4);
+    expect(usageOfForm(easy, "着る")![2]).toBe(4);
+    expect(usageOfForm(hard, "きる")![2]).toBe(3);
+    expect(usageOfForm(hard, "切る")![2]).toBe(5);
+  });
+
   it("keeps a noun in kanji where it is, and takes 居る for a usual spelling", () => {
     expect(usageOf(entry({ jlpt: 5, tags: ["n"], kanji: ["向う"] }), "向う")).toBeNull();
     const iru = { jlpt: 5, kanji: ["居る"], uk: 0 };
