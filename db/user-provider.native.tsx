@@ -17,6 +17,7 @@ import { withLimit } from "@/lib/with-limit";
 import { recovery } from "./phone-recovery";
 import {
   deletePutAside,
+  findHalfReset,
   keepNewestAside,
   putUserDbAside,
   undoHalfReset,
@@ -42,9 +43,9 @@ let lastClosed: Promise<void> = Promise.resolve();
 const CLOSE_LIMIT_MS = 10_000;
 
 /** Nobody is kept out of the library by what a reset left behind. */
-function tryOnFiles(work: () => void) {
+function tryOnFiles<T>(work: () => T): T | undefined {
   try {
-    work();
+    return work();
   } catch (err) {
     console.warn("[UserDB Native] Could not rename the files of a reset:", err);
   }
@@ -107,7 +108,7 @@ export function UserDatabaseProvider({
       await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
-      tryOnFiles(undoHalfReset);
+      undoHalfReset(tryOnFiles(findHalfReset) ?? []);
       db = open({ name: USER_DB });
 
       wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });

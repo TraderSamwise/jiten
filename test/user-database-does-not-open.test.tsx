@@ -254,6 +254,44 @@ describe("on a phone", () => {
     expect(screen.getByText("Reset Database")).toBeTruthy();
   });
 
+  it("keeps one connection if the first one comes late, and waits for no answer about room", async () => {
+    let connections = 0;
+    const late: (() => void)[] = [];
+    const { lacksRoom } = recovery.phone!;
+    const { open } = recovery.phone!;
+    recovery.phone!.open = async () => {
+      if (late.length === 0) await new Promise<void>((resolve) => late.push(resolve));
+      return open();
+    };
+    h.open.mockImplementation(() => {
+      const db = sound();
+      connections++;
+      db.close = () => void connections--;
+      return db;
+    });
+    vi.spyOn(File.prototype, "exists", "get").mockImplementation(() => {
+      throw new Error("no");
+    });
+    broken();
+    await after(11_000);
+    // The reset fails, and the screen opens another.
+    await reset();
+    await after(100);
+    late[0]();
+    await after(100);
+    expect(connections).toBe(1);
+    cleanup();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(connections).toBe(0);
+
+    recovery.phone!.open = open;
+    recovery.phone!.lacksRoom = () => new Promise(() => {});
+    broken();
+    await after(11_000);
+    expect(screen.getByText("Reset Database")).toBeTruthy();
+    recovery.phone!.lacksRoom = lacksRoom;
+  });
+
   it("closes each connection before the files are renamed, and can still back up if that fails", async () => {
     files.set(at("user.db"), "mine");
     let connections = 0;
@@ -296,6 +334,22 @@ describe("on a phone", () => {
   });
 
   describe("an app that was killed while it put files aside", () => {
+    it("does not open the database without a journal that cannot be put back", async () => {
+      files.set(at("user.db"), "mine");
+      files.set(at("user-newly-aside.db-journal"), "mine too");
+      const rename = vi.spyOn(File.prototype, "rename").mockImplementation(() => {
+        throw new Error("no");
+      });
+      h.open.mockImplementation(sound);
+      show(phone);
+      await after(500);
+      expect(h.open).not.toHaveBeenCalled();
+      rename.mockRestore();
+      await after(3000);
+      expect(screen.getByText("the library")).toBeTruthy();
+      expect(names()).toEqual(["user.db", "user.db-journal"]);
+    });
+
     it("gives the database back the journals that were moved already", async () => {
       files.set(at("user.db"), "mine");
       files.set(at("user-newly-aside.db-journal"), "mine too");

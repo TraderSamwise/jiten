@@ -44,14 +44,16 @@ function rename(from: string, to: string) {
   }
 }
 
-/** Before the database is opened: gives it back the journals that a reset took which was cut off. */
-export function undoHalfReset() {
-  for (const aside of [NEWLY_ASIDE, UNOPENED]) {
-    if (exists(aside)) continue;
-    for (const suffix of JOURNALS)
-      if (exists(aside + suffix) && exists(USER_DB) && !exists(USER_DB + suffix))
-        fileOf(aside + suffix).rename(USER_DB + suffix);
-  }
+/** The journals that a reset took which was cut off, by the suffix that each has. */
+export const findHalfReset = (): { name: string; suffix: string }[] =>
+  [NEWLY_ASIDE, UNOPENED]
+    .filter((aside) => !exists(aside) && exists(USER_DB))
+    .flatMap((aside) => JOURNALS.map((suffix) => ({ name: aside + suffix, suffix })))
+    .filter(({ name, suffix }) => exists(name) && !exists(USER_DB + suffix));
+
+/** Before the database is opened. If this fails it must not be, as it would lose them for good. */
+export function undoHalfReset(journals: ReturnType<typeof findHalfReset>) {
+  for (const { name, suffix } of journals) fileOf(name).rename(USER_DB + suffix);
 }
 
 /** Takes the database out of use, which has to be closed. The next start makes an empty one. */
