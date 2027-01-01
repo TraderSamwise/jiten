@@ -15,7 +15,7 @@ import { CACHE_DIR, downloadFile } from "../lib/download";
 import { getFromRelease } from "../lib/jmdict-release";
 import { parseKanjidic } from "./parse-kanjidic";
 import { parseKradfile } from "./parse-kradfile";
-import { parseKanjiVG } from "./parse-kanjivg";
+import { checkStrokes, parseKanjiVG } from "./parse-kanjivg";
 import { samplePathPoints, type Point } from "./svg-path";
 import {
   buildRadicalIndex,
@@ -24,22 +24,12 @@ import {
   validateAgainstGroundTruth,
 } from "./similarity";
 
+/** The day of the release of KanjiVG. Another one means a new version of `dictionary-strokes.db`. */
+const KANJIVG_RELEASE = "20260714";
+const KANJIVG_URL = `https://github.com/KanjiVG/kanjivg/releases/download/r${KANJIVG_RELEASE}/kanjivg-${KANJIVG_RELEASE}-main.zip`;
+
 const LARS_YENCKEN_URL =
   "https://lars.yencken.org/datasets/kanji-confusion/jyouyou__strokeEditDistance.csv";
-
-async function getKanjiVgUrl(): Promise<string> {
-  console.log("  Resolving KanjiVG release...");
-  const res = await fetch("https://api.github.com/repos/KanjiVG/kanjivg/releases/latest", {
-    headers: { Accept: "application/vnd.github.v3+json" },
-  });
-  if (!res.ok) throw new Error(`KanjiVG GitHub API error: ${res.status}`);
-  const release = (await res.json()) as {
-    assets: { name: string; browser_download_url: string }[];
-  };
-  const asset = release.assets.find((a) => a.name.includes("-main.zip"));
-  if (!asset) throw new Error("Could not find kanjivg-main.zip in release");
-  return asset.browser_download_url;
-}
 
 /** Parse the Lars Yencken ground truth CSV (space-separated). */
 function parseLarsYencken(csvPath: string): Map<string, string[]> {
@@ -66,12 +56,13 @@ function parseLarsYencken(csvPath: string): Map<string, string[]> {
 
 /** Everything that `buildKanjiTables()` needs. Apart, as what is wrong has to stop a build early. */
 export async function loadKanjiSources() {
-  const kanjivgZip = path.join(CACHE_DIR, "kanjivg-main.zip");
+  const kanjivgZip = path.join(CACHE_DIR, path.basename(KANJIVG_URL));
   const larsPath = path.join(CACHE_DIR, "jyouyou__strokeEditDistance.csv");
   const kanjidic = parseKanjidic(await getFromRelease("kanjidic2-en"));
   const kradfile = parseKradfile(await getFromRelease("kradfile"));
-  if (!fs.existsSync(kanjivgZip)) await downloadFile(await getKanjiVgUrl(), kanjivgZip);
+  await downloadFile(KANJIVG_URL, kanjivgZip);
   const kanjivg = parseKanjiVG(kanjivgZip);
+  checkStrokes(kanjivg);
   await downloadFile(LARS_YENCKEN_URL, larsPath);
   return { kanjidic, kradfile, kanjivg, larsPath };
 }
