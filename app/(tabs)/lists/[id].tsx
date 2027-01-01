@@ -182,8 +182,10 @@ function ListDetailScreen() {
   const framesRef = useRef(frames);
   framesRef.current = frames;
   const loadGenRef = useRef(0);
-  /** Whether allRowsRef and items are of this list and this dictionary. */
+  /** Whether allRowsRef and items are of this list. */
   const isShownRef = useRef(false);
+  /** What they were read from. */
+  const shownFromRef = useRef<{ userDb: unknown; dictDb: unknown; id: unknown } | null>(null);
 
   // Load list from DB if not in store (e.g. direct navigation / refresh)
 
@@ -254,6 +256,10 @@ function ListDetailScreen() {
 
   // Initial load (with spinner)
   useEffect(() => {
+    const from = shownFromRef.current;
+    const isOfThisList = isShownRef.current && from?.userDb === userDb && from?.id === id;
+    // The full dictionary in place of the small one: the rows stay, and are read from it below.
+    if (isOfThisList) return;
     const task = InteractionManager.runAfterInteractions(() => {
       loadEntries();
     });
@@ -370,6 +376,7 @@ function ListDetailScreen() {
         allRowsRef.current = cached.allRows;
         loadedCountRef.current = cached.loadedCount;
         isShownRef.current = true;
+        shownFromRef.current = { userDb, dictDb, id };
         setCounts(countRows(cached.allRows));
         setItems(cached.items);
         restoredOffsetRef.current = cached.scrollOffset;
@@ -428,7 +435,9 @@ function ListDetailScreen() {
       if (gen !== loadGenRef.current) return;
     }
 
-    if (silent && isShownRef.current && sameRows(rows, allRowsRef.current)) {
+    const isSameDictionary = shownFromRef.current?.dictDb === dictDb;
+    const isSame = isSameDictionary && sameRows(rows, allRowsRef.current);
+    if (silent && isShownRef.current && isSame) {
       setLoading(false);
       return;
     }
@@ -438,6 +447,7 @@ function ListDetailScreen() {
       allRowsRef.current = rows;
       setCounts(countRows(rows));
       isShownRef.current = true;
+      shownFromRef.current = { userDb, dictDb, id };
       setItems([]);
       loadedCountRef.current = 0;
       setLoading(false);
@@ -459,6 +469,7 @@ function ListDetailScreen() {
     allRowsRef.current = rows;
     setCounts(countRows(rows));
     isShownRef.current = true;
+    shownFromRef.current = { userDb, dictDb, id };
     loadedCountRef.current = firstPage.length;
     setItems(resolved);
     setLoading(false);
