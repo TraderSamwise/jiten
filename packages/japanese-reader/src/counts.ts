@@ -93,19 +93,30 @@ const BY_ITSELF: Record<string, string> = {
   片: "へん",
   児: "じ",
   城: "じょう",
-  家: "け",
 };
-/** 何話した, 五分の一位, 幾条 いくすじ, 事務の統一等 and 三石, a place, where 三百石 is rice. */
+/** 何話した, 五分の一位, 五万位 くらい, 幾条 いくすじ, 大八等 and PS5等 など, and 三石, a place, where 三百石 is rice. */
 const NOT_BY_ITSELF: Record<string, RegExp> = {
-  話: /\|[さしすせそっ]/,
-  位: /の.\|/,
+  話: /\|(?:し(?!か)|さ[なずせれ]|せ[るばなま]|そう|す(?!べて)|っ)/,
+  位: /(?:の.|[万億]|[\u4e00-\u9fff][数數])\|/,
   色: /幾\|/,
   条: /幾\|/,
   石: /[^十百千万]\|/,
-  等: /(?![第勲二三四五六七八九十百])[\u4e00-\u9fff、，・].\|/,
+  等: /(?:(?![第勲二三四五六七八九十百])[\u4e00-\u9fff].|[、，・][0-9０-９一二三四五六七八九十百]+)\|/,
 };
+/** 世界一足が速い, 万一家が燃えたら and 安全第一床に注意: the 一 is of the word in front. */
+const WORD_IN_ONE =
+  /(?:(?<![0-9０-９〇一二三四五六七八九十百千何数])万|唯|世界|日本|統|均|単|随|画|純|択)一$/;
+/** iPhone14色 and PS5等: the number is of a name. */
+const NUMBER_IN_NAME = /[A-Za-zＡ-Ｚａ-ｚ][0-9０-９]+$/;
+const AFTER_FIRST = /第一\|[足床音首頭城色国]/;
 /** Counters whose usual reading is right as it is, and that 何 なん and 数 すう stand before. */
 const AS_USUAL = "便曲箱段泊章字桁票件里尺寸艘隻輛騎丁頁";
+/** No count: 何足りない, 何巻いてるの, 何位置, 何段取り, 何頭に来てるの and 何首突っ込んでるの. */
+const NO_COUNTER_BUT = new RegExp(
+  "^(?:足(?:[りるしすせさっ引]|を引)|巻[いくきけっ]|曲[げがりるっ]|畳[んむみめ]|泊[まめっ]|問[いうえっ題]|頭(?:に[来き入]|痛)|尾け|基に|話が違|" +
+    "首(?:[突振都相輪]|かし)|体[操験育重力調格型]|羽織|位置|件名|戸[惑締]|段[取ボ落差階]|品[定質が]|床[掃屋]|里帰|丁寧|字幕|" +
+    "箱[入詰]|便[利所箋秘]|章[魚]|音[楽声色]|弾[いくけむ]|国[民語家際]|型[番通]|節[約電]|片[付方手]|城[下跡])",
+);
 
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
 const UNCHANGING = new Set(["番", "号"]);
@@ -120,9 +131,11 @@ const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
 const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
 const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
 /** Not 何色 なにいろ, 何国, 何語, 何等, 何家, 何町, 何話した and 数珠つなぎ. */
-const MORE_COUNTERS_NEXT = new RegExp(
-  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首]|話(?![さしすせそっ]))`,
+const BEHIND_WHAT = new RegExp(
+  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首間条節片丈弾]|話(?!し(?!か)|さ[なずせれ]|せ|そう|す(?!べて)|っ))`,
 );
+/** 数 is すう before these too, 数町 and 数か国. */
+const BEHIND_SOME = /^[町国色型城児音石]/;
 
 export interface CountOnPage {
   start: number;
@@ -213,8 +226,13 @@ export function counterBehindNumber(
   // Ａ社 and ボーイング社.
   if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return BY_ITSELF[surface];
   if (!isOfNumber(before.slice(-1))) return null;
-  if (NOT_BY_ITSELF[surface]?.test(`${before.slice(-2)}|${behind}`)) return null;
-  return COUNTERS[surface] ?? BY_ITSELF[surface] ?? null;
+  if (COUNTERS[surface]) return COUNTERS[surface];
+  const place = `${before}|${surface}`;
+  if (WORD_IN_ONE.test(before) || NUMBER_IN_NAME.test(before) || AFTER_FIRST.test(place))
+    return null;
+  if (NOT_BY_ITSELF[surface]?.test(`${before}|${behind}`)) return null;
+  if (/[何数數]$/.test(before) && NO_COUNTER_BUT.test(surface + behind)) return null;
+  return BY_ITSELF[surface] ?? null;
 }
 
 /**
@@ -249,14 +267,18 @@ export function counterAtStart(text: string): string | null {
 
 /** The same behind 何 なん and 数 すう, which are read so before more counters than were checked. */
 export function counterBehindWhat(text: string): string | null {
-  return counterAtStart(text) ?? MORE_COUNTERS_NEXT.exec(text)?.[0] ?? null;
+  const counter = counterAtStart(text);
+  if (counter) return counter;
+  return NO_COUNTER_BUT.test(text) ? null : (BEHIND_WHAT.exec(text)?.[0] ?? null);
 }
 
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
   // 数億, and 数軒.
-  if (/^[数數]$/.test(surface))
-    return /^[十百千万億兆]/.test(behind) || counterBehindWhat(behind) ? "すう" : null;
+  if (/^[数數]$/.test(surface)) {
+    const isMore = BEHIND_SOME.test(behind) && !NO_COUNTER_BUT.test(behind);
+    return /^[十百千万億兆]/.test(behind) || counterBehindWhat(behind) || isMore ? "すう" : null;
+  }
   if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind)) return null;
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);

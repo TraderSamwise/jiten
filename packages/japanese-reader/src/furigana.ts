@@ -2012,7 +2012,9 @@ export function applyFuriganaToHtml(
           const start = out.length;
           const reading =
             (isCount ? entry.asCount : null) ??
-            counterBehindNumber(before, surface, textBehind) ??
+            (standsAfterBreak(html, at)
+              ? null
+              : counterBehindNumber(before, surface, textBehind)) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
@@ -2110,6 +2112,14 @@ function visibleTextBefore(html: string, at: number): string {
     .slice(Math.max(0, near.search(/<(p|div)[ >](?!.*<(p|div)[ >])/s)))
     .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "")
     .slice(-LONGEST_NUMBER);
+}
+
+/** Whether the number in front is in another line, cell or item, or a note: 二<br>話は, <td>1</td><td>頭</td>. */
+function standsAfterBreak(html: string, at: number): boolean {
+  const [tags = ""] = /(?:<[^>]*>|\s)*$/.exec(html.slice(Math.max(0, at - 200), at)) ?? [];
+  return [...tags.matchAll(/<\/?([a-z][a-z0-9]*)/gi)].some(
+    ([, name]) => BREAKS_LINE.test(name) || /^sup$/i.test(name),
+  );
 }
 
 /** The start of the text from `at` on its line. */
@@ -2380,6 +2390,15 @@ const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能全事])|億(?![劫�
 /** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
 const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
 
+/** 何足止めてるの, 何位牌 and 何段々, but not 何問答えた and 何段目. No count of these counters was checked, so any word will do. */
+function beginsLongerWord(text: string, furiganaMap: ReadonlyMap<string, FuriganaEntry>): boolean {
+  if (!/^(?!問答え).(?![目中頃敷建分以前後])[々\u4e00-\u9fff]/.test(text)) return false;
+  return [2, 3, 4, 5].some((length) => {
+    const word = furiganaMap.get(text.slice(0, length));
+    return text.length >= length && !!word && !word.isName;
+  });
+}
+
 /** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
 function readingOfWhat(
   before: string,
@@ -2389,6 +2408,7 @@ function readingOfWhat(
   if (POWER_OF_TEN.test(behind)) return "なん";
   const counter = counterBehindWhat(behind);
   if (!counter) return null;
+  if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;
   const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
   return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
     ? null

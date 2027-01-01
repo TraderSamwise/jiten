@@ -25,6 +25,17 @@ describe("a counter alone", () => {
     ["幾", "条", "も", null],
     ["統一", "等", "の", null],
     ["この", "軒", "に", null],
+    ["世界一", "足", "が速い", null],
+    ["万一", "話", "がこじれたら", null],
+    ["安全第一", "床", "に注意", null],
+    ["第一", "話", "を見る", "わ"],
+    ["10、20", "等", "の", null],
+    ["PS5", "等", "の", null],
+    ["iPhone14", "色", "は", null],
+    ["五万", "位", "かな", null],
+    ["三", "家", "に", null],
+    ["12", "話", "すべて", "わ"],
+    ["何", "首", "突っ込んでるの", null],
     ["会", "社", "が", null],
   ])("%s|%s|%s is %s", (before, counter, behind, reading) => {
     expect(counterBehindNumber(before, counter, behind)).toBe(reading);
@@ -33,11 +44,22 @@ describe("a counter alone", () => {
   it("何 and 数 know which counters follow", () => {
     expect(counterBehindWhat("便ありますか")).toBe("便");
     expect(counterBehindWhat("話見ました")).toBe("話");
-    for (const behind of ["話してるの", "色が好き", "語を話す", "着ていく"])
+    for (const behind of [
+      "話してるの",
+      "色が好き",
+      "語を話す",
+      "着ていく",
+      "足りないの",
+      "巻いてるの",
+      "位置",
+      "頭に来てるの",
+    ])
       expect(counterBehindWhat(behind)).toBeNull();
     expect(numberBeforeCounter("数", "軒の店")).toBe("すう");
     expect(numberBeforeCounter("数", "億円")).toBe("すう");
+    expect(numberBeforeCounter("数", "町の")).toBe("すう");
     expect(numberBeforeCounter("数", "珠を")).toBeNull();
+    expect(numberBeforeCounter("数", "足りない")).toBeNull();
   });
 });
 
@@ -65,6 +87,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "一日[いちにち]に何[なん]便[びん]ありますか。",
     "八[はち]畳[じょう]の部屋[へや]",
     "二人[ふたり]とも何[なに]話[はな]してるの？",
+    "何[なに]足止[あしど]めてるの。",
+    "何[なん]畳[じょう]の部屋[へや]ですか。",
     "被害[ひがい]は数[すう]億[おく]円[えん]だ。",
   ])("the page reads %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
@@ -81,6 +105,26 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     });
     const plain = painted.replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "$1[$2]");
     expect(plain.replace(/<[^>]*>/g, "")).toBe(page);
+  });
+
+  it.each([
+    ["二<br>話は前に戻る。", "話", "はなし"],
+    ["<table><tr><td>1</td><td>頭</td></tr></table>", "頭", "あたま"],
+    ["牛が<b>二</b>頭いる。", "頭", "とう"],
+  ])("in %s %s is %s", async (body, kanji, kana) => {
+    const html = `<p>${body}</p>`;
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(html, every),
+      wrap(dict!),
+      wrap(ext!),
+      { includeNames: false, includeCounters: false },
+    );
+    const painted = applyFuriganaToHtml(html, new Map(Object.entries(found)), every, {
+      ...defaultReaderFuriganaSettings,
+      sourceDefault: true,
+      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
+    });
+    expect(painted).toMatch(new RegExp(`${kanji}<rt>${kana}</rt>`));
   });
 
   it.each([
