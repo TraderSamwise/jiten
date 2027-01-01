@@ -36,13 +36,17 @@ function getEmitter() {
 
 /** Counts how often voice mode was chosen, which starts it again after it had given up. */
 let timesChosen = 0;
+const onChosen = new Set<() => void>();
 
 /** Request microphone + speech recognition permissions. Returns true if granted. */
 export async function requestVoicePermissions(): Promise<boolean> {
   const mod = getModule();
   if (!mod) return false;
   const result = await mod.requestPermissionsAsync();
-  if (result.granted) timesChosen++;
+  if (result.granted) {
+    timesChosen++;
+    onChosen.forEach((startAgain) => startAgain());
+  }
   return result.granted;
 }
 
@@ -78,8 +82,8 @@ const REASONS: Record<string, string> = {
     "This phone has no speech recognition for Japanese. It may have to be downloaded in its settings.",
 };
 /** One of these comes whenever nobody speaks for a while. */
-const SILENCE = new Set(["no-speech", "speech-timeout", "aborted"]);
-/** A call, or a change of network, is over sooner. */
+const SILENCE = new Set(["no-speech", "speech-timeout"]);
+/** A tunnel or a change of network is over sooner. */
 const GIVE_UP_AFTER_MS = 30_000;
 const LONGEST_WAIT_MS = 5000;
 
@@ -137,6 +141,8 @@ export function useVoiceRecognition(options: {
 
     const subs = [
       emitter.addListener("start", () => {
+        clearTimeout(restart.current);
+        hasFailed.current = false;
         if (enabledRef.current) setIsListening(true);
       }),
       emitter.addListener("result", (ev: { results?: { transcript?: string }[] }) => {
@@ -158,6 +164,8 @@ export function useVoiceRecognition(options: {
           setIsListening(false);
           hasFailed.current = true;
           if (!enabledRef.current || gaveUpAt.current === timesChosen) return;
+          // Of the card before, whose round was ended for this one, which is about to start.
+          if (error === "aborted") return startAgainIn(2000);
           if (SILENCE.has(error)) {
             failing.current = null;
             return startAgainIn(500);
@@ -188,14 +196,16 @@ export function useVoiceRecognition(options: {
   }, [startAgainIn]);
 
   useEffect(() => {
-    if (!getModule()) return;
-    if (enabled) {
-      startListening();
-    } else {
-      stopVoiceListening();
-      setIsListening(false);
-    }
+    if (!getModule() || !enabled) return;
+    startListening();
+    const startAgain = () => {
+      if (gaveUpAt.current !== null) startListening();
+      gaveUpAt.current = null;
+    };
+    onChosen.add(startAgain);
     return () => {
+      onChosen.delete(startAgain);
+      // Once, and not before each start too: what it tells of that comes after the start.
       stopVoiceListening();
       setIsListening(false);
     };
