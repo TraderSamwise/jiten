@@ -878,7 +878,7 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 今月 and 今日 for こん. So 来ん is known in kanji only, and `readingOfKuru` gives its こ by itself.
 
 **Not mended:** 来やがった, 来ねえ, 来ざる, 来とる (until JTN-321), 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
-is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
+was きた (until #417), and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
 #### Rejected
