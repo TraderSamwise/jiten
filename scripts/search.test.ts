@@ -1010,6 +1010,7 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["ki o tsukete", "気を付けて"],
       ["moshi moshi", "もしもし"],
       ["renai", "恋愛"],
+      ["nihonichi", "日本一"],
       ["katta", "買う"],
       ["deta", "出る"],
       ["nonde", "飲む"],
