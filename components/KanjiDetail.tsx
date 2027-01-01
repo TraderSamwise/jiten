@@ -121,6 +121,9 @@ function loadLater(load: (isCurrent: () => boolean) => void): () => void {
   };
 }
 
+/** In percent. Below it the list is mostly of kanji that look nothing like this one. */
+const LOOKS_SIMILAR = 50;
+
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
@@ -303,7 +306,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           if (isCurrent()) setAbsence("This kanji could not be loaded.");
         });
       getSimilarKanjiAsync(dictDb, literal)
-        .then(ifCurrent(setSimilar))
+        .then(
+          ifCurrent((found) =>
+            setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+          ),
+        )
         .catch(noteMissing(SIMILAR, isCurrent));
       getSimilarByMeaningAsync(dictDb, literal)
         .then(ifCurrent(setSimilarMeaning))
