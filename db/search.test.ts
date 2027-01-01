@@ -1204,6 +1204,12 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       expect(await search("replacing")).toEqual(["替える", "代わり"]);
     });
 
+    test("rice planting, more than one word, has no easier noun first", async () => {
+      add(6100000, "田植え", 3, "n", "rice planting");
+      add(6100001, "稲", 4, "n", "rice plant");
+      expect(await search("rice planting")).toEqual(["田植え", "稲"]);
+    });
+
     test("no easier noun passes a word for just the plural that is as easy, first or not", async () => {
       add(6100000, "貯蓄", 2, "n", "savings");
       add(6100001, "貯金", 4, "n", "putting money aside; savings");
