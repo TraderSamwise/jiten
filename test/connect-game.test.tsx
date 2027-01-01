@@ -141,7 +141,11 @@ describe("what the end says", () => {
     expect(await endWith("survival", { lives: 3 })).toContain("Game ended");
     await leaveStudy();
     await openBench({ mode: "srs", words: 4 });
-    expect(await endWith("survival", { lives: 0 })).toContain("Out of lives");
+    getDefaultStore().set(connectGameModeAtom, "survival");
+    await openScreen(ConnectGameScreen);
+    await press("Start");
+    await wait(120_000); // no word is matched
+    expect(has("Out of lives")).toBe(true);
   });
 
   it("gives the longest run, and an accuracy only to who swiped", async () => {
@@ -198,5 +202,20 @@ describe("what the end says", () => {
     await settle();
     expect(has("Best: 500")).toBe(true);
     expect(await db.getAllAsync("SELECT score FROM game_scores")).toEqual([{ score: 500 }]);
+  });
+
+  it("shows no best of the mode before while that of this one is read", async () => {
+    const { hold } = await openBench({ mode: "srs", words: 4 });
+    await endWith("timed", { matchesMade: 1, score: 500 });
+    await press("Play Again");
+    expect(has("Best: 500")).toBe(true);
+    const letThrough = hold((sql) => /max\("score"\)/.test(sql));
+    await press("Survival");
+    expect(has(/Best:/)).toBe(false);
+    await press("Timed");
+    expect(has(/Best: (?!500)/)).toBe(false);
+    letThrough();
+    await settle();
+    expect(has("Best: 500")).toBe(true);
   });
 });

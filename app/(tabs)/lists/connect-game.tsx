@@ -79,7 +79,7 @@ function ConnectGameScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [endedAt, setEndedAt] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<WordFilterMode>("all");
-  const [highScore, setHighScore] = useState<number | null>(null);
+  const [bestScore, setBestScore] = useState<{ of: string; score: number | null } | null>(null);
   const [prevBest, setPrevBest] = useState<number | null>();
   const [gamesSaved, setGamesSaved] = useState(0);
   const gameRef = useRef<GameState | null>(null);
@@ -98,6 +98,9 @@ function ConnectGameScreen() {
 
   // ─── Load high score ───
 
+  const bestOf = `${listId} ${gameMode} ${speedPreset}`;
+  const highScore = bestScore?.of === bestOf ? bestScore.score : null;
+
   useEffect(() => {
     if (!drizzleDb || !listId) return;
     let isCurrent = true;
@@ -106,11 +109,11 @@ function ConnectGameScreen() {
         console.warn("could not read the best score:", err);
         return null;
       })
-      .then((best) => isCurrent && setHighScore(best));
+      .then((score) => isCurrent && setBestScore({ of: bestOf, score }));
     return () => {
       isCurrent = false;
     };
-  }, [drizzleDb, listId, gameMode, speedPreset, phase, gamesSaved]);
+  }, [drizzleDb, listId, gameMode, speedPreset, bestOf, phase, gamesSaved]);
 
   // ─── Game loop ───
 
@@ -195,7 +198,7 @@ function ConnectGameScreen() {
             markDirty();
           }
         })
-        .catch(() => {});
+        .catch((err) => console.warn("could not store the score:", err));
     },
     [drizzleDb, listId, markDirty],
   );
