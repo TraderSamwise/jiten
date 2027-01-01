@@ -514,4 +514,30 @@ describe("what the content policy refuses", () => {
     await settle();
     expect(post).toHaveBeenCalledTimes(6);
   });
+
+  it("is one report for all scripts that the app did not put into the page", async () => {
+    await hear();
+    const inline = { effectiveDirective: "script-src-elem", blockedURI: "inline" };
+    for (let i = 0; i < 20; i++)
+      window.dispatchEvent(
+        event({
+          ...inline,
+          effectiveDirective: i % 2 ? "script-src-elem" : "script-src-attr",
+          sourceFile: i % 3 ? "https://jiten.tokyo/dictionary?q=mysecret" : "",
+          lineNumber: i,
+        }),
+      );
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    // The reader's own script is still heard of, and so is what the app's bundle does.
+    window.dispatchEvent(event({ ...inline, documentURI: "about", sourceFile: "about" }));
+    window.dispatchEvent(event(inline));
+    await settle();
+    const texts = sent().map(({ event: { exception } }) => exception.values[0].value);
+    expect(texts).toEqual([
+      "script-src refused inline",
+      "script-src-elem refused inline in the reader",
+      "script-src-elem refused inline",
+    ]);
+  });
 });

@@ -515,6 +515,8 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     isNoWordHere(text, start, end) ||
     beginsOnLastLetters(text, start, end) ||
     cutsNebari(text, start, end) ||
+    takesFromZaruWoEnai(text, start, end) ||
+    endsInsideChan(text.slice(start, end), text.slice(end)) ||
     endsInsideDivision(text.slice(start, end), text.slice(end)) ||
     joinsSumAndSuru(text, start, end)
   );
@@ -523,6 +525,24 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
 /** Whether う食, tooth decay, is the end of a word and a form of 食べる or 食う: もう|食べた and そういう|食べ方. */
 export function cutsFormOfEat(word: string, behind: string): boolean {
   return word === "う食" && /^(?:[べわいうえおっ]|ら(?!し))/.test(behind);
+}
+
+/** 答えちゃ in 答えちゃんと, 来ちゃ in 美来ちゃん and 辛いちゃ in 辛いちゃんぽん. */
+export function endsInsideChan(span: string, behind: string): boolean {
+  return span.length > 2 && span.endsWith("ちゃ") && behind.startsWith("ん");
+}
+
+/** 悪 before すぎる, and no verb as in 食べすぎる. */
+export const BEFORE_TOO_MUCH = /^\p{Script=Han}+?(?:すぎ|過ぎ)/u;
+
+/** 笑わざるを得ない is 笑わ and the phrase ざるを得ない. ざるを得ず is listed as none. */
+export const BEFORE_ZARU_WO_ENAI = /^ざるを[得え](?!ず)/;
+export function takesFromZaruWoEnai(text: string, start: number, end: number): boolean {
+  return (
+    end - start > 2 &&
+    /(?<!^せ)ざる$/.test(text.slice(start, end)) &&
+    /^を[得え](?!ず)/.test(text.slice(end))
+  );
 }
 
 /** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */
