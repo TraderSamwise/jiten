@@ -181,7 +181,7 @@ beforeEach(() => {
   dict = new Database(":memory:");
   dict.exec(`
     CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER NOT NULL DEFAULT 0,
-      priority INTEGER NOT NULL DEFAULT 0, jlpt_level INTEGER);
+      priority INTEGER NOT NULL DEFAULT 0, jlpt_level INTEGER, frequency INTEGER);
     CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT,
       common INTEGER NOT NULL DEFAULT 0, tags TEXT);
     CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, romaji TEXT,
@@ -616,13 +616,13 @@ describe("a counter page", () => {
   it("shows the counter and the words counted with it", async () => {
     addWord(1, ["槍"]);
     addWord(2, ["鉛筆"]);
-    addWord(3, ["傘"], 5);
-    dict.exec("UPDATE entries SET jlpt_level = 5 WHERE id > 1");
+    addWord(3, ["傘"]);
+    dict.exec("UPDATE entries SET frequency = 100 * id WHERE id > 1");
     addNounCounters([1, 1], [2, 1], [3, 1]);
     await open(<CounterDetail counterId={1} />);
     expect(text()).toContain("本ほんlong things");
     expect(text()).toContain("Words counted with 本");
-    expect(cards()).toEqual(["傘よみ3N5", "鉛筆よみ2N5", "槍よみ1"]);
+    expect(cards()).toEqual(["傘よみ3", "鉛筆よみ2", "槍よみ1"]);
   });
 
   it("leaves the words out where there are fewer than three", async () => {

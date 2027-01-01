@@ -118,7 +118,7 @@ async function hasNounCounters(dictDb: SQLiteDatabase): Promise<boolean> {
   return tables.length > 0;
 }
 
-/** The ids of the nouns that are counted with a counter, the words of N5 first. */
+/** The ids of the nouns that are counted with a counter, the most common first, by a column of version 32. */
 export async function getNounsForCounter(
   dictDb: SQLiteDatabase,
   counterId: number,
@@ -127,7 +127,7 @@ export async function getNounsForCounter(
   const rows = await dictDb.getAllAsync<{ id: number }>(
     `SELECT e.id FROM noun_counters nc JOIN entries e ON e.id = nc.entry_id
      WHERE nc.counter_id = ?
-     ORDER BY e.jlpt_level DESC, e.priority DESC, e.id`,
+     ORDER BY e.frequency DESC, e.id`,
     [counterId],
   );
   return rows.map(({ id }) => id);

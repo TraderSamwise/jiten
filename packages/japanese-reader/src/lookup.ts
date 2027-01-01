@@ -110,7 +110,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
-import { isNoOlderForm, isOlderForm } from "./old-okurigana";
+import { dependsOnPlace, isNoFormHere } from "./form-in-place";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -122,6 +122,8 @@ import {
   isSeveralWordsSomewhere,
   isParticleBehindNoun,
   maybeNounsBeforeParticle,
+  BEFORE_TOO_MUCH,
+  BEFORE_ZARU_WO_ENAI,
   runsAcrossWords,
   startOfKanaBeforeParticle,
   mayBeSeveralWords,
@@ -651,7 +653,7 @@ async function beginsInflected(
     .filter((length) => length <= text.length)
     .flatMap((length) => deinflect(text.slice(0, length)))
     // 近し in 接近しそう begins none.
-    .filter((form) => !isOlderForm(form))
+    .filter((form) => !dependsOnPlace(form))
     .filter(({ reasons }) => reasons.length > 0 && !reasons.includes(SURU_NOUN_REASON));
   const found = await lookupMany([...new Set(forms.map(({ word }) => word))]);
   return forms.some((form) =>
@@ -757,7 +759,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
-  const asCounter = counterBehindNumber(params.before, matchedText);
+  const asCounter = counterBehindNumber(params.before, matchedText, after);
   const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
@@ -1366,7 +1368,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
-    if (isNoOlderForm(candidate, candidates[0].word, before, onPage)) continue;
+    if (isNoFormHere(candidate, candidates[0].word, before, onPage)) continue;
     if (await isNounWithSuru(candidate.word, onPage, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
@@ -1745,12 +1747,7 @@ async function findOkuriganaStarts(
         words: deinflect(text.slice(head, end + 1))
           .filter(
             (form) =>
-              !isNoOlderForm(
-                form,
-                text.slice(head, end + 1),
-                text.slice(0, head),
-                text.slice(head),
-              ),
+              !isNoFormHere(form, text.slice(head, end + 1), text.slice(0, head), text.slice(head)),
           )
           .filter(
             (candidate) =>
@@ -2162,7 +2159,10 @@ async function lookupWordsOfSelection(
       });
     const written = answer(exactSelection, trimmed, []);
     const formOf = wordOfForm(trimmed, prefix, suffix);
-    const forms = hasKanji(trimmed) ? [] : await inOrderOfUse(deinflect(trimmed), lookupOnce);
+    const undone = hasKanji(trimmed)
+      ? []
+      : await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce);
+    const forms = await inOrderOfUse(undone, lookupOnce);
     const rather =
       formOf === null
         ? await findInflectedRather(written.entries[0], forms, trimmed, prefix, lookupOnce)
@@ -2772,7 +2772,11 @@ async function suffixBehindTime(
   if (!reading) return null;
   if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
   if (matchStart < at) {
-    const front = counterBehindNumber(text.slice(0, matchStart), text.slice(matchStart, at));
+    const front = counterBehindNumber(
+      text.slice(0, matchStart),
+      text.slice(matchStart, at),
+      text.slice(at),
+    );
     const isReadSo = !!front && !!found?.kana[0]?.text.startsWith(front);
     if (isReadSo || [...matchedText].some(isOfNumber)) return null;
   }
@@ -3278,19 +3282,24 @@ async function longestFromTap(
     return new Map([...found].map(([word, entries]) => [word, entries.filter((e) => !isTail(e))]));
   };
   const cutsWordHere = async (start: number, end: number) => {
-    const words = kanjiWordsAtEdges(text, start, end);
+    // 深すぎる is cut out of 意味深すぎる, though that is no common word. 過ぎ is no kanji of it.
+    const isTooMuch = BEFORE_TOO_MUCH.test(text.slice(start, end));
+    const line = isTooMuch ? text.replaceAll("過ぎ", "すぎ") : text;
+    const words = kanjiWordsAtEdges(line, start, end);
     if (words.length === 0) return false;
     // 事實 in その事實 is listed as 事実.
     const spellings = (word: string) => [word, wordInNewForms(word) ?? word];
     const found = await lookupCuttable([...new Set(words.flatMap(spellings))]);
     const isWord = (word: string) =>
-      spellings(word).some((spelling) => found.get(spelling)?.some((entry) => entry.common));
-    if (!cutsKanjiWord(text, start, end, isWord, () => false)) return false;
+      spellings(word).some((spelling) =>
+        found.get(spelling)?.some((entry) => entry.common || isTooMuch),
+      );
+    if (!cutsKanjiWord(line, start, end, isWord, () => false)) return false;
 
     const verbForms = new Set<string>();
-    for (const form of verbFormsAtEdges(text, start, end)) {
+    for (const form of verbFormsAtEdges(line, start, end)) {
       for (const candidate of deinflect(form)) {
-        if (isOlderForm(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
+        if (dependsOnPlace(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
           continue;
         const verbs = (await lookupOnce(candidate.word)).filter(
           (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
@@ -3298,7 +3307,7 @@ async function longestFromTap(
         if (verbs.some((entry) => entryAdmitsTapInflection(candidate, entry))) verbForms.add(form);
       }
     }
-    return cutsKanjiWord(text, start, end, isWord, (form) => verbForms.has(form));
+    return cutsKanjiWord(line, start, end, isWord, (form) => verbForms.has(form));
   };
   // はい is no word in 彼女はいつも, nor はこ in 私はこの. には, でした, とか, もう and にとって are.
   const wordsBehind = new Map<number, WordBehindParticle>();
@@ -3476,6 +3485,11 @@ async function longestFromTap(
         }
       }
       candidates.push(...respelled);
+      if (BEFORE_ZARU_WO_ENAI.test(text.slice(start + len))) {
+        // Not 延期せ: the せ is of the phrase せざるを得ない.
+        const forms = deinflect(`${substr}ざる`).filter(({ reasons }) => reasons.length > 0);
+        candidates.push(...forms.filter(({ reasons }) => !reasons.includes(SURU_NOUN_REASON)));
+      }
       // No rule makes する of し, which is mostly the particle or a part of another word.
       if (substr === "し" && wordOfForm(substr, text.slice(0, start), "") === "する")
         candidates.push({ word: "する", reasons: ["masu-stem"], entryMask: SURU_ITSELF });
@@ -4120,7 +4134,7 @@ export async function decomposeWord(
 
       for (const candidate of deinflect(substr)) {
         // 咲き of 咲き乱れる is no 咲い, わらい.
-        if (candidate.word === word || isOlderForm(candidate)) continue;
+        if (candidate.word === word || dependsOnPlace(candidate)) continue;
         const entries = await lookupExactJapanese(dictDb, candidate.word);
         if (entries.length > 0) {
           const isCommon = entries.some((e) => e.common);

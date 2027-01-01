@@ -27,7 +27,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
-import { isNoOlderForm } from "./old-okurigana";
+import { isNoFormHere } from "./form-in-place";
 import { mayBeSuffixAndMore } from "./suffix-behind-noun";
 import { makeWordBoundaries } from "./word-boundaries";
 import type { ReaderBookmarkMembership } from "./types";
@@ -40,6 +40,8 @@ import {
   isRatherNoun,
 } from "./usage";
 import {
+  BEFORE_TOO_MUCH,
+  endsInsideChan,
   isGreeting,
   isSeveralWordsHere,
   isSeveralWordsInKana,
@@ -47,6 +49,7 @@ import {
   mataAndWord,
   mayBeCutBehindLetter,
   mayBeSeveralWords,
+  takesFromZaruWoEnai,
   withoutWordAndParticle,
 } from "./word-and-particle";
 
@@ -469,6 +472,12 @@ export function segmentRun(
     );
   };
 
+  /** The same where it is listed at all, 意味深. */
+  const isInsideCompound = (i: number, end: number) => {
+    const from = kanjiRunStart[i];
+    return from !== -1 && from < i && isWord(text.slice(from, end), "", "");
+  };
+
   /** Where the word begins that has its last kanji at `last`: 話 in 電話して is no form of 話す, but 寝 in 毎日寝なければ is one of 寝る. */
   const startsOfForm = (last: number): number[] => {
     const from = kanjiRunStart[last];
@@ -490,7 +499,7 @@ export function segmentRun(
         to <= Math.min(n, i + LONGEST_ENDING) && kanjiRunEnd[to - 1] === -1;
         to++
       )
-        if (known.isForm(text, from, to)) return true;
+        if (known.isForm(text, from, to) && !takesFromZaruWoEnai(text, from, to)) return true;
       return false;
     });
   };
@@ -508,7 +517,9 @@ export function segmentRun(
 
   for (let i = n - 1; i >= 0; i--) {
     // 気がいい may not begin inside 天気, nor 話をする inside 電話, but 食べた does in 朝食べた.
-    const mayNotLeaveCompound = isInCommonCompound(i);
+    const tooMuch = BEFORE_TOO_MUCH.exec(text.slice(i, i + MAX_SURFACE_LENGTH))?.[0];
+    const isCutBeforeTooMuch = !!tooMuch && isInsideCompound(i, i + tooMuch.length - "すぎ".length);
+    const mayNotLeaveCompound = isInCommonCompound(i) || isCutBeforeTooMuch;
     const mayNotBegin = isInsideForm(i);
     // A word may begin part-way through a run of kanji — 大学生活 is 大学 +
     // 生活 — and it may trail off into its own okurigana — 毎朝励み is 毎朝 +
@@ -527,11 +538,13 @@ export function segmentRun(
       if (size > 1) {
         if (mayNotBegin) continue;
         if (mayNotLeaveCompound && i + length > kanjiRunEnd[i]) {
-          // 人らしい is an adjective, but not in 旅人らしい.
-          if (text.startsWith("らし", kanjiRunEnd[i]) || !known.isForm(text, i, i + length))
-            continue;
+          // 人らしい is an adjective, but not in 旅人らしい, nor is 悪すぎる a word in 最悪すぎる.
+          const isOfCompound = isCutBeforeTooMuch || text.startsWith("らし", kanjiRunEnd[i]);
+          if (isOfCompound || !known.isForm(text, i, i + length)) continue;
         }
         if (endsInsideCompound(i, i + length)) continue;
+        if (takesFromZaruWoEnai(text, i, i + length)) continue;
+        if (endsInsideChan(piece, text.slice(i + length))) continue;
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
@@ -1102,7 +1115,7 @@ export async function analyseHtmlForBookmarks(
     );
     return possible.some((candidate) => {
       if (candidate.entries.length === 0) return false;
-      if (isNoOlderForm(candidate, surface, before, surface + after)) return false;
+      if (isNoFormHere(candidate, surface, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
       // 開始 and って, not 始って.
       const onPage = surface + after;
@@ -1117,7 +1130,7 @@ export async function analyseHtmlForBookmarks(
     (surfaceCandidates.get(surface) ?? [])
       .filter(
         (candidate) =>
-          isNoOlderForm(candidate, surface, before, onPage) ||
+          isNoFormHere(candidate, surface, before, onPage) ||
           isNounWithSuru(candidate.word, onPage) ||
           (fullSpelling(candidate.word) !== null &&
             (isNounInstead(candidate, before, onPage) ||
@@ -1262,7 +1275,7 @@ export async function analyseHtmlForBookmarks(
       formsOf.set(surface, forms);
       // 敵ふ is a form of 敵う, and none before たり.
       return forms.some(
-        (form) => !isNoOlderForm(form, surface, text.slice(0, start), text.slice(start)),
+        (form) => !isNoFormHere(form, surface, text.slice(0, start), text.slice(start)),
       );
     },
     isCutOut: (text, start, end) => {

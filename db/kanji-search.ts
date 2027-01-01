@@ -10,6 +10,7 @@ import type * as SQLite from "expo-sqlite";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana, toKatakana } from "wanakana";
 import { ALSO_LISTED_KANJI } from "./also-listed-kanji";
+import { hasColumn } from "./dictionary-columns";
 import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
 import type { KanjiCharacter, StrokePath, SimilarKanji, KanjiPrimitive, Primitive } from "./types";
 
@@ -53,8 +54,8 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
 
 /** The column with the level that kanji are listed by. Older dictionaries have only that by words. */
 export async function listLevelIn(db: SQLite.SQLiteDatabase): Promise<string> {
-  const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(kanji_characters)", []);
-  return columns.some(({ name }) => name === "jlpt_list_level") ? "jlpt_list_level" : "jlpt_level";
+  const column = "jlpt_list_level";
+  return (await hasColumn(db, "kanji_characters", column)) ? column : "jlpt_level";
 }
 
 /** Get a single kanji by its literal character. */

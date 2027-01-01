@@ -173,7 +173,6 @@ describe("the page", () => {
       return [this.getBoundingClientRect()] as unknown as DOMRectList;
     };
     vi.stubGlobal("ReactNativeWebView", { postMessage: post });
-    vi.stubGlobal("__READER_CONFIG__", { sliceId: 1 });
     vi.stubGlobal("requestAnimationFrame", vi.fn());
   });
   afterEach(() => {
@@ -185,6 +184,8 @@ describe("the page", () => {
   async function open(html: string) {
     show("");
     document.getElementById("raw")!.innerHTML = html;
+    const config = '<script type="application/json" id="reader-config">{"sliceId":1}</script>';
+    document.body.insertAdjacentHTML("afterbegin", config);
     await import("./index");
   }
   const lastSent = () => JSON.parse(post.mock.lastCall![0]);

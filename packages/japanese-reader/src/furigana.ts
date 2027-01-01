@@ -29,6 +29,7 @@ import {
   countAt,
   countLikeName,
   counterAtStart,
+  counterBehindWhat,
   counterBehindNumber,
   countOf,
   endsInsideCount,
@@ -58,7 +59,7 @@ import { lookupExactJapanese } from "./lookup-db";
 import { readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
-import { isNoOlderForm, isOlderForm } from "./old-okurigana";
+import { dependsOnPlace, isNoFormHere } from "./form-in-place";
 import {
   fullSpelling,
   isNounBeforeSuru,
@@ -97,6 +98,7 @@ import {
 import {
   beginsWithHourAndParticle,
   cutsFormOfEat,
+  endsInsideChan,
   isGreeting,
   isSeveralWordsHere,
   mataAndWord,
@@ -1130,7 +1132,8 @@ export async function resolveFuriganaBatch(
         candidate.word.endsWith("する") &&
         surface.startsWith(candidate.word.slice(0, -1)) &&
         !/^[るれり]/.test(surface.slice(candidate.word.length - 1));
-      if (!isForm && isOfSu) return [];
+      // 通 in 通過ぎる is not the noun 通い.
+      if (!isForm && (isOfSu || candidate.reasons.includes("excess"))) return [];
       // 重た of 重たい is no form of 重る, 重なる, and 始て none of 始る.
       if (!isForm && listed.asListed !== undefined) {
         return listed.asListed ? [{ ...candidate, found: listed.asListed, isForm }] : [];
@@ -1372,13 +1375,13 @@ export async function resolveFuriganaBatch(
       entry.shortSpelling = bestWordMatch.deinflectedWord;
     }
     const best = !useName && possible.find(({ word }) => word === bestWordMatch?.deinflectedWord);
-    if (best && isOlderForm(best)) entry.olderForm = best.reasons[0];
+    if (best && dependsOnPlace(best)) entry.formInPlace = best.reasons[0];
     // 痛く is read as the adverb, but is a form of 痛い as well.
     const isVerbForm = possible.some(
       ({ word, reasons, found, isForm }) =>
         isForm &&
         // Or 武蔵 before ひとり is cut by 蔵ひ, and 勉強 before して by 強し.
-        !isOlderForm({ reasons }) &&
+        !dependsOnPlace({ reasons }) &&
         isListedCommon(word, found) &&
         found.typeMask !== 0 &&
         isClearlyVerbForm(word, reasons),
@@ -1927,6 +1930,7 @@ export function applyFuriganaToHtml(
         )
           continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
+        if (endsInsideChan(surface, textBehind)) continue;
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
@@ -1939,10 +1943,10 @@ export function applyFuriganaToHtml(
           if (isNounInstead(form, textOfLineBefore(html, at), textOfLineFrom(html, at))) continue;
         }
 
-        if (entry.olderForm) {
-          const form = { reasons: [entry.olderForm] };
+        if (entry.formInPlace) {
+          const form = { reasons: [entry.formInPlace] };
           const [inFront, onPage] = [textOfLineBefore(html, at), textOfLineFrom(html, at)];
-          if (isNoOlderForm(form, surface, inFront, onPage)) continue;
+          if (isNoFormHere(form, surface, inFront, onPage)) continue;
         }
 
         if (isPrefixOfRejectedLongerSurface(surfaceChars, longestRejectedSurfaceChars)) {
@@ -2011,7 +2015,9 @@ export function applyFuriganaToHtml(
           const start = out.length;
           const reading =
             (isCount ? entry.asCount : null) ??
-            counterBehindNumber(before, surface) ??
+            (standsAfterBreak(html, at)
+              ? null
+              : counterBehindNumber(before, surface, textBehind)) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
@@ -2041,13 +2047,13 @@ export function applyFuriganaToHtml(
         }
 
         // Emit trailing okurigana (chars after kanjiPart within the matched surface)
-        if (surfaceChars.length > entry.kanjiPartLen) {
-          const trailing = surfaceChars.slice(entry.kanjiPartLen).join("");
-          out += escapeHtmlText(trailing);
-        }
+        // 過ぎる behind 狭 has a reading of its own.
+        const inKana = surfaceChars.indexOf("過", entry.kanjiPartLen);
+        const end = inKana < 0 ? surfaceChars.length : inKana;
+        out += escapeHtmlText(surfaceChars.slice(entry.kanjiPartLen, end).join(""));
 
         // Advance past the matched characters in the raw HTML
-        i = advanceHtmlPastChars(html, i, surfaceChars.length);
+        i = advanceHtmlPastChars(html, i, end);
         const count = countOf(surface);
         counted = count && { count, end: i };
         matched = true;
@@ -2109,6 +2115,14 @@ function visibleTextBefore(html: string, at: number): string {
     .slice(Math.max(0, near.search(/<(p|div)[ >](?!.*<(p|div)[ >])/s)))
     .replace(/<rt.*?<\/rt>|<rp.*?<\/rp>|<[^>]*>|^[^<]*>/g, "")
     .slice(-LONGEST_NUMBER);
+}
+
+/** Whether the number in front is in another line, cell or item, or a note: 二<br>話は, <td>1</td><td>頭</td>. */
+function standsAfterBreak(html: string, at: number): boolean {
+  const [tags = ""] = /(?:<[^>]*>|\s)*$/.exec(html.slice(Math.max(0, at - 200), at)) ?? [];
+  return [...tags.matchAll(/<\/?([a-z][a-z0-9]*)/gi)].some(
+    ([, name]) => BREAKS_LINE.test(name) || /^sup$/i.test(name),
+  );
 }
 
 /** The start of the text from `at` on its line. */
@@ -2379,15 +2393,25 @@ const POWER_OF_TEN = /^(?:[十百千]|[万萬](?![引歳能全事])|億(?![劫�
 /** 円高 and 世紀末 are said of the count in 何円高, and 倍増 is no word in 何倍増えた and 何倍増やす. */
 const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげせてべめれ]|や[しすさせ]))/u;
 
+/** 何足止めてるの, 何位牌 and 何段々, but not 何問答えた and 何段目. No count of these counters was checked, so any word will do. */
+function beginsLongerWord(text: string, furiganaMap: ReadonlyMap<string, FuriganaEntry>): boolean {
+  if (!/^(?!問答え).(?![目中頃敷建分以前後差])[々\u4e00-\u9fff]/.test(text)) return false;
+  return [2, 3, 4, 5].some((length) => {
+    const word = furiganaMap.get(text.slice(0, length));
+    return text.length >= length && !!word && !word.isName;
+  });
+}
+
 /** なん where 何 stands for a number: 何冊, 何万 and 十何年来, but not 何本気になってるの, where 本気 is the word. */
 function readingOfWhat(
   before: string,
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
-  if (POWER_OF_TEN.test(behind)) return "なん";
-  const counter = counterAtStart(behind);
+  if (POWER_OF_TEN.test(behind) || behind.startsWith("段階")) return "なん";
+  const counter = counterBehindWhat(behind);
   if (!counter) return null;
+  if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;
   const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
   return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
     ? null
@@ -2515,7 +2539,8 @@ function standsBetween(
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
   // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
-  if (/^(?!夜中).[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
+  const isOfCount = isOfNumber(before.slice(-1)) && !!counterAtStart(surface[0]);
+  if (/^(?!夜中).[目中頃]/.test(surface) && isOfCount) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.

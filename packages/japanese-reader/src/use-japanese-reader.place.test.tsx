@@ -153,8 +153,6 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
     vi.resetModules();
     const html = hook.result.current.html!;
     document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
-    const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
-    Object.assign(window, { __READER_CONFIG__: new Function(`return ${config}`)() });
     const content = document.getElementById("content")!;
     Object.assign(content.style, { fontSize: "10px", lineHeight: "20px" });
     await import("../../reader-webview/src/index");

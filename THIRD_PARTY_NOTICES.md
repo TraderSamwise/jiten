@@ -130,6 +130,9 @@ Japanese sentences of **Tatoeba** and their index (`jpn_sentences` and `jpn_indi
 are taken apart, and only the kana behind the last kanji are kept. No sentence is in it. The file names the day of
 the download and its sums, and `scripts/build-word-costs.ts` makes it.
 
+`data/word-frequency.csv`, and with it `entries.frequency` of the dictionary, has how often the index names a word, mixed
+with other sources: see [data/README.md](data/README.md#word-frequency-word-frequencycsv).
+
 `data/noun-counters.csv` names Tatoeba where its sentences have a number with the counter beside the noun. No
 sentence is in it either.
 

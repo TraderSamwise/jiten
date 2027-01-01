@@ -1,4 +1,5 @@
 import { toHiragana } from "wanakana";
+import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -91,6 +92,7 @@ const RA_LESS_STEM = new RegExp(
 // the conjugation and outputs V1. The next step must still recognize the
 // passive/causative/potential ending, so these rules accept V1 as well.
 const V5_OR_V1 = V5 | V1;
+const V5_OR_IKU = V5 | IKU;
 const SURU_OR_V1 = SURU | V1;
 const KURU_OR_V1 = KURU | V1;
 
@@ -100,10 +102,28 @@ const LITERARY_KI_STEM = /(?:[^\P{Script=Han}好難小]|\p{Script=Han}し)$/u;
 const LITERARY_SHI_STEM = /[近遠高低長短多深浅強弱早遅広狭暗寒古軽濃薄堅易]$/u;
 /** 美し and 難し, and not 愛し of 愛す, 正し of 正す, 激し of 激す or 清々した. */
 const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/u;
+/**
+ * 狭 and 柔らか before すぎる, and neither 難し nor a word in kana: いすぎる is not いい. The rest are words of their own with
+ * a rare adjective beside them, 面倒い めんどい and 夏い, or are mostly of another, 難い にくい.
+ */
+const TOO_STEM =
+  /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑謎美全今小旧初懐紅朱緋丹]|(?<!可)愛|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
 const YURU_OF_IRU_STEM = /[報老悔]$/;
+
+const VERBS_WITH_N_IN_KANA: readonly (readonly [stem: string, verb: string, type: number])[] = [
+  ["せ", "する", SURU],
+  ["でき", "できる", V1],
+  ["くれ", "くれる", V1],
+  ["いら", "いる", V5],
+  ["やら", "やる", V5],
+  ["しら", "しる", V5],
+  ["おら", "おる", V5],
+  ["かまわ", "かまう", V5],
+  ["もらわ", "もらう", V5],
+];
 
 interface DeinflectRule {
   from: string;
@@ -126,6 +146,60 @@ interface DeinflectRule {
    */
   stem?: RegExp;
 }
+
+/** What stands before ～ず, and the verb it is of. */
+const NEGATIVES: [stem: string, to: string, verb: number][] = [
+  ["", "る", V1],
+  ["わ", "う", V5],
+  ["か", "く", V5],
+  ["が", "ぐ", V5],
+  ["さ", "す", V5],
+  ["た", "つ", V5],
+  ["な", "ぬ", V5],
+  ["ば", "ぶ", V5],
+  ["ま", "む", V5],
+  ["ら", "る", V5],
+  ["せ", "する", SURU],
+  ["こ", "くる", KURU],
+  ["来", "来る", KURU],
+];
+
+/** What is left of て and で in ～ちゃう, and the te-form it comes from. The one that only ichidan verbs have goes last. */
+const TE_BEFORE_SHIMAU: [contracted: string, te: string, typeOut: number][] = [
+  ["っちゃ", "って", V5_OR_IKU],
+  ["いちゃ", "いて", V5],
+  ["いじゃ", "いで", V5],
+  ["しちゃ", "して", V5],
+  ["んじゃ", "んで", V5],
+  ["ちゃ", "て", KURU_OR_V1],
+];
+const contractedTe = (endings: string[], spelled: (contracted: string) => string, typeIn: number) =>
+  endings.flatMap((ending) =>
+    TE_BEFORE_SHIMAU.map(
+      ([contracted, to, typeOut]): DeinflectRule => ({
+        from: spelled(contracted) + ending,
+        to,
+        typeIn: typeOut & V1 ? RAW : typeIn,
+        typeOut,
+        reason: TE_SHIMAU_REASON,
+        minStem: typeOut & V1 ? 1 : undefined,
+      }),
+    ),
+  );
+const CONTRACTED_TE: DeinflectRule[] = [
+  ...contractedTe(["う", "った", "って", "え", "えば", "えよ", "おう"], (te) => te, RAW),
+  // The なさい rules type their output V5, which NOT_MASU_STEM refuses.
+  ...contractedTe(["いなさい"], (te) => te, NOT_MASU_STEM),
+  ...contractedTe(["う", "った", "って", "え", "おう"], (te) => te.replace("ゃ", "ま"), RAW),
+  // 言っちゃいけない and 来ちゃだめ, and neither 光ちゃん nor the kana めっちゃ.
+  ...contractedTe([""], (te) => te, RAW).map((rule) => ({
+    ...rule,
+    stem:
+      rule.typeOut & V1
+        ? /(?:[^\P{Script=Han}来][ぁ-ん]{1,2}|[来見出寝着似煮得経居]|^き)$/u
+        : /\p{Script=Han}[ぁ-ん]{0,2}$/u,
+  })),
+];
 
 // ─── Deinflection rules ───
 // Modeled on rikaikun/10ten-ja-reader/yomichan deinflect.dat
@@ -429,6 +503,14 @@ const RULES: DeinflectRule[] = [
   },
   // Not こん for くる: it is 今, and the front of こんな in 前もってこんな.
   { from: "来ん", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "negative", guess: true },
+  {
+    from: "来んかった",
+    to: "来る",
+    typeIn: RAW,
+    typeOut: KURU_OR_V1,
+    reason: "negative past",
+    guess: true,
+  },
 
   // ── ～たい conjugated ──
   // Above the adjective rules, which reach the same ～たい: the first rule to
@@ -465,6 +547,43 @@ const RULES: DeinflectRule[] = [
   // 恥ずかしそう "looks embarrassed". Shares its ending with the godan
   // volitional 話そう below; both rules are tried and the dictionary decides.
   { from: "そう", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "appearance" },
+  // 狭すぎる as 高すぎる, which is an entry. 難し in 難しすぎる is found by itself.
+  {
+    from: "すぎる",
+    to: "い",
+    typeIn: V1,
+    typeOut: ADJ,
+    reason: "excess",
+    stem: TOO_STEM,
+    guess: true,
+  },
+  {
+    from: "過ぎる",
+    to: "い",
+    typeIn: V1,
+    typeOut: ADJ,
+    reason: "excess",
+    stem: TOO_STEM,
+    guess: true,
+  },
+  {
+    from: "すぎ",
+    to: "い",
+    typeIn: RAW,
+    typeOut: ADJ,
+    reason: "excess",
+    stem: TOO_STEM,
+    guess: true,
+  },
+  {
+    from: "過ぎ",
+    to: "い",
+    typeIn: RAW,
+    typeOut: ADJ,
+    reason: "excess",
+    stem: TOO_STEM,
+    guess: true,
+  },
   // ── Literary endings: 近き星, 望み高し, 美し過ぎる, 燃ゆる, 与うる, 流るる ──
   {
     from: "き",
@@ -510,19 +629,30 @@ const RULES: DeinflectRule[] = [
   { from: "るる", to: "れる", typeIn: RAW, typeOut: V1, reason: LITERARY_REASON, stem: KANJI_STEM },
   // ── Negative ～ず / ～ずに (written negative, the ～ない of literary prose) ──
   { from: "ずに", to: "ず", typeIn: ANY, typeOut: ANY_OUTPUT, reason: "without doing" },
-  { from: "ず", to: "る", typeIn: V1, typeOut: V1, reason: "negative", minStem: 1 },
-  { from: "わず", to: "う", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "かず", to: "く", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "がず", to: "ぐ", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "さず", to: "す", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "たず", to: "つ", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "なず", to: "ぬ", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "ばず", to: "ぶ", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "まず", to: "む", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "らず", to: "る", typeIn: V5, typeOut: V5, reason: "negative" },
-  { from: "せず", to: "する", typeIn: SURU, typeOut: SURU, reason: "negative" },
-  { from: "こず", to: "くる", typeIn: KURU, typeOut: KURU, reason: "negative" },
-  { from: "来ず", to: "来る", typeIn: KURU, typeOut: KURU, reason: "negative" },
+  ...NEGATIVES.map(
+    ([stem, to, verb]): DeinflectRule => ({
+      from: `${stem}ず`,
+      to,
+      typeIn: verb,
+      typeOut: verb,
+      reason: "negative",
+      minStem: stem ? undefined : 1,
+    }),
+  ),
+  // The same before a noun and を得ない: 言わざる. As written only, 混ざる and いざる are verbs.
+  ...NEGATIVES.map(
+    ([stem, to, verb]): DeinflectRule => ({
+      from: `${stem}ざる`,
+      to,
+      typeIn: RAW,
+      typeOut: verb,
+      reason: "negative",
+      minStem: stem ? undefined : 1,
+      // 少なからざる and べからざる are of no か.
+      stem: stem === "ら" ? /(?<!^か|[なしべ]か)$/ : stem ? undefined : V1_STEM,
+      guess: true,
+    }),
+  ),
 
   // ── Negative ～ぬ: the ～ない of literary prose, and ～なく / ～なくて ──
   // Every rule here fires on the surface as written. ～ぬ is also a verb ending
@@ -550,6 +680,39 @@ const RULES: DeinflectRule[] = [
   { from: "せぬ", to: "する", typeIn: RAW, typeOut: SURU, reason: "negative", guess: true },
   { from: "こぬ", to: "くる", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
   { from: "来ぬ", to: "来る", typeIn: RAW, typeOut: KURU, reason: "negative", guess: true },
+
+  // ── ～ん, the ～ない of speech: 知らん, 見えん, 行かんかった ──
+  ...["ん", "んかった"].flatMap((ending) => [
+    ...["わう", "かく", "がぐ", "さす", "たつ", "なぬ", "ばぶ", "まむ", "らる"].map(
+      ([from, to]) => ({
+        from: from + ending,
+        to,
+        typeIn: RAW,
+        typeOut: V5,
+        reason: NEGATIVE_N_REASON,
+        stem: from === "さ" ? N_STEM_BEFORE_SA : N_STEM,
+        guess: true,
+      }),
+    ),
+    {
+      from: ending,
+      to: "る",
+      typeIn: RAW,
+      typeOut: V1,
+      reason: NEGATIVE_N_REASON,
+      stem: N_STEM_OF_ICHIDAN,
+      guess: true,
+    },
+    // In kana only these, and not everywhere, see `isNoNegativeInN`.
+    ...VERBS_WITH_N_IN_KANA.map(([stem, to, typeOut]) => ({
+      from: stem + ending,
+      to,
+      typeIn: RAW,
+      typeOut,
+      reason: NEGATIVE_N_REASON,
+      stem: /^$/,
+    })),
+  ]),
 
   // ── ～ねば, the ～なければ of the same prose: 行かねばならない ──
   {
@@ -974,7 +1137,7 @@ const RULES: DeinflectRule[] = [
   // because a bare ～とく also matches the output of the masu-stem rules and turns
   // のとき into 乗る and 行くとき into 行い.
   { from: "いとく", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っとく", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
+  { from: "っとく", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
   { from: "んどく", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
   // An ichidan te-form is just the stem plus て, so ～とく sits straight on the
   // stem: 見とく, 食べとく. `typeIn: RAW` keeps it off the masu-stem rules'
@@ -991,12 +1154,12 @@ const RULES: DeinflectRule[] = [
   { from: "いとこう", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
   { from: "いといたら", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
   { from: "いときます", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っといた", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っといて", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っとけ", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っとこう", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っといたら", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
-  { from: "っときます", to: "って", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
+  { from: "っといた", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
+  { from: "っといて", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
+  { from: "っとけ", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
+  { from: "っとこう", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
+  { from: "っといたら", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
+  { from: "っときます", to: "って", typeIn: RAW, typeOut: V5_OR_IKU, reason: TE_OKU_REASON },
   { from: "んどいた", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
   { from: "んどいて", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
   { from: "んどけ", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_OKU_REASON },
@@ -1011,77 +1174,10 @@ const RULES: DeinflectRule[] = [
   // two real tokens, so a bookmarked 解ける lights up on the second half.
   { from: "とけ", to: "て", typeIn: RAW, typeOut: V1, reason: TE_OKU_REASON, minStem: 1 },
 
-  // ── ～ちゃう / ～じゃう: the spoken contraction of ～てしまう ──
-  // Same shape and the same reason for it as ～とく above: the te-stem kana is in
-  // the pattern so a bare ～ちゃう cannot latch onto another rule's output.
-  { from: "っちゃう", to: "って", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いちゃう", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いじゃう", to: "いで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "しちゃう", to: "して", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "んじゃう", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "ちゃう", to: "て", typeIn: RAW, typeOut: V1, reason: TE_SHIMAU_REASON, minStem: 1 },
-
-  // ～ちゃう's own past and te-form, spelled out. Reaching them by chaining
-  // through the past rule would mean letting a masu-stem through too, and
-  // ～ちゃい is 云っちゃいけない — ～てはいけない, a different contraction.
-  { from: "っちゃった", to: "って", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "っちゃって", to: "って", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いちゃった", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いちゃって", to: "いて", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いじゃった", to: "いで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "いじゃって", to: "いで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "しちゃった", to: "して", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "しちゃって", to: "して", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "んじゃった", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "んじゃって", to: "んで", typeIn: RAW, typeOut: V5, reason: TE_SHIMAU_REASON },
-  { from: "ちゃった", to: "て", typeIn: RAW, typeOut: V1, reason: TE_SHIMAU_REASON, minStem: 1 },
-  { from: "ちゃって", to: "て", typeIn: RAW, typeOut: V1, reason: TE_SHIMAU_REASON, minStem: 1 },
-
-  // ～ちゃう under ～なさい, spelled out for the same reason: the なさい rules type
-  // their output V5, which NOT_MASU_STEM refuses.
-  {
-    from: "っちゃいなさい",
-    to: "って",
-    typeIn: NOT_MASU_STEM,
-    typeOut: V5,
-    reason: TE_SHIMAU_REASON,
-  },
-  {
-    from: "いちゃいなさい",
-    to: "いて",
-    typeIn: NOT_MASU_STEM,
-    typeOut: V5,
-    reason: TE_SHIMAU_REASON,
-  },
-  {
-    from: "いじゃいなさい",
-    to: "いで",
-    typeIn: NOT_MASU_STEM,
-    typeOut: V5,
-    reason: TE_SHIMAU_REASON,
-  },
-  {
-    from: "しちゃいなさい",
-    to: "して",
-    typeIn: NOT_MASU_STEM,
-    typeOut: V5,
-    reason: TE_SHIMAU_REASON,
-  },
-  {
-    from: "んじゃいなさい",
-    to: "んで",
-    typeIn: NOT_MASU_STEM,
-    typeOut: V5,
-    reason: TE_SHIMAU_REASON,
-  },
-  {
-    from: "ちゃいなさい",
-    to: "て",
-    typeIn: RAW,
-    typeOut: V1,
-    reason: TE_SHIMAU_REASON,
-    minStem: 1,
-  },
+  // ── ～ちゃう, ～ちまう and ～ちゃ: the spoken contractions of ～てしまう and ～ては ──
+  // Spelled out, as reaching 行っちゃった through the past rule would let a masu-stem through too, and ～ちゃい is
+  // 云っちゃいけない.
+  ...CONTRACTED_TE,
 
   // ── たい (want to) ──
   // Its own endings are undone first and arrive typed ADJ. A row takes only TAI
@@ -1562,7 +1658,7 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
   // The one form that the rules have in kanji only.
-  if (ending === "ん") return "こ";
+  if (/^ん(?:かった)?$/.test(ending)) return "こ";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {
@@ -1570,7 +1666,9 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
       if (isKuru(kana) || uncontracted(kana).some(isKuru)) return reading;
     }
   }
-  return null;
+  // 来られん and 来させん: the rule for ～ん asks for a kanji, and this is kana.
+  const inRu = ending.replace(/ん(?:かった)?$/, "る");
+  return inRu === ending ? null : readingOfKuru(inRu);
 }
 
 // ─── Substring generation (pure) ───

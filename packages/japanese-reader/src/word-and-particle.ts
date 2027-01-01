@@ -1,4 +1,5 @@
 import { endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { BEFORE_SEN } from "./negative-n";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -17,6 +18,8 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
+    // And ん for ない, それはいかん and そんなことはせんと.
+    "はいかん はせん せんと",
     "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
@@ -138,6 +141,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   // 本の値段, and not 本の少し, "just a little".
   本の: (_, after) =>
     !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
+  // 早くせんか and しっかりせんぞ, and not 戦火 and 先祖.
+  せんか: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
+  せんぞ: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
@@ -515,6 +521,8 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     isNoWordHere(text, start, end) ||
     beginsOnLastLetters(text, start, end) ||
     cutsNebari(text, start, end) ||
+    takesFromZaruWoEnai(text, start, end) ||
+    endsInsideChan(text.slice(start, end), text.slice(end)) ||
     endsInsideDivision(text.slice(start, end), text.slice(end)) ||
     joinsSumAndSuru(text, start, end)
   );
@@ -523,6 +531,24 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
 /** Whether う食, tooth decay, is the end of a word and a form of 食べる or 食う: もう|食べた and そういう|食べ方. */
 export function cutsFormOfEat(word: string, behind: string): boolean {
   return word === "う食" && /^(?:[べわいうえおっ]|ら(?!し))/.test(behind);
+}
+
+/** 答えちゃ in 答えちゃんと, 来ちゃ in 美来ちゃん and 辛いちゃ in 辛いちゃんぽん. */
+export function endsInsideChan(span: string, behind: string): boolean {
+  return span.length > 2 && span.endsWith("ちゃ") && behind.startsWith("ん");
+}
+
+/** 悪 before すぎる, and no verb as in 食べすぎる. */
+export const BEFORE_TOO_MUCH = /^\p{Script=Han}+?(?:すぎ|過ぎ)/u;
+
+/** 笑わざるを得ない is 笑わ and the phrase ざるを得ない. ざるを得ず is listed as none. */
+export const BEFORE_ZARU_WO_ENAI = /^ざるを[得え](?!ず)/;
+export function takesFromZaruWoEnai(text: string, start: number, end: number): boolean {
+  return (
+    end - start > 2 &&
+    /(?<!^せ)ざる$/.test(text.slice(start, end)) &&
+    /^を[得え](?!ず)/.test(text.slice(end))
+  );
 }
 
 /** まねば of まねばかり and でねば of でねばる, which are no negative as in 行かねば. */

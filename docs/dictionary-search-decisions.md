@@ -29,6 +29,10 @@ locally. It covers both paths: with full-text search, as on phones, and without,
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
+**From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see
+[reader-lookup-decisions.md](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy).
+What follows holds for older dictionaries, and for everything that is not the level itself.
+
 `entries.priority` looked like frequency and is only length: 80 for a common word of one
 character, 65 for two, 60 for three. Common words of the same length all tied and came in the
 order of their JMdict number, so は gave 羽, on its side spelling は, before 歯 and the
@@ -39,7 +43,7 @@ Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequen
 `source` in `data/jlpt-words.csv`). That is the nearest thing to a frequency that the dictionary has.
 
 `frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
-within it, and words that are not common stay below all of these. Kana, kanji, romaji, conjugated forms and every tier
+within it, and words that are not common stay below all of these, but for the 15 that have a level from version 30 on, such as 伯父さん. Kana, kanji, romaji, conjugated forms and every tier
 of the English search use it. It is in the SQL because each of those queries has a `LIMIT`:
 one kana begins thousands of words, and an order applied afterwards cannot bring back what was
 cut off.
