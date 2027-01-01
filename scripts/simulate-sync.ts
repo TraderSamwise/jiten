@@ -180,6 +180,7 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
     now += 1000;
     const { ok } = await engine.sync(db, turso, { userId: "me", background: !random(3) });
     if (!ok) count.failed++;
+    return ok;
   };
 
   const notes = new Map<string, { mnemonic?: string; deleted_at: string | null }>();
@@ -239,11 +240,18 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
     else await sync(device);
   }
   for (const arrive of late) arrive();
-  for (let round = 0; round < 4; round++)
-    for (const device of devices) {
+  const problems: string[] = [];
+  const rounds = 4;
+  for (let round = 1; round <= rounds; round++)
+    for (const [i, device] of devices.entries()) {
       // Longer than a compare in the background waits for the next one.
       now += 11 * 60_000;
-      await sync(device, true);
+      const before = alarms;
+      const isOk = await sync(device, true);
+      // In the first round an older build can meet a cloud that only the others set up.
+      if (round > 1 && !isOk) problems.push(`device ${i + 1} still fails in round ${round}`);
+      if (round === rounds && alarms > before)
+        problems.push(`device ${i + 1} still takes the cloud for lost`);
     }
 
   const held: Record<string, Record<string, unknown>[]>[] = [];
@@ -259,7 +267,6 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
   for (const { db } of devices) db.close();
   cloud.close();
 
-  const problems: string[] = [];
   for (const [i, each] of held.entries())
     for (const name of Object.keys(CONTENTS))
       if (JSON.stringify(each[name]) !== JSON.stringify(there[name]))

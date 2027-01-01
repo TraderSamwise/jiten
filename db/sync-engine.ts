@@ -454,10 +454,17 @@ async function send(
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
   onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number; pushes: number }> {
+): Promise<{
+  left: SentRow[];
+  version: number;
+  raised: number;
+  pushed: number;
+  pushes: number | null;
+}> {
   const left: SentRow[] = [];
   let version = NaN;
-  let pushes = 0;
+  /** Null if the cloud does not have the mark, which it may have refused. */
+  let pushes: number | null = null;
   let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
@@ -482,7 +489,7 @@ async function send(
         if (pushed > pushedBefore) raised++;
         const [now] = results[results.length - 1].rows;
         version = Number(now.version ?? 0);
-        pushes = Number(now.pushes ?? 0);
+        pushes = now.pushes == null ? null : Number(now.pushes);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -862,7 +869,7 @@ export async function sync(
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
       // Also if nothing was new to it, as after a push that it took without its answer arriving.
-      if (mark) await notePushes(localDb, mark, sent.pushes);
+      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);

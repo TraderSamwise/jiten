@@ -448,6 +448,31 @@ describe("a database that is still the same", () => {
     expect(inCloud().books).toEqual(before.books);
   });
 
+  it("is not taken for lost if it refused the mark and then took what was sent", async () => {
+    const a = await addDevice();
+    const turso = connect(server);
+    const refusing = (isHeard: boolean) =>
+      ({
+        ...turso,
+        execute: async (statement) => {
+          if (/INSERT OR IGNORE INTO sync_meta/.test(JSON.stringify(statement)))
+            throw Object.assign(new Error("writes are blocked"), { code: "BLOCKED" });
+          return turso.execute(statement);
+        },
+        migrate: async (statements) => {
+          const results = await turso.migrate(statements);
+          if (!isHeard) throw new Error("Network request failed");
+          return results;
+        },
+      }) as Client;
+    await saveNote(a, "水");
+    expect(await a.sync(refusing(false))).toMatchObject({ ok: false });
+    await a.sync(refusing(true), true);
+    for (let n = 0; n < 2; n++) expect(await a.sync()).toMatchObject({ ok: true });
+    expect(Number(meta("push_version"))).toBeLessThan(1000);
+    expect(inCloud().notes).toHaveLength(1);
+  });
+
   it("stays empty if its owner has emptied it", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await fill(a);
