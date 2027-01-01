@@ -89,6 +89,7 @@ vi.mock("@/lib/auth", () => ({
   useAuth: () => ({}),
   useUser: () => ({}),
   useAccountDeletion: () => undefined,
+  useIsSignedOut: () => false,
 }));
 vi.mock("@/lib/version", () => ({ getVersionString: () => "", getVersionCode: () => "" }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
@@ -146,6 +147,7 @@ import {
   hasInstalledCourseDb,
   removeCourseDb,
   setCourseVersion,
+  sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
 import { isFirstDownloadRunning } from "@/db/first-download";
@@ -2525,6 +2527,23 @@ describe("in a browser", () => {
       fs.mkdirSync(path.join(device.root, "SQLite"));
       fs.writeFileSync(path.join(device.root, "SQLite", FILES.audio), databaseBytes("old audio"));
       expect(await sizeOfUpdate({ ...update, audioPacks: packs })).toBe("330 MB");
+    });
+
+    it("tells the first start how much follows, with the recordings where they come as a file", () => {
+      const MB = 1024 * 1024;
+      const whole = { version: 99, url: "full", sizeBytes: 100 * MB, miniSizeBytes: 30 * MB };
+      const update = {
+        ...{ ...whole, miniUrl: "small", audioUrl: "audio", audioSizeBytes: 200 * MB },
+        strokes: { version: 1, url: "", sizeBytes: 20 * MB },
+        extended: { version: 1, url: "", sizeBytes: 7 * MB },
+      };
+      expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("127 MB");
+      expect(sizeOfRest(update)).toBe("327 MB");
+      Platform.OS = "ios";
+      expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("327 MB");
+      // Without a small one the first start takes the full one itself.
+      expect(sizeOfRest({ ...update, miniUrl: undefined })).toBe("227 MB");
+      expect(sizeOfRest(whole)).toBeNull();
     });
 
     it("is of no account to a phone, which takes the whole file", async () => {

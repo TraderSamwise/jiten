@@ -254,6 +254,19 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
+/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
+export function sizeOfRest(manifest: DictManifest): string | null {
+  const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
+  // The website with packs fetches a recording as it is played.
+  const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
+  const bytes =
+    (isFullFirst ? 0 : manifest.sizeBytes) +
+    (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
+    (manifest.strokes?.sizeBytes ?? 0) +
+    (manifest.extended?.sizeBytes ?? 0);
+  return bytes > 0 ? megabytes(bytes) : null;
+}
+
 /** Of all that an accepted update brings: the small dictionary, the full one, and newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
   // The website with packs never takes another file with all recordings.

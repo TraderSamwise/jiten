@@ -3,15 +3,22 @@
 /** What lies over the first pages on the website until they are drawn. */
 import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ database: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({
+  database: {} as Record<string, unknown>,
+  rest: null as string | null,
+}));
 vi.mock("react-native", async () => ({ ...(await vi.importActual<object>("react-native-web")) }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.database }));
-vi.mock("@/db/dict-download", () => ({ sizeToFetch: () => "31 MB" }));
+vi.mock("@/db/dict-download", () => ({
+  sizeToFetch: () => "31 MB",
+  sizeOfRest: () => h.rest,
+}));
 vi.mock("@/lib/version", () => ({ getVersionString: () => "", getVersionCode: () => "" }));
 vi.stubGlobal("React", React);
 
+import { Platform } from "react-native";
 import { DictDownloadGate } from "./DictDownloadGate";
 
 let frames: (() => void)[];
@@ -48,4 +55,28 @@ it("does so too if the dictionary was open long before them", () => {
   expect(isCovered()).toBe(true);
   nextFrame();
   expect(isCovered()).toBe(false);
+});
+
+describe("the first download", () => {
+  const open = (os: string, rest: string | null) => {
+    Object.assign(Platform, { OS: os });
+    const downloadStatus = { state: "needs-download", manifest: {} };
+    Object.assign(h, { rest, database: { isReady: true, downloadStatus } });
+    render(<DictDownloadGate>the pages</DictDownloadGate>);
+  };
+  afterEach(() => Object.assign(Platform, { OS: "web" }));
+
+  it("says beforehand how much follows, and on phones that it waits for Wi-Fi", () => {
+    open("web", "248 MB");
+    expect(screen.getByText(/^The rest, about 248 MB, .* while you use Jiten\.$/)).toBeTruthy();
+    cleanup();
+    open("ios", "437 MB");
+    expect(screen.getByText(/^The rest, about 437 MB, .* once you are on Wi-Fi\.$/)).toBeTruthy();
+  });
+
+  it("does not speak of more where none follows", () => {
+    open("ios", null);
+    expect(screen.getByText("Download Dictionary (31 MB)")).toBeTruthy();
+    expect(screen.queryByText(/The rest/)).toBeNull();
+  });
 });

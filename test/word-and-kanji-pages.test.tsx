@@ -54,7 +54,7 @@ const navigation = vi.hoisted(() => ({ setOptions() {} }));
 vi.mock("@react-navigation/native", () => ({ useFocusEffect() {} }));
 vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}) }));
 vi.mock("@/lib/icons", () => ({ Bookmark: () => null, Pencil: () => null }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({}), useIsSignedOut: () => false }));
 vi.mock("@/lib/env", () => ({ env: {} }));
 const askForExamples = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/word-examples", () => ({ requestWordExampleSentences: askForExamples }));
