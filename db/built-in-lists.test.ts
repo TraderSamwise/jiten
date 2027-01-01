@@ -1246,6 +1246,21 @@ describe("a setting changed on each of two devices", () => {
     expect(await sync(db, broken, { userId: "me" })).toMatchObject({ ok: false });
     pass(1000);
   }
+  async function losesAnswer({ db }: Device) {
+    const deaf = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              await target.migrate(...args);
+              throw new TypeError("Network request failed");
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(db, deaf, { userId: "me" })).toMatchObject({ ok: false });
+    pass(1000);
+  }
   const expectBoth = async (devices: Device[], expected: object) => {
     for (let i = 0; i < 2; i++) for (const { sync } of devices) await sync();
     for (const device of devices) expect(await read(device)).toMatchObject(expected);
@@ -1297,6 +1312,20 @@ describe("a setting changed on each of two devices", () => {
     );
     await study(a, N5, 1);
     await expectBoth([a, b], { mode: "srs", perSession: 20 });
+  });
+
+  it("is not undone by a device whose uploads broke off before and after it heard of it", async () => {
+    const [a, b] = await inStep();
+    await study(a, N5, 2);
+    await syncBreaksOff(a);
+    await set(b, { new_per_session: 20 });
+    await b.sync();
+    await study(a, N5, 1);
+    await syncBreaksOff(a);
+    await set(b, { new_per_session: 7 });
+    await b.sync();
+    await study(a, N5, 1);
+    await expectBoth([a, b], { mode: "srs", perSession: 7 });
   });
 
   it("has both sides of a card from one of them", async () => {
@@ -1373,17 +1402,7 @@ describe("a setting changed on each of two devices", () => {
   it("is not undone by what the other one took from here, if the answer was lost", async () => {
     const [a, b] = await inStep();
     await set(a, { new_per_session: 20 });
-    const deaf = new Proxy(connect(server), {
-      get: (target, key) =>
-        key === "migrate"
-          ? async (...args: Parameters<Client["migrate"]>) => {
-              await target.migrate(...args);
-              throw new TypeError("Network request failed");
-            }
-          : Reflect.get(target, key).bind(target),
-    }) as Client;
-    const { sync } = await import("./sync-engine");
-    expect(await sync(a.db, deaf, { userId: "me" })).toMatchObject({ ok: false });
+    await losesAnswer(a);
     await b.sync();
     expect(await read(b)).toMatchObject({ perSession: 20 });
     await study(b, N5, 1);
@@ -1392,6 +1411,19 @@ describe("a setting changed on each of two devices", () => {
     await study(b, N5, 1);
     await b.sync();
     await expectBoth([a, b], { mode: "srs", perSession: 30 });
+  });
+
+  it("can be set back though the answer to the first change was lost", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    await study(b, N5, 1);
+    await b.sync();
+    await set(a, { new_per_session: 7 });
+    await study(b, N5, 1);
+    await b.sync();
+    await expectBoth([a, b], { mode: "srs", perSession: 7 });
   });
 
   it("is not undone after a hard sync that broke off either", async () => {

@@ -86,7 +86,7 @@ const isAlike = (a: Values, b: Values, columns = SETTINGS) =>
 
 /**
  * The settings of two devices that both go back to `base`: each as the one has it that changed it
- * since. If both did, or neither, as it is on the one where the list was changed last. Studying
+ * since. If both did, as it is on the one where the list was changed last. Studying
  * saves the settings as they are, so the date alone does not say that one was changed. What they
  * have from `sent`, which may or may not have got there from here, they did not change.
  */
@@ -101,7 +101,7 @@ function mergeSettings(
   for (const columns of CHOICES) {
     const haveWe = !isAlike(ours, base, columns);
     const haveThey = ![base, ...sent].some((version) => isAlike(theirs, version, columns));
-    const from = (haveWe === haveThey ? isOursNewer : haveWe) ? ours : theirs;
+    const from = haveThey && !(haveWe && isOursNewer) ? theirs : ours;
     for (const column of columns) merged[column] = from[column];
   }
   return merged;
@@ -382,7 +382,11 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
           continue;
         }
       }
-      if (theirs) versions = versions.slice(versions.indexOf(theirs.updated_at) + 1);
+      // The cloud takes none that is older than what it has.
+      if (theirs)
+        versions = isKnown
+          ? versions.slice(versions.indexOf(theirs.updated_at) + 1)
+          : versions.filter((at) => at > theirs.updated_at);
       // The date of a deletion, or of a clock that was ahead, must not stand against it.
       const before = [theirs?.updated_at ?? "", ...versions, noted?.updated_at ?? ""]
         .sort()
