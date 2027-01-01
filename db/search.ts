@@ -1212,7 +1212,7 @@ const EASY = 4;
  */
 function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
   const word = query.toLowerCase();
-  if (results.length === 0 || word.includes("'")) return results;
+  if (results.length === 0 || /[ ']/.test(word)) return results;
   const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
   const top = results.reduce(better);
   const forPlural = results.filter((r) => r === top || (r.isTyped && !r.isBase));
