@@ -19,7 +19,7 @@ const device = vi.hoisted(() => ({
   root: "",
   reply: undefined as unknown,
   whileDownloading: undefined as (() => void) | undefined,
-  beforeMove: undefined as (() => void) | undefined,
+  beforeMove: undefined as (() => void | Promise<void>) | undefined,
 }));
 
 vi.mock("expo-file-system/legacy", () => {
@@ -81,7 +81,7 @@ vi.mock("expo-file-system/legacy", () => {
       fs.rmSync(local(uri), { force: idempotent });
     },
     moveAsync: async ({ from, to }: { from: string; to: string }) => {
-      device.beforeMove?.();
+      await device.beforeMove?.();
       if (Platform.OS === "ios") fs.rmSync(local(to), { force: true });
       fs.renameSync(local(from), local(to));
     },
@@ -145,7 +145,7 @@ function databaseBytes(label: string, rows = 200): Buffer {
   const file = path.join(device.root, `${label}.build.db`);
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
-  db.exec("CREATE TABLE word (id INTEGER PRIMARY KEY, label TEXT)");
+  db.exec("CREATE TABLE word (id INTEGER PRIMARY KEY, label TEXT); CREATE TABLE entries (id)");
   const insert = db.prepare("INSERT INTO word (label) VALUES (?)");
   db.transaction(() => {
     for (let i = 0; i < rows; i++) insert.run(label);
@@ -304,13 +304,16 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
   });
 
-  it("does not count a full dictionary as installed before the caller has marked it", async () => {
+  it("does not count a full dictionary as installed before it is brought up to date", async () => {
     // The mark of one that was lost: an app killed before the migrations would go by it.
     await setDictFull();
     setReply({ kind: "complete", bytes: databaseBytes("new") });
+    let wasFull = true;
+    device.beforeMove = async () => void (wasFull = await isDictFull());
     await downloadFullDictionary(MANIFEST);
+    expect(wasFull).toBe(false);
     expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
-    expect(await isDictFull()).toBe(false);
+    expect(await isDictFull()).toBe(true);
   });
 
   it("does not keep the old full dictionary beside a new mini one", async () => {

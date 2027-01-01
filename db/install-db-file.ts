@@ -83,8 +83,10 @@ export async function installDbFile(options: {
   sizeBytes?: number;
   filename: string;
   onProgress?: (progress: number) => void;
+  /** Of what has arrived, by its name. If it throws, the installed file stays. */
+  check?: (filename: string) => Promise<void>;
 }): Promise<void> {
-  const { label, url, sizeBytes = 0, filename, onProgress } = options;
+  const { label, url, sizeBytes = 0, filename, onProgress, check } = options;
   const fileSystem = await import("expo-file-system/legacy");
 
   const dbDir = `${fileSystem.documentDirectory}SQLite/`;
@@ -140,6 +142,7 @@ export async function installDbFile(options: {
       Uint8Array.from(atob(header), (char) => char.charCodeAt(0)),
       size,
     );
+    await check?.(`${filename}${DOWNLOAD_SUFFIX}`);
     // Before the move: killed between the two, the old database can lose its last
     // writes, where the new one would be corrupted by the old one's journal.
     for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);
