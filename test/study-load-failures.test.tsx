@@ -2,14 +2,16 @@
 
 /** What the pages of the flashcards say when their cards cannot be read or a session not begun. */
 import React from "react";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   comeBack,
   has,
+  holdDictionary,
   holdUserDb,
   leaveStudy,
   LIST,
+  onGoBack,
   openBench,
   openScreen,
   openStudy,
@@ -103,6 +105,26 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await holdUserDb(true);
     expect(shown()).toBe(1);
   });
+});
+
+it.each([
+  ["the database", holdUserDb],
+  ["the dictionary", holdDictionary],
+])("a session that waits for %s can be left after two seconds", async (_what, hold) => {
+  const goBack = vi.fn();
+  onGoBack(goBack);
+  await openBench({ mode: "srs", words: 3 });
+  await hold(false);
+  await openStudy();
+  const close = () => screen.queryByRole("button", { name: "Close" });
+  expect([has("Loading study session..."), close()]).toEqual([true, null]);
+  await wait(2_000);
+  expect(has("Loading study session...")).toBe(true);
+  fireEvent.click(close()!);
+  expect(goBack).toHaveBeenCalledOnce();
+
+  await hold(true);
+  expect(shown()).toBe(1);
 });
 
 it.each(["srs", "simple_srs"] as const)(

@@ -1256,6 +1256,34 @@ function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): str
   return stats.filter(Boolean).join(" \u00B7 ") || null;
 }
 
+const SLOW_LOAD_MS = 2_000;
+
+/** It can wait without end, such as for another window that has the database, so it has a way out. */
+function LoadingSession({ onClose }: { onClose: () => void }) {
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsSlow(true), SLOW_LOAD_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <CustomHeaderScreen>
+      {isSlow ? (
+        <View className="flex-row items-center px-4 py-2">
+          <Pressable onPress={onClose} className="p-2" accessibilityLabel="Close">
+            <X size={24} className="text-foreground" />
+          </Pressable>
+        </View>
+      ) : (
+        <HeaderPlaceholder py="py-2" spacerHeight={40} />
+      )}
+      <View className="flex-1 items-center justify-center">
+        <ActivityIndicator size="large" />
+        <Text className="mt-4 text-muted-foreground">Loading study session...</Text>
+      </View>
+    </CustomHeaderScreen>
+  );
+}
+
 // Lightweight shell -- defers mounting the heavy study UI until after nav animation
 function StudyScreenShell() {
   const [ready, setReady] = useState(false);
@@ -3659,17 +3687,7 @@ function StudyScreen() {
     );
   }
 
-  if (loading) {
-    return (
-      <CustomHeaderScreen>
-        <HeaderPlaceholder py="py-2" spacerHeight={40} />
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" />
-          <Text className="mt-4 text-muted-foreground">Loading study session...</Text>
-        </View>
-      </CustomHeaderScreen>
-    );
-  }
+  if (loading) return <LoadingSession onClose={navigateBack} />;
 
   if (loadFailure) {
     return (
