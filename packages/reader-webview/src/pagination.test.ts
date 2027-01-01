@@ -105,6 +105,12 @@ describe("replaceOffscreenContent", () => {
     expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
   });
 
+  it("leaves nothing of a block or a word that begins at the place", () => {
+    show(`${DOG}<div class="keigakomi"><ruby><rb>鳥</rb><rt>とり</rt></ruby>だ</div>`);
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toMatch(new RegExp(`^${DOG}<p>猫</p><div id="end-spacer"`));
+  });
+
   it("still replaces what is after the place", () => {
     show(`${DOG}<p>鳥</p>`);
     replaceOffscreenContent(1, "<p>猫</p>");

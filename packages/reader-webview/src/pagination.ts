@@ -89,15 +89,6 @@ export function setupContent(): void {
   raw.remove();
 }
 
-/**
- * RN gives no end for a book it sends whole. Only the page can count that text
- * the way it counts positions, so it says how long the book is.
- */
-export function setLoadedEnd(loadedEndChar = 0): void {
-  state.loadedEndChar = loadedEndChar || countPlaces();
-  if (loadedEndChar === 0) state.totalChars = state.loadedEndChar;
-}
-
 // Responsive sizing
 export function updateSizing(): void {
   const h = document.documentElement.clientHeight - state.controlsH;
@@ -408,6 +399,12 @@ export function replaceOffscreenContent(localCharIndex: number, newHtml: string)
   if (next) {
     const range = document.createRange();
     range.setStart(next.node, next.offset);
+    // With the block that it begins, or an empty frame would be left.
+    let first = next.node;
+    while (next.offset === 0 && first.parentNode !== state.pageEl && !first.previousSibling) {
+      first = first.parentNode!;
+      range.setStartBefore(first);
+    }
     range.setEndAfter(state.pageEl!.lastChild!);
     range.deleteContents();
   }

@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * JTN-39: a book that ships its own ruby is given to the page whole, so the only
- * place known for it is the one the page reported.
+ * A book that ships its own ruby: its places (JTN-39), its readings, and that the page gets it in
+ * pieces like any other (JTN-328).
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -70,6 +70,13 @@ function pageText(html: string, { hidden }: { hidden: boolean }) {
   const root = page.getElementById("raw") ?? page.body;
   for (const el of root.querySelectorAll(hidden ? "rt" : "rt, rp")) el.remove();
   return root.textContent!;
+}
+
+/** That the page has the beginning of the book, character for character. */
+function expectStartOf(rawContent: string, html: string, options: { hidden: boolean }) {
+  const shown = pageText(html, options);
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown).toBe(pageText(rawContent, options).slice(0, shown.length));
 }
 
 const configOf = (html: string, field: string): number =>
@@ -370,9 +377,9 @@ describe("a book that ships its own ruby, with all furigana off", () => {
     const html = reader.hook.result.current.html!;
     const raw = html.slice(html.indexOf('<div id="raw"'), html.indexOf('<div id="content"'));
     expect(raw).not.toMatch(/<\/?(ruby|rb|rt)\b/);
-    expect(pageText(html, { hidden: false })).toBe(pageText(rawContent, { hidden: false }));
+    expectStartOf(rawContent, html, { hidden: false });
     // The page counts places in this, so it is the same with furigana on and off.
-    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+    expectStartOf(rawContent, html, { hidden: true });
   });
 
   test("opens a book with thousands of ruby words at once", async () => {
@@ -384,13 +391,17 @@ describe("a book that ships its own ruby, with all furigana off", () => {
   });
 
   test("still shows a reading the reader pinned, and no other", async () => {
-    const rawContent = CONTENT + CONTENT.replace(/親譲/g, "無闇").replace(/おやゆず/g, "むやみ");
+    const other = CONTENT.replace(/親譲/g, "無闇").replace(/おやゆず/g, "むやみ");
+    const rawContent = (
+      CONTENT.slice(0, CONTENT.length / 80) + other.slice(0, CONTENT.length / 80)
+    ).repeat(80);
     const pins = new Map([["親譲", "おやゆずり"]]);
     const reader = await library({ rawContent }, { settings: NO_FURIGANA, pins }).open();
     const html = reader.hook.result.current.html!;
     const readings = new Set(Array.from(html.matchAll(/<rt>(.*?)<\/rt>/g), (match) => match[1]));
     expect(readings).toEqual(new Set(["おやゆずり"]));
-    expect(pageText(html, { hidden: true })).toBe(pageText(rawContent, { hidden: true }));
+    expect(pageText(html, { hidden: false })).toContain("無闇");
+    expectStartOf(rawContent, html, { hidden: true });
   });
 });
 
@@ -403,6 +414,6 @@ describe("a pinned reading in a book that ships its own ruby", () => {
     const reader = await library({}, { pins }).open();
     const html = reader.hook.result.current.html!;
     expect(html).not.toContain("<rt>おやゆず</rt>");
-    expect(pageText(html, { hidden: true })).toBe(pageText(CONTENT, { hidden: true }));
+    expectStartOf(CONTENT, html, { hidden: true });
   });
 });

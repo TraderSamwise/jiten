@@ -51,7 +51,7 @@ const PAGE = LINE * 5;
 const TEXT = Array.from({ length: 40 * PAGE }, (_, i) => String.fromCharCode(0x4e00 + i)).join("");
 const LINES = TEXT.match(new RegExp(`.{${LINE}}`, "g"))!;
 const MODEL_BOOK = LINES.join("\n");
-/** One that is given to the page whole. */
+/** One with readings of its own, which goes to the page as it is. */
 const RUBY_BOOK = LINES.join("<br />").replace(/^./, "<ruby>$&<rt>いち</rt></ruby>");
 const placeOf = (shown: string) => TEXT.indexOf(shown[0]);
 
@@ -244,7 +244,7 @@ afterEach(() => {
 
 const BOOKS = [
   ["with a text model", MODEL_BOOK],
-  ["given to the page whole", RUBY_BOOK],
+  ["with readings of its own", RUBY_BOOK],
 ] as const;
 
 describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
@@ -259,6 +259,17 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     await reader.settle();
     expect(placeOf(firstLine())).toBe(665);
     expect((await reader.close()).charOffset).toBe(665);
+  });
+
+  test.each([0, 0.5, 0.95])("is on the page in pieces (at %f)", async (share) => {
+    const reader = await open({ rawContent, charOffset: Math.round(TEXT.length * share) });
+    const loaded = () => document.getElementById("page")!.textContent!.length;
+    expect(loaded()).toBeLessThan(TEXT.length / 2);
+    await reader.jump(20);
+    await reader.settle();
+    expect(loaded()).toBeLessThan(TEXT.length / 2);
+    expect(placeOf(firstLine())).toBe(TEXT.length / 5);
+    await reader.close();
   });
 
   test.each([0, 1, 2, 3, 4])(

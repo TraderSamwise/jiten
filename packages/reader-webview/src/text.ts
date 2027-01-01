@@ -318,6 +318,16 @@ function charBefore(end: { node: Node; offset: number } | null) {
   return end && { node: end.node, offset: end.offset - 1 };
 }
 
+/** The place of a character that is known by where it is in the text that shows. */
+export function placeOfChar(absOffset: number): number {
+  const at = absoluteToChar(absOffset);
+  const walker = placeWalker();
+  let place = state.sliceCharOffset;
+  while (at && walker.nextNode() && walker.currentNode !== at.node)
+    place += walker.currentNode.textContent!.length;
+  return place + (at?.offset ?? 0);
+}
+
 /** How many characters the page holds, counted as a place counts them. */
 export function countPlaces(): number {
   const walker = placeWalker();

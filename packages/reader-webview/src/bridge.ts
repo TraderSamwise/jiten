@@ -7,7 +7,6 @@ import {
   paginate,
   goToPage,
   replaceOffscreenContent,
-  setLoadedEnd,
   prependBackSlice,
   reportEndArrived,
   repeatTurns,
@@ -124,7 +123,7 @@ export function setupMessageListener(): void {
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
         state.sliceId = msg.sliceId;
         state.sliceCharOffset = msg.sliceCharOffset;
-        setLoadedEnd(msg.loadedEndChar);
+        state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
         resetBookmarkHighlightState();
