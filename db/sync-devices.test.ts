@@ -2379,4 +2379,22 @@ describe("session summaries that came from the cloud", () => {
     ).toMatchObject({ ok: true });
     expect(sent).toEqual(["1"]);
   });
+
+  it("are sent before a hard sync also if the clock is set back meanwhile", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "x");
+    await settle();
+    await saveNote(a, "水", "y");
+    await syncOn(a);
+    const ended = Date.now() - 3_600_000;
+    await b.sync(b.db, connect(server), {
+      beforeClearing: true,
+      onPullApplied: async () => {
+        vi.setSystemTime(ended);
+        await study(b, "own");
+        vi.setSystemTime(ended + 5000);
+      },
+    } as Parameters<Device["sync"]>[2]);
+    expect(onServer("SELECT id FROM practice_sessions")).toEqual([{ id: "own" }]);
+  });
 });

@@ -874,8 +874,11 @@ export async function sync(
     const areAllDue = beforeClearing || lastPushedAt <= EPOCH;
     for (const table of CLOUD_APPEND_TABLES) {
       const lacking = areAllDue && found ? (push.get(table.name) ?? []) : [];
-      const from = areAllDue ? lateBy(found?.at ?? EPOCH) : lateBy(lastPushedAt);
-      outgoing.push(...(await rowsToPush(run, table, from, lacking)));
+      // The earlier one, as the clock can have been set back since the compare.
+      const sessionsSince = areAllDue
+        ? [found?.at ?? EPOCH, pushStartedAt].sort()[0]
+        : lastPushedAt;
+      outgoing.push(...(await rowsToPush(run, table, lateBy(sessionsSince), lacking)));
     }
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
