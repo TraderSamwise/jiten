@@ -22,14 +22,18 @@ import {
   shifted,
   writeForSure,
 } from "./sync-local";
+import { DATA_OWNER_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
-/** The columns of `lists` that are settings. */
-const SETTINGS = [
-  ...["flashcard_mode", "front_faces", "back_faces", "configured", "auto_play_audio"],
-  ...["confusion_detection", "voice_mode", "typing_mode", "mnemonic_cloze", "new_per_session"],
-  ...["disable_flip_animation", "disable_swipe_animation", "learning_steps", "relearning_steps"],
-];
+/** The columns of `lists` that are settings, each with what a new list has. */
+const DEFAULTS: Values = {
+  ...{ flashcard_mode: "add_order", front_faces: '["kanji"]', back_faces: '["english"]' },
+  ...{ configured: 0, auto_play_audio: 0, confusion_detection: 1, voice_mode: 0 },
+  ...{ typing_mode: 0, mnemonic_cloze: 0, new_per_session: 10, disable_flip_animation: 0 },
+  ...{ disable_swipe_animation: 0, learning_steps: null, relearning_steps: null },
+};
+const SETTINGS = Object.keys(DEFAULTS);
+const SETTINGS_JSON = `json_object(${SETTINGS.map((column) => `'${column}', ${column}`).join(", ")})`;
 
 /** SQL for a built-in list that the user has changed. Until then its date is when it was made. */
 export const IS_CHANGED_BUILT_IN = `is_default = 1 AND id LIKE 'default-%' AND deleted_at IS NULL
@@ -56,10 +60,22 @@ interface CloudList {
 type Values = Record<string, string | number | null>;
 
 /** Those of its settings that this build knows. */
-function settingsOf({ settings }: CloudList): Values {
+function settingsOf({ settings }: { settings: string }): Values {
   const all = JSON.parse(settings) as Values;
   return Object.fromEntries(
     SETTINGS.filter((column) => column in all).map((column) => [column, all[column]]),
+  );
+}
+/**
+ * Whether anything was chosen other than in `base`. Studying saves the settings too, once and as
+ * they are, so neither the date nor `configured` says so.
+ */
+function hasChosen(list: { settings: string }, base: Values): boolean {
+  const settings = settingsOf(list);
+  return Object.keys(settings).some(
+    (column) =>
+      column !== "configured" &&
+      (settings[column] ?? DEFAULTS[column]) !== (base[column] ?? DEFAULTS[column]),
   );
 }
 const wordsOf = ({ words }: CloudList) => JSON.parse(words ?? "[]") as Word[];
@@ -88,12 +104,49 @@ async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
 const setKnown = (db: WrappedUserDb, id: string, versions: string[]) =>
   setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
 
+/** `sync_meta` key: the record of the owner that the rows in `built_in_lists` are of. */
+export const ROWS_OF = "built_in_lists_of";
+
+/** Whether they are of the owner of the data here, which nobody is without one. */
+async function areOfOwner(db: WrappedUserDb): Promise<boolean> {
+  const row = await db.getFirstAsync<{ yes: number }>(
+    `SELECT EXISTS (SELECT 1 FROM sync_meta a JOIN sync_meta b ON a.value = b.value
+       WHERE a.key = ? AND b.key = ?) AS yes`,
+    [ROWS_OF, DATA_OWNER_KEY],
+  );
+  // Native gives no row for a read that failed.
+  if (!row) throw new Error("The database could not be read.");
+  return !!row.yes;
+}
+
+/**
+ * Before anything reads the rows or sends them. Builds that do not know the table leave it as it
+ * is when the data gets another owner, or none. So the rows count only with a note of whose they
+ * are, which those builds clear or leave, and then it names another one.
+ *
+ * `sync()` refuses data without an owner, so a sync comes here once for each owner. Without one,
+ * as where the lists are made or deleted before the first sign-in, there is nothing to keep.
+ */
+async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
+  if (await areOfOwner(tx)) return;
+  const rows = await tx.runAsync("DELETE FROM built_in_lists");
+  const known = await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`);
+  // The next compare brings those that the cloud has of this owner.
+  if (rows.changes + known.changes > 0)
+    await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+  await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [ROWS_OF]);
+  await tx.runAsync(
+    "INSERT INTO sync_meta (key, value) SELECT ?, value FROM sync_meta WHERE key = ?",
+    [ROWS_OF, DATA_OWNER_KEY],
+  );
+}
+
 /** Writes a list as it is here for the next push, the place and its words at once. */
 const noteList = (db: WrappedUserDb, id: string) =>
   db.runAsync(
     `INSERT INTO built_in_lists (id, place, words, settings, updated_at)
      SELECT id, study_position, ${WORDS},
-       json_object(${SETTINGS.map((column) => `'${column}', ${column}`).join(", ")}), updated_at
+       ${SETTINGS_JSON}, updated_at
      FROM lists WHERE id = ?
      ON CONFLICT(id) DO UPDATE SET place = excluded.place, words = excluded.words,
        settings = excluded.settings, updated_at = excluded.updated_at, deleted_at = NULL`,
@@ -130,6 +183,7 @@ async function takeList(tx: WrappedUserDb, list: CloudList): Promise<void> {
  * answers of a study session, each of which reads the place and then writes it.
  */
 export async function takeListsOfCloud(tx: WrappedUserDb): Promise<void> {
+  await dropRowsOfOthers(tx);
   const lists = await tx.getAllAsync<CloudList & { here: string; is_changed: number }>(
     `SELECT b.*, lists.updated_at AS here,
        lists.id IN (SELECT id FROM lists WHERE ${IS_CHANGED_BUILT_IN}) AS is_changed
@@ -145,32 +199,7 @@ export async function takeListsOfCloud(tx: WrappedUserDb): Promise<void> {
   }
 }
 
-/**
- * The state of a list that was changed here and, without knowing of it, on another device: the
- * larger place, with its words, and the settings that were changed last. Returns its version, or
- * null if the row of the cloud was taken as it is.
- */
-async function mergeList(
-  tx: WrappedUserDb,
-  ours: { place: number; updated_at: string },
-  theirs: CloudList,
-): Promise<string | null> {
-  const isOursNewer = ours.updated_at > theirs.updated_at;
-  if (theirs.deleted_at ? !isOursNewer : !isOursNewer && theirs.place >= ours.place) {
-    await takeList(tx, theirs);
-    return null;
-  }
-  if (theirs.deleted_at || (isOursNewer && ours.place >= theirs.place)) return ours.updated_at;
-  const isTheirPlace = theirs.place > ours.place;
-  if (isTheirPlace) await putWordsFirst(tx, theirs.id, wordsOf(theirs));
-  // Newer than both, but not than what a third device has changed since. Two devices can merge
-  // the same row at once, and then the one with the larger place has the later date.
-  const place = Math.max(ours.place, theirs.place);
-  const updated_at = shifted(isOursNewer ? ours.updated_at : theirs.updated_at, 1 + place);
-  const taken = isTheirPlace ? { study_position: theirs.place } : settingsOf(theirs);
-  await updateList(tx, theirs.id, { ...taken, updated_at });
-  return updated_at;
-}
+const isNoRoom = (err: unknown) => err instanceof NotStoredError || isStorageFullError(err);
 
 /** A list as it is here, and whether `built_in_lists` has it. */
 interface Here {
@@ -178,6 +207,37 @@ interface Here {
   place: number;
   updated_at: string;
   has_row: number;
+}
+
+/**
+ * The state of a list that was changed here and, without knowing of it, on another device: the
+ * larger place, with its words, and the settings of the one that has chosen some since `base`,
+ * which both go back to. If both have, or neither, they are those that were changed last. Returns
+ * its version, or null if the row of the cloud was taken as it is.
+ */
+async function mergeList(
+  tx: WrappedUserDb,
+  ours: Here & { settings: string },
+  theirs: CloudList,
+  base: Values,
+): Promise<string | null> {
+  const isOursNewer = ours.updated_at > theirs.updated_at;
+  const isOurPlace = ours.place === theirs.place ? isOursNewer : ours.place > theirs.place;
+  const haveWeChosen = hasChosen(ours, base);
+  const areOurSettings = haveWeChosen === hasChosen(theirs, base) ? isOursNewer : haveWeChosen;
+  if (theirs.deleted_at ? !isOursNewer : !isOursNewer && !isOurPlace && !areOurSettings) {
+    await takeList(tx, theirs);
+    return null;
+  }
+  if (theirs.deleted_at || (isOursNewer && isOurPlace && areOurSettings)) return ours.updated_at;
+  if (!isOurPlace) await putWordsFirst(tx, theirs.id, wordsOf(theirs));
+  // Newer than both, but not than what a third device has changed since. Two devices can merge
+  // the same row at once, and then the one with the larger place has the later date.
+  const place = Math.max(ours.place, theirs.place);
+  const updated_at = shifted(isOursNewer ? ours.updated_at : theirs.updated_at, 1 + place);
+  const settings = areOurSettings ? {} : settingsOf(theirs);
+  await updateList(tx, theirs.id, { ...settings, study_position: place, updated_at });
+  return updated_at;
 }
 
 /**
@@ -199,6 +259,12 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     );
     return { known, changed: new Map(changed.map((list) => [list.id, list])) };
   };
+  if (!(await areOfOwner(db)))
+    await writeForSure(db, dropRowsOfOthers).catch(async (err) => {
+      // Without room the sync can go on only if there are none.
+      if (await db.getFirstAsync("SELECT 1 FROM built_in_lists LIMIT 1")) throw err;
+      if (!isNoRoom(err)) throw err;
+    });
   const ids = [...(await readChanged(db)).changed.keys()];
   // A device without any room can still send the rest.
   if (ids.length === 0) return 0;
@@ -214,20 +280,31 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     const { known, changed } = await readChanged(tx);
     const pushedAt = (await getSyncMeta(tx, LAST_PUSHED_AT_KEY)) ?? "";
     for (const id of ids) {
-      const ours = changed.get(id);
+      const here = changed.get(id);
       const theirs = inCloud.get(id);
-      if (!ours) continue;
+      if (!here) continue;
+      const own = `SELECT ${SETTINGS_JSON} AS settings FROM lists WHERE id = ?`;
+      const ours = { ...here, ...(await tx.getFirstAsync<{ settings: string }>(own, [id]))! };
       let versions = known.get(id) ?? [];
-      if (theirs?.updated_at === ours.updated_at && theirs.place === ours.place) {
+      const isSame =
+        theirs?.updated_at === ours.updated_at &&
+        theirs.place === ours.place &&
+        !hasChosen(theirs, settingsOf(ours));
+      if (isSame) {
         await storeRow(tx, theirs);
         await setKnown(tx, id, [ours.updated_at]);
         continue;
       }
-      // Not changed here since it was seen there, so what the cloud has now comes with the pull.
-      if (theirs && versions[0] === ours.updated_at) continue;
+      // Not changed here since it was seen there, so what is newer there comes with the pull.
+      if (theirs && versions[0] === ours.updated_at && theirs.updated_at > ours.updated_at)
+        continue;
+      const noted = await tx.getFirstAsync<CloudList>("SELECT * FROM built_in_lists WHERE id = ?", [
+        id,
+      ]);
       let version: string | null = ours.updated_at;
       if (theirs && !versions.includes(theirs.updated_at)) {
-        version = await mergeList(tx, ours, theirs);
+        const isBase = noted && !noted.deleted_at && noted.updated_at === versions[0];
+        version = await mergeList(tx, ours, theirs, isBase ? settingsOf(noted) : DEFAULTS);
         if (version !== ours.updated_at) merged++;
         if (version === null) {
           await storeRow(tx, theirs);
@@ -236,18 +313,16 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       }
       if (theirs) versions = versions.slice(versions.indexOf(theirs.updated_at) + 1);
       // The date of a deletion, or of a clock that was ahead, must not stand against it.
-      const noted = await tx.getFirstAsync<{ at: string }>(
-        "SELECT updated_at AS at FROM built_in_lists WHERE id = ?",
-        [id],
-      );
-      const before = [theirs?.updated_at ?? "", ...versions, noted?.at ?? ""].sort().at(-1)!;
+      const before = [theirs?.updated_at ?? "", ...versions, noted?.updated_at ?? ""]
+        .sort()
+        .at(-1)!;
       if (version < before || (version === before && version !== versions.at(-1))) {
         version = shifted(before, 1);
         await updateList(tx, id, { updated_at: version });
       }
       await noteList(tx, id);
-      const own = versions.filter((known) => known && known !== version);
-      await setKnown(tx, id, [theirs?.updated_at ?? "", ...own, version]);
+      const sent = versions.filter((known) => known && known !== version);
+      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version]);
       // The push takes what is dated after the last one. The rest only a compare finds.
       if (version <= pushedAt)
         await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
@@ -259,7 +334,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     await inTurn(() => writeForSure(db, merge));
   } catch (err) {
     // Without room it waits for a later sync. A pull takes nothing from a list changed here.
-    if (!(err instanceof NotStoredError || isStorageFullError(err))) throw err;
+    if (!isNoRoom(err)) throw err;
     return 0;
   }
   return merged;
@@ -277,6 +352,9 @@ export async function noteSentLists(db: WrappedUserDb, sent: { key: string; at: 
 
 /** With a deletion of all lists: the app makes these anew, so only this can tell the cloud. */
 export async function noteDeletedLists(tx: WrappedUserDb, at: string): Promise<void> {
+  await dropRowsOfOthers(tx);
+  // Of nobody's data no cloud has anything.
+  if (!(await areOfOwner(tx))) return;
   const changed = await tx.getAllAsync<{ id: string }>(
     `SELECT id FROM lists WHERE ${IS_CHANGED_BUILT_IN} UNION
      SELECT id FROM built_in_lists WHERE deleted_at IS NULL`,
