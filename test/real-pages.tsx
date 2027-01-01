@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   isFocused: true,
   onFocus: new Set<() => void>(),
   isSignedOut: false,
+  session: { getToken: async (): Promise<string | null> => null, signOut: async () => {} },
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -179,7 +180,13 @@ vi.mock("@clerk/clerk-expo", () => {
   return { useSignIn: useForm, useSignUp: useForm };
 });
 vi.mock("@/lib/auth", () => {
-  const auth = { isSignedIn: true, isLoaded: true, userId: "local", getToken: async () => null };
+  const auth = {
+    isSignedIn: true,
+    isLoaded: true,
+    userId: "local",
+    getToken: () => h.session.getToken(),
+    signOut: () => h.session.signOut(),
+  };
   return {
     useAuth: () => auth,
     useUser: () => ({}),
@@ -423,6 +430,9 @@ export async function openFullDictionary(...lacking: number[]) {
   await act(async () => h.onDatabases.forEach((listener) => listener()));
   await settle(200);
 }
+
+/** What the sign-in service answers who is signed in. */
+export const setSession = (session: typeof h.session) => void (h.session = session);
 
 /** Undefined as for someone without an account. */
 export const setAccountDeletion = (deletion?: AccountDeletion) =>

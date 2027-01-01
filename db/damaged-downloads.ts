@@ -14,7 +14,7 @@ let counted: Tries = {};
 
 async function readStored(): Promise<Tries> {
   try {
-    return JSON.parse((await AsyncStorage.getItem(KEY)) ?? "{}");
+    return JSON.parse((await AsyncStorage.getItem(KEY)) ?? "{}") ?? {};
   } catch (err) {
     console.warn("[DB] Could not read which downloads arrived damaged:", err);
     return {};
@@ -36,9 +36,11 @@ export async function requireTryLeft(file: string, version: number): Promise<voi
 
 /** Does not throw: whoever calls it has an error to tell already. */
 export async function noteDamagedArrival(file: string, version: number): Promise<void> {
-  counted = { ...counted, [file]: { version, tries: (await triesOf(file, version)) + 1 } };
-  const all = { ...(await readStored()), ...counted };
-  await AsyncStorage.setItem(KEY, JSON.stringify(all)).catch((err) =>
+  // Read first: two can arrive at once, and each adds to what the other has counted by then.
+  const tries = (await triesOf(file, version)) + 1;
+  const stored = await readStored();
+  counted = { ...counted, [file]: { version, tries } };
+  await AsyncStorage.setItem(KEY, JSON.stringify({ ...stored, ...counted })).catch((err) =>
     console.warn("[DB] Could not note which downloads arrived damaged:", err),
   );
 }

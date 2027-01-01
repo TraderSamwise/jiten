@@ -290,7 +290,7 @@ it.each([
   expect(await storage.getItem(KEY)).toBe(userId && STORED);
 });
 
-it("keeps no flags of an account that has left though its sign-out failed", async () => {
+it("keeps no flags of an account whose sign-out the server refuses, as its session is gone", async () => {
   openOn("browser");
   document.cookie = `__session=${jwt}`;
   document.cookie = `__client_uat=${seconds}`;
@@ -298,10 +298,10 @@ it("keeps no flags of an account that has left though its sign-out failed", asyn
   expect(await start((path) => answer(path))).toEqual({ isOn: true, stored: STORED });
   answer = (path) =>
     path.includes("/sessions") ? json({ errors: [{ code: "x", message: "x" }] }, 401) : failing();
-  let hasFailed = false;
-  h.signOut().catch(() => (hasFailed = true));
+  let isOver = false;
+  void h.signOut().then(() => (isOver = true));
   for (let step = 0; step < 400; step++) await pass(500);
-  expect(hasFailed).toBe(true);
+  expect(isOver).toBe(true);
   expect(h.seen).toMatchObject({ userId: null, isOn: false });
   const { default: storage } = await import("@react-native-async-storage/async-storage");
   expect(await storage.getItem(KEY)).toBeNull();
