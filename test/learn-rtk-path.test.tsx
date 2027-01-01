@@ -73,6 +73,7 @@ vi.mock("react-native", async () => ({
     </button>
   ),
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 
 /**

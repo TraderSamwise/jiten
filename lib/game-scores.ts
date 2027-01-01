@@ -1,12 +1,13 @@
-import { and, desc, eq, gt, max } from "drizzle-orm";
+import { and, desc, eq, gt, gte, lt, max, or } from "drizzle-orm";
 import { gameScores } from "@/db/schema";
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
+import { TIMED_DURATIONS, type GameMode, type TimedDuration } from "@/lib/connect-game/types";
 
 export interface GameScoreRecord {
   listId: string;
   gameType: string; // "connect" | "typing" etc.
-  gameMode: string; // "timed" | "zen"
+  gameMode: string; // scoredMode()
   speedPreset: string; // "easy" | "normal" | "hard"
   score: number;
   matchesMade: number;
@@ -36,6 +37,26 @@ export async function saveGameScore(db: UserDrizzle, record: GameScoreRecord): P
     .onConflictDoNothing();
 }
 
+/** As what a game is stored: one of 60 seconds is no match for one of 120. */
+export const scoredMode = (mode: GameMode, duration: TimedDuration) =>
+  mode === "timed" ? `timed-${duration}` : mode;
+
+/**
+ * Until January 2027 a timed game was stored without its duration. Nearly all of those were played
+ * to the end, so the time it took tells which it was.
+ */
+function isMode(gameMode: string) {
+  const duration = TIMED_DURATIONS.find((seconds) => gameMode === `timed-${seconds}`);
+  if (!duration) return eq(gameScores.gameMode, gameMode);
+  const next = TIMED_DURATIONS[TIMED_DURATIONS.indexOf(duration) + 1] ?? Infinity;
+  const isOld = and(
+    eq(gameScores.gameMode, "timed"),
+    gte(gameScores.durationMs, duration * 1000),
+    next === Infinity ? undefined : lt(gameScores.durationMs, next * 1000),
+  );
+  return or(eq(gameScores.gameMode, gameMode), isOld);
+}
+
 /** Null without a game that had points. */
 export async function getHighScore(
   db: UserDrizzle,
@@ -51,7 +72,7 @@ export async function getHighScore(
       and(
         eq(gameScores.listId, listId),
         eq(gameScores.gameType, gameType),
-        eq(gameScores.gameMode, gameMode),
+        isMode(gameMode),
         eq(gameScores.speedPreset, speedPreset),
         gt(gameScores.score, 0),
       ),
