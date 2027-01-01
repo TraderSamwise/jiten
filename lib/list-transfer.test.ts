@@ -240,6 +240,154 @@ describe("parseListImport", () => {
   });
 });
 
+describe("progress in a file that was edited by hand", () => {
+  const AT = "2026-05-01T00:00:00.000Z";
+  const good = {
+    entryId: 1000,
+    due: AT,
+    stability: 2,
+    difficulty: 5,
+    elapsedDays: 0,
+    scheduledDays: 2,
+    reps: 3,
+    lapses: 0,
+    state: 2,
+    lastReview: AT,
+    frontMode: "kanji",
+    backMode: "english",
+    createdAt: AT,
+    updatedAt: AT,
+    reviewLogs: [],
+  };
+  const parse = (history: unknown) =>
+    parseListImport(JSON.stringify({ ...validExport(), studyHistory: history }));
+
+  test.each([
+    { due: "soon" },
+    { due: null },
+    { stability: null },
+    { stability: "big" },
+    { stability: -1 },
+    { difficulty: "x" },
+    { state: 9 },
+    { state: 1.5 },
+    { reps: -2 },
+    { lastReview: "yesterday" },
+    { entryId: "1000" },
+  ])("leaves out a card with %j, and counts it", (wrong) => {
+    const other = { ...good, entryId: 2000 };
+    const data = parse({ studyPosition: 1, srsCards: [{ ...good, ...wrong }, other, null] });
+    expect(data.studyHistory!.srsCards).toEqual([other]);
+    expect(data.unreadableCards).toBe(2);
+  });
+
+  test.each([
+    ["createdAt", [undefined, null, {}, "x"]],
+    ["updatedAt", [undefined]],
+    ["frontMode", [undefined, null, 5]],
+    ["backMode", [undefined, null, 5]],
+  ])("stores a card whose %s is missing or none", async (key, values) => {
+    for (const value of values) {
+      const data = parse({ studyPosition: 0, srsCards: [{ ...good, [key]: value }] });
+      expect(data.unreadableCards).toBe(0);
+      const db = createTestDb();
+      await importListToDb(db, data, true);
+      expect(await db.getAllAsync("SELECT front_mode, back_mode FROM srs_cards")).toEqual([
+        { front_mode: "kanji", back_mode: "english" },
+      ]);
+      db.close();
+    }
+  });
+
+  test("stores a date as the app writes it, or a session would not find the card", () => {
+    const log = { ...good, rating: 3, reviewedAt: "2026-05-01T09:00:00+09:00" };
+    const card = { ...good, due: "May 5, 2026 UTC", lastReview: "2026-05-01", reviewLogs: [log] };
+    const [read] = parse({ studyPosition: 0, srsCards: [card] }).studyHistory!.srsCards!;
+    expect(read.due).toBe("2026-05-05T00:00:00.000Z");
+    expect(read.lastReview).toBe("2026-05-01T00:00:00.000Z");
+    expect(read.reviewLogs[0].reviewedAt).toBe("2026-05-01T00:00:00.000Z");
+  });
+
+  test("takes days that a clock set back has made negative as none", () => {
+    const log = { ...good, rating: 3, reviewedAt: AT, elapsedDays: -2 };
+    const card = { ...good, elapsedDays: -1, reviewLogs: [log] };
+    const data = parse({ studyPosition: 0, srsCards: [card] });
+    expect(data.unreadableCards).toBe(0);
+    expect(data.studyHistory!.srsCards![0]).toMatchObject({
+      elapsedDays: 0,
+      reviewLogs: [{ elapsedDays: 0 }],
+    });
+  });
+
+  test("takes an empty kanji for none", () => {
+    const cards = [
+      { ...good, kanjiLiteral: "" },
+      { ...good, entryId: null, kanjiLiteral: "" },
+    ];
+    const data = parse({ studyPosition: 0, srsCards: cards });
+    expect(data.studyHistory!.srsCards).toEqual([good]);
+    expect(data.unreadableCards).toBe(1);
+  });
+
+  test("keeps a card whose reviews cannot be read, without them", async () => {
+    const log = { ...good, rating: 3, reviewedAt: AT };
+    for (const [reviewLogs, kept] of [
+      [5, 0],
+      [undefined, 0],
+      [[null, { ...log, rating: "good" }, { ...log, reviewedAt: "x" }, log], 1],
+    ] as const) {
+      const data = parse({ studyPosition: 0, srsCards: [{ ...good, reviewLogs }] });
+      const db = createTestDb();
+      await importListToDb(db, data, true);
+      expect(await db.getAllAsync("SELECT id FROM srs_cards")).toHaveLength(1);
+      expect(await db.getAllAsync("SELECT id FROM review_logs")).toHaveLength(kept);
+      db.close();
+    }
+  });
+
+  test.each([
+    [-3, 0],
+    [500, 2],
+    ["two", 0],
+    [{ a: 1 }, 0],
+    [1.5, 1],
+    [1, 1],
+  ])("takes the place %j as %i", async (studyPosition, place) => {
+    const db = createTestDb();
+    await importListToDb(db, parse({ studyPosition, srsCards: [good] }), true);
+    expect(await db.getAllAsync("SELECT study_position AS place FROM lists")).toEqual([{ place }]);
+    db.close();
+  });
+
+  test("does the same for simple SRS", () => {
+    const card = { entryId: 1000, stage: 1, n: 9000.5, interval: 2, relearning: 0, run: 0 };
+    const cards = [
+      card,
+      { ...card, entryId: 1, stage: "x" },
+      { ...card, entryId: 2, stage: 5 },
+      { ...card, entryId: 3, n: null },
+      { ...card, entryId: 4, interval: -4 },
+      { ...card, entryId: 5, run: "three" },
+    ];
+    const data = parseListImport(
+      JSON.stringify({ ...validExport(), simpleSrsData: { studyPosition: 0, cards } }),
+    );
+    expect(data.simpleSrsData!.cards).toEqual([card]);
+    expect(data.unreadableCards).toBe(5);
+  });
+
+  test.each(["srsCards", "cards"])("takes %s that is no list as no progress", (what) => {
+    const part = { studyPosition: 1, [what]: { a: 1 } };
+    const data = parseListImport(
+      JSON.stringify({
+        ...validExport(),
+        [what === "cards" ? "simpleSrsData" : "studyHistory"]: part,
+      }),
+    );
+    expect(data.studyHistory?.srsCards ?? data.simpleSrsData?.cards ?? []).toEqual([]);
+  });
+});
+
 describe("the new-card cap travels with a shared list", () => {
   test("exports it and imports it, so a shared list keeps its pace", async () => {
     const db = createTestDb();
@@ -424,22 +572,25 @@ describe("a list carried in a file", () => {
 
   test("a file from an older build, with a removed card too, gives one card a word", () => {
     const one = { entryId: 8, kanjiLiteral: undefined, addedAt: AT };
+    const schedule = { due: AT, stability: 2, difficulty: 5, elapsedDays: 0, scheduledDays: 2 };
+    const studied = { ...schedule, state: 2, lapses: 0, lastReview: AT };
+    const simple = { entryId: 8, stage: 0, n: 9000, interval: 0.3 };
     const file = {
       ...validExport({ entries: [one, one] }),
       studyHistory: {
         studyPosition: 0,
         srsCards: [
-          { entryId: 8, reps: 9 },
-          { entryId: 8, reps: 0 },
+          { ...studied, entryId: 8, reps: 9 },
+          { ...studied, entryId: 8, reps: 0 },
           null,
-          { entryId: 0, kanjiLiteral: "食", reps: 0 },
+          { ...studied, entryId: 0, kanjiLiteral: "食", reps: 0 },
         ],
       },
-      simpleSrsData: { studyPosition: 0, cards: [{ entryId: 8 }, { entryId: 8, stage: 1 }] },
+      simpleSrsData: { studyPosition: 0, cards: [simple, { ...simple, stage: 1 }] },
     };
     const read = parseListImport(JSON.stringify(file));
     expect(read.studyHistory!.srsCards!.map((c) => c.reps)).toEqual([9, 0]);
-    expect(read.simpleSrsData!.cards).toEqual([{ entryId: 8, stage: 1 }]);
+    expect(read.simpleSrsData!.cards).toEqual([{ ...simple, stage: 1 }]);
   });
 
   test("each import of one file gets a name of its own", async () => {

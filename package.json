@@ -47,7 +47,7 @@
     "check:tap-consistency": "npx tsx scripts/tap-consistency.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "postinstall": "patch-package && yarn build:webviews",
+    "postinstall": "node scripts/own-patched-files.mjs && patch-package && yarn build:webviews",
     "prepare": "husky",
     "build": "eas-release build testflight",
     "build:testflight": "eas-release build testflight",

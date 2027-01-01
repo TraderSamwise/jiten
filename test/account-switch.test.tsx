@@ -3619,6 +3619,29 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(h.hydrated).toContain(h.app.db);
   });
 
+  it("fills the stores afresh, though what a reset had put aside cannot be deleted", async () => {
+    await h.clouds.ben.db.runAsync("DELETE FROM lists");
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    const { recovery } = await import("@/db/phone-recovery");
+    const forget = vi.fn(() => {
+      throw new Error("no");
+    });
+    const { phone } = recovery;
+    recovery.phone = { ...phone!, forget };
+    h.hydrated = [];
+    h.reply!(true);
+    await pass(200);
+    expect(h.app.db).toBeTruthy();
+    expect(h.hydrated).toContain(h.app.db);
+    expect(forget).toHaveBeenCalledOnce();
+    recovery.phone = phone;
+  });
+
   it("asks again if declining cannot sign out", async () => {
     await start(platform);
     setUser("ann");
