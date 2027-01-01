@@ -1052,11 +1052,15 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   it.each([
     ["Use Cloud Data", "Merge"],
     ["Merge", "Use Cloud Data"],
+    ["Merge", "Sign Out, Change Nothing"],
+    ["Delete and Use Cloud Data", "Sign Out, Change Nothing"],
   ])("acts once on a first sign-in's choice tapped twice (%s, %s)", async (first, second) => {
     await start(platform);
     const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
+    const isToBeDeleted = first.startsWith("Delete");
+    if (isToBeDeleted) fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
     const buttons = [first, second].map((name) => screen.getByRole("button", { name }));
     // In one go, so that the second tap comes before the dialog has gone.
     act(() => buttons.forEach((button) => button.click()));
@@ -1065,7 +1069,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     const isKept = (await rows(h.device)).includes(`lists ${name}`);
-    expect(isKept).toBe(first === "Merge");
+    expect(isKept).toBe(!isToBeDeleted);
     expect(h.alerts).toEqual([]);
   });
 
@@ -3545,16 +3549,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
-    h.answer = false;
     fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
     await pass(3_000);
-    expect(h.questions).toEqual([expect.stringContaining("on this device are deleted")]);
+    screen.getByText(/on this device are deleted/);
     expect(await rows(h.device)).toEqual(inAll([name]));
-    expect(h.choice.visible).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByText(/on this device are deleted/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Merge" }));
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
-    expect(h.questions).toHaveLength(1);
+    expect(h.questions).toEqual([]);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
@@ -3886,6 +3890,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(3_000);
       expect([h.questions, h.choice.visible]).toEqual([[], true]);
       fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete and Use Cloud Data" }));
       await pass(60_000);
       expect(await getDataOwner(h.device)).toBe("new-ben");
       expect(await h.device.getAllAsync(`SELECT 1 FROM ${kept}`)).toEqual([]);

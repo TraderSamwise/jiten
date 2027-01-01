@@ -47,6 +47,8 @@ import type { Client } from "@libsql/client/web";
 
 /** What becomes of this device's data when the cloud has some too. */
 export type SyncChoice = "merge" | "use-cloud";
+/** To the same question after the first sign-in, which can also be left without an answer. */
+export type FirstSyncAnswer = SyncChoice | "sign-out";
 
 interface SyncContextType {
   syncStatus: "disabled" | "idle" | "syncing" | "error";
@@ -84,7 +86,7 @@ interface SyncContextType {
   switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
-  resolveFirstSyncChoice: (choice: SyncChoice) => void;
+  resolveFirstSyncChoice: (answer: FirstSyncAnswer) => void;
   /** What an answer to either question sets off, while the screens still have no database. */
   answering: "sign-out" | "prepare" | null;
 }
@@ -462,9 +464,10 @@ export function SyncProvider({
   );
 
   const resolveFirstSyncChoice = useCallback(
-    async (choice: SyncChoice) => {
+    async (choice: FirstSyncAnswer) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
+      if (choice === "sign-out") return resolveReconciliation(false);
       setAnswering("prepare");
       try {
         if (choice === "use-cloud") await requireCloud();
@@ -486,7 +489,7 @@ export function SyncProvider({
         setAnswering(null);
       }
     },
-    [userId, userDb, requireCloud],
+    [userId, userDb, requireCloud, resolveReconciliation],
   );
 
   const noteClock = useCallback(() => {

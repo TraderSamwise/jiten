@@ -300,17 +300,47 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await enter();
     await waitFor(() => expect(question()).toBe("Existing Local Data"));
     await press("Use Cloud Data");
-    await act(async () => h.asked[0].answer(false));
+    expect(question()).toBe("Delete the data on this device?");
+    await press("Back");
     expect(question()).toBe("Existing Local Data");
     await press("Use Cloud Data");
     const { execute } = h.cloud;
     h.cloud.execute = async (statement: any) => (await passed(200), execute(statement));
-    await act(async () => h.asked[1].answer(true));
+    await press("Delete and Use Cloud Data");
     expect(question()).toBe("One moment");
     expect(library()).toBeNull();
     h.cloud.execute = execute;
     await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
     expect(question()).toBeUndefined();
+  });
+
+  it.each([
+    ["the first question", []],
+    ["the second", ["Use Cloud Data"]],
+  ])("can be left at %s, with nothing deleted or sent", async (_, before) => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    for (const button of before) await press(button);
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => expect(h.user).toBeNull());
+    await waitFor(() => expect(library()).toBe("Library: from the phone"), LONG);
+    expect(question()).toBeUndefined();
+    expect(await getDataOwner(device)).toBeNull();
+    expect(await books(cloudDb)).toEqual(["from the cloud"]);
+  });
+
+  it("asks again, and says why, if the sign-out fails", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    h.canSignOut = false;
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => screen.getByText(/Could not sign out.*Please choose again/s), LONG);
+    expect(await books(device)).toEqual(["from the phone"]);
+    h.canSignOut = true;
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => expect(library()).toBe("Library: from the phone"), LONG);
   });
 
   it("asks again, and says why, if the cloud does not answer", async () => {
@@ -322,7 +352,7 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
       throw new Error("The cloud is closed.");
     };
     await press("Use Cloud Data");
-    await act(async () => h.asked[0].answer(true));
+    await press("Delete and Use Cloud Data");
     await waitFor(() => screen.getByText(/The cloud is closed.*Please choose again/s), LONG);
     // With nothing over it.
     expect(question()).toBe("Existing Local Data");
