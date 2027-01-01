@@ -4194,17 +4194,20 @@ that then loses to the single kanji. The page reads these places right.
 the name from where the kanji begin to the numeral, and nothing then begins inside it.
 
 - 中一の弟 has no name in front, and 鵜川庄三 and 平田森三 keep their given names: 川庄 and 田森 do not begin where the kanji do.
-- A word has to end in the numeral: 羽二重 stays in 黒羽二重. A name may have it in the middle, so 岡八郎, a person of the data, no longer hides 片岡 and 八郎 in 片岡八郎.
-- No name that begins or ends in a numeral is in front: 一城一兵 is two counts, and 五十 in 金五十銭 one number.
-- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. 保己一 is a given name, and stays.
+- The answer has to end in the numeral: 羽二重 stays in 黒羽二重, and the place 北九州 in 新北九州. Only a whole person of the data may have it in the middle, 岡八郎, who hid 片岡 and 八郎 in 片岡八郎. 安五郎 in 森安五郎 is a given name, and stays.
+- No name that begins or ends in a numeral is in front: 一城一兵 is two counts, and 五十 in 金五十銭 one number. 数 is no numeral here, or 旗本数名 and 正実数 lose 本数 and 実数.
+- **A name that the walk itself refuses does not count**, 前北 in 前北九州市: a tap on 北 was left without any answer.
+- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. The given name 三木三 hides 三木 no more where a count begins, 三木三人. 保己一 and 久仁一 stay.
 - **A numeral behind a person that the text proves does not touch it**: 関羽一人 and 柏軒七歳. But 鉄三郎 is the name in 子鉄三郎.
 
-Every name without a word of its own that stands alone in front of a numeral, 1,386 places in the books and Tatoeba, was tapped on each kanji. Both had the name in 647, and have it in 867. All 220 changes were read, and 216
-are better. Of 2,000 random taps, half of them beside a numeral, one changes, 一郎 in 田中一郎. A tap in front of a numeral asks 167 queries for 165 and takes no longer.
+Every name without a word of its own that stands alone in front of a numeral, and every surname in front of a given name that begins with one, 1,484 places in the books and Tatoeba, was tapped on each kanji. All of them had
+the name in 719, and have it in 935. All 216 changes were read, and 210 are better. Of 1,500 places where any kanji stand in front of a numeral 15 change, all of them such names, and of 2,400 random taps none. A tap in front of
+a numeral asks two queries more, of 165, and takes no longer. A reader who did not know which answer was which judged the 111 different ones of an earlier state: 104 were better after the change, three before, and four neither.
 
 **The reading that a count has on the page is the first on the card**: さんぞく for 三足, はっぽん for 八本 and じゅっかい for 十回, by the question the page asks (`isSaidAsCounted`). Of 1,254 counts in two kanji these three change.
 
-**Accepted:** 中平六年 and 隆安五年 are eras of China, and have the persons なかひら and たかやす; 河北 is かわきた, and 園中 そのなか. They were single kanji, and 中一.
+**Accepted:** 中平六年 and 隆安五年 are eras of China, and have the persons なかひら and たかやす; 河北 is かわきた, 園中 そのなか, and in Chinese lines 孤村 and 山沢 are people. They were single kanji, and 中一. 竹内数馬 has 内数, as before. 子鉄三 without 郎 has 子鉄 if the text has that three times.
+Where one kanji may be the surname, 森長七 and 西平八, the name that more people were seen with wins.
 
 **Rejected:** the **page's reading first for every count** that has it in its entry: 一箱 いっぱこ, 三尊 さんそん and 五色 ごしょく.
 

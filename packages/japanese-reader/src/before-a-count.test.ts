@@ -14,14 +14,19 @@ describe("the name in front of a number", () => {
     ["田中一人", "中一", 1, "田中"],
     ["その田中一人", "中一", 3, "田中"],
     ["諸葛亮一人", "亮一", 2, "諸葛亮"],
-    ["竹内数馬", "内数", 1, "竹内"],
+    ["田中１人", "中１", 1, "田中"],
   ])("in %s, which %s is cut out of", (text, matchedText, matchStart, name) => {
     expect(nameBeforeNumeral(text, { matchedText, matchStart })?.name).toBe(name);
   });
-  it("may be cut by a name with the numeral in it, but by no such word", () => {
-    const answer = { matchedText: "岡八郎", matchStart: 1, lookupKind: "name" } as const;
-    expect(nameBeforeNumeral("片岡八郎", answer)?.name).toBe("片岡");
-    expect(nameBeforeNumeral("片岡八郎", { ...answer, lookupKind: "word" })).toBeNull();
+  it("may be cut by a whole person with a numeral inside, but by no other name or word", () => {
+    const as = (nameType: string) => ({
+      matchedText: "岡八郎",
+      matchStart: 1,
+      nameMatches: [{ id: 1, kanji: "岡八郎", kana: "おかはちろう", nameType, translation: null }],
+    });
+    expect(nameBeforeNumeral("片岡八郎", as("person"))?.name).toBe("片岡");
+    expect(nameBeforeNumeral("片岡八郎", as("given"))).toBeNull();
+    expect(nameBeforeNumeral("片岡八郎", { ...as("person"), nameMatches: undefined })).toBeNull();
   });
   it.each([
     ["中一の弟", "中一", 0],
@@ -75,15 +80,19 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["田中一人が来た。", "田中", ["田中 たなか", "一人 (ひとり)"]],
     ["柳生一刀流の", "柳生", ["柳生 やぎゅう", "一刀 (いっとう)"]],
     ["足利一類の", "足利", ["足利 あしかが", "一類 (いちるい)"]],
-    ["竹内数馬の", "竹内", ["竹内 たけうち", "数馬 かずま"]],
+    ["田中１人が来た。", "田中", ["田中 たなか", "１人 (ひとり)"]],
     // 井上一 is a person of the data.
     ["井上一郎は", "井上", ["井上 いのうえ", "一郎 いちろう"]],
     // 岡八郎 is a person of the data.
     ["片岡八郎は", "片岡", ["片岡 かたおか", "八郎 はちろう"]],
+    // 三木三 is a given name.
+    ["三木三人が来た。", "三木", ["三木 みき", "三人 (さんにん)"]],
     // Proved by the text.
     ["関羽一人が来た。", "関羽", ["関羽 かんう", "一人 (ひとり)"]],
     ["曹操三人が来た。", "曹操", ["曹操 そうそう", "三人 (さんにん)"]],
     ["柏軒七歳、", "柏軒", ["柏軒 はくけん", "七歳 (ななさい)"]],
+    // 徳三 is seen today, and 玄徳 is not.
+    ["玄徳三人が来た。", "玄徳", ["玄徳 げんとく", "三人 (さんにん)"]],
   ])("has the name and the count, %s", async (line, name, expected) => {
     expect(await taps(line, name, 4)).toEqual(expected);
   });
@@ -94,6 +103,9 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["黒羽二重の", "黒羽", 4, ["黒羽 くろは", "羽二重 (はぶたえ)"]],
     ["保己一である。", "保己", 1, ["保己一 ほきいち"]],
     ["子鉄三郎は", "子鉄", 4, ["子 (し)", "鉄三郎 てつさぶろう"]],
+    // A given name, though people are called 久仁.
+    ["久仁一は", "久仁", 1, ["久仁一 くにいち"]],
+    ["森安五郎は", "森安", 4, ["森安 もりやす", "安五郎 やすごろう"]],
     ["甚六は笑う", "甚六", 2, ["甚六 (じんろく)"]],
     ["金五十銭で", "金五", 3, ["金 (かね)", "五十 (ごじゅう)"]],
     ["一城一兵も", "一城", 2, ["一 (いち)", "城 (じょう)"]],
@@ -102,6 +114,19 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
   ])("leaves what goes on with the numeral, %s", async (line, name, characters, expected) => {
     expect(await taps(line, name, characters)).toEqual(expected);
   });
+
+  it.each([
+    ["前北九州市長の", 1, "北九州 (きたきゅうしゅう)"],
+    ["憤然と、旗本数名、", 5, "本数 (ほんすう)"],
+    ["任意の正実数に", 4, "実数 (じっすう)"],
+    ["新関数を", 1, "関数 (かんすう)"],
+  ])(
+    "a word or place that only looks so keeps its answer, %s at %i",
+    async (line, at, expected) => {
+      const found = await autoLookupInText(line, at, wrap(raw[0]), wrap(raw[1]), () => line);
+      expect(show(found[0])).toBe(expected);
+    },
+  );
 
   it("is what a drag over the name has", async () => {
     for (const [name, suffix, expected] of [

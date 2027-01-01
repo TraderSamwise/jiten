@@ -3938,13 +3938,18 @@ async function isNameAcrossWords(
 }
 
 /**
- * Whether `name` is surname and given name of somebody nobody else was seen with, 鈴木一, and hides 鈴木: a number may begin
- * with its end. 保己一 is a given name, and stays whole.
+ * Whether `name` ends in a numeral that is not its own and hides the surname: 鈴木一, somebody nobody else was seen with,
+ * hides 鈴木, and 三木三 hides 三木 in 三木三人. The given names 保己一 and 久仁一 stay whole.
  */
-async function hidesSurname(name: string, extDb: ReaderSqlDb): Promise<boolean> {
+async function hidesSurname(
+  name: string,
+  start: number,
+  text: string,
+  extDb: ReaderSqlDb,
+): Promise<boolean> {
   if (!/^\p{Script=Han}{2,}[一二三四五六七八九十百千万]$/u.test(name)) return false;
   const [whole] = await lookupExactName(extDb, name);
-  if (whole?.nameType !== "person" || whole.freq) return false;
+  if (whole?.nameType !== "person" && !countAt(text, start + name.length - 1)) return false;
   const [surname] = await lookupExactName(extDb, name.slice(0, -1));
   return (surname?.freq ?? 0) > 0 && /surname/.test(surname.nameType ?? "");
 }
@@ -3962,6 +3967,10 @@ async function startsInsideName(
     if (!cut || !answer) continue;
     const [name] = await nameLookup(cut.name, extDb);
     if (name?.matchedText !== cut.name) continue;
+    // The walk refuses 前北 in 前北九州市 too, and a tap would be left without an answer.
+    const behindName = text.slice(cut.start);
+    if (await isNameCutOnPage(text.slice(0, cut.start), cut.name, behindName, dictDb, extDb))
+      continue;
     const seen = name.nameMatches?.[0]?.freq ?? 0;
     const [other] = await lookupExactName(extDb, answer.matchedText);
     const isMeant =
@@ -3997,7 +4006,7 @@ async function autoTapOnce(
           extDb,
           okuriganaStarts,
           async (name, start) =>
-            (await hidesSurname(name, extDb)) ||
+            (await hidesSurname(name, start, text, extDb)) ||
             (await isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb)),
         )
       : Promise.resolve([]),
