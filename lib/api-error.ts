@@ -5,6 +5,7 @@ interface ApiQuotaPayload {
   remaining?: unknown;
   resetAt?: unknown;
   cost?: unknown;
+  isNewAccount?: unknown;
 }
 
 export function formatQuotaReset(resetAtSeconds: number): string {
@@ -40,7 +41,10 @@ export function getApiErrorMessage(body: unknown, fallback: string): string {
   }
   if (payload.code === "quota_exceeded") {
     const quota = payload.quota as ApiQuotaPayload | undefined;
-    return `You have used up your AI for today. ${backAt(quota?.resetAt)} ${REST_WORKS}`;
+    const back = backAt(quota?.resetAt);
+    return quota?.isNewAccount === true
+      ? `You have used up today's AI for a new account. ${back} From your fourth day there is more. ${REST_WORKS}`
+      : `You have used up your AI for today. ${back} ${REST_WORKS}`;
   }
 
   return typeof payload.error === "string" ? payload.error : fallback;

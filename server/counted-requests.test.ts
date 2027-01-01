@@ -4,7 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("@clerk/backend", () => ({ verifyToken: async (sub: string) => ({ sub }) }));
+const clerk = vi.hoisted(() => ({
+  /** When an account was made, by its name. The others are old. */
+  madeAt: {} as Record<string, number>,
+  lookUps: 0,
+}));
+vi.mock("@clerk/backend", () => ({
+  verifyToken: async (sub: string) => ({ sub }),
+  createClerkClient: () => ({
+    users: {
+      getUser: async (id: string) => {
+        clerk.lookUps++;
+        if (Number.isNaN(clerk.madeAt[id])) throw new Error("busy");
+        return { createdAt: clerk.madeAt[id] ?? 0, publicMetadata: {} };
+      },
+    },
+  }),
+}));
 vi.mock("./lib/kanji-lore", () => ({
   glyphOriginFor: async () => null,
   crowdStoryFor: async () => null,
@@ -31,6 +47,7 @@ vi.mock("@libsql/client/web", () => ({
 }));
 
 import { allowUncountedAi, resetQuotaState } from "@/api/_shared/rate-limit";
+import { getApiErrorMessage } from "@/lib/api-error";
 import { AI_UNAVAILABLE } from "../lib/ai-errors";
 import { app } from "./app";
 
@@ -78,7 +95,9 @@ const ASK = {
   ai: (user: string) => post("/api/words/example-sentences", user, { word: "猫" }),
   token: (user: string) => post("/api/turso-token", user),
   proxy: (address: string) =>
-    app.request("/proxy/aozora/a.html", { headers: { "x-vercel-forwarded-for": address } }),
+    app.request("/proxy/aozora/cards/1/files/1_2.html", {
+      headers: { "x-vercel-forwarded-for": address },
+    }),
 };
 
 /** All at once, and how many got an answer. */
@@ -157,7 +176,7 @@ describe.each(AI_ROUTES)("%s, turned away by OpenAI", (path, body) => {
       expect.stringContaining("check your billing details"),
     );
     expect(spentToday()).toEqual([0, 0]);
-    expect(answer.headers.get("x-ratelimit-remaining")).toBe("200");
+    expect(answer.headers.get("x-ratelimit-remaining")).toBe("100");
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
@@ -263,18 +282,18 @@ it("says the same if the charge cannot be given back", async () => {
     return Response.json({ error: { code: "credit_balance_exhausted" } }, { status: 429 });
   });
   const answer = await ASK.ai("ann");
-  expect([answer.status, answer.headers.get("x-ratelimit-remaining")]).toEqual([503, "199"]);
+  expect([answer.status, answer.headers.get("x-ratelimit-remaining")]).toEqual([503, "99"]);
   expect(await answer.json()).toMatchObject({ code: "ai_unavailable" });
 });
 
-it("gives a user a tenth of the day's AI, and everybody together no more than the whole", async () => {
+it("gives a user a twentieth of the day's AI, and everybody together no more than the whole", async () => {
   const spend = async (user: string) => {
     let answered = 0;
-    for (let minute = 0; minute < 6; minute++, wait(60))
+    for (let minute = 0; minute < 3; minute++, wait(60))
       answered += await many(40, () => ASK.ai(user));
     return answered;
   };
-  for (let i = 0; i < 10; i++) expect(await spend(`user ${i}`)).toBe(200);
+  for (let i = 0; i < 20; i++) expect(await spend(`user ${i}`)).toBe(100);
   const own = await ASK.ai("user 0");
   const shared = await ASK.ai("another");
   const left = String((Date.UTC(2026, 0, 2) - Date.now()) / 1000);
@@ -282,6 +301,65 @@ it("gives a user a tenth of the day's AI, and everybody together no more than th
     expect([answer.status, answer.headers.get("retry-after")]).toEqual([429, left]);
   expect(await own.json()).toMatchObject({ code: "quota_exceeded" });
   expect(await shared.json()).toMatchObject({ code: "global_quota_exceeded" });
+});
+
+describe("an account in its first three days", () => {
+  const DAY = 86_400;
+  const spend = async (user: string) => {
+    const answered = (await many(40, () => ASK.ai(user))) as number;
+    wait(60);
+    return answered + (await many(40, () => ASK.ai(user)));
+  };
+  const left = async (user: string) =>
+    Number((await ASK.ai(user)).headers.get("x-ratelimit-remaining"));
+
+  it("has 30 units a day, by the days of UTC, and then as many as the others", async () => {
+    // Made half a day before, at the beginning of the day.
+    clerk.madeAt.new1 = Date.UTC(2026, 0, 1);
+    for (let day = 1; day <= 3; day++) {
+      expect(await spend("new1")).toBe(30);
+      wait(DAY);
+    }
+    expect(await left("new1")).toBe(99);
+  });
+
+  it("has its three days from the day of the sign-up, however late that was", async () => {
+    clerk.madeAt.new2 = Date.UTC(2025, 11, 29, 23, 59);
+    expect(await left("new2")).toBe(99);
+    clerk.madeAt.new3 = Date.UTC(2025, 11, 30, 0, 1);
+    expect(await left("new3")).toBe(29);
+  });
+
+  it("is told that its limit is that of a new account", async () => {
+    clerk.madeAt.new4 = Date.now();
+    await spend("new4");
+    wait(60);
+    const answer = await ASK.ai("new4");
+    const body = await answer.json();
+    expect(body).toMatchObject({
+      code: "quota_exceeded",
+      quota: { limit: 30, isNewAccount: true },
+    });
+    expect(getApiErrorMessage(body, "")).toMatch(
+      /^You have used up today's AI for a new account\. It is back on .+\. From your fourth day there is more\. Everything else works as usual\.$/,
+    );
+  });
+
+  it("never has more than the others", async () => {
+    vi.stubEnv("AI_DAILY_QUOTA", "10");
+    clerk.madeAt.new5 = Date.now();
+    expect(await left("new5")).toBe(9);
+  });
+
+  it("is asked about once, and has the usual limit while Clerk does not answer", async () => {
+    clerk.lookUps = 0;
+    clerk.madeAt.new6 = Number.NaN;
+    expect(await left("new6")).toBe(99);
+    clerk.madeAt.new6 = Date.now();
+    expect(await left("new6")).toBe(28);
+    await many(5, () => ASK.ai("new6"));
+    expect(clerk.lookUps).toBe(2);
+  });
 });
 
 describe("a request that the limit of all refuses", () => {

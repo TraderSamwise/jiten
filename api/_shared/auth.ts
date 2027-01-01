@@ -39,23 +39,45 @@ export interface VerifiedApiUser {
   userId: string;
 }
 
-// Verify a bare Clerk session token (no transport assumptions) — the req/res-free
-// core shared by the Vercel handlers and the Hono auth middleware.
+/** Clerk's reasons that a `CLERK_JWT_KEY` gives too if it is not the key that Clerk signs with now. */
+const MAYBE_THE_KEY: unknown[] = [
+  TokenVerificationErrorReason.TokenInvalidSignature,
+  TokenVerificationErrorReason.TokenVerificationFailed,
+  TokenVerificationErrorReason.LocalJWKMissing,
+  TokenVerificationErrorReason.JWKFailedToResolve,
+];
+
+function refusalOf(err: unknown, token: string): ApiError {
+  console.error("[api-auth] Token verification failed:", err);
+  return isTokenRefused(err, token)
+    ? new ApiError(401, "Your sign-in is no longer valid. Sign in again.")
+    : new ApiError(503, "Could not check your sign-in. Try again in a moment.");
+}
+
+/**
+ * Verify a bare Clerk session token, without assumptions on how it came: the core shared by the Vercel handlers and the
+ * Hono middleware. With Clerk's public key in `CLERK_JWT_KEY` that needs no request to Clerk.
+ */
 export async function verifyClerkToken(token: string): Promise<VerifiedApiUser> {
-  const clerkSecretKey = process.env.CLERK_SECRET_KEY;
-  if (!clerkSecretKey) {
+  const jwtKey = process.env.CLERK_JWT_KEY?.trim();
+  if (jwtKey) {
+    try {
+      return { userId: (await verifyToken(token, { jwtKey })).sub };
+    } catch (err) {
+      const { reason } = err as { reason?: unknown };
+      if (!MAYBE_THE_KEY.includes(reason)) throw refusalOf(err, token);
+      console.warn("[api-auth] Not signed with CLERK_JWT_KEY, asking Clerk:", reason);
+    }
+  }
+
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  if (!secretKey) {
     console.error("[api-auth] Missing CLERK_SECRET_KEY");
     throw new ApiError(500, "Something went wrong on our side. Please try again later.");
   }
-
   try {
-    const payload = await verifyToken(token, { secretKey: clerkSecretKey });
-    return { userId: payload.sub };
+    return { userId: (await verifyToken(token, { secretKey })).sub };
   } catch (err) {
-    console.error("[api-auth] Token verification failed:", err);
-    if (isTokenRefused(err, token)) {
-      throw new ApiError(401, "Your sign-in is no longer valid. Sign in again.");
-    }
-    throw new ApiError(503, "Could not check your sign-in. Try again in a moment.");
+    throw refusalOf(err, token);
   }
 }

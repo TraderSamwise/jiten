@@ -1,7 +1,7 @@
 /** Clerk's own check of a session token. Only the network under it is faked. */
 import { generateKeyPairSync, sign } from "node:crypto";
 
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { verifyClerkToken } from "./auth";
 
@@ -85,4 +85,41 @@ test("a session with another signature has to be signed in again", async () => {
 test("a session that has expired has to be signed in again", async () => {
   expect(await check(token(-30), keyOfThisToken)).toMatchObject({ status: 401 });
   expect(reasonLogged()).toBe("token-expired");
+});
+
+describe("with Clerk's public key in the settings", () => {
+  const pemOf = (key: typeof publicKey) => key.export({ type: "spki", format: "pem" }).toString();
+  const noRequest = () => expect.unreachable();
+
+  test.each([
+    ["as it is", (pem: string) => pem],
+    ["in one line", (pem: string) => pem.replace(/\n/g, "")],
+    ["with a line break too many", (pem: string) => `\n${pem}\n\n`],
+  ])("a session is accepted without a request, the key %s", async (_, written) => {
+    vi.stubEnv("CLERK_JWT_KEY", written(pemOf(publicKey)));
+    vi.stubEnv("CLERK_SECRET_KEY", "");
+    expect(await check(token(120), noRequest)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["has expired", () => token(-30)],
+    ["is not a token", () => "token"],
+  ])("one that %s is refused without a request", async (_, sessionToken) => {
+    vi.stubEnv("CLERK_JWT_KEY", pemOf(publicKey));
+    expect(await check(sessionToken(), noRequest)).toMatchObject({ status: 401 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["is another", () => pemOf(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey)],
+    ["is none", () => "not a key"],
+  ])("if the key %s, Clerk is asked as without it", async (_, key) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("CLERK_JWT_KEY", key());
+    expect(await check(token(120), keyOfThisToken)).toBeNull();
+    expect(fetch).toHaveBeenCalled();
+    const forged = token(120).replace(/[^.]+$/, "c2ln");
+    expect(await check(forged, keyOfThisToken)).toMatchObject({ status: 401 });
+  });
 });
