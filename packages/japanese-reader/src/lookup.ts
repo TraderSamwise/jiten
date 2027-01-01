@@ -1519,10 +1519,27 @@ async function inOrderOfUse(
   );
 }
 
-/**
- * The candidates of a span as they are to be asked at its place. 通った is 通る and 通う, and 行った 行く and 行う: where
- * `readingInPlace` has the reading, its verb is the first of them.
- */
+/** The verb that `readingInPlace` has for the form `written`, 通う for 通った. None where a noun is read so, 雨降り. */
+async function verbReadSo(
+  candidates: TapCandidate[],
+  written: string,
+  before: string,
+  behind: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate | null> {
+  const reading = readingInPlace(written, before, behind);
+  const isSo = (entry: ReaderDictEntry) => readsKanjiSo(entry, written[0], reading!);
+  if (!reading || (await lookupOnce(written)).some(isSo)) return null;
+  for (const candidate of candidates) {
+    if (candidate.reasons.length === 0) continue;
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entryAdmitsTapInflection(candidate, entry) && isSo(entry)))
+      return candidate;
+  }
+  return null;
+}
+
+/** The candidates of a span as they are to be asked at its place: 行く before 行う for 行った, or as `verbReadSo` has it. */
 async function candidatesHere(
   candidates: TapCandidate[],
   before: string,
@@ -1532,22 +1549,18 @@ async function candidatesHere(
   const kept = await withoutNouns(candidates, before, onPage, lookupOnce);
   const ordered = await inOrderOfUse(kept, lookupOnce);
   const written = candidates[0]?.word ?? "";
-  const reading = readingInPlace(written, before, onPage.slice(written.length));
-  const verb = ordered.findIndex(({ reasons }) => reasons.length > 0);
-  if (!reading || verb < 0) return ordered;
-  for (const candidate of ordered.slice(verb)) {
-    if (candidate.reasons.length === 0) continue;
-    const entries = await lookupOnce(candidate.word);
-    const isMeant = entries.some(
-      (entry) =>
-        entryAdmitsTapInflection(candidate, entry) && readsKanjiSo(entry, written[0], reading),
-    );
-    if (isMeant) {
-      const others = ordered.filter((other) => other !== candidate);
-      return [...others.slice(0, verb), candidate, ...others.slice(verb)];
-    }
-  }
-  return ordered;
+  const meant = await verbReadSo(
+    ordered,
+    written,
+    before,
+    onPage.slice(written.length),
+    lookupOnce,
+  );
+  if (!meant) return ordered;
+  const others = ordered.filter((other) => other !== meant);
+  const verb = others.findIndex(({ reasons }) => reasons.length > 0);
+  const at = verb < 0 ? others.length : verb;
+  return [...others.slice(0, at), meant, ...others.slice(at)];
 }
 
 /** する and what stands for it in a form: できる, される and させる are entries of their own. */
@@ -3797,11 +3810,18 @@ async function longestFromTap(
             isFrontOfLongerCount(text, start, start + len, counterHints)
               ? 0
               : scoreCounterHint(result, counterHints.get(substr)));
-          if (asWritten && !hasKanji(substr)) {
+          if (asWritten) {
             const before = text.slice(0, start);
-            const rather =
-              formOf === null &&
-              (await findInflectedRather(sortedEntries[0], candidates, substr, before, lookupOnce));
+            const rather = hasKanji(substr)
+              ? await verbReadSo(candidates, substr, before, text.slice(start + len), lookupOnce)
+              : formOf === null &&
+                (await findInflectedRather(
+                  sortedEntries[0],
+                  candidates,
+                  substr,
+                  before,
+                  lookupOnce,
+                ));
             if (rather) {
               meant = { candidate: rather, score };
               continue;

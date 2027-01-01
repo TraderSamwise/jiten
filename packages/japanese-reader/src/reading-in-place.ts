@@ -83,7 +83,7 @@ const BIG_IN_JAPANESE = oneOf(`
   淀 槻 窪 津 倉 林 森[^林] 峰 島 橋 滝 磯 淵 出 炊 己 丹波 妻 伝馬 馬 館 高 平 在家 熊 内 西 鯛 立 板 [^一-鿿]`);
 /** お before these, where ご is usual before two kanji. */
 const POLITE_IN_JAPANESE = oneOf(`
-  返事 電話 食事 勉強 時間 天気 洋服 料理 掃除 洗濯 手紙 世話 弁当 菓子 役人 役所 役目 医者 座敷 屋敷 稽古 散歩 化粧 元気 愛想 部屋 嬢
+  返事 提灯 電話 食事 勉強 時間 天気 洋服 料理 掃除 洗濯 手紙 世話 弁当 菓子 役人 役所 役目 医者 座敷 屋敷 稽古 散歩 化粧 元気 愛想 部屋 嬢
   正月 上品 上手 道具 中元 歳暮 節句 座 客 茶 礼 宅 膳 盆 経 札 肉 野菜 豆腐 風呂 月見 花見 相撲 土産 見舞 仕事 仕置 仕立 支度 仲間
   互 隣 子 父 母 兄 姉 様 坊 寺 宮 神 酒 金 湯 辞儀 約束 辛抱 行列 給仕 粗末 達者 大事 大切 大名 代官 殿 遊 目 手 身 前 居 内 家 心
   女中 名前 住居 鉢 若 国 里 杯 盃 口 顔 耳 足 腰 腹 乳 墓 城 蔵 庭 船 馬 駕籠 株 鷹 旗 姫 婆 爺 勝手 台所 人 年 昼 晩 朝 夜 米 餅 汁
@@ -170,6 +170,7 @@ const RULES: Record<string, Rule[]> = {
       before: /[^れみきしちりびけ]$|^$/,
       notBefore: /(?:念が|気に)$/,
     },
+    { reading: "はい", text: /^入り、/, before: /[にへ]$/, notBefore: /(?:気|堂|悦|[鬼神技])に$/ },
   ],
   出: [{ reading: "で", text: /^出(?:で(?:あ|す|し|は|、)|だ|の(?:人|者|女|男))/, before: /の$/ }],
   // のち is what the dictionary has first.
@@ -233,7 +234,7 @@ const RULES: Record<string, Rule[]> = {
     },
   ],
   形: [{ reading: "かたち", text: /^形[をが]/, before: /[ぁ-ん、]$/ }],
-  間: [{ reading: "ま", text: /^間/, before: /あっ?と(?:いう|言う|云う)$/ }],
+  間: [{ reading: "ま", text: /^間/, before: /[あア][っッ]?と(?:いう|言う|云う)$/ }],
   空: [
     { reading: "から", text: new RegExp(`^空の[^。、]{0,3}${HOLDS}`) },
     {
