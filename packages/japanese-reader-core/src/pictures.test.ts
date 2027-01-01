@@ -16,12 +16,24 @@ describe("the note on a picture", () => {
     ["［＃「第一図」のキャプション付きの図（fig3.png）入る］", "第一図"],
     ["［＃家系図入る］", "家系図"],
     ["［＃図入る］", ""],
+    ["［＃図１入る］", "図１"],
+    ["［＃挿画入る］", ""],
+    ["［＃挿絵(fig1.png)入る］", ""],
+    ["［＃挿絵（ＦＩＧ１．ＰＮＧ）入る］", ""],
+    ["［＃地図（fig1.svg）、入る］", "地図"],
+    ["［＃挿絵（fig1.png）］", ""],
+    [
+      "［＃「※［＃「口＋它」、第3水準1-14-88］の図」のキャプション付きの図（fig.png）入る］",
+      "咜の図",
+    ],
+    ["［＃「鼻《はな》の図」のキャプション付きの図（fig.png）入る］", "鼻の図"],
   ])("%s says %j", (note, words) => expect(pictureIn(note)).toBe(words));
 
   it.each([
     "［＃３字下げ］",
     "［＃「一」が入る］",
     "［＃ここに空白入る］",
+    "［＃この行、底本では図入る］",
     "［＃改ページ］",
     undefined,
   ])("%s is on no picture", (note) => expect(pictureIn(note)).toBeNull());
@@ -44,6 +56,13 @@ describe("a book of a file", () => {
     expect(html).toContain(
       'data-words="[picture: &quot;&gt;&lt;b onclick=&quot;x&quot;&gt;&amp;の図]"',
     );
+  });
+
+  it("sets it in with the block that it is in", () => {
+    const html = show(
+      `［＃ここから２字下げ］\n中。\n${PICTURE}\n中。\n［＃ここで字下げ終わり］\n外。`,
+    );
+    expect(html).toMatch(/<p><span style="[^"]*margin-inline-start[^"]*"><span class="picture"/);
   });
 
   const P = "［＃挿絵（fig1.png）入る］";
@@ -109,6 +128,57 @@ describe("a download", () => {
       expect(wordsOn(html)).toEqual([words, words]);
       expect(html).toContain("margin-inline-start");
       expect(model.totalChars).toBe(parseStoredBook("aozora", PAGE("", "猫")).totalChars);
+    }
+  });
+
+  const LAID_OUT =
+    '<div class="jisage_2" style="margin-left: 2em">\r\n名前はまだ無い。<br />\r\n</div>\r\n<em class="sesame_dot">どこ</em>で生れた。';
+  const NOTE = '<span class="notes">［＃「犬」はママ］</span>';
+  const PIC = "[picture: 鼻の略図]";
+  it.each([
+    ["a wide blank before it", `　${IMG}`, [PIC]],
+    ["a blank before it", ` ${IMG}`, [PIC]],
+    ["a hard blank before it", `&nbsp;${IMG}`, [PIC]],
+    ["a blank after it", `${IMG}　`, [PIC]],
+    ["another beside it", `${IMG}　${IMG}`, [PIC, PIC]],
+    ["a block of its own", `<div class="illustration">\r\n  ${IMG}\r\n</div>`, [PIC]],
+    ["text before it", `図は${IMG}`, [PIC]],
+  ])("keeps layout and length with %s", (_, pictures, words) => {
+    for (const note of ["", NOTE]) {
+      const around = (middle: string) =>
+        `　吾輩は犬${note}である。<br />\r\n${middle}<br />\r\n${LAID_OUT}`;
+      const model = parseStoredBook("aozora", around(pictures));
+      const html = bookTextToHtml(model.rawText, "aozora");
+      expect(wordsOn(html)).toEqual(words);
+      expect(html).toContain("margin-inline-start");
+      expect(html).toContain('class="bouten">どこ');
+      const without = parseStoredBook("aozora", around(pictures.replaceAll(IMG, "")));
+      expect(model.totalChars).toBe(without.totalChars);
+    }
+  });
+
+  it.each([
+    ["first", (text: string) => `${IMG}<br />\r\n${text}`],
+    ["first, on the line of the text", (text: string) => `${IMG}${text}`],
+    ["last, after a blank", (text: string) => `${text}　<br />\r\n${IMG}`],
+    ["last, on the line of the text", (text: string) => `${text}　${IMG}`],
+  ])("keeps layout and length with a picture that comes %s", (_, place) => {
+    const text = `　吾輩は犬${NOTE}である。<br />\r\n${LAID_OUT}`;
+    const raw = place(text);
+    const model = parseStoredBook("aozora", raw);
+    const html = bookTextToHtml(model.rawText, "aozora");
+    expect(wordsOn(html)).toEqual([PIC]);
+    expect(html).toContain("margin-inline-start");
+    expect(model.totalChars).toBe(parseStoredBook("aozora", raw.replace(IMG, "")).totalChars);
+  });
+
+  it("has a gaiji in the words, and no break of a line", () => {
+    const alt = "※(「口＋它」、第3水準1-14-88)の\r\n略図";
+    const img = `<img class="illustration" src="a.png" alt="${alt}" />`;
+    for (const word of ["猫", "<ruby><rb>猫</rb><rt>ねこ</rt></ruby>"]) {
+      const { rawText, format } = parseStoredBook("aozora", PAGE(img, word));
+      const html = format === "html" ? rawText : bookTextToHtml(rawText, "aozora");
+      expect(wordsOn(html)).toEqual(Array(2).fill("[picture: 咜の 略図]"));
     }
   });
 

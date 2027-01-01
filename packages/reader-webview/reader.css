@@ -103,7 +103,8 @@ p.o-midashi ruby rt {
 
 /* Nothing may make a line wider than the others, or the lines after it are off the page grid. */
 #page sub,
-#page sup {
+#page sup,
+#page .picture::after {
   line-height: 0;
 }
 

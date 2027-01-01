@@ -5,6 +5,7 @@ import {
   noteFormatting,
   showAozoraMarkup,
   stripAozoraBoilerplate,
+  trimBesidePictures,
 } from "./aozora-parser";
 import {
   hasReadings,
@@ -163,16 +164,29 @@ function textShown({ rawText, format, lines }: TextModel): string {
 }
 
 /**
- * A download that is shown as text, with notes on its layout. They are no part of what is
- * shown, so where they would change that, as before a 《 or after a ※, the text goes without.
+ * A download that is shown as text, with notes on its layout and its pictures. They are no part of
+ * what is shown, so where they would change that, as before a 《 or after a ※, the text goes without.
  */
 function withLayout(model: TextModel, rawContent: string): TextModel {
-  const noted = noteFormatting(rawContent);
-  if (noted === rawContent) return model;
-  const text = aozoraXhtmlToText(noted);
   const isCut = isStripped("aozora", rawContent, model.format as TextFormat);
-  const shown = parseBookContent(isCut ? stripAozoraBoilerplate(text) : text, "aozora");
-  return textShown(shown) === textShown(model) ? shown : model;
+  const words = textShown(model);
+  const without = noteFormatting(rawContent, { pictures: false });
+  const noted = noteFormatting(rawContent);
+  const isSame = (shown: TextModel) => textShown(shown) === words;
+  const read = (xhtml: string, trim = (text: string) => text) => {
+    const text = aozoraXhtmlToText(xhtml);
+    return parseBookContent(isCut ? trim(stripAozoraBoilerplate(text)) : text, "aozora");
+  };
+  // A picture must not cost the book its layout.
+  const ways = [
+    ...(noted === without ? [] : [() => read(noted), () => read(noted, trimBesidePictures)]),
+    ...(without === rawContent ? [] : [() => read(without)]),
+  ];
+  for (const way of ways) {
+    const shown = way();
+    if (isSame(shown)) return shown;
+  }
+  return model;
 }
 
 /** The text of a book as it is stored, in the form its places are counted in. */

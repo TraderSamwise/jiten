@@ -74,19 +74,51 @@ function pictureHtml(description: string): string {
   return `<span class="picture" role="img" aria-label="${words}" data-words="[${words}]"></span>`;
 }
 
-const altOf = (img: string) => describedPicture(/\balt="([^"]*)"/i.exec(img)?.[1] ?? "");
-/** After `replaceGaiji`, or in a text that says so itself, these are all pictures. */
+/** Of an `<img>`, as HTML. A gaiji in it is written as in the `alt` of its own picture. */
+function altOf(img: string): string {
+  const alt = /\balt="([^"]*)"/i.exec(img)?.[1] ?? "";
+  const noted = alt.replace(/\s+/g, " ").replace(/※[(（]([^()（）]*)[)）]/g, "※［＃$1］");
+  return describedPicture(noted);
+}
+/** All but the gaiji, which are pictures in a download too. */
 const PICTURES = /<img\b(?![^>]*\bclass="gaiji")[^>]*>/gi;
+const NOTED_PICTURE = "［＃[^［］]*（picture\\.png）入る］";
 
 /** Each picture of a download also as the note that Aozora's text has for it. */
-const notePictures = (xhtml: string) =>
-  xhtml.replace(PICTURES, (img) => {
-    // A bracket of its own could end the note too early.
-    const words = altOf(img)
-      .replace(/[［］「」（）]/g, " ")
-      .trim();
-    return `${img}［＃${words || "挿絵"}（picture.png）入る］`;
-  });
+function notePictures(xhtml: string): string {
+  const noteIn = (html: string) =>
+    html.replace(PICTURES, (img) => {
+      // A bracket of its own could end the note too early.
+      const words = altOf(img)
+        .replace(/[［］「」（）]/g, " ")
+        .trim();
+      return `${img}［＃${words || "挿絵"}（picture.png）入る］`;
+    });
+  return xhtml
+    .split(LINES)
+    .map((line) => {
+      if (line.search(PICTURES) < 0) return line;
+      // A line without text is not counted. With a note it is, and so would be its blanks.
+      const isBlank = aozoraXhtmlToText(line).trim() === "";
+      return noteIn(isBlank ? (line.match(/<[^<>]*>/g) ?? []).join("") : line);
+    })
+    .join("");
+}
+
+/**
+ * A book loses the blanks that it begins and ends with. Where a picture comes before or after them,
+ * they go here.
+ */
+export function trimBesidePictures(text: string): string {
+  const lines = text.split("\n");
+  const shown = lines.map((line) => textOf(readLine(line, "aozora")).trim() !== "");
+  const [first, last] = [shown.indexOf(true), shown.lastIndexOf(true)];
+  if (first < 0) return text;
+  const pictures = `((?:${NOTED_PICTURE})+)`;
+  lines[first] = lines[first].trimStart().replace(new RegExp(`^${pictures}\\s+`), "$1");
+  lines[last] = lines[last].trimEnd().replace(new RegExp(`\\s+${pictures}$`), "$1");
+  return lines.join("\n");
+}
 
 /** Every kind of emphasis dot, which are all shown as the one. In capitals before 2010. */
 const DOT_NAMES =
@@ -214,8 +246,11 @@ export function noteBlockLines(text: string): string {
     }
     return part;
   };
-  const isBlank = (line: string) =>
-    (open.size > 0 || line.includes("［＃ここ")) && textOf(readLine(line, "aozora")).trim() === "";
+  const isBlank = (line: string) => {
+    if (open.size === 0 && !line.includes("［＃ここ")) return false;
+    const pieces = readLine(line, "aozora");
+    return textOf(pieces).trim() === "" && !pieces.some(({ note }) => pictureIn(note) !== null);
+  };
   const lead = /^(?:\s*［＃ここ(?:から|で)[^［］\n]*］)*/;
   return noteLines(text.split("\n"), {
     lead,
@@ -225,10 +260,11 @@ export function noteBlockLines(text: string): string {
   }).join("\n");
 }
 
-/** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
-export function noteFormatting(xhtml: string): string {
+/** A download with what we show of its layout and its pictures also in the notes that Aozora's own text has for it. */
+export function noteFormatting(xhtml: string, { pictures = true } = {}): string {
   const inLines = xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "));
-  return noteBlocks(notePictures(noteEmphasis(inLines)));
+  const noted = noteEmphasis(inLines);
+  return noteBlocks(pictures ? notePictures(noted) : noted);
 }
 
 const LINE_BREAKS = /<br\b[^>]*>/gi;
