@@ -167,14 +167,19 @@ function listen() {
 /** A request that arrives late can bring back a session that no device fetches any more. */
 const IS_SHOWN = `started_at > COALESCE(
   (SELECT value FROM sync_meta WHERE key = 'sessions_cleared_until'), '')`;
+const inList = (id: string) => `SELECT lists.name, word.entry_id, reps FROM lists
+  LEFT JOIN list_entries word ON word.list_id = lists.id AND word.deleted_at IS NULL
+  LEFT JOIN srs_cards card ON card.list_id = lists.id AND card.entry_id = word.entry_id
+    AND card.deleted_at IS NULL
+  WHERE lists.id = '${id}' AND lists.deleted_at IS NULL ORDER BY 2`;
 const CONTENTS = {
   notes: "SELECT literal, mnemonic, updated_at, deleted_at FROM user_kanji_notes ORDER BY 1",
   sessions: `SELECT id FROM practice_sessions WHERE ${IS_SHOWN} ORDER BY 1`,
-  recovered: `SELECT lists.name, entry_id FROM lists LEFT JOIN list_entries ON list_id = lists.id
-    AND list_entries.deleted_at IS NULL WHERE lists.id = 'own' ORDER BY 2`,
+  real: inList("own"),
+  recovered: inList("recovered-own"),
   books: `SELECT id, raw_content, updated_at, deleted_at FROM books WHERE is_default = 0 ORDER BY 1`,
 };
-const count = { lost: 0, copies: 0, failed: 0 };
+const count = { lost: 0, copies: 0, failed: 0, deleted: 0 };
 
 const BOOK = "the-book";
 const WORDS = Array.from({ length: 60 }, (_, i) => i + 1);
@@ -303,16 +308,26 @@ async function runOnce(run: Run): Promise<Problems> {
      VALUES (?, 'The book', 1, 'its text', ?, ?)`,
     [BOOK, start, start],
   );
-  // A list of which the first or the second device restores a damaged file, with only its words. In
-  // two of three runs the cloud has the real one, and else the other device alone, until it compares. In one
-  // of four the recovered list is deleted at once. The real one has to be everywhere in the end.
+  // A list of which the first or the second device restores a damaged file, with only its words and
+  // older cards. In two of three runs the cloud has the real one, and else the other device alone,
+  // until it compares. In three of four runs some device deletes the recovered list, if it has it by
+  // then. The real one has to be whole everywhere in the end.
   const [damaged, intact] = seed % 2 ? [0, 1] : [1, 0];
   const isInCloud = seed % 3 > 0;
   const restoredAt = 5 + (seed % 20);
+  const atDeletion = diceFrom(seed + 2e6);
+  const deletedAt = restoredAt + atDeletion(12);
+  const deletedBy = atDeletion(4);
   const ownWords = [1, 2, 3, 4, 5].map((entry_id) => ({
     ...{ id: `own-${entry_id}`, list_id: "own", entry_id, added_at: start },
     ...{ position: entry_id, updated_at: start, deleted_at: null },
   }));
+  const cardsWith = (reps: number, updated_at: string) =>
+    ownWords.map(({ entry_id }) => ({
+      ...{ id: `card-${entry_id}`, list_id: "own", entry_id, due: start, state: 2 },
+      ...{ stability: 1, difficulty: 1, elapsed_days: 0, scheduled_days: 1, lapses: 0, reps },
+      ...{ created_at: start, updated_at, deleted_at: null },
+    }));
   const addOwnList = async (db: WrappedUserDb) => {
     await db.runAsync(
       `INSERT INTO lists (id, name, created_at, updated_at) VALUES ('own', 'My list', ?, ?)`,
@@ -323,6 +338,12 @@ async function runOnce(run: Run): Promise<Problems> {
         `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
          VALUES (?, 'own', ?, ?, ?, ?)`,
         [id, entry_id, start, position, start],
+      );
+    for (const card of cardsWith(9, new TestDate().toISOString()))
+      await db.runAsync(
+        `INSERT INTO srs_cards (${Object.keys(card)})
+         VALUES (${Object.keys(card).map(() => "?")})`,
+        Object.values(card),
       );
   };
   if (isInCloud) await addOwnList(devices[intact].db);
@@ -400,12 +421,19 @@ async function runOnce(run: Run): Promise<Problems> {
     if (step === restoredAt) {
       const { db: own, engine, name } = devices[damaged];
       await sync(devices[damaged], true); // as the settings do
+      await own.runAsync("DELETE FROM srs_cards WHERE list_id = 'own'");
       await own.runAsync("DELETE FROM lists WHERE id = 'own'");
-      const file = { version: 1, tables: { list_entries: ownWords } };
+      const srs_cards = cardsWith(2, start);
+      const file = { version: 1, tables: { list_entries: ownWords, srs_cards } };
       await engine.importBackup(own, JSON.stringify(file));
       trace(`${name} restores the words of a list without it`);
-      if (seed % 4 === 0) {
-        await engine.deleteList(own, "own"); // It looks like a leftover.
+    }
+    if (step === deletedAt && deletedBy < devices.length) {
+      const { db: own, engine, name } = devices[deletedBy];
+      const sql = "SELECT id FROM lists WHERE name = 'Recovered list' AND deleted_at IS NULL";
+      for (const { id } of await own.getAllAsync<{ id: string }>(sql)) {
+        await engine.deleteList(own, id); // It looks like a leftover.
+        count.deleted++;
         trace(`${name} deletes the recovered list`);
       }
     }
@@ -520,6 +548,7 @@ async function runOnce(run: Run): Promise<Problems> {
       notes: await db.getAllAsync(CONTENTS.notes),
       sessions: await db.getAllAsync(CONTENTS.sessions),
       books: await db.getAllAsync(CONTENTS.books),
+      real: await db.getAllAsync(CONTENTS.real),
       recovered: await db.getAllAsync(CONTENTS.recovered),
     });
   const there = Object.fromEntries(
@@ -543,11 +572,11 @@ async function runOnce(run: Run): Promise<Problems> {
     if (isThere !== at > clearedAt)
       problems.push(`session ${id} ${isThere ? "came back" : "is missing"}`);
   }
-  const isWhole = there.recovered.every(
-    ({ name, entry_id }, i) => name === "My list" && entry_id === i + 1,
+  const isWhole = there.real.every(
+    ({ name, entry_id, reps }, i) => name === "My list" && entry_id === i + 1 && reps === 9,
   );
-  if (!isWhole || there.recovered.length !== ownWords.length)
-    problems.push(`the list is ${JSON.stringify(there.recovered)}`);
+  if (!isWhole || there.real.length !== ownWords.length)
+    problems.push(`the list is ${JSON.stringify(there.real)}`);
   for (const id of books)
     if (there.books.find((book) => book.id === id)?.raw_content !== "its text")
       problems.push(`book ${id} is not whole`);
@@ -627,6 +656,7 @@ async function main() {
           `${known} more only by syncs at once, a late one or a lost cloud`,
       );
   say(`${count.lost} clouds lost, ${count.copies} older copies, ${count.failed} syncs that failed`);
+  say(`${count.deleted} recovered lists deleted`);
   const alone = results.get("alone")!;
   if (alone.wrong + alone.undone > 0) process.exitCode = 1;
 }
