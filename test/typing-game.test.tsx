@@ -5,9 +5,12 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  comeBack,
+  coverPage,
   giveOtherReadings,
   has,
   holdDictionary,
+  holdUserDb,
   lackWords,
   leaveStudy,
   onMarkDirty,
@@ -563,6 +566,44 @@ it("the clock goes on in a game that was closed and opened again while the app w
   );
   expect(answer.response_ms).toBeGreaterThanOrEqual(8000);
   expect(answer.response_ms).toBeLessThan(8500);
+});
+
+it("the clock stands still while the page of a word lies over the game", async () => {
+  const bench = await start(1);
+  await wait(3000);
+  await coverPage();
+  await wait(60_000);
+  await comeBack();
+  await wait(1000);
+  await type(reading(1));
+  expect(has(/^1 word in 4s$/)).toBe(true);
+  const [answer] = await bench.db.getAllAsync("SELECT response_ms FROM practice_events");
+  expect(answer).toEqual({ response_ms: 4000 });
+});
+
+it("stores the session once the database is back, with the time that was played", async () => {
+  const bench = await start(1);
+  await wait(3000);
+  await holdUserDb(false);
+  await type(reading(1));
+  expect(has("Done!")).toBe(true);
+  await wait(60_000);
+  expect(await summary(bench)).toEqual([]);
+  await holdUserDb(true);
+  await holdUserDb(false);
+  await holdUserDb(true);
+  expect(await bench.db.getAllAsync("SELECT duration_ms FROM practice_sessions")).toEqual([
+    { duration_ms: 3000 },
+  ]);
+});
+
+it("has no time for an answer if the clock was set back meanwhile", async () => {
+  const bench = await start(1);
+  vi.setSystemTime(Date.now() - 3_600_000);
+  await type(reading(1));
+  expect(await bench.db.getAllAsync("SELECT response_ms FROM practice_events")).toEqual([
+    { response_ms: null },
+  ]);
 });
 
 describe("words that the dictionary lacks", () => {

@@ -24,3 +24,6 @@ export function startGameClock(): GameClock {
     },
   };
 }
+
+/** Less what an answer had to wait to be taken. Below zero the device's clock was set back. */
+export const answerTime = (ms: number, waited: number) => (ms < 0 ? ms : Math.max(0, ms - waited));

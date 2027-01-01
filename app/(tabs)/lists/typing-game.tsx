@@ -46,7 +46,8 @@ import { useDatabase } from "@/db/provider";
 import { countOf, describeKnown } from "@/lib/describe-count";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
-import { getEntries, keepKnownIds } from "@/db/search";
+import { keepKnownIds } from "@/db/known-ids";
+import { getEntries } from "@/db/search";
 import { readOtherReadings } from "@/db/same-spelling";
 import {
   confirmRomaji,
@@ -85,7 +86,7 @@ import {
 } from "@/lib/practice-logger";
 import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
-import type { GameClock } from "@/lib/game-clock";
+import { answerTime, type GameClock } from "@/lib/game-clock";
 import { useGameClock } from "@/hooks/useGameClock";
 import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
@@ -719,7 +720,7 @@ function TypingGameScreen() {
     if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
 
     // Log practice event
-    const responseMs = Math.max(0, clock.now() - waited - wordStartTime.current);
+    const responseMs = answerTime(clock.now() - wordStartTime.current, waited);
     announceAnswer(isCorrect, getTargetReading(currentEntry));
     const converted = confirmRomaji(raw);
     if (userDb && listId) {

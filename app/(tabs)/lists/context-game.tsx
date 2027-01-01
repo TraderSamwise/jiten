@@ -57,6 +57,7 @@ import { useSafeGoBack } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
 import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
 import { logPracticeEvent } from "@/lib/practice-logger";
+import { answerTime } from "@/lib/game-clock";
 import { useGameClock } from "@/hooks/useGameClock";
 import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { evaluateTypingInput } from "@/lib/typing-core";
@@ -429,7 +430,7 @@ function ContextGameScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
-        responseMs: Math.max(0, clock.now() - waited - roundStartTime.current),
+        responseMs: answerTime(clock.now() - roundStartTime.current, waited),
         typedAnswer: evaluation.converted,
         sessionId: sessionRef.current?.id,
       }).catch(() => {});

@@ -12,6 +12,9 @@ import { createTestDb } from "./test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types";
 
+/** What an effect of the focus gives, for when the page loses it. */
+type Leave = void | (() => void);
+
 const h = vi.hoisted(() => ({
   /** Words whose recordings the study page wanted to have before they play. */
   prepared: [] as number[],
@@ -21,7 +24,7 @@ const h = vi.hoisted(() => ({
   markDirty: () => {},
   noteClock: () => {},
   /** Has each open screen told that it is in view again. */
-  focused: new Set<() => void | (() => void)>(),
+  focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
@@ -134,13 +137,12 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
   useNavigation: () => ({ isFocused: () => true }),
-  useFocusEffect: (effect: () => void | (() => void)) =>
+  useFocusEffect: (effect: () => Leave) =>
     useEffect(() => {
-      const leave = effect();
-      h.focused.add(effect);
+      h.focused.set(effect, effect());
       return () => {
+        h.focused.get(effect)?.();
         h.focused.delete(effect);
-        leave?.();
       };
     }, [effect]),
   usePathname: () => "/lists/study",
@@ -188,6 +190,8 @@ vi.mock("@/db/search", () => ({
     h.entriesRead += ids.length;
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
+}));
+vi.mock("@/db/known-ids", () => ({
   keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
 }));
 vi.mock("@/db/same-meaning", () => ({
@@ -451,10 +455,32 @@ export const openStudy = () => openScreen(StudyScreen);
 
 /** The learner comes back to the tab of this session from one where another was open. */
 export async function comeBack() {
-  await act(async () => h.focused.forEach((effect) => effect()));
+  await act(async () => {
+    for (const effect of [...h.focused.keys()]) h.focused.set(effect, effect());
+  });
   await settle();
   lookedAt = Date.now();
 }
+
+/** Another page opens over this one, which stays as it is. */
+export async function coverPage() {
+  await act(async () => {
+    for (const [effect, leave] of [...h.focused]) {
+      leave?.();
+      h.focused.set(effect, undefined);
+    }
+  });
+}
+
+/** Another window takes the user's database, or hands it back. */
+export async function holdUserDb(held: boolean) {
+  const db = h.userDb ?? takenDb;
+  takenDb = held ? null : db;
+  h.userDb = held ? db : null;
+  redraw();
+  await settle();
+}
+let takenDb: unknown = null;
 
 export async function leaveStudy() {
   h.spelling = {};

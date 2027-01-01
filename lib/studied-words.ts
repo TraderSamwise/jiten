@@ -1,6 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
-import { keepKnownIds } from "@/db/search";
+import { keepKnownIds } from "@/db/known-ids";
 import { isUpToDate } from "@/db/user-migrations";
 import { JLPT_LIST_IDS } from "./seed-default-lists";
 
