@@ -11,6 +11,8 @@
 import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
+import { CACHE_DIR, downloadFile } from "../lib/download";
+import { getFromRelease } from "../lib/jmdict-release";
 import { parseKanjidic } from "./parse-kanjidic";
 import { parseKradfile } from "./parse-kradfile";
 import { parseKanjiVG } from "./parse-kanjivg";
@@ -22,77 +24,21 @@ import {
   validateAgainstGroundTruth,
 } from "./similarity";
 
-const CACHE_DIR = path.resolve(__dirname, "..", "..", ".cache");
-
 const LARS_YENCKEN_URL =
   "https://lars.yencken.org/datasets/kanji-confusion/jyouyou__strokeEditDistance.csv";
 
-async function downloadFile(url: string, dest: string): Promise<void> {
-  if (fs.existsSync(dest)) {
-    console.log(`  Using cached: ${path.basename(dest)}`);
-    return;
-  }
-  console.log(`  Downloading: ${url}`);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to download ${url}: ${res.status}`);
-  const buffer = Buffer.from(await res.arrayBuffer());
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, buffer);
-}
-
-async function extractTgz(tgzPath: string, outDir: string, prefix: string): Promise<string> {
-  const { execSync } = await import("child_process");
-  fs.mkdirSync(outDir, { recursive: true });
-  execSync(`tar -xzf "${tgzPath}" -C "${outDir}"`, { stdio: "inherit" });
-  const files = fs.readdirSync(outDir).filter((f) => f.endsWith(".json") && f.startsWith(prefix));
-  if (files.length === 0) throw new Error(`No ${prefix} JSON found after extraction`);
-  return path.join(outDir, files[0]);
-}
-
-/** Resolve download URLs from the latest jmdict-simplified release. */
-async function getJmdictSimplifiedUrls(): Promise<{
-  kanjidicUrl: string;
-  kradfileUrl: string;
-  kanjivgUrl: string;
-}> {
-  console.log("  Resolving jmdict-simplified release...");
-  const res = await fetch(
-    "https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest",
-    { headers: { Accept: "application/vnd.github.v3+json" } },
-  );
-  if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
+async function getKanjiVgUrl(): Promise<string> {
+  console.log("  Resolving KanjiVG release...");
+  const res = await fetch("https://api.github.com/repos/KanjiVG/kanjivg/releases/latest", {
+    headers: { Accept: "application/vnd.github.v3+json" },
+  });
+  if (!res.ok) throw new Error(`KanjiVG GitHub API error: ${res.status}`);
   const release = (await res.json()) as {
     assets: { name: string; browser_download_url: string }[];
   };
-
-  const kanjidicAsset = release.assets.find(
-    (a) => a.name.startsWith("kanjidic2-en-") && a.name.endsWith(".json.tgz"),
-  );
-  if (!kanjidicAsset) throw new Error("Could not find kanjidic2-en tgz in release");
-
-  const kradfileAsset = release.assets.find(
-    (a) => a.name.startsWith("kradfile-") && a.name.endsWith(".json.tgz"),
-  );
-  if (!kradfileAsset) throw new Error("Could not find kradfile tgz in release");
-
-  // KanjiVG from its own repo
-  console.log("  Resolving KanjiVG release...");
-  const vgRes = await fetch("https://api.github.com/repos/KanjiVG/kanjivg/releases/latest", {
-    headers: { Accept: "application/vnd.github.v3+json" },
-  });
-  if (!vgRes.ok) throw new Error(`KanjiVG GitHub API error: ${vgRes.status}`);
-  const vgRelease = (await vgRes.json()) as {
-    assets: { name: string; browser_download_url: string }[];
-  };
-
-  const kanjivgAsset = vgRelease.assets.find((a) => a.name.includes("-main.zip"));
-  if (!kanjivgAsset) throw new Error("Could not find kanjivg-main.zip in release");
-
-  return {
-    kanjidicUrl: kanjidicAsset.browser_download_url,
-    kradfileUrl: kradfileAsset.browser_download_url,
-    kanjivgUrl: kanjivgAsset.browser_download_url,
-  };
+  const asset = release.assets.find((a) => a.name.includes("-main.zip"));
+  if (!asset) throw new Error("Could not find kanjivg-main.zip in release");
+  return asset.browser_download_url;
 }
 
 /** Parse the Lars Yencken ground truth CSV (space-separated). */
@@ -125,33 +71,19 @@ export async function buildKanjiTables(db: Database.Database): Promise<Map<strin
   // ─── Step 1: Download sources ───
   console.log("10. Downloading kanji sources...");
 
-  const kanjidicTgz = path.join(CACHE_DIR, "kanjidic2-en.json.tgz");
-  const kradfileTgz = path.join(CACHE_DIR, "kradfile.json.tgz");
   const kanjivgZip = path.join(CACHE_DIR, "kanjivg-main.zip");
   const larsPath = path.join(CACHE_DIR, "jyouyou__strokeEditDistance.csv");
-
-  const allCached = [kanjidicTgz, kradfileTgz, kanjivgZip, larsPath].every((f) => fs.existsSync(f));
-
-  if (allCached) {
-    console.log("  All kanji sources cached, skipping download");
-  } else {
-    const { kanjidicUrl, kradfileUrl, kanjivgUrl } = await getJmdictSimplifiedUrls();
-    await Promise.all([
-      downloadFile(kanjidicUrl, kanjidicTgz),
-      downloadFile(kradfileUrl, kradfileTgz),
-      downloadFile(kanjivgUrl, kanjivgZip),
-      downloadFile(LARS_YENCKEN_URL, larsPath),
-    ]);
-  }
+  const kanjidicJson = await getFromRelease("kanjidic2-en");
+  const kradfileJson = await getFromRelease("kradfile");
+  if (!fs.existsSync(kanjivgZip)) await downloadFile(await getKanjiVgUrl(), kanjivgZip);
+  await downloadFile(LARS_YENCKEN_URL, larsPath);
 
   // ─── Step 2: Parse KANJIDIC2 ───
   console.log("\n11. Parsing KANJIDIC2...");
-  const kanjidicJson = await extractTgz(kanjidicTgz, CACHE_DIR, "kanjidic2-en");
   const kanjidic = parseKanjidic(kanjidicJson);
 
   // ─── Step 3: Parse KRADFILE ───
   console.log("\n12. Parsing KRADFILE...");
-  const kradfileJson = await extractTgz(kradfileTgz, CACHE_DIR, "kradfile");
   const kradfile = parseKradfile(kradfileJson);
 
   // ─── Step 4: Parse KanjiVG ───
