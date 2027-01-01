@@ -100,11 +100,14 @@ test("text of any kind is counted as the page counts it, wherever it is cut", ()
     const format = (["aozora", "marked", "plain"] as const)[i % 3];
     const model = parseBookContent(text, format);
     const at = random(model.totalChars + 1);
-    const slice = sliceContent(model, at, 2 + random(6), random(2) * 1000);
+    const longest = [0, 1, 3, 1000][random(4)];
+    const slice = sliceContent(model, at, 2 + random(6), longest);
     const shown = (part: string) => visibleTextLength(bookTextToHtml(part, format));
     expect(shown(text), `${format}: ${text}`).toBe(model.totalChars);
     expect(shown(slice.text), `${format} at ${at}: ${text}`).toBe(slice.endChar - slice.charOffset);
     expect(slice.charOffset).toBeLessThanOrEqual(at);
+    const next = sliceContent(model, slice.endChar, 2, longest);
+    expect(next.charOffset, `${format} from ${at} on: ${text}`).toBe(slice.endChar);
   }
 });
 
@@ -503,8 +506,8 @@ describe("a part of a book", () => {
   test("ends between sentences in a paragraph too long to be held whole", () => {
     const sentence = "「行くか？」と｜庄太郎《しょうたろう》が云った。［＃「云った。」に傍点］";
     const said = "「止せ。危い！！」と女が云った。";
-    const parts = partsOf((sentence + said).repeat(300), "aozora", 500);
-    expect(parts.length).toBeGreaterThan(10);
+    const parts = partsOf((sentence + said).repeat(600), "aozora", 500);
+    expect(parts.length).toBeGreaterThan(5);
     for (const part of parts) {
       expect(part).toMatch(/^「(行くか|止せ|危い)|^危い/);
       expect(part).toMatch(/(云った。(［＃「云った。」に傍点］)?|止せ。)$/);
@@ -518,8 +521,8 @@ describe("a part of a book", () => {
     ["a note after each sentence", "彼が云う。［＃「云う。」に傍点］", /^彼.*傍点］$/],
     ["a stop inside a ruby group", "｜あ。い《あい》う。", /^｜あ.*う。$/],
   ])("ends where a sentence does in %s", (_what, sentence, whole) => {
-    const parts = partsOf(sentence.repeat(600), "aozora", 497);
-    expect(parts.length).toBeGreaterThan(3);
+    const parts = partsOf(sentence.repeat(1500), "aozora", 497);
+    expect(parts.length).toBeGreaterThan(2);
     for (const part of parts) expect(part).toMatch(whole);
   });
 
@@ -529,8 +532,49 @@ describe("a part of a book", () => {
   });
 
   test("ends anywhere in a paragraph without sentences", () => {
-    const parts = partsOf("鳥".repeat(5000), "plain", 500);
-    expect(parts.map((part) => part.length)).toEqual(Array(10).fill(500));
+    const parts = partsOf("鳥".repeat(7000), "plain", 500);
+    expect(parts.map((part) => part.length)).toEqual([3000, 3000, 1000]);
+    // But in no character or word.
+    const words = partsOf(
+      `${"鳥".repeat(2999)}𠮷と${"犬".repeat(2996)}｜山猫《やまねこ》。`,
+      "aozora",
+      500,
+    );
+    expect(words.map((part) => part.slice(0, 2))).toEqual(["鳥鳥", "𠮷", "｜山"]);
+  });
+
+  test("is as long as a paragraph of 3,000 characters, wherever that is opened", () => {
+    const line = `　${"犬が来た。".repeat(600)}`.slice(0, 3000);
+    const model = parseBookContent(`始め。\n${line}\n終わり。`, "plain");
+    for (let place = 4; place < 3000; place += 311)
+      expect(sliceContent(model, place, 2)).toEqual({
+        text: `${line}\n`,
+        charOffset: 3,
+        endChar: 3003,
+      });
+  });
+
+  test.each([
+    ["sentences", "一匹の犬が来た。「猫か？」「そうだ。」と｜山猫《やまねこ》は云う。"],
+    ["readings alone", "山猫《やまねこ》と犬《いぬ》"],
+    ["blanks", `犬。${"　".repeat(40)}猫。`],
+  ])("has one set of cuts in a longer paragraph of %s, however it is reached", (_, bit) => {
+    const model = parseBookContent(`始め。\n　${bit.repeat(1000)}\n終わり。`, "aozora");
+    const cuts = [0];
+    while (cuts[cuts.length - 1] < model.totalChars)
+      cuts.push(sliceContent(model, cuts[cuts.length - 1], 1).endChar);
+    expect(cuts.length).toBeGreaterThan(4);
+    for (const [i, cut] of cuts.slice(1).entries()) expect(cut - cuts[i]).toBeLessThanOrEqual(3000);
+    for (let place = 1; place < model.totalChars; place += 97) {
+      const { charOffset, endChar } = sliceContent(model, place, 1 + ((place * 7) % 4000));
+      expect(cuts, `opened at ${place}`).toEqual(expect.arrayContaining([charOffset, endChar]));
+    }
+    // And the page shows the same lines, in one piece or in many.
+    const shown = (from: number, to: number) =>
+      bookTextToHtml(sliceContent(model, from, to - from).text, "aozora");
+    const parts = cuts.slice(1).map((cut, i) => shown(cuts[i], cut));
+    expect(shown(0, model.totalChars)).toBe(parts.join(""));
+    expect(shown(cuts[1], cuts[3])).toBe(parts.slice(1, 3).join(""));
   });
 });
 

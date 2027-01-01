@@ -3,6 +3,7 @@ import { View, SectionList, ActivityIndicator, ScrollView } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
+import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
@@ -103,6 +104,7 @@ function RadicalSearchView() {
   const { dictDb, isReady } = useDatabase();
   const selectedRadicals = useSearchStore((s) => s.selectedRadicals);
   const toggleRadical = useSearchStore((s) => s.toggleRadical);
+  const setSelectedRadicals = useSearchStore((s) => s.setSelectedRadicals);
   const kanjiResults = useSearchStore((s) => s.kanjiResults);
   const setKanjiResults = useSearchStore((s) => s.setKanjiResults);
   const isSearching = useSearchStore((s) => s.isSearching);
@@ -187,6 +189,24 @@ function RadicalSearchView() {
           );
         })}
       </ScrollView>
+
+      {selectedRadicals.length > 0 && (
+        <View
+          className="flex-row items-center justify-between gap-3 border-b border-border py-1"
+          style={{ paddingHorizontal: gridSide }}
+        >
+          <Text className="flex-1 text-base text-foreground" numberOfLines={1}>
+            {selectedRadicals.join(" ")}
+          </Text>
+          <Button
+            variant="ghost"
+            size="sm"
+            label="Clear"
+            accessibilityLabel="Clear the radicals"
+            onPress={() => setSelectedRadicals([])}
+          />
+        </View>
+      )}
 
       {/* Results */}
       {isSearching && (
@@ -390,7 +410,7 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchCounters(extendedDb, trimmed);
+        const results = await searchCounters(extendedDb, dictDb, trimmed);
         if (gen !== searchGenRef.current) return;
         setCounterResults(results);
       } catch (err) {
@@ -401,7 +421,7 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, attempt, begin, fail]);
+  }, [extendedDb, dictDb, isReady, query, searchMode, attempt, begin, fail]);
 
   const sections = useMemo<Section[]>(() => {
     if (searchMode !== "normal") return [];

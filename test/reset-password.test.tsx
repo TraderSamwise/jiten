@@ -488,7 +488,7 @@ it("takes an address and a code with a space behind it, as a phone's keyboard le
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
 });
 
-it("has one way back to the password from the mailed code, and one out of the page", async () => {
+it("has one way back from the mailed code, to the password", async () => {
   click("Back to Sign In");
   script.sign_ins = () => ({ status: "needs_client_trust" });
   click("Sign In");
@@ -498,8 +498,9 @@ it("has one way back to the password from the mailed code, and one out of the pa
   click("Verify");
   await sees(/taken too long.*go back/);
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
-  expect(screen.getAllByText("Back")).toHaveLength(1);
+  expect(screen.queryByText("Back")).toBeNull();
   click("Back to Sign In");
   await sees("Forgot password?");
+  expect(screen.getAllByText("Back")).toHaveLength(1);
   expect(screen.queryByText(/taken too long/)).toBeNull();
 });

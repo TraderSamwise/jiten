@@ -550,10 +550,12 @@ describe("a letter size", () => {
 
   it("does not date an old place as the newest in a backup that is made during a sync", async () => {
     await choose(tablet, 26);
+    let wasDuring = false;
     const read = tablet.getAllAsync;
     const during = vi.spyOn(tablet, "getAllAsync").mockImplementation(async (sql, params) => {
       const rows = await read.call(tablet, sql, params);
-      if (!/^SELECT id, title, author/.test(sql)) return rows as never;
+      if (!/SELECT rowid AS _place, id, title, author/.test(sql)) return rows as never;
+      wasDuring = true;
       during.mockRestore();
       // The place from there comes, and the upload of the size breaks off.
       await readTo(phone, 5);
@@ -562,6 +564,7 @@ describe("a letter size", () => {
       return rows as never;
     });
     const { tables } = await attemptBackup(tablet);
+    expect(wasDuring).toBe(true);
     tablet = await addDevice();
     await importBackup(tablet, JSON.stringify({ version: 1, tables }));
     await syncAll(tablet, phone, tablet);
@@ -696,6 +699,23 @@ describe("a letter size", () => {
       expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
       await syncAll(tablet, phone);
       await expectAll({ place: 0, size: 31 }, phone, tablet);
+    });
+
+    it("nor if a page was read there, and this one waited for the size to go with it", async () => {
+      await choose(phone, 30);
+      await syncAll(phone);
+      await readTo(tablet, 5);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        // The other window sends the page with that size, and then takes the next one.
+        await syncAll(tablet, phone);
+        await choose(phone, 31);
+        await syncAll(phone, tablet);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place: 5, size: 31 }, phone, tablet);
     });
   });
 

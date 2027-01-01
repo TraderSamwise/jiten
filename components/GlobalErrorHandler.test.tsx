@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GlobalErrorHandler, notifyDbError } from "@/components/GlobalErrorHandler";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { noteUserDbError } from "@/db/db-errors";
-import { knowErrorsOf } from "@/db/dictionary-errors";
+import { knowErrorsOf, noteFileWork } from "@/db/dictionary-errors";
 
 vi.mock("@/components/ErrorScreen", () => ({
   ErrorScreen: ({ message, primaryAction, secondaryAction }: any) => (
@@ -74,11 +74,11 @@ it.each([
   expect(screen.getByText(message)).toBeTruthy();
 });
 
-const damage = async (isDictionary = true) => {
+const damage = async (file = "dictionary") => {
   const error = new Error("Error code 11: database disk image is malformed");
   const db = knowErrorsOf(
     { getAllAsync: () => Promise.reject(error) } as unknown as SQLiteDatabase,
-    isDictionary,
+    file,
   );
   await act(async () => void (await db.getAllAsync("SELECT 1").catch(() => {})));
   return error;
@@ -93,9 +93,25 @@ it("tells of a damaged dictionary once, also if the page that asked does not cat
   expect(screen.getByText("the app")).toBeTruthy();
 });
 
+it("logs once which file is damaged, and what was done with the files before", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  noteFileWork("storing dictionary-extended, 5 bytes");
+  const ofFiles = () => log.mock.calls.filter(([message]) => /The file/.test(message));
+  const fail = () => Promise.reject(new Error("Error code 11: database disk image is malformed"));
+  const db = knowErrorsOf({ getAllAsync: fail } as unknown as SQLiteDatabase, "extended");
+  for (let i = 0; i < 2; i++) await db.getAllAsync("SELECT 1").catch(() => {});
+  expect(ofFiles()).toEqual([
+    [
+      '[DB] The file "extended" is damaged.',
+      expect.arrayContaining([expect.stringMatching(/Z storing dictionary-extended, 5 bytes$/)]),
+    ],
+  ]);
+  log.mockRestore();
+});
+
 it("keeps the page that matters more if other errors follow", async () => {
   const reject = start();
-  reject(await damage(false));
+  reject(await damage("extended"));
   reject(new Error("something else"));
   expect(screen.getByText(/Your lists, cards and books/)).toBeTruthy();
   const error = new Error("no such table: lists");

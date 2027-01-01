@@ -699,6 +699,108 @@ to 190 for a whole sentence. Nothing was measured on a phone.
 - **The first word of any text in kana that finds nothing.** Most are misspelled words, and the cut is then
   wrong: せんせえ would show 千. Of some 330 slips in words of N5 to N3 322 began with a wrong word, with the rule 26.
 
+## Romaji as learners write it (2027-01-01)
+
+Romaji was compared with the spelling that the dictionary has for a reading, so "okii", "gakko", "shimbun" and
+"onna no ko" found nothing or an English word that contains them, and forms such as "nonde" only what is like them
+in English.
+
+`searchLooseRomaji()` in `db/search.ts` reads the text again in other ways, and dictionary forms are looked up for it:
+
+- **Without its spaces,** with the particles "wa", "o" and "e" as they are written: "ki o tsukete" きをつけて.
+- **With long vowels,** up to two of them: "okii" おおきい, "kyodai" きょうだい. That is enough for 1,689 of the 1,694
+  words of N5 to N3 that have any.
+- **With n for m** before b, m and p, and with ん before y and vowels: "shimbun" しんぶん, "honya" ほんや,
+  "renai" れんあい.
+- **"sho" at the end of a form** as しょう: "ikimasho" 行く.
+
+What works stays as it is, by these rules:
+
+- If a common word has the text as its reading, or as a whole English meaning, it is not read in another way:
+  "koko" is ここ and not 高校, "soda" is no そうだ. Nor are several words that a meaning begins with: "how are you".
+- Several words are read as one only from 7 letters on. Shorter ones are mostly the beginning of an English
+  phrase: "a bite" is not 浴びる, and "do you" not 同様.
+- A text with l, q, x or a c that is not in "ch" is no romaji. wanakana would make a small ぁ of the "la" in
+  "lai", and that 愛.
+- Another spelling finds common words alone. A rare one is found only if nothing but the spaces differ, and
+  only if no English meaning contains the text: "a kimono" is not 秋物.
+- A loanword found by another spelling comes behind a word that is read just as typed, and behind a common verb or
+  adjective in the form that is typed: "shimizu" is 清水 before シミーズ, "katta" 買う before カッター. A rare verb
+  does not count: "esse" is エッセイ before 謁す.
+- An English word comes first, however rare it is.
+
+### Results
+
+The sweep over 4,448 queries, the word first and within the first five, in percent. Both dictionaries, 23 and 33,
+give the same:
+
+| Romaji                    | Before     | After      |
+| ------------------------- | ---------- | ---------- |
+| As the dictionary has it  | 96.7, 96.7 | 98.3, 98.3 |
+| As learners also write it | 49.0, 55.1 | 93.9, 95.9 |
+| Inflected                 | 85.2, 88.9 | 88.9, 92.6 |
+
+26 queries find their word, or find it earlier, none loses a place, and no query of another kind changes. 24 of them
+now have it first, which 20 did not find before: 女の子, 病院, もしもし, 気を付けて.
+
+Four lists are made from the dictionary, here 33: words of N5 to N3 with a long vowel or with ん before a vowel
+or y, common loanwords, all written without the long vowels and the apostrophe, and forms of verbs and adjectives.
+The word is first, and within the first five, for so many of them:
+
+| List            | Queries | First, before | First, after | Five, before | Five, after |
+| --------------- | ------- | ------------- | ------------ | ------------ | ----------- |
+| Long vowels     | 1,716   | 296           | 1,233        | 518          | 1,429       |
+| ん before those | 92      | 0             | 70           | 0            | 79          |
+| Loanwords       | 2,152   | 607           | 1,745        | 689          | 1,936       |
+| Forms           | 5,114   | 4,422         | 4,478        | 4,975        | 5,077       |
+
+Three more lists show what else moves, with dictionary 33. The first word changes for
+
+- 225 of 12,726 English words in the meanings that can be read as kana. Most are Japanese words written without
+  their long vowels, as they stand in the meanings: "sangyo" was 産近甲龍 and is 産業.
+- 62 of 2,618 beginnings of romaji words: "kankyo" was 官許 and is 環境.
+- 1 of 3,817 English phrases: "or image", now 折り曲げる.
+
+### Time
+
+On a desktop, per query of the sweep, median and 95th percentile in ms. The differences are within what two runs
+differ by. Nothing was measured on a phone.
+
+| Queries | 23 before  | 23 after   | 33 before  | 33 after   |
+| ------- | ---------- | ---------- | ---------- | ---------- |
+| All     | 14.7, 74.6 | 12.6, 63.9 | 14.3, 75.0 | 12.7, 62.7 |
+| Romaji  | 1.9, 16.0  | 1.8, 13.8  | 2.0, 14.3  | 2.1, 17.3  |
+
+For 1,134 queries of the four lists the median is 1.0 ms before and after, and the 95th percentile 5 ms.
+
+"ki o tsukete" takes 0.1 s, before as now, nearly all of it in the English search.
+
+### Accepted losses
+
+- **A rare word behind a common one** that is read with a long vowel: "roka" is 廊下 before 濾過, "sansho" 参照 before
+  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page.
+- **A loanword behind a common verb:** "deta" is 出る before データ, "nizu" 似る before ニーズ.
+- **A name that is also a form of a verb:** "matsushita" begins with 待つ, where companies of that name stood, and
+  "nagase" with 流す.
+- **The beginning of a word,** if it is a word or a form itself: "monda" is 揉む until the i of "mondai" is typed.
+- **A few English words** that no meaning is as a whole: "fume" begins with 踏む, "aero" with 会う.
+
+### Not mended
+
+- "watashi wa" and "suki desu" find no わたし and no すき: what follows a word is cut off only in Japanese.
+- "chotto matte" has no entry of its own.
+- "matte" has 待つ only after twenty words that have "matte" in a meaning.
+- "domo" begins with ども, which is common, so どうも is not looked for.
+- "moshi-moshi" with a hyphen, and "tabete kudasai", a form with a word behind it.
+- "okasan" has お母さん third, and "ikitai" 行く second.
+
+### Tried and rejected
+
+- **"ei" for a long e,** as in "sense" for 先生: that is an English word, and the i is heard and seldom left out.
+- **Another spelling for what is a common word already:** it would put 高校 on the page for "koko", ここ.
+- **Rare words by another spelling:** a short text has several, such as 校旗 for "koki".
+- **Joining several words whatever their length:** 33 of the 3,817 English phrases would begin with another word.
+
 ## Names: whole ones come first in letters (2027-01-01)
 
 The search for names (`db/name-search.ts`) is apart from the one for words. In kana and kanji it already put
@@ -720,7 +822,7 @@ the change. Before, it was 82.6% for the names in English, and within 1.3 points
 
 | Queries                                                         | Number | Before | After |
 | --------------------------------------------------------------- | ------ | ------ | ----- |
-| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.0% |
+| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.1% |
 | The same with long vowels written out, "satou"                  | 787    | 99.2%  | 99.1% |
 | The same in kana                                                | 788    | 100%   | 100%  |
 | The same in kanji                                               | 975    | 100%   | 100%  |
@@ -732,19 +834,26 @@ the change. Before, it was 82.6% for the names in English, and within 1.3 points
 
 Where several names fit a query, the commonest counts as right for people, and for places the one that is meant.
 The lists for all queries in kana and kanji are exactly the same as before. No list lost a name that it still has
-room for. The time is the same: 0.2 ms with full-text search, and 60 ms without where the names in kana do
-not fill the list, both in Node.
+room for. The time is the same for most queries, in Node 0.2 ms with
+full-text search, and 60 ms without where the names in kana do not fill the list. One or two letters that are no
+kana take longer, as so many names have them: "s" 94 to 115 ms with full-text search, and 93 to 161 ms without.
 
 ### Accepted losses
 
-"ohara" gives 大原 before 小原, "fukuo" 福王 before 福尾, and "yokichi" 洋吉 before 与吉: more people have the long
-one. The other is in the second place each time.
+A name whose vowel really is short comes after one with a long vowel that more people have: "ohara" gives 大原
+before 小原, "yuki" 結城 before 由貴, "toyama" 遠山 before 外山, and "yokichi" 洋吉 before 与吉. Most are in the second
+place then, and some further down: "kotaro" has 小太郎 in the sixth, "ichiro" 一路 in the fourth. Of the commonest
+names for 5,000 readings, 29 lost the first place with short vowels and 32 written in full, and none left the list,
+while the first place went from 89.9% to 97.5% with short vowels and from 99.1% to 98.5% in full.
 
 ### Not mended
 
 - **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
   place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
 - **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
+- **おお before another お:** "ooka" does not give 大岡 (おおおか). "ouchi" does give 大内.
+- **A translation that begins with "Ō",** typed with its macron: SQLite takes "ō" and "Ō" for two letters, so "Ōishi"
+  does not count as whole. "oishi" gives 大石.
 
 ### Tried and rejected
 

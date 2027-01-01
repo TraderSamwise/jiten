@@ -2224,7 +2224,7 @@ function StudyScreen() {
     const { left, perDay } = await readNewLeft(user, id);
     return {
       isMore: isDue || Math.min(unseen, left) > 0,
-      moreNew: unseen > left ? Math.min(perDay, unseen) : 0,
+      moreNew: unseen > left ? Math.min(Math.max(perDay, left), unseen) : 0,
     };
   }
 
@@ -4228,9 +4228,6 @@ function StudyScreen() {
                         <Text className="text-xs text-muted-foreground mx-1">{"\u2248"}</Text>
                         <Text className="text-sm text-orange-700 dark:text-orange-500 font-bold">
                           {m.candidateKanji}
-                        </Text>
-                        <Text className="text-xs text-muted-foreground ml-1">
-                          {Math.round(m.similarity * 100)}%
                         </Text>
                       </View>
                     ))}

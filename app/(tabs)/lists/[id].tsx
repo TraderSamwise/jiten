@@ -64,6 +64,7 @@ import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
+import { schoolLabel } from "@/lib/kanji-labels";
 import { useSidePadding } from "@/lib/use-container-width";
 
 const PAGE_SIZE = 100;
@@ -331,7 +332,11 @@ function ListDetailScreen() {
     let isCurrent = true;
     countMissing(dictDb, allRowsRef.current)
       .then((count) => isCurrent && setMissingCount(count))
-      .catch((err) => console.warn("[ListDetail] could not count the missing words:", err));
+      .catch((err) => {
+        console.warn("[ListDetail] could not count the missing words:", err);
+        // The number before this can be of other words.
+        if (isCurrent) setMissingCount(0);
+      });
     return () => {
       isCurrent = false;
     };
@@ -772,7 +777,7 @@ function ListDetailScreen() {
                       <Badge variant="secondary" label={`N${item.kanji.jlptLevel}`} />
                     )}
                     {item.kanji.grade != null && (
-                      <Badge variant="secondary" label={`Grade ${item.kanji.grade}`} />
+                      <Badge variant="secondary" label={schoolLabel(item.kanji.grade)} />
                     )}
                   </View>
                 )}
@@ -894,7 +899,7 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : missingCount > 0
+                  : totalCount > 0
                     ? ""
                     : "This list is empty.\nSearch for words and add them here."}
               </Text>
