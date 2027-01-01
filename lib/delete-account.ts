@@ -34,7 +34,11 @@ const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
 const askForToken = async ({ session }: ClerkState) =>
   session ? withLimit(session.getToken({ skipCache: true }), SESSION_LIMIT_MS) : null;
 
-async function requireSession(clerk: ClerkState, endedMessage: string): Promise<string> {
+async function requireSession(
+  clerk: ClerkState,
+  userId: string,
+  endedMessage: string,
+): Promise<string> {
   let token: string | null;
   try {
     token = await askForToken(clerk);
@@ -44,6 +48,8 @@ async function requireSession(clerk: ClerkState, endedMessage: string): Promise<
   }
   // This is how Clerk says that there is no connection.
   if (!token) throw new Error("There is no connection to the sign-in service.");
+  // Goes on only for the account that it was asked for. One that cannot be read is the server's to judge.
+  if ((claimsOf(token)?.sub ?? userId) !== userId) throw new UnclearAccountError(endedMessage);
   return token;
 }
 
@@ -87,6 +93,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       // The server refuses then, but only once the cloud is empty.
       const token = await requireSession(
         clerk,
+        clerk.user.id,
         "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
       );
       if (isSignInOld(token)) throw signInFirst();
@@ -99,6 +106,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       // Or a session that has ended already would look like a deleted account.
       await requireSession(
         clerk,
+        user.id,
         "You are no longer signed in to this account, so it was not deleted now. Your data is no longer in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded again. If that is not possible, the account is gone.",
       );
       let hasFailed = false;

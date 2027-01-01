@@ -29,6 +29,7 @@ import { useAtom } from "jotai";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
+import { webAddress } from "@/lib/web-address";
 
 const STALE_DAYS = 30;
 
@@ -231,12 +232,13 @@ export default function LibraryScreen() {
         });
       }
 
-      if (item.sourceUrl) {
+      const address = webAddress(item.sourceUrl);
+      if (address) {
         actions.push({
           label: "Open",
           icon: ExternalLink,
           color: "#6b7280",
-          onPress: () => Linking.openURL(item.sourceUrl!),
+          onPress: () => Linking.openURL(address),
         });
       }
 

@@ -29,6 +29,8 @@ const net = vi.hoisted(() => ({
   canDeleteSelf: true,
   /** What Clerk's tokens say of the minutes since each factor was verified. */
   ages: undefined as unknown,
+  /** Whose session it is by then. */
+  owner: "ann",
   sent: [] as string[],
 }));
 
@@ -77,7 +79,7 @@ async function answer(to: string | URL) {
   if (pathname.endsWith("/environment")) return json(environment);
   if (pathname.endsWith("/tokens"))
     return net.exists && net.hasSession
-      ? json({ jwt: newToken({ name: "一ü?>", fva: net.ages }) })
+      ? json({ jwt: newToken({ name: "一ü?>", fva: net.ages, sub: net.owner }) })
       : json({ errors: [{ code: "resource_not_found", message: "gone" }] }, 404);
   if (pathname.endsWith("/me")) {
     if (net.fate === "refused") return json({ errors: [net.refusal] }, 403);
@@ -112,6 +114,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     Object.assign(net, {
       canDeleteSelf: true,
       ages: undefined,
+      owner: "ann",
       hasSession: true,
       refusal: { code: "x", long_message: "Not allowed" },
     });
@@ -195,6 +198,13 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
       .catch((err: Error) => err);
     expect(failure).toBeInstanceOf(UnclearAccountError);
     expect((failure as Error).message).toMatch(/no longer in the cloud.*still on this device/);
+    expect(wasAsked()).toBe(false);
+  });
+
+  it("does not ask for it if another account is signed in by then", async () => {
+    net.owner = "ben";
+    await expect(accountDeletion(clerk).check()).rejects.toThrow(UnclearAccountError);
+    await expect(accountDeletion(clerk).run()).rejects.toThrow(UnclearAccountError);
     expect(wasAsked()).toBe(false);
   });
 

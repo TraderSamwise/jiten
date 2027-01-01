@@ -288,8 +288,7 @@ export function SyncProvider({
       const access = await withLimit(
         getCloudAccess(
           userId,
-          // Clerk's own copy stays good for a minute after the account was deleted.
-          () => getTokenRef.current({ skipCache: true }),
+          (options) => getTokenRef.current(options),
           env.API_BASE_URL!,
           refused,
         ),
