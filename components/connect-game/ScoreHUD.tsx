@@ -56,11 +56,12 @@ export function ScoreHUD({ state }: ScoreHUDProps) {
 
       {/* Combo */}
       <View className="items-center">
-        {state.combo > 0 && (
-          <Animated.View style={comboStyle}>
-            <Text className="text-lg font-bold text-warning">x{multiplier}</Text>
-          </Animated.View>
-        )}
+        {/* Keeps its line without one, or the field below would change its size */}
+        <Animated.View style={comboStyle}>
+          <Text className="text-lg font-bold text-warning">
+            {state.combo > 0 ? `x${multiplier}` : " "}
+          </Text>
+        </Animated.View>
         <Text className="text-xs text-muted-foreground">Wave {state.wave}</Text>
       </View>
 

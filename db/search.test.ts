@@ -50,6 +50,9 @@ function createDictDb(): Database.Database {
       reading TEXT NOT NULL,
       pitch_number INTEGER NOT NULL
     );
+    CREATE TABLE kanji_characters (
+      literal TEXT PRIMARY KEY, readings_on TEXT, readings_kun TEXT, nanori TEXT
+    );
     CREATE VIRTUAL TABLE glosses_fts USING fts5(
       glosses, entry_id UNINDEXED, tokenize='porter unicode61'
     );
@@ -299,6 +302,81 @@ describe("searchDictionary on conjugated words", () => {
     }
     expect(await japanese("飲める")).toEqual(["飲める", "飲む"]);
     expect(await japanese("飲める", 1)).toEqual(["飲める"]);
+  });
+
+  describe("a text with no entry of its own", () => {
+    const shown = async (query: string, limit?: number) => {
+      const { japanese: entries, firstWord } = await searchDictionary(db, query, limit);
+      return { firstWord, words: entries.map(headword) };
+    };
+
+    test.each([
+      ["食べるのが好き", "食べる", "食べる"],
+      ["食べたから帰った", "食べた", "食べる"],
+      ["「高い。」と", "高い", "高い"],
+      ["のんだから", "のんだ", "飲む"],
+    ])("%s finds the word it begins with", async (query, firstWord, word) => {
+      const result = await shown(query);
+      expect(result.firstWord).toBe(firstWord);
+      expect(result.words[0]).toBe(word);
+    });
+
+    test("shows the word before longer entries if only a particle is left", async () => {
+      addWord(raw, 2200001, {
+        kanji: "猫",
+        kana: "ねこ",
+        romaji: "neko",
+        pos: ["n"],
+        glosses: ["cat"],
+      });
+      addWord(raw, 2200002, {
+        ...{ kanji: "猫が顔を洗う", kana: "ねこがかおをあらう", romaji: "nekogakaowoarau" },
+        ...{ pos: ["exp"], glosses: ["rain is coming"] },
+      });
+      const both = ["猫", "猫が顔を洗う"];
+      expect(await shown("猫が")).toEqual({ firstWord: "猫", words: both });
+      expect(await shown("猫が", 1)).toEqual({ firstWord: "猫", words: ["猫"] });
+      // Still being typed.
+      expect(await shown("猫が顔")).toEqual({ firstWord: undefined, words: ["猫が顔を洗う"] });
+      expect((await shown("猫")).firstWord).toBeUndefined();
+    });
+
+    const add = (id: number, kanji: string, kana: string, pos: string[]) =>
+      addWord(raw, id, { kanji, kana, romaji: toRomaji(kana), pos, glosses: [`sense ${id}`] });
+
+    test("leaves a verb or adjective that is still being typed alone", async () => {
+      add(2200001, "動", "どう", ["n"]);
+      add(2200002, "動かす", "うごかす", ["v5s"]);
+      expect(await shown("動か")).toEqual({ firstWord: undefined, words: ["動かす"] });
+      add(2200003, "背", "せ", ["n"]);
+      add(2200004, "背がたかい", "せがたかい", ["exp", "adj-i"]);
+      add(2200005, "背が伸びる", "せがのびる", ["v1"]);
+      expect(await shown("背が")).toMatchObject({ firstWord: "背" });
+    });
+
+    test("gives no first word if that is all of the text", async () => {
+      add(2200001, "行き始める", "いきはじめる", ["v1"]);
+      raw.exec(`INSERT INTO kanji_characters (literal, readings_kun) VALUES ('行', '["い.く"]')`);
+      expect(await shown("行きはじめる")).toEqual({ firstWord: undefined, words: ["行き始める"] });
+    });
+
+    test("leaves the longer entries of a text in kana alone", async () => {
+      add(2200001, "猫", "ねこ", ["n"]);
+      add(2200002, "猫が鳴く", "ねこがなく", ["exp"]);
+      expect(await shown("ねこが")).toEqual({ firstWord: undefined, words: ["猫が鳴く"] });
+    });
+
+    test("leaves an entry that has the text itself alone", async () => {
+      add(2200001, "本", "ほん", ["n"]);
+      add(2200002, "本の", "ほんの", ["adj-pn"]);
+      add(2200003, "本の虫", "ほんのむし", ["exp", "n"]);
+      const { firstWord, words } = await shown("本の");
+      expect([firstWord, words[0]]).toEqual([undefined, "本の"]);
+    });
+
+    test.each(["たかいえ", "がこう", "xyz"])("%s is no word with something after it", async (q) => {
+      expect(await shown(q)).toEqual({ firstWord: undefined, words: [] });
+    });
   });
 
   const verb = (kanji: string, kana: string, level: number, pos: string, meanings = 1): Word => ({

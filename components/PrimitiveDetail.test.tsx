@@ -12,6 +12,7 @@ vi.mock("react-native", () => {
     Pressable: Box,
     ActivityIndicator: () => <i>busy</i>,
     Platform: {},
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("@/components/ui/text", () => ({

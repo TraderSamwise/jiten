@@ -17,6 +17,11 @@ export const ROWS_OF = "built_in_lists_of";
 export const KNOWN_VERSIONS = "built_in_known:";
 /** `sync_meta` key for a book whose letter size was chosen here, and when, until the cloud has it. */
 export const LETTER_SIZE_KEY = "letter_size:";
+/**
+ * `sync_meta` key for the version that a book was given for a new size, and after a space the one
+ * that it was then: a try that never arrives would leave the book ahead of the cloud.
+ */
+export const DATED_FOR_SIZE_KEY = "dated_for_size:";
 /** `sync_meta` key: this build has noted each size here that the cloud did not have. */
 export const SIZES_NOTED_KEY = "letter_sizes_noted";
 /** `sync_meta` key for the place and the settings of each of those versions. */

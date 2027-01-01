@@ -197,6 +197,7 @@ const statement = async (sql: string, params: any[] = []) => {
   return { rows: [], rowsAffected: (await h.device.runAsync(sql, params)).changes };
 };
 vi.mock("@op-engineering/op-sqlite", () => ({
+  IOS_LIBRARY_PATH: "/Library",
   open: () => {
     let closed = false;
     return {
@@ -313,6 +314,8 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError: (err: Error) => h.dbErrors.push(err.message),
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
+vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
 vi.mock("@/components/DbRecoveryScreen", () => ({
   DbRecoveryScreen: () => null,
   setRecoverySignedIn() {},
@@ -345,6 +348,7 @@ vi.mock("react-native", () => ({
   Switch: ({ value, onValueChange }: any) => (
     <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
   ),
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
@@ -1611,6 +1615,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         failCommit ? [expect.stringContaining("the data on this device could not be cleared")] : [],
       );
       expect(settings.get(aiAllowedUserIdsAtom)).toEqual(["zoe"]);
+    });
+
+    it.runIf(platform === "native")("deletes what a reset had put aside", async () => {
+      const { files } = await import("../__mocks__/expo-file-system");
+      files.set("file:///Library/user-aside.db", "lists of ann");
+      await signIn();
+      await pass(10);
+      expect(files.size).toBe(1);
+      await deleteAccount();
+      expect([h.alerts, files.size]).toEqual([[], 0]);
     });
 
     it("keeps the account if some of its rows are still in the cloud", async () => {

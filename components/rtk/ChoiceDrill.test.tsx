@@ -38,6 +38,8 @@ vi.mock("react-native", () => ({
   ),
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
+  Platform: { OS: "ios" },
 }));
 
 vi.mock("@/components/ui/text", () => ({

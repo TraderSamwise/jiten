@@ -32,6 +32,7 @@ import {
   type PathSummary,
   type UnitRow,
 } from "@/lib/rtk-course";
+import { useSidePadding } from "@/lib/use-container-width";
 
 type Mode = "learn" | "review";
 
@@ -379,6 +380,7 @@ function LessonCard({
 }
 
 export default function RtkScreen() {
+  const side = useSidePadding("list");
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("learn");
   // Mounting the node screen is not instant, and a tile that does nothing
@@ -438,7 +440,7 @@ export default function RtkScreen() {
       data={units}
       extraData={expanded}
       keyExtractor={(row) => String(row.unit)}
-      contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+      contentContainerStyle={{ paddingTop: 16, paddingHorizontal: side, paddingBottom: 32 }}
       ListHeaderComponent={
         <View>
           <SegmentedControl

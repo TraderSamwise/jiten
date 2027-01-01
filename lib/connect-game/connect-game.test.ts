@@ -6,10 +6,12 @@ import {
   handleInvalidSwipe,
   pauseGame,
   resumeGame,
+  setFieldSize,
   spawnWave,
   tick,
 } from "./engine";
 import { evaluateSwipe } from "./matcher";
+import { areTooClose } from "./layout";
 import { accuracyOf } from "./scoring";
 import type { BubbleKind, GameState } from "./types";
 
@@ -215,4 +217,94 @@ it("counts a run of right swipes to its end, though the points stop growing", ()
   handleInvalidSwipe(state);
   expect(state).toMatchObject({ combo: 0, maxCombo: 7 });
   expect(accuracyOf(state)).toBe(88);
+});
+
+describe("the room between bubbles", () => {
+  const LONG = Array.from({ length: 40 }, (_, i) =>
+    word(i + 1, { gloss: `${i} a meaning of some length`, kana: `ながいかな${i}` }),
+  );
+  const close = (state: GameState) =>
+    state.bubbles.some((a, i) =>
+      state.bubbles
+        .slice(i + 1)
+        .some((b) => areTooClose(a, b, state.fieldWidth, state.fieldHeight)),
+    );
+
+  it.each([
+    ["an ordinary phone", 400, 690],
+    ["a small one", 375, 540],
+  ])("keeps them apart on %s, in every wave and as they drift", (_, width, height) => {
+    for (const speed of SPEEDS)
+      for (const kinds of KINDS)
+        for (const wave of [1, 3, 5]) {
+          const state = game(LONG, kinds, speed, "timed");
+          Object.assign(state, { wave, fieldWidth: width, fieldHeight: height });
+          state.startedAt = 0;
+          state.bubbles = spawnWave(state, 0);
+          expect(wordsIn(state.bubbles)).toBeGreaterThan(1);
+          expect(close(state)).toBe(false);
+          const before = state.bubbles.map(({ x }) => x);
+          for (let now = 0; now < 5000; now += 50) tick(state, now, 50);
+          expect(close(state)).toBe(false);
+          if (state.bubbles[0].vx !== 0)
+            expect(state.bubbles.map(({ x }) => x)).not.toEqual(before);
+        }
+  });
+
+  it("has a word wait for the next wave where there is none for it", () => {
+    const state = game(LONG, KINDS[0], "hard", "timed");
+    Object.assign(state, { wave: 5, fieldWidth: 320, fieldHeight: 300 });
+    state.bubbles = spawnWave(state, 0);
+    const up = wordsIn(state.bubbles);
+    expect(up).toBeGreaterThan(0);
+    expect(up).toBeLessThan(5);
+    expect(state.activeEntryIds.size).toBe(up);
+    expect(new Set([...state.entryQueue, ...state.activeEntryIds]).size).toBe(LONG.length);
+  });
+
+  it("puts as many words as fit in rows, and none in the queue twice", () => {
+    for (let n = 0; n < 100; n++) {
+      const state = game(LONG.slice(0, 7), KINDS[0], "hard", "timed");
+      Object.assign(state, { wave: 5, fieldWidth: 375, fieldHeight: 535 });
+      for (let wave = 0; wave < 4; wave++) {
+        state.bubbles = spawnWave(state, 0);
+        expect(close(state)).toBe(false);
+        // Six rows of 337: 224 and 60 side by side for each word, and two of 108 in a row.
+        expect(wordsIn(state.bubbles)).toBe(4);
+        const waiting = [...state.entryQueue];
+        expect(new Set(waiting).size).toBe(waiting.length);
+        state.activeEntryIds.clear();
+        state.bubbles = [];
+      }
+    }
+  });
+
+  it("deals the wave anew for a smaller field, and keeps one that fits", () => {
+    const state = game(LONG, KINDS[0], "normal", "timed");
+    state.wave = 5;
+    state.bubbles = spawnWave(state, 0);
+    const first = state.bubbles;
+    setFieldSize(state, state.fieldWidth, state.fieldHeight + 200, 1000);
+    expect(state.bubbles).toBe(first);
+    setFieldSize(state, 0, 0, 1500); // under another page of the website
+    expect(state.bubbles).toBe(first);
+    setFieldSize(state, 375, 480, 2000);
+    expect(close(state)).toBe(false);
+    expect(wordsIn(state.bubbles)).toBeGreaterThan(1);
+    expect(state.activeEntryIds.size).toBe(wordsIn(state.bubbles));
+    state.bubbles = [{ ...state.bubbles[0], x: 0.1, width: 224 }];
+    setFieldSize(state, 320, 480, 3000);
+    expect(state.bubbles.every((b) => b.x * 320 >= b.width / 2)).toBe(true);
+    const all = [...state.entryQueue, ...state.activeEntryIds];
+    expect([all.length, new Set(all).size]).toEqual([LONG.length, LONG.length]);
+  });
+
+  it("shows one word on any field, if need be over each other", () => {
+    const state = game(LONG);
+    Object.assign(state, { fieldWidth: 320, fieldHeight: 90 });
+    expect(wordsIn(spawnWave(state, 0))).toBe(1);
+    const flat = game(LONG);
+    Object.assign(flat, { fieldWidth: 320, fieldHeight: 1 });
+    expect(wordsIn(spawnWave(flat, 0))).toBe(1);
+  });
 });

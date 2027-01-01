@@ -13,7 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
@@ -339,8 +339,7 @@ export function DictionaryPopup({
     entryIdx: 0,
   });
   const [highlightedWordIdx, setHighlightedWordIdx] = useState(0);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
-  const bookmarkRef = useRef<View>(null);
+  const menuButton = useMenuButton();
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
   // Asked before the first tap, so that the popup does not grow once it is open.
@@ -980,15 +979,9 @@ export function DictionaryPopup({
           <View className="flex-row items-center gap-2">
             {!isNameResult && (
               <Pressable
-                ref={bookmarkRef}
-                onPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  quickBookmarkPress();
-                }}
-                onLongPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  handleLongPress();
-                }}
+                ref={menuButton.ref}
+                onPress={() => menuButton.measure(quickBookmarkPress)}
+                onLongPress={() => menuButton.measure(handleLongPress)}
                 accessibilityLabel="Bookmark"
                 selected={isBookmarked}
                 className="p-1"
@@ -1202,10 +1195,10 @@ export function DictionaryPopup({
           visible
           onClose={() => {
             dismissPopover();
-            setMenuButton(undefined);
+            menuButton.forget();
           }}
           entryId={currentEntry.id}
-          button={menuButton}
+          button={menuButton.button}
           onListToggled={onListToggled}
         />
       )}

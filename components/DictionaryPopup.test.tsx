@@ -16,6 +16,7 @@ vi.mock("react-native", () => ({
   Pressable: box,
   ScrollView: box,
   View: box,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: box },

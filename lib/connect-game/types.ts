@@ -4,7 +4,8 @@ import type { SpeedPreset } from "@/stores/settings";
 // ─── Game modes ───
 
 export type GameMode = "timed" | "survival" | "zen";
-export type TimedDuration = 60 | 90 | 120;
+export const TIMED_DURATIONS = [60, 90, 120] as const;
+export type TimedDuration = (typeof TIMED_DURATIONS)[number];
 export type Phase = "select" | "playing" | "done";
 
 // ─── Bubble types ───

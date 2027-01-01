@@ -3,6 +3,7 @@ import { getVersionString, getVersionCode } from "@/lib/version";
 import { Pressable } from "@/components/ui/pressable";
 
 interface ErrorScreenProps {
+  title?: string;
   source: string;
   message: string;
   stack?: string;
@@ -11,6 +12,7 @@ interface ErrorScreenProps {
 }
 
 export function ErrorScreen({
+  title = "Something went wrong",
   source,
   message,
   stack,
@@ -25,7 +27,7 @@ export function ErrorScreen({
 
   return (
     <ScrollView style={s.container} contentContainerStyle={s.content}>
-      <Text style={s.title}>Something went wrong</Text>
+      <Text style={s.title}>{title}</Text>
 
       <View style={s.section}>
         <Text style={s.sectionTitle}>{source}</Text>

@@ -27,7 +27,8 @@ import { getVersionString } from "@/lib/version";
 import { useAccountDeletion, useAuth, useUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
-import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
+import { getAudioVersion } from "@/db/dict-download";
+import { resetDictionary } from "@/lib/reset-dictionary";
 import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { AiSettingsCard } from "@/components/AiConsent";
@@ -48,6 +49,7 @@ import { withPickedFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -126,6 +128,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 }
 
 export default function SettingsScreen() {
+  const side = useSidePadding("page", "px-4");
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);
@@ -281,7 +284,10 @@ export default function SettingsScreen() {
   });
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
+    <ScrollView
+      className="flex-1 bg-background pt-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
+    >
       <Card className="mb-4">
         <CardTitle>Jiten</CardTitle>
         <CardDescription>Japanese-English Dictionary</CardDescription>
@@ -583,23 +589,7 @@ export default function SettingsScreen() {
               "This will delete the downloaded dictionary and re-download it on next launch. Your user data will not be affected.",
             );
             if (!proceed) return;
-            try {
-              await deleteDownloadedData();
-            } catch (err) {
-              const reason = err instanceof Error ? err.message : String(err);
-              alert("Reset incomplete", `${reason}\n\nPlease close and reopen the app.`);
-              return;
-            }
-            if (Platform.OS === "web") {
-              window.location.reload();
-            } else {
-              try {
-                const Updates = await import("expo-updates");
-                await Updates.reloadAsync();
-              } catch {
-                alert("Restart required", "Please close and reopen the app to complete the reset.");
-              }
-            }
+            await resetDictionary();
           }}
           className="mb-2"
         />

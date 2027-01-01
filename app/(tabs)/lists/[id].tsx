@@ -63,6 +63,7 @@ import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const PAGE_SIZE = 100;
 
@@ -111,6 +112,8 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
 }
 
 function ListDetailScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
@@ -821,7 +824,7 @@ function ListDetailScreen() {
         onScroll={searchResults ? undefined : Platform.OS === "web" ? handleScroll : undefined}
         scrollEventThrottle={Platform.OS === "web" ? 200 : undefined}
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: Math.max(80, footerHeight + 10),
         }}
@@ -874,7 +877,8 @@ function ListDetailScreen() {
 
       {/* Sticky study footer */}
       <View
-        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background px-4 py-3"
+        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background py-3"
+        style={{ paddingHorizontal: rowSide }}
         onLayout={(e) => setFooterHeight(Math.ceil(e.nativeEvent.layout.height))}
       >
         <View className="flex-row gap-2">

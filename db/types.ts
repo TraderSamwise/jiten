@@ -61,6 +61,8 @@ export interface SearchResults {
   japanese: DictEntry[];
   english: DictEntry[];
   englishMatches?: EnglishMatchEntry[];
+  /** Where no entry is for the whole text: the word it begins with, whose entries come first. */
+  firstWord?: string;
 }
 
 export interface CounterReading {

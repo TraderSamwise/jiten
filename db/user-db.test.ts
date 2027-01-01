@@ -6,6 +6,7 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError: (...args: unknown[]) => notifyDbError(...args),
 }));
 
+import { isUserDbError } from "./db-errors";
 import { wrapUserDb } from "./user-db";
 
 function createRejectingDb(error: Error) {
@@ -30,6 +31,20 @@ describe("wrapUserDb", () => {
 
     expect(notifyDbError).toHaveBeenCalledWith(err, "SELECT 1");
   });
+
+  test.each(["getAllAsync", "getFirstAsync", "runAsync"] as const)(
+    "lets an error of %s be known as one of the user's database, also to who is alone with it",
+    async (name) => {
+      const errors = [new Error("one"), new Error("two")];
+      const wrapped = wrapUserDb({
+        ...createRejectingDb(errors[0]),
+        execute: vi.fn().mockRejectedValueOnce(errors[0]).mockRejectedValueOnce(errors[1]),
+      });
+      await wrapped[name]("SELECT 1").catch(() => {});
+      await wrapped.alone((own) => own[name]("SELECT 1")).catch(() => {});
+      expect(errors.map(isUserDbError)).toEqual([true, true]);
+    },
+  );
 
   test("does not report closed database query failures to global recovery", async () => {
     const err = new Error("Null connection");

@@ -52,6 +52,7 @@ import {
   fillBlankShowFuriganaAtom,
   fillBlankWordFilterAtom,
 } from "@/stores/settings";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const HEADER_HEIGHT = 52;
 /** How long an answered question stays on screen before the next one. */
@@ -60,6 +61,7 @@ const REVIEW_PAUSE_MS = 1800;
 type Phase = "select" | "loading" | "playing" | "done";
 
 function FillBlankScreen() {
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
@@ -298,50 +300,48 @@ function FillBlankScreen() {
       )}
 
       {phase === "select" && (
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-          <GameSelectScreen
-            title="Fill in the Blank"
-            subtitle="Choose the word that completes the sentence"
-            wordFilter={wordFilter}
-            selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
-            onStart={startGame}
-            disabled={!canPlay}
-            minEntries={MIN_FILL_BLANK_WORDS}
-          >
-            <View className="gap-3 mb-6">
-              <SwitchRow
-                label="Show readings"
-                value={showFurigana}
-                onValueChange={setShowFurigana}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Translation when answered"
-                value={showEnglish}
-                onValueChange={setShowEnglish}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Audio on answer"
-                value={playAudio}
-                onValueChange={setPlayAudio}
-                labelClassName="text-base"
-              />
-            </View>
+        <GameSelectScreen
+          title="Fill in the Blank"
+          subtitle="Choose the word that completes the sentence"
+          wordFilter={wordFilter}
+          selectedFilter={selectedFilter}
+          onFilterChange={setSelectedFilter}
+          onStart={startGame}
+          disabled={!canPlay}
+          minEntries={MIN_FILL_BLANK_WORDS}
+        >
+          <View className="gap-3 mb-6">
+            <SwitchRow
+              label="Show readings"
+              value={showFurigana}
+              onValueChange={setShowFurigana}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Translation when answered"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on answer"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              labelClassName="text-base"
+            />
+          </View>
 
-            {!canPlay && (
-              <Text className="text-sm text-destructive text-center mb-4">
-                Questions are written fresh each round, so this game needs you signed in and online.
-              </Text>
-            )}
-            {startError && (
-              <AnnouncedText className="text-sm text-destructive text-center mb-4">
-                {startError}
-              </AnnouncedText>
-            )}
-          </GameSelectScreen>
-        </ScrollView>
+          {!canPlay && (
+            <Text className="text-sm text-destructive text-center mb-4">
+              Questions are written fresh each round, so this game needs you signed in and online.
+            </Text>
+          )}
+          {startError && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {startError}
+            </AnnouncedText>
+          )}
+        </GameSelectScreen>
       )}
 
       {phase === "loading" && (
@@ -404,7 +404,7 @@ function FillBlankScreen() {
       )}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">
