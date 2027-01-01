@@ -257,6 +257,63 @@ describe("a backup file", () => {
   });
 });
 
+/** What SQLite does where rows of a table are lost that an index still names. */
+it.each(["practice_events", "review_logs", "lists"])(
+  "holds the rows of a damaged table that follow a part without any (%s)",
+  async (table) => {
+    const db = createTestDb();
+    await importBackup(db, fixture("december-2026-indented"));
+    const rows = await db.getAllAsync<{ place: number }>(
+      `SELECT rowid AS place FROM ${table} ORDER BY rowid`,
+    );
+    expect(rows.length).toBeGreaterThan(1);
+    const middle = rows[Math.floor((rows.length - 1) / 2)].place;
+    const damaged = withStatements(db, (own) => ({
+      getAllAsync: async (sql, params) => {
+        if (!sql.includes(`FROM ${table}`) || sql.includes("SELECT rowid AS place FROM"))
+          return own.getAllAsync<any>(sql, params);
+        const [from, to] = (params ?? []) as number[];
+        if (!sql.includes("BETWEEN") || (from <= middle && to > middle))
+          throw new Error("database disk image is malformed");
+        return to <= middle ? [] : own.getAllAsync<any>(sql, params);
+      },
+    }));
+    const downloads = browser();
+    const made = await makeBackupFile(damaged);
+    expect(made.failed).toEqual([`some ${table}`]);
+    await made.share();
+    const fresh = createTestDb();
+    await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
+    const all = `SELECT * FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE rowid > ?) ORDER BY id`;
+    const kept = await db.getAllAsync<{ id: string }>(all, [middle]);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(await fresh.getAllAsync(`SELECT * FROM ${table} ORDER BY id`)).toEqual(kept);
+    for (const one of [db, fresh]) one.close();
+  },
+);
+
+it("gives a book with an empty text back as it was", async () => {
+  const [db, fresh] = [createTestDb(), createTestDb()];
+  await db.runAsync(
+    `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+     VALUES ('b', 'B', '', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+  );
+  const downloads = browser();
+  await (await makeBackupFile(db)).share();
+  await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
+  expect(await fresh.getAllAsync("SELECT raw_content FROM books")).toEqual([{ raw_content: "" }]);
+  for (const one of [db, fresh]) one.close();
+});
+
+it("does not take rows without the names of their columns", async () => {
+  const text = JSON.stringify({
+    version: 2,
+    data: { lists: { columns: [], rows: [[], []] } },
+    counts: { lists: 2 },
+  });
+  await expect(openBackup(fileOfText(text))).rejects.toThrow(UnreadableBackupError);
+});
+
 /** Restores a file as the page does, once picked. */
 const restoreOn = {
   phone: async (db: WrappedUserDb, text: string) => {
@@ -450,6 +507,20 @@ describe("on a phone", () => {
     };
     await saveOnPhone("a.json", pieces(), "application/json");
     expect(seen).toEqual([["unfinished-export"]]);
+  });
+
+  it("makes two files at once, and one that fails does not hold up the next", async () => {
+    const slowly = async function* (text: string) {
+      for (const piece of text) yield await new Promise<string>((go) => setTimeout(go, 1, piece));
+    };
+    const saved = await Promise.allSettled([
+      saveOnPhone("a.json", slowly("[1,2,3]"), "application/json"),
+      saveOnPhone("b.json", failing(), "application/json"),
+      saveOnPhone("c.json", slowly("[4]"), "application/json"),
+    ]);
+    expect(saved.map(({ status }) => status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    expect(phone.shared).toEqual(["[1,2,3]", "[4]"]);
+    expect(inCache()).toEqual(["a.json", "c.json"]);
   });
 
   it("says why, if the file cannot be made or shared", async () => {

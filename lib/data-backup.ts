@@ -419,7 +419,7 @@ async function* withTexts(
         book.deleted_at == null &&
         ((await read(book.id, "books").catch(() => null)) ??
           (await read(book.id, "books NOT INDEXED")));
-      text = (row && row.raw_content) || null;
+      text = row ? row.raw_content : null;
     } catch (err) {
       console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
       onLost();
@@ -465,10 +465,13 @@ export async function* readTables(
       for await (const part of parts) {
         const all = name === "books" ? withTexts(db, part, () => fail(SOME_BOOKS)) : [part];
         for await (const rows of all) {
+          // Of a damaged table a part can be without rows, and others follow.
+          if (rows.length === 0) continue;
           read += rows.length;
           yield { table: name, rows };
         }
       }
+      if (read === 0) yield { table: name, rows: [] };
     };
     let after = 0;
     try {

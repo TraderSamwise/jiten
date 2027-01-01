@@ -5,14 +5,21 @@ import { Platform, Share } from "react-native";
 import type { FileToRead } from "./backup-reader";
 import type { MadeFile } from "./file-transfer";
 
+/** One file is written after the other, as all have the same name until they are complete. */
+let lastWriting = Promise.resolve();
+
 export async function makeFile(
   filename: string,
   pieces: Iterable<string> | AsyncIterable<string>,
   mimeType: string,
 ): Promise<MadeFile> {
   const file = new File(Paths.cache, filename);
-  if (file.exists) file.delete();
-  await writeWhole(file, pieces);
+  const writing = lastWriting.then(() => {
+    if (file.exists) file.delete();
+    return writeWhole(file, pieces);
+  });
+  lastWriting = writing.catch(() => {});
+  await writing;
   return { share: () => share(file, mimeType) };
 }
 

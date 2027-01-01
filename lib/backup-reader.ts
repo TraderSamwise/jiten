@@ -244,6 +244,7 @@ export interface Backup {
 /** With the names of the columns, if a row has only its values. */
 function asRows(values: unknown[], columns: string[] | undefined): any[] {
   if (!columns) return values;
+  if (columns.length === 0 && values.length > 0) throw new UnreadableBackupError();
   return values.map((row) => {
     if (!Array.isArray(row) || row.length !== columns.length) throw new UnreadableBackupError();
     return Object.fromEntries(columns.map((column, i) => [column, row[i]]));
