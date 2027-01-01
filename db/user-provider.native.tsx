@@ -9,6 +9,7 @@ import { migrateNative } from "./migrate-native";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
+import { makeMissingSummaries } from "./missing-summaries";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
 import { DATABASE_INIT, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
@@ -151,6 +152,11 @@ export function UserDatabaseProvider({
       // Best-effort: a failure must not brick init; the flag is set last so it retries.
       await migrateLegacyMnemonics(wrapped).catch((e) =>
         console.warn("[UserDB Native] legacy mnemonic migration failed:", String(e)),
+      );
+
+      // Without it other devices lack a session, and nothing else here.
+      await makeMissingSummaries(wrapped).catch((e) =>
+        console.warn("[UserDB Native] could not make the missing summaries:", String(e)),
       );
 
       // Cleanup old temporary marked-for-review lists (>24h old) and old review marks (>90 days)

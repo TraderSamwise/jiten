@@ -1,5 +1,6 @@
 /**
- * Three devices and one cloud in random order: edits, deletions, a cleared history, a book that is
+ * Three devices and one cloud in random order: edits, deletions, a cleared history, a session in
+ * which the app is ended, a book that is
  * read and set in another letter size, a built-in list that is studied and set up, syncs that are
  * cut off or not answered, two tabs of a browser, and a cloud that is lost or comes back as an
  * older copy. In the end all have to hold the same, and nothing may be missing.
@@ -69,6 +70,8 @@ interface Engine
   /** Null in a build that does not sync the built-in lists. */
   studyPlace: typeof StudyPlace | null;
   setDataOwner?: (db: WrappedUserDb, userId: string) => Promise<void>;
+  /** Not in a build before January 2027. */
+  makeMissingSummaries?: (db: WrappedUserDb) => Promise<void>;
   deleteSelectedData: (db: WrappedUserDb, turso: null, what: Set<string>) => Promise<void>;
   sync: (db: WrappedUserDb, turso: Client, options?: object) => Promise<{ ok: boolean }>;
 }
@@ -90,6 +93,9 @@ async function loadEngine(root: string): Promise<() => Engine> {
       : "export const studyPlace = null;",
     has("db/data-owner.ts", "setDataOwner")
       ? 'export { setDataOwner } from "@/db/data-owner";'
+      : "",
+    has("db/missing-summaries.ts")
+      ? 'export { makeMissingSummaries } from "@/db/missing-summaries";'
       : "",
   ].join("\n");
   const packages = path.join(root, "packages");
@@ -267,6 +273,8 @@ async function runOnce(run: Run): Promise<Problems> {
       },
     );
     now += 1000;
+    // As the app does when it starts.
+    if (isCalm || syncs % 3 === 0) await engine.makeMissingSummaries?.(db);
     const { ok } = await engine.sync(db, turso, { userId: "me", background: !chance(3) });
     if (!ok) count.failed++;
     trace(`${name} ${ok ? "syncs" : "breaks off a sync"}`);
@@ -381,6 +389,15 @@ async function runOnce(run: Run): Promise<Problems> {
         [at, at, literal],
       );
       if (changes > 0) notes.set(literal, { deleted_at: at });
+    } else if (action < 9 && step % 2 && device.engine.makeMissingSummaries) {
+      // The app is ended in the midst of it.
+      await db.runAsync(
+        `INSERT INTO practice_events
+           (id, entry_id, practice_mode, correct, reviewed_at, session_id, day_shift)
+         VALUES (?, 1, 'flashcard', 1, ?, ?, 0)`,
+        [`e${step}`, at, `s${step}`],
+      );
+      sessions.set(`made:${Math.floor(Date.parse(at) / 1000)}:s${step}`, at);
     } else if (action < 9) {
       await db.runAsync(
         `INSERT INTO practice_sessions

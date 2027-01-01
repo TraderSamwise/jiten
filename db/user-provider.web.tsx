@@ -6,6 +6,7 @@ import { indexDroppedBy, isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./u
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
+import { makeMissingSummaries } from "./missing-summaries";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { FullScreenGate } from "@/components/FullScreenGate";
@@ -268,6 +269,11 @@ async function migrateUserDb(
   // Best-effort: a failure must not brick init; the flag is set last so it retries.
   await migrateLegacyMnemonics(wrapped).catch((e) =>
     console.warn("[UserDB Web] legacy mnemonic migration failed:", String(e)),
+  );
+
+  // Without it other devices lack a session, and nothing else here.
+  await makeMissingSummaries(wrapped).catch((e) =>
+    console.warn("[UserDB Web] could not make the missing summaries:", String(e)),
   );
 
   return { raw: db, wrapped, close, forRecovery: accountHandle(db, handedOver).wrapped };
