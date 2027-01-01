@@ -153,6 +153,8 @@ const DICT_OPEN_RETRY_LIMIT = 6;
 /** On web, an open that takes longer may never end, so another may start in its place. */
 const DICT_OPEN_LIMIT_S = 30;
 const OPEN_ENDED_POLL_MS = 50;
+const NOT_REACHED =
+  "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -790,11 +792,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (request !== firstOffers.current) return;
       if (dictDbRef.current || isReplacingDict.current) return;
       console.error("[DB] Manifest fetch error:", err);
-      const detail = err instanceof Error ? err.message : String(err);
       show({
         state: "error",
-        message:
-          err instanceof RefusedError ? detail : `Could not reach dictionary server: ${detail}`,
+        message: err instanceof RefusedError ? err.message : NOT_REACHED,
       });
     }
     setIsReady(true);
