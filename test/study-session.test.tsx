@@ -437,7 +437,7 @@ describe("a learning card whose step ends later in the study day", () => {
     await openStudy();
     await press(/^Fail/);
     await press(/^Fail/);
-    expect(has("Nothing to study!")).toBe(true); // it counts what was passed
+    expect(has("You studied 2 cards: 2 answers, 0 right.")).toBe(true);
     expect(Date.parse((await bench.card(1)).due)).toBeGreaterThan(Date.now() + minutes * 59_000);
     await wait(MINUTE);
     expect(shown()).toBeNull();

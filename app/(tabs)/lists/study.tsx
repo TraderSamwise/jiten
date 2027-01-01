@@ -21,7 +21,7 @@ import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
-import { loadSimpleQueuePools } from "@/db/simple-queue";
+import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
@@ -2088,12 +2088,7 @@ function StudyScreen() {
             setCards([]);
             setCursor(0);
             setDueAtStart(0);
-            const unseen = await userDb.getFirstAsync(
-              `SELECT 1 FROM srs_cards WHERE ${inScope.clause} AND simple_stage IS NULL
-                 AND deleted_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
-              [...inScope.args, JSON.stringify([...unresolvableIdsRef.current])],
-            );
-            setHasUnseenLeft(unseen != null);
+            setHasUnseenLeft(await hasUnseenCards(userDb, inScope, unresolvableIdsRef.current));
             setSessionPhase("done");
             setLoading(false);
             return;
