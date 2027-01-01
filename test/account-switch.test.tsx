@@ -2519,7 +2519,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     for (const call of Object.keys(h.clouds.ann.client))
       h.clouds.ann.client[call] = async () => Promise.reject(full);
     await pass(20_000);
-    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*server is full/)]);
+    expect(h.alerts).toEqual([expect.stringMatching(/was cleared.*space in the cloud is full/)]);
     for (const said of [h.alerts[0], h.app.sync.lastError])
       expect(said).not.toContain("on this device");
   });
@@ -2611,8 +2611,18 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   it.each([
     ["a hard sync", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
     ["the cloud's data", "fails", async () => Promise.reject(new Error("HTTP status 502")), /502/],
-    ["a hard sync", "finds no room", async () => Promise.reject(full), /server is full/],
-    ["the cloud's data", "finds no room", async () => Promise.reject(full), /server is full/],
+    [
+      "a hard sync",
+      "finds no room",
+      async () => Promise.reject(full),
+      /space in the cloud is full/,
+    ],
+    [
+      "the cloud's data",
+      "finds no room",
+      async () => Promise.reject(full),
+      /space in the cloud is full/,
+    ],
     ["the cloud's data", "never ends", () => new Promise(() => {}), /connection/],
   ] as const)(
     "clears nothing for %s if moving cards in the cloud %s",
