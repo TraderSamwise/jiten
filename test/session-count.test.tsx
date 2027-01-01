@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+
+/** What the top of a session counts, and how far its bar is, on the real study page. */
+import React from "react";
+import { fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
+
+vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+vi.mock("@/components/BuiltInLists", () => ({ withBuiltInLists: (Page: unknown) => Page }));
+
+import StudyScreen from "@/app/(tabs)/lists/study";
+import { useListsStore } from "@/stores/lists";
+import { dateToSrsEpochDays } from "@/stores/simple-srs";
+
+type Mode = "srs" | "simple_srs";
+let db: UserDb;
+
+beforeEach(async () => {
+  vi.stubEnv("TZ", "Europe/Berlin");
+  vi.useFakeTimers({ now: new Date("2026-05-14T09:00:00"), toFake: ["Date"] });
+  db = await openDatabases();
+});
+afterEach(() => {
+  closePage();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+/** A session of a list with four words, of which the first ones are due. */
+async function open(mode: Mode, due: number, perSession = 4) {
+  await db.runAsync(
+    "UPDATE lists SET flashcard_mode = ?, configured = 1, new_per_session = ? WHERE id = 'l'",
+    [mode, perSession],
+  );
+  for (let id = 1; id <= due; id++)
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, last_review, simple_stage, simple_n, simple_interval,
+         created_at, updated_at)
+       VALUES (?, ?, 'l', '2026-05-13T10:00:00.000Z', 4, 5, 4, 4, 9, 0, 2,
+         '2026-05-09T10:00:00.000Z', 1, ?, 4, '', '')`,
+      [`c${id}`, id, dateToSrsEpochDays(new Date("2026-05-13T12:00:00"))],
+    );
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, { listId: "l" });
+}
+async function press(name: RegExp) {
+  vi.setSystemTime(Date.now() + 1000); // a tap right after the last one is dropped
+  fireEvent.click(screen.getAllByRole("button", { name })[0]);
+  await settle();
+}
+const PASS = /^(Pass|Good)/;
+const FAIL = /^(Fail|Again)/;
+const count = () => screen.getByRole("img", { name: /done$/ });
+/** The text, and how much of the bar is filled, in percent. */
+const top = () => {
+  const bar = [...document.querySelectorAll<HTMLElement>("div")].find((each) =>
+    each.style.width.endsWith("%"),
+  )!;
+  return [
+    count().textContent!.replaceAll("\u00a0", " "),
+    Math.round(parseFloat(bar.style.width)),
+  ] as const;
+};
+
+describe("the top of a first session", () => {
+  it("counts the new words, and its bar moves with each step to them (simple)", async () => {
+    await open("simple_srs", 0, 2);
+    expect(top()).toEqual(["0 / 2 new", 0]);
+    const seen = [];
+    for (let i = 0; i < 5; i++) {
+      await press(PASS);
+      seen.push(top());
+    }
+    expect(seen).toEqual([
+      ["0 / 2 new", 17],
+      ["0 / 2 new", 33],
+      ["0 / 2 new", 50],
+      ["0 / 2 new", 67],
+      ["1 / 2 new", 83],
+    ]);
+    await press(PASS);
+    expect(screen.queryByText("All done!")).not.toBeNull();
+  });
+
+  it("does the same by the learning steps (FSRS)", async () => {
+    await open("srs", 0, 2);
+    await press(PASS);
+    expect(top()).toEqual(["0 / 2 new", 25]);
+    await press(PASS);
+    await press(/^Review Now/);
+    expect(top()).toEqual(["0 / 2 new", 50]);
+    await press(PASS);
+    await press(/^Review Now/);
+    expect(top()).toEqual(["1 / 2 new", 75]);
+  });
+
+  it("takes back the steps of a new word that is failed", async () => {
+    await open("simple_srs", 0, 1);
+    await press(PASS);
+    await press(PASS);
+    expect(top()).toEqual(["0 / 1 new", 67]);
+    await press(FAIL);
+    expect(top()).toEqual(["0 / 1 new", 0]);
+  });
+});
+
+describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)", (mode) => {
+  it("counts what is due and what is new, and turns green with the last due card", async () => {
+    await open(mode, 2);
+    const [dueSteps, newSteps] = [2, mode === "srs" ? 4 : 6];
+    const percent = (done: number) => Math.round((done / (dueSteps + newSteps)) * 100);
+    const isGreen = () => document.querySelector(".bg-green-500") !== null;
+    expect(top()).toEqual(["0 / 2 due · 0 / 2 new", 0]);
+    await press(FAIL); // it comes back, and the bar stays
+    expect(top()).toEqual(["0 / 2 due · 0 / 2 new", 0]);
+    await press(PASS);
+    expect(top()).toEqual(["1 / 2 due · 0 / 2 new", percent(1)]);
+    await press(PASS); // the first new one
+    expect(top()).toEqual(["1 / 2 due · 0 / 2 new", percent(2)]);
+    expect(isGreen()).toBe(false);
+  });
+
+  it("has only the cards that are due if no word is new, and is told in words", async () => {
+    await open(mode, 4);
+    await press(PASS);
+    expect(top()).toEqual(["1 / 4 due", 25]);
+    expect(count().getAttribute("aria-label")).toBe("1 of 4 due cards done");
+  });
+
+  it("is told with both, and goes back with an answer that is taken back", async () => {
+    await open(mode, 1);
+    await press(PASS);
+    expect(count().getAttribute("aria-label")).toBe("1 of 1 due card done, 0 of 3 new cards done");
+    const before = top();
+    await press(PASS);
+    await press(/^Previous card/);
+    await press(FAIL);
+    expect(top()).toEqual(before);
+  });
+});

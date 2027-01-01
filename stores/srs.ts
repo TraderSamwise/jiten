@@ -15,9 +15,12 @@ const defaultInstance = fsrs(generatorParameters({ maximum_interval: 365 }));
 
 const instanceCache = new Map<string, FSRS>();
 
+export const DEFAULT_LEARNING_STEPS = ["1m", "10m"];
+export const DEFAULT_RELEARNING_STEPS = ["10m"];
+
 export function getFsrsInstance(
-  learningSteps: string[] = ["1m", "10m"],
-  relearningSteps: string[] = ["10m"],
+  learningSteps: string[] = DEFAULT_LEARNING_STEPS,
+  relearningSteps: string[] = DEFAULT_RELEARNING_STEPS,
 ): FSRS {
   const key = `${learningSteps.join(",")}_${relearningSteps.join(",")}`;
   let instance = instanceCache.get(key);
