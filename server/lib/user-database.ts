@@ -111,16 +111,17 @@ async function limitSize(name: string): Promise<void> {
   }
 }
 
-/** Deletes the user's database, if there is one. */
+/** Deletes the user's database, if there is one, and the note of its size limit. Fails if either cannot be deleted. */
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
   const { status } = await askHost("DELETE", `/${name}`, [404]);
   if (status !== 404) console.log(`[user-database] Deleted ${name}`);
   limited.delete(name);
   if (isQuotaDbConfigured())
-    await forgetSizeLimit(name).catch((err) =>
-      console.error(`[user-database] Could not forget the size limit of ${name}:`, err),
-    );
+    await forgetSizeLimit(name).catch((err) => {
+      console.error(`[user-database] Could not forget the size limit of ${name}:`, err);
+      throw new ApiError(503, "Could not delete all of the account. Try again in a moment.");
+    });
 }
 
 /** Makes the user's database, if there is none. False, and no database, if there is no such user. */
@@ -132,11 +133,14 @@ export async function createDatabase(userId: string): Promise<boolean> {
   // Another request has made it, and looks after it.
   if (status === 409) return true;
   console.log(`[user-database] Created ${name}`);
-  await noteLimited(name);
   // An account deleted meanwhile may have had no database yet to be deleted with it.
-  if (await isUser(userId)) return true;
-  await deleteDatabase(userId);
-  return false;
+  if (!(await isUser(userId))) {
+    await deleteDatabase(userId);
+    return false;
+  }
+  // Only now, as nobody would come back for the note of an account that is gone.
+  await noteLimited(name);
+  return true;
 }
 
 /** Full access to the user's own database, which is made if it is missing. */
