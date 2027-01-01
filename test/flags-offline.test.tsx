@@ -214,6 +214,7 @@ it.each([
 it.each([
   ["phone", "there is no connection", unreachable, unreachable, false],
   ["offline browser", "there is no connection", unreachable, unreachable, false],
+  ["browser", "the server cannot be reached", unreachable, unreachable, false],
   ["phone", "only the settings come", unreachable, undefined, false],
   ["offline browser", "only the settings come", unreachable, undefined, false],
   ["phone", "the session has expired", () => json({ response: client([]) }), undefined, true],
@@ -232,6 +233,9 @@ it.each([
   "says in a %s whether nobody is signed in if %s",
   async (device, _, ofClient, ofSettings, is) => {
     openOn(device);
+    // Those of a test before: Clerk makes up a user from them where the server does not answer.
+    for (const cookie of document.cookie.split("; "))
+      document.cookie = `${cookie.split("=")[0]}=; max-age=0`;
     await start(ofClient, ofSettings);
     expect(h.seen.isSignedOut).toBe(is);
   },

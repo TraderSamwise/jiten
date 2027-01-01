@@ -144,7 +144,8 @@ export function useIsAccountConfirmed(): boolean {
 
 /**
  * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
- * the end. An answer without a client has no id either, but every answer dates the client.
+ * the end. An answer without a client has no id either, but every answer dates the client. The one
+ * that Clerk makes up in a browser is dated too, and has an id.
  */
 export function useIsSignedOut(): boolean {
   if (LOCAL_MODE) return false;
