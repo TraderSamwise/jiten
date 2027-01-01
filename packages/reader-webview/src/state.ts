@@ -14,8 +14,8 @@ export const state = {
   suppressClick: false,
   dragMode: "idle" as "idle" | "undecided" | "swiping" | "selecting",
 
-  // Where a selection by mouse or finger began and where it is. Global, as lastTapCharOffset.
-  /** Where a selection begins: on a word with a reading, before it or behind the character. */
+  // Where a selection by mouse or finger began and where it is. Global, as lastTapCharOffset. One that
+  // begins on a word with a reading has all of it onward, and backward what is before the point.
   dragStart: null as { onward: number; backward: number } | null,
   dragEnd: null as number | null,
 
