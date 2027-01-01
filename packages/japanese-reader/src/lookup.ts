@@ -2156,7 +2156,9 @@ async function lookupWordsOfSelection(
   const isPartOfNoun =
     fullSpelling(trimmed) !== null &&
     (await isEndOfNoun(asWritten, prefix, trimmed + suffix, lookupOnce));
-  const found = isOneWord && !isPartOfNoun ? await lookupOnce(trimmed) : [];
+  // 見とる is 見ている, though 看取る is spelled so too.
+  const isForm = isNoFormHere(asWritten, trimmed, prefix, trimmed + suffix);
+  const found = isOneWord && !isPartOfNoun && !isForm ? await lookupOnce(trimmed) : [];
   const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
@@ -2281,8 +2283,8 @@ async function lookupWordsOfSelection(
   }
 
   // Try deinflecting the full selected text
-  const isForm = !runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
-  const forms = isForm
+  const isCut = runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
+  const forms = !isCut
     ? await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce)
     : [];
   const fullCandidates = await inOrderOfUse(forms, lookupOnce);
