@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   accountDeletion: undefined as AccountDeletion | undefined,
   isFocused: true,
   onFocus: new Set<() => void>(),
+  isSignedOut: false,
   /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
@@ -183,6 +184,7 @@ vi.mock("@/lib/auth", () => {
     useAuth: () => auth,
     useUser: () => ({}),
     useAccountDeletion: () => h.accountDeletion,
+    useIsSignedOut: () => h.isSignedOut,
     withClerk: (Page: unknown) => Page,
   };
 });
@@ -358,9 +360,13 @@ export async function swipe(points: { x: number; y: number }[]) {
 
 export function closePage() {
   cleanup();
+  h.isSignedOut = false;
   h.visited = [];
   h.isFocused = true;
 }
+
+/** An open page hears of it as it is next drawn. */
+export const signOut = () => (h.isSignedOut = true);
 
 /** What the pages of the book in the web view tell the app. */
 export async function tellFromBook(message: { type: string; [key: string]: unknown }) {

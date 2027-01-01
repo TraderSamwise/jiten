@@ -389,6 +389,13 @@ export function FlashcardSettingsModal({
         </View>
       )}
 
+      {mode !== "add_order" && (
+        <Text className="mb-4 text-xs text-muted-foreground">
+          Hold &quot;Pass&quot; to rate a card as Easy.
+          {mode === "srs" && " Learned cards have a button for it."}
+        </Text>
+      )}
+
       {/* Front faces */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Front</Text>
       <View role="group" accessibilityLabel="Front" className="flex-row flex-wrap gap-2 mb-4">

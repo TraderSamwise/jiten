@@ -32,7 +32,7 @@ import {
   takeNothingAsSent,
   wipeAccountData,
 } from "./sync-helpers";
-import { recovery } from "./phone-recovery";
+import { forgetPutAside } from "./phone-recovery";
 import { writeForSure } from "./sync-local";
 import { pauseSync, requireNoSyncPause, SyncPausedError } from "./sync-pause";
 import {
@@ -449,7 +449,7 @@ export function SyncProvider({
         const db = userDbRef.current;
         if (!db) throw new Error("The database is not open.");
         await changeDataOwner(db, userId, wipeAccountData);
-        recovery.phone?.forget();
+        forgetPutAside();
         await hydrateUserStores(db);
         setSettledDb(db);
         setAnswering(null);

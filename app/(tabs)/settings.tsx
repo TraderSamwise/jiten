@@ -77,7 +77,9 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
       <Card className="mb-4">
         <CardTitle className="text-base">Account</CardTitle>
         <Separator className="my-2" />
-        <Text className="text-sm text-muted-foreground mb-3">Sign in to sync across devices</Text>
+        <Text className="text-sm text-muted-foreground mb-3">
+          Sign in to sync your devices and to use AI features.
+        </Text>
         <View className="flex-row gap-2">
           <Button
             variant="default"
@@ -273,6 +275,7 @@ export default function SettingsScreen() {
     },
   ];
 
+  const [showsData, setShowsData] = useState(false);
   const downloadedDataDebugLines = formatDownloadedDataDebugLines({
     isDownloaded,
     dictLoaded: !!dictDb,
@@ -621,17 +624,30 @@ export default function SettingsScreen() {
             <SmallDictionaryNote />
           </View>
           <FailedDownloadsNote />
-          <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
-          {downloadedDataDebugLines.map((line, index) => (
-            <Text
-              key={line}
-              className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
-            >
-              {line}
-            </Text>
-          ))}
         </View>
-        <Text className="text-[10px] font-medium text-muted-foreground">{getVersionString()}</Text>
+        {/* What support may ask for, out of the way of everybody else. */}
+        <Pressable
+          onPress={() => setShowsData((shown) => !shown)}
+          aria-expanded={showsData}
+          className="min-h-11 justify-center px-4"
+        >
+          <Text className="text-xs font-medium text-muted-foreground">
+            Version {getVersionString()}
+          </Text>
+        </Pressable>
+        {showsData && (
+          <View className="items-center">
+            <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
+            {downloadedDataDebugLines.map((line, index) => (
+              <Text
+                key={line}
+                className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
+              >
+                {line}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
     </ScrollView>
   );

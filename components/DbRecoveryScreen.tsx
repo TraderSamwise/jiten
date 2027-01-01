@@ -105,7 +105,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   /** The data is sound then, and a reset would lose it for nothing. */
   const [isFull, setIsFull] = useState(error.message === STORAGE_FULL_MESSAGE);
   const isShown = useRef(true);
-  const closeOnPhone = useRef(async () => {});
+  const closeOnPhone = useRef<(() => Promise<void>) | null>(null);
 
   const readLastSync = async () => {
     // Alone, as a read that fails must not reload the page.
@@ -115,18 +115,26 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
     if (isShown.current) setLastSync(at && formatTimeAgo(new Date(at)));
   };
 
+  const release = async () => {
+    const close = closeOnPhone.current;
+    closeOnPhone.current = null;
+    await close?.().catch(() => {});
+  };
+
   /** What can be read is offered for a backup before anything that takes it away. */
   const openOnPhone = async (from: PhoneRecovery) => {
     setBackupState("opening");
-    if ((await from.lacksRoom()) && isShown.current) setIsFull(true);
-    const opening = from.open().then(async ({ db, close }) => {
-      if (!isShown.current) return close();
+    const open = async () => {
+      if ((await from.lacksRoom()) && isShown.current) setIsFull(true);
+      const { db, close } = await from.open();
+      // One that was asked for earlier can come late, when there is another.
+      if (!isShown.current || closeOnPhone.current) return close();
       closeOnPhone.current = close;
       recoveryDb = db;
       setBackupState("idle");
-    });
+    };
     // It may still open after that, and is offered then.
-    await withLimit(opening, OPEN_LIMIT_MS).catch((err) => {
+    await withLimit(open(), OPEN_LIMIT_MS).catch((err) => {
       console.warn("[Recovery] Could not open the database:", err);
       setBackupState("no-db");
     });
@@ -142,7 +150,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       isShown.current = false;
       if (!phone) return;
       recoveryDb = null;
-      closeOnPhone.current().catch(() => {});
+      release();
     };
   }, []);
 
@@ -150,8 +158,11 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
 
   const askAndReset = async (title: string) => {
     if (!(await confirm(title, describeLoss(isUserSignedIn, lastSync)))) return;
-    await closeOnPhone.current().catch(() => {});
-    if (!(await resetDatabase()) && phone) await openOnPhone(phone);
+    await release();
+    if ((await resetDatabase()) || !phone) return;
+    // One that came late meanwhile was closed by the reset.
+    await release();
+    await openOnPhone(phone);
   };
 
   const runBackup = async () => {

@@ -17,6 +17,7 @@ import { withLimit } from "@/lib/with-limit";
 import { recovery } from "./phone-recovery";
 import {
   deletePutAside,
+  findHalfReset,
   keepNewestAside,
   putUserDbAside,
   undoHalfReset,
@@ -42,13 +43,18 @@ let lastClosed: Promise<void> = Promise.resolve();
 const CLOSE_LIMIT_MS = 10_000;
 
 /** Nobody is kept out of the library by what a reset left behind. */
-function tryOnFiles(work: () => void) {
+function tryOnFiles<T>(work: () => T): T | undefined {
   try {
-    work();
+    return work();
   } catch (err) {
     console.warn("[UserDB Native] Could not rename the files of a reset:", err);
   }
 }
+
+const makeReady = () => undoHalfReset(tryOnFiles(findHalfReset) ?? []);
+
+/** Of the recovery screen. A reset closes them, in whatever order they came. */
+const beside = new Set<() => Promise<void>>();
 
 /** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
 const LITTLE_ROOM = 50 * 1024 * 1024;
@@ -56,19 +62,36 @@ const LITTLE_ROOM = 50 * 1024 * 1024;
 recovery.phone = {
   async open() {
     await lastClosed;
+    makeReady();
     const db = open({ name: USER_DB });
+    let wrapped: WrappedUserDb | null = null;
+    let closing: Promise<void> | undefined;
+    // Among the others until it is closed, as a backup can keep it waiting.
+    const close = () =>
+      (closing ??= (async () => {
+        await (wrapped ? wrapped.alone(async () => db.close()) : db.close());
+      })().finally(() => beside.delete(close)));
+    beside.add(close);
     try {
-      const wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
+      wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
       const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
       if (!table) throw new Error("There is nothing in it");
-      return { db: wrapped, close: () => wrapped.alone(async () => db.close()) };
+      if (closing) throw new Error("A reset has closed it");
+      return { db: wrapped, close };
     } catch (err) {
-      db.close();
+      await close();
       throw err;
     }
   },
   async reset() {
-    await withLimit(lastClosed, CLOSE_LIMIT_MS);
+    let isTooLate = false;
+    const closeAll = async () => {
+      await lastClosed;
+      // The user was told that nothing was done, and may be at a backup.
+      if (isTooLate) return;
+      await Promise.all([...beside].map((close) => close()));
+    };
+    await withLimit(closeAll(), CLOSE_LIMIT_MS, () => (isTooLate = true));
     putUserDbAside();
   },
   forget: deletePutAside,
@@ -107,7 +130,7 @@ export function UserDatabaseProvider({
       await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
-      tryOnFiles(undoHalfReset);
+      makeReady();
       db = open({ name: USER_DB });
 
       wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });

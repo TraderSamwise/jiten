@@ -64,6 +64,21 @@ function cutOff(): Client {
   });
 }
 
+/** Syncs each of them twice more, and returns how often one sent a book, and the cloud's versions. */
+async function syncOnceSettled(...dbs: Db[]) {
+  const version = server.prepare("SELECT value FROM sync_meta WHERE key = 'push_version'").pluck();
+  const before = version.get();
+  const turso = connect(server);
+  let books = 0;
+  const counting = Object.assign(Object.create(turso), {
+    migrate: (statements: Parameters<Client["migrate"]>[0]) => {
+      books += statements.filter((one) => /INTO books /.test(JSON.stringify(one))).length;
+      return turso.migrate(statements);
+    },
+  });
+  for (const db of [...dbs, ...dbs]) expect(await syncOn(db, counting)).toMatchObject({ ok: true });
+  return { books, versions: Number(version.get()) - Number(before) };
+}
 /** One that takes the next push, and whose answer to it never comes. */
 function unheard(): Client {
   const turso = connect(server);
@@ -291,6 +306,140 @@ describe("a letter size", () => {
     await expectAll({ place: 0, size: 25 }, phone, tablet);
   });
 
+  it.each([1, 2, 3])(
+    "gives way though the later one came in a sync that was then cut off; choice %i",
+    async (choices) => {
+      let arrive = () => {};
+      const turso = connect(server);
+      const slow = Object.assign(Object.create(turso), {
+        migrate: async (...sent: Parameters<Client["migrate"]>) => {
+          arrive = () => void turso.migrate(...sent);
+          throw new TypeError("Network request timed out");
+        },
+      });
+      await choose(tablet, 24);
+      expect(await syncOn(tablet, slow)).toMatchObject({ ok: false });
+      // So that the next one compares.
+      await addNote(phone);
+      await syncAll(phone);
+      let [hasArrived, hasPulled] = [false, false];
+      const cut = Object.assign(Object.create(turso), {
+        execute: async (statement: Parameters<Client["execute"]>[0]) => {
+          if (hasPulled) throw new TypeError("Network request failed");
+          const result = await turso.execute(statement);
+          const sql = JSON.stringify(statement);
+          if (/:taken/.test(sql) && !hasArrived) {
+            // Too late for this sync, which has just asked what had arrived.
+            hasArrived = true;
+            arrive();
+            await syncAll(phone);
+            await choose(phone, 25);
+            await syncAll(phone);
+          }
+          hasPulled = /title.* FROM books WHERE id IN/.test(sql);
+          return result;
+        },
+      });
+      expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
+      expect(hasPulled).toBe(true);
+      for (let i = 1; i < choices; i++) {
+        await choose(phone, 25 + i);
+        await syncAll(phone);
+      }
+      await syncAll(tablet, phone);
+      await expectAll({ place: 0, size: 24 + choices }, phone, tablet);
+      expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
+    },
+  );
+
+  it.each([1, 2, 3])(
+    "gives way though a page was read just when the book was being dated for it; choice %i",
+    async (choices) => {
+      await choose(tablet, 24);
+      const { runAsync } = tablet;
+      let hasRead = false;
+      const reading = vi.spyOn(tablet, "runAsync").mockImplementation(async (sql, params) => {
+        if (/^UPDATE books SET updated_at/.test(sql) && !hasRead) {
+          hasRead = true;
+          await readTo(tablet, 5);
+        }
+        return runAsync.call(tablet, sql, params);
+      });
+      await arrivesLate();
+      reading.mockRestore();
+      expect(hasRead).toBe(true);
+      await syncAll(phone);
+      for (let i = 0; i < choices; i++) {
+        await choose(phone, 25 + i);
+        await syncAll(phone);
+      }
+      await syncAll(tablet, phone);
+      await expectAll({ place: 5, size: 24 + choices }, phone, tablet);
+      expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
+    },
+  );
+
+  describe.each([
+    ["at once", async () => {}],
+    [
+      "after a sync in the background, which does not compare",
+      async () => {
+        expect(await syncOn(tablet, connect(server), true)).toMatchObject({ ok: true });
+      },
+    ],
+    [
+      "after one that is cut off as well",
+      async () => {
+        expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+      },
+    ],
+  ])("gives way if an earlier upload arrived late, and the tablet hears of it %s", (_, hear) => {
+    it.each([
+      [1, 1],
+      [1, 2],
+      [1, 3],
+      [2, 1],
+      [2, 2],
+      [2, 3],
+      [2, 4],
+    ])("with %i tries that got lost, to choice %i on the other device", async (tries, choices) => {
+      // The background compares only every ten minutes.
+      pass(3_600_000);
+      await addNote(phone);
+      await syncAll(phone, tablet);
+      await choose(tablet, 24);
+      await arrivesLate(async () => {
+        for (let i = 1; i < tries; i++) await syncOn(tablet, cutOff());
+      });
+      await hear();
+      await syncAll(phone);
+      for (let i = 0; i < choices; i++) {
+        await choose(phone, 30 + i);
+        await syncAll(phone);
+      }
+      pass(3_600_000);
+      await syncAll(tablet, phone, tablet, phone);
+      await expectAll({ place: 0, size: 29 + choices }, phone, tablet);
+      expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
+    });
+  });
+
+  it("is not dated again if two uploads of it arrived unheard", async () => {
+    await choose(tablet, 24);
+    for (let i = 0; i < 2; i++)
+      expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    expect(await syncOnceSettled(tablet, phone)).toMatchObject({ versions: 0 });
+    await expectAll({ place: 0, size: 24 }, phone, tablet);
+  });
+
+  it("comes to rest if nobody chose another one meanwhile", async () => {
+    await choose(tablet, 24);
+    await arrivesLate();
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 24 }, phone, tablet);
+    expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
+  });
+
   it("is sent if it was chosen after such an upload", async () => {
     await choose(tablet, 26);
     expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
@@ -489,6 +638,86 @@ describe("a letter size", () => {
     expect(await syncOn(tablet, lagging, true)).toMatchObject({ ok: true });
     await syncAll(tablet, phone);
     await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  describe("is not taken back by an older answer about a book that was dated since", () => {
+    /** One whose cloud has `answer` to the question for the sizes, and for that alone. */
+    const asked = (answer: (ask: () => Promise<unknown>) => Promise<unknown>) => {
+      const turso = connect(server);
+      return Object.assign(Object.create(turso), {
+        execute: (statement: { sql?: string }) => {
+          const ask = () => turso.execute(statement as Parameters<Client["execute"]>[0]);
+          return /font_size, updated_at/.test(statement.sql ?? "") ? answer(ask) : ask();
+        },
+      });
+    };
+
+    it.each([
+      ["as an earlier upload arrived late", 0, () => arrivesLate()],
+      [
+        "as a page was turned during the upload",
+        5,
+        async () => {
+          const turso = connect(server);
+          const during = Object.assign(Object.create(turso), {
+            migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+              await readTo(tablet, 5);
+              return turso.migrate(statements);
+            },
+          });
+          expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+        },
+      ],
+    ])("%s", async (_, place, upload) => {
+      pass(3_600_000);
+      await syncAll(phone, tablet);
+      const older = connect(createSyncServer(Date.now, server.serialize()));
+      await choose(tablet, 24);
+      await upload();
+      const sql = "SELECT id, font_size, updated_at FROM books";
+      const lagging = asked(() => older.execute(sql));
+      expect(await syncOn(tablet, lagging)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place, size: 24 }, phone, tablet);
+    });
+
+    it("as another window has taken a later one meanwhile", async () => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await choose(phone, 31);
+        await syncAll(phone, tablet);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place: 0, size: 31 }, phone, tablet);
+    });
+  });
+
+  it("chosen later elsewhere stays if the cloud was lost while the one here was unsure", async () => {
+    await choose(tablet, 24);
+    await arrivesLate();
+    await syncAll(phone);
+    await choose(phone, 30);
+    await syncAll(phone);
+    let isCut = false;
+    const turso = connect(server);
+    const cut = Object.assign(Object.create(turso), {
+      execute: async (statement: { sql?: string }) => {
+        isCut ||= /font_size, updated_at/.test(statement.sql ?? "");
+        if (isCut) throw new TypeError("Network request failed");
+        return turso.execute(statement as Parameters<Client["execute"]>[0]);
+      },
+    });
+    expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
+    server = createSyncServer();
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 30 }, phone, tablet);
   });
 
   it("survives a cloud that lost its notes too", async () => {
