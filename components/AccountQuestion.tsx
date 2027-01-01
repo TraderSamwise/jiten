@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, View } from "react-native";
 import { AccountPage } from "@/components/AccountPage";
 import { FirstSyncQuestion } from "@/components/FirstSyncQuestion";
 import { Button } from "@/components/ui/button";
-import { useSync, type SyncChoice } from "@/db/sync-provider";
+import { useSync } from "@/db/sync-provider";
 import { confirm } from "@/lib/confirm";
 
 function DifferentAccount() {
@@ -45,21 +45,8 @@ function DifferentAccount() {
 
 function FirstSync() {
   const { needsFirstSyncChoice, switchError, resolveFirstSyncChoice } = useSync();
-
-  // A new account's cloud is empty, so one wrong tap could take all there is.
-  const choose = async (choice: SyncChoice) => {
-    const isSure =
-      choice === "merge" ||
-      (await confirm(
-        "Delete the data on this device?",
-        "All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing.",
-      ));
-    if (isSure) resolveFirstSyncChoice(choice);
-    return isSure;
-  };
-
   if (!needsFirstSyncChoice) return null;
-  return <FirstSyncQuestion onChoice={choose} error={switchError} />;
+  return <FirstSyncQuestion onChoice={resolveFirstSyncChoice} error={switchError} />;
 }
 
 /**

@@ -57,6 +57,8 @@ export interface BackgroundDownloadItem {
   label: string;
   state: "pending" | "deferred" | "downloading" | "importing" | "ready" | "error";
   progress: number; // 0-1
+  /** Why it failed, if the user can do something about it. */
+  reason?: string;
 }
 
 export type UpdateAction =
@@ -233,7 +235,7 @@ function dictionaryToFetch(manifest: DictManifest): { url: string; sizeBytes: nu
   };
 }
 
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
+export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
 /** Of what the first start waits for. */
 export const sizeToFetch = (manifest: DictManifest) =>

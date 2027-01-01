@@ -6,6 +6,7 @@ import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
@@ -13,6 +14,7 @@ import { KanjiCard } from "@/components/KanjiCard";
 import { NameCard } from "@/components/NameCard";
 import { CounterCard } from "@/components/CounterCard";
 import { DataNotReady } from "@/components/DataNotReady";
+import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
@@ -392,7 +394,14 @@ export default function SearchScreen() {
   }[searchMode];
   const isSearchable =
     isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
-  useResultsAnnouncement(query, !isSearchable || isSearching || failed ? null : shownCount, TOLD);
+  const small = useSmallDictionary();
+  useResultsAnnouncement(
+    query,
+    !isSearchable || isSearching || failed ? null : shownCount,
+    TOLD,
+    // The small dictionary lacks no kanji.
+    searchMode === "normal" ? small?.text : undefined,
+  );
 
   const renderItem = useCallback(
     ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {
@@ -616,6 +625,7 @@ export default function SearchScreen() {
           ) : query.trim() && !isSearching ? (
             <View className="items-center pt-10">
               <Text className="text-muted-foreground">No results found</Text>
+              <SmallDictionaryNote />
             </View>
           ) : !query.trim() ? (
             <View>

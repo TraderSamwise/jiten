@@ -127,7 +127,7 @@ vi.mock("@/components/CustomHeaderScreen", () => ({
 
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => h.goBack }));
 
-vi.mock("@/lib/icons", () => ({ X: () => <span>X</span> }));
+vi.mock("@/lib/icons", () => ({ X: () => <span>X</span>, Check: () => null }));
 
 vi.mock("@/db/provider", () => ({
   useDatabase: () => ({

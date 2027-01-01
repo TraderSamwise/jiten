@@ -102,19 +102,23 @@ async function addressesToKeep(before, manifest, isUnfinished) {
     .map((file) => addressIn(before, file))
     .filter((url) => url && !manifest.includes(url));
   if (old.length > 0 && !isUnfinished) return old;
-  const kept = await ask(`${WEBSITE}/${KEPT}`, { cache: "no-store" });
+  const kept = await askAgain(`${WEBSITE}/${KEPT}`, { cache: "no-store" });
   const all = new Set([...old, ...(kept ? JSON.parse(textOf(kept)) : [])]);
   return [...all].filter((url) => !manifest.includes(url));
 }
 
-/** Of 1,409 requests one can fail by chance, which must not end a run that has uploaded already. */
-async function askForPack(url) {
-  for (let left = TRIES - 1; ; left--) {
-    const pack = await ask(url).catch((err) => {
-      if (left === 0) throw err;
-      return null;
-    });
-    if (pack || left === 0) return pack;
+/**
+ * One request can fail by chance, or say that there is none, which must not end a run that has
+ * uploaded already. Each of the two counts only when it has come three times.
+ */
+async function askAgain(url, options) {
+  for (let failed = 0, missing = 0; ; ) {
+    try {
+      const answer = await ask(url, options);
+      if (answer || ++missing === TRIES) return answer;
+    } catch (err) {
+      if (++failed === TRIES) throw err;
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }
@@ -129,14 +133,14 @@ async function keep(urls, dir) {
         { length: Math.min(AT_ONCE, packs - i) },
         (_, n) => `${url}.${i + n}`,
       );
-      const found = await Promise.all(some.map(askForPack));
+      const found = await Promise.all(some.map((url) => askAgain(url)));
       found.forEach((pack, n) => {
         if (pack) write(some[n], pack);
         else console.log(`  ${some[n]} is not there, so it cannot be kept.`);
       });
     }
     for (let i = 0; packs === 0; i++) {
-      const part = await ask(`${url}.${i}`);
+      const part = await askAgain(`${url}.${i}`);
       if (!part) break;
       write(`${url}.${i}`, part);
     }
