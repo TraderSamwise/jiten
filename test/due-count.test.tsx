@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+
+/** The number of due cards on the page of a list, beside the one its session then shows. */
+import React from "react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
+
+vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+vi.mock("@/components/BuiltInLists", () => ({ withBuiltInLists: (Page: unknown) => Page }));
+
+import ListScreen from "@/app/(tabs)/lists/[id]";
+import StudyScreen from "@/app/(tabs)/lists/study";
+import { DueCardsSection } from "@/components/DueCardsSection";
+import { useListsStore } from "@/stores/lists";
+import { dateToSrsEpochDays } from "@/stores/simple-srs";
+
+let db: UserDb;
+
+beforeEach(async () => {
+  vi.stubEnv("TZ", "Europe/Berlin");
+  vi.useFakeTimers({ now: new Date("2026-05-14T09:00:00"), toFake: ["Date"] });
+  db = await openDatabases();
+});
+afterEach(() => {
+  closePage();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+/** A graduated card, due at a local time and so many days after its last answer. */
+const graduated = (due: string, interval = 4) => ({
+  simple_stage: 1,
+  simple_n: due, // read in makeList(), by the clock of the test
+  simple_interval: interval,
+});
+const LEARNING = { simple_stage: 0, simple_n: 0, simple_interval: 1 / 3 };
+const YESTERDAY = "2026-05-13T12:00:00";
+
+type Card = Record<string, string | number>;
+
+/** The list has four words, and these cards for the first of them. */
+async function makeList(mode: "srs" | "simple_srs", perSession: number | null, cards: Card[]) {
+  await db.runAsync(
+    "UPDATE lists SET flashcard_mode = ?, configured = 1, new_per_session = ? WHERE id = 'l'",
+    [mode, perSession],
+  );
+  for (const [i, card] of cards.entries()) {
+    await db.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, front_mode, back_mode, created_at, updated_at)
+       VALUES (?, ?, 'l', '2026-05-01T00:00:00.000Z', 1, 5, 1, 1, 1, 0, 0, 'kanji', 'english', ?, ?)`,
+      [`c${i + 1}`, i + 1, ...Array(2).fill(new Date(YESTERDAY).toISOString())],
+    );
+    for (const [column, value] of Object.entries(card))
+      await db.runAsync(`UPDATE srs_cards SET ${column} = ? WHERE id = ?`, [
+        typeof value === "string" ? dateToSrsEpochDays(new Date(value)) : value,
+        `c${i + 1}`,
+      ]);
+  }
+}
+async function openList() {
+  await useListsStore.getState().load(db);
+  await openPage(<ListScreen />, { id: "l" });
+}
+const button = () => screen.getByRole("button", { name: /^Study/ }) as HTMLButtonElement;
+const label = () => button().textContent;
+async function comeBackAt(time: string) {
+  vi.setSystemTime(new Date(time));
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  fireEvent(document, new Event("visibilitychange"));
+  await settle();
+}
+/** The due cards that the session has at its top, or what it says instead. */
+async function startSession() {
+  closePage();
+  await openPage(<StudyScreen />, { listId: "l" });
+  return document.body.textContent!.match(/0 \/ \d+|Nothing to study!/)?.[0];
+}
+
+describe("the Study button of a list in the simple mode", () => {
+  const overdue = graduated(YESTERDAY);
+  const later = graduated("2026-05-20T12:00:00");
+
+  it.each([
+    ["all that are due", null, [overdue, overdue, overdue, LEARNING], "Study (4 due)", "0 / 4"],
+    [
+      "the new words that come after them",
+      1,
+      [overdue, later],
+      "Study (1 due, 1 new)", // of two that are left
+      "0 / 1",
+    ],
+    [
+      "of those in learning only as many as the session takes",
+      1,
+      [LEARNING, LEARNING, LEARNING, LEARNING],
+      "Study (3 due)",
+      "0 / 3",
+    ],
+    [
+      "those due tonight, without the one finished this morning",
+      null,
+      [graduated("2026-05-15T02:30:00"), graduated("2026-05-14T23:00:00", 0.6), later, later],
+      "Study (1 due)",
+      "0 / 1",
+    ],
+    ["only new words", 3, [later], "Study (3 new)", "0 / 0"],
+    ["nothing", null, [later, later, later, later], "Study", "Nothing to study!"],
+  ])("counts %s", async (_, perSession, cards, text, top) => {
+    await makeList("simple_srs", perSession, cards);
+    await openList();
+    expect([label(), button().disabled]).toEqual([text, text === "Study"]);
+    expect(await startSession()).toBe(top);
+  });
+
+  it("leaves out a word that was removed, though its card lives on", async () => {
+    await makeList("simple_srs", null, [overdue, overdue, later, later]);
+    await db.runAsync("UPDATE list_entries SET deleted_at = 'x' WHERE entry_id = 1");
+    await openList();
+    expect(label()).toBe("Study (1 due)");
+    expect(await startSession()).toBe("0 / 1");
+  });
+
+  it("counts again on a new study day, and for another limit of new words", async () => {
+    await makeList("simple_srs", null, [graduated("2026-05-15T12:00:00"), later]);
+    await openList();
+    expect(label()).toBe("Study (2 new)");
+    await comeBackAt("2026-05-15T02:59:00");
+    expect(label()).toBe("Study (2 new)");
+    await comeBackAt("2026-05-15T03:00:00");
+    expect(label()).toBe("Study (1 due, 2 new)");
+    await db.runAsync("UPDATE lists SET new_per_session = 1");
+    act(() => useListsStore.getState().updateList("l", { newPerSession: 1 }));
+    await settle();
+    expect(label()).toBe("Study (1 due, 1 new)");
+  });
+
+  it("agrees with the statistics, also on a list that was never opened", async () => {
+    await makeList("simple_srs", 3, []);
+    await openList();
+    expect(label()).toBe("Study (3 new)");
+    closePage();
+    await openPage(<DueCardsSection listId="l" flashcardMode="simple_srs" showHeader={false} />);
+    expect(document.body.textContent).toMatch(/^Today3Tomorrow/);
+  });
+});

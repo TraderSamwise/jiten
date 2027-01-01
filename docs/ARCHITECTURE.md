@@ -2019,7 +2019,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     real review load — and cards still in learning, capped at `learningCapFor()` (three
     times `new_per_session`), ordered most-recently-answered first and placed at the head
     of the queue. A deck left by the uncapped session has thousands of stage-0 cards all
-    due at once; `DueCardsSection` applies the same cap to its "due today" count
+    due at once
+  - The list's Study button and `DueCardsSection` count with `countSimpleCards()`, which runs the
+    queries of the session. So the button says the number that the session then shows at its top
   - When active deque drops below 10 pending cards, pulls more from due pool first, then new pool
   - This naturally introduces new cards as the deque thins out
 - **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event, its timer, the confusions it recorded and the flag that Hard set by itself
