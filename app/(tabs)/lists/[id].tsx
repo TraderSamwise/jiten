@@ -400,7 +400,8 @@ function ListDetailScreen() {
     } catch (err) {
       // What is on the screen stays there if it could only not be refreshed.
       if (gen !== loadGenRef.current) return;
-      if (silent && isShownRef.current) return setLoading(false);
+      const isOfDictionary = shownFromRef.current?.dictDb === dictDbRef.current;
+      if (silent && isShownRef.current && isOfDictionary) return setLoading(false);
       const reason = describeFailure(err);
       if (!reason) return;
       setWordsFailure(reason);
@@ -459,12 +460,15 @@ function ListDetailScreen() {
     }
 
     // Step 2: Load only the first page of full entry details
-    const firstPage = rows.slice(
-      0,
-      silent ? Math.max(PAGE_SIZE, loadedCountRef.current) : PAGE_SIZE,
-    );
-    const resolved = await resolvePageItems(dictDb, firstPage);
-    if (gen !== loadGenRef.current) return;
+    let firstPage: ListEntryRow[];
+    let resolved: Awaited<ReturnType<typeof resolvePageItems>>;
+    do {
+      const count = silent ? Math.max(PAGE_SIZE, loadedCountRef.current) : PAGE_SIZE;
+      firstPage = rows.slice(0, count);
+      resolved = await resolvePageItems(dictDb, firstPage);
+      if (gen !== loadGenRef.current) return;
+      // More rows may have come onto the screen meanwhile.
+    } while (silent && firstPage.length < Math.min(rows.length, loadedCountRef.current));
     setMoreFailure(null);
     allRowsRef.current = rows;
     setCounts(countRows(rows));
@@ -890,13 +894,15 @@ function ListDetailScreen() {
           >
             {studyLoading && <ActivityIndicator size="small" className="text-primary-foreground" />}
           </Button>
-          <Button
-            className="flex-1"
-            variant="outline"
-            label="Games"
-            onPress={() => setGamesModalVisible(true)}
-            disabled={totalCount === 0}
-          />
+          {/* They are all played with words. */}
+          {totalCount > kanjiCount && (
+            <Button
+              className="flex-1"
+              variant="outline"
+              label="Games"
+              onPress={() => setGamesModalVisible(true)}
+            />
+          )}
         </View>
       </View>
 

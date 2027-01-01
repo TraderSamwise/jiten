@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { countPlaces, placeToChar, placeToNodeOffset, placeWalker, shownLength } from "./text";
+import { boxOf, countPlaces, placeToChar, placeWalker, shownLength } from "./text";
 
 declare const window: Window & {
   __READER_CONFIG__: {
@@ -188,28 +188,28 @@ function padBeginToGrid(offset: number): void {
   state.pageEl!.insertBefore(spacer, state.pageEl!.firstChild);
 }
 
+const boxOfChar = (text: Node, offset: number) =>
+  boxOf(text, offset, Math.min(offset + 1, text.textContent!.length));
+
 // Find the nearest char to absOffset that has a non-zero bounding rect.
 // Scans forward first (up to 50 chars), then backward.
 function findRenderedChar(absOffset: number): number {
-  const range = document.createRange();
+  const isRendered = ({ node, offset }: { node: Node; offset: number }) => {
+    const box = boxOfChar(node, offset);
+    return box.width > 0 || box.height > 0;
+  };
   // Try forward
   for (let delta = 0; delta <= 50; delta++) {
     const pos = placeToChar(absOffset + delta);
     if (!pos) break;
-    range.setStart(pos.node, pos.offset);
-    range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-    const r = range.getBoundingClientRect();
-    if (r.width > 0 || r.height > 0) return absOffset + delta;
+    if (isRendered(pos)) return absOffset + delta;
   }
   // Try backward
   for (let delta = 1; delta <= 50; delta++) {
     if (absOffset - delta < 0) break;
     const pos = placeToChar(absOffset - delta);
     if (!pos) break;
-    range.setStart(pos.node, pos.offset);
-    range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-    const r = range.getBoundingClientRect();
-    if (r.width > 0 || r.height > 0) return absOffset - delta;
+    if (isRendered(pos)) return absOffset - delta;
   }
   return absOffset; // give up, use original
 }
@@ -234,10 +234,7 @@ export function alignToTargetChar(targetLocalChar: number): void {
 
   // Measure char position with scrollLeft reset to 0
   state.pageEl!.scrollLeft = 0;
-  const range = document.createRange();
-  range.setStart(pos.node, pos.offset);
-  range.setEnd(pos.node, Math.min(pos.offset + 1, pos.node.textContent!.length));
-  const charRect = range.getBoundingClientRect();
+  const charRect = boxOfChar(pos.node, pos.offset);
 
   // The place asked for stays the place, though it is not a character that shows.
   state.canonicalCharOffset = state.sliceCharOffset + targetLocalChar;
@@ -281,9 +278,7 @@ export function measureLastVisibleChar(): number {
     }
 
     // Get the bounding rect of the whole text node
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const nodeRect = range.getBoundingClientRect();
+    const nodeRect = boxOf(node);
 
     // Skip non-rendered nodes (whitespace between elements)
     // Use < 1 threshold for subpixel values that round to 0
@@ -309,9 +304,7 @@ export function measureLastVisibleChar(): number {
 
     // Node is at least partially visible — check each char
     for (let i = 0; i < len; i++) {
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const charRect = range.getBoundingClientRect();
+      const charRect = boxOf(node, i, i + 1);
       if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
       // Character is visible if its horizontal center is within the viewport
       const cx = (charRect.left + charRect.right) / 2;
@@ -347,9 +340,7 @@ export function measureFirstVisibleChar(): number {
       continue;
     }
 
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const nodeRect = range.getBoundingClientRect();
+    const nodeRect = boxOf(node);
 
     // Skip non-rendered nodes (whitespace between elements)
     if (nodeRect.width < 1 && nodeRect.height < 1) {
@@ -373,9 +364,7 @@ export function measureFirstVisibleChar(): number {
 
     // Node is at least partially visible — find first visible char
     for (let i = 0; i < len; i++) {
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const charRect = range.getBoundingClientRect();
+      const charRect = boxOf(node, i, i + 1);
       if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
       const cx = (charRect.left + charRect.right) / 2;
       if (cx >= viewRect.left && cx <= viewRect.right) {

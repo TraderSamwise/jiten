@@ -38,8 +38,8 @@ vi.mock("react-native", async () => {
   };
 });
 
-vi.mock("expo-file-system/legacy", async () => (await import("./native-files")).fileSystem);
-vi.mock("expo-sqlite", async () => (await import("./native-files")).sqlite);
+vi.mock("expo-file-system/legacy");
+vi.mock("expo-sqlite");
 vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
 vi.mock("@/lib/confirm", () => ({
   confirm: async () => true,
@@ -121,6 +121,8 @@ import {
   deleteDownloadedData,
   downloadCourseDb,
   downloadDictionary,
+  downloadExtendedDb,
+  downloadStrokesDb,
   fetchManifest,
   getStoredDictVersion,
   hasInstalledCourseDb,
@@ -373,16 +375,10 @@ function followsTheFlag(device_: {
     await waitFor(() => expect(downloads()).toBe(1));
     // Signed out, and then another account that has the course.
     await setFlag(false);
-    // Answered once the run has ended, or two would load the same mock at once, which gives
-    // one of them the real module.
-    let answer = () => {};
-    device.askedForNetwork = new Promise((resolve) => (answer = resolve));
     await setFlag(true);
     await act(async () => release());
     await isHere();
     await runHasEnded();
-    await act(async () => answer());
-    await settle();
     expect([downloads(), await hasInstalledCourseDb()]).toEqual([1, true]);
   });
 
@@ -943,6 +939,17 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     await setStored(INSTALLED);
   });
 
+  it("downloads several files at the same moment", async () => {
+    const files = [FILES.course, FILES.strokes, FILES.extended];
+    await Promise.all([
+      downloadCourseDb(FILES.course, 1),
+      downloadStrokesDb(FILES.strokes, 1),
+      downloadExtendedDb(FILES.extended, 1),
+    ]);
+    for (const file of files)
+      expect(fs.readFileSync(path.join(sqliteDir(), file))).toEqual(device.served[file]);
+  });
+
   it("opens the installed files after a dictionary update on mobile data", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
@@ -1121,15 +1128,9 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         await askForIt();
         await waitFor(() => expect(device.downloads).toEqual([FILES.course]));
         device.onWifi = true;
-        // Answered once the course is there, or two would load the same mock at once, which
-        // gives one of them the real module.
-        let answer = () => {};
-        device.askedForNetwork = new Promise((resolve) => (answer = resolve));
         await comeBack();
         await act(async () => release());
         await waitFor(() => expect(shown.current.course).not.toBeNull());
-        await settle();
-        await act(async () => answer());
         await waitFor(() => expect(jobs().extended).toBe("ready"));
         expect(device.downloads.filter((file) => file === FILES.course)).toHaveLength(1);
         expect(device.downloads).toContain(FILES.audio);
