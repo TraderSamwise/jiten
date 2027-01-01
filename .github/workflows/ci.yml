@@ -5,6 +5,12 @@ on:
     branches: [master]
   pull_request:
 
+# A newer push to a pull request ends the run of the older one. On master every commit has its
+# own, as none of them may end or keep waiting another.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Skip husky git-hook installation in CI (the `prepare` script).
 env:
   HUSKY: "0"
