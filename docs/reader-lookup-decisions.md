@@ -3908,7 +3908,7 @@ so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Witho
   まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る
   now. Most others are nouns from the verb itself, いじめ.
 - Behind a kanji the dictionary is asked whether the verb ends a noun: 値上げ|とった, 唐揚げ|とって, 一切れ|とった and 部屋着|とって, but 毎日食べとる. So for taps and for marks. Any noun counts: with common ones alone 唐揚げとって was 揚げる. The price is verbs right behind
-  their noun, as in 今朝起きとる, 子供連れとる, 名前付けとる and 鍵掛けとる, since 朝起き, 子供連れ, 名前付け and 鍵掛け are nouns; とる there is 取る, as before. きとる does not stand right behind a kanji, 葉書き|とった.
+  their noun, as in 今朝起きとる, 子供連れとる, 名前付けとる and 鍵掛けとる, since 朝起き, 子供連れ, 前付け and 鍵掛け are nouns; とる there is 取る, as before. きとる does not stand right behind a kanji, 葉書き|とった.
 - とって before も is とっても, 笑う|とっても, お出かけ|とっても and 親切だし|とっても, but for 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
 - とって in kana alone is 取って, but for さがしとって and what has っ, ん, い or う before it, わかっとって. もっとって is もっと|って but behind を, and こんどって is 今度 and って but behind 紛れ, 入り and 飛び.
 - 従来|とった, 本来|とる, 思い出|とって, 所得|とった, 上着|とって, わたし|とった and 意見|とって, but 日本来とる, 手紙来とる, 熱出とる, 服着とる and 本をわたしとる.
@@ -3948,7 +3948,7 @@ of the dictionary with these letters stay.
 **Left out:** other endings, 知っとられる, 知っとらず, 知っとりましょう and やっとれん. ～とん, 何しとん and 何しとんねん. ～とらへん and ～よる. Before も, 食べとっても, 生きとっても, 化かされとっても and 思うとっても, which stay とっても. In kana alone ～とって of verbs without っ or ん, あけとって,
 たべとって and おぼえとって, and verbs that are not on the three lists, あれとる, しめとる, ほめとる, ぬれとる, でとる, ねとる, みとる and ほしとる. Short verbs in kana with no particle in front or at the start, はいとる, ついとる and とびらがあいとる, and 客きとる; きっとる, そっとる
 and いそいどる. なめとる is 舐め取る, also where 舐めている is meant. ないとる is ないと first. だしとる at the start and behind で is 出し and しとる, 昆布でだしとって. 仲ようしとる is ようし 容姿 and 為る.
-A saved 湿る still has its mark in 仕事をしとった, as before. Behind ぼうし, むし, ほし and おかし a tap on
+A tap on とる in って言うとる has no answer. A saved 湿る still has its mark in 仕事をしとった, as before. Behind ぼうし, むし, ほし and おかし a tap on
 とる is 為る, where it was 湿る, and not 取る. In 熱出とる, 服着とる and 手紙来とる, with no particle and the verb in this one form, a tap on と is still 取る; on 出, 着 and 来 it is the verb, and 熱出とった is whole.
 
 ### 知らん is 知らない
