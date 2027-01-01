@@ -330,6 +330,24 @@ describe("an index that cannot be made", () => {
       expect(has(file, "idx_books_library")).toBe(true);
     },
   );
+
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s without any room",
+    async (platform) => {
+      const step = USER_DB_MIGRATIONS.findIndex((sql) => sql.includes("idx_books_library"));
+      const file = oldUserDb(step, platform);
+      fill(file, step, platform);
+      // All else that a launch writes once was written by the release before.
+      await launch(platform, file);
+      file.exec("DROP INDEX idx_books_library");
+      file.pragma(`user_version = ${step}`);
+      for (let i = 0; i < 2; i++)
+        expect(await launch(platform, failingAt(file, 0, "full").file)).not.toBeNull();
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+    },
+  );
 });
 
 describe("a step that an earlier release skipped on native", () => {

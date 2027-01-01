@@ -237,7 +237,10 @@ async function migrateUserDb(
     }
   }
   if (pending.length > 0) {
-    await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
+    await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`).catch((err) => {
+      // On a full disk even this has no room. Nothing else is missing, and each launch tries again.
+      if (!pending.every(isForSpeed)) throw err;
+    });
   }
   await makeMissingIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
 

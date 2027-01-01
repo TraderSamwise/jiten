@@ -252,13 +252,53 @@ describe("the same file again", () => {
       expect(await importAgain(utf8("別の本。"))).toBe("/reader/b0");
     });
 
-    it("knows the name that a browser gives a second download", async () => {
-      await addWithoutText(totalChars);
-      h.pick.mockResolvedValue({
-        canceled: false,
-        assets: [{ uri: "file:x", name: "猫 (1).txt" }],
+    describe("under the name that a browser gives a second download", () => {
+      beforeEach(() => {
+        h.pick.mockResolvedValue({
+          canceled: false,
+          assets: [{ uri: "file:x", name: "猫 (2).txt" }],
+        });
       });
-      expect(await opened()).toBe("/reader/b0");
+
+      it("knows the book by the very same length", async () => {
+        await addWithoutText(totalChars);
+        expect(await opened()).toBe("/reader/b0");
+      });
+
+      it("knows the book by its text, if that is here", async () => {
+        await h.db.runAsync(
+          `INSERT INTO books (id, title, source, raw_content, created_at, updated_at)
+           VALUES ('b0', '猫', 'import', ?, '', '')`,
+          [TEXT.repeat(20)],
+        );
+        expect(await opened()).toBe("/reader/b0");
+      });
+
+      it.each([
+        ["nearly as long", totalChars + 1],
+        ["never opened", 0],
+      ])("does not take it for another volume, which is %s", async (_what, length) => {
+        await addWithoutText(length);
+        expect(await opened()).not.toBe("/reader/b0");
+      });
+
+      it("goes to the one that has just that name, if there is one", async () => {
+        await addWithoutText(totalChars, 0);
+        await h.db.runAsync("UPDATE books SET title = '猫 (2)' WHERE id = 'b1'");
+        expect(await opened()).toBe("/reader/b1");
+      });
+    });
+
+    it("adds a book if that one cannot be written to", async () => {
+      await addWithoutText(totalChars);
+      const write = h.db.runAsync;
+      // As in a damaged database, whose index does not know the row.
+      h.db.runAsync = (sql: string, params: any[]) =>
+        /SET raw_content/.test(sql) && /WHERE id/.test(sql)
+          ? Promise.resolve({ changes: 0 })
+          : write(sql, params);
+      expect(await opened()).not.toBe("/reader/b0");
+      expect(await books()).toHaveLength(2);
     });
 
     it.each([
