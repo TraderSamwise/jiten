@@ -25,7 +25,7 @@ export default function GlossGroupScreen() {
     if (!dictDb) return;
     let dropped = false;
     setFailure(undefined);
-    getEntries(dictDb, ids.split(",").map(Number).filter(Boolean))
+    getEntries(dictDb, [...new Set(ids.split(",").map(Number).filter(Boolean))])
       .then((found) => !dropped && setEntries(found))
       .catch((err) => {
         console.warn("[GlossGroup] could not load the words", err);

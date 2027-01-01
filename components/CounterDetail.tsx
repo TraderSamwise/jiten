@@ -14,7 +14,7 @@ import { getEntries } from "@/db/search";
 import type { CounterEntry, DictEntry } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
 
-const NOT_YET_OPEN = "This counter will be available once the extended data is open.";
+const NOT_YET_OPEN = "This counter will be available once its data is open.";
 const NOT_LOADED = "This counter could not be loaded.";
 const NOT_IN_DICTIONARY = "This counter is not in the dictionary.";
 

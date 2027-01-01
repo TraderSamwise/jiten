@@ -374,7 +374,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const isFullAskedFor = useRef(false);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
-  /** Asked for with the button, and not there yet. */
+  /** The first download was begun here, and there is no dictionary yet. */
   const isFirstAskedFor = useRef(false);
   /** The installed dictionary was too old for this version of the app. */
   const [isDictOutdated, setIsDictOutdated] = useState(false);
@@ -910,6 +910,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // There is one by now, also if another window downloaded it.
+      isFirstAskedFor.current = false;
       const published = askForManifest();
       if (!dictDbRef.current && !isDictOpening()) {
         const claim = (opening = claimDictOpen());

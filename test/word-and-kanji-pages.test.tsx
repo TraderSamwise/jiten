@@ -762,7 +762,7 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(true);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available once the extended data is open.");
+    expect(text()).toBe("This counter will be available once its data is open.");
 
     h.databases = { ...h.databases, backgroundStatus: [{ key: "extended", state: "error" }] };
     view.rerender(<CounterDetail counterId={1} />);

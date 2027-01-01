@@ -2041,6 +2041,28 @@ describe("in a browser", () => {
     await AsyncStorage.removeItem("audio-db-version");
   });
 
+  it("does not begin a download again once another window has brought a dictionary", async () => {
+    idb.values.clear();
+    for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
+    const installed = new Uint8Array(databaseBytes("brought"));
+    start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+    vi.stubGlobal("fetch", real);
+
+    idb.store("dictionary", installed);
+    await setStored(INSTALLED);
+    vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
+    await returnToTab();
+    expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no memory" });
+    await act(() => shown.current.retryManifest());
+    expect(shown.current.downloadStatus.state).toBe("needs-download");
+    expect(device.downloads).toEqual([]);
+  });
+
   describe("before the network", () => {
     beforeEach(async () => {
       idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));

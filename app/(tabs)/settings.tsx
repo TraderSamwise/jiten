@@ -590,7 +590,7 @@ export default function SettingsScreen() {
           onPress={async () => {
             const proceed = await confirm(
               "Reset Dictionary?",
-              "This deletes the dictionary on this device and downloads it again right away. Your lists, books and progress are not affected.",
+              "This deletes the dictionary on this device. Jiten then starts again and offers the download. Your lists, books and progress are not affected.",
             );
             if (!proceed) return;
             await resetDictionary();

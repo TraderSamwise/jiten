@@ -47,6 +47,10 @@ it("speaks of one download, however many files there are, and of the course by i
   expect(told(course, file("full-dict", "error"), file("strokes", "importing", 0.5))).toBe(
     "Importing the rest of the dictionary... 75%",
   );
+  // Asked for on mobile data, where the others wait.
+  expect(told(file("full-dict", "downloading", 0.99), file("strokes", "deferred"))).toBe(
+    "Downloading the rest of the dictionary... 99%",
+  );
   expect(told(file("course", "downloading", 0.1), file("strokes", "pending"))).toBe(
     "Downloading the course... 10%",
   );

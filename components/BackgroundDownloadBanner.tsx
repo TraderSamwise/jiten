@@ -12,12 +12,15 @@ import { cn } from "@/lib/utils";
 
 const TAB_BAR_HEIGHT = 49;
 
-/** Of all files, so that it does not begin again with each. One that failed is done with. */
+/**
+ * Of all files that are coming, so that it does not begin again with each. Not of those that wait
+ * for Wi-Fi. One that failed is done with.
+ */
 function shareDone(items: BackgroundDownloadItem[]): number {
-  const done = items.map(({ state, progress }) =>
-    state === "ready" || state === "error" ? 1 : progress,
-  );
-  return done.reduce((sum, each) => sum + each, 0) / items.length;
+  const done = items
+    .filter(({ state }) => state !== "deferred")
+    .map(({ state, progress }) => (state === "ready" || state === "error" ? 1 : progress));
+  return done.reduce((sum, each) => sum + each, 0) / done.length;
 }
 
 const STATE_LABELS: Record<string, string> = {
