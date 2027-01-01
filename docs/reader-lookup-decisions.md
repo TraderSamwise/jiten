@@ -1230,6 +1230,29 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
+### A counter behind a number is read as one, 三軒 けん
+
+With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
+kanji is alone, 六杯 さかずき, 三軒 のき, 二羽 はね, ２頭 あたま, and 何 before them なに (JTN-294). 37 more have their reading now (`BY_ITSELF` in `counts.ts`), chosen by reading every place of them in Tatoeba
+and the books. No count of theirs is put together, as none was checked: 三軒 is さん and けん, and not さんげん.
+
+- **何 is なん and 数 すう** before most of them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. 何 stays なに in 何色, 何国, 何語, 何町 and 何等, before a longer word, 何位牌, and before
+  what is no counter there, 何足りない, 何話した, 何首突っ込んでるの (`NO_COUNTER_BUT`).
+- **The 一 of a word is no number**, 世界一足が速い, 万一話がこじれたら and 安全第一床に注意, nor is one in another line, cell or note, 二<br>話は. PS5等 is など.
+- **社 behind a letter or katakana** is しゃ, Ａ社 and ボーイング社.
+- **Not** 五分の一位, 五万位 くらい, 幾条 いくすじ, 統一等 and 三石, where 三百石 is こく.
+- **Left out** are 輪, 刀 and 夫, which mostly stand in names there, お三輪 and 三刀屋, 家, which is いえ today, and 対, which is たい in ３対１.
+
+In the 26,306 lines with such a kanji behind a number 1,076 places changed, 243 of them in Tatoeba. A reader who did not know the answers judged 100 places: of 70 that changed 69 are right
+and one is not, 二十五位であった for about 25 years. That was before the rules of the review. Of 200 sentences written for it, a quarter of them notices, web pages and mails, 168 were right and 188
+are, and none was lost. Neither had what a review then found, 世界一足が速い, 何足りない and a number in the line above: the rules above are of it. A tap answers the same but for 国 and 型, which have no
+entry read so, and as before says すう for 数 in 数足りない and 一足 in 世界一足が速い.
+
+**Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
+何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
+
+**Still wrong:** 4大会 is よんだい and かい, 2部屋 にぶ and や, and 何時ごろ いつごろ.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -2171,7 +2194,7 @@ reached 余儀る through the suru-noun rule, three rules deep. Rules that emit
 `ANY` now emit `ANY_OUTPUT`, which is `ANY & ~RAW`. Latent today (余儀る and
 程る are not words) and found by sweeping 827,842 dictionary forms.
 
-**Not shipped here, deliberately:** ～ん (読まん), ～ざる (行かざる) and ～なくちゃ
+**Not shipped here, deliberately:** ～ん (読まん), which came with JTN-297, ～ざる (行かざる) and ～なくちゃ
 resolve to nothing at all. ～ん needs its own collision sweep before it goes
 near the table — it collides with sentence-final ん, with のだ→んだ and with
 every noun ending in ん, which is the over-broad shape that produced
@@ -3325,8 +3348,7 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 
 **Still wrong:**
 
-- **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
-  dictionary has 162 more counter rows. **To be counted again with it.**
+- **何 before a counter that `counts.ts` did not list**, 何軒, 何杯, 何便, 何羽: mended since, see "A counter behind a number is read as one".
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
 - **立代り, 置戸棚, 追廻り and 立昇った** have a name of one kanji now, where they had one of two.
 
@@ -3839,6 +3861,37 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
 
+### 知らん is 知らない
+
+2027-01-01, JTN-297. Speech says ～ん for ～ない: 知らん, 読まん, 見えん, 行かんかった. Only what is an entry by itself was found, 行かん, 分からん, すまん, つまらん and ならん. A tap on 知らん gave 知 ち and
+欄 らん, 言わん 言 and 湾, 許さん 許 and さん, and いかん was 遺憾, "regrettable". Behind 食べ and 待て the verb was right, and ん was left over.
+
+**With a kanji it is a rule** in the table of `deinflect`, for each row of verbs and for ichidan, with ～んかった. Older prose has the same form for a will, 和議を結ばん and 敵を払わんと, and speech for ～る, 忘れんな.
+The verb is the same, so they need no rule of their own.
+
+**In kana it is a list of nine verbs**, せん, できん, くれん, いらん, やらん, しらん, おらん, かまわん and もらわん, and only where the letters around them show it: そんなのいらん, and not おいらん; 教えてくれん, and not
+かくれんぼ; 何もせん, and not せんせい. A rule for all verbs in kana would meet ん at 36,000 places, せん, ません, たくさん, みんな and へん, and hardly 200 of them are this form.
+
+**いかん** is 行かん, "must not", behind は, が, て, と, ば and きゃ and at the start (`meant-in-kana.ts`), and not in いかんながら, 結果のいかんに or 結果いかんで. はいかん 配管, はせん 波線 and せんと 遷都 are two words.
+
+What it must not take, and how (`negative-n.ts`): 手を|つかんだ, a phrase before だ and で; 佐渡|さん and 嫁さん, さん but behind some 20 kanji or kana, 許さん and 逃がさん; 言い|なさんな; 強い|んです; 来て|んだ; 寝んね;
+暴れん坊; 負けん気; 知らんふり; 空かん; 押入れ|ん|中; 心|配せん, or a saved 心配 loses its mark; 十せん and このせん; and んと欲する, or 欲 is ほり. 来 is こ before れん and られん, and き before てん.
+
+Measured at every place that the rules and the lists can reach:
+
+|                                                   | Tatoeba, 249,030 sentences | books, 5.4 million letters |
+| ------------------------------------------------- | -------------------------: | -------------------------: |
+| taps changed                                      |                 289 of 873 |             2,214 of 2,696 |
+| readings on the page changed                      |                         40 |                        336 |
+| forms marked for their saved word, before and now |                  17 and 73 |                187 and 485 |
+| drags over the form, changed                      |                 116 of 291 |                 822 of 965 |
+
+All taps of Tatoeba were read and none is worse. The books were read word by word, and every mark that goes in both. Five go, 腑に落ちん and 姿を見せん, which are marked as the phrase now, as 姿を見せない is.
+In Bocchan 39 taps change, all for the better, and 6 of 100 chunks of `yarn sweep:render`. A tap takes 7.1 ms for 7.0 in the books and 5.3 for 5.3 in Tatoeba, with as many queries, and a page as long as before.
+`yarn check:tap-consistency` stays at 98.9% in automatic mode, with 369 disagreeing pairs for 372.
+
+**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
+
 ### 思ふ is 思う, and 近き is 近い
 
 2026-12-31, JTN-293. Books in the spelling from before 1946 write 思ふ, 迎へる and 言はない, and older prose of any time 近き星, 望み高し and 燃ゆる火. A tap on them
@@ -3886,7 +3939,7 @@ name that was not meant, and no right one goes.
 noun of one kanji, 厭 いや, against a verb that a rule had to find and that is not common, 厭う, and takes the noun; written 厭う, it is the word as it stands and wins. The page
 takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ, 報ふ, 係ふ and 生ふ, and a tap on the ふ gives the verb. Two more differ, 悲しゅう and 顔が見ゆる. 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
 
-**Left out:** ～ん, 結ばん and 迎へん, which has to be told from today's 行かん first. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
+**Left out:** ～ん, until the section above. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
 
 **Rejected:**
 
@@ -7136,7 +7189,7 @@ character: 12 of 5,314 taps change and none loses its own entry.
 the ones on そう get worse: そうもない, そうにない and そうだ are entries, and 切れそう +
 もない leaves も answering 喪. A tap on the verb already reaches it.
 
-**Left out, still:** ～なくちゃ, ～ん and ～ざる, for the reason given under the
+**Left out, still:** ～なくちゃ, ～ん (until JTN-297) and ～ざる, for the reason given under the
 ～ぬ rules. ～すぎる, ～やすい, ～にくい, ～つつ, ～たがる, ～始める, ～ないで, ～てしまう
 and ～てみる are second words with entries of their own, and both halves resolve.
 ～まして and ～ましたら work on godan verbs only; Bocchan has them on no other class.

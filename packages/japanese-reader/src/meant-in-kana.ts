@@ -28,6 +28,15 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
     { meant: "何て", before: /[でにを、]$/, after: /^(?:言|い[うっいわ]|読|呼|書)/ },
     { meant: "" },
   ],
+  // "Must not", but 遺憾 in いかんながら and 如何 in 結果いかんで and 結果のいかんに.
+  いかん: [
+    {
+      meant: "行かん",
+      before:
+        /(?:^|[^ぁ-ん\p{Script=Han}]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら|納得|合点|わけに|うまく|上手く)$/u,
+      after: /^(?!せん|とも|なが|なく|に|を|が(?!な))/,
+    },
+  ],
   とる: [
     { meant: "摂る", before: /(?:食|食事|栄養|水分|睡眠|ご飯|ごはん)[をはも]$/ },
     { meant: "取る" },
