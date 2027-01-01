@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   inKana: [] as number[],
   similar: {} as Record<string, string>,
   twins: {} as Record<number, string[]>,
+  otherReadings: {} as Record<number, string[]>,
   /** The words asked about in each look for twins. */
   twinLooks: [] as number[][],
   /** Of the dictionary, by all lookups. */
@@ -191,6 +192,10 @@ vi.mock("@/db/same-meaning", () => ({
     return new Map(ids.filter((id) => id in h.twins).map((id) => [id, h.twins[id]]));
   },
 }));
+vi.mock("@/db/same-spelling", () => ({
+  readOtherReadings: async () =>
+    new Map(Object.entries(h.otherReadings).map(([id, readings]) => [Number(id), readings])),
+}));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async (_db: unknown, literals: string[]) =>
     literals
@@ -258,6 +263,10 @@ export function writeInKana(...ids: number[]) {
 /** Words that other words of the list have the meaning of, by the readings of those. */
 export function giveTwins(twins: Record<number, string[]>) {
   h.twins = twins;
+}
+/** How words that are spelled the same are read. */
+export function giveOtherReadings(readings: Record<number, string[]>) {
+  h.otherReadings = readings;
 }
 export const twinLooks = () => h.twinLooks;
 
@@ -445,6 +454,7 @@ export async function leaveStudy() {
   h.missing = [];
   h.inKana = [];
   h.twins = {};
+  h.otherReadings = {};
   h.twinLooks = [];
   h.kanji = [];
   h.dictDb = {};
