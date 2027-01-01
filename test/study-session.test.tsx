@@ -459,6 +459,7 @@ describe("a learning card whose step ends later in the study day", () => {
     await changeSettings("Simple SRS");
     release(new Error("disk I/O error"));
     await settle();
+    expect(alerts.mock.calls.flat().join()).toContain("could not be loaded: disk I/O error");
     expect(shown()).toBe(3);
   });
 
