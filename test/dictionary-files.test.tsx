@@ -1014,6 +1014,20 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(device.downloads).toEqual(["dictionary.db"]);
   });
 
+  it("opens the old full dictionary for as long as the new one cannot take its place", async () => {
+    device.onWifi = false;
+    fs.writeFileSync(path.join(sqliteDir(), "dictionary-full.db.ready"), databaseBytes("new full"));
+    const move = vi.spyOn(fileSystem, "moveAsync").mockRejectedValue(new Error("no"));
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    expect((await labels()).dict).toBe("old full");
+    cleanup();
+    move.mockRestore();
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    expect((await labels()).dict).toBe("new full");
+  });
+
   describe("an update of the full dictionary that does not come through", () => {
     const cut = (bytes: Buffer) => bytes.subarray(0, 100);
     it.each<[string, () => void, RegExp | null]>([

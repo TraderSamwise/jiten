@@ -65,7 +65,12 @@ export class NoRoomError extends Error {
  * which goes on reading the file that a download has since replaced.
  */
 export async function openDbFile(filename: string) {
-  await finishInstall(filename);
+  await finishInstall(filename).catch(async (err) => {
+    // The one that is installed is whole as well.
+    const { getInfoAsync } = await import("expo-file-system/legacy");
+    if (!(await getInfoAsync(await pathOf(filename))).exists) throw err;
+    console.warn(`[DB] Could not put the new ${filename} in its place:`, err);
+  });
   const SQLite = await import("expo-sqlite");
   return SQLite.openDatabaseAsync(filename, { useNewConnection: true });
 }
