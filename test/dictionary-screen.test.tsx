@@ -224,6 +224,17 @@ describe.each([
   });
 });
 
+it("does not show words found before for what was typed in another mode since", async () => {
+  await open("normal");
+  await type("neko");
+  act(() => store().setSearchMode("kanji"));
+  await type("inu");
+  act(() => store().setSearchMode("normal"));
+  expect(text()).not.toContain("word neko");
+  await settle();
+  expect(text()).toContain("word inu");
+});
+
 it.each([
   ["normal", "neko"],
   ["names", "cat"],

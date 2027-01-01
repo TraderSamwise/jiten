@@ -62,7 +62,7 @@ export const useSearchStore = create<SearchState>((set) => ({
     set(({ query }) => ({
       searchMode,
       results: EMPTY_RESULTS,
-      isSearching: searchMode !== "radical" && !!query.trim(),
+      isSearching: !!query.trim(),
       kanjiResults: [],
       nameResults: [],
       nameFilter: "all",
