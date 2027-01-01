@@ -25,7 +25,7 @@ import { useCreateList } from "@/hooks/useCreateList";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { decodeText } from "@/lib/decode-text";
-import { describeCount } from "@/lib/describe-count";
+import { countOf, describeCount } from "@/lib/describe-count";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
@@ -271,11 +271,16 @@ export default function ListsIndexScreen() {
       const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
 
       const hasStudyHistory =
-        !!data.studyHistory?.srsCards?.length || !!data.simpleSrsData?.cards?.length;
+        !!data.studyHistory?.srsCards?.length ||
+        !!data.simpleSrsData?.cards?.length ||
+        // Of a list studied in order that is all there is.
+        !!data.studyHistory?.studyPosition;
       let importStudy = false;
 
       const kanji = data.entries.filter((entry) => "kanjiLiteral" in entry).length;
-      let message = `"${data.list.name}" — ${describeCount(data.entries.length, kanji)}`;
+      const name =
+        data.list.name.length > 100 ? `${data.list.name.slice(0, 100)}…` : data.list.name;
+      let message = `"${name}" — ${describeCount(data.entries.length, kanji)}`;
       if (hasStudyHistory) {
         message += `\n\nThis file includes study progress. Import it?`;
       }
@@ -283,9 +288,15 @@ export default function ListsIndexScreen() {
       const ok = await confirm("Import List", message);
       if (!ok) return;
 
+      const unread = data.unreadableCards
+        ? `\n\nThe progress of ${countOf(data.unreadableCards, "word")} cannot be read, and is left out.`
+        : "";
       if (hasStudyHistory) {
-        importStudy = await confirm("Study Progress", "Include SRS cards and review history?");
-      }
+        importStudy = await confirm(
+          "Study Progress",
+          `Include SRS cards and review history?${unread}`,
+        );
+      } else if (unread) alert("Study Progress", unread.trim());
 
       setImporting(0);
       try {
@@ -340,7 +351,7 @@ export default function ListsIndexScreen() {
             onPress={open}
             accessibilityLabel={due > 0 ? `${item.name}, ${due} due` : undefined}
           >
-            <CardTitle>{item.name}</CardTitle>
+            <CardTitle numberOfLines={3}>{item.name}</CardTitle>
           </Pressable>
         )}
         <View className="flex-row items-center gap-3">

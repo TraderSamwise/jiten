@@ -127,17 +127,16 @@ const KANA = /[\u3041-\u3096\u30a1-\u30fe\uff01-\uff5e]/;
  * Shift_JIS. Of 129 books each has over 80% kana and kanji of primary school, and of samples in
  * eleven other languages none has over 40%.
  */
-function isUnusual(text: string): boolean {
+export function isUnusual(text: string): boolean {
   const letters = [...text.slice(0, 20_000)].filter((character) => !SIGN.test(character));
   const usual = letters.filter((character) => KANA.test(character) || USUAL.has(character));
   return usual.length < letters.length / 2;
 }
 
-/** The text of a file, and whether it can be another than the file has, so that one has to look. */
-export function decodeFile(bytes: Uint8Array): { text: string; isDoubtful: boolean } {
-  const [decoded, isGuess] = decode(bytes);
-  const text = decoded.replace(/\r(?!\n)/g, "\n");
-  return { text, isDoubtful: isGuess && isUnusual(text) };
+/** The text of a file, and whether its encoding is a guess, so that `isUnusual()` tells something. */
+export function decodeFile(bytes: Uint8Array): { text: string; isGuess: boolean } {
+  const [text, isGuess] = decode(bytes);
+  return { text: text.replace(/\r(?!\n)/g, "\n"), isGuess };
 }
 
 /**

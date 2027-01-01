@@ -55,7 +55,7 @@ export function stripAozoraBoilerplate(rawText: string): string {
 }
 
 /** Each gaiji, which is a picture in Aozora's XHTML, by the note that Aozora's text has on it. */
-function replaceGaiji(xhtml: string, character: (note: string) => string): string {
+export function replaceGaiji(xhtml: string, character: (note: string) => string): string {
   return xhtml.replace(/<img\b[^>]*\bclass="gaiji"[^>]*>/gi, (img) => {
     const described = /\balt="※[(（]([^"]*)[)）]"/i.exec(img)?.[1];
     return character(described ? `［＃${described}］` : "");
@@ -482,5 +482,10 @@ export function plainTextToHtml(text: string): string {
  * Detect if text has Aozora markup.
  */
 export function hasAozoraMarkup(text: string): boolean {
-  return /《[^》]+》/.test(text) || /［＃/.test(text);
+  if (text.includes("［＃")) return true;
+  // Not with an expression, which would look for an end of each 《 through all of the text.
+  const lastEnd = text.lastIndexOf("》");
+  for (let at = text.indexOf("《"); at >= 0 && at + 1 < lastEnd; at = text.indexOf("《", at + 1))
+    if (text[at + 1] !== "》") return true;
+  return false;
 }

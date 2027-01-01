@@ -141,6 +141,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   it.each([
     ["an empty file", new Uint8Array()],
     ["a file of blank lines", utf8("\ufeff\r\n　\r\n")],
+    ["a web page without text", utf8("<!doctype html><html><body><img src='a.png'></body></html>")],
   ])("refuses %s", async (_name, file) => {
     await importFile(file);
     expect(h.alert).toHaveBeenCalledWith("Import failed", "There is no text in this file.");
@@ -161,6 +162,13 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
+  it("takes the text out of a web page", async () => {
+    await importFile(
+      as("SJIS", "<html><head><title>x</title></head><body><p>駅の戸が開く。</p></body></html>"),
+    );
+    expect((await books())[0].raw_content).toBe("駅の戸が開く。");
+  });
+
   describe("of letters that are unusual for Japanese", () => {
     /** Маленькая станция, as Windows wrote it. */
     const RUSSIAN = new Uint8Array(Buffer.from("cce0ebe5edfceae0ff20f1f2e0edf6e8ff", "hex"));
@@ -178,6 +186,16 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
       expect(await books()).toEqual([]);
       expect(h.push).not.toHaveBeenCalled();
       expect(h.alert).not.toHaveBeenCalled();
+    });
+
+    it("is asked about by the text of a web page, and not by its beginning", async () => {
+      h.confirm.mockResolvedValue(false);
+      const page = `<html><head>${"<meta name='x'>".repeat(3000)}</head><body>`;
+      h.file = new Uint8Array([...utf8(page), ...RUSSIAN, ...utf8("</body></html>")]);
+      render(<LibraryScreen />);
+      fireEvent.click(screen.getByText("Import .txt"));
+      await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
+      expect(h.confirm.mock.lastCall![1]).not.toContain("meta");
     });
 
     it("is imported if it is right", async () => {

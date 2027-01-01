@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
-import { decodeFile, decodeText } from "./decode-text";
+import { decodeFile, decodeText, isUnusual } from "./decode-text";
 
 const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -172,7 +172,10 @@ describe("decodeText", () => {
 });
 
 describe("whether a file says what it seems to", () => {
-  const isDoubtful = (bytes: Uint8Array) => decodeFile(bytes).isDoubtful;
+  const isDoubtful = (bytes: Uint8Array) => {
+    const { text, isGuess } = decodeFile(bytes);
+    return isGuess && isUnusual(text);
+  };
   const hex = (bytes: string) => new Uint8Array(Buffer.from(bytes, "hex"));
 
   it.each([

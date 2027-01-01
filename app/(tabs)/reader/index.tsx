@@ -20,7 +20,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
 import { tellNotSaved } from "@/lib/not-saved";
-import { decodeFile, isNoText } from "@/lib/decode-text";
+import { decodeFile, isNoText, isUnusual } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
@@ -30,6 +30,7 @@ import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
+import { webPageFileToText } from "@tradersamwise/jiten-reader-core";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
@@ -156,14 +157,15 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      const { text: content, isDoubtful } = decodeFile(await readPickedFile(asset.uri));
+      const { text, isGuess } = decodeFile(await readPickedFile(asset.uri));
+      const content = webPageFileToText(text);
       if (!content.trim()) throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
 
-      if (isDoubtful) {
+      if (isGuess && isUnusual(content)) {
         const beginning = content.trim().slice(0, 60);
         const isRight = await confirm(
           "Can you read this?",

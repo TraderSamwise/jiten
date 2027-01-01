@@ -1635,6 +1635,22 @@ export async function lookupExactJapanese(
   );
 }
 
+/** How many words and kanji of a list the dictionary does not have. */
+export async function countMissing(
+  db: SQLite.SQLiteDatabase,
+  rows: { entry_id: number; kanji_literal: string | null }[],
+): Promise<number> {
+  const kanji = new Set(rows.flatMap((row) => row.kanji_literal ?? []));
+  const words = new Set(rows.filter((row) => row.kanji_literal == null).map((row) => row.entry_id));
+  const found = await db.getFirstAsync<{ count: number }>(
+    `SELECT (SELECT COUNT(*) FROM entries WHERE id IN (SELECT value FROM json_each(?)))
+       + (SELECT COUNT(*) FROM kanji_characters WHERE literal IN (SELECT value FROM json_each(?)))
+       AS count`,
+    [JSON.stringify([...words]), JSON.stringify([...kanji])],
+  );
+  return words.size + kanji.size - (found?.count ?? 0);
+}
+
 export async function getEntries(
   db: SQLite.SQLiteDatabase,
   entryIds: number[],
