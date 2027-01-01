@@ -2168,8 +2168,8 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
   left the screen waits for it. That holds for a card just answered and for one that a load of the
   queue finds in its step: a list opened again, a changed setting, "Continue Studying"
 - **"Review Now" on that screen** brings the next card and all that are due within 20 minutes of it
-  (`REVIEW_AHEAD_MS`), in the order they are due. Later ones and cards under review stay where they
-  are. See [simple-srs-decisions.md](simple-srs-decisions.md)
+  (`REVIEW_AHEAD_MS`), in the order they are due. Later ones, those whose step ends after the study
+  day and cards under review stay where they are. Cards that cannot be read go on waiting. See [simple-srs-decisions.md](simple-srs-decisions.md)
 - **A session waits only for its own study day.** A card whose step ends after the reset hour still
   comes back while the session goes on, but does not keep it from ending. Once it has ended the
   card is due when a session is next begun

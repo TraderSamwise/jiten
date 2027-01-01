@@ -313,7 +313,7 @@ export interface StudyBench {
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
   /** Keeps the statements this returns true for waiting, until the result is called. */
-  hold: (when: (sql: string) => boolean) => () => void;
+  hold: (when: (sql: string) => boolean) => (failure?: Error) => void;
   cards: () => Promise<SrsCardRow[]>;
   card: (word: number) => Promise<SrsCardRow>;
 }
@@ -399,11 +399,15 @@ export async function openBench(options: {
       refused = when;
     },
     hold: (when) => {
-      let letThrough = () => {};
-      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
-      return () => {
+      let end = (_failure?: Error) => {};
+      const until = new Promise<void>((resolve, reject) => {
+        end = (failure) => (failure ? reject(failure) : resolve());
+      });
+      until.catch(() => {});
+      held = { when, until };
+      return (failure) => {
         held = null;
-        letThrough();
+        end(failure);
       };
     },
     cards,

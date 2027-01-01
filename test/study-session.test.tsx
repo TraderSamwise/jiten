@@ -8,6 +8,7 @@ import {
   entriesRead,
   flip,
   has,
+  holdDictionary,
   lackWords,
   onMarkDirty,
   onNoteClock,
@@ -370,12 +371,94 @@ describe("a learning card whose step ends later in the study day", () => {
       expect(has("1 card waiting")).toBe(true);
     });
 
+    it("is not lost with them if they cannot be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const bench = await openWaiting(1, 5, 180);
+      const release = bench.hold((sql) => sql.includes("FROM srs_cards"));
+      await press("Review Now");
+      release(new Error("disk I/O error"));
+      await settle();
+      expect(alerts).toHaveBeenCalledOnce();
+      expect([waiting(), has("3 cards waiting")]).toEqual([true, true]);
+      await press("Review Now");
+      expect(await passAll()).toEqual([1, 2]);
+      expect(has("1 card waiting")).toBe(true);
+    });
+
     it("is not joined by one whose step ends after the study day", async () => {
       await openWaiting(18 * 60 - 5, 18 * 60 + 5);
       await press("Review Now");
       expect(await passAll()).toEqual([1]);
       expect(has("All done!")).toBe(true);
     });
+  });
+
+  it("is read again soon if it cannot be read as its step ends", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bench = await openBench({ mode: "srs", words: 1 });
+    await inLearning(bench, 5);
+    await openStudy();
+    const release = bench.hold((sql) => sql.includes("FROM srs_cards"));
+    await wait(5 * MINUTE);
+    release(new Error("disk I/O error"));
+    await settle();
+    expect([waiting(), has("1 card waiting")]).toEqual([true, true]);
+    await wait(MINUTE);
+    expect(shown()).toBe(1);
+  });
+
+  describe("while the queue is loaded", () => {
+    /** Three words wait, and the full dictionary brings the fourth. */
+    async function openLacking() {
+      const bench = await openBench({ mode: "srs", words: 4 });
+      lackWords(4);
+      await openStudy();
+      for (let i = 0; i < 3; i++) await press(/^Fail/);
+      lackWords();
+      return bench;
+    }
+    const expectTheShownIsRated = async (bench: StudyBench) => {
+      const word = shown();
+      const before = await logs(bench);
+      await wait(1000); // a tap right after the card came is dropped
+      await press(/^Pass/);
+      expect((await logs(bench)).slice(before.length)).toEqual([`card${word}:3`]);
+    };
+
+    it("does not put another card before the learner than is rated", async () => {
+      const bench = await openLacking();
+      const release = bench.hold((sql) => sql.includes("state = 2 AND due"));
+      await holdDictionary(true);
+      await wait(61_000);
+      release();
+      await settle();
+      expect(shown()).not.toBeNull();
+      await expectTheShownIsRated(bench);
+    });
+
+    it("does not do so after a press either", async () => {
+      const bench = await openLacking();
+      const release = bench.hold((sql) => sql.includes("FROM srs_cards"));
+      await press("Review Now");
+      await holdDictionary(true);
+      release();
+      await settle();
+      expect(shown()).not.toBeNull();
+      await expectTheShownIsRated(bench);
+    });
+  });
+
+  it("leaves the card in view if the queue cannot be loaded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bench = await openBench({ mode: "srs", words: 4 });
+    await openStudy();
+    await press(/^Pass/);
+    await press(/^Pass/);
+    const release = bench.hold((sql) => sql.includes("simple_stage = 1 AND simple_n <="));
+    await changeSettings("Simple SRS");
+    release(new Error("disk I/O error"));
+    await settle();
+    expect(shown()).toBe(3);
   });
 
   it("is waited for once the list is left and opened again", async () => {

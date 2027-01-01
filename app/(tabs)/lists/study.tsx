@@ -1070,6 +1070,8 @@ const STRAY_TAP_MS = 300;
 const DAY_MS = 86_400_000;
 /** One press of "Review Now" brings the cards due this soon after the first. */
 const REVIEW_AHEAD_MS = 20 * 60_000;
+/** Until cards that could not be read are read again. */
+const READ_AGAIN_MS = 5_000;
 
 interface SrsSnapshot {
   due: string;
@@ -1935,10 +1937,10 @@ function StudyScreen() {
   }
 
   /** Has a learning card come back as its step ends, if the session still goes on by then. */
-  function scheduleCardReturn(cardId: string, dueDate: Date) {
+  function scheduleCardReturn(cardId: string, dueDate: Date, leastDelay = 0) {
     cancelCardReturn(cardId);
 
-    const delay = dueDate.getTime() - Date.now();
+    const delay = Math.max(leastDelay, dueDate.getTime() - Date.now());
     if (delay >= DAY_MS) return; // No step is as long, and a timer can hold 24 days at most.
     if (delay <= 0) {
       // Already due — insert immediately
@@ -1954,14 +1956,19 @@ function StudyScreen() {
     updateTimerState();
   }
 
-  /** Brings learning cards back, behind the card in view or, if none is left, into view. */
-  async function insertPendingCards(returns: CardReturn[]) {
-    if (!userDb || !dictDb) return;
+  /**
+   * Brings learning cards back, behind the card in view or, if none is left, into view. False if
+   * they could not be read, and wait again.
+   */
+  async function insertPendingCards(returns: CardReturn[]): Promise<boolean> {
+    if (!userDb || !dictDb) return true;
     // Undoing its answer or loading another queue takes a card off this list.
     const returning = Symbol("returning");
     for (const { id } of returns) returningRef.current.set(id, returning);
     let items: QueueItem[] = [];
     let rows: SrsCardRow[] = [];
+    const stillReturning = () =>
+      returns.filter(({ id }) => returningRef.current.get(id) === returning);
     try {
       do {
         // An answer being stored is about to change the rows and the cards.
@@ -1974,10 +1981,14 @@ function StudyScreen() {
         items = await resolveCards(rows);
       } while (answeringRef.current);
     } catch (err) {
+      const unread = stillReturning();
+      if (unread.length === 0) return true;
       console.error("could not bring cards back:", err);
+      for (const { id, due } of unread) scheduleCardReturn(id, due, READ_AGAIN_MS);
+      return false;
     }
-    const awaited = returns.filter(({ id }) => returningRef.current.get(id) === returning);
-    if (awaited.length === 0) return;
+    const awaited = stillReturning();
+    if (awaited.length === 0) return true;
 
     // Not from `cursor`: the timer was set in the render that rated the card,
     // and every answer since has moved it on.
@@ -1999,7 +2010,7 @@ function StudyScreen() {
     }
     if (back.length === 0) {
       if (inView === -1 && !isCardReturning()) setSessionPhase("done");
-      return;
+      return true;
     }
     const at = inView === -1 ? updated.length : inView + 1;
     updated.splice(at, 0, ...back);
@@ -2008,10 +2019,11 @@ function StudyScreen() {
     if (inView === -1) moveCursor(at);
     // If we were at checkpoint/done, go back to studying
     setSessionPhase("studying");
+    return true;
   }
 
   /** Brings the next waiting card, and those due soon after it, or each would need a press. */
-  function reviewPendingNow() {
+  async function reviewPendingNow() {
     // A second tap would bring the cards that are to wait longer.
     if (returningRef.current.size > 0) return;
     const waiting = returnsToday().sort((a, b) => a.due.getTime() - b.due.getTime());
@@ -2019,7 +2031,8 @@ function StudyScreen() {
     const until = waiting[0].due.getTime() + REVIEW_AHEAD_MS;
     const returns = waiting.filter(({ due }) => due.getTime() <= until);
     for (const { id } of returns) cancelCardReturn(id);
-    insertPendingCards(returns);
+    if (!(await insertPendingCards(returns)))
+      alert("Cards not loaded", "The waiting cards could not be loaded. Try again.");
   }
 
   function clearAllTimers() {
@@ -2079,6 +2092,7 @@ function StudyScreen() {
       haveWordsComeRef.current = false;
       clearAllTimers();
       setUnresolvableCount(unresolvableIdsRef.current.size);
+      translateX.value = 0; // A card that came back during the load has moved it.
     };
     isLoadingQueueRef.current = true;
     revealTimeRef.current = 0;
@@ -2086,7 +2100,6 @@ function StudyScreen() {
     const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
     for (const [id, at] of newAnsweredAtRef.current)
       if (at < today) newAnsweredAtRef.current.delete(id);
-    translateX.value = 0;
 
     try {
       if (sessionMode !== "add_order") {
