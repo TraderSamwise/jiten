@@ -1094,7 +1094,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await begin();
       expect(shown.current.dictDb).toBeNull();
       // And not that another tab has it, as a browser says of such an error.
-      const message = expect.stringContaining("disk I/O error");
+      const message = expect.stringMatching(/does not open. Connect to the internet/);
       expect(shown.current.downloadStatus).toEqual({ state: "error", message });
       cleanup();
       await begin();
@@ -1160,6 +1160,30 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         await settle();
       }
       expect(device.downloads).toEqual([FILES.full]);
+    });
+
+    it("says how to get one if the full one never opens and the small one is too old", async () => {
+      const online = fetch;
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
+      smallOf(DICT_BASE_VERSION - 1);
+      openFrom(Infinity);
+      const press = async (name: string | RegExp) => {
+        await act(async () => void fireEvent.click(screen.getByText(name)));
+        await settle();
+      };
+      for (let i = 0; i < 2; i++) {
+        cleanup();
+        start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+        await screen.findByText(/does not open. Connect to the internet, then tap Retry/);
+        await press("Retry");
+        expect(screen.getByText(/could not reach its dictionary server. Check/)).toBeTruthy();
+      }
+      vi.stubGlobal("fetch", online);
+      await press("Retry");
+      expect(device.downloads).toEqual([]);
+      await press(/^Download Dictionary/);
+      await screen.findByText("the app");
+      expect((await labels()).dict).toBe("new mini");
     });
 
     it("fetches a full one anew that does not open, on Wi-Fi", async () => {
