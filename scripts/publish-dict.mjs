@@ -164,22 +164,26 @@ async function hashOf(chunks) {
 const ANOTHER = "it is another file";
 const NOT_THERE = "the answer is 404";
 
-/** What an address gives out. A page of another site reads it only with the header. */
-async function bodyOf(url, isForPages, signal) {
+/**
+ * What an address gives out. A page of another site reads it only with the header. The whole
+ * answer, not its body alone: Node ends a body that nobody reads yet once its answer is let go.
+ */
+async function answerOf(url, isForPages, signal) {
   const answer = await fetch(url, { cache: "no-store", signal });
   if (!answer.ok) throw new Error(`the answer is ${answer.status}`);
   if (isForPages && answer.headers.get("access-control-allow-origin") !== "*")
     throw new Error("a page could not read it");
-  return answer.body;
+  return answer;
 }
 
-/** The same whole, and given up only at the third failure, which says of which address it is. */
-async function bodyAskedAgain(url, isForPages, signal) {
+/** The same read whole, and given up only at the third failure, which says of which address it is. */
+async function answerAskedAgain(url, isForPages, signal) {
   for (let left = TRIES - 1; ; left--) {
     try {
+      const answer = await answerOf(url, isForPages, signal);
       const chunks = [];
-      for await (const chunk of await bodyOf(url, isForPages, signal)) chunks.push(chunk);
-      return chunks;
+      for await (const chunk of answer.body) chunks.push(chunk);
+      return { body: chunks };
     } catch (err) {
       if (left === 0 || signal.aborted) throw Object.assign(err, { url });
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -188,19 +192,20 @@ async function bodyAskedAgain(url, isForPages, signal) {
 }
 
 /** Joins what the addresses give out. */
-async function* bodiesOf(urls, isForPages, body) {
+async function* bodiesOf(urls, isForPages, request) {
   const ahead = urls.length > AT_ONCE ? AT_ONCE : 1;
-  const bodies = [];
+  const answers = [];
   const rest = new AbortController();
   try {
     for (let i = 0; i < urls.length; i++) {
-      while (bodies.length < ahead && i + bodies.length < urls.length) {
-        const next = body(urls[i + bodies.length], isForPages, rest.signal);
+      while (answers.length < ahead && i + answers.length < urls.length) {
+        const answer = request(urls[i + answers.length], isForPages, rest.signal);
         // Its failure counts when its turn comes, and would end the script before that.
-        next.catch(() => {});
-        bodies.push(next);
+        answer.catch(() => {});
+        answers.push(answer);
       }
-      yield* await bodies.shift();
+      const answer = await answers.shift();
+      yield* answer.body;
     }
   } finally {
     rest.abort();
@@ -208,9 +213,9 @@ async function* bodiesOf(urls, isForPages, body) {
 }
 
 /** What is wrong with the file that the addresses give out, one after the other, or null. */
-async function whatDiffers(urls, expected, isForPages = false, body = bodyOf) {
+async function whatDiffers(urls, expected, isForPages = false, request = answerOf) {
   try {
-    return (await hashOf(bodiesOf(urls, isForPages, body))) === expected ? null : ANOTHER;
+    return (await hashOf(bodiesOf(urls, isForPages, request))) === expected ? null : ANOTHER;
   } catch (err) {
     const wrong = err.cause ? `no answer (${err.cause.message})` : err.message;
     return err.url ? `${err.url}: ${wrong}` : wrong;
@@ -347,7 +352,7 @@ async function websiteSet(manifest, hashes) {
 /** Says what it is that is not there, as everything is put there anew then. */
 async function hasAll(set) {
   for (const { file, urls, hash } of set) {
-    const wrong = await whatDiffers(urls, hash, true, bodyAskedAgain);
+    const wrong = await whatDiffers(urls, hash, true, answerAskedAgain);
     if (!wrong) continue;
     console.log(`  Not on the website as it is here: ${file} (${wrong})`);
     return false;
