@@ -22,7 +22,7 @@ const LIST = readData("jlpt-words.csv");
 /** Level by entry, as the list in the repository has it. */
 const LISTED = new Map(LIST.map(([id, , , level]) => [Number(id), Number(level)]));
 
-/** Words whose level is that of the list only from the dictionary after 29 on. Goes with that version. */
+/** Words whose level is that of the list only from version 30 on. Migration 27 is from before. */
 const NOT_YET = new Set(readData("jlpt-audit-frequency.csv").map(([id]) => Number(id)));
 const isAsListed = (id: number, level?: number) => NOT_YET.has(id) || LISTED.get(id) === level;
 
@@ -125,7 +125,10 @@ describe("the corrected JLPT levels", () => {
 describe.skipIf(!hasDictDb)("the JLPT levels of the built dictionary", () => {
   it("are those of the list, and each kanji has the easiest of its common words", () => {
     const db = new Database(DICT_DB_PATH, { readonly: true });
+    const version = db.prepare("SELECT value FROM dict_meta WHERE key = 'version'").pluck().get();
+    const hasList = Number(version) >= 30;
     const corrected = (table: string, key: string) => {
+      if (hasList) return "jlpt_level";
       const level = CORRECT_JLPT_LEVELS_SQL.filter((sql) => sql.startsWith(`UPDATE ${table} `)).map(
         (sql) => {
           const [, value, ids] = /jlpt_level = (\d) WHERE \w+ IN (\(.*\))$/.exec(sql)!;
@@ -140,11 +143,16 @@ describe.skipIf(!hasDictDb)("the JLPT levels of the built dictionary", () => {
         .raw()
         .all() as [number, number][],
     );
-    expect([...LISTED.keys()].filter((id) => !isAsListed(id, words.get(id)))).toEqual([]);
+    const isRight = (id: number) =>
+      hasList ? words.get(id) === LISTED.get(id) : isAsListed(id, words.get(id));
+    expect([...LISTED.keys()].filter((id) => !isRight(id))).toEqual([]);
 
     const easiest = new Map<string, number>();
     const spellings = db
-      .prepare("SELECT k.text, e.id FROM kanji k JOIN entries e ON e.id = k.entry_id AND e.common")
+      .prepare(
+        `SELECT k.text, e.id FROM kanji k JOIN entries e ON e.id = k.entry_id AND e.common
+         ${hasList ? "WHERE k.common" : ""}`,
+      )
       .raw()
       .all() as [string, number][];
     for (const [text, id] of spellings) {
