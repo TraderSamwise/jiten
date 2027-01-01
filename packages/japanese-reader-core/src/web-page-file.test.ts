@@ -15,14 +15,14 @@ const bestTimeOf = (file: string) => Math.min(timeOf(file), timeOf(file), timeOf
 
 /**
  * Eight times the page may take about eight times as long. Code that starts again at each tag takes 64 times.
- * What slows only one of the pages is gone in another try.
+ * Each try times both pages, as the processor can change its speed between them.
  */
 function expectToGrowWith(pageOf: (times: number) => string) {
-  const limit = 24 * bestTimeOf(pageOf(2_500)) + 20;
-  const longer = pageOf(20_000);
-  let time = timeOf(longer);
-  for (let tries = 1; time > limit && tries < 4; tries++) time = Math.min(time, timeOf(longer));
-  expect(time).toBeLessThan(limit);
+  const [page, longer] = [pageOf(2_500), pageOf(20_000)];
+  let [limit, time] = [0, 1];
+  for (let tries = 0; time > limit && tries < 4; tries++)
+    [limit, time] = [24 * bestTimeOf(page) + 20, timeOf(longer)];
+  expect(time).toBeLessThanOrEqual(limit);
 }
 
 describe("webPageFileToText", () => {
