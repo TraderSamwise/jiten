@@ -1518,6 +1518,37 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("fills the page, though smaller letters were chosen as the next piece was rendered", async () => {
+    let held = Promise.resolve();
+    const answer = async () => {
+      await held;
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    await act(async () => reader.repaint());
+    await reader.settle();
+    await reader.setFontSize(23);
+    await reader.settle();
+    const { state } = await import("../../reader-webview/src/state");
+    let arrive = () => {};
+    held = new Promise((resolve) => (arrive = resolve));
+    while (!state.btnNext!.disabled) {
+      reader.next();
+      await reader.settle();
+    }
+    await reader.setFontSize(6);
+    await reader.settle();
+    arrive();
+    await reader.settle();
+    expect(state.btnNext!.disabled).toBe(false);
+    await reader.close();
+  });
+
   test("is asked for again by the next press, if the dictionary failed as it was rendered", async () => {
     let isBroken = false;
     const answer = async () => {
