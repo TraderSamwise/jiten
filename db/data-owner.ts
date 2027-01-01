@@ -7,8 +7,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clerkInstance } from "@/lib/clerk-instance";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { noteOwnSessions } from "./cleared-history";
-import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
-import { DATA_OWNER_KEY, forgetCloud, LOCAL_APPEND_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
+import { DATA_OWNER_KEY, EPOCH, setSyncMeta, writeForSure } from "./sync-local";
+import { forgetCloud, LOCAL_APPEND_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
