@@ -175,9 +175,9 @@ describe("a backup file", () => {
       `INSERT INTO books (id, title, raw_content, created_at, updated_at)
        VALUES ('b', '本', '一行目\n「二行目」', '2026-01-01', '2026-01-01')`,
     );
-    const backup = await attemptBackup(old);
+    const { unread, ...backup } = await attemptBackup(old);
     const downloads = browser();
-    await saveBackupFile(backup);
+    await saveBackupFile({ ...backup, unread });
     expect(downloads).toHaveLength(1);
     expect(downloads[0].name).toMatch(/^jiten-backup-\d{4}-\d\d-\d\d\.json$/);
     const file = await downloads[0].blob.text();

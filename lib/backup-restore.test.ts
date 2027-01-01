@@ -13,7 +13,7 @@ import { createTestDb, withStatements } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
-import { attemptBackup, importBackup, SOME_BOOKS } from "./data-backup";
+import { attemptBackup, describeUnread, importBackup, SOME_BOOKS } from "./data-backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
 vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
@@ -559,10 +559,11 @@ describe("the text of a book", () => {
     await add(db, "book");
     const { tables, failed } = await attemptBackup({
       ...db,
-      getFirstAsync: async () => {
-        throw new Error("disk I/O error");
+      getAllAsync: async (sql: string, params: never) => {
+        if (sql.includes("SELECT raw_content")) throw new Error("disk I/O error");
+        return db.getAllAsync(sql, params);
       },
-    });
+    } as never);
     expect(failed).toEqual([SOME_BOOKS]);
     expect(tables.books).toHaveLength(1);
   });
@@ -572,9 +573,10 @@ describe("the text of a book", () => {
     await add(db, "book");
     const { tables, failed } = await attemptBackup({
       ...db,
-      getFirstAsync: async (sql: string, params: never) => {
-        if (!sql.includes("NOT INDEXED")) throw new Error("database disk image is malformed");
-        return db.getFirstAsync(sql, params);
+      getAllAsync: async (sql: string, params: never) => {
+        if (sql.includes("SELECT raw_content") && !sql.includes("NOT INDEXED"))
+          throw new Error("database disk image is malformed");
+        return db.getAllAsync(sql, params);
       },
     } as never);
     expect(failed).toEqual([]);
@@ -582,16 +584,19 @@ describe("the text of a book", () => {
   });
 
   it("says that a table is not whole, also if the index knows of no other row", async () => {
-    const { tables, failed } = await attemptBackup({
-      getAllAsync: async (sql: string) => {
-        if (!sql.includes("FROM lists")) return [];
-        if (sql.includes("AS place")) return [{ place: 1 }];
-        if (sql.includes("BETWEEN")) return [{ id: "a" }];
-        throw new Error("database disk image is malformed");
+    const db = device();
+    await add(db, "list");
+    const { tables, failed, unread } = await attemptBackup({
+      ...db,
+      getAllAsync: async (sql: string, params: never) => {
+        if (/FROM lists\b.*LIMIT 5000/.test(sql))
+          throw new Error("database disk image is malformed");
+        return db.getAllAsync(sql, params);
       },
     } as never);
-    expect(tables.lists).toEqual([{ id: "a" }]);
+    expect(tables.lists).toHaveLength(1);
     expect(failed).toEqual(["some lists"]);
+    expect(describeUnread(unread)).toBe("some lists");
   });
 
   it.each([
@@ -651,10 +656,12 @@ describe("the text of a book", () => {
             damaged.prepare(sql).all(...args),
           getFirstAsync: async (sql: string, args: unknown[]) => damaged.prepare(sql).get(...args),
         } as never);
+        tables.books.sort((a, b) => (a.id < b.id ? -1 : 1));
         expect(succeeded).toContain("books");
         expect(failed).toEqual([SOME_BOOKS]);
-        expect(tables.books.map((book) => [book.id, book.raw_content.length])).toEqual([
+        expect(tables.books.map((book) => [book.id, book.raw_content?.length])).toEqual([
           ["a", 100_000],
+          ["b", undefined],
           ["c", 100_000],
         ]);
       } finally {

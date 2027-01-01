@@ -10,7 +10,7 @@ import { saveBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
 import { withLimit } from "@/lib/with-limit";
-import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
+import { attemptBackup, type BackupResult, describeUnread, nothingRead } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
 /** The `source` of an error for which the database does not open. */
@@ -162,7 +162,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       setBackup(result);
     } catch (err) {
       console.error("[Recovery] Backup failed entirely:", err);
-      setBackup({ tables: {}, succeeded: [], failed: BACKUP_TABLES.map((t) => t.name) });
+      setBackup(nothingRead());
     }
     setBackupState("done");
   };
@@ -237,8 +237,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
         {backupState === "done" && backup && (
           <Text style={s.successText}>
             Backed up {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""}
-            {backup.failed.length > 0 &&
-              ` (${backup.failed.length} failed: ${backup.failed.join(", ")})`}
+            {backup.unread.length > 0 && `. Could not be read: ${describeUnread(backup.unread)}`}
             {(error.source === DATABASE_INIT || isDamageError(error.message)) &&
               ". What was already lost is not in it."}
           </Text>
@@ -267,7 +266,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
           <Text style={s.buttonText}>Download Backup</Text>
           <Text style={s.buttonSubtext}>
             {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""} backed up
-            {backup.failed.length > 0 ? `, ${backup.failed.length} failed` : ""}
+            {backup.unread.length > 0 ? ", not all of it" : ""}
           </Text>
         </Pressable>
       )}
