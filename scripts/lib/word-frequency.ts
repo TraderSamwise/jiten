@@ -130,7 +130,7 @@ export function entryFinder(
 
 /**
  * How often Tatoeba's index means each entry as a word by itself. One that can also be a suffix does not
- * count right behind the stem of a verb: 易い is there 161 times, 146 of them as in 食べやすい, and 安い
+ * count right behind the stem of a verb: 易い is there 161 times, 148 of them as in 食べやすい, and 安い
  * 112 times. Verbs always count, as 始める of 食べ始める and する.
  */
 export function countEntries(
