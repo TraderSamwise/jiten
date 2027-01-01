@@ -6,16 +6,12 @@ import { LoadFailed } from "@/components/LoadFailed";
 import { ChevronRight } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { countNewWordsToday } from "@/db/new-words";
+import { countSimpleCards } from "@/db/simple-queue";
 import { useSync } from "@/db/sync-provider";
 import { useRecount } from "@/hooks/useRecount";
 import { useListsStore } from "@/stores/lists";
 import { getCardStateDistribution, type CardDistribution } from "@/lib/practice-stats";
-import {
-  getSimpleDueDate,
-  endOfLogicalDayEpochDays,
-  resolveNewPerSession,
-  learningCapFor,
-} from "@/stores/simple-srs";
+import { getSimpleDueDate } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { getDayLabel, getLogicalToday, getWeekday, shiftDay } from "@/lib/day-boundary";
@@ -145,26 +141,11 @@ export function DueCardsSection({
         const idx = findDay(days, getSimpleDueDate(row, dayResetHour)!, dayResetHour);
         counts[idx]++;
       }
-      // What the session will actually serve, not what the deck holds: cards in
-      // learning are all due now and the session shows three times the
-      // new-card cap of them, plus up to a cap of unseen cards. Counting the
-      // deck promised 8,000 due where the session showed thirty and then said
-      // it was done; ignoring the new cards under-reported a fresh list as 0.
-      const capRow = await userDb.getFirstAsync<{ new_per_session: number | null }>(
-        "SELECT new_per_session FROM lists WHERE id = ?",
-        [listId],
-      );
-      const newCap = resolveNewPerSession(capRow?.new_per_session);
-      const pending = await userDb.getFirstAsync<{ learning: number; unseen: number }>(
-        // SUM(CASE …) rather than COUNT(*) FILTER, which needs SQLite 3.30+.
-        `SELECT
-           SUM(CASE WHEN simple_stage = 0 AND simple_n <= ? THEN 1 ELSE 0 END) as learning,
-           SUM(CASE WHEN simple_stage IS NULL THEN 1 ELSE 0 END) as unseen
-         FROM srs_cards WHERE ${inList.clause} AND deleted_at IS NULL`,
-        [endOfLogicalDayEpochDays(dayResetHour), ...inList.args],
-      );
-      counts[0] += Math.min(pending?.learning ?? 0, learningCapFor(newCap));
-      counts[0] += Math.min(pending?.unseen ?? 0, newCap);
+      // What the session will actually serve, not what the deck holds: both its
+      // cards in learning and its new ones have a limit. Counting the deck promised
+      // 8,000 due where the session showed thirty and then said it was done.
+      const { due, left } = await countSimpleCards(userDb, listId, dayResetHour);
+      counts[0] = due + left;
     } else {
       counts[0] += (await countNewWordsToday(userDb, listId, dayResetHour)).left;
 
