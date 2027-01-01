@@ -1184,6 +1184,8 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
+**The text of a deleted book.** It is kept for 30 days by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
+
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
 #### Comparing

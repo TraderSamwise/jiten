@@ -23,8 +23,7 @@ import { tellNotSaved } from "@/lib/not-saved";
 import { decodeFile, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
-import { softDelete } from "@/db/sync-helpers";
-import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
+import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
 import { bookTextsOf } from "@/db/sync-engine";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
@@ -196,7 +195,7 @@ export default function LibraryScreen() {
     if (!ok) return;
     const since = Date.now();
     try {
-      await softDelete(userDb, "books", "id = ?", [bookId]);
+      await deleteBook(userDb, bookId);
     } catch (err) {
       return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err, since);
     }
