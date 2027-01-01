@@ -64,7 +64,7 @@ let usageTrouble: Promise<void> | null = null;
 /** Until then the host is at work on a new one. */
 let making: Promise<void> | null = null;
 /** The status the host answers a request with instead, if it matches. */
-let trouble: { request: RegExp; status: number } | null = null;
+let trouble: { request: RegExp; status: number; body?: () => ReadableStream } | null = null;
 
 /** What was told to Sentry. */
 const events: { fingerprint: string[]; message: string }[] = [];
@@ -80,7 +80,8 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   asked.push(request);
   await new Promise((resolve) => setTimeout(resolve, 1));
   if (method === "DELETE") await hostTrouble?.();
-  if (trouble?.request.test(request)) return new Response("trouble", { status: trouble.status });
+  if (trouble?.request.test(request))
+    return new Response(trouble.body?.() ?? "trouble", { status: trouble.status });
   if (url.pathname.endsWith("/usage")) {
     await usageTrouble;
     if (!databases.has(name)) return new Response("not found", { status: 404 });
@@ -113,6 +114,9 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   expect(url.search).toBe("?expiration=1d&authorization=full-access");
   return Response.json({ jwt: `token for ${name}` });
 };
+
+const brokenOff = () =>
+  new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) });
 
 const SECRET = `whsec_${Buffer.from("a secret for this test").toString("base64")}`;
 let log: string[] = [];
@@ -512,8 +516,10 @@ describe("what the sign-in service says", () => {
       },
       body,
     });
+    answered = await answer.text();
     return answer.status;
   };
+  let answered: string;
   const created = () => send("user.created", { id: "ann" });
   const deleted = () => send("user.deleted", { id: "ann", object: "user", deleted: true });
 
@@ -621,6 +627,10 @@ describe("what the sign-in service says", () => {
   it.each([
     ["Turso answered 403", () => (trouble = { request: /^DELETE/, status: 403 })],
     [
+      "Turso answered 502",
+      () => (trouble = { request: /^DELETE/, status: 502, body: () => brokenOff() }),
+    ],
+    [
       "Turso did not answer",
       () => (hostTrouble = () => Promise.reject(new TypeError("fetch failed"))),
     ],
@@ -629,12 +639,14 @@ describe("what the sign-in service says", () => {
     ["Missing TURSO_API_TOKEN", () => vi.stubEnv("TURSO_API_TOKEN", "")],
   ])("tells us if a deletion fails, and why (%s)", async (why, begin) => {
     await access("ann");
-    const now = vi.spyOn(Date.prototype, "toISOString").mockReturnValue(`${why}, a day of its own`);
+    // Each case has a day of its own, as it is told once a day.
+    const now = vi.spyOn(Date.prototype, "toISOString").mockReturnValue(why.slice(-10));
     begin();
     expect(await deleted()).toBeGreaterThanOrEqual(500);
     now.mockRestore();
     expect(events.map(({ message }) => message)).toEqual([expect.stringContaining(why)]);
     expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
+    expect(answered).not.toMatch(new RegExp(`${why}|ann|user-`));
   });
 
   it("deletes nothing because the sign-in service does not know a user", async () => {

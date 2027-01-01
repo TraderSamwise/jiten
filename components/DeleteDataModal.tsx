@@ -79,8 +79,8 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       }
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
-      // Sync soft-deletes to remote
-      if (tursoClient) await triggerSync();
+      // Also without a connection so far: another device may just have made the account's database.
+      await triggerSync();
       if (notForgotten) throw notForgotten;
 
       close();

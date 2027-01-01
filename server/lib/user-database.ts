@@ -92,7 +92,8 @@ async function askHost(
     throw because("Turso did not answer", unavailable());
   });
   if (response.ok || expected.includes(response.status)) return response;
-  const answer = await response.text();
+  // The connection can break on the way, and the status is known by then.
+  const answer = await response.text().catch(String);
   console.error(`[user-database] Turso API error ${response.status}:`, answer.slice(0, 500));
   // Of all that it refuses, a limit of the plan is a new database's alone. Its status is not documented.
   if (method === "POST" && !path && response.status < 500)

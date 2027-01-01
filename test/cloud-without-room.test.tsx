@@ -4,6 +4,7 @@
  *
  * @vitest-environment jsdom
  */
+import fs from "node:fs";
 import React, { useEffect } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { AppState } from "react-native";
@@ -41,8 +42,11 @@ vi.stubGlobal("React", React);
 
 import { setDataOwner } from "@/db/data-owner";
 import { sync as syncOnce } from "@/db/sync-engine";
+import { deleteSelectedData } from "@/db/sync-helpers";
 import { getSyncMeta } from "@/db/sync-local";
 import { SyncProvider, useSync } from "@/db/sync-provider";
+import { SERVER_TABLES } from "@/db/sync-schema";
+import { importBackup } from "@/lib/data-backup";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 
 const MINUTE = 60_000;
@@ -344,6 +348,79 @@ describe("an account that has no database in the cloud yet", () => {
     expect(await lists(db)).toEqual(["of the other"]);
     others.close();
   });
+
+  it("hears at once what is deleted here, though another device has only just made it", async () => {
+    await startApp();
+    const others = createTestDb();
+    await setDataOwner(others, "ann");
+    await others.runAsync(
+      `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+         total_items, correct_count) VALUES ('s', 's', 'flashcard', ?, 1000, 1, 1)`,
+      [new Date(Date.now() - HOUR).toISOString()],
+    );
+    await syncOnce(others, h.cloud as Client, { userId: "ann" });
+    others.close();
+    isMade = true;
+    const sent = () => cloudDb.getAllAsync("SELECT id FROM practice_sessions");
+    expect(await sent()).toHaveLength(1);
+    await deleteSelectedData(db, sync().tursoClient, new Set(["practice"]));
+    await act(async () => void sync().triggerSync());
+    await pass(5_000);
+    expect(await sent()).toEqual([]);
+  });
+
+  describe.each(["march-2026", "january-2027-compact", "january-2027-columns"])(
+    "and a restored backup with old dates (%s)",
+    (name) => {
+      const file = fs
+        .readFileSync(`test/fixtures/backups/${name}.json`, "utf8")
+        .replace(/20\d\d-(\d\d-\d\dT)/g, "2019-$1");
+      const rows = async (of: typeof db) =>
+        Promise.all(
+          SERVER_TABLES.map(async (table) => {
+            const found = await of.getAllAsync(`SELECT 1 FROM ${table}`).catch(() => []);
+            return [table, found.length];
+          }),
+        );
+      const ask = async () => act(async () => void sync().triggerSync());
+
+      it.each([
+        ["at once", ask],
+        ["if the app ends before", startApp],
+        [
+          "if there is no connection at first",
+          async () => {
+            const online = fetch;
+            vi.stubGlobal("fetch", async () => {
+              throw new TypeError("Network request failed");
+            });
+            await ask();
+            await pass(3 * MINUTE);
+            vi.stubGlobal("fetch", online);
+            await startApp();
+          },
+        ],
+      ])("gets all of it %s", async (_, goOn) => {
+        await startApp();
+        await act(async () => void (await sync().withoutSync(() => importBackup(db, file))));
+        expect(isMade).toBe(false);
+        await goOn();
+        await pass(10 * MINUTE);
+        expect([isMade, sync().lastError]).toEqual([true, null]);
+
+        // As much as from a device that only restores the file and syncs.
+        const [plain, itsCloud] = [createTestDb(), createTestDb()];
+        await setDataOwner(plain, "ann");
+        await importBackup(plain, file);
+        await syncOnce(plain, cloudFor(itsCloud), { userId: "ann" });
+        const wanted = await rows(itsCloud);
+        expect(wanted).toContainEqual(["list_entries", 3]);
+        expect(await rows(cloudDb)).toEqual(wanted);
+        plain.close();
+        itsCloud.close();
+      });
+    },
+  );
 
   it("is made anew for a device that has synced, if it is gone, and filled again", async () => {
     isMade = true;

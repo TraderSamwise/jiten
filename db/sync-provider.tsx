@@ -118,7 +118,7 @@ interface SyncRequest {
   /** The user asked for it, so they are also told if there is no connection. */
   asked?: boolean;
   silent?: boolean;
-  /** Look for other devices' changes now, though it reads the whole library. */
+  /** Look for other devices' changes now, though it can read the whole library. */
   compareNow?: boolean;
   /** Find all that was never sent, as this device is cleared next. */
   beforeClearing?: boolean;
@@ -315,7 +315,7 @@ export function SyncProvider({
   const retryRef = useRef<SyncRequest | null>(null);
   /** The last failure, so that the loop does not announce it again at every tick. */
   const failureRef = useRef<{ error: string; told: boolean } | null>(null);
-  /** Since the cloud had nothing for the account, until a sync gets through. */
+  /** Since the cloud had nothing for the account, until a sync or a deletion gets through. */
   const backoffRef = useRef<Backoff | null>(null);
   const lastSyncCompletedRef = useRef(0);
   /** Whether this device has had all that the cloud has, or knows that it has nothing. */
@@ -798,7 +798,7 @@ export function SyncProvider({
           pendingSyncRef.current = null;
           compareNow ||= waited.request.compareNow;
         }
-        // A comparison reads the whole library, so only one more try makes it at once.
+        // A comparison can read the whole library, so only one more try makes it at once.
         // Without a token that is taken (401) too, as nothing says when one can be had.
         const isRefused = lacksTokenRef.current || /HTTP status 401/.test(error);
         if (unreached || err instanceof SyncPausedError || isRefused)
