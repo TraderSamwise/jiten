@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
-import { decodeFile, decodeText, isUnusual, unusualPart } from "./decode-text";
+import { decodeFile, decodeText, endLines, isUnusual, unusualPart } from "./decode-text";
 
 const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -148,6 +148,13 @@ describe("decodeText", () => {
     expect(decodeText(utf8("一\r二\r\n三\n四\r"))).toBe("一\n二\r\n三\n四\n");
   });
 
+  it.each(["\v", "\f", "\x85", "\u2028", "\u2029"])("ends a line at %j", (end) => {
+    const text = `一${end}二${end}${end}三`;
+    expect(endLines(text)).toBe("一\n二\n\n三");
+    // Not in every file: JSON can have some of them in a name.
+    expect(decodeText(utf8(text))).toBe(text);
+  });
+
   it("gives nothing for an empty file", () => {
     expect(decodeText(new Uint8Array())).toBe("");
   });
@@ -226,6 +233,9 @@ describe("whether a file says what it seems to", () => {
     expect(unusualPart(`${plain}\n\n\nJos驕\0 sold`, 0)).toMatch(/^….*evening\. Jos驕 sold$/);
     expect(unusualPart("駅の戸が開く。", 0)).toBe("駅の戸が開く。");
     expect(unusualPart(`${plain} citt??lontana`, 0.1)).toContain("citt??lontana");
+    // Not at a question mark that the text has itself.
+    expect(unusualPart(`Who is there? ${plain} caf?cr`, 0.1)).toContain("caf?cr");
+    expect(unusualPart(`${plain} Perch?`, 0.1)).toContain("Perch?");
     expect(unusualPart("鬱".repeat(59) + "🍜🍜", 0)).toBe(`${"鬱".repeat(59)}🍜…`);
   });
 

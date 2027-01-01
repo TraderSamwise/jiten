@@ -16,7 +16,11 @@ import {
   hasInstalledAudioDb,
   isDictFull,
   setDictFull,
+  allowFetchingAnew,
+  isToFetchAnew,
   noteDamaged,
+  noteFetchedAnew,
+  publishedAudio,
   noteSmallVersion,
   fetchManifest,
   downloadDictionary,
@@ -55,7 +59,7 @@ import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
 import { knowErrorsOf } from "./dictionary-errors";
-import { isDamage, NoRoomError, openDbFile } from "./install-db-file";
+import { DamagedDownloadError, isDamage, NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
   noteNotStored,
@@ -396,6 +400,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [isDictOutdated, setIsDictOutdated] = useState(false);
   /** Beside the stored note, which a phone without any room may refuse. */
   const toldOfNoRoom = useRef(false);
+  /** Files that a phone refused, which are not fetched again until the next start or Try again. */
+  const arrivedDamaged = useRef(new Set<string>());
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
 
@@ -439,7 +445,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
   const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
-    const db = knowErrorsOf(await openDictDb(onlyFull));
+    const db = knowErrorsOf(await openDictDb(onlyFull), "dictionary");
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -461,7 +467,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     /** Not of one that another has replaced meanwhile. */
     const noteDamage = () => {
       if (optionalOpensRef.current[file] !== opening) return;
-      console.warn(`[DB] ${OPTIONAL_FILES[file].label} is damaged and will be fetched anew`);
       noteDamaged(file).catch((err) => console.warn("[DB] Could not note the damage:", err));
     };
     const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file]
@@ -535,6 +540,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       ) => {
         const reason = Platform.OS === "web" && whyNotStored(key);
         if (reason) throw new Error(reason);
+        if (arrivedDamaged.current.has(key)) throw new DamagedDownloadError();
         withoutRoom.delete(key);
         updateBgItem(key, { state: "downloading", reason: undefined });
         console.log(`[DB] Downloading ${key} in background...`);
@@ -548,6 +554,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             noteNotStored(key, label, err);
           }
           if (err instanceof NoRoomError) withoutRoom.set(key, err.file);
+          if (err instanceof DamagedDownloadError) arrivedDamaged.current.add(key);
           throw err;
         }
       };
@@ -648,6 +655,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             await setVersion(version);
             // Whatever is open predates the file just written.
             delete optionalOpensRef.current[file];
+            await noteFetchedAnew(file, version);
           }
           if (await ensureOptionalDb(file)) {
             if (file !== "course")
@@ -702,11 +710,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // and a file that is there from before was opened with the others.
       const takeAudio = async () => {
         // Newer audio comes with the dictionary, if there is an update of that.
-        const awaitsUpdate = !!m && (await checkForUpdate(m)) && (await hasInstalledAudioDb());
+        const awaitsUpdate =
+          !!m &&
+          (await checkForUpdate(m)) &&
+          (await hasInstalledAudioDb()) &&
+          !(await isToFetchAnew("audio", publishedAudio(m)));
         if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m))) {
           await fetchFile("audio", (onProgress) => downloadAudio(m, onProgress));
           // Whatever is open predates the file just written.
           delete optionalOpensRef.current.audio;
+          await noteFetchedAnew("audio", publishedAudio(m));
         }
         if (await ensureOptionalDb("audio")) {
           setOptionalDataSource((prev) => ({ ...prev, audio: "manifest" }));
@@ -935,6 +948,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // There is one by now, also if another window downloaded it.
       isFirstAskedFor.current = false;
+      setIsDictOutdated(false);
       const published = askForManifest();
       if (!dictDbRef.current && !isDictOpening()) {
         const claim = (opening = claimDictOpen());
@@ -1084,10 +1098,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, [askForManifest, isDictOpening, receiveManifest, tellOfMissing]);
 
   const retryDownloadsNow = useCallback(() => {
-    askAgainForManifest();
-    // Before the line below, whose new run would take it as well.
-    void takeFullNow.current?.();
-    retryBackgroundDownloads();
+    arrivedDamaged.current.clear();
+    allowFetchingAnew()
+      .catch((err) => console.warn("[DB] Could not forget which files were fetched anew:", err))
+      .then(() => {
+        askAgainForManifest();
+        // Before the line below, whose new run would take it as well.
+        void takeFullNow.current?.();
+        retryBackgroundDownloads();
+      });
   }, [askAgainForManifest, retryBackgroundDownloads]);
 
   const fullSize = manifest?.url ? manifest.sizeBytes : undefined;

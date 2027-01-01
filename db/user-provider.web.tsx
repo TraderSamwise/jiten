@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
-import { UserDbContext } from "./user-db-context";
+import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import { indexDroppedBy, isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
+import { makeMissingSummaries } from "./missing-summaries";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { FullScreenGate } from "@/components/FullScreenGate";
@@ -270,6 +271,11 @@ async function migrateUserDb(
     console.warn("[UserDB Web] legacy mnemonic migration failed:", String(e)),
   );
 
+  // Without it other devices lack a session, and nothing else here.
+  await makeMissingSummaries(wrapped).catch((e) =>
+    console.warn("[UserDB Web] could not make the missing summaries:", String(e)),
+  );
+
   return { raw: db, wrapped, close, forRecovery: accountHandle(db, handedOver).wrapped };
 }
 
@@ -434,7 +440,9 @@ export function UserDatabaseProvider({
 
   return (
     <UserDbContext.Provider value={state.userDb}>
-      <CoverApp cover={cover}>{children}</CoverApp>
+      <IsUserDbOpeningContext.Provider value={!state.isReady || state.error === "opfs-lock"}>
+        <CoverApp cover={cover}>{children}</CoverApp>
+      </IsUserDbOpeningContext.Provider>
     </UserDbContext.Provider>
   );
 }

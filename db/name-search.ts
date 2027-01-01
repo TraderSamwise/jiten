@@ -6,6 +6,17 @@ import type { NameEntry } from "./types";
 
 export type NameFilter = "all" | "person" | "place";
 
+/**
+ * In the data, `category` is "person" for whatever is also a name of people, such as 東京, which
+ * somebody who looks for a place wants all the same. The + keeps SQLite off the index on category,
+ * which is slower than any of the others.
+ */
+const IN_FILTER: Record<NameFilter, string> = {
+  all: "",
+  person: " AND +category = 'person'",
+  place: " AND (+category = 'place' OR name_type LIKE '%place%')",
+};
+
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 
 /** False once a query found it missing. Others under way at the time find it missing too. */
@@ -27,16 +38,14 @@ export async function searchNames(
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  // The + keeps SQLite off the index on category, which is slower than any of the others.
-  const categoryClause = filter !== "all" ? " AND +category = ?" : "";
-  const categoryParam = filter !== "all" ? [filter] : [];
+  const categoryClause = IN_FILTER[filter];
 
   try {
     if (hasJapanese(trimmed)) {
-      const names = await searchByPrefix(extDb, trimmed, limit, categoryClause, categoryParam);
+      const names = await searchByPrefix(extDb, trimmed, limit, categoryClause);
       return names.map(toNameEntry);
     } else {
-      return await searchEnglishRomaji(extDb, trimmed, limit, categoryClause, categoryParam);
+      return await searchEnglishRomaji(extDb, trimmed, limit, categoryClause);
     }
   } catch {
     // Names table may not exist yet
@@ -62,7 +71,6 @@ async function searchByPrefix(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
   spellings: string[] = [],
 ): Promise<NameRow[]> {
   const hiragana = toHiragana(input);
@@ -94,7 +102,6 @@ async function searchByPrefix(
       katakana,
       ...sources.flatMap(([, text]) => [text, text + LAST_CHARACTER]),
       ...whole,
-      ...categoryParam,
       limit,
     ],
   );
@@ -135,20 +142,12 @@ async function searchEnglishRomaji(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameEntry[]> {
   const hiragana = toHiragana(input.toLowerCase());
 
   // 1. Romaji→kana prefix match (fast, uses B-tree index)
   const results = KANA.test(hiragana)
-    ? await searchByPrefix(
-        extDb,
-        hiragana,
-        limit,
-        categoryClause,
-        categoryParam,
-        withLongVowels(hiragana),
-      )
+    ? await searchByPrefix(extDb, hiragana, limit, categoryClause, withLongVowels(hiragana))
     : [];
   const seen = new Set(results.map((name) => name.id));
 
@@ -160,7 +159,6 @@ async function searchEnglishRomaji(
       input,
       remaining + seen.size, // fetch extra to account for dedup
       categoryClause,
-      categoryParam,
     );
     for (const row of translationRows) {
       if (!seen.has(row.id)) {
@@ -192,19 +190,18 @@ async function searchTranslation(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   if (!fts5Available) {
-    return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);
+    return searchTranslationLike(extDb, input, limit, categoryClause);
   }
 
   try {
-    return await searchTranslationFts(extDb, input, limit, categoryClause, categoryParam);
+    return await searchTranslationFts(extDb, input, limit, categoryClause);
   } catch (e) {
     if (String(e).includes("no such module: fts5")) {
       console.warn("[Names] FTS5 not available, falling back to LIKE");
       fts5Available = false;
-      return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);
+      return searchTranslationLike(extDb, input, limit, categoryClause);
     }
     throw e;
   }
@@ -216,7 +213,6 @@ async function searchTranslationFts(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   // In quotes everything is text: Shin'ichirou is the words "shin" and "ichirou".
   const ftsQuery = `"${input.replace(/"/g, "")}"*`;
@@ -229,7 +225,7 @@ async function searchTranslationFts(
      WHERE names_fts MATCH ?${categoryClause}
      ORDER BY place, rank
      LIMIT ?`,
-    [...asWholeTranslation(input), ftsQuery, ...categoryParam, limit],
+    [...asWholeTranslation(input), ftsQuery, limit],
   );
 }
 
@@ -239,7 +235,6 @@ async function searchTranslationLike(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   const lower = input.toLowerCase();
   return extDb.getAllAsync<NameRow>(
@@ -251,10 +246,7 @@ async function searchTranslationLike(
        ELSE 2
      END, LENGTH(kana) ASC
      LIMIT ?`,
-    [
-      ...asWholeTranslation(input),
-      ...[`%${lower}%`, ...categoryParam, `${lower}%`, `% ${lower}%`, limit],
-    ],
+    [...asWholeTranslation(input), ...[`%${lower}%`, `${lower}%`, `% ${lower}%`, limit]],
   );
 }
 
@@ -286,6 +278,59 @@ export async function lookupExactName(extDb: SQLiteDatabase, text: string): Prom
   } catch {
     return [];
   }
+}
+
+/** A name as its page shows it. */
+export interface NamePage {
+  name: NameEntry;
+  /** How else its kanji are read, as far as that is known the usual ones first. */
+  readings: NameEntry[];
+  /** If these kanji have a reading that is clearly the usual one for people, this or another. */
+  usual: NameEntry | null;
+  /** How else people with this reading write their names, the most frequent ones first. */
+  spellings: NameEntry[];
+}
+
+const MOST_OTHER_SPELLINGS = 8;
+/** The counts hold some people twice, and lack others (see data/README.md): only these tell enough. */
+const USUAL = { leastCount: 10, timesTheNext: 3 };
+
+/** A name by its id, which is that of JMnedict and stays the same in other versions of the data. */
+export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<NamePage | null> {
+  const count = (await hasNameFreqColumn(extDb)) ? "name_freq" : "NULL";
+  const read = (rest: string, params: (string | number)[]) =>
+    extDb.getAllAsync<Omit<NameRow, "place"> & { count: number | null }>(
+      `SELECT id, kanji, kana, name_type, translation, ${count} AS count FROM names ${rest}`,
+      params,
+    );
+  const [own] = await read("WHERE id = ?", [id]);
+  if (!own) return null;
+  // Some rows have several spellings, 高木, 髙木. One that is not the first there is not found.
+  const kanji = own.kanji?.split(", ") ?? [];
+  const sameKanji = await read(
+    `WHERE ${kanji.map(() => "kanji = ? OR (kanji >= ? AND kanji < ?)").join(" OR ") || "0"}
+     ORDER BY count IS NULL, count DESC, id`,
+    kanji.flatMap((text) => [text, `${text}, `, `${text}, ${LAST_CHARACTER}`]),
+  );
+  const sameKana = await read(
+    "WHERE kana = ? AND kanji IS NOT NULL AND count IS NOT NULL ORDER BY count DESC, id LIMIT ?",
+    [own.kana, 2 * MOST_OTHER_SPELLINGS],
+  );
+  const [first] = sameKanji;
+  const next = sameKanji.find((row) => row.kana !== first.kana);
+  const isUsual =
+    !!next &&
+    (first.count ?? 0) >= USUAL.leastCount &&
+    first.count! >= USUAL.timesTheNext * (next.count ?? 0);
+  return {
+    name: toNameEntry(own),
+    readings: sameKanji.filter((row) => row.kana !== own.kana).map(toNameEntry),
+    usual: isUsual ? toNameEntry(first) : null,
+    spellings: sameKana
+      .filter((row) => !row.kanji!.split(", ").some((text) => kanji.includes(text)))
+      .slice(0, MOST_OTHER_SPELLINGS)
+      .map(toNameEntry),
+  };
 }
 
 function toNameEntry(row: Omit<NameRow, "place">): NameEntry {

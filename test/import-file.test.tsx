@@ -126,6 +126,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     ["UTF-8 with a damaged character", damaged, null],
     ["UTF-8 that was cut off in a character", utf8(TEXT + "猫").slice(0, -1), TEXT + "\ufffd"],
     ["lines that end in CR", utf8("一\r二"), "一\n二"],
+    ["lines that end as Unicode has it", utf8("一\u2028二"), "一\n二"],
   ])("reads %s", async (_name, file, text) => {
     await importFile(file);
     const [book, ...others] = await books();
@@ -141,6 +142,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   it.each([
     ["an empty file", new Uint8Array()],
     ["a file of blank lines", utf8("\ufeff\r\n　\r\n")],
+    ["a file of nothing that can be seen", utf8("\u200b\ufeff\n\u200b\u2060\n")],
     ["a web page without text", utf8("<!doctype html><html><body><img src='a.png'></body></html>")],
   ])("refuses %s", async (_name, file) => {
     await importFile(file);
@@ -353,7 +355,7 @@ describe("the same file again", () => {
 
     it("gives it to none if two are as near", async () => {
       await addWithoutText(totalChars - 3, totalChars + 3);
-      expect(await opened()).not.toMatch(/b\d$/);
+      expect(await opened()).not.toMatch(/\/b\d$/);
       expect(await books()).toHaveLength(3);
     });
 

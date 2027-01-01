@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import { AccountPage } from "@/components/AccountPage";
 import { BehindCover } from "@/components/BehindCover";
 import { FirstSyncQuestion } from "@/components/FirstSyncQuestion";
+import { LateLibrary } from "@/components/LateLibraryNotice";
 import { Button } from "@/components/ui/button";
 import { useSync } from "@/db/sync-provider";
 import { confirm } from "@/lib/confirm";
@@ -74,6 +75,7 @@ export function AccountQuestion({ children }: { children: React.ReactNode }) {
           }
         >
           <ActivityIndicator />
+          <LateLibrary className="mt-6" />
         </AccountPage>
       )}
     </View>

@@ -1240,6 +1240,45 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(await labels()).toMatchObject(each((part) => `new ${part}`));
     });
 
+    it("is not fetched at each return to the app, only once more on Try again", async () => {
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      await begin();
+      for (let i = 0; i < 3; i++) await comeBack();
+      expect(jobs().strokes).toBe("error");
+      expect(device.downloads).toEqual([FILES.strokes]);
+      await act(async () => shown.current.retryBackgroundDownloads());
+      await settle();
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+    });
+
+    it("is fetched anew though an update of the dictionary is on offer", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.audio), damagedBytes());
+      manifest.version = DICT_VERSION + 1;
+      await begin();
+      await shown.current.audioDb!.getFirstAsync("SELECT label FROM word").catch(() => {});
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+      expect(shown.current.downloadStatus.state).toBe("needs-download");
+      expect(device.downloads).toEqual([FILES.audio]);
+    });
+
+    it("says nothing of the file that has taken its place", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.strokes), damagedBytes());
+      manifest.strokes = 2;
+      await begin();
+      const old = device.open.find(({ name }) => name === FILES.strokes)!;
+      expect(old).toBeDefined();
+      await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+      // A page can still ask the one that was open before.
+      const read = (old.db as NonNullable<typeof shown.current.strokesDb>).getFirstAsync;
+      await expect(read("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(device.downloads).toEqual([FILES.strokes]);
+    });
+
     it("is no first dictionary", async () => {
       storage._clear();
       device.served[FILES.mini] = damagedBytes();
@@ -2338,6 +2377,60 @@ describe("in a browser", () => {
     },
   );
 
+  /** After it the network is still gone. */
+  const breakOffFirst = async (stored: Record<string, number> = {}) => {
+    manifest.version = DICT_BASE_VERSION;
+    idb.values.clear();
+    for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
+    await setStored(stored);
+    start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+  };
+  const bringFromElsewhere = () => {
+    idb.store("dictionary", new Uint8Array(databaseBytes("brought")));
+    return setStored({ ...INSTALLED, "dict-db-version": DICT_BASE_VERSION });
+  };
+
+  it("opens what another window brought without a connection, and no longer calls it too old", async () => {
+    await breakOffFirst({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    expect(shown.current.isDictOutdated).toBe(true);
+    await bringFromElsewhere();
+    await act(() => shown.current.retryManifest());
+    expect(shown.current.downloadStatus.state).toBe("ready");
+    expect((await labels()).dict).toBe("brought");
+    expect(shown.current.isDictOutdated).toBe(false);
+  });
+
+  it("says why, and downloads nothing, if it cannot tell whether there is a dictionary", async () => {
+    const real = fetch;
+    await breakOffFirst();
+    await bringFromElsewhere();
+    vi.stubGlobal("fetch", real);
+    // Both for the look before the download and for the start that follows it.
+    const getItem = vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("no storage"));
+    await act(() => shown.current.retryManifest());
+    getItem.mockRestore();
+    expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no storage" });
+    expect(device.downloads).toEqual([]);
+    await act(() => shown.current.retryManifest());
+    expect((await labels()).dict).toBe("brought");
+  });
+
+  it("names a file in the log that is found damaged as it is opened", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(
+      new Error("Error code 11: malformed database schema"),
+    );
+    await expect(loadWebDictDb()).rejects.toThrow(/malformed/);
+    expect(log).toHaveBeenCalledWith(
+      '[DB] The file "dictionary" is damaged.',
+      expect.arrayContaining([expect.stringMatching(/ read dictionary, \d+ bytes$/)]),
+    );
+  });
+
   it("reads a file in one piece while another window stores a newer one", async () => {
     const storeInTwo = (label: string) => {
       const bytes = new Uint8Array(databaseBytes(label));
@@ -2430,6 +2523,39 @@ describe("in a browser", () => {
     // It was asked for already.
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
     expect((await labels()).dict).toBe("new mini");
+  });
+
+  it("fetches a file that never opens once more, and again only on Try again", async () => {
+    device.served[FILES.extended] = damagedBytes("schema");
+    manifest.extended = 2;
+    const fetched = () => device.downloads.filter((file) => file === FILES.extended).length;
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("error"));
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      await returnToTab();
+      await settle();
+    }
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(2);
+    await act(async () => shown.current.retryBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(3);
+    // A newer one has its tries as well.
+    device.served[FILES.extended] = databaseBytes("newest extended");
+    manifest.extended = 3;
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).extended).toBe("newest extended"));
+    expect(fetched()).toBe(4);
   });
 
   it("fetches a file again that does not open, on Try again", async () => {

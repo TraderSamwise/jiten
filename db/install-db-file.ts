@@ -41,7 +41,7 @@ async function requireSound(filename: string): Promise<void> {
   } finally {
     await db.closeAsync();
   }
-  throw new NotWholeError();
+  throw new DamagedDownloadError();
 }
 
 export class NotWholeError extends Error {
@@ -52,6 +52,9 @@ export class NotWholeError extends Error {
     this.name = "NotWholeError";
   }
 }
+
+/** Of the right size. Another try mostly brings the same. */
+export class DamagedDownloadError extends NotWholeError {}
 
 export class BrokenOffError extends Error {
   constructor() {
