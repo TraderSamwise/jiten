@@ -183,6 +183,58 @@ describe("a letter size", () => {
     await expectAll({ place: 0, size: 18 }, phone, tablet);
   });
 
+  it("nor if the app was ended during a later part of that upload", async () => {
+    await choose(tablet, 26);
+    for (let i = 0; i < 600; i++) {
+      await tablet.runAsync(
+        `INSERT INTO books (id, title, raw_content, saved, font_size, created_at, updated_at)
+         VALUES (?, 'Another', 'x', 1, 26, '2026-01-01', '2026-01-01T00:00:00.000Z')`,
+        [`other ${i}`],
+      );
+      await tablet.runAsync("INSERT INTO sync_meta VALUES (?, ?)", [
+        `letter_size:other ${i}`,
+        new Date().toISOString(),
+      ]);
+    }
+    const turso = connect(server);
+    let batches = 0;
+    await new Promise<void>((ended) => {
+      const ending = Object.assign(Object.create(turso), {
+        migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+          const results = await turso.migrate(statements);
+          if (++batches === 1) return results;
+          ended();
+          return new Promise(() => {});
+        },
+      });
+      void syncOn(tablet, ending);
+    });
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("nor if an earlier upload arrives after that one", async () => {
+    let arrive = () => {};
+    const turso = connect(server);
+    const slow = Object.assign(Object.create(turso), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        arrive = () => void turso.migrate(statements);
+        throw new TypeError("Network request timed out");
+      },
+    });
+    await choose(tablet, 24);
+    expect(await syncOn(tablet, slow)).toMatchObject({ ok: false });
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    arrive();
+    await syncAll(phone);
+    await choose(phone, 18);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
   it("is sent if it was chosen after such an upload", async () => {
     await choose(tablet, 26);
     expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });

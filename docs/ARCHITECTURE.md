@@ -1180,7 +1180,9 @@ A phone that is put away in the middle of a sync can have sent its changes witho
 So a push with such rows has the cloud note which of them it takes (`leaveReceipt()` in `db/receipts.ts`), in the same batch, under `<mark>:taken` beside [the device's mark](#a-cloud-that-was-lost). The next sync gets that along with the version, without a request of its own, and goes by it as by the answer (`noteSent()`).
 
 - **Why the cloud has to say it.** If it has something newer than what was sent, that can be from a device that had seen it, or the push never arrived and the other device knows nothing of it. In the second case the size has to be sent again. The rows look the same in both.
-- **Noted before the rows are written**, as two devices can give a version the same date. Only what is newer than what the cloud has is taken. What a second tab of a browser sends once more stays noted.
+- **Noted before the rows are written**, as two devices can give a version the same date. Only what is newer than what the cloud has is taken.
+- **What was noted of other books and lists stays** when another upload comes, such as the next batch, one from a second tab, or an earlier one that arrives late. Each sync downloads the notes, so the cloud keeps at most 50. More than that is sent again, as without them.
+- **Two phones with the same mark**, as one was set up from the backup of the other, read each other's notes. So that of a list has a number made from what it says (`readContents()`), and counts only if the version with that date says the same here. That of a size has the time at which it was chosen.
 - **No other device is woken.** The note comes before the changes are counted, so it raises no version.
 - **Not covered:** a push that arrives only after the next sync has asked. Then it is as for a push that never arrived.
 
