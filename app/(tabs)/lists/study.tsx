@@ -1510,6 +1510,17 @@ function StudyScreen() {
     storeSummary();
   }, [sessionPhase]);
 
+  // The Lists page comes into view before an answer still being saved is in its bar.
+  useEffect(
+    () => () => {
+      if (!userDb) return;
+      answeringRef.current
+        ?.then(() => useListsStore.getState().loadProgress(userDb))
+        .catch((err) => console.warn("could not read how far the lists are studied:", err));
+    },
+    [userDb],
+  );
+
   // Clear learning timers on unmount, and let a load under way set no more
   useEffect(() => {
     return () => {
@@ -1676,7 +1687,8 @@ function StudyScreen() {
     // In order they are only counted, and at the end.
     const hadLacking = unresolvableIdsRef.current.size > 0 || unresolvableCount > 0;
     unresolvableIdsRef.current.clear();
-    setUnresolvableCount(0);
+    // In order the load says it anew. Until then the list would seem to be finished.
+    if (sessionMode !== "add_order") setUnresolvableCount(0);
     haveWordsComeRef.current = hadLacking;
     if (isLoadingQueueRef.current) loadQueue();
     else goOnWithNewWords();

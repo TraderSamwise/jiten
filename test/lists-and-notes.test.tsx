@@ -593,6 +593,23 @@ describe("the list page", () => {
     expect(h.markDirty).toHaveBeenCalled();
   });
 
+  it("keeps its rows as the full dictionary comes, which has a word more", async () => {
+    h.dictDb = { missing: 3 };
+    const page = await open(150, 99);
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    expect(words()).toHaveLength(149);
+    const seen = new Set<number>();
+    const watch = new MutationObserver(() => seen.add(words().length));
+    watch.observe(document.body, { childList: true, subtree: true });
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    watch.disconnect();
+    expect(words()).toEqual(range(1, 150));
+    expect([...seen].filter((count) => count < 149)).toEqual([]);
+  });
+
   it("shows what another page did to the list, and keeps its place", async () => {
     await open(150);
     fireEvent.click(screen.getByText("more"));

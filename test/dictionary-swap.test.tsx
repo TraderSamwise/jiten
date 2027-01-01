@@ -255,3 +255,23 @@ it("begins a session of its own if the new word is in a step that ends later", a
   expect(text()).not.toContain("0 cards");
   expect(await expectSummaries()).toBe(2);
 });
+
+it("does not call a list finished if its last word could not be read", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  openSmallDictionary(1);
+  await open("add_order");
+  for (let i = 0; i < 3; i++) await press(/^Pass/);
+  const end = () => [
+    text().includes("All done!"),
+    text().includes("1 card could not be shown"),
+    text().includes("List finished!"),
+  ];
+  expect(end()).toEqual([true, true, false]);
+  const read = db.getAllAsync;
+  db.getAllAsync = async () => {
+    throw new Error("disk I/O error");
+  };
+  await openFullDictionary();
+  expect(end()).toEqual([true, true, false]);
+  db.getAllAsync = read;
+});
