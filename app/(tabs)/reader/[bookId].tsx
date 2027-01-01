@@ -380,15 +380,25 @@ function JumpSlider({
   const actions: Record<string, () => void> = {
     increment: () => step(JUMP_STEP),
     decrement: () => step(-JUMP_STEP),
-    // iOS has an event for its double tap, and would list this one by name.
-    ...(Platform.OS === "android" && { activate: jump }),
+    activate: jump,
   };
   // The book goes on to the left, as its pages do.
   const keys: Record<string, () => void> = {
     ArrowLeft: actions.increment,
     ArrowRight: actions.decrement,
+    ArrowUp: actions.increment,
+    ArrowDown: actions.decrement,
+    Home: () => setPercent(0),
+    End: () => setPercent(100),
     Enter: jump,
     Escape: onDismiss,
+  };
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const press = keys[e.key];
+    if (!press) return;
+    // Enter would go on to the button in the book, which has the focus again, and open this anew.
+    e.preventDefault();
+    if (!(e.repeat && press === jump)) press();
   };
   // The button that opens it is in the book's own page, which it covers.
   useEffect(() => {
@@ -461,12 +471,12 @@ function JumpSlider({
           aria-valuemax={100}
           aria-valuenow={percent}
           aria-valuetext={`${percent}%`}
-          accessibilityActions={Object.keys(actions).map((name) => ({ name }))}
+          // iOS has events of its own for these, and would list them by name.
+          accessibilityActions={
+            Platform.OS === "android" ? Object.keys(actions).map((name) => ({ name })) : undefined
+          }
           onAccessibilityTap={jump}
-          {...(Platform.OS === "web" && {
-            tabIndex: 0,
-            onKeyDown: (e: KeyboardEvent) => keys[e.key]?.(),
-          })}
+          {...(Platform.OS === "web" && { tabIndex: 0, onKeyDown: handleKeyDown })}
           onAccessibilityAction={(e) => actions[e.nativeEvent.actionName]?.()}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}

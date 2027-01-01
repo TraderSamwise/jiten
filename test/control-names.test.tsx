@@ -266,9 +266,31 @@ it("the slider of a book has a name and a value, and the keys move it", async ()
   fireEvent.keyDown(slider, { key: "ArrowRight" });
   expect(at()).toBe(start + 5);
   expect(slider.getAttribute("aria-valuetext")).toBe(`${start + 5}%`);
-  fireEvent.keyDown(slider, { key: "Escape" });
+  for (const [key, place] of [
+    ["End", 100],
+    ["ArrowUp", 100],
+    ["ArrowDown", 95],
+    ["Home", 0],
+  ] as const) {
+    fireEvent.keyDown(slider, { key });
+    expect(at()).toBe(place);
+  }
+});
+
+it.each(["Enter", "Escape"])("%s closes the slider and goes back to the book", async (key) => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await tapPercentage();
+  const slider = screen.getByRole("slider");
+  // Held down since it opened the slider, Enter says nothing about it.
+  if (key === "Enter") {
+    fireEvent.keyDown(slider, { key, repeat: true });
+    expect(screen.queryByRole("slider")).toBe(slider);
+  }
+  // The browser would give the rest of the key to the button in the book that opens the slider.
+  expect(fireEvent.keyDown(slider, { key })).toBe(false);
   await settle();
   expect(screen.queryByRole("slider")).toBeNull();
+  expect(document.activeElement).toBe(document.querySelector("article"));
 });
 
 it("the progress of a list is told", async () => {
