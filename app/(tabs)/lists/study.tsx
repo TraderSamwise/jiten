@@ -92,7 +92,8 @@ import { SessionCount } from "@/components/SessionCount";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { X, Settings, Info, Check, ChevronLeft, ChevronRight, Mic, Flag } from "@/lib/icons";
 import { useVoiceRecognition } from "@/lib/voice-recognition";
-import { toHiragana } from "wanakana";
+import { isHeardAs } from "@/lib/heard-word";
+import { isSaidLike } from "@/db/same-sound";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
 import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
@@ -1488,6 +1489,8 @@ function StudyScreen() {
   const [voiceStatus, setVoiceStatus] = useState<"idle" | "correct" | "wrong">("idle");
   const voiceAutoAdvanceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceWrongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Counted up by each transcript, and as the screen stops to listen to this card. */
+  const hearingRef = useRef(0);
 
   // Carousel animation shared values
   const translateX = useSharedValue(0);
@@ -1500,8 +1503,10 @@ function StudyScreen() {
 
   const { isListening } = useVoiceRecognition({
     enabled: voiceEnabled,
-    onResult: (transcript: string) => voiceCallbackRef.current(transcript),
+    onResult: (transcript: string) => void voiceCallbackRef.current(transcript),
   });
+
+  useEffect(() => () => void hearingRef.current++, [voiceEnabled, cursor]);
 
   // Clean up voice/typing timers on unmount
   useEffect(() => {
@@ -3459,14 +3464,22 @@ function StudyScreen() {
   }
 
   // --- Voice recognition callback (needs handleCardFlip + handlePass) ---
-  voiceCallbackRef.current = (transcript: string) => {
+  voiceCallbackRef.current = async (transcript: string) => {
     if (revealed || !displayItem) return;
 
     // Voice recognition only works for word entries
     if (displayItem.kind !== "entry") return;
-    const heard = toHiragana(transcript, { passRomaji: true });
-    const readings = displayItem.entry.kana.map((k) => k.text);
-    const isCorrect = readings.some((r) => r === heard);
+    const { entry } = displayItem;
+    const hearing = ++hearingRef.current;
+    const card = cardsRef.current[cursor];
+    const isCorrect =
+      isHeardAs(transcript, entry) ||
+      (dictDb != null &&
+        (await isSaidLike(dictDb, transcript, entry).catch((err) => {
+          console.warn("could not look up what was heard:", err);
+          return false;
+        })));
+    if (hearing !== hearingRef.current || card !== cardsRef.current[cursor]) return;
 
     if (isCorrect) {
       setVoiceStatus("correct");

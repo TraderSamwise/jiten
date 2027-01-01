@@ -27,6 +27,10 @@ const h = vi.hoisted(() => ({
   /** Has each open screen told that it is in view again. */
   focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
+  /** Whether what was heard is another word that sounds like the one asked. */
+  look: async (_heard: string): Promise<boolean> => false,
+  /** Takes a transcript while the screen listens. */
+  hear: null as ((heard: string) => void) | null,
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   inKana: [] as number[],
@@ -175,7 +179,10 @@ vi.mock("@/lib/icons", () => {
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/voice-recognition", () => ({
-  useVoiceRecognition: () => ({ isListening: false }),
+  useVoiceRecognition: (asked: { enabled: boolean; onResult: (heard: string) => void }) => {
+    h.hear = asked.enabled ? asked.onResult : null;
+    return { isListening: asked.enabled };
+  },
   requestVoicePermissions: async () => true,
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
@@ -197,6 +204,7 @@ vi.mock("@/db/search", () => ({
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
 }));
+vi.mock("@/db/same-sound", () => ({ isSaidLike: (_db: unknown, heard: string) => h.look(heard) }));
 vi.mock("@/db/known-ids", () => ({
   keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
 }));
@@ -272,6 +280,19 @@ export function spellWords(spelling: Record<number, string>) {
 /** Words that the dictionary calls usually written in kana. */
 export function writeInKana(...ids: number[]) {
   h.inKana = ids;
+}
+
+/** Has the dictionary asked for other words that sound like the one on the card. */
+export function lookUpSound(look: (heard: string) => Promise<boolean>) {
+  h.look = look;
+}
+
+/** What speech recognition made of the learner's words. */
+export async function say(transcript: string) {
+  if (!h.hear) throw new Error("the screen does not listen");
+  const hear = h.hear;
+  act(() => hear(transcript));
+  await settle();
 }
 
 /** Words that other words of the list have the meaning of, by the readings of those. */
@@ -514,6 +535,7 @@ export async function leaveStudy() {
   h.similar = {};
   h.missing = [];
   h.inKana = [];
+  h.look = async () => false;
   h.twins = {};
   h.otherReadings = {};
   h.twinLooks = [];
