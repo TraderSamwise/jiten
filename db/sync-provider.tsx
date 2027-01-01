@@ -80,8 +80,8 @@ interface SyncContextType {
   /**
    * Remove all that the cloud has of this account, for good. Throws if some of it may be left.
    * Call it inside `withoutSync()`. After a pause (`endSyncPause()` ends it) the next sync sends
-   * this device's data again, if the account still exists by then. False if the server gives no
-   * access at the moment: then all of it is still there, and goes once the account is deleted.
+   * this device's data again, if the account still exists by then. False if the cloud is
+   * not available at the moment: what it still has then goes once the account is deleted.
    */
   clearCloud: () => Promise<boolean>;
   isSilentSync: boolean;
@@ -658,33 +658,29 @@ export function SyncProvider({
     if (!isRealUser) throw new Error("This app does not sync, so it cannot clear the cloud.");
     if (!userDb || !reconciled)
       throw new Error("The data on this device is not ready for this account yet.");
-    let isEmptied = true;
-    /** No access can last for weeks, and nobody has to wait that long to delete an account. */
-    const orNoAccess = (err: unknown) => {
-      isEmptied = !String(err).includes(SYNC_UNAVAILABLE);
-      if (isEmptied) throw err;
-      return null;
-    };
-    let turso = await withLimit(connect(true), CONNECT_LIMIT_MS).catch((err) => {
-      if (err instanceof NoDatabaseYetError) return null;
-      const cause = { cause: err };
-      return orNoAccess(new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, cause));
-    });
-    // A token that has run out is only found out by using it.
-    if (turso && (await requireCloud().catch(orNoAccess)) === null) turso = null;
     // First, or the device would go on as if the cloud had it all, should the app end now.
     const noteCleared = () =>
       writeForSure(userDb, async (tx) => {
         await takeNothingAsSent(tx);
         await pauseSync(tx);
         clearingsRef.current += 1;
-        // The cloud lacks everything from now on, whether or not something is changed here.
+        // The cloud may lack everything from now on, whether or not something is changed here.
         retryRef.current ??= { silent: true };
       });
+    let isEmptied = true;
     try {
+      const turso = await withLimit(connect(true), CONNECT_LIMIT_MS).catch((err) => {
+        if (err instanceof NoDatabaseYetError) return null;
+        throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
+      });
+      if (turso) await requireCloud();
       await (turso ? emptyCloud(turso, noteCleared) : noteCleared());
     } catch (err) {
-      throw new Error(reasonOf(err), { cause: err });
+      const reason = reasonOf(err);
+      if (!reason.includes(SYNC_UNAVAILABLE)) throw new Error(reason, { cause: err });
+      // That can last for weeks, and nobody has to wait so long to delete an account.
+      isEmptied = false;
+      await noteCleared();
     }
     // From here on only an account that still exists gets to the cloud.
     tursoRef.current = null;

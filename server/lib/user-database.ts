@@ -33,7 +33,7 @@ const USAGE_TIMEOUT_MS = 1_500;
 
 /**
  * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. To
- * compare two years of data with the cloud reads about 70,000, so that is about 700 times.
+ * compare all of two years of data with the cloud reads up to 70,000, so that is about 700 times.
  */
 const ROWS_READ_A_MONTH = 50_000_000;
 function rowsReadLimit(): number {
@@ -159,7 +159,10 @@ async function limitSize(name: string): Promise<void> {
 /** Deletes the user's database, if there is one, and the note of its size limit. Fails if either cannot be deleted. */
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
-  const { status } = await askHost("DELETE", `/${name}`, [404]);
+  const { status } = await askHost("DELETE", `/${name}`, [404]).catch(async (err) => {
+    await warnLead("not-deleted", "The database of a deleted account could not be deleted");
+    throw err;
+  });
   if (status !== 404) console.log(`[user-database] Deleted ${name}`);
   limited.delete(name);
   if (isQuotaDbConfigured())

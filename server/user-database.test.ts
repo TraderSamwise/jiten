@@ -570,6 +570,7 @@ describe("what the sign-in service says", () => {
       expect(await deleted()).toBe(503);
       expect(databases.size).toBe(1);
     }
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/not be deleted/)]);
     trouble = null;
     expect(await deleted()).toBe(200);
     expect(databases.size).toBe(0);

@@ -30,8 +30,8 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
   const close = deleting ? () => {} : onClose;
 
   /**
-   * The cloud first: once the account is gone, this device cannot clear it any more. False if the server
-   * gives no access to it, which then deletes it by itself when it hears that the account is gone.
+   * The cloud first: once the account is gone, this device cannot clear it any more. False if it is not
+   * available: the server then deletes it by itself when it hears that the account is gone.
    */
   async function deleteWholeAccount(db: WrappedUserDb, account: AccountDeletion) {
     let isEmptied: boolean;
@@ -65,10 +65,9 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
         throw new Error(
           `Your account ${isEmptied ? "and its cloud data were" : "was"} deleted, but the data on this device could not be cleared: ${reasonOf(err)}`,
         );
-      const left = isEmptied
-        ? "Your data is no longer in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again."
-        : "Your data is still in the cloud and on this device. Please try again.";
-      throw new Error(`Your account was not deleted: ${reasonOf(err)}\n\n${left}`);
+      throw new Error(
+        `Your account was not deleted: ${reasonOf(err)}\n\nYour data may no longer be in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again.`,
+      );
     }
     return isEmptied;
   }
