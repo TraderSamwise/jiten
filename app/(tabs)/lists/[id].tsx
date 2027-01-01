@@ -331,7 +331,11 @@ function ListDetailScreen() {
     let isCurrent = true;
     countMissing(dictDb, allRowsRef.current)
       .then((count) => isCurrent && setMissingCount(count))
-      .catch((err) => console.warn("[ListDetail] could not count the missing words:", err));
+      .catch((err) => {
+        console.warn("[ListDetail] could not count the missing words:", err);
+        // The number before this can be of other words.
+        if (isCurrent) setMissingCount(0);
+      });
     return () => {
       isCurrent = false;
     };
