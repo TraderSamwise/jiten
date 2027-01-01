@@ -52,6 +52,7 @@ import {
 } from "./numerals";
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
+import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import { readingsOfPlaces } from "./place-names";
@@ -69,6 +70,7 @@ import {
   frontOfKanji,
   isNameAndKun,
   kindOfFront,
+  mayBeRareWord,
   mayBeSuffixAndMore,
   readingAsSuffix,
   readingBehindNoun,
@@ -580,7 +582,7 @@ async function batchLookup(
         commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
         headsEntry,
         givesWay: givesWayToForm(spelledAs(id), word),
-        mayBeMeant: isSuffix(spelledAs(id)) || /^(?:出ず|弾き|難し)$/.test(word),
+        mayBeMeant: isSuffix(spelledAs(id)) || mayBeRareWord(word),
         jlptLevel: entryJlpt.get(id) ?? null,
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
@@ -2013,6 +2015,13 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            (surface.endsWith("方")
+              ? readingOfHou(
+                  surface,
+                  textOfLineBefore(html, at),
+                  textOfLineFrom(html, at).slice(surface.length),
+                )
+              : null) ??
             readingBehindNoun(surface, () => textOfLineBefore(html, at), textBehind)?.slice(
               0,
               -1,

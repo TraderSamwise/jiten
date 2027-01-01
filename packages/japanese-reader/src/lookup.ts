@@ -61,6 +61,7 @@ import {
   inHiragana,
 } from "./lookup-db";
 import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
+import { readingOfHou } from "./hou-or-kata";
 import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
@@ -489,7 +490,8 @@ function sortEntriesForMatchedSurface(
     isOfNumber(before.slice(-1)),
   );
   if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
-  const asSuffix = readingBehindNoun(matchedText, () => before, after);
+  const asSuffix =
+    readingBehindNoun(matchedText, () => before, after) ?? readingOfHou(matchedText, before, after);
   const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
@@ -773,6 +775,9 @@ async function usualWordOfLoneKanjiFirst(params: {
   const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
+  const asHou = readingOfHou(matchedText, params.before, after);
+  const hou = asHou && entries.find(({ kana }) => kana[0]?.text === asHou);
+  if (hou) return [hou, ...entries.filter((entry) => entry !== hou)];
   const isBeforeKanji = isKanjiChar(after[0]) && !NUMERAL.test(matchedText);
   const possible = suffixOfKanji(entries, matchedText, record);
   const front =

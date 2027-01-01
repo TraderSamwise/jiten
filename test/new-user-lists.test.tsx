@@ -169,6 +169,21 @@ it.each([
   expect(screen.getByLabelText("Search this list").getAttribute("placeholder")).toBe(said);
 });
 
+it.each([
+  ["default-jlpt-n5-words", 1],
+  ["default-jlpt-n1-kanji", 1],
+  ["default-jouyou-grade-1", 0],
+  ["l", 0],
+])("says in %s that its level can change: %i", async (id, times) => {
+  await addOwn();
+  await addEntryToList(getUserDrizzle(userDb), 1, "l");
+  await openPage(<ListScreen />, { id });
+  await settle(200);
+  expect(screen.getByLabelText("Search this list")).toBeTruthy();
+  const line = "Levels are a guide and can change with the dictionary. Your list keeps its words.";
+  expect(screen.queryAllByText(line)).toHaveLength(times);
+});
+
 it("does not call a kanji a word while another is being removed", async () => {
   await addOwn();
   const db = getUserDrizzle(userDb);
