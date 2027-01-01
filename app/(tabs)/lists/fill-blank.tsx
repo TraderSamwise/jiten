@@ -4,6 +4,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GameTally } from "@/components/GameTally";
+import { countOf } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -411,7 +412,7 @@ function FillBlankScreen() {
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {total} questions in {Math.round(elapsedSeconds)}s
+              {countOf(total, "question")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
               <Text className="text-2xl font-semibold text-success">{correctCount}</Text>

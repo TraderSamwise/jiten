@@ -55,7 +55,7 @@ import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
 import { countSimpleCards } from "@/db/simple-queue";
 import { countNewWordsToday } from "@/db/new-words";
-import { describeCount } from "@/lib/describe-count";
+import { countOf, describeCount } from "@/lib/describe-count";
 import { readOrderProgress } from "@/lib/study-place";
 import { JLPT_LIST_IDS } from "@/lib/seed-default-lists";
 import { useSync } from "@/db/sync-provider";
@@ -783,7 +783,7 @@ function ListDetailScreen() {
           ? `Study (${newCount} new)`
           : "Study"
     : !list?.configured || totalCount === 0 // not set up yet: nobody has chosen this order
-      ? `Study (${totalCount} cards)`
+      ? `Study (${countOf(totalCount, "card")})`
       : leftInOrder === null
         ? "Study"
         : leftInOrder > 0
