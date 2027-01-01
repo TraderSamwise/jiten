@@ -2128,7 +2128,10 @@ async function lookupWordsOfSelection(
       });
     const written = answer(exactSelection, trimmed, []);
     const formOf = wordOfForm(trimmed, prefix, suffix);
-    const forms = hasKanji(trimmed) ? [] : await inOrderOfUse(deinflect(trimmed), lookupOnce);
+    const undone = hasKanji(trimmed)
+      ? []
+      : await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce);
+    const forms = await inOrderOfUse(undone, lookupOnce);
     const rather =
       formOf === null
         ? await findInflectedRather(written.entries[0], forms, trimmed, prefix, lookupOnce)

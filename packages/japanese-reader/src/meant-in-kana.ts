@@ -32,7 +32,8 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
   いかん: [
     {
       meant: "行かん",
-      before: /(?:^|[^ぁ-ん\p{Script=Han}]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら|納得|合点)$/u,
+      before:
+        /(?:^|[^ぁ-ん\p{Script=Han}]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら|納得|合点|わけに|うまく|上手く)$/u,
       after: /^(?!せん|とも|なが|なく|に|を|が(?!な))/,
     },
   ],

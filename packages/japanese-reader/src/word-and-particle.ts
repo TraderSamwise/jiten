@@ -1,4 +1,5 @@
 import { endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { BEFORE_SEN } from "./negative-n";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -140,6 +141,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   // 本の値段, and not 本の少し, "just a little".
   本の: (_, after) =>
     !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
+  // 早くせんか and しっかりせんぞ, and not 戦火 and 先祖.
+  せんか: (before) => BEFORE_SEN.test(before),
+  せんぞ: (before) => BEFORE_SEN.test(before),
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),

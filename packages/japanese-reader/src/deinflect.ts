@@ -442,6 +442,14 @@ const RULES: DeinflectRule[] = [
   },
   // Not こん for くる: it is 今, and the front of こんな in 前もってこんな.
   { from: "来ん", to: "来る", typeIn: RAW, typeOut: KURU_OR_V1, reason: "negative", guess: true },
+  {
+    from: "来んかった",
+    to: "来る",
+    typeIn: RAW,
+    typeOut: KURU_OR_V1,
+    reason: "negative past",
+    guess: true,
+  },
 
   // ── ～たい conjugated ──
   // Above the adjective rules, which reach the same ～たい: the first rule to
@@ -1597,7 +1605,7 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
   // The one form that the rules have in kanji only.
-  if (ending === "ん") return "こ";
+  if (/^ん(?:かった)?$/.test(ending)) return "こ";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {
@@ -1605,7 +1613,8 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
       if (isKuru(kana) || uncontracted(kana).some(isKuru)) return reading;
     }
   }
-  return null;
+  // 来られん and 来させん: the rule for ～ん asks for a kanji, and this is kana.
+  return ending.endsWith("ん") ? readingOfKuru(`${ending.slice(0, -1)}る`) : null;
 }
 
 // ─── Substring generation (pure) ───

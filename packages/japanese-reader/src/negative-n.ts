@@ -5,16 +5,16 @@ export const NEGATIVE_N_REASON = "negative (ん)";
 export const N_STEM = /\p{Script=Han}[ぁ-ん]*$/u;
 /** 許さん and 逃がさん, but no 嫁さん or 言い|な|さん. */
 export const N_STEM_BEFORE_SA =
-  /(?:\p{Script=Han}(?!(?:[ぁ-ん]*[いきしちにみりぎびえけせてねめれ])?な$)[ぁ-ん]+|[許殺話渡出貸返放離逃消残壊倒戻示押刺脱試隠])$/u;
-/** 見えん and 出ん, but not 強いん|です, 変わって|ん or 店|ん. */
+  /(?:\p{Script=Han}(?!(?:[ぁ-ん]*[いきしちにみりぎびえけせてねめれ])?な$)[ぁ-ん]+|[許殺話渡出貸返帰申放離逃消残壊倒戻示押刺脱試隠])$/u;
+/** 見えん and 出ん, but not 強いん|です, 変わって|ん, 寝て|ん or 店|ん. */
 export const N_STEM_OF_ICHIDAN =
-  /(?:\p{Script=Han}[ぁ-ん]*(?:[えけげせぜねべめれきぎしじちにびみり]|(?<![っいん])[てで])|[用報率]い|[見寝出得着似])$/u;
+  /(?:\p{Script=Han}[ぁ-ん]*[えけげせぜねべめれきぎしじちにびみり]|[^\P{Script=Han}来見寝出得着似居煮経]て|\p{Script=Han}で|[用報率]い|[見寝出得着似])$/u;
 
 /** The verbs that speech has in kana so, where the letters around them say that it is one of them. */
 const IN_KANA = /^(?:せ|でき|くれ|いら|やら|しら|おら|かまわ|もらわ)ん(?:かった)?$/;
 /** 何もせん and 勉強せん, but not 十せん, このせん or そして|せんがん. */
-const BEFORE_SEN =
-  /(?:^|[^ぁ-んァ-ヶー々一二三四五六七八九十百千万何数0-9０-９]|[はがもをに]|(?:しっか|はっき|うっか|すっき)り|きちんと)$/;
+export const BEFORE_SEN =
+  /(?:^|(?:早|はや)く|[^ぁ-んァ-ヶー々一二三四五六七八九十百千万何数0-9０-９]|[はがもをに]|(?:しっか|はっき|うっか|すっき)り|きちんと)$/;
 /** 誰もおらん, but not な|おらん or と|おらん. */
 const BEFORE_IN_KANA: Readonly<Record<string, RegExp>> = {
   せ: BEFORE_SEN,
@@ -43,7 +43,10 @@ export function isNoNegativeInN(surface: string, before: string, onPage: string)
     return !isBehind || !(stem === "せ" ? BEHIND_SEN : BEHIND_OTHERS).test(after);
   }
   if (/^[だで]/.test(after) && /[をに][^をに]+ん$/.test(surface)) return true;
-  if (/^.さん/u.test(surface) && /[\p{Script=Han}ァ-ヺー]$/u.test(before)) return true;
+  if (/^[話渡出消戻示]さん/u.test(surface) && /[\p{Script=Han}ァ-ヺー]$/u.test(before)) return true;
+  // 心|配せん, and 負けん気.
+  if (/^\p{Script=Han}せん/u.test(surface) && /\p{Script=Han}$/u.test(before)) return true;
+  if (/^(?:負け|聞か|利か)ん$/.test(surface) && after.startsWith("気")) return true;
   // A can, and a child's word for sleep.
   if (surface === "空かん" || (surface === "寝ん" && after.startsWith("ね"))) return true;
   return /[えけげせぜねべめれきぎしじちにびみりてで寝]ん$/.test(surface) && /^[坊ぼ中]/.test(after);

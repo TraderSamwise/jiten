@@ -40,6 +40,8 @@ describe("the rules for ん", () => {
     "嫁さん",
     "強いん",
     "変わってん",
+    "寝てん",
+    "来てん",
     "言いなさん",
     "見なさん",
     "たくさん",
@@ -57,6 +59,9 @@ describe("where it is something else", () => {
     ["", "恐がらん", "でも", false],
     ["しっかり", "せん", "と", false],
     ["佐", "渡さん", "が", true],
+    ["絶対", "許さん", "ぞ", false],
+    ["心", "配せん", "で", true],
+    ["", "負けん", "気が強い", true],
     ["荷物を", "渡さん", "ぞ", false],
     ["", "寝ん", "ね", true],
     ["", "空かん", "を", true],
@@ -118,6 +123,9 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["誰も教えてくれん。", "くれん 呉れる"],
     ["気にせんでくれ。", "せん 為る"],
     ["もうできん。", "できん 出来る"],
+    ["早くせんか。", "せん 為る"],
+    ["絶対許さん。", "許さん 許す"],
+    ["うまくいかん。", "いかん 行かん"],
     ["それはいかん。", "いかん 行かん"],
     ["早くしなきゃいかん。", "いかん 行かん"],
     ["敵を払わんとした。", "払わん 払う"],
@@ -137,41 +145,62 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     expect(await taps(text)).toContain(answer);
   });
 
-  it("is read on the page", async () => {
+  const page = async (text: string) => {
     const LEVELS = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
     const allKanji = { all: true, chars: new Set<string>() };
-    const html = "<p>俺は知らん。佐渡さんも許さん。</p>";
+    const html = `<p>${text}</p>`;
     const words = await resolveFuriganaBatch(
       extractSurfacesFromHtml(html, allKanji),
       wrap(dict!),
       wrap(ext!),
     );
-    const page = applyFuriganaToHtml(html, new Map(Object.entries(words)), allKanji, {
+    return applyFuriganaToHtml(html, new Map(Object.entries(words)), allKanji, {
       ...defaultReaderFuriganaSettings,
       ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: LEVELS },
     }).replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1:$2]");
-    expect(page).toContain("[知:し]らん");
-    expect(page).toContain("[佐渡:さど]さんも[許:ゆる]さん");
+  };
+
+  it.each([
+    ["俺は知らん。", "[知:し]らん"],
+    ["佐渡さんも許さん。", "[佐渡:さど]さんも[許:ゆる]さん"],
+    ["彼は来てんの？", "[来:き]てん"],
+    ["彼は来られん。", "[来:こ]られん"],
+    ["彼は来れん。", "[来:こ]れん"],
+    ["彼を来させん。", "[来:こ]させん"],
+    ["彼は来んかった。", "[来:こ]んかった"],
+    ["彼は来ません。", "[来:き]ません"],
+  ])("the page of %s has %s", async (text, ruby) => {
+    expect(await page(text)).toContain(ruby);
   });
 
-  it("is marked for a saved verb, and answers a drag", async () => {
+  const marked = async (text: string, word: string, reading: string) => {
     const { entry_id } = dict!
       .prepare(
         `SELECT k.entry_id FROM kanji k JOIN kana r ON r.entry_id = k.entry_id
-         WHERE k.text = '知る' AND r.text = 'しる'`,
+         WHERE k.text = ? AND r.text = ?`,
       )
-      .get() as { entry_id: number };
-    const { placements } = await matchBookmarksInHtml(wrap(dict!), "<p>俺は知らんぞ。</p>", {
+      .get(word, reading) as { entry_id: number };
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
       version: "test",
       hasEntryId: (id) => id === entry_id,
     });
-    expect(
-      placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length))),
-    ).toEqual(["知らん"]);
-    const [top] = await autoSelectionLookup("知らん", wrap(dict!), wrap(ext!), {
-      prefix: "俺は",
-      suffix: "ぞ。",
-    });
-    expect(top.entries[0].kanji[0].text).toBe("知る");
+    return placements.flatMap((p) => p.spans.map(([at, length]) => p.run.slice(at, at + length)));
+  };
+
+  it.each([
+    ["俺は知らんぞ。", "知る", "しる", ["知らん"]],
+    ["心配せんでいい。", "心配", "しんぱい", ["心配"]],
+    ["反対せんよ。", "反対", "はんたい", ["反対"]],
+    ["負けん気が強い。", "負けん気", "まけんき", ["負けん気"]],
+    ["手をつかんだ。", "掴む", "つかむ", ["つかんだ"]],
+  ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
+    expect(await marked(text, word, reading)).toEqual(painted);
+  });
+
+  it("answers a drag", async () => {
+    const drag = async (prefix: string, text: string, suffix: string) =>
+      (await autoSelectionLookup(text, wrap(dict!), wrap(ext!), { prefix, suffix }))[0];
+    expect((await drag("俺は", "知らん", "ぞ。")).entries[0].kanji[0].text).toBe("知る");
+    expect((await drag("赤い", "せん", "を引く。")).entries[0].kanji[0]?.text).not.toBe("為る");
   });
 });
