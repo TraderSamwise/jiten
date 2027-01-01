@@ -257,6 +257,20 @@ function walkerSkipping(root: Node, tags: string[]): TreeWalker {
   });
 }
 
+let ruler: Range | undefined;
+
+/**
+ * Where a part of a text is laid out. By one range for all: a browser brings each one that was made
+ * up to date with every node that goes or comes, until it is collected. Of a long book there were
+ * tens of thousands, one for each text before the page, and a jump took a minute.
+ */
+export function boxOf(text: Node, start = 0, end = text.textContent!.length): DOMRect {
+  ruler ??= document.createRange();
+  ruler.setStart(text, start);
+  ruler.setEnd(text, end);
+  return ruler.getBoundingClientRect();
+}
+
 /** The text the reader sees: what is looked up, selected and highlighted. */
 export function textWalker(root: Node): TreeWalker {
   return walkerSkipping(root, NOT_TEXT);

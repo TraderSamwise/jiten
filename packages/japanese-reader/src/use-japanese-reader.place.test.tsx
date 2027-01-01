@@ -320,6 +320,19 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(shownText()).toContain(TEXT.at(-1));
   });
 
+  test("measures by one range, as a browser has each to keep up to date at the next jump", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const make = vi.spyOn(document, "createRange");
+    for (const percent of [1, 100, 50]) {
+      await reader.jump(percent);
+      await reader.settle();
+      reader.back();
+      await reader.settle();
+    }
+    expect(make.mock.calls.length).toBeLessThan(10);
+    await reader.close();
+  });
+
   test("offers the way back from a jump until three pages were turned since", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     const { result } = reader.hook;
