@@ -122,7 +122,7 @@ test("example", async () => {
 
 ### The bundles have to start
 
-`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. Three packages may throw, as they refuse to load without their native part. It does not see what only Android does, nor what loads later, such as the web workers.
+`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. On phones three packages may throw, as they refuse to load without their native part. It checks the loading, not the drawing: a page that fails only as React draws it, or a promise that is rejected, is not seen. Nor is what only Android does, or what loads later, such as the web workers.
 
 - **How it comes about.** Modules that import each other run in the order in which the first of them is asked for. What one of them uses at once, such as a key in a template string at the top level, may not be there yet. Put it into a module that imports neither, or use it only in a function.
 - **Nothing else says so.** A browser throws "Cannot access … before initialization", and the website stays blank. Hermes gives `undefined` without a word, so on a phone a query has "undefined" in it. Vitest gives `undefined` too, and has another order than the bundle.
