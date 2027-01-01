@@ -3483,7 +3483,14 @@ function StudyScreen() {
             />
           )}
           {isInOrder ? (
-            canStartOver && <Button className="mt-4" label="Start Over" onPress={beginAgain} />
+            canStartOver && (
+              <>
+                <Text className="mt-2 text-center text-sm text-muted-foreground">
+                  If you start over, the count of learned words begins anew.
+                </Text>
+                <Button className="mt-4" label="Start Over" onPress={beginAgain} />
+              </>
+            )
           ) : (
             <Button
               className={isOfferingMore ? "mt-2" : "mt-4"}
