@@ -64,12 +64,18 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
     setDeleting(true);
     try {
       await deleteSelectedData(userDb, tursoClient, chosen);
+      let notForgotten: unknown = null;
+      try {
+        if (allDataSelected) recovery.phone?.forget();
+      } catch (err) {
+        // Told at the end, as it must not keep the rest from being done.
+        notForgotten = err;
+      }
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
       // Sync soft-deletes to remote
       if (tursoClient) await triggerSync();
-      // Last, as the error that it may give must not keep the rest from being done.
-      if (allDataSelected) recovery.phone?.forget();
+      if (notForgotten) throw notForgotten;
 
       onClose();
     } catch (err) {

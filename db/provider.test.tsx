@@ -20,6 +20,7 @@ const dictDownloadMocks = vi.hoisted(() => ({
   clearDictFull: vi.fn(),
   fetchManifest: vi.fn(),
   downloadDictionary: vi.fn(),
+  downloadUpdate: vi.fn(),
   downloadFullDictionary: vi.fn(),
   downloadAudio: vi.fn(),
   knownAudioPacks: vi.fn(async (): Promise<{ url: string; count: number } | null> => null),
@@ -65,6 +66,10 @@ const webLockMocks = vi.hoisted(() => ({
   onOffered: (_take: () => void) => {},
 }));
 
+vi.mock("expo-file-system/legacy", () => ({
+  documentDirectory: "file:///",
+  getInfoAsync: async () => ({ exists: false }),
+}));
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: vi.fn(),
 }));
@@ -205,7 +210,7 @@ describe("DatabaseProvider", () => {
         async (file) => (file === "dictionary.db" ? installed : { name: file }) as never,
       );
       let arrive = () => {};
-      dictDownloadMocks.downloadDictionary.mockImplementationOnce(
+      dictDownloadMocks.downloadUpdate.mockImplementationOnce(
         () => new Promise<void>((resolve) => (arrive = resolve)),
       );
       const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
@@ -642,6 +647,10 @@ describe("DatabaseProvider", () => {
           dictDownloadMocks.isDictReady.mockResolvedValue(true);
         });
         dictDownloadMocks.downloadFullDictionary.mockImplementation(download);
+        dictDownloadMocks.downloadUpdate.mockImplementation(async (...args) => {
+          await download(...(args as Parameters<typeof download>));
+          dictDownloadMocks.isDictFull.mockResolvedValue(true);
+        });
       });
 
       type Request = { resolve: (m: object) => void; reject: (err: Error) => void };
@@ -855,9 +864,9 @@ describe("DatabaseProvider", () => {
         await act(async () => store());
         await waitFor(() => expect(finishOpens).toHaveLength(3));
         await act(async () => finishOpens[2]());
-        await waitFor(() =>
-          expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce(),
-        );
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(dictDownloadMocks.downloadUpdate).toHaveBeenCalledOnce();
+        expect(dictDownloadMocks.downloadFullDictionary).not.toHaveBeenCalled();
       });
 
       it("is opened by Retry, if it failed to on a return, while the full one is on its way", async () => {
@@ -939,7 +948,7 @@ describe("DatabaseProvider", () => {
         expect(result.current.isDownloaded).toBe(false);
       });
 
-      it("is made full again after an update that came during the other downloads", async () => {
+      it("is not fetched again after an update that came during the other downloads", async () => {
         const extended = { version: 4, sizeBytes: 1, url: "https://example.com/extended.db" };
         dictDownloadMocks.fetchManifest.mockResolvedValue({ ...manifest, extended });
         dictDownloadMocks.checkForUpdate.mockResolvedValue(true);
@@ -958,16 +967,13 @@ describe("DatabaseProvider", () => {
         act(() => void result.current.startDownload());
         await act(async () => arrive());
         await waitFor(() => expect(storing).toBe(true));
-        // The update is the small one.
-        dictDownloadMocks.isDictFull.mockResolvedValue(false);
         await act(async () => store());
         await waitFor(() => expect(finishOpens).toHaveLength(2));
         await act(async () => finishOpens[1]());
         extendedDownloadMocks.isExtendedReady.mockResolvedValue(true);
         await act(async () => finishExtended());
-        await waitFor(() =>
-          expect(dictDownloadMocks.downloadFullDictionary).toHaveBeenCalledOnce(),
-        );
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(dictDownloadMocks.downloadFullDictionary).not.toHaveBeenCalled();
       });
 
       it("is not opened again when it was opened from the full one", async () => {

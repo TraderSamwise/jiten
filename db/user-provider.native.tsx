@@ -51,25 +51,41 @@ function tryOnFiles<T>(work: () => T): T | undefined {
   }
 }
 
+const makeReady = () => undoHalfReset(tryOnFiles(findHalfReset) ?? []);
+
+/** Of the recovery screen. A reset closes them, in whatever order they came. */
+const beside = new Set<() => Promise<void>>();
+
 /** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
 const LITTLE_ROOM = 50 * 1024 * 1024;
 
 recovery.phone = {
   async open() {
     await lastClosed;
+    makeReady();
     const db = open({ name: USER_DB });
+    let wrapped: WrappedUserDb | null = null;
+    const close = async () => {
+      if (!beside.delete(close)) return;
+      await (wrapped ? wrapped.alone(async () => db.close()) : db.close());
+    };
+    beside.add(close);
     try {
-      const wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
+      wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
       const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
       if (!table) throw new Error("There is nothing in it");
-      return { db: wrapped, close: () => wrapped.alone(async () => db.close()) };
+      return { db: wrapped, close };
     } catch (err) {
-      db.close();
+      await close();
       throw err;
     }
   },
   async reset() {
-    await withLimit(lastClosed, CLOSE_LIMIT_MS);
+    const closeAll = async () => {
+      await lastClosed;
+      await Promise.all([...beside].map((close) => close()));
+    };
+    await withLimit(closeAll(), CLOSE_LIMIT_MS);
     putUserDbAside();
   },
   forget: deletePutAside,
@@ -108,7 +124,7 @@ export function UserDatabaseProvider({
       await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
-      undoHalfReset(tryOnFiles(findHalfReset) ?? []);
+      makeReady();
       db = open({ name: USER_DB });
 
       wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });

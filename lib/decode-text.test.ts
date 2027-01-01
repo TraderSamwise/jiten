@@ -18,6 +18,51 @@ describe("decodeText", () => {
     expect(decodeText(new Uint8Array([0xfe, 0xff, ...as("UTF16BE")]))).toBe(TEXT);
   });
 
+  it.each([
+    ["Japanese", TEXT],
+    ["a line", "雨が降り出した。"],
+    ["a list of words", "駅（えき）\n雨（あめ）\n"],
+    ["English", "The station opens at six.\r\n"],
+    ["English with other characters", "It’s Émile’s café — at six.\n"],
+    ["words without kana", "経済\n中国\n"],
+    ["an English word list", "station 駅\nrain 雨\n"],
+    ["Greek and a sign", "α波とβ波⚠️の話。\n"],
+  ])("reads UTF-16 without a byte order mark: %s", (_what, text) => {
+    expect(decodeText(as("UTF16LE", text))).toBe(text);
+    expect(decodeText(as("UTF16BE", text))).toBe(text);
+    // Cut off in its last character.
+    expect(decodeText(as("UTF16LE", text + "x").slice(0, -1))).toBe(text);
+  });
+
+  it.each([
+    "100円\n200円\n300円\n",
+    "りんご100円\nみかん200円\n",
+    "第100回",
+    "築100年",
+    "300万円",
+    "ﾘﾝｺﾞ100円",
+  ])("does not take digits before a kanji for UTF-16: %j", (text) => {
+    expect(decodeText(as("SJIS", text))).toBe(text);
+    // 円 alone is also two half-width letters of Shift_JIS.
+    if (!/^[築\d]+[円年]/.test(text)) expect(decodeText(as("EUCJP", text))).toBe(text);
+  });
+
+  it.each([
+    ["it's\n\0", "utf8"],
+    ["10\nstation\n\0\0", "utf8"],
+    ["お茶、300ml\n\0", "SJIS"],
+    ["弁当300本\n弁当200本\n\x1a", "SJIS"],
+    ["弁当300本\n弁当200本\0\r\n", "SJIS"],
+  ] as const)("does not take a text that was filled up at its end for UTF-16: %j", (text, to) => {
+    expect(decodeText(to === "utf8" ? utf8(text) : as(to, text))).toBe(text);
+  });
+
+  it("is quick with a file of very many NULs, as a program has", () => {
+    const start = performance.now();
+    decodeText(utf8("\0".repeat(100_000) + "x"));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("drops a byte order mark", () => {
     expect(decodeText(utf8("\ufeff" + TEXT))).toBe(TEXT);
   });

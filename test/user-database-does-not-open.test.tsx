@@ -292,6 +292,23 @@ describe("on a phone", () => {
     recovery.phone!.lacksRoom = lacksRoom;
   });
 
+  it("closes every connection of the recovery screen before a reset, also one that came late", async () => {
+    files.set(at("user.db"), "mine");
+    let connections = 0;
+    h.open.mockImplementation(() => {
+      const db = sound();
+      connections++;
+      db.close = () => void connections--;
+      return db;
+    });
+    const [first] = await Promise.all([recovery.phone!.open(), recovery.phone!.open()]);
+    expect(connections).toBe(2);
+    await recovery.phone!.reset();
+    expect([connections, names()]).toEqual([0, ["user-newly-aside.db"]]);
+    await first.close();
+    expect(connections).toBe(0);
+  });
+
   it("closes each connection before the files are renamed, and can still back up if that fails", async () => {
     files.set(at("user.db"), "mine");
     let connections = 0;
@@ -342,12 +359,44 @@ describe("on a phone", () => {
       });
       h.open.mockImplementation(sound);
       show(phone);
-      await after(500);
+      await after(3000);
+      // Nor for a backup, which would have half of what was being written.
+      expect(screen.getByText(/Backup is not available/)).toBeTruthy();
       expect(h.open).not.toHaveBeenCalled();
       rename.mockRestore();
-      await after(3000);
+      fireEvent.click(screen.getByText("Try Again"));
+      await after(1000);
       expect(screen.getByText("the library")).toBeTruthy();
       expect(names()).toEqual(["user.db", "user.db-journal"]);
+    });
+
+    it("does not take half a journal for it, as Android 7 leaves one if it cannot copy it", async () => {
+      files.set(at("user.db"), "mine");
+      files.set(at("user-newly-aside.db-journal"), "mine too");
+      vi.spyOn(File.prototype, "rename").mockImplementationOnce((name) => {
+        files.set(at(name), "mi");
+        throw new Error("no room");
+      });
+      const seen: (string | undefined)[] = [];
+      h.open.mockImplementation(() => {
+        seen.push(files.get(at("user.db-journal")));
+        return sound();
+      });
+      show(phone);
+      await after(2000);
+      expect(seen).toEqual(["mine too"]);
+    });
+
+    it("opens it without the file that SQLite makes anew", async () => {
+      files.set(at("user.db"), "mine");
+      files.set(at("user-newly-aside.db-shm"), "mine too");
+      vi.spyOn(File.prototype, "rename").mockImplementation(() => {
+        throw new Error("no");
+      });
+      h.open.mockImplementation(sound);
+      show(phone);
+      await after(200);
+      expect(screen.getByText("the library")).toBeTruthy();
     });
 
     it("gives the database back the journals that were moved already", async () => {

@@ -2,6 +2,10 @@ import { expect, it, vi } from "vitest";
 
 const openDatabaseAsync = vi.hoisted(() => vi.fn());
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync }));
+vi.mock("expo-file-system/legacy", () => ({
+  documentDirectory: "file:///",
+  getInfoAsync: async () => ({ exists: false }),
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import { openCourseDb, openExtendedDb, openStrokesDb } from "./dict-download";
