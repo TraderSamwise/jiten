@@ -98,6 +98,8 @@ const useFocusEffect = (effect: () => void) => {
   React.useEffect(() => {
     h.focus.push(effect);
     effect();
+    // Or coming back would also do what the page no longer does.
+    return () => void h.focus.splice(h.focus.indexOf(effect), 1);
   }, [effect]);
 };
 vi.mock("expo-router", () => ({
