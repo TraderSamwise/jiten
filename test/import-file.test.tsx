@@ -4,6 +4,7 @@
  * A text file on its way into the library, through the real screen, decoder and
  * database. Only the file picker and the phone's file reader are stand-ins.
  */
+import { readFileSync } from "fs";
 import React, { useEffect } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Encoding from "encoding-japanese";
@@ -141,6 +142,22 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.alert).toHaveBeenCalledWith("Import failed", "There is no text in this file.");
     expect(await books()).toEqual([]);
     expect(h.push).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a picture", new Uint8Array(readFileSync("assets/images/icon.png"))],
+    ["a PDF", utf8("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")],
+    ["an EPUB or a Word file", utf8("PK\x03\x04\x14\0\0\0\0\0mimetypeapplication/epub+zip")],
+  ])("refuses %s, and says what can be imported", async (_name, file) => {
+    await importFile(file);
+    expect(h.alert).toHaveBeenCalledWith("Import failed", expect.stringMatching(/\.txt files/));
+    expect(await books()).toEqual([]);
+    expect(h.push).not.toHaveBeenCalled();
+  });
+
+  it("takes a text with a damaged end", async () => {
+    await importFile(utf8(TEXT.repeat(50) + "\0\0"));
+    expect(await books()).toHaveLength(1);
   });
 });
 
