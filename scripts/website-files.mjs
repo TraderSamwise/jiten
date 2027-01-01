@@ -107,14 +107,18 @@ async function addressesToKeep(before, manifest, isUnfinished) {
   return [...all].filter((url) => !manifest.includes(url));
 }
 
-/** One request can fail by chance, which must not end a run that has uploaded already. */
+/**
+ * One request can fail by chance, or say that there is none, which must not end a run that has
+ * uploaded already. Each of the two counts only when it has come three times.
+ */
 async function askAgain(url, options) {
-  for (let left = TRIES - 1; ; left--) {
-    const answer = await ask(url, options).catch((err) => {
-      if (left === 0) throw err;
-      return null;
-    });
-    if (answer || left === 0) return answer;
+  for (let failed = 0, missing = 0; ; ) {
+    try {
+      const answer = await ask(url, options);
+      if (answer || ++missing === TRIES) return answer;
+    } catch (err) {
+      if (++failed === TRIES) throw err;
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }

@@ -591,6 +591,8 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       const failures: Record<number, { status: number; body: string }> = {
         0: { status: 0, body: "" },
         2: { status: 404, body: "" },
+        // Of the part after the last one, of which the host says twice that there is none.
+        6: { status: 503, body: "" },
       };
       let request = 0;
       websiteAnswers["dictionary-extended"] = () => failures[request++];
@@ -637,6 +639,9 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
             .map((file) => fs.readFileSync(at("website", "files", file), "utf8"))
             .sort();
         extended("eight", 8);
+        // The list of what the last run kept cannot be had at once.
+        let request = 0;
+        websiteAnswers["kept.json"] = () => (request++ ? undefined : { status: 503, body: "" });
         expect((await publish()).status).toBe(0);
         expect(there()).toEqual(["eight", "five", "seven"]);
         extended("nine", 9);
