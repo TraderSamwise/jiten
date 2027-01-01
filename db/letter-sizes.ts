@@ -159,6 +159,11 @@ export async function settleLetterSizes(
       sql: `SELECT id, font_size, updated_at FROM books WHERE id IN (${placeholdersFor([...books])})`,
       args: [...books.keys()],
     });
+    const there = new Set(rows.map((row) => String(row.id)));
+    // Another device can be the first to send it, with another size under the same date.
+    for (const { id, updatedAt, chosenAt } of books.values())
+      if (isFirst(id) && !there.has(id) && !chosenAt && !unsure.has(id))
+        isNoted = (await ifRoom(() => setSyncMeta(db, SIZE_UNSURE_KEY + id, updatedAt))) && isNoted;
     const newer: string[] = [];
     const sure = new Set<string>();
     for (const row of rows) {

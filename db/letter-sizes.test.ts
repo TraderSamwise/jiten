@@ -807,6 +807,20 @@ describe("a letter size", () => {
     await expectAll({ place: 0, size: 30 }, phone, tablet);
   });
 
+  it("is the same everywhere if two devices fill a lost cloud, and the upload of one broke off", async () => {
+    await choose(phone, 30);
+    await syncAll(phone);
+    server = createSyncServer();
+    await choose(tablet, 53);
+    await syncAll(tablet);
+    // Both sizes have the same date now, and neither device has heard of the other's.
+    server = createSyncServer();
+    expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 30 }, phone, tablet);
+    expect(await syncOnceSettled(phone, tablet)).toEqual({ books: 0, versions: 0 });
+  });
+
   it("survives a cloud that lost its notes too", async () => {
     const older = server.prepare("SELECT * FROM books").get() as Record<string, unknown>;
     const notes = server.prepare("SELECT * FROM sync_meta").all() as { key: string }[];
