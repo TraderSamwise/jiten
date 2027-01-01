@@ -2292,6 +2292,9 @@ the app and the page have to match. An OTA bundles this checkout, so both update
 commands rebuild it first. A native build is bundled on the EAS machine, where
 `postinstall` rebuilds it from the uploaded sources.
 
+`postinstall` also applies `patches/`. Right before that, `scripts/own-patched-files.mjs` gives each
+patched file that is a hard link a copy of its own, as another checkout can have the same file.
+
 Dictionary deploys ride on this flow — see the OTA notes in the dictionary section
 below, which additionally gate on `DICT_BASE_VERSION`.
 
