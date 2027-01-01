@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
-import { USER_DB_MIGRATIONS } from "./user-migrations";
+import { isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
@@ -198,6 +198,21 @@ async function openUserDb(): Promise<OpenUserDb> {
   }
 }
 
+/** Those that could not be made before, as of a full disk or a damaged text. */
+async function makeMissingIndexes(db: SQLite.SQLiteDatabase, steps: string[]) {
+  const made = new Set(
+    (
+      await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'")
+    ).map(({ name }) => name),
+  );
+  for (const sql of steps) {
+    if (!isForSpeed(sql) || made.has(partAddedBy(sql)!)) continue;
+    await db
+      .execAsync(sql)
+      .catch((err) => console.warn("[UserDB Web] Opened without an index:", String(err)));
+  }
+}
+
 async function migrateUserDb(
   db: SQLite.SQLiteDatabase,
   handedOver: () => boolean,
@@ -218,12 +233,17 @@ async function migrateUserDb(
     try {
       await db.execAsync(sql);
     } catch (err) {
-      if (!String(err).includes("duplicate column")) throw err;
+      if (isForSpeed(sql)) console.warn("[UserDB Web] Opened without an index:", String(err));
+      else if (!String(err).includes("duplicate column")) throw err;
     }
   }
   if (pending.length > 0) {
-    await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`);
+    await db.execAsync(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length}`).catch((err) => {
+      // On a full disk even this has no room. Nothing else is missing, and each launch tries again.
+      if (!pending.every(isForSpeed)) throw err;
+    });
   }
+  await makeMissingIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
 
   const { wrapped, close } = accountHandle(db, handedOver);
 

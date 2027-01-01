@@ -26,6 +26,7 @@ beforeEach(async () => {
   vi.stubEnv("TZ", "Europe/Berlin");
   vi.useFakeTimers({ now: new Date("2026-05-14T09:00:00"), toFake: ["Date"] });
   db = await openDatabases();
+  vi.spyOn(window, "confirm").mockReturnValue(true); // to take back a later answer
 });
 afterEach(() => {
   closePage();

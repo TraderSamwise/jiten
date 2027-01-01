@@ -280,6 +280,7 @@ describe("a database damaged by an earlier build", () => {
     await onWorker(opfs, async (worker) => {
       // The starter book is one that the index has lost, so that SQLite cannot rename it yet.
       await worker.execAsync(`
+        REINDEX idx_books_library;
         UPDATE books SET is_default = 1 WHERE rowid IN (SELECT rowid FROM books NOT INDEXED
           WHERE id NOT IN (SELECT id FROM books INDEXED BY sqlite_autoindex_books_1 ORDER BY id));
         DELETE FROM sync_meta WHERE key = 'remote_schema_version';

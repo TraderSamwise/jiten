@@ -11,6 +11,7 @@ import { dropDoubledWords } from "@/lib/doubled-words";
 import { IN_ORDER, putWordsFirst, type Word } from "@/lib/list-order";
 import { inTurn } from "@/lib/study-place";
 import { isStorageFullError } from "./db-errors";
+import type { Sent } from "./receipts";
 import {
   COMPARED_VERSION_KEY,
   DATA_OWNER_KEY,
@@ -499,13 +500,27 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
   return filled + merged;
 }
 
+/** Made from what each version says that is kept of a list, by `versionOf()` it. */
+export async function readContents(db: WrappedUserDb): Promise<Map<string, number>> {
+  const contents = new Map<string, number>();
+  for (const id of (await readKnown(db)).keys())
+    for (const { updated_at: at, place, mark, settings } of await readVersions(db, id)) {
+      const text = `${place} ${mark} ${settings}`;
+      const says = [...text].reduce((n, c) => (Math.imul(n, 31) + c.codePointAt(0)!) | 0, 0);
+      contents.set(versionOf({ key: id, at }), says);
+    }
+  return contents;
+}
+export const versionOf = ({ key, at }: Sent) => `${key} ${at}`;
+
 /** Once the cloud has taken these versions: what it gets from others goes back to them. */
-export async function noteSentLists(db: WrappedUserDb, sent: { key: string; at: string }[]) {
+export async function noteSentLists(db: WrappedUserDb, sent: Sent[]): Promise<void> {
   if (sent.length === 0) return;
   const known = await readKnown(db);
-  for (const { key, at } of sent) {
-    const place = known.get(key)?.indexOf(at) ?? -1;
-    if (place > 0) await setKnown(db, key, known.get(key)!.slice(place));
+  for (const [key, versions] of known) {
+    const taken = new Set(sent.filter((row) => row.key === key).map(({ at }) => at));
+    const last = versions.findLastIndex((at) => taken.has(at));
+    if (last > 0) await setKnown(db, key, versions.slice(last));
   }
 }
 

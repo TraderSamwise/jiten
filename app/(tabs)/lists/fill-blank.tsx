@@ -300,50 +300,48 @@ function FillBlankScreen() {
       )}
 
       {phase === "select" && (
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-          <GameSelectScreen
-            title="Fill in the Blank"
-            subtitle="Choose the word that completes the sentence"
-            wordFilter={wordFilter}
-            selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
-            onStart={startGame}
-            disabled={!canPlay}
-            minEntries={MIN_FILL_BLANK_WORDS}
-          >
-            <View className="gap-3 mb-6">
-              <SwitchRow
-                label="Show readings"
-                value={showFurigana}
-                onValueChange={setShowFurigana}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Translation when answered"
-                value={showEnglish}
-                onValueChange={setShowEnglish}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Audio on answer"
-                value={playAudio}
-                onValueChange={setPlayAudio}
-                labelClassName="text-base"
-              />
-            </View>
+        <GameSelectScreen
+          title="Fill in the Blank"
+          subtitle="Choose the word that completes the sentence"
+          wordFilter={wordFilter}
+          selectedFilter={selectedFilter}
+          onFilterChange={setSelectedFilter}
+          onStart={startGame}
+          disabled={!canPlay}
+          minEntries={MIN_FILL_BLANK_WORDS}
+        >
+          <View className="gap-3 mb-6">
+            <SwitchRow
+              label="Show readings"
+              value={showFurigana}
+              onValueChange={setShowFurigana}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Translation when answered"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on answer"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              labelClassName="text-base"
+            />
+          </View>
 
-            {!canPlay && (
-              <Text className="text-sm text-destructive text-center mb-4">
-                Questions are written fresh each round, so this game needs you signed in and online.
-              </Text>
-            )}
-            {startError && (
-              <AnnouncedText className="text-sm text-destructive text-center mb-4">
-                {startError}
-              </AnnouncedText>
-            )}
-          </GameSelectScreen>
-        </ScrollView>
+          {!canPlay && (
+            <Text className="text-sm text-destructive text-center mb-4">
+              Questions are written fresh each round, so this game needs you signed in and online.
+            </Text>
+          )}
+          {startError && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {startError}
+            </AnnouncedText>
+          )}
+        </GameSelectScreen>
       )}
 
       {phase === "loading" && (
