@@ -16,10 +16,12 @@ export type ApiQuotaEndpoint =
 export type ApiQuotaBucket = "ai";
 
 const DEFAULT_DAILY_LIMITS: Record<ApiQuotaBucket, number> = {
-  // One shared bucket across every AI feature: 100 explained sentences, or 400 words in a
+  // One shared bucket across every AI feature: 50 explained sentences, or 200 words in a
   // game.
-  ai: 200,
+  ai: 100,
 };
+/** Of a day of an account in its first days, see `isNewAccount()`. Never more than that of others. */
+const NEW_ACCOUNT_DAILY_LIMIT = 30;
 const AI_ENDPOINT_COSTS: Record<ApiQuotaEndpoint, number> = {
   reader_sentence_explain: 2,
   word_example_sentences: 1,
@@ -60,6 +62,8 @@ export interface DailyQuotaResult {
   remaining: number;
   resetAt: number;
   cost: number;
+  /** Whether the limit is the lower one of a new account, which the app tells. */
+  isNewAccount: boolean;
 }
 
 export class QuotaExceededError extends ApiError {
@@ -293,15 +297,22 @@ export async function countRequest(name: RequestLimit, who: string, cost = 1): P
 export async function consumeDailyUserQuota(
   userId: string,
   endpoint: ApiQuotaEndpoint,
+  isNewAccount = false,
 ): Promise<DailyQuotaResult> {
   const day = getUtcDay();
   const bucket = getQuotaBucket(endpoint);
-  const limit = parseDailyLimit(bucket);
+  const usual = parseDailyLimit(bucket);
+  const limit = isNewAccount ? Math.min(usual, NEW_ACCOUNT_DAILY_LIMIT) : usual;
   const cost = getEndpointCost(endpoint);
-  const resetAt = getDailyResetEpochSeconds(day);
+  const quota = {
+    limit,
+    resetAt: getDailyResetEpochSeconds(day),
+    cost,
+    isNewAccount: limit < usual,
+  };
 
-  if (!canCount(true)) return { limit, remaining: limit - cost, resetAt, cost };
-  if (cost > limit) throw new QuotaExceededError({ limit, remaining: limit, resetAt, cost });
+  if (!canCount(true)) return { ...quota, remaining: limit - cost };
+  if (cost > limit) throw new QuotaExceededError({ ...quota, remaining: limit });
 
   let applied: number | null;
   try {
@@ -313,9 +324,9 @@ export async function consumeDailyUserQuota(
   }
 
   if (applied === null) {
-    throw new QuotaExceededError({ limit, remaining: 0, resetAt, cost });
+    throw new QuotaExceededError({ ...quota, remaining: 0 });
   }
-  return { limit, remaining: Math.max(0, limit - applied), resetAt, cost };
+  return { ...quota, remaining: Math.max(0, limit - applied) };
 }
 
 export interface GlobalQuotaResult {

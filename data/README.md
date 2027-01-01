@@ -16,10 +16,12 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File               | Description                                          |
-| ------------------ | ---------------------------------------------------- |
-| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
-| `jlpt-audit-*.csv` | Audit override records with reasoning                |
+| File                 | Description                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`     | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv`   | Audit override records with reasoning                                                           |
+| `tatoeba-counts.csv` | How often each word stands in Tatoeba's Japanese index, for the order of the word lists         |
+| `word-sets.csv`      | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -91,6 +93,10 @@ Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after W
 - **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
 `jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+
+#### Greetings
+
+Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
 
 #### Everyday words that frequency had made too hard
 
@@ -172,13 +178,93 @@ The command downloads the Waller CSVs and frequency data (cached in `.cache/`), 
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 29](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` and `jlpt-audit-greetings.csv` change has none: it comes with [the published dictionary from version 30 on](../docs/ARCHITECTURE.md#jlpt-levels). A change after that needs a step of its own. The copy of the list in the jiten-data repository is updated by hand.
+
+### The order of the word lists
+
+`tatoeba-counts.csv` is made by `yarn build:word-counts <folder>` from `jpn_indices.csv` and `jpn_sentences.tsv` of [Tatoeba](https://tatoeba.org/downloads), and the built dictionary. The index names the word behind each piece of a sentence. Where several words have the spelling, and the index gives no reading, the easiest one counts, then the most frequent. A sentence that is there twice counts once, and a word that is not in the file was not seen. The present one is of the download of 2026-12-29, the same as for `packages/japanese-reader/src/word-costs.ts`, which has the sums of the two files.
+
+How the order is made from it is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
 
 ## License
 
+- **Tatoeba counts**: counted in the sentences and the index of [Tatoeba](https://tatoeba.org), CC BY 2.0 FR
 - **JMdict data**: CC-BY-SA 4.0 (Electronic Dictionary Research and Development Group)
 - **Waller JLPT vocab**: via [mjuhanne/yomichan-jlpt-vocab](https://github.com/mjuhanne/yomichan-jlpt-vocab)
 - **JPDB frequency data**: from [jpdb.io](https://jpdb.io) via [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
+- **This derived list**: CC-BY-SA 4.0
+
+---
+
+# Word frequency (`word-frequency.csv`)
+
+How common each word of `jlpt-words.csv` is. Built into the column `entries.frequency` of the
+dictionary, by which search results and the words of a tap in kana are ordered.
+
+| Column      | Description                                                                      |
+| ----------- | -------------------------------------------------------------------------------- |
+| `jmdict_id` | JMdict entry sequence ID                                                         |
+| `kanji`     | Primary kanji form (empty for kana-only words)                                   |
+| `reading`   | Primary kana reading                                                             |
+| `tatoeba`   | How often Tatoeba's index has the word by itself                                 |
+| `frequency` | 650 for the most common word to 50 for the rarest, in hundredths of a JLPT level |
+
+## Why it exists
+
+The JLPT level stood in for it, and says how hard a word is rather than how common: 漢字 is N5 and
+感じ N3, but かんじ is mostly 感じ. The scale is that of the levels, so that it can stand in their
+place: as many words are at 450 and above as N5 has, at 350 and above as N5 and N4 have, and so on.
+
+## How it is made
+
+A word has a place in three orders, and goes by the mean of the logarithms of the places:
+
+| Weight | Order                                                                                 |
+| ------ | ------------------------------------------------------------------------------------- |
+| 1/2    | its uses in the Japanese index of Tatoeba, where people chose the word for each piece |
+| 1/4    | `frequency_rank` of `jlpt-words.csv`, mostly novels and games                         |
+| 1/4    | its JLPT level                                                                        |
+
+Each is wrong in its own way. Tatoeba has 弾く 218 times and 引く 83, novels have 部隊 before 舞台, and
+the level is for learners. Tatoeba alone, or only the first two, break more first answers than all
+three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
+
+- **A suffix does not count as the word.** 易い is in the index 161 times, 146 of them as in 食べやすい,
+  which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
+  verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
+  食べ始める.
+- **A spelling of several words** counts for the only common one, else for the only one of these that is
+  usually spelled so, or for none. 歯 is は and not よわい, which is 齢. 居る without a reading is left out.
+- **Words without a level have no frequency**, and stay behind all that have one.
+- **These are not the counts of `tatoeba-counts.csv`**, by which the word lists are ordered. Those count suffixes too, and give
+  a spelling of several words to the easiest. 128 of the 22,590 words differ.
+- The counts say little where they are small. 6,321 of the 22,590 words have none and go by the other
+  two.
+
+## Regenerating
+
+```bash
+yarn build:word-freq <folder> <day>   # counts Tatoeba anew
+yarn build:word-freq                  # after a change of a level, with the counts there are
+```
+
+`<folder>` holds `jpn_indices.csv` and `jpn_sentences.tsv`, unpacked from
+[tatoeba.org/downloads](https://tatoeba.org/downloads). `assets/dictionary.db` is needed to know which
+entry a word of the index is. The file was made from the download of 29 December 2026, the same as
+`word-costs.ts` of the reader (152,364 sentences, sha256):
+
+```
+e66508b18dcab23fa5f8f0fdd5963a8b6586fd3ef16264a5ca23968cb94c1725  jpn_indices.csv
+481fdd772754c030b4f6b051c4b5d6e7341a3bf065fa40a6c2c6ca0878f6b097  jpn_sentences.tsv
+```
+
+A test fails if the file no longer fits `jlpt-words.csv`. It reaches the app with a published
+dictionary only, by version 32.
+
+## License
+
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences and index by the contributors of [tatoeba.org](https://tatoeba.org)
+- **The other two orders**: see [the JLPT word list](#license)
 - **This derived list**: CC-BY-SA 4.0
 
 ---

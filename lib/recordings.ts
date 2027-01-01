@@ -93,9 +93,13 @@ export function recordingsInPacks(packs: AudioPacks, dictDb: SQLiteDatabase): Re
     underWay.set(address, pack);
     return pack;
   };
-  /** The common words have a recording, and no others. */
+  /** The words with a common spelling have one. The small dictionary marks some others as common. */
   const has = async (entryId: number) =>
-    !!(await dictDb.getFirstAsync("SELECT 1 FROM entries WHERE id = ? AND common = 1", [entryId]));
+    !!(await dictDb.getFirstAsync(
+      `SELECT 1 FROM kana WHERE entry_id = ? AND common = 1
+       UNION ALL SELECT 1 FROM kanji WHERE entry_id = ? AND common = 1 LIMIT 1`,
+      [entryId, entryId],
+    ));
   const read = async (entryId: number) =>
     (await has(entryId)) ? recordingIn(await packFor(entryId), entryId) : null;
   return { isFetched: true, has, read, prepare: (entryId) => void read(entryId).catch(() => {}) };

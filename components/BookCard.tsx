@@ -3,6 +3,7 @@ import { View, Image } from "react-native";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ProgressBar";
 import type { Book } from "@/db/types";
+import { siteOf } from "@/lib/web-address";
 import { useFeature } from "@/stores/flags";
 
 interface BookCardProps {
@@ -10,15 +11,8 @@ interface BookCardProps {
   onPress: () => void;
 }
 
-function formatDomain(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
-
 export const BookCard = React.memo(function BookCard({ book, onPress }: BookCardProps) {
+  const site = siteOf(book.sourceUrl);
   const hasSyosetu = useFeature("syosetu");
   const isSourceShown = book.source !== "article" && (book.source !== "syosetu" || hasSyosetu);
   const progress = book.readComplete
@@ -39,9 +33,9 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
           />
           <View className="flex-1 justify-center">
             <CardTitle numberOfLines={2}>{book.title}</CardTitle>
-            {book.sourceUrl ? (
+            {site ? (
               <CardDescription numberOfLines={1} className="text-xs">
-                {formatDomain(book.sourceUrl)}
+                {site}
               </CardDescription>
             ) : null}
           </View>
@@ -50,9 +44,9 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
         <>
           <CardTitle numberOfLines={1}>{book.title}</CardTitle>
           {book.author ? <CardDescription numberOfLines={1}>{book.author}</CardDescription> : null}
-          {book.sourceUrl ? (
+          {site ? (
             <CardDescription numberOfLines={1} className="text-xs">
-              {formatDomain(book.sourceUrl)}
+              {site}
             </CardDescription>
           ) : null}
         </>

@@ -68,6 +68,8 @@ export interface ReaderNameEntry {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq?: number | null;
+  /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
+  isPlace?: boolean;
 }
 
 export interface ReaderLookupResult {

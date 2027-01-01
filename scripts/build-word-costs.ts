@@ -9,37 +9,23 @@
  * Output: packages/japanese-reader/src/word-costs.ts, with the day and the sums of the two files.
  */
 
-import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { readIndex, readTatoeba, sumOf } from "./lib/tatoeba";
 
 const OUT = path.resolve(__dirname, "../packages/japanese-reader/src/word-costs.ts");
-const PIECE = /^([^([{~|]+)(?:\|\d+)?(?:\([^)]*\))?(?:\[\d+\])?(?:\{([^}]*)\})?/;
 const JOINED = /^(.{2,}?)(の|が|を|に|は|へ|と|も|や|な|で|だ|から|まで|より)$/;
 const KANJI = /[一-鿿々〇]/;
 const MIN_SEEN = 2;
 const STEPS = 4;
 
-const rowsOf = (file: string) => file.split("\n").map((line) => line.split("\t"));
 const add = (counts: Map<string, number>, form: string, times: number) =>
   counts.set(form, (counts.get(form) ?? 0) + times);
 
-/** How often each form stands in the index. A sentence that is there twice counts once. */
+/** How often each form stands in the index. */
 function countForms(indices: string, sentences: string, leftOut: ReadonlySet<string>) {
-  const texts = new Map(rowsOf(sentences).map(([id, , text]) => [id, text]));
-  // Tatoeba has some sentences twice, under two ids.
-  const textsLeftOut = new Set([...leftOut].map((id) => texts.get(id)));
   const seen = new Map<string, number>();
-  const counted = new Set<string>();
-  for (const [id, , index] of rowsOf(indices)) {
-    const text = texts.get(id);
-    if (!text || !index || counted.has(text) || textsLeftOut.has(text)) continue;
-    counted.add(text);
-    for (const piece of index.trim().split(/\s+/)) {
-      const [, word, form = word] = PIECE.exec(piece) ?? [];
-      if (form) add(seen, form, 1);
-    }
-  }
+  for (const { form } of readIndex(indices, sentences, leftOut)) if (form) add(seen, form, 1);
   return seen;
 }
 
@@ -101,15 +87,11 @@ export function makeWordCosts(
   return Array.from(lines, (forms = []) => forms.join(" ")).join("\n");
 }
 
-export const sumOf = (file: string) => createHash("sha256").update(file).digest("hex");
-
 function main() {
   const [folder, day, without] = process.argv.slice(2);
   if (!folder || !/^\d{4}-\d\d-\d\d$/.test(day ?? ""))
     throw new Error("Usage: yarn build:word-costs <folder> <yyyy-mm-dd> [<ids to leave out>]");
-  const [indices, sentences] = ["jpn_indices.csv", "jpn_sentences.tsv"].map((file) =>
-    fs.readFileSync(path.join(folder, file), "utf8"),
-  );
+  const [indices, sentences] = readTatoeba(folder);
   const leftOut = without ? fs.readFileSync(without, "utf8").split(/\s+/).filter(Boolean) : [];
   const table = makeWordCosts(indices, sentences, new Set(leftOut));
   fs.writeFileSync(

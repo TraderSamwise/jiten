@@ -7,6 +7,7 @@ import {
   lookupExactJapaneseMany,
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
+import { columnsOf } from "./dictionary-columns";
 import type {
   DictEntry,
   DictKanji,
@@ -382,13 +383,10 @@ const entryColumns = new WeakMap<SQLite.SQLiteDatabase, Promise<Set<string>>>();
 function columnsOfEntries(db: SQLite.SQLiteDatabase): Promise<Set<string>> {
   let known = entryColumns.get(db);
   if (!known) {
-    known = db.getAllAsync<{ name: string }>("PRAGMA table_info(entries)", []).then(
-      (columns) => new Set(columns.map(({ name }) => name)),
-      (e) => {
-        entryColumns.delete(db);
-        throw e;
-      },
-    );
+    known = columnsOf(db, "entries").catch((e) => {
+      entryColumns.delete(db);
+      throw e;
+    });
     entryColumns.set(db, known);
   }
   return known;
@@ -1538,7 +1536,7 @@ export async function searchListEntries(
   return [...best.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
 
-/** The small dictionary has common entries only. */
+/** The small dictionary has common entries only: `build-mini.ts` marks all of its words so. */
 export async function hasAllEntries(db: SQLite.SQLiteDatabase): Promise<boolean> {
   const row = await db.getFirstAsync<{ found: number }>(
     "SELECT EXISTS (SELECT 1 FROM entries WHERE common = 0) AS found",
