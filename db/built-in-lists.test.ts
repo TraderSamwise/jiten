@@ -19,10 +19,16 @@ import {
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createTestDb, withStatements } from "@/test/test-db";
-import { setDataOwner } from "./data-owner";
+import { changeDataOwner, setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
 import { addMissingCards } from "./missing-cards";
-import { deleteSelectedData, resetLocalUserData, softDelete } from "./sync-helpers";
+import {
+  deleteSelectedData,
+  resetLocalUserData,
+  softDelete,
+  takeNothingAsSent,
+  wipeAccountData,
+} from "./sync-helpers";
 import { hasUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 
@@ -701,6 +707,23 @@ it.each([false, true])(
   },
 );
 
+it("keeps the larger place after a hard sync if the cloud lost it to an older one", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  await study(a, N5, 5);
+  for (const device of [a, b]) await device.sync();
+  await study(a, N5, 20);
+  await a.sync();
+  server.exec("DELETE FROM built_in_lists");
+  await b.db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_at_version'");
+  await b.sync();
+  expect(inCloud(N5).place).toBe(5);
+  await resetLocalUserData(a.db);
+  for (const device of [a, b, a, b]) await device.sync();
+  for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place: 25 });
+});
+
 it("sends a list again after a hard sync if the cloud has lost it", async () => {
   const a = await addDevice(OLD);
   await visitLists(a);
@@ -713,6 +736,335 @@ it("sends a list again after a hard sync if the cloud has lost it", async () => 
   await visitLists(b);
   await b.sync();
   expect(await passed(b, N5)).toEqual(words);
+});
+
+describe("the settings of a list that two devices changed without knowing of each other", () => {
+  /** As the setup before the first session stores them, which asks for none. */
+  const setUp = (device: Device, mode = "add_order", perSession = 10) => {
+    pass(1000);
+    return changeList(getUserDrizzle(device.db), N5, (at) =>
+      device.db.runAsync(
+        `UPDATE lists SET configured = 1, flashcard_mode = ?, new_per_session = ?, updated_at = ?
+         WHERE id = ?`,
+        [mode, perSession, at, N5],
+      ),
+    );
+  };
+  const settings = ({ db }: Device) =>
+    db.getFirstAsync(
+      `SELECT flashcard_mode AS mode, new_per_session AS perSession, study_position AS place
+       FROM lists WHERE id = ?`,
+      [N5],
+    );
+  const expectAll = async (devices: Device[], expected: object) => {
+    for (let i = 0; i < 2; i++) for (const { sync } of devices) await sync();
+    for (const device of devices) expect(await settings(device)).toEqual(expected);
+    expect(inCloud(N5)).toMatchObject({
+      flashcard_mode: ((await settings(devices[0])) as any).mode,
+      place: ((await settings(devices[0])) as any).place,
+    });
+  };
+  async function two() {
+    const devices = [await addDevice(OLD), await addDevice(NEW)];
+    for (const device of devices) await visitLists(device);
+    return devices;
+  }
+
+  it.each([
+    [0, 5, true],
+    [0, 5, false],
+    [8, 5, true],
+    [8, 5, false],
+    [5, 5, true],
+    [5, 5, false],
+  ])(
+    "are those of the one that chose any (places %i and %i, that one first: %s)",
+    async (ofA, ofB, isFirst) => {
+      const [a, b] = await two();
+      await setUp(a, "simple_srs", 7);
+      if (ofA) await study(a, N5, ofA);
+      await setUp(b);
+      await study(b, N5, ofB);
+      await expectAll(isFirst ? [a, b] : [b, a], {
+        mode: "simple_srs",
+        perSession: 7,
+        place: Math.max(ofA, ofB),
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "are those of the one that changed them since both had the same (first: %s)",
+    async (isFirst) => {
+      const [a, b] = await two();
+      await setUp(a, "simple_srs", 7);
+      for (const { sync } of [a, b]) await sync();
+      // Also back to those of a new list.
+      await setUp(a);
+      await study(b, N5, 5);
+      await expectAll(isFirst ? [a, b] : [b, a], { mode: "add_order", perSession: 10, place: 5 });
+    },
+  );
+
+  it.each([true, false])("are the later ones if both chose some (first: %s)", async (isFirst) => {
+    const [a, b] = await two();
+    await setUp(a, "simple_srs", 7);
+    await study(a, N5, 8);
+    await setUp(b, "srs", 20);
+    await expectAll(isFirst ? [a, b] : [b, a], { mode: "srs", perSession: 20, place: 8 });
+  });
+
+  it("are the same on three devices, of which two bring theirs to one that chose none", async () => {
+    const [a, b] = await two();
+    const c = await addDevice(OLD);
+    await visitLists(c);
+    await setUp(a, "simple_srs", 7);
+    await study(a, N5, 3);
+    await setUp(b, "srs", 20);
+    await study(b, N5, 3);
+    await setUp(c);
+    await study(c, N5, 2);
+    await c.sync();
+    const turso = connect(server);
+    const broken = new Proxy(turso, {
+      get: (target, key) =>
+        key === "migrate"
+          ? () => Promise.reject(new TypeError("Network request failed"))
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    await sync(a.db, broken, { userId: "me" });
+    for (let i = 0; i < 3; i++) for (const device of [b, a, c]) await device.sync();
+    const [first, ...others] = await Promise.all([a, b, c].map(settings));
+    expect(first).toMatchObject({ place: 3, mode: expect.stringMatching(/srs/) });
+    for (const other of others) expect(other).toEqual(first);
+  });
+});
+
+describe("with a build in between that does not know the table", () => {
+  /** As OTA 47 and builds before it give the data to another account, or to none. */
+  async function giveAway({ db }: Device, to: string | null, keepsNotes = false) {
+    for (const table of ["list_entries", "srs_cards", "lists", "app_flags"])
+      await db.runAsync(`DELETE FROM ${table}`);
+    await db.runAsync(
+      `DELETE FROM sync_meta WHERE key != 'data_owner' ${keepsNotes ? "AND key NOT LIKE 'built_in%'" : ""}`,
+    );
+    await db.runAsync(
+      to
+        ? `UPDATE sync_meta SET value = '${to}' || substr(value, instr(value, '@')) WHERE key = 'data_owner'`
+        : "DELETE FROM sync_meta WHERE key = 'data_owner'",
+    );
+  }
+  const syncAs = async ({ db }: Device, userId: string, cloud: Database.Database) => {
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(db, connect(cloud), { userId })).toMatchObject({ ok: true });
+    pass(1000);
+  };
+  const rowsIn = (cloud: Database.Database) =>
+    cloud.prepare("SELECT id, place FROM built_in_lists").all();
+  async function annsPhone() {
+    const phone = await addDevice(OLD);
+    await visitLists(phone);
+    for (const list of LISTS) await study(phone, list, 5);
+    await phone.sync();
+    return phone;
+  }
+  const bens = () => {
+    const cloud = createSyncServer();
+    opened.push(cloud);
+    return cloud;
+  };
+
+  it.each([
+    ["at once", true, false],
+    ["at once, with the notes on the lists left", true, true],
+    ["before the lists are made", false, false],
+  ])("gives no place to the next account (%s)", async (_, isMade, keepsNotes) => {
+    const phone = await annsPhone();
+    await giveAway(phone, "ben", keepsNotes);
+    if (isMade) await visitLists(phone);
+    const cloud = bens();
+    await syncAs(phone, "ben", cloud);
+    await visitLists(phone);
+    await syncAs(phone, "ben", cloud);
+    expect(rowsIn(cloud)).toEqual([]);
+    for (const list of LISTS) expect(await read(phone.db, list)).toMatchObject({ place: 0 });
+    // What he does himself goes there.
+    await study(phone, N5, 2);
+    await syncAs(phone, "ben", cloud);
+    expect(rowsIn(cloud)).toEqual([{ id: N5, place: 2 }]);
+    expect(inCloud(N5).place).toBe(5);
+  });
+
+  it("gives none to nobody, nor to who signs in first after that", async () => {
+    const phone = await annsPhone();
+    await giveAway(phone, null);
+    await visitLists(phone);
+    expect(await read(phone.db, N5)).toMatchObject({ place: 0 });
+    await setDataOwner(phone.db, "ben");
+    const cloud = bens();
+    await syncAs(phone, "ben", cloud);
+    expect(rowsIn(cloud)).toEqual([]);
+  });
+
+  it("gives Ann hers back after another account was there", async () => {
+    const phone = await annsPhone();
+    await giveAway(phone, "ben");
+    await visitLists(phone);
+    await syncAs(phone, "ben", bens());
+    await giveAway(phone, "me");
+    await visitLists(phone);
+    await phone.sync();
+    for (const list of LISTS) expect(await read(phone.db, list)).toMatchObject({ place: 5 });
+  });
+
+  it("sends none of them from a phone without any room", async () => {
+    const phone = await annsPhone();
+    await giveAway(phone, "ben");
+    const cloud = bens();
+    const full = withStatements(phone.db, () => ({
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+    }));
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(full, connect(cloud), { userId: "ben" })).toMatchObject({ ok: false });
+    expect(rowsIn(cloud)).toEqual([]);
+  });
+
+  it("has no compare after the update where there is nothing to drop", async () => {
+    const phone = await addDevice(OLD);
+    await visitLists(phone);
+    await phone.sync();
+    const compared = () =>
+      phone.db.getFirstAsync("SELECT value FROM sync_meta WHERE key = 'compared_at_version'");
+    const before = await compared();
+    expect(before).toBeTruthy();
+    await phone.db.runAsync("DELETE FROM sync_meta WHERE key = 'built_in_lists_of'");
+    let compares = 0;
+    const turso = new Proxy(connect(server), {
+      get: (target, key) => {
+        const own = Reflect.get(target, key);
+        if (key !== "batch") return own.bind(target);
+        return (statements: unknown, mode: never) => {
+          if (/SUM\(/.test(JSON.stringify(statements))) compares++;
+          return target.batch(statements as never, mode);
+        };
+      },
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    for (let i = 0; i < 2; i++) await sync(phone.db, turso, { userId: "me" });
+    expect([compares, await compared()]).toEqual([0, before]);
+  });
+
+  it("keeps the places of an account that stays", async () => {
+    const phone = await annsPhone();
+    // Without the note, as the first build with the table left it.
+    await phone.db.runAsync("DELETE FROM sync_meta WHERE key = 'built_in_lists_of'");
+    await study(phone, N5, 2);
+    const other = await addDevice(NEW);
+    await other.sync();
+    await other.db.runAsync("DELETE FROM sync_meta WHERE key = 'built_in_lists_of'");
+    await phone.sync();
+    await other.sync();
+    await visitLists(other);
+    for (const { db } of [phone, other]) {
+      expect(await read(db, N5)).toMatchObject({ place: 7 });
+      expect(await read(db, LISTS[1])).toMatchObject({ place: 5 });
+    }
+  });
+});
+
+describe("the same account with another cloud", () => {
+  async function inStep() {
+    const phone = await addDevice(OLD);
+    await visitLists(phone);
+    const words = await study(phone, N5, 5);
+    await phone.sync();
+    return { phone, words };
+  }
+  const note = ({ db }: Device) =>
+    db.getFirstAsync(
+      `SELECT (SELECT COUNT(*) FROM sync_meta WHERE key LIKE 'built_in%') AS notes,
+         (SELECT value FROM sync_meta WHERE key = 'built_in_lists_of') AS owner`,
+    );
+  const newCloud = () => {
+    server = createSyncServer();
+    opened.push(server);
+  };
+  /** As a device is whose data had no owner here, such as one of another sign-in service. */
+  async function signInAnew({ db }: Device) {
+    await db.runAsync("UPDATE sync_meta SET value = 'me@elsewhere' WHERE key = 'data_owner'");
+    await db.runAsync(
+      "UPDATE sync_meta SET value = 'me@elsewhere' WHERE key = 'built_in_lists_of'",
+    );
+    await setDataOwner(db, "me");
+  }
+
+  it("has the place again in another database, once a compare is due", async () => {
+    const { phone, words } = await inStep();
+    newCloud();
+    const other = await addDevice(NEW);
+    await visitLists(other);
+    for (const list of [LISTS[1], LISTS[2]]) {
+      await study(other, list, 1);
+      await other.sync();
+    }
+    for (const { sync } of [phone, other]) await sync();
+    expect(inCloud(N5)).toMatchObject({ place: 5, words: JSON.stringify(words) });
+    expect(await passed(other, N5)).toEqual(words);
+    expect(await read(phone.db, LISTS[1])).toMatchObject({ place: 1 });
+  });
+
+  it("has it again after a deletion of the account that only emptied the cloud", async () => {
+    const { phone, words } = await inStep();
+    server.exec("DELETE FROM built_in_lists");
+    await takeNothingAsSent(phone.db);
+    await phone.sync();
+    expect(inCloud(N5)).toMatchObject({ place: 5, words: JSON.stringify(words) });
+  });
+
+  it("forgets what the cloud before had once the data gets its owner anew", async () => {
+    const { phone, words } = await inStep();
+    newCloud();
+    await signInAnew(phone);
+    expect(await note(phone)).toEqual({ notes: 0, owner: null });
+    await phone.sync();
+    expect(inCloud(N5)).toMatchObject({ place: 5, words: JSON.stringify(words) });
+  });
+
+  it.each([
+    [3, 5],
+    [9, 9],
+  ])("keeps the larger place if the new cloud has %i", async (there, expected) => {
+    const { phone } = await inStep();
+    newCloud();
+    const other = await addDevice(NEW);
+    await visitLists(other);
+    await study(other, N5, there);
+    await other.sync();
+    await signInAnew(phone);
+    for (const device of [phone, other, phone]) await device.sync();
+    for (const { db } of [phone, other])
+      expect(await read(db, N5)).toMatchObject({ place: expected });
+  });
+
+  it("has only what the new cloud has with Use Cloud Data", async () => {
+    const { phone } = await inStep();
+    newCloud();
+    const other = await addDevice(NEW);
+    await visitLists(other);
+    const words = await study(other, N5, 2);
+    await other.sync();
+    await changeDataOwner(phone.db, "me", wipeAccountData);
+    expect(await phone.db.getAllAsync("SELECT id FROM built_in_lists")).toEqual([]);
+    await visitLists(phone);
+    for (const device of [phone, other]) await device.sync();
+    for (const device of [phone, other]) expect(await passed(device, N5)).toEqual(words);
+  });
 });
 
 describe("with a clock that was ahead", () => {

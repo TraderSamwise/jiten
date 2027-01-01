@@ -4,6 +4,17 @@ import { generateId } from "./helpers";
 import type { WrappedUserDb } from "./user-db";
 
 export const EPOCH = "1970-01-01T00:00:00.000Z";
+
+/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
+export const DATA_OWNER_KEY = "data_owner";
+/** `sync_meta` key: the record of the owner that the rows in `built_in_lists` are of. */
+export const ROWS_OF = "built_in_lists_of";
+/**
+ * `sync_meta` key for the versions of a built-in list in the cloud that what is here goes back to:
+ * first the one that was last seen there, then those that this device wrote since, any of which
+ * can have got there. Another one there is from a device that did not know of what was done here.
+ */
+export const KNOWN_VERSIONS = "built_in_known:";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";

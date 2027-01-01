@@ -11,6 +11,7 @@ import {
   computeAutoNameConfidence,
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
+  PROFESSION,
   TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
@@ -27,10 +28,12 @@ import {
   beginsWithVagueNumber,
   concernsCount,
   countAt,
+  countsWithWhat,
   countLikeName,
   counterAtStart,
   counterBehindWhat,
   counterBehindNumber,
+  cutsNumberedWord,
   countOf,
   endsInsideCount,
   endsInsideDivision,
@@ -56,7 +59,7 @@ import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
-import { readingsOfPlaces } from "./place-names";
+import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { dependsOnPlace, isNoFormHere } from "./form-in-place";
@@ -96,7 +99,7 @@ import {
   type Usage,
 } from "./usage";
 import {
-  beginsWithHourAndParticle,
+  asksTheHour,
   cutsFormOfEat,
   endsInsideChan,
   isGreeting,
@@ -1291,9 +1294,12 @@ export async function resolveFuriganaBatch(
       }
     }
 
-    const nameMatches = shouldConsiderNameFuriganaSurface(surface)
-      ? (nameLookupMap.get(surface) ?? [])
-      : [];
+    // Its reading is set where it is painted, with what stands behind it.
+    const isPlaceOverWord = !!bestWordMatch && placeOverWord(surface, "") !== null;
+    const nameMatches =
+      shouldConsiderNameFuriganaSurface(surface) && !isPlaceOverWord
+        ? (nameLookupMap.get(surface) ?? [])
+        : [];
     const bestNameMatch = pickBestNameMatch(surface, nameMatches);
     const bestNameScore = bestNameMatch ? scoreFuriganaNameMatch(surface, bestNameMatch) : null;
     const nameConfidence =
@@ -1351,6 +1357,12 @@ export async function resolveFuriganaBatch(
         if (!beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
         const sightings = nameMatches.map(({ freq }) => freq ?? 0);
         if (!nameMayOverrideCount(Math.max(...sightings))) entry.isRatherCount = true;
+      }
+      if (bestNameMatch.isPlace) {
+        const people = nameMatches.map((match) => ({ ...match, isPlace: false }));
+        const person = pickBestNameMatch(surface, people);
+        if (isOtherwiseAPerson(person?.freq ?? 0, bestNameMatch.freq ?? 0))
+          entry.asPerson = person?.kanaForm;
       }
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
@@ -1895,7 +1907,7 @@ export function applyFuriganaToHtml(
       const remaining = getVisibleCharsFrom(html, i, LONGEST_SURFACE + LONGEST_BEHIND_COUNT);
       const at = i;
       let textBefore: string | null = null;
-      if (/[後間]/.test(ch)) textBefore = visibleTextBefore(html, i);
+      if (/[後間頃]/.test(ch)) textBefore = visibleTextBefore(html, i);
       const tail =
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
         (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
@@ -1930,7 +1942,7 @@ export function applyFuriganaToHtml(
         )
           continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
-        if (endsInsideChan(surface, textBehind)) continue;
+        if (endsInsideChan(surface, textBehind) || cutsNumberedWord(surface, textBehind)) continue;
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
@@ -1974,7 +1986,9 @@ export function applyFuriganaToHtml(
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
         // Of 何時から only the 何時, and no 何時か.
-        if (surface.length > 2 && beginsWithHourAndParticle(surface + textBehind)) continue;
+        if (surface.length > 2 && surface.startsWith("何時") && !surface.startsWith("何時間")) {
+          if (asksTheHour(surface + textBehind, textOfLineBefore(html, i))) continue;
+        }
         const mata = mataAndWord(surface);
         if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
           continue;
@@ -2021,6 +2035,8 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            placeOverWord(surface, textBehind) ??
+            (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2320,7 +2336,6 @@ const END_OF_NAME =
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
-const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
 /** 様 as a title, and not in 何本様々 and 二品さまざま. Guests are counted with it too: 三社様 and 四軒様 are no people, as 七世様 is. */
 const PERSON_WITH_SAMA = /^[^名組社人軒校店席室件](?:様(?![々子式相態変])|さま(?![ざよた]))/;
 
@@ -2408,7 +2423,7 @@ function readingOfWhat(
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
-  if (POWER_OF_TEN.test(behind) || behind.startsWith("段階")) return "なん";
+  if (POWER_OF_TEN.test(behind) || countsWithWhat(behind)) return "なん";
   const counter = counterBehindWhat(behind);
   if (!counter) return null;
   if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;
