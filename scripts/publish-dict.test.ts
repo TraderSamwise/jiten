@@ -7,7 +7,9 @@ import { tmpdir } from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DICT_BASE_VERSION, FIRST_AUDIO_VERSION } from "../db/dict-version";
+import { isWholePack, packOf, recordingIn } from "../lib/audio-packs";
 import { partsOf } from "../lib/file-parts";
+import { audioPacks } from "./audio-packs.mjs";
 
 const DATA = [
   "dictionary.db",
@@ -23,19 +25,22 @@ const RAISED = DATA.filter((file) => file !== "dictionary-audio.db");
 /** An audio file, told from another of the same size by its text. */
 function audioFile(text: string, rows = 1): Buffer {
   const db = new Database(":memory:");
-  db.exec("CREATE TABLE word_audio (audio TEXT)");
-  for (let row = 0; row < rows; row++) db.prepare("INSERT INTO word_audio VALUES (?)").run(text);
+  db.exec("CREATE TABLE word_audio (entry_id INTEGER, reading TEXT, audio BLOB)");
+  const add = db.prepare("INSERT INTO word_audio VALUES (?, 'かな', ?)");
+  for (let row = 0; row < rows; row++) add.run(1000 + 10 * row, Buffer.from(`${text} ${row}`));
   const file = db.serialize();
   db.close();
   return file;
 }
-const AUDIO = audioFile("new");
-const OTHER_AUDIO = audioFile("NEW");
+const WORDS = 7;
+const AUDIO = audioFile("new", WORDS);
+const OTHER_AUDIO = audioFile("NEW", WORDS);
 /** As it was before the course and the audio had a version. */
 const BEFORE = { version: 23, strokes: { version: 3 }, extended: { version: 4 } };
 
 /** Of the parts, so that the audio file has several and the others one. */
 const PART = 5000;
+const PACKS = 3;
 
 /**
  * Runs a copy of the script in a directory of its own. PATH holds a `gh` and a `wrangler` that
@@ -113,6 +118,7 @@ describe("publish-dict.mjs", () => {
       .replace("https://api.cloudflare.com/client/v4", `${address()}/cloudflare`)
       .replace("25 * 1024 * 1024", String(PART));
     fs.writeFileSync(at("scripts/website-files.mjs"), website);
+    cutInto(PACKS);
     gh("exit 0");
     wrangler("exit 0");
     settings(`EXPO_PUBLIC_DICT_MANIFEST_URL=${address()}/${MANIFEST}`);
@@ -131,6 +137,11 @@ describe("publish-dict.mjs", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  function cutInto(packs: number) {
+    const source = fs.readFileSync(path.resolve(__dirname, "audio-packs.mjs"), "utf8");
+    const changed = source.replace("PACKS = 1409", `PACKS = ${packs}`);
+    fs.writeFileSync(at("scripts/audio-packs.mjs"), changed);
+  }
   const address = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const settings = (text: string) => fs.writeFileSync(at(".env.production"), `A=b\n${text}\n`);
 
@@ -251,6 +262,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
           ? [`website ${file}.0`, `website ${file}.1`]
           : [`website ${file}.0`],
       ),
+      ...Array.from({ length: PACKS }, (_, i) => `website audio-packs-${PACKS}.${i}`),
       ...onWebsite,
       ...gets([MANIFEST]),
     ]);
@@ -435,6 +447,100 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(fs.readFileSync(at("published", MANIFEST), "utf8")).not.toContain("parts");
     });
 
+    describe("the recordings in packs", () => {
+      /** As the app plays a word: from the address of its pack. */
+      const play = (manifest: ReturnType<typeof onWebsite>, word: number) => {
+        const name = path.basename(packOf(manifest.audioPacks, word));
+        const pack = new Uint8Array(fs.readFileSync(at("website", "files", name))).buffer;
+        const recording = recordingIn(pack, word);
+        return recording && Buffer.from(recording).toString();
+      };
+      const packs = () =>
+        fs.readdirSync(at("website", "files")).filter((file) => file.startsWith("audio-packs"));
+
+      it("have each word where the app looks for it, beside the whole file", async () => {
+        expect((await publish()).status).toBe(0);
+        for (let i = 0; i < WORDS; i++) expect(play(onWebsite(), 1000 + 10 * i)).toBe(`new ${i}`);
+        expect(play(onWebsite(), 1003)).toBeNull();
+        expect(packs()).toHaveLength(PACKS);
+        expect(join([onWebsite().audioUrl, AUDIO.length])).toEqual(AUDIO);
+        // Phones have the whole file.
+        expect(fs.readFileSync(at("published", MANIFEST), "utf8")).not.toContain("audioPacks");
+      });
+
+      it("come to a website that has every other file, without another version", async () => {
+        expect((await publish()).status).toBe(0);
+        const { audioPacks, ...others } = onWebsite();
+        fs.writeFileSync(at("website", MANIFEST), JSON.stringify(others, null, 2));
+        for (const pack of packs()) fs.rmSync(at("website", "files", pack));
+        fs.rmSync(at("uploads.log"));
+        expect(await publish()).toMatchObject({ status: 0, uploads: [] });
+        expect(onWebsite()).toEqual({ ...others, audioPacks });
+        expect(play(onWebsite(), 1000)).toBe("new 0");
+      });
+
+      it("have another address once a recording has changed, and stay at the old one too", async () => {
+        expect((await publish()).status).toBe(0);
+        const before = onWebsite();
+        fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
+        manifest({ audioVersion: 29 });
+        expect((await publish()).status).toBe(0);
+        expect(play(before, 1010)).toBe("new 1");
+        expect(play(onWebsite(), 1010)).toBe("NEW 1");
+        expect(packs()).toHaveLength(2 * PACKS);
+      });
+
+      it("are all kept, though a request for them fails now and then", async () => {
+        cutInto(40);
+        expect((await publish()).status).toBe(0);
+        const before = packs();
+        fs.writeFileSync(at("assets", "dictionary-audio.db"), OTHER_AUDIO);
+        manifest({ audioVersion: 29 });
+        const failures: Record<number, { status: number; body: string }> = {
+          5: { status: 0, body: "" },
+          10: { status: 404, body: "" },
+        };
+        let request = 0;
+        websiteAnswers["audio-packs"] = () => failures[request++];
+        expect((await publish()).status).toBe(0);
+        expect(packs()).toHaveLength(80);
+        expect(packs()).toEqual(expect.arrayContaining(before));
+      });
+
+      it("have the first of two readings, as phones play it, and none in an empty pack", () => {
+        const db = new Database(at("two.db"));
+        db.exec(`CREATE TABLE word_audio (entry_id INTEGER, reading TEXT, audio BLOB);
+          INSERT INTO word_audio VALUES (4, 'わ', CAST('first' AS BLOB)), (4, 'あ', CAST('second' AS BLOB))`);
+        db.close();
+        const [empty, pack] = [...audioPacks(at("two.db"), 3)].map(
+          (bytes) => new Uint8Array(bytes).buffer,
+        );
+        expect(Buffer.from(recordingIn(pack, 4)!).toString()).toBe("first");
+        expect([recordingIn(empty, 4), isWholePack(empty), isWholePack(pack)]).toEqual([
+          null,
+          true,
+          true,
+        ]);
+      });
+
+      it("are read back, many at once, and mended if one is not there", async () => {
+        cutInto(40);
+        let left = 1;
+        websiteAnswers["audio-packs"] = () => (left-- > 0 ? { status: 404, body: "" } : undefined);
+        const { status, output } = await publish();
+        expect({ status, count: packs().length }).toEqual({ status: 0, count: 40 });
+        expect(output).toContain("(1/36) audio-packs-40: the answer is 404");
+        fs.rmSync(at("website", "files", packs()[30]));
+        websiteAnswers["audio-packs"] = () => undefined;
+        expect((await publish()).status).toBe(0);
+        expect(packs()).toHaveLength(40);
+        websiteAnswers["audio-packs"] = () => ({ status: 200, body: "x" });
+        const wrong = await publish();
+        expect(wrong.status).toBe(1);
+        expect(wrong.output).toMatch(/audio-packs-40\.\S+\.0 and 39 more is not what was uploaded/);
+      });
+    });
+
     it("deploys files alone, to its own address, with no access but its own", async () => {
       Object.assign(access, {
         ...{ CLOUDFLARE_API_TOKEN: "other", CLOUDFLARE_API_KEY: "other", CF_API_KEY: "other" },
@@ -470,7 +576,7 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(names().has(`${first}.0`)).toBe(false);
       for (const name of [second, third])
         expect([names().has(`${name}.0`), names().has(`${name}.1`)]).toEqual([true, true]);
-      expect(names().size).toBe(DATA.length + 1 + 1 + 2);
+      expect(names().size).toBe(DATA.length + 1 + 1 + 2 + PACKS);
     });
 
     describe("after a run that ended when the website had the new version", () => {
