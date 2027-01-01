@@ -397,7 +397,7 @@ async function runOnce(run: Run): Promise<Problems> {
          VALUES (?, 1, 'flashcard', 1, ?, ?, 0)`,
         [`e${step}`, at, `s${step}`],
       );
-      sessions.set(`made:s${step}`, at);
+      sessions.set(`made:${Math.floor(Date.parse(at) / 1000)}:s${step}`, at);
     } else if (action < 9) {
       await db.runAsync(
         `INSERT INTO practice_sessions

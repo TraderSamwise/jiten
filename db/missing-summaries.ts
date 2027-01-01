@@ -12,9 +12,13 @@ export const SUMMARIES_MADE_KEY = "summaries_made_until";
 
 const ISO = "'%Y-%m-%dT%H:%M:%fZ'";
 
+/** When the last answer was that a summary knows of, in seconds. */
+const LAST_KNOWN = "(SELECT MAX(json_extract(value, '$[2]')) FROM json_each(summary.days))";
+
 /**
- * At each start, when no session is going on. One that goes on all the same, as in another window
- * of the browser, stores its own at its end, which then replaces this (`isReplaced()`).
+ * At each start, when no session is going on. One can go on all the same, as in another window of
+ * the browser. Then its own summary replaces this at its end (`isReplaced()`), or, if the app is
+ * ended once more, the one that the next start makes. So the id has the time of the last answer.
  *
  * None for a session that ended before the history was cleared: the answers of it that are still
  * here are this device's own, and the clearing did away with the rest.
@@ -31,9 +35,11 @@ export async function makeMissingSummaries(db: WrappedUserDb): Promise<void> {
   const lacking = await db.getAllAsync<{ id: string }>(
     // The "+" has SQLite go by date, as there are few answers since the last start.
     `SELECT id FROM (
-       SELECT DISTINCT +session_id AS id FROM practice_events WHERE reviewed_at BETWEEN ? AND ?) given
-     WHERE id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM practice_sessions WHERE session_id = given.id)`,
+       SELECT +session_id AS id, CAST(strftime('%s', MAX(reviewed_at)) AS INTEGER) AS last
+       FROM practice_events WHERE reviewed_at BETWEEN ? AND ? GROUP BY 1) given
+     WHERE id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM practice_sessions summary
+       WHERE summary.session_id = given.id AND (summary.days IS NULL OR ${LAST_KNOWN} >= last))`,
     [since, newest],
   );
   await writeForSure(db, async (tx) => {
@@ -44,7 +50,7 @@ export async function makeMissingSummaries(db: WrappedUserDb): Promise<void> {
         `INSERT OR IGNORE INTO practice_sessions
            (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items,
             correct_count, days)
-         SELECT '${MADE}' || session_id, session_id,
+         SELECT '${MADE}' || strftime('%s', MAX(reviewed_at)) || ':' || session_id, session_id,
            CASE WHEN COUNT(DISTINCT COALESCE(list_id, '')) = 1 THEN MAX(list_id) END,
            (SELECT practice_mode FROM practice_events most WHERE most.session_id = given.session_id
             GROUP BY practice_mode ORDER BY COUNT(*) DESC, practice_mode LIMIT 1),
@@ -58,7 +64,7 @@ export async function makeMissingSummaries(db: WrappedUserDb): Promise<void> {
       );
       const made = await tx.getAllAsync<{ id: string }>(
         `SELECT id FROM practice_sessions
-         WHERE session_id IN (SELECT value FROM json_each(?)) AND id = '${MADE}' || session_id`,
+         WHERE session_id IN (SELECT value FROM json_each(?)) AND id LIKE '${MADE}%'`,
         [sessions],
       );
       await noteMade(

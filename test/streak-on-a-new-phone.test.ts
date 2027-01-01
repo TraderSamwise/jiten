@@ -227,6 +227,36 @@ it("has a session too that the app did not live to see the end of", async () => 
   expect(await count(a, "practice_sessions")).toBe(3);
 });
 
+it("is made anew if the session went on, and the app was ended once more", async () => {
+  const [a, b] = [await addPhone(), await addPhone()];
+  const goOn = (id: string) =>
+    logPracticeEvent(getUserDrizzle(a.db), {
+      ...{ entryId: 2, practiceMode: "flashcard", resetHour: RESET, listId: "l" },
+      ...{ correct: true, responseMs: 2000, sessionId: id },
+    });
+  const cut = await study(a, "r w", { isCut: true });
+  nextDay(9);
+  const left = await study(a, "r w");
+  for (const id of [cut, left]) {
+    await makeMissingSummaries(a.db);
+    await a.sync();
+    nextDay(9);
+    await goOn(id);
+  }
+  nextDay(9);
+  await makeMissingSummaries(a.db);
+  await a.sync();
+  await b.sync();
+  for (const list of [undefined, "l"])
+    expect(await shown(b.db, list)).toEqual(await shown(a.db, list));
+  expect((await shown(b.db)).calendar.map(({ reviews }) => reviews)).toEqual([2, 2, 1, 1]);
+  expect(await getRecentSessions(b.db, null, 5)).toHaveLength(2);
+  const all = await count(a, "practice_sessions");
+  await a.db.runAsync("DELETE FROM app_flags");
+  await makeMissingSummaries(a.db);
+  expect(await count(a, "practice_sessions")).toBe(all);
+});
+
 it("gives way to the session's own summary, if it went on after all", async () => {
   const [a, b] = [await addPhone(), await addPhone()];
   const id = await study(a, "r w", { isCut: true });
