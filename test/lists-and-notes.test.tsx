@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   // Set to hold up what the dictionary answers.
   lookup: undefined as Promise<void> | undefined,
   searching: undefined as Promise<void> | undefined,
+  /** Of the words that the dictionary lacks. */
+  counting: undefined as Promise<void> | undefined,
   found: undefined as number[] | undefined,
   useSearchInAddress: vi.fn(),
   // Called only once React has loaded.
@@ -236,8 +238,10 @@ vi.mock("@/db/search", () => ({
     return ids.filter((id) => id !== db.missing).map((id) => ({ id }));
   },
   hasAllEntries: async () => true,
-  countMissing: async (db: { missing: number }, rows: { entry_id: number }[]) =>
-    rows.filter((row) => row.entry_id === db.missing).length,
+  countMissing: async (db: { missing: number }, rows: { entry_id: number }[]) => {
+    await h.counting;
+    return rows.filter((row) => row.entry_id === db.missing).length;
+  },
   // Finds every word of the list but the last, unless a test says which.
   searchListEntries: async (_db: unknown, _query: string, ids: Set<number>) => {
     const found = h.found ?? [...ids].slice(0, -1);
@@ -320,7 +324,7 @@ beforeEach(async () => {
   h.params = { id: "one" };
   h.focus = [];
   h.lastSyncAt = h.lastPullAt = null;
-  h.lookup = h.searching = h.found = undefined;
+  h.lookup = h.searching = h.counting = h.found = undefined;
   h.markDirty.mockClear();
   await addList("one", "One");
   useListsStore.setState({ scrollCache: {} });
@@ -620,15 +624,37 @@ describe("the list page", () => {
     expect([...seen].filter((count) => count < 149)).toEqual([]);
   });
 
-  it("counts the words that are not shown anew if a sync brings others", async () => {
+  it.each([
+    ["counted", undefined],
+    ["not to be counted", new Error("disk I/O error")],
+  ])("does not go on naming words that a sync has replaced, be the others %s", async (_, err) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     h.dictDb = { missing: 3 };
     const page = await open(5, 4);
     await screen.findByText(/^1 word of this list is not in the dictionary/);
     await h.userDb.runAsync("UPDATE list_entries SET entry_id = 9 WHERE entry_id = 3");
+    let answer!: () => void;
+    h.counting = new Promise((resolve, reject) => (answer = () => (err ? reject(err) : resolve())));
+    h.counting.catch(() => {}); // It can fail before the page asks.
     h.lastSyncAt = later();
     page.rerender(<ListDetailScreen />);
+    // The count comes a moment after the rows.
     await waitFor(() => expect(words()).toHaveLength(5));
-    expect(screen.queryByText(/not in the dictionary/)).toBeNull();
+    answer();
+    await waitFor(() => expect(screen.queryByText(/not in the dictionary/)).toBeNull());
+    warn.mockRestore();
+  });
+
+  it("does not call a list empty of whose words it can show none, nor while it counts them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.dictDb = { missing: 1 };
+    h.counting = Promise.reject(new Error("disk I/O error"));
+    h.counting.catch(() => {});
+    await open(1, 0);
+    await settle();
+    expect(screen.getByPlaceholderText("Search 1 word...")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("This list is empty");
+    vi.mocked(console.warn).mockRestore();
   });
 
   it("keeps the rows that were loading as the full dictionary came", async () => {

@@ -30,7 +30,10 @@ import {
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
-/** The columns of `lists` that are settings, each with what a new list has. */
+/**
+ * The columns of `lists` that are settings, each with what a new list has. A new one needs more than
+ * a line here: see "A new setting of a list" in docs/ARCHITECTURE.md.
+ */
 const DEFAULTS: Values = {
   ...{ flashcard_mode: "add_order", front_faces: '["kanji"]', back_faces: '["english"]' },
   ...{ configured: 0, auto_play_audio: 0, confusion_detection: 1, voice_mode: 0 },
