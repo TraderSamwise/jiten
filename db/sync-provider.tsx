@@ -16,6 +16,7 @@ import { requireKnownCloud } from "./lost-cloud";
 import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
+import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
 import {
@@ -34,6 +35,7 @@ import {
 } from "./sync-helpers";
 import { forgetPutAside } from "./phone-recovery";
 import { writeForSure } from "./sync-local";
+import { isTooEarly, nextBackoff, noteBackoff, readBackoff, type Backoff } from "./sync-backoff";
 import { pauseSync, requireNoSyncPause, SyncPausedError } from "./sync-pause";
 import {
   hasChangedSince,
@@ -124,8 +126,16 @@ const reasonOf = (err: unknown) => {
   if (/timed out/i.test(String(err)))
     return "The cloud did not answer in time. The connection may be too slow.";
   if (isNetworkError(err)) return "There is no connection to the cloud.";
+  // The client wraps what came instead of a new token.
+  if (String(err).includes(SYNC_UNAVAILABLE)) return SYNC_UNAVAILABLE;
   return serverRefusalMessage(err) ?? (err instanceof Error ? err.message : String(err));
 };
+
+/** Whether somebody can read the banner. A sync also begins as the app is left. */
+const isInView = () =>
+  Platform.OS === "web"
+    ? document.visibilityState === "visible"
+    : AppState.currentState !== "background" && AppState.currentState !== "inactive";
 
 const noopResult: SyncResult = { ok: true, pulled: 0, pushed: 0 };
 export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
@@ -292,6 +302,8 @@ export function SyncProvider({
   const retryRef = useRef<SyncRequest | null>(null);
   /** The last failure, so that the loop does not announce it again at every tick. */
   const failureRef = useRef<{ error: string; told: boolean } | null>(null);
+  /** Since the cloud had nothing for the account, until a sync gets through. */
+  const backoffRef = useRef<Backoff | null>(null);
   const lastSyncCompletedRef = useRef(0);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
@@ -364,13 +376,14 @@ export function SyncProvider({
       let dirtyRow: { value: string } | null = null;
       let lastSyncRow: { value: string } | null = null;
       try {
-        [dirtyRow, lastSyncRow] = await Promise.all([
+        [dirtyRow, lastSyncRow, backoffRef.current] = await Promise.all([
           userDb.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [
             "sync_dirty",
           ]),
           userDb.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [
             LAST_SYNC_COMPLETED_AT_KEY,
           ]),
+          readBackoff(userDb),
         ]);
       } catch (err) {
         if (cancelled || userDbRef.current !== userDb || isClosedUserDbConnectionError(err)) return;
@@ -694,6 +707,12 @@ export function SyncProvider({
       beforeClearing = false,
     }: SyncRequest): Promise<SyncResult> => {
       if (!isRealUser || !userDb || !reconciled || !mountedRef.current) return noopResult;
+      if (!asked && isTooEarly(backoffRef.current)) {
+        retryRef.current ??= { silent: true, compareNow };
+        // Settings says so, and the downloads wait for how the first sync ends.
+        setLastError(SYNC_UNAVAILABLE);
+        return { ok: false, error: SYNC_UNAVAILABLE, pulled: 0, pushed: 0 };
+      }
 
       // If sync in progress, queue this request (len-1 queue, sticky non-silent)
       if (syncingRef.current || connectingRef.current) {
@@ -739,9 +758,17 @@ export function SyncProvider({
           retryRef.current = { silent: true, compareNow: compareNow && !silent };
         const before = failureRef.current?.error === error ? failureRef.current : null;
         // No access is announced only if it lasts: a new account's database takes a moment.
-        const worthTelling = before ? !before.told || !silent : !!tursoRef.current;
-        const tell = asked || (!offline && worthTelling);
-        if (asked || !offline) failureRef.current = { error, told: tell || !!before?.told };
+        const hasLasted = !!tursoRef.current || !!backoffRef.current;
+        const worthTelling = before ? !before.told || !silent : hasLasted;
+        const isUnavailable = error === SYNC_UNAVAILABLE;
+        const wasTold = isUnavailable && !!backoffRef.current?.isTold;
+        const tell = asked || (!offline && worthTelling && !wasTold);
+        const isRead = tell && (!isUnavailable || isInView());
+        if (isUnavailable && mountedRef.current) {
+          backoffRef.current = nextBackoff(backoffRef.current, isRead, asked);
+          noteBackoff(userDb, backoffRef.current).catch(() => {});
+        }
+        if (asked || !offline) failureRef.current = { error, told: isRead || !!before?.told };
         // Being offline is no news by itself, but it replaces an older reason.
         setLastError((last) => (asked || !offline || last ? error : null));
         setSyncStatus(tell ? "error" : "idle");
@@ -831,6 +858,8 @@ export function SyncProvider({
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
           failureRef.current = null;
+          if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
+          backoffRef.current = null;
           setLastError(null);
           setLastSyncAt(new Date().toISOString());
           lastSyncCompletedRef.current = Date.now();
