@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import { runClientDictMigrations } from "./dict-client-migrations";
+import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import {
   brokenOff,
@@ -16,6 +16,7 @@ import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./we
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 import type { AudioPacks } from "@/lib/audio-packs";
 import { partsOf } from "@/lib/file-parts";
+import { isOnWifi } from "@/lib/wifi";
 import { withLimit } from "@/lib/with-limit";
 
 /** With an `update` it is about one that is offered beside the dictionary in use. */
@@ -115,7 +116,7 @@ export async function setDictFull(): Promise<void> {
   await AsyncStorage.setItem(FULL_DB_KEY, "true");
 }
 
-export async function clearDictFull(): Promise<void> {
+async function clearDictFull(): Promise<void> {
   await AsyncStorage.removeItem(FULL_DB_KEY);
 }
 
@@ -215,6 +216,19 @@ export async function deleteDownloadedData(): Promise<void> {
   if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`);
 }
 
+/**
+ * An update brings the full file alone, and the version on record is then that one's. Once it is
+ * lost, the small file that is left answers for itself: it may be too old, or have an update.
+ */
+export async function noteSmallVersion(): Promise<void> {
+  if (Platform.OS === "web" || (await isDictFull())) return;
+  const noted = await getLocalVersion();
+  if (noted === null) return;
+  const small = await openDbFile(DB_NAME);
+  const own = await readFileVersion(small).finally(() => small.closeAsync());
+  if (own !== null && own < noted) await AsyncStorage.setItem(VERSION_KEY, String(own));
+}
+
 /** Get the locally stored dict version (for use by provider init). */
 export async function getStoredDictVersion(): Promise<number | null> {
   return getLocalVersion();
@@ -268,11 +282,15 @@ export function sizeOfRest(manifest: DictManifest): string | null {
   return bytes > 0 ? megabytes(bytes) : null;
 }
 
-/** Of all that an accepted update brings: the full dictionary, and newer audio. */
+/** Of what an accepted update brings now: the full dictionary, and on Wi-Fi newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
   // The website with packs never takes another file with all recordings.
   const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
-  const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  const bringsAudio =
+    !hasPacks &&
+    (await hasInstalledAudioDb()) &&
+    !(await isAudioReady(manifest)) &&
+    (await isOnWifi());
   return megabytes(manifest.sizeBytes + (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0));
 }
 

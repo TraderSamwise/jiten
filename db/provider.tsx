@@ -16,7 +16,7 @@ import {
   hasInstalledAudioDb,
   isDictFull,
   setDictFull,
-  clearDictFull,
+  noteSmallVersion,
   fetchManifest,
   downloadDictionary,
   downloadUpdate,
@@ -49,7 +49,7 @@ import {
   type PartManifest,
 } from "./dict-download";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
-import { runClientDictMigrations } from "./dict-client-migrations";
+import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
@@ -84,7 +84,7 @@ import type { AudioPacks } from "@/lib/audio-packs";
 import { recordingsInFile, recordingsInPacks, type Recordings } from "@/lib/recordings";
 import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
-import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { isOnWifi } from "@/lib/wifi";
 import { isFeatureOn, useFeature } from "@/stores/flags";
 
 function isOpfsLockError(err: unknown): boolean {
@@ -188,24 +188,38 @@ export function useDictDb() {
 }
 
 /**
+ * The full dictionary is there, and did not open when it was last tried. It is fetched anew then,
+ * but stays until that one is there: it may well open at the next start.
+ */
+let didFullFail = false;
+const hasFull = async () => !didFullFail && (await isDictFull());
+
+/**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
  * file (dictionary-full.db) vs the mini (dictionary.db). `onlyFull` is for a full one that is
  * open already: the mini one in its place would have fewer words.
  */
 async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS !== "web") {
-    const full = await isDictFull();
-    if (full) {
+    let fullError: unknown;
+    if (await isDictFull()) {
       try {
-        return await openDbFile("dictionary-full.db");
+        const full = await openDbFile("dictionary-full.db");
+        didFullFail = false;
+        return full;
       } catch (err) {
         if (onlyFull) throw err;
-        // Full DB missing or corrupt — clear flag and fall back to mini
         console.warn("[DB] Full DB open failed, falling back to mini:", err);
-        await clearDictFull();
+        didFullFail = true;
+        fullError = err;
       }
     }
     const mini = await openDbFile("dictionary.db");
+    // The version on record is that of the full one, so it does not tell of this one's age.
+    if (fullError && ((await readFileVersion(mini)) ?? DICT_BASE_VERSION) < DICT_BASE_VERSION) {
+      discard(mini);
+      throw fullError;
+    }
     // What changed while a full one was in use, which has been lost since, passed it by.
     await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
     return mini;
@@ -263,19 +277,6 @@ const PARTS = {
     setVersion: setExtendedVersion,
   },
 };
-
-/** Or in a browser: large background downloads are not for mobile data. */
-async function isOnWifi(): Promise<boolean> {
-  if (Platform.OS === "web" || !isNativeModuleAvailable("ExpoNetwork")) return true;
-  try {
-    const Network = require("expo-network");
-    const state = await Network.getNetworkStateAsync();
-    return state.type === Network.NetworkStateType.WIFI;
-  } catch {
-    // Module check passed but call failed — assume WiFi
-    return true;
-  }
-}
 
 const PENDING_COURSE: BackgroundDownloadItem = {
   key: "course",
@@ -471,7 +472,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const plannedItems: BackgroundDownloadItem[] = [];
       // Full dict upgrade (highest priority — unlocks all entries)
       // If that cannot be known, `takeFull()` looks again, and tells of it.
-      const isFull = await isDictFull().catch(() => false);
+      const isFull = await hasFull().catch(() => false);
       if (!isFull && m?.url) plannedItems.push(PENDING_FULL_DICT);
       // Then existing items — audio, strokes, extended
       if (m?.audioUrl && !hasPacks) {
@@ -550,8 +551,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           let openedMini = dictOpenRef.current;
           try {
             // It can have come beside an earlier run since this one looked.
-            if (await isDictFull())
-              return updateBgItem("full-dict", { state: "ready", progress: 1 });
+            if (await hasFull()) return updateBgItem("full-dict", { state: "ready", progress: 1 });
             await fetchFile("full-dict", (onProgress) =>
               downloadFullDictionary(
                 m,
@@ -602,7 +602,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       takeFullNow.current = async () => {
         // The run may have begun on another network.
         const onWifi = await isOnWifi();
-        if (isReplacingDict.current || (await isDictFull().catch(() => false))) return;
+        if (isReplacingDict.current || (await hasFull().catch(() => false))) return;
         if (!onWifi && !isFullAskedFor.current)
           return updateBgItem("full-dict", { state: "deferred", progress: 0 });
         await takeFull();
@@ -892,6 +892,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // takes one message at a time, so a hand-over, sent after the open, closes that copy too.
     const lostClaim = () => !!opening && dictOpenRef.current !== opening;
     try {
+      await noteSmallVersion().catch((err) =>
+        console.warn("[DB] Could not ask the small dictionary for its version:", err),
+      );
       const installed = await getStoredDictVersion();
       const action = (await isDictReady())
         ? ({ type: "none" } as const)
@@ -1187,7 +1190,10 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       isReplacingDict.current = "update";
       // Who has one open does not wait for the small one, which would take its place.
       const isUpdate = dictDbRef.current !== null;
-      const download = (isUpdate ? downloadUpdate : downloadDictionary)(
+      // One begun before the app was drawn anew may have brought it since it was offered.
+      const isHere = isUpdate && !(await checkForUpdate(m));
+      const fetchIt = isHere ? async () => {} : isUpdate ? downloadUpdate : downloadDictionary;
+      const download = fetchIt(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
         async (status) => {
