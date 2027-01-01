@@ -29,7 +29,7 @@ beforeEach(async () => {
     throw new Error("Error: Error code 11: database disk image is malformed");
   };
   const { dictDb } = databases();
-  knowErrorsOf(Object.assign(dictDb, { getAllAsync: fail, getFirstAsync: fail }), true);
+  knowErrorsOf(Object.assign(dictDb, { getAllAsync: fail, getFirstAsync: fail }), "dictionary");
 });
 afterEach(() => {
   process.off("unhandledRejection", onRejection);

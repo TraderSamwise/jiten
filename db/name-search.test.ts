@@ -138,6 +138,7 @@ describe("whole names come first in letters", () => {
     ["oota", ["太田"]],
     // 広岡 is Hirooka.
     ["hiroka", ["広香"]],
+    ["ouchi", ["大内"]],
     // A translation that is the text, also one of several or with a country, before a longer one.
     ["London", ["ロンドン", "ロンドーニョ"]],
     ["Paris", ["パリ", "パリーゼ"]],
@@ -151,6 +152,7 @@ describe("whole names come first in letters", () => {
       ["里美", "さとみ", "Satomi", 2000],
       ["里", "さと", "Sato", 18],
       ["佐藤", "さとう", "Satō", 1582],
+      ["大内", "おおうち", "Oouchi", 178],
       ["広岡", "ひろおか", "Hirooka", 30],
       ["広香", "ひろか", "Hiroka"],
       [null, "ロンドーニョ", "Londono; London Bridge"],
@@ -173,6 +175,11 @@ describe("whole names come first in letters", () => {
     const found = (await web.searchNames(withoutFts, query)).map((name) => name.kanji ?? name.kana);
     expect(found).toEqual(expect.arrayContaining(names));
     expect(found[0]).toBe(names[0]);
+    if (query !== "London" && query !== "Paris") return;
+    // It also comes first where there is no room for all.
+    expect(await search(query, "all", 1)).toEqual([names[0]]);
+    const [only] = await web.searchNames(withoutFts, query, 1);
+    expect(only.kana).toBe(names[0]);
   });
 });
 

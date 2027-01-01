@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
+import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
   brokenOff,
   deleteDbFile,
@@ -255,16 +256,19 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
-/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
-export function sizeOfRest(manifest: DictManifest): string | null {
+/**
+ * Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. Who only needs
+ * a newer dictionary has the other files.
+ */
+export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): string | null {
   const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
   // The website with packs fetches a recording as it is played.
   const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
-  const bytes =
-    (isFullFirst ? 0 : manifest.sizeBytes) +
+  const others =
     (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
     (manifest.strokes?.sizeBytes ?? 0) +
     (manifest.extended?.sizeBytes ?? 0);
+  const bytes = (isFullFirst ? 0 : manifest.sizeBytes) + (hasOtherFiles ? 0 : others);
   return bytes > 0 ? megabytes(bytes) : null;
 }
 
@@ -506,6 +510,7 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
     requireWholeDatabase(data, data.byteLength);
     const numChunks = Math.ceil(data.byteLength / CHUNK_SIZE);
     console.log(`[DB] Storing ${data.byteLength} bytes (${keyPrefix}) in ${numChunks} chunks...`);
+    noteFileWork(`storing ${keyPrefix}, ${data.byteLength} bytes`);
 
     await changeStored((store) => {
       // Delete old single-value key if it exists (migration from pre-chunk format)
@@ -521,58 +526,56 @@ async function storeDbBytes(parts: Uint8Array[], keyPrefix: string = IDB_KEY): P
         store.put(data.slice(start, end), `${keyPrefix}:chunk:${i}`);
       }
     });
+    noteFileWork(`stored ${keyPrefix}`);
   } catch (err) {
     throw err instanceof NotWholeError ? err : new NotStoredError(err);
   }
 }
 
-/** Load chunked DB bytes from IndexedDB, reassembling into a single Uint8Array. */
+/**
+ * The stored file in one piece. In one transaction, or a window that stores a newer one meanwhile
+ * would leave this one with pieces of both.
+ */
 async function loadDbBytes(keyPrefix: string = IDB_KEY): Promise<Uint8Array | null> {
   const db = await openIdb();
-
-  // Try chunked format first
-  const meta: { numChunks: number; totalBytes: number } | undefined = await new Promise(
-    (resolve, reject) => {
+  try {
+    return await new Promise<Uint8Array | null>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get(`${keyPrefix}:meta`);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    },
-  );
-
-  if (meta?.numChunks) {
-    const result = new Uint8Array(meta.totalBytes);
-    let offset = 0;
-
-    for (let i = 0; i < meta.numChunks; i++) {
-      const chunk: Uint8Array | undefined = await new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(`${keyPrefix}:chunk:${i}`);
-        req.onsuccess = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error ?? new Error("Transaction aborted"));
+      const store = tx.objectStore(IDB_STORE);
+      const read = <T>(key: string, take: (value: T | undefined) => void) => {
+        const req = store.get(key);
         req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          try {
+            take(req.result);
+          } catch (err) {
+            // Such as no memory for the whole file, which the transaction would not tell.
+            reject(err);
+          }
+        };
+      };
+
+      read<{ numChunks: number; totalBytes: number }>(`${keyPrefix}:meta`, (meta) => {
+        // Before files were stored in chunks they had no such record.
+        if (!meta?.numChunks) {
+          return read<Uint8Array>(keyPrefix, (data) => resolve(data ?? null));
+        }
+        const result = new Uint8Array(meta.totalBytes);
+        // One after the other, as all at once would be in memory twice.
+        const readChunk = (i: number, offset: number) =>
+          read<Uint8Array>(`${keyPrefix}:chunk:${i}`, (chunk) => {
+            if (!chunk) return resolve(null);
+            result.set(chunk, offset);
+            if (i + 1 === meta.numChunks) return resolve(result);
+            readChunk(i + 1, offset + chunk.byteLength);
+          });
+        readChunk(0, 0);
       });
-      if (!chunk) {
-        db.close();
-        return null;
-      }
-      result.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
+    });
+  } finally {
     db.close();
-    return result;
   }
-
-  // Fallback: try old single-value format (migration path)
-  const data: Uint8Array | undefined = await new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readonly");
-    const req = tx.objectStore(IDB_STORE).get(keyPrefix);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-
-  db.close();
-  return data ?? null;
 }
 
 /** Deserialize raw SQLite bytes into an in-memory database. */
@@ -613,9 +616,13 @@ async function openStoredWebDb(
   await ensureLockAvailable();
   const data = await loadDbBytes(keyPrefix);
   if (!data) return null;
+  noteFileWork(`read ${keyPrefix}, ${data.byteLength} bytes`);
   // Opening now would take the lock back from the window it was handed to.
   if (handedOver()) throw new DatabaseElsewhereError();
-  const db = await deserializeWebDb(data, label);
+  const db = await deserializeWebDb(data, label).catch((err) => {
+    logDamage(keyPrefix, err);
+    throw err;
+  });
   if (handedOver()) throw new DatabaseElsewhereError();
   return db;
 }

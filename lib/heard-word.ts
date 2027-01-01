@@ -6,7 +6,7 @@ import { getAcceptedReadings, toHira } from "@/lib/typing-utils";
 const LONG_VOWEL = [
   ["あかがさざただなはばぱまやらわゃぁ", "[あー]*"],
   ["いきぎしじちぢにひびぴみりぃ", "[いー]*"],
-  ["うくぐすずつづぬふぶぷむゆるゅぅ", "[うー]*"],
+  ["うくぐすずつづぬふぶぷむゆるゅぅゔ", "[うー]*"],
   ["えけげせぜてでねへべぺめれぇ", "え*[いー]*"],
   ["おこごそぞとどのほぼぽもよろをょぉ", "お*[うー]*"],
 ].map(([kana, vowels]) => `[${kana}]${toHira(vowels)}`);
@@ -16,7 +16,7 @@ const LONG_VOWELS = new RegExp(LONG_VOWEL.join("|"), "g");
 export function plainSpelling(text: string): string {
   const numbered = text
     .normalize("NFKC")
-    .replace(/[0-9][0-9,]*[万億]?/g, (run) => numberInKanji(run) ?? run);
+    .replace(/[0-9]+(?:,[0-9]+)*[万億]?/g, (run) => numberInKanji(run) ?? run.replace(/^0$/, "〇"));
   return numbered.replace(/[^\P{P}%&]|[\p{Z}\s~]/gu, "");
 }
 

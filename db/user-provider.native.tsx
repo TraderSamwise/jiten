@@ -3,7 +3,7 @@ import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
 import { getFreeDiskStorageAsync } from "expo-file-system/legacy";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
-import { UserDbContext } from "./user-db-context";
+import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import { waitForLastAccount } from "./last-account";
 import { migrateNative } from "./migrate-native";
 import { repairRatchetedIntervals } from "./simple-repair";
@@ -13,6 +13,7 @@ import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
 import { DATABASE_INIT, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { CoverApp } from "@/components/CoverApp";
+import { withShortFile } from "@/lib/read-around-damage";
 import { withLimit } from "@/lib/with-limit";
 import { recovery } from "./phone-recovery";
 import {
@@ -74,7 +75,9 @@ recovery.phone = {
     beside.add(close);
     try {
       wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
-      const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
+      const table = await withShortFile(wrapped, (own) =>
+        own.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1"),
+      );
       if (!table) throw new Error("There is nothing in it");
       if (closing) throw new Error("A reset has closed it");
       return { db: wrapped, close };
@@ -207,7 +210,9 @@ export function UserDatabaseProvider({
   );
   return (
     <UserDbContext.Provider value={state.userDb}>
-      <CoverApp cover={cover}>{children}</CoverApp>
+      <IsUserDbOpeningContext.Provider value={!state.isReady}>
+        <CoverApp cover={cover}>{children}</CoverApp>
+      </IsUserDbOpeningContext.Provider>
     </UserDbContext.Provider>
   );
 }

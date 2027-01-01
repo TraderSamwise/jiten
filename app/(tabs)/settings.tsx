@@ -11,7 +11,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { FailedDownloadsNote } from "@/components/FailedDownloadsNote";
+import { MissingFilesNote } from "@/components/MissingFilesNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
@@ -41,6 +41,7 @@ import { useUserDb } from "@/db/user-provider";
 import {
   attemptBackup,
   describeFailedImport,
+  describeUnread,
   importBackup,
   type ImportResult,
 } from "@/lib/data-backup";
@@ -419,8 +420,9 @@ export default function SettingsScreen() {
         <CardTitle className="text-base">Spaced Repetition</CardTitle>
         <Separator className="my-2" />
         <Text className="text-sm text-muted-foreground">
-          Uses the FSRS (Free Spaced Repetition Scheduler) algorithm for optimized review
-          scheduling.
+          With FSRS or Simple SRS, flashcards that you know well come back later and later, and
+          those that you miss come back soon. Choose one of them in the flashcard settings of a
+          list. FSRS stands for Free Spaced Repetition Scheduler.
         </Text>
       </Card>
 
@@ -470,8 +472,8 @@ export default function SettingsScreen() {
                   await saveBackupFile(backup);
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
-                  if (backup.failed.length > 0) {
-                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  if (backup.unread.length > 0) {
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");
@@ -589,7 +591,7 @@ export default function SettingsScreen() {
           onPress={async () => {
             const proceed = await confirm(
               "Reset Dictionary?",
-              "This will delete the downloaded dictionary and re-download it on next launch. Your user data will not be affected.",
+              "This deletes the dictionary on this device. Jiten then starts again and offers the download. Your lists, books and progress are not affected.",
             );
             if (!proceed) return;
             await resetDictionary();
@@ -622,7 +624,7 @@ export default function SettingsScreen() {
           <View className="mb-4">
             <SmallDictionaryNote />
           </View>
-          <FailedDownloadsNote />
+          <MissingFilesNote />
         </View>
         {/* What support may ask for, out of the way of everybody else. */}
         <Pressable
