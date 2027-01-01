@@ -34,6 +34,7 @@ vi.mock("react-native", () => ({
   RefreshControl: () => null,
   SectionList: () => null,
   Linking: {},
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: h.pick }));
 vi.mock("expo-file-system/legacy", () => ({

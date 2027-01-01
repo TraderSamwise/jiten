@@ -53,6 +53,7 @@ import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
+import { knowErrorsOf } from "./dictionary-errors";
 import { NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
@@ -420,7 +421,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
   const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
-    const db = await openDictDb(onlyFull);
+    const db = knowErrorsOf(await openDictDb(onlyFull), true);
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -439,7 +440,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
    * the file was replaced or closed meanwhile.
    */
   const ensureOptionalDb = useCallback(async (file: OptionalFile) => {
-    const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file].open());
+    const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file]
+      .open()
+      .then((db) => knowErrorsOf(db)));
     try {
       const db = await opening;
       // The same course stays the same object: an open lesson starts over with another one.

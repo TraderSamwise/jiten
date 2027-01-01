@@ -10,13 +10,15 @@ export type Told = { result: string | null };
 
 /**
  * Announces how much was found for `query`. While another page lies over this one it waits until
- * this one is back. `count` is null as long as it is not known. `whyNone` is told with no results.
+ * this one is back. `count` is null as long as it is not known. `whyNone` is told with no results,
+ * and `about`, such as what the results are for, before the others.
  */
 export function useResultsAnnouncement(
   query: string,
   count: number | null,
   shared?: Told,
   whyNone = "",
+  about = "",
 ) {
   const current = useNavigation();
   const [navigation] = useState(() => current);
@@ -24,9 +26,11 @@ export function useResultsAnnouncement(
   const told = useRef(shared ?? own);
   const waiting = useRef<(() => void) | null>(null);
   const none = useRef("");
+  const before = useRef("");
   useEffect(() => {
     none.current = whyNone ? `No results. ${whyNone}` : "No results";
-  }, [whyNone]);
+    before.current = about ? `${about} ` : "";
+  }, [whyNone, about]);
 
   useEffect(() => {
     // The same search made once more is told once more.
@@ -37,7 +41,11 @@ export function useResultsAnnouncement(
     const tell = () => {
       if (last.result === result) return;
       last.result = result;
-      announce(count === 0 ? none.current : count === 1 ? "1 result" : `${count} results`);
+      announce(
+        count === 0
+          ? none.current
+          : before.current + (count === 1 ? "1 result" : `${count} results`),
+      );
     };
     const timer = setTimeout(() => {
       if (navigation.isFocused()) tell();
