@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client/web";
+import { EMPTY_NOTES } from "./changed-rows";
 import { SERVER_TABLES } from "./sync-schema";
 import { REQUEST_LIMIT_MS } from "./turso-client";
 
@@ -29,12 +30,11 @@ export async function emptyCloud(
   // Later than this a request still on its way does nothing. Until then no sync may run, see
   // sync-pause.ts, or it would compare first and take the cloud to have it all.
   const until = Number(rows[0].now) + REQUEST_LIMIT_MS / DAY_MS;
-  await turso.migrate(
-    tables.map((table) => ({
-      sql: `DELETE FROM ${table} WHERE julianday('now') < ?`,
-      args: [until],
-    })),
-  );
+  const inTime = (sql: string) => ({ sql: `${sql} julianday('now') < ?`, args: [until] });
+  await turso.migrate([
+    ...tables.map((table) => inTime(`DELETE FROM ${table} WHERE`)),
+    inTime(`${EMPTY_NOTES} AND`),
+  ]);
 
   const left = await turso.batch(
     tables.map((table) => ({ sql: `SELECT 1 FROM ${table} LIMIT 1`, args: [] })),
