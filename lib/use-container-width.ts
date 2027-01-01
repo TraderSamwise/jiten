@@ -13,20 +13,29 @@ export const COLUMN_WIDTHS = {
   list: 800,
 };
 
+const isWeb = () => Platform.OS === "web";
+
 export function useContainerWidth() {
   const { width } = useWindowDimensions();
-  return Platform.OS === "web" ? Math.min(width, WEB_MAX_WIDTH) : width;
+  return isWeb() ? Math.min(width, WEB_MAX_WIDTH) : width;
 }
 
 export function useIsTablet() {
   return useWindowDimensions().width >= TABLET_WIDTH;
 }
 
+/** What the classes `px-4` and `px-6` are. The rem of NativeWind is 14 on phones. */
+const inRem = { "px-4": 1, "px-6": 1.5 };
+
 /**
  * The padding left and right that makes a column as wide as the window no wider than it can be
  * read. On what scrolls it belongs on the content, so that the margins scroll too.
  */
-export function useSidePadding(column: keyof typeof COLUMN_WIDTHS, least = 16) {
+export function useSidePadding(
+  column: keyof typeof COLUMN_WIDTHS,
+  least: number | keyof typeof inRem = 16,
+) {
   const width = useContainerWidth();
-  return useIsTablet() ? Math.max(least, (width - COLUMN_WIDTHS[column]) / 2) : least;
+  const onPhones = typeof least === "number" ? least : inRem[least] * (isWeb() ? 16 : 14);
+  return useIsTablet() ? Math.max(onPhones, (width - COLUMN_WIDTHS[column]) / 2) : onPhones;
 }

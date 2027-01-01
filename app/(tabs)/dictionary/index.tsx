@@ -201,6 +201,7 @@ function RadicalSearchView() {
 
 export default function SearchScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { dictDb, extendedDb, isReady } = useDatabase();
   const query = useSearchStore((s) => s.query);
   const results = useSearchStore((s) => s.results);
@@ -515,7 +516,7 @@ export default function SearchScreen() {
         )}
 
         {/* Filter chips */}
-        <View className="flex-row gap-2 pt-2 pb-1" style={{ paddingHorizontal: side }}>
+        <View className="flex-row gap-2 pt-2 pb-1" style={{ paddingHorizontal: rowSide }}>
           {filterChips.map(({ key, label }) => (
             <Pressable
               key={key}

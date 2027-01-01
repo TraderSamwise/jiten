@@ -33,15 +33,19 @@ describe("the padding beside a column", () => {
   const paddings = (width: number) => {
     windowOf(width);
     return renderHook(() => [
-      useSidePadding("form", 24),
-      useSidePadding("page"),
+      useSidePadding("form", "px-6"),
+      useSidePadding("page", "px-4"),
       useSidePadding("list"),
     ]).result.current;
   };
 
-  it.each(["web", "ios"])("is on phones and in a split screen what it was (%s)", (os) => {
+  // The first two stand for classes, whose rem is 14 on phones.
+  it.each([
+    ["web", [24, 16, 16]],
+    ["ios", [21, 14, 16]],
+  ])("is on phones and in a split screen what it was (%s)", (os, before) => {
     runOn(os);
-    for (const width of [320, 507, 678, 743]) expect(paddings(width)).toEqual([24, 16, 16]);
+    for (const width of [320, 507, 678, 743]) expect(paddings(width)).toEqual(before);
   });
 
   it("leaves 500, 700 and 800 on an iPad", () => {

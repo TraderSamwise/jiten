@@ -58,8 +58,6 @@ vi.mock("react-native", () => ({
       {children}
     </div>
   ),
-  useWindowDimensions: () => ({ width: 400, height: 800 }),
-  Platform: { OS: "ios" },
 }));
 
 vi.mock("react-native-svg", () => ({

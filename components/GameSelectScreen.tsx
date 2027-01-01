@@ -33,7 +33,7 @@ export function GameSelectScreen({
   minEntries = 1,
   children,
 }: GameSelectScreenProps) {
-  const side = useSidePadding("form", 24);
+  const side = useSidePadding("form", "px-6");
   const filteredCount =
     selectedFilter === "review"
       ? wordFilter.reviewCount

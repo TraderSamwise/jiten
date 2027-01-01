@@ -10,7 +10,7 @@ interface Props {
 
 /** A step of the course that scrolls when it is taller than the window. Not for one to draw in. */
 export function StepPage({ showsEnd = false, children }: Props) {
-  const side = useSidePadding("list");
+  const side = useSidePadding("list", "px-4");
   const page = useRef<ScrollView>(null);
   const hasShownEnd = useRef(false);
   /** Not before the page has grown, and once: the learner may have scrolled back since. */
@@ -23,7 +23,8 @@ export function StepPage({ showsEnd = false, children }: Props) {
     <ScrollView
       ref={page}
       className="flex-1"
-      contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
+      contentContainerClassName="py-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       alwaysBounceVertical={false}

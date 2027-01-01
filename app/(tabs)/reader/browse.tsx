@@ -36,6 +36,7 @@ let cached: Found | null = null;
 
 export default function BrowseAozoraScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const params = useTextParams<{ q?: string }>();
   const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
@@ -132,7 +133,7 @@ export default function BrowseAozoraScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="py-3" style={{ paddingHorizontal: side }}>
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search title or author..."
           accessibilityLabel="Search title or author"

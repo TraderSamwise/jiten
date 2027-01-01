@@ -113,6 +113,7 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
 
 function ListDetailScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
@@ -878,7 +879,7 @@ function ListDetailScreen() {
       {/* Sticky study footer */}
       <View
         className="absolute bottom-0 left-0 right-0 border-t border-border bg-background py-3"
-        style={{ paddingHorizontal: side }}
+        style={{ paddingHorizontal: rowSide }}
         onLayout={(e) => setFooterHeight(Math.ceil(e.nativeEvent.layout.height))}
       >
         <View className="flex-row gap-2">

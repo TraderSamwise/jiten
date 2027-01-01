@@ -44,6 +44,7 @@ import {
   type ImportResult,
 } from "@/lib/data-backup";
 import { saveBackupFile } from "@/lib/backup-file";
+import { withPickedFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
@@ -126,7 +127,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 }
 
 export default function SettingsScreen() {
-  const side = useSidePadding("page");
+  const side = useSidePadding("page", "px-4");
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);
@@ -498,18 +499,6 @@ export default function SettingsScreen() {
 
                   const asset = pickerResult.assets[0];
 
-                  let content: string;
-                  if (Platform.OS === "web") {
-                    const response = await fetch(asset.uri);
-                    content = await response.text();
-                  } else {
-                    const { readAsStringAsync, EncodingType } =
-                      await import("expo-file-system/legacy");
-                    content = await readAsStringAsync(asset.uri, {
-                      encoding: EncodingType.UTF8,
-                    });
-                  }
-
                   setImportStatus("importing");
                   setImportProgress(0);
                   setImportLabel(syncStatus === "disabled" ? "" : "Syncing first...");
@@ -518,10 +507,12 @@ export default function SettingsScreen() {
                   // itself whether this worked, so its result does not matter.
                   await triggerSync(true);
                   const result = await withoutSync(() =>
-                    importBackup(userDb, content, (pct, label) => {
-                      setImportProgress(pct);
-                      setImportLabel(label);
-                    }),
+                    withPickedFile(asset, (file) =>
+                      importBackup(userDb, file, (pct, label) => {
+                        setImportProgress(pct);
+                        setImportLabel(label);
+                      }),
+                    ),
                   );
                   setImportResult(result);
                   setImportStatus("done");

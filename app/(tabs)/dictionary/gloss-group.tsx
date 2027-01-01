@@ -9,6 +9,7 @@ import { useSidePadding } from "@/lib/use-container-width";
 
 export default function GlossGroupScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const group = useSearchStore((s) => s.selectedGlossGroup);
 
   const renderItem = useCallback(({ item }: { item: DictEntry }) => <EntryCard entry={item} />, []);
@@ -23,7 +24,7 @@ export default function GlossGroupScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="pt-4 pb-2" style={{ paddingHorizontal: side }}>
+      <View className="pt-4 pb-2" style={{ paddingHorizontal: rowSide }}>
         <Text className="text-xl font-bold text-foreground capitalize">{group.gloss}</Text>
       </View>
       <FlashList
