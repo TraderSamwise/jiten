@@ -153,6 +153,7 @@ import {
   sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
+import { forgetDamagedArrivals } from "@/db/damaged-downloads";
 import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
@@ -288,6 +289,7 @@ beforeEach(async () => {
   Object.assign(manifest, PUBLISHED);
   useFlagsStore.setState({ account: [] });
   storage._clear();
+  await forgetDamagedArrivals();
   vi.stubGlobal("fetch", async (url: string) => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
@@ -1315,6 +1317,145 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(device.downloads).toEqual([FILES.full]);
   });
 
+  describe("a file of the right size that is damaged", () => {
+    const PARTS = ["audio", "strokes", "extended"] as const;
+    const each = <T,>(value: (part: (typeof PARTS)[number]) => T) =>
+      Object.fromEntries(PARTS.map((part) => [part, value(part)]));
+    const begin = async () => {
+      start();
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await settle();
+    };
+
+    it("does not take the place of one that is installed, and is fetched again", async () => {
+      const sound = { ...device.served };
+      for (const part of PARTS) device.served[FILES[part]] = damagedBytes();
+      const newer = { strokes: 2, extended: 2, version: DICT_VERSION };
+      Object.assign(manifest, newer, { audioVersion: DICT_VERSION + 1 });
+      await begin();
+      expect(await labels()).toMatchObject(each((part) => `old ${part}`));
+      expect(jobs()).toEqual(each(() => "error"));
+      device.served = sound;
+      act(() => shown.current.retryBackgroundDownloads());
+      await waitFor(() => expect(jobs()).toEqual(each(() => "ready")));
+      expect(await labels()).toMatchObject(each((part) => `new ${part}`));
+    });
+
+    it("is fetched twice at most however often the app starts, and Settings says why", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      for (let i = 0; i < 4; i++) {
+        cleanup();
+        await begin();
+        await comeBack();
+      }
+      expect(await labels()).toMatchObject({ strokes: "old strokes" });
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      cleanup();
+      start(<SettingsScreen />);
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await screen.findByText(
+        /Stroke order: The download arrived damaged twice, so it is not repeated/,
+      );
+
+      // The user can have it once more, and a newer one comes by itself.
+      fireEvent.click(screen.getByText("Try again"));
+      await waitFor(() => expect(device.downloads).toHaveLength(3));
+      await settle();
+      device.served[FILES.strokes] = databaseBytes("newest strokes");
+      manifest.strokes = 3;
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).strokes).toBe("newest strokes"));
+      expect(device.downloads).toHaveLength(4);
+    });
+
+    it("is fetched twice at most while the phone can store nothing", async () => {
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key === "downloads-damaged") throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      for (let i = 0; i < 4; i++) await comeBack();
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      const strokes = shown.current.backgroundStatus.find(({ key }) => key === "strokes");
+      expect(strokes).toMatchObject({
+        state: "error",
+        reason: expect.stringMatching(/damaged twice/),
+      });
+    });
+
+    it("is fetched anew though an update of the dictionary is on offer", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.audio), damagedBytes());
+      manifest.version = DICT_VERSION + 1;
+      await begin();
+      await shown.current.audioDb!.getFirstAsync("SELECT label FROM word").catch(() => {});
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+      expect(shown.current.downloadStatus.state).toBe("needs-download");
+      expect(device.downloads).toEqual([FILES.audio]);
+    });
+
+    it("says nothing of the file that has taken its place", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.strokes), damagedBytes());
+      manifest.strokes = 2;
+      await begin();
+      const old = device.open.find(({ name }) => name === FILES.strokes)!;
+      expect(old).toBeDefined();
+      await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+      // A page can still ask the one that was open before.
+      const read = (old.db as NonNullable<typeof shown.current.strokesDb>).getFirstAsync;
+      await expect(read("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(device.downloads).toEqual([FILES.strokes]);
+    });
+
+    it("is no first dictionary", async () => {
+      storage._clear();
+      device.served[FILES.mini] = damagedBytes();
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toMatchObject({
+        state: "error",
+        message: expect.stringMatching(/arrived damaged/),
+      });
+      expect(await getStoredDictVersion()).toBeNull();
+    });
+
+    it("is fetched anew on Wi-Fi once that shows, and in use until then", async () => {
+      device.onWifi = false;
+      for (const part of PARTS)
+        fs.writeFileSync(path.join(sqliteDir(), FILES[part]), damagedBytes());
+      await begin();
+      const { audioDb, strokesDb, extendedDb } = shown.current;
+      for (const db of [audioDb, strokesDb, extendedDb])
+        await expect(db!.getFirstAsync("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(shown.current.extendedDb).not.toBeNull();
+      expect(device.downloads).toEqual([]);
+
+      cleanup();
+      device.onWifi = true;
+      await begin();
+      await waitFor(async () =>
+        expect(await labels()).toMatchObject(each((part) => `new ${part}`)),
+      );
+      cleanup();
+      await begin();
+      expect(device.downloads).toHaveLength(3);
+    });
+  });
+
   describe("an update of the full dictionary that does not come through", () => {
     const cut = (bytes: Buffer) => bytes.subarray(0, 100);
     it.each<[string, () => void, RegExp | null]>([
@@ -1324,7 +1465,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         /did not arrive whole/,
       ],
       ["finds no room", () => void (device.free = 0), /not enough room .*Full dictionary/],
-      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /did not arrive whole/],
+      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /arrived damaged/],
       [
         "is still under way",
         () => void (device.whileDownloading = () => new Promise(() => {})),
@@ -2521,6 +2662,53 @@ describe("in a browser", () => {
     // It was asked for already.
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
     expect((await labels()).dict).toBe("new mini");
+  });
+
+  it("fetches a file that never opens once more, and again only on Try again", async () => {
+    device.served[FILES.extended] = damagedBytes("schema");
+    manifest.extended = 2;
+    const fetched = () => device.downloads.filter((file) => file === FILES.extended).length;
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("error"));
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      await returnToTab();
+      await settle();
+    }
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(2);
+    await act(async () => shown.current.retryBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(3);
+    // A newer one has its tries as well.
+    device.served[FILES.extended] = databaseBytes("newest extended");
+    manifest.extended = 3;
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).extended).toBe("newest extended"));
+    expect(fetched()).toBe(4);
+  });
+
+  it("fetches a file again that does not open, on Try again", async () => {
+    await setStored({ "audio-db-version": DICT_VERSION });
+    idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+    idb.store("dictionary-strokes", new Uint8Array(damagedBytes("schema")));
+    start();
+    await waitFor(() => expect(jobs().strokes).toBe("error"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    cleanup();
+    start();
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    expect(device.downloads).toEqual([FILES.strokes]);
   });
 
   describe("from a host that has the files in parts", () => {

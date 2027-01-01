@@ -4,22 +4,25 @@ import { webPageFileToText } from "./web-page-file";
 const page = (body: string, head = "<title>駅</title><style>p { color: red }</style>") =>
   `<!DOCTYPE html>\n<html lang="ja">\n<head>${head}</head>\n<body>\n${body}\n</body>\n</html>\n`;
 
+/** In processor time: on a busy machine the clock goes on while other programs have their turn. */
 const timeOf = (file: string) => {
-  const start = performance.now();
+  const start = process.cpuUsage();
   webPageFileToText(file);
-  return performance.now() - start;
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
 };
+const bestTimeOf = (file: string) => Math.min(timeOf(file), timeOf(file), timeOf(file));
 
 /**
- * Four times the page may take about four times as long. Code that starts again at each tag takes 16 times.
- * A busy machine slows both pages, and what slows only one is gone in another try.
+ * Eight times the page may take about eight times as long. Code that starts again at each tag takes 64 times.
+ * Each try times both pages, as the processor can change its speed between them.
  */
 function expectToGrowWith(pageOf: (times: number) => string) {
-  const [page, longer] = [pageOf(5_000), pageOf(20_000)];
-  const limit = 8 * Math.min(timeOf(page), timeOf(page), timeOf(page)) + 20;
-  let time = timeOf(longer);
-  for (let tries = 1; time > limit && tries < 4; tries++) time = Math.min(time, timeOf(longer));
-  expect(time).toBeLessThan(limit);
+  const [page, longer] = [pageOf(2_500), pageOf(20_000)];
+  let [limit, time] = [0, 1];
+  for (let tries = 0; time > limit && tries < 4; tries++)
+    [limit, time] = [16 * bestTimeOf(page) + 20, timeOf(longer)];
+  expect(time).toBeLessThanOrEqual(limit);
 }
 
 describe("webPageFileToText", () => {
@@ -136,6 +139,13 @@ describe("webPageFileToText", () => {
     expectToGrowWith((times) => `<html><body>${piece.repeat(times)}一</body></html>`);
     expectToGrowWith((times) => piece.repeat(times));
     expectToGrowWith((times) => `<html><body>${piece.repeat(times)}></ruby></body></html>`);
+  });
+
+  it("does not look at very many values again for each tag", () => {
+    const [plain, unended] = ['<a b="c">', '<a =">" '].map((tag) =>
+      bestTimeOf(page(tag.repeat(20_000))),
+    );
+    expect(unended).toBeLessThan(30 * plain + 20);
   });
 
   it("takes no longer for its size in a longer book of Aozora's, or a longer word", () => {

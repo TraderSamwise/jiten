@@ -4,8 +4,9 @@ An offline-first Japanese **dictionary**, **ebook reader**, and **study app** bu
 Expo / React Native. One codebase runs on iOS, Android, and the web.
 
 Jiten pairs a fast local dictionary with a vertical-writing ebook reader, tap-to-lookup,
-JLPT-aware furigana, an SRS study system, and kanji learning tools — all working fully
-offline, with optional cloud sync across devices.
+JLPT-aware furigana, an SRS study system, and kanji learning tools. Once the
+dictionary data is downloaded, all of these work offline on a phone, with optional cloud sync
+across devices. Downloading a book and the AI features need a connection.
 
 > **Status:** open-sourced from a working private codebase. It builds and runs, but
 > expect rough edges around first-run setup and the data pipeline. Issues and PRs welcome.
@@ -16,15 +17,16 @@ offline, with optional cloud sync across devices.
   deinflection for conjugated verbs/adjectives and proper-noun (name) lookup.
 - **Ebook reader** — vertical right-to-left (`vertical-rl`) pagination in a WebView,
   interactive furigana, tap-to-lookup, and streaming pagination for long books.
-  Sources: Aozora Bunko (public-domain literature) and `.txt` import.
+  Sources: Aozora Bunko (public-domain literature), `.txt` import, and on iOS web articles
+  shared from the browser.
 - **JLPT-aware furigana** — per-word ruby annotations filtered by the JLPT levels you've
   learned, using a word-level classification of every common JMdict entry.
-- **Study / SRS** — spaced-repetition flashcards (FSRS algorithm) for vocabulary and kanji,
-  with custom lists and review statistics.
+- **Study / SRS** — spaced-repetition flashcards (FSRS or a simpler schedule) for vocabulary
+  and kanji, with custom lists and review statistics.
 - **Kanji tools** — stroke-order, radical search, and your own mnemonic stories.
 - **Mini-games** — typing, connection, and two games built on AI-generated sentences:
   Read in Context (type the reading of a word in a sentence) and Fill in the Blank
-  (choose which of your words completes a sentence).
+  (choose which of your words completes a sentence). These two need an account.
 - **Cloud sync (optional)** — offline-first; when signed in, user data such as lists, cards with
   their progress, books and summaries of practice sessions syncs across devices. Single reviews and
   answers stay on the device. Runs identically with sync disabled.
@@ -87,6 +89,10 @@ Nothing is hardcoded — every secret is read from the environment at runtime.
 | Pronunciation audio (build)                               | A Google Cloud TTS key (`GOOGLE_TTS_API_KEY`)                                                                                                                                                                                                       |
 | Error reporting                                           | A Sentry DSN (`EXPO_PUBLIC_SENTRY_DSN`)                                                                                                                                                                                                             |
 
+Two parts are off unless they are switched on for an account or for everybody: a kanji course
+with the AI mnemonics, and novels from Syosetu. See
+[Flags](docs/ARCHITECTURE.md#flags-libflagsts-storesflagsts).
+
 See [Cloud Sync](docs/ARCHITECTURE.md#cloud-sync) in the architecture doc for the full
 backend design. The `api/` and `server/` directories contain the reference backend
 (Clerk webhooks, per-user Turso provisioning, AI endpoints).
@@ -94,7 +100,7 @@ backend design. The `api/` and `server/` directories contain the reference backe
 ## Project structure
 
 ```
-app/            Expo Router screens (tabs: Dictionary, Lists, Reader, Settings)
+app/            Expo Router screens (tabs: Dictionary, Lists, Reader, Settings; Learn with the course)
 components/     Shared React Native components
 db/             SQLite access, migrations, sync engine, providers
 lib/            Reader model, furigana, lookup, navigation, env, helpers

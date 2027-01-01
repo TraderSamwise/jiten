@@ -143,10 +143,32 @@ function editor(): string | null {
 describe("meeting a frame", () => {
   it("offers the choice before anything is generated", () => {
     view(nothing);
-    expect(screen.getByText("Write it")).toBeTruthy();
+    expect(screen.getByText("Write a story")).toBeTruthy();
     expect(screen.getByText("Generate")).toBeTruthy();
     expect(screen.getByText("Skip for now")).toBeTruthy();
     expect(editor()).toBeNull();
+  });
+
+  it.each([
+    ["with parts", [{ primitiveId: 1, glyph: "見", keyword: "see" }], "the parts"],
+    ["without parts", [], "the shape of the kanji"],
+  ])("says what a story is for, of a kanji %s, until there is one", (_, primitives, what) => {
+    const parts = primitives as unknown as React.ComponentProps<typeof MeetFrame>["primitives"];
+    const page = (canGenerate: boolean, story: string | null) => (
+      <MeetFrame
+        {...{ frame, story, canGenerate, primitives: parts, keyword: null, generation: nothing }}
+        {...{ onGenerate() {}, onSave() {}, onKeep() {}, onSkip() {} }}
+        onKeyword={async () => {}}
+      />
+    );
+    const says = () => screen.queryByText(/^Make up a short story/)?.textContent;
+    // Nobody knows yet whether it has any.
+    const { rerender } = render(page(false, null));
+    expect(says()).toBeUndefined();
+    rerender(page(true, null));
+    expect(says()).toContain(`ties ${what} to “`);
+    rerender(page(true, "a [tree] stands"));
+    expect(says()).toBeUndefined();
   });
 
   it("shows a story it already has, and offers to move on", () => {
@@ -399,7 +421,7 @@ describe("a story landing while the learner is writing their own", () => {
     const { rerender } = render(<MeetFrame {...props(loading)} />);
 
     // They tapped Generate, then opened the editor themselves while it ran.
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     const theirs = editor();
 
     rerender(
@@ -429,7 +451,7 @@ describe("a story landing while the learner is writing their own", () => {
     const { rerender } = render(<MeetFrame {...props(ready)} />);
     fireEvent.click(screen.getByText("Regenerate"));
     fireEvent.click(screen.getByText("Cancel"));
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     const theirs = editor();
     rerender(<MeetFrame {...props({ ...ready, story: "the second", attempt: 2 })} />);
     expect(editor()).toBe(theirs);
@@ -437,7 +459,7 @@ describe("a story landing while the learner is writing their own", () => {
 
   it("shows it when they ask for one after closing their own", () => {
     const { rerender } = render(<MeetFrame {...props(nothing)} />);
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     fireEvent.click(screen.getByText("Cancel"));
     fireEvent.click(screen.getByText("Generate"));
     expect(editor()).toBeNull();
@@ -465,7 +487,7 @@ describe("a story landing while the learner is writing their own", () => {
 });
 
 describe("without the strokes tier", () => {
-  it("waits while the stroke order is still coming, and says so", () => {
+  it("waits while the parts are still coming, and says so", () => {
     render(
       <MeetFrame
         frame={frame}
@@ -481,7 +503,7 @@ describe("without the strokes tier", () => {
         onSkip={() => {}}
       />,
     );
-    expect(screen.getByText("the stroke order is loading…")).toBeTruthy();
+    expect(screen.getByText("its parts are loading…")).toBeTruthy();
     expect(screen.getByText("Generate").closest("button")?.disabled).toBe(true);
   });
 });

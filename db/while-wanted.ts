@@ -3,7 +3,8 @@ import type { SQLiteBindParams, SQLiteDatabase } from "expo-sqlite";
 /**
  * `db` for one search, which fails at its next statement once `isWanted` says no. A browser runs one
  * statement at a time, and a search there has several slow ones. So one that nobody waits for any
- * more makes the next one wait, unless it stops: then its promise is rejected.
+ * more makes the next one wait, unless it stops. What it gives then, mostly an error, is not for
+ * showing.
  */
 export function whileWanted(db: SQLiteDatabase, isWanted: () => boolean): SQLiteDatabase {
   const check = () => {
