@@ -8,11 +8,13 @@ import type { WrappedUserDb } from "./user-db";
 import { isStorageFullError } from "./db-errors";
 import { SENT_BOOK } from "./sync-helpers";
 import {
+  getSyncMeta,
   LETTER_SIZE_KEY,
   NEXT_VERSION,
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
+  SIZES_NOTED_KEY,
   writeForSure,
 } from "./sync-local";
 
@@ -26,32 +28,38 @@ export const saveLetterSize = (db: WrappedUserDb, bookId: string, size: number):
     await setSyncMeta(tx, LETTER_SIZE_KEY + bookId, new Date().toISOString());
   });
 
-/** The books whose new size is to be sent, each with when it was chosen. */
-async function readNewSizes(db: WrappedUserDb): Promise<Map<string, string>> {
-  const rows = await db.getAllAsync<{ id: string; chosenAt: string }>(
-    `SELECT books.id, value AS chosenAt FROM books JOIN sync_meta ON key = ${NOTE} WHERE ${SENT_BOOK}`,
-  );
-  return new Map(rows.map(({ id, chosenAt }) => [id, chosenAt]));
+interface SizedBook {
+  id: string;
+  size: number;
+  updatedAt: string;
+  /** When the size was chosen here, until the cloud has it. */
+  chosenAt: string | null;
 }
+
+/** What is sent of the books. */
+const readBooks = (db: WrappedUserDb, where = "1", args: string[] = []): Promise<SizedBook[]> =>
+  db.getAllAsync<SizedBook>(
+    `SELECT id, font_size AS size, updated_at AS updatedAt, value AS chosenAt
+     FROM books LEFT JOIN sync_meta ON key = ${NOTE} WHERE ${SENT_BOOK} AND (${where})`,
+    args,
+  );
 
 /** Whether a size was chosen here after `at` that the cloud has yet to hear. */
 export const hasNewSize = async (db: WrappedUserDb, at = ""): Promise<boolean> =>
-  [...(await readNewSizes(db)).values()].some((chosenAt) => chosenAt > at);
+  (await readBooks(db, "value > ?", [at])).length > 0;
 
-/** The books that were changed here since `since`. */
-export const booksSince = async (db: WrappedUserDb, since: string): Promise<string[]> => {
-  const query = `SELECT id FROM books WHERE updated_at >= ? AND ${SENT_BOOK}`;
-  return (await db.getAllAsync<{ id: string }>(query, [since])).map(({ id }) => id);
-};
+/** The books that were changed here since `since`, each with its version. */
+export const booksSince = (db: WrappedUserDb, since: string): Promise<SizedBook[]> =>
+  readBooks(db, "updated_at >= ?", [since]);
 
 interface Settling {
   /** The books that this sync sends anyway. */
   toSend: string[];
   /** Whether another device may have sent something that this one has not seen. */
   hasNews: boolean;
-  /** Whether the cloud is an older copy of what it was. */
-  isLost: boolean;
-  /** Takes books from the cloud, where they are newer there. */
+  /** The version that the cloud is known to have of a book. An answer with an older one is late. */
+  versionThere: (id: string) => string | undefined;
+  /** Takes books from the cloud. */
   pull: (ids: string[]) => Promise<unknown>;
 }
 
@@ -62,32 +70,60 @@ interface Settling {
 export async function settleLetterSizes(
   db: WrappedUserDb,
   turso: Client,
-  { toSend, hasNews, isLost, pull }: Settling,
+  { toSend, hasNews, versionThere, pull }: Settling,
 ): Promise<Map<string, string>> {
-  const chosen = await readNewSizes(db);
   // A device without room still sends what it has, and settles this once there is some.
-  const write = (sql: string, args: (string | number)[]) =>
-    db.runAsync(sql, args).catch((err) => {
-      if (!isStorageFullError(err)) throw err;
-    });
-  const asked = hasNews ? [...new Set([...chosen.keys(), ...toSend])] : [];
+  const ifRoom = async (change: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await change();
+      return true;
+    } catch (err) {
+      if (isStorageFullError(err)) return false;
+      throw err;
+    }
+  };
+
+  // Of what an older build or a backup brought, or a cloud that is an older copy by now, nothing
+  // tells which size is the later one. So once, what is here stays, if it is no older.
+  const isFirst = !(await getSyncMeta(db, SIZES_NOTED_KEY));
+  const sent = new Set(toSend);
+  const asked =
+    isFirst || hasNews
+      ? (await readBooks(db)).filter(({ id, chosenAt }) => isFirst || chosenAt || sent.has(id))
+      : [];
   for (let i = 0; i < asked.length; i += PAGE_SIZE) {
-    const ids = asked.slice(i, i + PAGE_SIZE);
+    const books = new Map(asked.slice(i, i + PAGE_SIZE).map((book) => [book.id, book]));
     const { rows } = await turso.execute({
-      sql: `SELECT id, font_size, updated_at FROM books WHERE id IN (${placeholdersFor(ids)})`,
-      args: ids,
+      sql: `SELECT id, font_size, updated_at FROM books WHERE id IN (${placeholdersFor([...books])})`,
+      args: [...books.keys()],
     });
-    await pull(rows.map(({ id }) => String(id)).filter((id) => chosen.has(id)));
-    if (isLost) continue;
-    for (const { id, font_size, updated_at } of rows)
-      await write(
-        `UPDATE books SET font_size = ?
-         WHERE id = ? AND updated_at > ? AND font_size != ? AND NOT ${HAS_NEW_SIZE}`,
-        [font_size, id, updated_at, font_size] as (string | number)[],
-      );
+    const newer: string[] = [];
+    for (const row of rows) {
+      const { id, size, updatedAt, chosenAt } = books.get(String(row.id))!;
+      const [theirSize, theirs] = [Number(row.font_size), String(row.updated_at)];
+      if (theirs > updatedAt) newer.push(id);
+      else if (chosenAt || theirSize === size || theirs < (versionThere(id) ?? "")) continue;
+      else if (isFirst)
+        await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()));
+      else if (theirs < updatedAt)
+        // Dated anew, as the row may be on its way with the other size.
+        await ifRoom(() =>
+          db.runAsync(
+            `UPDATE books SET font_size = ?, updated_at = ${NEXT_VERSION}
+             WHERE id = ? AND NOT ${HAS_NEW_SIZE}`,
+            [theirSize, id],
+          ),
+        );
+    }
+    if (newer.length > 0) await ifRoom(() => pull(newer));
   }
-  for (const id of chosen.keys())
-    await write(`UPDATE books SET updated_at = ${NEXT_VERSION} WHERE id = ?`, [id]);
+  if (isFirst) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
+
+  const chosen = new Map<string, string>();
+  for (const { id, chosenAt } of await readBooks(db, "value IS NOT NULL")) {
+    const date = `UPDATE books SET updated_at = ${NEXT_VERSION} WHERE id = ?`;
+    if (await ifRoom(() => db.runAsync(date, [id]))) chosen.set(id, chosenAt!);
+  }
   return chosen;
 }
 

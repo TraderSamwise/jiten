@@ -2,6 +2,7 @@ import { lengthBeforeBars } from "@tradersamwise/jiten-reader-core";
 import type { ReaderBookRecord, ReaderBookSource } from "@tradersamwise/jiten-reader-react-native";
 import { saveLetterSize } from "@/db/letter-sizes";
 import type { WrappedUserDb } from "@/db/user-db";
+import { startsEdit } from "@/db/web-lock";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 
 /** Until March 2026 a place was the share of the book read, in `scroll_position`. */
@@ -81,7 +82,8 @@ export function createJitenReaderBookSource(
     },
     async savePreferences({ bookId, fontSize }) {
       if (fontSize == null) return;
-      await saveLetterSize(userDb, bookId, fontSize);
+      // Another window refuses the BEGIN, which is not reported as an edit by itself.
+      await startsEdit(saveLetterSize(userDb, bookId, fontSize));
       markDirty();
     },
     async markOpened(bookId) {

@@ -4,6 +4,7 @@ import {
   DATA_OWNER_KEY,
   KNOWN_VERSIONS,
   ROWS_OF,
+  SIZES_NOTED_KEY,
   STORED_KEY,
   writeForSure,
 } from "./sync-local";
@@ -224,9 +225,10 @@ export const resetLocalUserData = (
  * which are older than the sync cursors, and for a cloud that has lost its own.
  */
 export async function takeNothingAsSent(tx: WrappedUserDb) {
-  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?)", [
+  await tx.runAsync("DELETE FROM sync_meta WHERE key IN ('last_seen_push_version', ?, ?, ?)", [
     COMPARED_AT_KEY,
     SENT_UNTIL_KEY,
+    SIZES_NOTED_KEY,
   ]);
   await tx.runAsync(
     // Before even the epoch, which older builds gave to notes with no date.

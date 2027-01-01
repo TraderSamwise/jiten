@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { setBookSaved } from "@/lib/saved-books";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
@@ -45,6 +46,11 @@ async function expectAll(book: { place: number; size: number }, ...dbs: Db[]) {
   const query = "SELECT char_offset AS place, font_size AS size FROM books WHERE id = 'b'";
   expect(server.prepare(query).get()).toEqual(book);
 }
+const addNote = (db: Db) =>
+  db.runAsync(
+    "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'cat', ?)",
+    [new Date().toISOString()],
+  );
 /** One whose next push never gets there. */
 function cutOff(): Client {
   const turso = connect(server);
@@ -185,7 +191,95 @@ describe("a letter size", () => {
     expect(sizeThere.get()).toBe(30);
   });
 
-  it("survives a cloud that is put back to an older copy", async () => {
+  it.each([
+    ["", false],
+    [", also if the first upload after it breaks off", true],
+  ])("survives a cloud that is put back to an older copy%s", async (_, breaksOff) => {
+    const older = server.serialize();
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await readTo(tablet, 5);
+    await syncAll(tablet);
+    server = createSyncServer(Date.now, older);
+    if (breaksOff) expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it.each([true, false])(
+    "from an older build, not sent yet, is kept; news: %s",
+    async (hasNews) => {
+      await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+      pass();
+      await tablet.runAsync("UPDATE books SET font_size = 26, updated_at = ?", [
+        new Date().toISOString(),
+      ]);
+      if (hasNews) {
+        await addNote(phone);
+        await syncAll(phone);
+      }
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place: 0, size: 26 }, phone, tablet);
+    },
+  );
+
+  it.each([
+    ["no place after the cloud's", false],
+    ["a newer place", true],
+  ])("in a backup from before it was sent is kept, with %s", async (_, hasRead) => {
+    if (hasRead) await readTo(tablet, 5);
+    await choose(tablet, 26);
+    const { tables } = await attemptBackup(tablet);
+    tablet = await addDevice();
+    await importBackup(tablet, JSON.stringify({ version: 1, tables }));
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: hasRead ? 5 : 0, size: 26 }, phone, tablet);
+  });
+
+  it("is the same everywhere if a place with an older one arrives late", async () => {
+    await readTo(tablet, 5);
+    const real = connect(server);
+    let arrive = async () => {};
+    const late = Object.assign(Object.create(real), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        arrive = async () => void (await real.migrate(statements));
+        throw new TypeError("Network request timed out");
+      },
+    });
+    expect(await syncOn(tablet, late)).toMatchObject({ ok: false });
+    await choose(phone, 26);
+    await syncAll(phone);
+    const next = Object.assign(Object.create(real), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        await arrive();
+        return real.migrate(statements);
+      },
+    });
+    expect(await syncOn(tablet, next)).toMatchObject({ ok: true });
+    await syncAll(phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("is not taken back by an answer from a copy of the cloud that lags behind", async () => {
+    const older = connect(createSyncServer(Date.now, server.serialize()));
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await addNote(phone);
+    await syncAll(phone);
+    await readTo(tablet, 5);
+    const turso = connect(server);
+    const lagging = Object.assign(Object.create(turso), {
+      execute: async (statement: { sql?: string }) =>
+        (/font_size, updated_at/.test(statement.sql ?? "") ? older : turso).execute(
+          statement as Parameters<Client["execute"]>[0],
+        ),
+    });
+    expect(await syncOn(tablet, lagging, true)).toMatchObject({ ok: true });
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("survives a cloud that lost its notes too", async () => {
     const older = server.prepare("SELECT * FROM books").get() as Record<string, unknown>;
     const notes = server.prepare("SELECT * FROM sync_meta").all() as { key: string }[];
     await choose(tablet, 26);
@@ -215,21 +309,22 @@ describe("a letter size", () => {
   });
 
   it("waits for room on a device that has none, which still sends the rest", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
     await choose(tablet, 26);
-    await tablet.runAsync(
-      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'cat', ?)",
-      [new Date().toISOString()],
-    );
-    const run = tablet.runAsync;
-    const full = vi.spyOn(tablet, "runAsync").mockImplementation(async (sql, params) => {
-      if (/^\s*UPDATE books/.test(sql)) throw new Error("database or disk is full");
-      return run.call(tablet, sql, params);
+    await addNote(tablet);
+    type Own = Parameters<Parameters<Db["alone"]>[0]>[0];
+    const withoutRoom = (db: Own): Own => ({
+      ...db,
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+      alone: (work) => db.alone((own) => work(withoutRoom(own))),
     });
-    await syncAll(tablet);
+    await syncOn(withoutRoom(tablet) as Db, connect(server), true);
     expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
-    full.mockRestore();
     await syncAll(tablet, phone);
-    await expectAll({ place: 0, size: 26 }, phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
   });
 
   it("costs no question to the cloud while only this device has sent something", async () => {

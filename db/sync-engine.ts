@@ -820,9 +820,14 @@ export async function sync(
     const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
     const books = MUTABLE_TABLES.find(({ name }) => name === "books")!;
     const sizes = await settleLetterSizes(localDb, turso, {
-      toSend: [...(push.get("books") ?? []), ...(await booksSince(localDb, since))],
+      toSend: [
+        ...(push.get("books") ?? []),
+        ...(await booksSince(localDb, since))
+          .filter(({ id, updatedAt }) => run.known.get(nameOf(books, id)) !== updatedAt)
+          .map(({ id }) => id),
+      ],
       hasNews: (await getSyncMeta(localDb, COMPARED_VERSION_KEY)) !== String(version),
-      isLost,
+      versionThere: (id) => run.known.get(nameOf(books, id)),
       pull: (ids) => pullRows(run, books, ids),
     });
     push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
