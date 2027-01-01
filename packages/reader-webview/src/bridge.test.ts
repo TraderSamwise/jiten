@@ -57,7 +57,7 @@ describe("what the page reports about its slice", () => {
     applyHighlight(0, 2);
     expect(painted()).toBe("四五");
     const html = "<p><ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>と</p>";
-    receive({ type: "setPrevContent", html, charCount: 4, endChar: 100, pieceStarts: [96] });
+    receive({ type: "setPrevContent", html, charCount: 4, endChar: 100 });
     receive({
       type: "setBookmarkHighlights",
       version: "1",
@@ -114,7 +114,6 @@ describe("what the page reports about its slice", () => {
       html: "<p>零零零</p>",
       charCount: 3,
       endChar: 100,
-      pieceStarts: [97],
     });
     expect(reports("pageRendered").at(-1)).toMatchObject({ sliceId: 1, lastCharOffset: 109 });
     expect(reports("backPrefetchDone")).toEqual([{ type: "backPrefetchDone", sliceId: 1 }]);
@@ -132,7 +131,6 @@ describe("what the page reports about its slice", () => {
       html: "<p>零零零</p>",
       charCount: 3,
       endChar: 100,
-      pieceStarts: [97],
     });
     receive({
       type: "setNextContent",
@@ -152,7 +150,6 @@ describe("what the page reports about its slice", () => {
       html: "<p>零零零</p>",
       charCount: 3,
       endChar: 100,
-      pieceStarts: [97],
     });
     applyHighlight(0, 2);
     expect(painted()).toBe("五六");
@@ -181,7 +178,6 @@ describe("what the page reports about its slice", () => {
       html: "<p>零零零</p>",
       charCount: 3,
       endChar: 100,
-      pieceStarts: [97],
     });
     receive({ type: "setBookmarkHighlights", version: "1", runs: [] });
     expect(painted()).toBe("五六");
