@@ -18,6 +18,7 @@ import { AnnouncedText } from "@/components/ui/announced-text";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
+import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -868,9 +869,10 @@ export function DictionaryPopup({
               <ActivityIndicator size="large" />
             </View>
           ) : (
-            <Text className="text-center text-muted-foreground py-8">
-              {emptyLookupMessage(query)}
-            </Text>
+            <View className="py-8">
+              <Text className="text-center text-muted-foreground">{emptyLookupMessage(query)}</Text>
+              <SmallDictionaryNote />
+            </View>
           )}
         </>
       );

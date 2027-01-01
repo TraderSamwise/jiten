@@ -2179,7 +2179,7 @@ The mini DB contains:
 
 On first install, users download only the mini DB (~31MB; the compressed sizes in the manifest are not what is fetched). The full dictionary downloads as the first background task. Once the full DB is ready, the provider swaps it in atomically (open new → swap refs) and marks it via `dict-db-full` in AsyncStorage. If the download is interrupted (app close, network drop), it retries on next app foreground via the visibility handler.
 
-Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`.
+Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`. Where a search or a tap in the reader finds nothing, `SmallDictionaryNote` says below it that only the most common words are here, and what the full dictionary waits for.
 
 #### Two-tier versioning
 

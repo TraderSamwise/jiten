@@ -13,6 +13,7 @@ import { KanjiCard } from "@/components/KanjiCard";
 import { NameCard } from "@/components/NameCard";
 import { CounterCard } from "@/components/CounterCard";
 import { DataNotReady } from "@/components/DataNotReady";
+import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { LoadFailed } from "@/components/LoadFailed";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useTextParams } from "@/hooks/useTextParams";
@@ -616,6 +617,7 @@ export default function SearchScreen() {
           ) : query.trim() && !isSearching ? (
             <View className="items-center pt-10">
               <Text className="text-muted-foreground">No results found</Text>
+              <SmallDictionaryNote />
             </View>
           ) : !query.trim() ? (
             <View>

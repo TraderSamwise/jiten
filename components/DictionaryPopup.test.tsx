@@ -38,6 +38,7 @@ vi.mock("@/components/EntrySummary", () => ({
   EntrySummary: ({ inlineMeta }: { inlineMeta?: React.ReactNode }) => inlineMeta ?? null,
 }));
 vi.mock("@/components/BookmarkPopover", () => ({ BookmarkPopover: box }));
+vi.mock("@/components/SmallDictionaryNote", () => ({ SmallDictionaryNote: box }));
 vi.mock("@/lib/icons", () => ({ Bookmark: box, ChevronLeft: box, ChevronRight: box, X: box }));
 vi.mock("@/stores/bookmarks", () => ({ useBookmarkStore: () => new Set() }));
 vi.mock("@/hooks/useQuickBookmark", () => ({ useQuickBookmark: () => ({}) }));
