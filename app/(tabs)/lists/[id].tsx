@@ -898,7 +898,7 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : missingCount > 0
+                  : totalCount > 0
                     ? ""
                     : "This list is empty.\nSearch for words and add them here."}
               </Text>

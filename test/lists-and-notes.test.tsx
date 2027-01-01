@@ -635,6 +635,7 @@ describe("the list page", () => {
     await h.userDb.runAsync("UPDATE list_entries SET entry_id = 9 WHERE entry_id = 3");
     let answer!: () => void;
     h.counting = new Promise((resolve, reject) => (answer = () => (err ? reject(err) : resolve())));
+    h.counting.catch(() => {}); // It can fail before the page asks.
     h.lastSyncAt = later();
     page.rerender(<ListDetailScreen />);
     // The count comes a moment after the rows.
@@ -642,6 +643,18 @@ describe("the list page", () => {
     answer();
     await waitFor(() => expect(screen.queryByText(/not in the dictionary/)).toBeNull());
     warn.mockRestore();
+  });
+
+  it("does not call a list empty of whose words it can show none, nor while it counts them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.dictDb = { missing: 1 };
+    h.counting = Promise.reject(new Error("disk I/O error"));
+    h.counting.catch(() => {});
+    await open(1, 0);
+    await settle();
+    expect(screen.getByPlaceholderText("Search 1 word...")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("This list is empty");
+    vi.mocked(console.warn).mockRestore();
   });
 
   it("keeps the rows that were loading as the full dictionary came", async () => {
