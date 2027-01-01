@@ -441,8 +441,12 @@ a possessive by rule, and some 150 words with irregular forms by a table. They a
 and count nine tenths of it where they are a whole meaning. So a word of its own stays first, such as
 "left" 左, "saw" 鋸 and "thinking" 考え, unless its entry is rare or that is one of its later meanings.
 
+A past or an -ing form is one of a verb. So for "looked" only "to look" is a whole meaning, 見る, and the noun
+"look" is not. A noun that する makes a verb of is one all the same: "studied" gives 勉強, "study".
+
 Words in -er and -est, and "more", "better", "worst" and the like, count as a form only if no entry has the
-word itself as a whole meaning. "cheaper" gives 安い, "letter" and "more" stay as they are.
+word itself as a whole meaning, and then only of adjectives. "cheaper" gives 安い; "letter", "more" and
+"snapper" stay as they are.
 
 In a phrase the first word is taken by its base form, as before, now also by the table: "went home" 帰る.
 
@@ -452,7 +456,7 @@ Right word first, and within the first five, in %, with `yarn sweep:search`:
 
 | Queries                      |    n | 23 before  | 23 after   | 33 before  | 33 after   |
 | ---------------------------- | ---: | ---------- | ---------- | ---------- | ---------- |
-| Inflected verb               |   62 | 8.1, 16.1  | 72.6, 91.9 | 9.7, 21.0  | 85.5, 95.2 |
+| Inflected verb               |   62 | 8.1, 16.1  | 75.8, 95.2 | 9.7, 21.0  | 85.5, 96.8 |
 | Plural or compared           |   32 | 34.4, 40.6 | 71.9, 93.8 | 34.4, 40.6 | 71.9, 93.8 |
 | More than one word           |   85 | 70.6, 88.2 | 70.6, 88.2 | 71.8, 88.2 | 71.8, 88.2 |
 | Usual verbs                  |   80 | 81.3, 96.3 | 81.3, 96.3 | 87.5, 96.3 | 87.5, 96.3 |
@@ -463,34 +467,55 @@ Right word first, and within the first five, in %, with `yarn sweep:search`:
 | N3, one word                 | 2057 | 93.5, 98.3 | 93.5, 98.1 | 92.0, 97.5 | 92.0, 97.3 |
 | N5 to N3, two or three words | 1367 | no change  | no change  | no change  | no change  |
 
-Queries in Japanese and romaji do not change.
+Queries in Japanese do not change. Of the romaji of common words six are an English form as well, and the word
+is further down with dictionary 33: "made" まで from first to fourth, "ate" 当て and "ran" 欄 to 13th, "men" 面
+from fifth to 16th, "chosen" 緒戦 to 11th and "shaken" 車検 to 25th. "are" is no form of "be" here, as it is あれ.
+
+The rule for verbs was measured on a wider set as well: each third past and -ing form of the verbs and する
+nouns of N5 to N3, right word first and within the first five, dictionary 33:
+
+| Form                 |   n | Before | Base form as noun or verb | Only as verb | And nouns with する |
+| -------------------- | --: | ------ | ------------------------- | ------------ | ------------------- |
+| Past, of a verb      | 104 | 3, 18  | 88, 96                    | 98, 101      | 97, 100             |
+| Past, of a する noun |  39 | 1, 12  | 31, 36                    | 0, 5         | 32, 36              |
+| -ing, of a verb      |  91 | 1, 8   | 50, 67                    |              | 53, 70              |
+| -ing, of a する noun |  42 | 1, 7   | 24, 36                    |              | 28, 37              |
 
 ### Time
 
 Processor time of a whole search in English on a desktop, which was busy with other work, so only the
-comparison is exact. In the middle 30 to 34 ms before and 19 to 20 ms after, with either dictionary. The step
+comparison is exact. In the middle 30 to 34 ms before and 18 to 20 ms after, with either dictionary. The step
 for the base forms is more work, but the meanings of all matches now come with one query instead of one
 for each entry. One search in twenty takes over 80 ms, before 150, and the longest 0.8 s: "i" and "one's
 heart's content", which begin or hold words that stand in very many meanings. "go" took 50 to 260 ms, before 90 to 390. In Japanese and romaji most take 1 to 10 ms. Nothing was measured on a phone.
+
+Without full-text search, as in a browser, each base form is one more pass over all meanings. In Node, the
+fastest of five runs: "ate" took 250 ms before and 390 after, still less than "eat" itself with 890. "went
+home" took 1.1 s before and after, as the phrase with "go" was looked for already. A browser itself was not measured.
 
 ### Accepted losses
 
 - **N3 words that are the plural itself,** in both dictionaries: "trees" no longer has 木々 among the first five but
   木 first, "mountains" has 山 and not 山々, and "tens" has 十 and not 何十. "appearing" has 現れる and not 様.
   These four are the whole loss at N3.
-- **"looked"** begins with the nouns of "look", 一見 and 一覧. 見る was third and is twentieth.
 - **"words"** with dictionary 23 has 言, 語 and 単語 before 言葉.
-- **"timing"** with dictionary 23 begins with 時間, before it was 来る. タイミング is still cut off.
+- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
+- **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
+  倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
 
 ### Not mended
 
-- "called", "talking" and "looked" find the noun first, as "call", "talk" and "look" do.
-- "leaves" gives 出る, from "leave", before 葉. Which one is meant cannot be seen from the word.
+- "looked" begins with 一見 and 一覧, which are nouns with する, and 見る is fourth. Before it was third with
+  dictionary 33 and tenth with 23. "called" begins with と言う.
+- "leaves" gives 出る, from "leave". 葉 is the 19th word, with dictionary 23 the 15th. Which one is meant cannot
+  be seen from the word.
 
 ### Tried and rejected
 
-- **Less than nine tenths for a base form.** With 0.65 "mountains" begins with 山岳 and "words" with 言葉, and 木々 is fourth, but
-  12 of the 62 inflected verbs lose their first place, among them "ate", "ran", "lost" and "paid". With 0.8
-  only "trees" changes: 木々 comes back among the first five.
+- **Only "to look" for "looked", without the nouns of する:** "studied" had 勉強 fourth, and of 39 past forms of する
+  nouns none had its noun first any more, before 31.
+- **Less than nine tenths for a base form.** 0.8 changes nothing but "trees", where 木々 comes back among the
+  first five. With 0.7, of the words in a sample that are themselves a meaning 13 more are first, such as plurals,
+  but of the past and -ing forms of verbs 11 fewer.
 - **"more" as a form of "many" and "much",** without looking whether it is a meaning itself: もっと fell from
   second to eleventh.

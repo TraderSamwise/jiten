@@ -437,8 +437,20 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["women", "女"],
       ["went home", "帰る"],
       ["cheaper", "安い"],
+      ["studied", "勉強"],
+      ["talking", "話す"],
+      ["cats", "猫"],
+      ["added", "足す"],
     ])("'%s' → %s, by its base form", async (query, kanji) => {
       expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test("'looked' → 見る within five, before the nouns for a look", async () => {
+      expectContainsKanji((await searchDictionary(db, "looked")).slice(0, 5), "見る");
+    });
+
+    test("'are' → あれ, which is how it is written in romaji", async () => {
+      expectFirstKana(await searchDictionary(db, "are"), "あれ");
     });
 
     test.each([

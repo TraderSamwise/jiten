@@ -5,7 +5,7 @@
  *   yarn sweep:search --out before.json [--dictionary <file>] [--no-fts] [--every 10]
  *   yarn sweep:search --diff before.json after.json
  *
- * `--no-fts` is the search of the web app, which takes ten times as long. Needs the built
+ * `--no-fts` is the search of the web app, which takes many times as long. Needs the built
  * dictionaries, so this is a local gate and does not run in CI. Read every line of the diff:
  * for N5 to N3 only the word itself counts as right, and often another one is as good.
  */

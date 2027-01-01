@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { baseForms, comparedForms } from "./english-forms";
+import { baseForms, comparedForms, isFormOfVerb } from "./english-forms";
 
 test.each([
   ["ate", "eat"],
@@ -13,11 +13,18 @@ test.each([
   ["agreed", "agree"],
   ["studied", "study"],
   ["died", "die"],
+  ["freed", "free"],
+  ["added", "add"],
+  ["purring", "purr"],
+  ["overslept", "oversleep"],
+  ["misunderstood", "misunderstand"],
   ["lying", "lie"],
   ["women", "woman"],
   ["cats", "cat"],
   ["watches", "watch"],
   ["shoes", "shoe"],
+  ["potatoes", "potato"],
+  ["calves", "calf"],
   ["cities", "city"],
   ["teacher's", "teacher"],
   ["children's", "child"],
@@ -26,10 +33,25 @@ test.each([
 });
 
 test("a form of two words is given for both", () => {
-  expect(baseForms("leaves")).toEqual(["leave", "leaf"]);
+  expect(baseForms("leaves")).toEqual(["leaf", "leave"]);
 });
 
 test.each([
+  ["added", "ad"],
+  ["toes", "to"],
+])("%s is no form of %s", (word, other) => {
+  expect(baseForms(word)).not.toContain(other);
+});
+
+test("what is a form of a verb", () => {
+  const words = ["looked", "saw", "looking", "underwent", "cats", "women", "look", "went home"];
+  expect(words.filter(isFormOfVerb)).toEqual(["looked", "saw", "looking", "underwent"]);
+});
+
+test.each([
+  "being",
+  "herring",
+  "are",
   "eat",
   "bus",
   "glass",
@@ -57,5 +79,5 @@ test.each([
 });
 
 test("short words in -er and -est compare nothing", () => {
-  expect(["her", "over", "test", "west"].flatMap(comparedForms)).toEqual([]);
+  expect(["her", "over", "test", "west", "less"].flatMap(comparedForms)).toEqual([]);
 });

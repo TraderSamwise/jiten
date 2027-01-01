@@ -8,7 +8,7 @@ import {
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
 import { columnsOf } from "./dictionary-columns";
-import { baseForms, comparedForms } from "./english-forms";
+import { baseForms, comparedForms, isFormOfVerb } from "./english-forms";
 import type {
   DictEntry,
   DictKanji,
@@ -761,6 +761,22 @@ function basesFor([query, ...forms]: string[], asTyped: ScoredEntry[]): string[]
   return forms.length > 0 || asTyped.some((r) => r.isWhole) ? forms : comparedForms(query);
 }
 
+/** Only an adjective can be compared: "snapper" is not snap. */
+async function wordsForBases(
+  db: SQLite.SQLiteDatabase,
+  rows: GlossMatch[],
+  [, ...forms]: string[],
+): Promise<GlossMatch[]> {
+  if (forms.length > 0) return rows;
+  const adjectives = await db.getAllAsync<{ entry_id: number }>(
+    `SELECT DISTINCT entry_id FROM senses
+     WHERE entry_id IN (SELECT value FROM json_each(?)) AND part_of_speech LIKE '["adj-%'`,
+    [JSON.stringify(rows.map((row) => row.entry_id))],
+  );
+  const ids = new Set(adjectives.map((row) => row.entry_id));
+  return rows.filter((row) => ids.has(row.entry_id));
+}
+
 async function searchEnglishFts(
   db: SQLite.SQLiteDatabase,
   input: string,
@@ -789,7 +805,8 @@ async function searchEnglishFts(
   const bases = basesFor(variants, tier0);
   if (bases.length > 0) {
     const baseRows = await matchFts(db, bases.map((w) => `"${w}"`).join(" OR "), limit * 2, list);
-    for (const r of await applyGlossBonus(db, unseen(baseRows), [variants[0], ...bases], 1500)) {
+    const rows = await wordsForBases(db, unseen(baseRows), variants);
+    for (const r of await applyGlossBonus(db, rows, [variants[0], ...bases], 1500)) {
       seenIds.add(r.entryId);
       allResults.push(r);
     }
@@ -953,7 +970,8 @@ async function searchEnglishLike(
   const bases = basesFor(variants, tier0);
   for (const base of bases) {
     const baseRows = await matchGlob(base, WORD_EDGE, limit * 2);
-    for (const r of await applyGlossBonus(db, unseen(baseRows), [variants[0], ...bases], 1500)) {
+    const rows = await wordsForBases(db, unseen(baseRows), variants);
+    for (const r of await applyGlossBonus(db, rows, [variants[0], ...bases], 1500)) {
       seenIds.add(r.entryId);
       allResults.push(r);
     }
@@ -1068,8 +1086,11 @@ async function applyGlossBonus(
 ): Promise<ScoredEntry[]> {
   const lowerSyns = synonyms?.map((s) => s.toLowerCase());
   const results: ScoredEntry[] = [];
+  const [query, ...forms] = variants;
+  // "looked" is not the noun "look", but "studied" is a noun that する makes a verb of.
+  const asVerb = isFormOfVerb(query) ? [query, ...forms.map((verb) => `to ${verb}`)] : variants;
 
-  const glosses = await glossesOf(
+  const senses = await sensesOf(
     db,
     rows.map((r) => r.entry_id),
   );
@@ -1077,9 +1098,9 @@ async function applyGlossBonus(
     let bonus = 0;
     let matchedGloss: string | null = null;
     let isWhole = false;
-    const senses = glosses.get(r.entry_id) ?? [];
-    for (let si = 0; si < senses.length; si++) {
-      const result = computeGlossBonus(senses[si], variants, si, !!r.common, lowerSyns);
+    for (const [si, { glosses, part_of_speech }] of senses.get(r.entry_id)!.entries()) {
+      const phrases = part_of_speech?.includes('"vs"') ? variants : asVerb;
+      const result = computeGlossBonus(glosses, phrases, si, !!r.common, lowerSyns);
       isWhole ||= result.isWhole;
       if (result.score > bonus) {
         bonus = result.score;
@@ -1097,20 +1118,26 @@ async function applyGlossBonus(
   return results;
 }
 
-/** The stored meanings of each entry, by sense. One query, as each has its cost on a phone. */
-async function glossesOf(
+interface StoredSense {
+  entry_id: number;
+  glosses: string;
+  part_of_speech: string | null;
+}
+
+/** The meanings of each entry as stored. One query, as each has its cost on a phone. */
+async function sensesOf(
   db: SQLite.SQLiteDatabase,
   entryIds: number[],
-): Promise<Map<number, string[]>> {
-  const glosses = new Map<number, string[]>(entryIds.map((id) => [id, []]));
-  if (entryIds.length === 0) return glosses;
-  const rows = await db.getAllAsync<{ entry_id: number; glosses: string }>(
-    `SELECT entry_id, glosses FROM senses
+): Promise<Map<number, StoredSense[]>> {
+  const senses = new Map<number, StoredSense[]>(entryIds.map((id) => [id, []]));
+  if (entryIds.length === 0) return senses;
+  const rows = await db.getAllAsync<StoredSense>(
+    `SELECT entry_id, glosses, part_of_speech FROM senses
      WHERE entry_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
     [JSON.stringify(entryIds)],
   );
-  for (const row of rows) glosses.get(row.entry_id)!.push(row.glosses);
-  return glosses;
+  for (const row of rows) senses.get(row.entry_id)!.push(row);
+  return senses;
 }
 
 async function searchEnglish(

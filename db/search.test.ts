@@ -996,27 +996,33 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
   };
 
   beforeEach(() => {
-    const words: [string, string][] = [
+    const words: [string, string, string[]?][] = [
       ["食べる", "to eat"],
       ["出る", "to leave"],
       ["左", "left"],
       ["左側", "left side"],
       ["猫", "cat"],
       ["女", "woman"],
-      ["安い", "cheap"],
+      ["安い", "cheap", ["adj-i"]],
       ["安物", "cheaper article"],
       ["手紙", "letter"],
       ["任せる", "to let"],
       ["仮に", "supposing one ate"],
       ["もっと", "more"],
       ["多い", "many"],
+      ["一見", "look"],
+      ["見る", "to look"],
+      ["習う", "to study"],
+      ["勉強", "study", ["n", "vs"]],
+      ["スナップ", "snap"],
+      ["鯛", "red snapper"],
     ];
-    words.forEach(([kanji, gloss], i) =>
+    words.forEach(([kanji, gloss, pos = ["n"]], i) =>
       addWord(raw, 6000000 + i, {
         kanji,
         kana: `か${i}`,
         romaji: `ka${i}`,
-        pos: ["n"],
+        pos,
         glosses: [gloss],
       }),
     );
@@ -1037,5 +1043,18 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
   test("a comparison that is a meaning itself stays one, as does what only looks like it", async () => {
     expect(await search("more")).toEqual(["もっと"]);
     expect(await search("letter")).toEqual(["手紙"]);
+  });
+
+  test("only an adjective is compared", async () => {
+    expect(await search("snapper")).toEqual(["鯛"]);
+  });
+
+  test.each(["looked", "looking"])("%s is the verb before the noun", async (query) => {
+    expect(await search(query)).toEqual(["見る", "一見"]);
+  });
+
+  test("studied is as much a noun that する makes a verb of", async () => {
+    const scores = (await search("studied")).sort();
+    expect(scores).toEqual(["勉強", "習う"].sort());
   });
 });
