@@ -42,6 +42,27 @@ export async function readPart<T extends object>(
   }
 }
 
+/**
+ * Reads also what is left of a file that was cut off, which is shorter than its first page says.
+ * SQLite reads nothing of it unless `writable_schema` is on. So nothing else may write meanwhile.
+ */
+export async function withShortFile<T>(
+  db: WrappedUserDb,
+  work: (db: WrappedUserDb) => Promise<T>,
+): Promise<T> {
+  if ((await readPart(db, "SELECT name FROM sqlite_master", 1)).isWhole) return work(db);
+  const set = (value: string) =>
+    db
+      .runAsync(`PRAGMA writable_schema = ${value}`)
+      .catch((err) => console.warn("[Recovery] The file stays unreadable:", String(err)));
+  await set("ON");
+  try {
+    return await work(db);
+  } finally {
+    await set("RESET"); // Off alone leaves the connection as if there were no tables.
+  }
+}
+
 export interface Reading {
   read: number;
   /** How many rows cannot be read. Null if there are some, and nothing tells how many. */

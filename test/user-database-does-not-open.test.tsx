@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
 /** A user database that does not open: on a phone, and in a browser where another tab keeps it. */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type Database from "better-sqlite3";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +40,7 @@ vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: h.notifyDbErr
 vi.stubGlobal("React", React);
 
 import { recovery } from "@/db/phone-recovery";
+import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { File, files } from "../__mocks__/expo-file-system";
 import * as phone from "@/db/user-provider.native";
@@ -124,6 +130,31 @@ describe("on a phone", () => {
     expect(screen.getByText("Back Up Data")).toBeTruthy();
     // Three tries that are closed, and the connection of this screen.
     expect([h.open.mock.calls.length, connections]).toEqual([4, 1]);
+  });
+
+  it("can back up what is left of a file that was cut off", async () => {
+    // By SQLite as the phones have it, which the app's library for the cloud brings along.
+    const Libsql = createRequire(require.resolve("@libsql/client"))("libsql") as typeof Database;
+    const folder = mkdtempSync(path.join(tmpdir(), "cut-off-"));
+    const raw = createMigratedDb();
+    raw.exec(`PRAGMA user_version = ${USER_DB_MIGRATIONS.length};
+      INSERT INTO sync_meta (key, value) VALUES ('last_sync_completed_at', '2020-01-01T00:00:00.000Z');
+      INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'My list', '', '');
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+        INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+          SELECT i, i, 'flashcard', 1, '' FROM n`);
+    const file = path.join(folder, "user.db");
+    writeFileSync(file, raw.serialize().subarray(0, -5 * 4096));
+    h.open.mockImplementation(() => likeOpSqlite(new Libsql(file)));
+    show(phone);
+    await after(3000);
+    fireEvent.click(screen.getByText("Back Up Data"));
+    await after(1000);
+    expect(screen.getByText(/Backed up 14 tables/).textContent).toMatch(
+      /Could not be read: [\d,]+ of 3,000 answers\./,
+    );
+    cleanup();
+    rmSync(folder, { recursive: true });
   });
 
   const reset = async () => {

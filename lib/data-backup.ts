@@ -15,7 +15,7 @@ import {
   UnreadableBackupError,
 } from "./backup-reader";
 import { countInWords, wordOf } from "./doubled-words";
-import { readAroundDamage, readPart } from "./read-around-damage";
+import { readAroundDamage, readPart, withShortFile } from "./read-around-damage";
 import { IS_SPARE_CARD, type PlacedWord, putInOrder } from "./list-order";
 import { isCourseList } from "./list-scope";
 import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
@@ -467,23 +467,9 @@ async function readBookTexts(
 const columnsOf = (query: string) =>
   query.slice("SELECT ".length, query.indexOf(" FROM ")).split(", ");
 
-/**
- * The same from a file that was cut off, which is shorter than its first page says. SQLite reads
- * nothing of it unless `writable_schema` is on. Only under `alone()`, as nothing else may write then.
- */
-export async function rescueBackup(own: WrappedUserDb): Promise<BackupResult> {
-  if ((await readPart(own, "SELECT name FROM sqlite_master", 1)).isWhole) return attemptBackup(own);
-  const set = (value: string) =>
-    own
-      .runAsync(`PRAGMA writable_schema = ${value}`)
-      .catch((err) => console.warn("[Recovery] The file stays unreadable:", String(err)));
-  await set("ON");
-  try {
-    return await attemptBackup(own);
-  } finally {
-    await set("RESET"); // Off alone leaves the connection as if there were no tables.
-  }
-}
+/** The same from a file that was cut off. Only under `alone()`, as nothing else may write then. */
+export const rescueBackup = (own: WrappedUserDb): Promise<BackupResult> =>
+  withShortFile(own, attemptBackup);
 
 /** All that can be read of the user's tables. */
 export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {

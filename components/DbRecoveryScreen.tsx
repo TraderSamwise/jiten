@@ -9,6 +9,7 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
+import { withShortFile } from "@/lib/read-around-damage";
 import { withLimit } from "@/lib/with-limit";
 import { type BackupResult, describeUnread, nothingRead, rescueBackup } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
@@ -109,8 +110,10 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
 
   const readLastSync = async () => {
     // Alone, as a read that fails must not reload the page.
-    const at = await recoveryDb?.alone(async (db) =>
-      (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+    const at = await recoveryDb?.alone((own) =>
+      withShortFile(own, async (db) =>
+        (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+      ),
     );
     if (isShown.current) setLastSync(at && formatTimeAgo(new Date(at)));
   };
