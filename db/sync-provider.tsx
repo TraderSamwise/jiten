@@ -85,9 +85,10 @@ interface SyncContextType {
   /**
    * Remove all that the cloud has of this account, for good. Throws if some of it may be left.
    * Call it inside `withoutSync()`. After a pause (`endSyncPause()` ends it) the next sync sends
-   * this device's data again, if the account still exists by then.
+   * this device's data again, if the account still exists by then. False if the cloud is
+   * not available at the moment: what it still has then goes once the account is deleted.
    */
-  clearCloud: () => Promise<void>;
+  clearCloud: () => Promise<boolean>;
   isSilentSync: boolean;
   tursoClient: Client | null;
   needsReconciliation: boolean;
@@ -191,7 +192,7 @@ const SyncContext = createContext<SyncContextType>({
   syncWithChoice: async () => {},
   replaceWithCloud: async () => {},
   withoutSync: (task) => task(),
-  clearCloud: async () => {},
+  clearCloud: async () => true,
   isSilentSync: false,
   tursoClient: null,
   needsReconciliation: false,
@@ -301,7 +302,7 @@ export function SyncProvider({
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const [tursoClient, setTursoClient] = useState<Client | null>(null);
-  /** Counts how often the cloud was told to remove all, whether or not that is known to work. */
+  /** Raised by each try to remove all from the cloud, whether or not it was told or that worked. */
   const clearingsRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
@@ -671,34 +672,47 @@ export function SyncProvider({
     [userDb, reconciled, withoutSync, requireCloud],
   );
 
+  const endBackoff = useCallback(() => {
+    if (userDb && backoffRef.current) noteBackoff(userDb, null).catch(() => {});
+    backoffRef.current = null;
+  }, [userDb]);
+
   const clearCloud = useCallback(async () => {
     if (!isRealUser) throw new Error("This app does not sync, so it cannot clear the cloud.");
     if (!userDb || !reconciled)
       throw new Error("The data on this device is not ready for this account yet.");
-    const turso = await withLimit(connect(true), CONNECT_LIMIT_MS).catch((err) => {
-      if (err instanceof NoDatabaseYetError) return null;
-      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
-    });
-    if (turso) await requireCloud();
     // First, or the device would go on as if the cloud had it all, should the app end now.
     const noteCleared = () =>
       writeForSure(userDb, async (tx) => {
         await takeNothingAsSent(tx);
         await pauseSync(tx);
         clearingsRef.current += 1;
-        // The cloud lacks everything from now on, whether or not something is changed here.
+        // The cloud may lack everything from now on, whether or not something is changed here.
         retryRef.current ??= { silent: true };
       });
+    let isEmptied = true;
     try {
+      const turso = await withLimit(connect(true), CONNECT_LIMIT_MS).catch((err) => {
+        if (err instanceof NoDatabaseYetError) return null;
+        throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
+      });
+      if (turso) await requireCloud();
+      // If the account stays after all, what goes now is not to wait for hours to be sent again.
+      endBackoff();
       await (turso ? emptyCloud(turso, noteCleared) : noteCleared());
     } catch (err) {
-      throw new Error(reasonOf(err), { cause: err });
+      const reason = reasonOf(err);
+      if (!reason.includes(SYNC_UNAVAILABLE)) throw new Error(reason, { cause: err });
+      // That can last for weeks, and nobody has to wait so long to delete an account.
+      isEmptied = false;
+      await noteCleared();
     }
     // From here on only an account that still exists gets to the cloud.
     tursoRef.current = null;
     setTursoClient(null);
     await forgetTursoToken(userId);
-  }, [connect, isRealUser, reconciled, requireCloud, userDb, userId]);
+    return isEmptied;
+  }, [connect, endBackoff, isRealUser, reconciled, requireCloud, userDb, userId]);
 
   const syncWithChoice = useCallback(
     async (choice: SyncChoice) => {
@@ -831,8 +845,7 @@ export function SyncProvider({
         setSyncStatus("idle");
         failureRef.current = null;
         notePulled();
-        if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
-        backoffRef.current = null;
+        endBackoff();
         setLastError(null);
         setLastSyncAt(new Date().toISOString());
         lastSyncCompletedRef.current = Date.now();
@@ -943,7 +956,7 @@ export function SyncProvider({
         runQueuedSync();
       }
     },
-    [userDb, userId, isRealUser, reconciled, connect, resetInterval, runQueuedSync],
+    [userDb, userId, isRealUser, reconciled, connect, endBackoff, resetInterval, runQueuedSync],
   );
 
   // Public triggerSync: always marks dirty before syncing

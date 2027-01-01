@@ -54,6 +54,11 @@ import { app } from "./app";
 const databases = new Map<string, string | undefined>();
 /** What was asked of the host, in order. */
 const asked: string[] = [];
+/** Of each database this month. */
+let rowsRead = 0;
+let usageField = "usage";
+/** Until then the host does not say it. */
+let usageTrouble: Promise<void> | null = null;
 /** Until then the host is at work on a new one. */
 let making: Promise<void> | null = null;
 /** The status the host answers a request with instead, if it matches. */
@@ -73,6 +78,14 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   asked.push(request);
   await new Promise((resolve) => setTimeout(resolve, 1));
   if (trouble?.request.test(request)) return new Response("trouble", { status: trouble.status });
+  if (url.pathname.endsWith("/usage")) {
+    await usageTrouble;
+    if (!databases.has(name)) return new Response("not found", { status: 404 });
+    if (!usageField) return Response.json({ database: { other: { rows_read: rowsRead } } });
+    // If they are not the same, the larger one counts.
+    const usage = { usage: { rows_read: 0 }, [usageField]: { rows_read: rowsRead } };
+    return Response.json({ database: usage });
+  }
   if (method === "GET") return Response.json({ databases: [...databases.keys()] });
   if (!name) {
     const wanted = JSON.parse(body!) as { name: string; group: string; size_limit?: string };
@@ -106,7 +119,9 @@ beforeEach(() => {
   h.users.add("ann").add("ben");
   h.onLookUp = null;
   asked.length = events.length = 0;
-  trouble = making = null;
+  trouble = making = usageTrouble = null;
+  rowsRead = 0;
+  usageField = "usage";
   h.notes = new Database(":memory:");
   h.notesTrouble = null;
   resetQuotaState();
@@ -175,12 +190,15 @@ describe("asking for access", () => {
     expect(databases.size).toBe(1);
   });
 
-  it("asks nothing but for the token once there is a database", async () => {
+  it("asks for the token and the rows read, and nothing else, once there is a database", async () => {
     await access("ann");
     asked.length = 0;
     h.onLookUp = () => expect.unreachable();
     expect((await access("ann")).status).toBe(200);
-    expect(asked).toEqual([expect.stringMatching(/^POST \/user-\w+\/auth\/tokens$/)]);
+    expect(asked.toSorted()).toEqual([
+      expect.stringMatching(/^GET \/user-\w+\/usage$/),
+      expect.stringMatching(/^POST \/user-\w+\/auth\/tokens$/),
+    ]);
   });
 
   it("makes one database for requests that come at once", async () => {
@@ -321,6 +339,71 @@ describe("asking for access", () => {
   });
 });
 
+describe("the rows that were read of a database this month", () => {
+  beforeEach(async () => void (await access("ann")));
+
+  it("end its access above the limit, until the month is over, and we hear of it", async () => {
+    rowsRead = 50_000_000;
+    expect((await access("ann")).status).toBe(200);
+    rowsRead++;
+    const answer = await access("ann");
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toEqual({ error: SYNC_UNAVAILABLE, code: "sync_unavailable" });
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/as many rows/)]);
+    expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
+    rowsRead = 0;
+    expect((await access("ann")).status).toBe(200);
+  });
+
+  it.each([
+    ["1000", 1_000],
+    [" 1,000\n", 1_000],
+    ["1_000", 1_000],
+    ["", 50_000_000],
+    ["none", 50_000_000],
+    ["0", 50_000_000],
+  ])("have the limit of the setting (%j)", async (setting, limit) => {
+    vi.stubEnv("TURSO_ROWS_READ_A_MONTH", setting);
+    rowsRead = limit;
+    expect((await access("ann")).status).toBe(200);
+    rowsRead++;
+    expect((await access("ann")).status).toBe(503);
+  });
+
+  it("are found where the host's documentation has them too", async () => {
+    rowsRead = 50_000_001;
+    usageField = "total";
+    expect((await access("ann")).status).toBe(503);
+  });
+
+  it.each([
+    ["fails", () => (trouble = { request: /usage$/, status: 500 })],
+    ["knows no such question", () => (trouble = { request: /usage$/, status: 404 })],
+    ["answers something else", () => (usageField = "")],
+    ["takes too long", () => (usageTrouble = new Promise(() => {}))],
+  ])("stand in nobody's way if the host %s, and we hear of it once", async (_, begin) => {
+    vi.resetModules();
+    const { app: another } = await import("./app");
+    rowsRead = 1e9;
+    begin();
+    const from = Date.now();
+    const headers = { Authorization: "Bearer ann" };
+    for (let time = 0; time < 2; time++) {
+      const answer = await another.request("/api/turso-token", { method: "POST", headers });
+      expect(answer.status).toBe(200);
+    }
+    expect(Date.now() - from).toBeLessThan(4_500);
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/does not say/)]);
+    expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
+  });
+
+  it("do not count for an account that has none yet", async () => {
+    rowsRead = 1e9;
+    expect((await access("ben")).status).toBe(200);
+    expect(events).toEqual([]);
+  });
+});
+
 describe("the size limit of a database", () => {
   const LIMIT = "200mb";
   const told = () => asked.filter((request) => request.startsWith("PATCH"));
@@ -341,7 +424,7 @@ describe("the size limit of a database", () => {
     expect([...databases.values()]).toEqual([LIMIT]);
     asked.length = 0;
     expect((await (await restart())("ann")).status).toBe(200);
-    expect(asked).toEqual([expect.stringMatching(/tokens$/)]);
+    expect(asked.filter((request) => !/(tokens|usage)$/.test(request))).toEqual([]);
   });
 
   it("comes to a database that was there before, once", async () => {
@@ -487,6 +570,7 @@ describe("what the sign-in service says", () => {
       expect(await deleted()).toBe(503);
       expect(databases.size).toBe(1);
     }
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/not be deleted/)]);
     trouble = null;
     expect(await deleted()).toBe(200);
     expect(databases.size).toBe(0);
