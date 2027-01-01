@@ -7259,10 +7259,10 @@ any spelling or reading of the entry. So 自転車 was special, as じでんし�
 Of the 122 spellings in the official table of special readings (常用漢字表, 付表) 101 cannot be split.
 The other 21 seem to be regular, as 人 has り from 一人 itself, and are listed in the code.
 
-**Measured** with dictionary v27. Of 18,064 words with a level 598 are special, where 469 were: 403 came
-and 274 went. In Bocchan, with every level on, "Special readings" shows 276 words where it showed 208.
+**Measured** with dictionary v27. Of 18,064 words with a level 597 are special, where 469 were: 402 came
+and 274 went. In Bocchan, with every level on, "Special readings" shows 278 words where it showed 208.
 Gone are 大, 婆さん, 面倒, 座敷 and 馬鹿, new are 一人 (26), 部屋 (22), 二人, 大人 and 田舎者. "Mostly
-onyomi" has 185 more and loses none, 人間, 心配 and 立派. "Mostly kunyomi" has 187 more and loses 41,
+onyomi" has 185 more and loses none, 人間, 心配 and 立派. "Mostly kunyomi" has 186 more and loses 42,
 "Mixed on/kun" 51 and 3, all of them special now. With every rule on, all 100 pages are the same, and so are the
 5,560 resolved surfaces but for their pattern. The order of the words of a lone kanji asks the same function:
 of 991 kanji with several words 41 have another pattern for one, and none of 988 taps on them changed.
@@ -7271,7 +7271,11 @@ of 991 kanji with several words 41 have another pattern for one, and none of 988
 have been lost with their 々, and さんぽ and えんぴつ with their voiced sound, so that question is asked with
 `isPlain`. 上手 is found in kana now, and words with a long vowel in katakana are not, 段ボール.
 
-**Accepted:** a few old spellings with short okurigana count as special, 疑ぐる and 断わる. 薔薇 is not
+**What a reader of today's books will notice:** 日本 is special, with 日本人, 日本語 and twenty more, as no reading of
+日 is に. So is 天皇 (てんのう).
+
+**Accepted:** a word written with a digit is not judged, １人 and ２０日, as before, though 一人 and 二十日 are
+special. A few old spellings with short okurigana count as special, 疑ぐる and 断わる. 薔薇 is not
 special, as the dictionary lists ばら for its first kanji.
 
 ## Open

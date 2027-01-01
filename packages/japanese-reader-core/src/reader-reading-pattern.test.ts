@@ -109,6 +109,12 @@ describe("classifyReaderReadingPattern", () => {
     makeKanji("京", ["キョウ"], []),
     makeKanji("月", ["ゲツ"], ["つき"]),
     makeKanji("落", ["ラク"], ["お.とす"]),
+    makeKanji("各", ["カク"], ["おのおの"]),
+    makeKanji("平", ["ヘイ"], ["ひら"]),
+    makeKanji("仮", ["カ"], ["かり"]),
+    makeKanji("名", ["メイ"], ["な"]),
+    makeKanji("立", ["リツ"], ["た.つ"]),
+    makeKanji("退", ["タイ"], ["の.く"]),
   );
   const patternOf = (kanjiForm: string, kanaForm: string) =>
     classifyReaderReadingPattern({ kanjiForm, kanaForm, kanjiByLiteral: KANJI });
@@ -119,6 +125,8 @@ describe("classifyReaderReadingPattern", () => {
     ["一人で", "ひとりで"],
     ["友達", "ともだち"],
     ["上手", "じょうず"],
+    ["平仮名", "ひらがな"],
+    ["立退く", "たちのく"],
   ])("knows %s (%s) for a special reading", (kanjiForm, kanaForm) => {
     expect(patternOf(kanjiForm, kanaForm)).toBe("irregular");
   });
@@ -136,6 +144,10 @@ describe("classifyReaderReadingPattern", () => {
     ["切手", "きって", "mostly_kunyomi"],
     ["時々", "ときどき", "mostly_kunyomi"],
     ["落し物", "おとしもの", "mostly_kunyomi"],
+    ["各々", "おのおの", "mostly_kunyomi"],
+    ["チェーン屋", "チェーンや", "mostly_kunyomi"],
+    ["ウォール所", "ウォールしょ", "mostly_onyomi"],
+    ["メール・所", "メールしょ", "mostly_onyomi"],
   ])("splits %s (%s) among its kanji", (kanjiForm, kanaForm, pattern) => {
     expect(patternOf(kanjiForm, kanaForm)).toBe(pattern);
   });

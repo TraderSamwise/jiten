@@ -433,7 +433,7 @@ async function batchLookup(
 
   const idList = [...allIds];
 
-  // Phase B: Batch fetch forms + common flag + jlpt_level + tags
+  // Phase B: Batch fetch forms + common flag + jlpt_level
   const entryKanji = new Map<number, string[]>();
   /** Spellings JMdict marks common in their own right, not via their entry. */
   const commonForms = new Set<string>();

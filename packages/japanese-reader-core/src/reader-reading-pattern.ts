@@ -50,10 +50,10 @@ const VOICED_EQUIVALENTS: Record<string, string[]> = {
 };
 
 const LENGTHENED: [RegExp, string][] = [
-  [/([あかがさざただなはばぱまやらわゃ])ー/g, "$1あ"],
-  [/([いきぎしじちぢにひびぴみり])ー/g, "$1い"],
-  [/([うくぐすずつづぬふぶぷむゆるゅおこごそぞとどのほぼぽもよろょ])ー/g, "$1う"],
-  [/([えけげせぜてでねへべぺめれ])ー/g, "$1え"],
+  [/([あかがさざただなはばぱまやらわゃぁ])ー/g, "$1あ"],
+  [/([いきぎしじちぢにひびぴみりぃ])ー/g, "$1い"],
+  [/([うくぐすずつづぬふぶぷむゆるゅぅゔおこごそぞとどのほぼぽもよろょぉ])ー/g, "$1う"],
+  [/([えけげせぜてでねへべぺめれぇ])ー/g, "$1え"],
 ];
 
 /** In hiragana, サイコー as さいこう. */
@@ -250,6 +250,7 @@ const SPECIAL_ALL_THE_SAME: [string, string][] = [
   ["上手", "じょうず"],
   ["手伝", "てつだ"],
   ["仮名", "かな"],
+  ["仮名", "がな"],
   ["笑顔", "えがお"],
   ["乙女", "おとめ"],
   ["早苗", "さなえ"],
@@ -263,7 +264,9 @@ const SPECIAL_ALL_THE_SAME: [string, string][] = [
   ["数寄屋", "すきや"],
   ["数奇屋", "すきや"],
   ["立ち退", "たちの"],
+  ["立退", "たちの"],
   ["差し支", "さしつか"],
+  ["差支", "さしつか"],
 ];
 
 const hasSpecialPart = (kanjiForm: string, reading: string): boolean =>
@@ -281,19 +284,21 @@ export function classifyReaderReadingPattern(params: {
 }): ReaderReadingPattern {
   const { kanjiForm, kanaForm, kanjiByLiteral, isPlain = false } = params;
 
+  const written = [...kanjiForm.replace(/・/g, "")];
   // 々 is the kanji before it.
-  const chars = [...kanjiForm].map((ch, at, all) => (ch === "々" ? (all[at - 1] ?? ch) : ch));
+  const chars = written.map((ch, at) => (ch === "々" ? (written[at - 1] ?? ch) : ch));
   if (isPlain && kanjiForm.includes("々")) return "unknown";
   const kanjiChars = chars.filter(isKanji);
   if (kanjiChars.length === 0) return "unknown";
   // １月 and Ｘ線, or a kanji whose readings are not known.
   if (!chars.every((ch) => kanjiByLiteral.has(ch) || /[\u3041-\u30ff]/.test(ch))) return "unknown";
 
-  const reading = normalizeKana(kanaForm);
+  const reading = normalizeKana(kanaForm.replace(/・/g, ""));
   if (!reading) return "unknown";
   if (hasSpecialPart(kanjiForm, reading)) return "irregular";
 
-  const result = matchWord(chars, 0, reading, 0, kanjiByLiteral, new Map(), isPlain);
-  if (!result) return "irregular";
-  return classifyKinds(result.kinds);
+  const split = (of: string[]) => matchWord(of, 0, reading, 0, kanjiByLiteral, new Map(), isPlain);
+  // 各 alone has おのおの of 各々.
+  const result = split(chars) ?? split(written.filter((ch) => ch !== "々"));
+  return result ? classifyKinds(result.kinds) : "irregular";
 }
