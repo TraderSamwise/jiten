@@ -273,6 +273,43 @@ describe("a compare", () => {
     expect(batch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["a NUL", "2026\0broken"],
+    ["a NUL after the day", "2026-01-15\0T10"],
+    ["a last character twice", "2026-01-15\u{10ffff}\u{10ffff}"],
+    ["nothing", ""],
+    ["a BLOB", Buffer.from("2026-01-15T10:00:00.000Z")],
+    ["a BLOB with a NUL", Buffer.from([0x32, 0, 0xff])],
+    ["nothing, and none", null],
+  ])("of everything finds what comes after a date with %s", async (_, odd) => {
+    const day = (n: number) => `2026-01-${n}T10:00:00.000Z`;
+    const addTo = async (db: Db, rows: [string, unknown][]) => {
+      await db.runAsync(
+        "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', ?, ?)",
+        [day(10), day(10)],
+      );
+      for (const [id, date] of rows)
+        await db.runAsync(
+          `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+           VALUES (?, 'l', 1, ?, 0, ?)`,
+          [id, day(10), date],
+        );
+    };
+    const both: [string, unknown][] = [
+      ["before", day(11)],
+      ["odd", odd],
+      ["after", day(20)],
+    ];
+    const cloud = createTestDb(server);
+    await addTo(cloud, [...both, ["only there", day(21)]]);
+    await addTo(b, [...both, ["only here", day(22)]]);
+    const { pull, push } = await compare(b, connect(server));
+    expect([pull.get("list_entries"), push.get("list_entries")]).toEqual([
+      ["only there"],
+      ["only here"],
+    ]);
+  });
+
   it("is of everything if the notes are too long to download", async () => {
     for (let n = 0; n < 3; n++) {
       await save(a, "x".repeat(400_000) + n, "long");
