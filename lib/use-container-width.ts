@@ -24,7 +24,8 @@ export function useIsTablet() {
   return useWindowDimensions().width >= TABLET_WIDTH;
 }
 
-/** What the classes `px-4` and `px-6` are. The rem of NativeWind is 14 on phones. */
+/** Of NativeWind, which a class like `px-4` counts in. */
+export const remOfClasses = () => (isWeb() ? 16 : 14);
 const inRem = { "px-4": 1, "px-6": 1.5 };
 
 /**
@@ -36,6 +37,6 @@ export function useSidePadding(
   least: number | keyof typeof inRem = 16,
 ) {
   const width = useContainerWidth();
-  const onPhones = typeof least === "number" ? least : inRem[least] * (isWeb() ? 16 : 14);
+  const onPhones = typeof least === "number" ? least : inRem[least] * remOfClasses();
   return useIsTablet() ? Math.max(onPhones, (width - COLUMN_WIDTHS[column]) / 2) : onPhones;
 }
