@@ -729,7 +729,13 @@ export function DictionaryPopup({
             {panelWordResult.nameMatches!.map((name: NameEntry) => {
               const typeLabel = formatNameTypes(name.nameType);
               return (
-                <View key={name.id} className="flex-row items-center flex-wrap gap-2 mb-2">
+                <Pressable
+                  key={name.id}
+                  className="flex-row items-center flex-wrap gap-2 mb-2"
+                  accessibilityRole="link"
+                  disabled={!options?.isActive}
+                  onPress={() => router.push(`/reader/name/${name.id}`)}
+                >
                   {name.kanji && (
                     <Text className="text-lg font-bold text-foreground">{name.kanji}</Text>
                   )}
@@ -750,7 +756,7 @@ export function DictionaryPopup({
                   {name.translation && (
                     <Text className="text-sm text-muted-foreground">{name.translation}</Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </ScrollView>

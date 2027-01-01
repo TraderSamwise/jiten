@@ -550,6 +550,7 @@ The OCR helper does not include books, extracted text, screenshots, credentials,
 | `novel-syosetu`   | Chapter list   | Table of contents for a Syosetu novel    |
 | `[bookId]`        | Reader         | Full-screen reading (headerShown: false) |
 | `word/[id]`       | Word detail    | Dictionary entry from reader lookup      |
+| `name/[id]`       | Name           | A name, how else its kanji are read      |
 | `kanji/[literal]` | Kanji detail   | Kanji detail from reader lookup          |
 
 ### Deterministic swipe/card UI rule
@@ -2576,6 +2577,10 @@ Which counters go with a noun is in the dictionary instead, in `noun_counters` f
 Most descriptions in that file have a semicolon for every comma, and end after 80 characters. `mendDescription()` takes those from `assets/dictionary.db` as the counters are put in, so that file has to be there for it.
 
 English in the counter search finds first the counters of the nouns that mean it (匹 for "cat", by 猫), and then those described with it, or with a word that begins so (頭, "cattle").
+
+#### Names
+
+A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. The readings are in the order of `names.name_freq`, and the page says which one is the usual for people if it has three times as many as the next; more those counts [cannot tell](../data/README.md#what-the-counts-are-not). A name cannot be saved to a list: that would be a new kind of entry in the sync.
 
 #### Building extended data
 
