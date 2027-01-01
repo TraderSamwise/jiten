@@ -178,7 +178,11 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError() {},
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
-vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoverySignedIn() {}, setRecoveryDb() {} }));
+vi.mock("@/components/DbRecoveryScreen", () => ({
+  setDeleteOnPhone() {},
+  setRecoverySignedIn() {},
+  setRecoveryDb() {},
+}));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/components/PageLinks", () => ({ PageLinks: nothing }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));

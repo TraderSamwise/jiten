@@ -21,6 +21,8 @@ interface RecoveryError {
 
 interface DbRecoveryScreenProps {
   error: RecoveryError;
+  /** Where another try may open it. */
+  onRetry?: () => void;
   onDismiss: () => void;
 }
 
@@ -28,6 +30,8 @@ interface DbRecoveryScreenProps {
 let recoveryDb: WrappedUserDb | null = null;
 // Module-level auth state — set by app layout after auth loads, and null until then
 let isUserSignedIn: boolean | null = null;
+// Set by the provider of phones, whose driver keeps the file where expo-sqlite does not look
+let deleteOnPhone: (() => void) | null = null;
 
 export function setRecoveryDb(db: WrappedUserDb | null) {
   recoveryDb = db;
@@ -35,6 +39,10 @@ export function setRecoveryDb(db: WrappedUserDb | null) {
 
 export function getRecoveryDb(): WrappedUserDb | null {
   return recoveryDb;
+}
+
+export function setDeleteOnPhone(deleteUserDb: () => void) {
+  deleteOnPhone = deleteUserDb;
 }
 
 export function setRecoverySignedIn(signedIn: boolean) {
@@ -50,29 +58,33 @@ async function saveBackup(backup: BackupResult) {
 }
 
 async function resetDatabase() {
-  try {
-    await SQLite.deleteDatabaseAsync("user.db");
-  } catch {
-    if (Platform.OS === "web") {
+  if (Platform.OS === "web") {
+    try {
+      await SQLite.deleteDatabaseAsync("user.db");
+    } catch {
       try {
         const root = await navigator.storage.getDirectory();
         await root.removeEntry("user.db");
       } catch {}
     }
-  }
-  if (Platform.OS === "web") {
     window.location.reload();
-  } else {
-    try {
-      const Updates = await import("expo-updates");
-      await Updates.reloadAsync();
-    } catch {
-      // reloadAsync can fail — user must manually restart
-    }
+    return;
+  }
+  try {
+    deleteOnPhone?.();
+  } catch (err) {
+    alert("Not reset", err instanceof Error ? err.message : String(err));
+    return;
+  }
+  try {
+    const Updates = await import("expo-updates");
+    await Updates.reloadAsync();
+  } catch {
+    alert("Restart required", "Please close and reopen the app to complete the reset.");
   }
 }
 
-export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
+export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreenProps) {
   const dark = Platform.OS === "web" ? document.documentElement.classList.contains("dark") : false;
   const s = dark ? darkStyles : styles;
 
@@ -183,6 +195,13 @@ export function DbRecoveryScreen({ error, onDismiss }: DbRecoveryScreenProps) {
       </View>
 
       {/* Actions */}
+
+      {onRetry && (
+        <Pressable style={s.button} onPress={onRetry}>
+          <Text style={s.buttonText}>Try Again</Text>
+          <Text style={s.buttonSubtext}>Open it once more. Nothing is deleted</Text>
+        </Pressable>
+      )}
 
       {/* Force sync — primary action for signed-in users */}
       {canSyncBack && (

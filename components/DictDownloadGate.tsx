@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
 import { FullScreenGate, OpeningJiten } from "@/components/FullScreenGate";
+import { LockedByTab } from "@/components/LockedByTab";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -184,16 +185,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message === "opfs-lock" && (
-          <>
-            <AnnouncedText className="text-sm text-destructive text-center mb-2">
-              The database is locked by another tab.
-            </AnnouncedText>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              Close any other Jiten tabs, then tap Retry. If that doesn't work, close all tabs and
-              reopen.
-            </Text>
-            <Button label="Retry" onPress={() => window.location.reload()} />
-          </>
+          <LockedByTab />
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message !== "opfs-lock" && (

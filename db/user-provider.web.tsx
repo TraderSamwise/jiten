@@ -8,7 +8,10 @@ import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
+import { FullScreenGate } from "@/components/FullScreenGate";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
+import { LockedByTab } from "@/components/LockedByTab";
+import { Card } from "@/components/ui/card";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
@@ -319,11 +322,11 @@ export function UserDatabaseProvider({
       setState({
         userDb: null,
         isReady: true,
-        // A lock that never released stays silent (waits for release/visibility);
+        // A lock that never released is told as such, as there is nothing to recover;
         // a persistent I/O or fatal error surfaces the recovery screen.
         error:
           kind === "lock"
-            ? "opfs-lock"
+            ? "opfs-lock-stays"
             : isStorageFullError(err)
               ? STORAGE_FULL_MESSAGE
               : err instanceof NeedsRecoveryError
@@ -375,6 +378,16 @@ export function UserDatabaseProvider({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [userId, runInit, cancelRetry]);
+
+  if (state.error === "opfs-lock-stays") {
+    return (
+      <FullScreenGate>
+        <Card className="w-full max-w-sm items-center p-6 mx-6">
+          <LockedByTab />
+        </Card>
+      </FullScreenGate>
+    );
+  }
 
   if (state.error && state.error !== "opfs-lock") {
     return (

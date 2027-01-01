@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
@@ -10,14 +10,26 @@ import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
-import { setRecoveryDb } from "@/components/DbRecoveryScreen";
+import {
+  DATABASE_INIT,
+  DbRecoveryScreen,
+  setDeleteOnPhone,
+  setRecoveryDb,
+} from "@/components/DbRecoveryScreen";
 
 export { useUserDb } from "./user-db-context";
 
 interface UserDbState {
   userDb: WrappedUserDb | null;
   isReady: boolean;
+  /** Why it did not open. */
+  error?: string;
 }
+
+/** What is in its way may be gone by then, such as another connection that is still at work. */
+const RETRY_AFTER_MS = [250, 1000];
+
+setDeleteOnPhone(() => open({ name: "user.db" }).delete());
 
 /** Settles once the last account's connection is closed. */
 let lastClosed: Promise<void> = Promise.resolve();
@@ -33,10 +45,16 @@ export function UserDatabaseProvider({
     userDb: null,
     isReady: false,
   });
+  const [attempt, setAttempt] = useState(0);
+  const tryAgain = useCallback(() => {
+    setState({ userDb: null, isReady: false });
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     let db: DB | null = null;
     let wrapped: WrappedUserDb | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
     const live = { current: true };
 
@@ -85,19 +103,36 @@ export function UserDatabaseProvider({
     const opening = init().catch((err) => {
       if (cancelled) return;
       console.error("[UserDB Native] Init error:", err);
+      if (attempt < RETRY_AFTER_MS.length) {
+        retry = setTimeout(tryAgain, RETRY_AFTER_MS[attempt]);
+        return;
+      }
       captureException(err, { tags: { type: "database", source: "native_init" } });
-      setState({ userDb: null, isReady: true });
+      // Some of it can still be read if only a migration failed, so a backup may work.
+      setRecoveryDb(wrapped);
+      setState({ userDb: null, isReady: true, error: String(err) });
     });
 
     return () => {
       cancelled = true;
+      clearTimeout(retry);
       live.current = false;
       setRecoveryDb(null);
       const close = async () => db?.close();
       // Opening ends first, then a page of a sync, and then the saves that wait for it.
       lastClosed = opening.then(() => (wrapped ? wrapped.alone(close) : close())).catch(() => {});
     };
-  }, [userId]);
+  }, [userId, attempt, tryAgain]);
+
+  if (state.error) {
+    return (
+      <DbRecoveryScreen
+        error={{ message: state.error, source: DATABASE_INIT }}
+        onRetry={tryAgain}
+        onDismiss={() => setState({ userDb: null, isReady: true })}
+      />
+    );
+  }
 
   return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
 }

@@ -314,6 +314,7 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
+  setDeleteOnPhone() {},
   DbRecoveryScreen: () => null,
   setRecoverySignedIn() {},
   setRecoveryDb() {},
