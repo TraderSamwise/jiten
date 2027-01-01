@@ -20,7 +20,8 @@ export function AuthPage({ title, children }: { title: string; children: React.R
       className="flex-1 bg-background"
       behavior={IS_IOS ? "padding" : "height"}
       onLayout={IS_IOS ? (e) => setHeight(e.nativeEvent.layout.height) : undefined}
-      // On iOS the page is a sheet, which begins below the top of the window and ends with it.
+      // On iOS the page is a sheet, which begins below the top of the window. On an iPad it also
+      // ends above the bottom, so there the page makes more room than it has to.
       keyboardVerticalOffset={IS_IOS ? windowHeight - height : 0}
     >
       <ScrollView

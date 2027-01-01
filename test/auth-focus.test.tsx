@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle } from "./real-pages";
 
 const WRONG = { errors: [{ code: "form_password_incorrect", longMessage: "Wrong password." }] };
-const clerk = { refusal: null as unknown, refused: "", isLoaded: true };
+const clerk = { refusal: null as unknown, refused: "", isLoaded: true, requests: [] as string[] };
 /** Clerk's `signIn` and `signUp` in one. Every answer makes their parts anew. */
 const resource: Record<string, unknown> = {
   status: "needs_second_factor",
@@ -16,12 +16,12 @@ const resource: Record<string, unknown> = {
 };
 for (const request of [
   ...["create", "resetPassword", "prepareFirstFactor", "attemptFirstFactor"],
-  ...["prepareSecondFactor", "prepareEmailAddressVerification"],
+  ...["prepareSecondFactor", "attemptSecondFactor", "prepareEmailAddressVerification"],
 ])
   resource[request] = async () => {
-    // So the page shows that it waits, and the button is disabled. One that is refused comes after
-    // the next step is drawn.
-    await new Promise((done) => setTimeout(done, request === clerk.refused ? 60 : 5));
+    clerk.requests.push(request);
+    // So the page shows that it waits, and the button is disabled.
+    await new Promise((done) => setTimeout(done, 5));
     if (clerk.refusal || request === clerk.refused) throw clerk.refusal ?? WRONG;
     return { ...resource, firstFactorVerification: {} };
   };
@@ -67,7 +67,7 @@ async function open(page: "sign-in" | "sign-up") {
 
 beforeEach(async () => {
   await openDatabases();
-  Object.assign(clerk, { refusal: null, refused: "", isLoaded: true });
+  Object.assign(clerk, { refusal: null, refused: "", isLoaded: true, requests: [] });
   told.mockClear();
 });
 afterEach(() => {
@@ -144,6 +144,14 @@ describe("the next step has the focus in its field", () => {
     fireEvent.change(field("Verification code"), { target: { value: "123456" } });
     await press("Continue");
     expect(focused()).toBe("New password");
+    expect(field("New password").getAttribute("autocomplete")).toBe("new-password");
+    // It does not come by the first step, where a phone would show its keyboard for nothing.
+    const passed: unknown[] = [];
+    const note = () => passed.push(focused());
+    document.addEventListener("focusin", note);
+    await enter("New password");
+    document.removeEventListener("focusin", note);
+    expect(passed).toEqual(["Verification code"]);
   });
 
   it("the new password is set, but the sign-in fails", async () => {
@@ -155,10 +163,38 @@ describe("the next step has the focus in its field", () => {
     await enter("Verification code");
     clerk.refused = "prepareSecondFactor";
     await enter("New password");
-    await settle(60);
     expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/^Your new password is set, but/));
     expect(focused()).toBe("Password");
   });
+});
+
+it("a second Enter sends nothing while the first is under way", async () => {
+  await open("sign-in");
+  const enterTwice = async (name: string) => {
+    clerk.requests = [];
+    fireEvent.keyDown(field(name), { key: "Enter" });
+    await enter(name);
+    return clerk.requests;
+  };
+  expect(await enterTwice("Password")).toEqual(["create", "prepareSecondFactor"]);
+  // And it can be sent again once there is an answer.
+  clerk.refusal = WRONG;
+  expect(await enterTwice("Verification code")).toEqual(["attemptSecondFactor"]);
+  expect(await enterTwice("Verification code")).toEqual(["attemptSecondFactor"]);
+});
+
+it("the sign-up says at each step that Clerk has not loaded, and forgets it on the way back", async () => {
+  await open("sign-up");
+  await press("Sign Up");
+  clerk.isLoaded = false;
+  for (const name of ["Verify Email", "Resend code"]) {
+    fireEvent.change(field("Verification code"), { target: { value: name.slice(0, 1) } });
+    told.mockClear();
+    await press(name);
+    expect(told.mock.calls).toEqual([[expect.stringMatching(/not loaded yet/)]]);
+  }
+  await press("Use a different email");
+  expect(screen.getByRole("heading").parentElement!.textContent).not.toMatch(/not loaded yet/);
 });
 
 describe("another code", () => {
@@ -167,11 +203,17 @@ describe("another code", () => {
     await press(page === "sign-in" ? "Sign In" : "Sign Up");
     expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/^We sent a verification code to/));
     for (const time of [2, 3]) {
+      fireEvent.change(field("Verification code"), { target: { value: "1" } });
       await press("Resend code");
+      expect((field("Verification code") as HTMLInputElement).value).toBe("");
       expect(told).toHaveBeenCalledTimes(time);
       expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/^We sent a new code to/));
       expect(focused()).toBe("Resend code");
     }
+    // With another email it is the first one again.
+    await press(page === "sign-in" ? "Back to Sign In" : "Use a different email");
+    await enter("Password");
+    expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/^We sent a verification code to/));
   });
 
   it("is told for a forgotten password", async () => {
@@ -182,6 +224,9 @@ describe("another code", () => {
     expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/we sent a code to/));
     await press("Resend code");
     expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/we sent a new code to/));
+    await press("Use a different email");
+    await enter("Email");
+    expect(told).toHaveBeenLastCalledWith(expect.stringMatching(/we sent a code to/));
   });
 });
 

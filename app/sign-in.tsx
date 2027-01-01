@@ -33,7 +33,7 @@ function SignInScreen() {
   const [step, setStep] = useState<"password" | "verification" | "reset">("password");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(0);
-  const [isBack, setIsBack] = useState(false);
+  const [startsIn, setStartsIn] = useState<"email" | "password">();
   const passwordRef = useRef<TextInput>(null);
 
   function goTo(next: typeof step) {
@@ -42,8 +42,8 @@ function SignInScreen() {
     setStep(next);
   }
 
-  function goBackToPassword() {
-    setIsBack(true);
+  function goBackToPassword(field: typeof startsIn) {
+    setStartsIn(field);
     goTo("password");
   }
 
@@ -79,19 +79,17 @@ function SignInScreen() {
       );
     }, "Sign in failed");
 
-  function handleReset(result: SignIn) {
-    setPassword(""); // The old one, or a wrong one.
-    goTo("password");
+  const handleReset = (result: SignIn) =>
     run(async () => {
+      setPassword(""); // The old one, or a wrong one.
       try {
         await proceed(result);
       } catch (err) {
-        passwordRef.current?.focus();
+        goBackToPassword("password");
         const cause = clerkErrorMessage(err, "Please sign in with it.");
         throw new SignInError(`Your new password is set, but you are not signed in yet. ${cause}`);
       }
     }, "");
-  }
 
   const handleVerify = () =>
     run(async () => {
@@ -118,7 +116,7 @@ function SignInScreen() {
           email={email}
           onChangeEmail={setEmail}
           onReset={handleReset}
-          onBack={goBackToPassword}
+          onBack={() => goBackToPassword("email")}
         />
       ) : step === "password" ? (
         <>
@@ -126,7 +124,7 @@ function SignInScreen() {
             value={email}
             onChangeText={setEmail}
             autoComplete="username"
-            autoFocus={isBack}
+            autoFocus={startsIn === "email"}
             returnKeyType="next"
             onSubmitEditing={() => passwordRef.current?.focus()}
             blurOnSubmit={false}
@@ -137,6 +135,7 @@ function SignInScreen() {
             value={password}
             onChangeText={setPassword}
             autoComplete="current-password"
+            autoFocus={startsIn === "password"}
             onSubmitEditing={handleSignIn}
           />
 
@@ -190,7 +189,7 @@ function SignInScreen() {
             className="mt-1"
             variant="ghost"
             label="Back to Sign In"
-            onPress={goBackToPassword}
+            onPress={() => goBackToPassword("email")}
           />
         </>
       )}

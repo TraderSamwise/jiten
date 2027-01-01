@@ -37,8 +37,8 @@ interface ResetFactor {
 interface ResetPasswordProps {
   email: string;
   onChangeEmail: (email: string) => void;
-  /** The new password is set. Goes on with what Clerk says to that. */
-  onReset: (signIn: SignIn) => void;
+  /** The new password is set. Goes on with what Clerk says to that, and this step waits for it. */
+  onReset: (signIn: SignIn) => Promise<void>;
   onBack: () => void;
 }
 
@@ -98,7 +98,7 @@ export function ResetPassword({ email, onChangeEmail, onReset, onBack }: ResetPa
   const savePassword = () =>
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
-      onReset(
+      await onReset(
         await answered(signIn, (r) => r.resetPassword({ password, signOutOfOtherSessions: true })),
       );
     }, "The password could not be changed");

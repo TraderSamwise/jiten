@@ -6,6 +6,7 @@ import { clerkErrorMessage } from "@/lib/clerk-errors";
 export function useAuthRequest() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const isUnderWay = useRef(false);
   const sentFrom = useRef<Element | null>(null);
 
   // A browser takes the focus from a button that is disabled, and does not give it back.
@@ -18,6 +19,9 @@ export function useAuthRequest() {
 
   /** `fallback` is said of a failure that Clerk has no words for. */
   async function run(request: () => Promise<void>, fallback: string) {
+    // The buttons are disabled meanwhile, but a field takes Enter again, also from a key held down.
+    if (isUnderWay.current) return;
+    isUnderWay.current = true;
     if (Platform.OS === "web") sentFrom.current = document.activeElement;
     setError("");
     setLoading(true);
@@ -26,6 +30,7 @@ export function useAuthRequest() {
     } catch (err) {
       setError(clerkErrorMessage(err, fallback));
     } finally {
+      isUnderWay.current = false;
       setLoading(false);
     }
   }
