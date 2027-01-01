@@ -30,7 +30,15 @@ export class NotWholeError extends Error {
   }
 }
 
-/** Thrown before anything is downloaded, so that each new try costs nothing. */
+/** The system says why in words of its own, such as "unexpected end of stream". They stay in the cause. */
+export class BrokenOffError extends Error {
+  constructor(cause: unknown) {
+    super("The download broke off. Check your connection, then try again.", { cause });
+    this.name = "BrokenOffError";
+  }
+}
+
+/** Mostly thrown before anything is downloaded, so that each new try costs nothing. */
 export class NoRoomError extends Error {
   readonly file: string;
 
@@ -90,7 +98,12 @@ export async function installDbFile(options: {
         .createDownloadResumable(url, downloadPath, {}, (data) =>
           onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
         )
-        .downloadAsync();
+        .downloadAsync()
+        .catch((err) => {
+          // Something else can have taken the room meanwhile.
+          const isFull = /ENOSPC|no space|enough space/i.test(String(err));
+          throw isFull ? new NoRoomError(label, sizeBytes) : new BrokenOffError(err);
+        });
       if (!answer || !isRefusal(answer.status)) return answer;
       // The page that says so has arrived, and stands where the file is to go.
       await remove(downloadPath);

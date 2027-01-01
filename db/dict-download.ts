@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import {
+  BrokenOffError,
   deleteDbFile,
   installDbFile,
   NotWholeError,
@@ -345,7 +346,10 @@ async function fetchBody(
   onBytes: (count: number) => void,
 ): Promise<Uint8Array[]> {
   const request = new AbortController();
-  const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
+  const orStall = <T>(step: Promise<T>) =>
+    withLimit(step, STALL_LIMIT_MS, () => request.abort()).catch((err) => {
+      throw new BrokenOffError(err);
+    });
 
   const res = await askAgainIfRefused(async () => {
     const answer = await orStall(fetch(url, { signal: request.signal }));
