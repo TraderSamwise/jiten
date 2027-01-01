@@ -2144,7 +2144,7 @@ The mini DB is a **derived artifact** — never edited directly. It's rebuilt au
 
 The mini DB contains:
 
-- All entries with `common = 1` (~22.5k words) plus their kanji, kana, senses, and pitch accents
+- All entries with `common = 1` (~22.5k words) and the [15 others with a level](#jlpt-levels), all marked as common, plus their kanji, kana, senses, and pitch accents
 - All kanji tables verbatim (kanji_characters, kanji_radicals, kanji_similarity)
 - FTS indexes for glosses and kanji meanings
 - `dict_meta` table with version info
@@ -2243,14 +2243,14 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 
 **Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words from version 30 on without the greetings, and over 4,999 instead of 1,022 with N1.
 
-**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. Those of `data/jlpt-audit-greetings.csv` are N5 or N4 now: おはよう was N2. 1,636 words change, 861 of them by two levels or more, and 15 basic ones get a level that had none.
+**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. Those of `data/jlpt-audit-greetings.csv` are N5 or N4 now: おはよう was N2. 1,637 words change, 861 of them by two levels or more, and 15 basic ones get a level that had none.
 
 | Words            |  N5 |   N4 |   N3 |   N2 |    N1 |
 | ---------------- | --: | ---: | ---: | ---: | ----: |
 | up to version 29 | 800 | 1500 | 3700 | 6000 | 10575 |
-| from version 30  | 756 |  957 | 4491 | 6077 | 10309 |
+| from version 30  | 757 |  956 | 4491 | 6077 | 10309 |
 
-- **The 15 are not common**, so the small dictionary, which has them for the lists of a new user, marks them so. Apps would take it for the full one otherwise, and say of a word that is still to come that there is none.
+- **The 15 are not common**, so the small dictionary, which has them for the lists of a new user, marks them so. Apps would take it for the full one otherwise, and say of a word that is still to come that there is none. Their spellings keep their mark, by which the website knows that they have no recording. An English search has them higher until the full dictionary is there: お皿 is 1st for "plate", then 9th.
 - **They come with the published dictionary only.** There is no migration for a phone, and `db/jlpt-level-corrections.ts` stays as phones got it. Steps that order words by their level come after it.
 - **A list that is made already keeps its words** and its count on the Lists page. The new levels are for lists that are made from then on. What a list that is there gets, and when, is under [Built-in lists](#built-in-lists).
 - **`RARER_THAN_LISTED`** in `packages/japanese-reader/src/usage.ts` can go once phones have that dictionary.
@@ -2265,7 +2265,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 | `jlpt_list_level`                 | 103 | 181 | 436 | 362 | 1054 |
 
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
-- **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
+- **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it. That was measured without the greetings.
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
 
@@ -2307,7 +2307,7 @@ Each raises the version of what it changed. **To go back**, publish the old cont
 A page cannot read GitHub's release files, and the relay that it used for them was refused at random. So the website has files of its own: static assets of the Worker `jiten-dict-files` at Cloudflare, under `dict.jiten.tokyo` (`scripts/website-files.mjs`). On the free plan requests for them have no limit and cost nothing.
 
 - **In parts of 25 MiB**, the most that it takes. Each file's name has the hash of its content, and its address in the manifest ends in `#parts=26214400`, by which the app joins them.
-- **The recordings of the words in packs as well**, for pages that fetch only what is played: 1,409 packs of about 16 words, 127 KB on average (`scripts/audio-packs.mjs`). They are cut from `dictionary-audio.db`, and `audioPacks` in the website's manifest has their address and how many there are. The number of a word's pack is the remainder of its id divided by that, and `recordingIn()` (`lib/audio-packs.ts`) finds it there. The words with a recording are today exactly the common ones, by which the app knows them. A changed recording gives all packs a new address, and only the changed ones are uploaded again. The host takes 20,000 files, so not one for each word. The whole file stays beside them for pages from before.
+- **The recordings of the words in packs as well**, for pages that fetch only what is played: 1,409 packs of about 16 words, 127 KB on average (`scripts/audio-packs.mjs`). They are cut from `dictionary-audio.db`, and `audioPacks` in the website's manifest has their address and how many there are. The number of a word's pack is the remainder of its id divided by that, and `recordingIn()` (`lib/audio-packs.ts`) finds it there. The words with a recording are today exactly the common ones, and the app knows them by their common spelling, as the small dictionary marks 15 other words as common. A changed recording gives all packs a new address, and only the changed ones are uploaded again. The host takes 20,000 files, so not one for each word. The whole file stays beside them for pages from before.
 - **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
 - **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
 - **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
