@@ -514,6 +514,7 @@ describe("DatabaseProvider", () => {
     });
 
     it("shows no error for optional data that failed because another window took it", async () => {
+      dictDownloadMocks.fetchManifest.mockImplementation(() => new Promise(() => {}));
       let fail = () => {};
       dictDownloadMocks.hasInstalledAudioDb.mockImplementationOnce(
         () => new Promise((_, reject) => (fail = () => reject(new Error("read failed")))),
@@ -522,7 +523,6 @@ describe("DatabaseProvider", () => {
       await act(async () => finishOpens[0]());
       await waitFor(() => expect(dictDownloadMocks.hasInstalledAudioDb).toHaveBeenCalledOnce());
       act(() => webLockMocks.release());
-      dictDownloadMocks.fetchManifest.mockImplementation(() => new Promise(() => {}));
       await returnToTab();
       await act(async () => fail());
       expect(result.current.downloadStatus.state).not.toBe("error");

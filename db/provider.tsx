@@ -296,8 +296,8 @@ async function missingFiles(): Promise<BackgroundDownloadItem[]> {
     );
   const missing = (await isMissing(isDictFull())) ? [PENDING_FULL_DICT] : [];
   for (const file of ["audio", "strokes", "extended"] as const) {
-    // A page may take the recordings in packs, which only the list would tell.
-    if (file === "audio" && Platform.OS === "web") continue;
+    // A page can have them in packs.
+    if (file === "audio" && !(await isMissing(knownAudioPacks().then(Boolean)))) continue;
     const { label, isInstalled } = OPTIONAL_FILES[file];
     if (await isMissing(isInstalled())) missing.push({ ...PENDING_FULL_DICT, key: file, label });
   }
@@ -522,10 +522,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       };
 
       const tellOfNoRoom = async () => {
+        if (Platform.OS === "web") return;
         const lacksRoom = withoutRoom.size > 0;
         const wasTold = toldOfNoRoom.current;
         toldOfNoRoom.current = lacksRoom;
-        if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
+        // If its note cannot be read, it is told once until the app is closed.
+        const isNew = await isNewlyFull(lacksRoom).catch(() => lacksRoom);
+        if (isNew && !wasTold) {
           alert(
             "Not enough room",
             `This device has no room for: ${[...withoutRoom.values()].join(", ")}. Free up some space, and Jiten will download it when you come back.`,
@@ -818,6 +821,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         );
         // Else the course would be on its way for ever, and nothing would say why the others are not.
         const missing = await missingFiles();
+        // A later request has brought it, and its run says what becomes of each file.
+        if (manifestForBg.current) return undefined;
         setBackgroundStatus((prev) => [
           ...prev.map((item) =>
             item === PENDING_COURSE ? { ...item, state: "error" as const } : item,

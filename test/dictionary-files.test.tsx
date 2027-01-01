@@ -1531,6 +1531,19 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(device.downloads).toEqual([]);
     });
 
+    it("says so once though it cannot even read whether it did", async () => {
+      const getItem = AsyncStorage.getItem;
+      vi.spyOn(AsyncStorage, "getItem").mockImplementation(async (key) => {
+        if (key === "downloads-no-room") throw new Error("read failed");
+        return getItem(key);
+      });
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.alerts).toHaveLength(1));
+      for (let i = 0; i < 2; i++) await comeBack();
+      expect(device.alerts).toHaveLength(1);
+    });
+
     it("says so again if the phone is full another time", async () => {
       start();
       act(() => shown.current.triggerBackgroundDownloads());
@@ -1665,11 +1678,45 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     start(<SettingsScreen />);
     await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
     act(() => shown.current.triggerBackgroundDownloads());
-    await screen.findByText("Could not be downloaded: Audio.");
+    await screen.findByText("Could not be loaded: Audio.");
     device.served[FILES.audio] = whole;
     fireEvent.click(screen.getByText("Try again"));
     await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
-    expect(screen.queryByText(/Could not be downloaded/)).toBeNull();
+    expect(screen.queryByText(/Could not be loaded/)).toBeNull();
+  });
+
+  it("says nothing of it in Settings while an installed file is in use", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    manifest.strokes = 2;
+    device.served[FILES.strokes] = device.served[FILES.strokes].subarray(0, 5000);
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.strokesDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs()).toMatchObject({ strokes: "error", extended: "ready" }));
+    expect((await labels()).strokes).toBe("old strokes");
+    expect(screen.queryByText(/Could not be loaded/)).toBeNull();
+  });
+
+  it("leaves the course on its way if an older request for the list fails", async () => {
+    useFlagsStore.setState({ account: ["rtk"] });
+    await AsyncStorage.removeItem("dict-db-full");
+    const real = fetch;
+    let fail = () => {};
+    vi.stubGlobal("fetch", () => new Promise((_, reject) => (fail = () => reject(new Error("x")))));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    device.whileDownloading = () => held;
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    vi.stubGlobal("fetch", real);
+    await comeBack();
+    await waitFor(() => expect(device.downloads).toEqual([FILES.full]));
+    await act(async () => fail());
+    await settle();
+    expect(jobs()).toMatchObject({ "full-dict": "downloading", course: "pending" });
+    await act(async () => release());
+    await waitFor(() => expect(jobs()).toMatchObject({ "full-dict": "ready", course: "ready" }));
   });
 
   it("tells of what is missing if the list of the files does not come, and not of the rest", async () => {
