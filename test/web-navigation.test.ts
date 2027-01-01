@@ -145,6 +145,25 @@ describe("a sign-in", () => {
     expect(app.address).toBe("/reader");
   });
 
+  /** As a phone does from its icon. expo-router then has a second set of tabs below. */
+  it.each(["Dictionary", "Lists", "Settings"])(
+    "ends where it began if the app was opened at its root (%s)",
+    async (tab) => {
+      app = await openExpired("/");
+      await app.press(tab);
+      const { address } = app;
+      expect(address).toBe(`/${tab.toLowerCase()}`);
+      await app.press(NOTICE);
+      await app.signIn();
+      expect([app.address, isLeft(), app.openTab]).toEqual([address, true, tab]);
+    },
+  );
+
+  it("is offered once, also if the app was opened at its root", async () => {
+    app = await openExpired("/");
+    expect(app.count(NOTICE)).toBe(1);
+  });
+
   it("does not show the notice beside a book", async () => {
     app = await openExpired("/reader");
     await app.follow((router) => router.push("/reader/b"));

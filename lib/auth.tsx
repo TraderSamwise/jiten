@@ -142,6 +142,22 @@ export function useIsAccountConfirmed(): boolean {
   return !!isLoaded && !!id && id !== "client_init";
 }
 
+/**
+ * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
+ * the end. An answer without a client looks the same on a phone, so this goes by the settings of
+ * the instance, which come with every answer.
+ */
+export function useIsSignedOut(): boolean {
+  if (LOCAL_MODE) return false;
+  const { isLoaded, isSignedIn } = useClerkAuth();
+  const isConfirmed = useIsAccountConfirmed();
+  const clerk = useClerk() as ReturnType<typeof useClerk> & {
+    __unstable__environment?: { displayConfig?: { id?: string } } | null;
+  };
+  const hasAnswer = !clerk.client?.id && !!clerk.__unstable__environment?.displayConfig?.id;
+  return !!isLoaded && !isSignedIn && (isConfirmed || hasAnswer);
+}
+
 /** Undefined when Clerk is absent or user is not signed in. */
 export function useAccountDeletion(): AccountDeletion | undefined {
   if (LOCAL_MODE) return undefined;

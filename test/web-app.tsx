@@ -39,6 +39,7 @@ import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
 import { useAuth } from "@/lib/auth";
+import * as Start from "@/app/index";
 import * as SignUp from "@/app/sign-up";
 import * as Tabs from "@/app/(tabs)/_layout";
 import * as Dictionary from "@/app/(tabs)/dictionary/_layout";
@@ -88,6 +89,7 @@ function Root() {
 }
 const modules = {
   "./_layout.tsx": { default: Root, unstable_settings: { initialRouteName: "(tabs)" } },
+  "./index.tsx": Start,
   "./sign-in.tsx": { default: () => <><h1>The sign-in</h1><Page /></> },
   "./sign-up.tsx": SignUp,
   "./(tabs)/_layout.tsx": Tabs,
@@ -120,6 +122,7 @@ export const STUBS: Record<string, string> = {
       const userId = useSyncExternalStore(subscribe, () => window.user ?? null);
       return { isLoaded: true, isSignedIn: !!userId, userId };
     };
+    export const useIsSignedOut = () => !useAuth().isSignedIn;
     export const withClerk = (Page) => Page;`,
   "@/db/data-owner": `export const hasHadOwner = async () => !!window.hadOwner;`,
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
@@ -300,6 +303,17 @@ export class WebApp {
 
   shows(name: string): boolean {
     return this.named(name).length > 0;
+  }
+
+  /** Everywhere in the page, also where it cannot be seen. */
+  count(button: string): number {
+    const buttons = [...this.dom.window.document.querySelectorAll("button")];
+    return buttons.filter((each) => each.textContent === button).length;
+  }
+
+  /** What the bar says of the page that is on the screen, whatever its address. */
+  get openTab(): string | null | undefined {
+    return this.visible("[aria-selected=true]").at(-1)?.textContent;
   }
 
   async press(name: string) {

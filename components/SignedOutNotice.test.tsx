@@ -9,7 +9,8 @@ type Db = ReturnType<typeof createTestDb>;
 const h = vi.hoisted(() => ({
   OS: "ios",
   db: null as unknown,
-  auth: { isLoaded: true, isSignedIn: false },
+  auth: { isSignedIn: false, isSignedOut: true },
+  isFocused: true,
   segments: [] as string[],
   downloads: [] as { state: string }[],
   homeBar: 34,
@@ -32,7 +33,11 @@ vi.mock("@/lib/icons", () => ({ X: () => <svg /> }));
 vi.mock("@/lib/announce", () => ({
   announce: (message: string) => (h.told.push(message), () => {}),
 }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => h.auth }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => h.isFocused }));
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => h.auth,
+  useIsSignedOut: () => h.auth.isSignedOut,
+}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: h.downloads }) }));
 
@@ -69,7 +74,8 @@ beforeEach(async () => {
   await setDataOwner(db as Db, "ann");
   Object.assign(h, {
     db,
-    auth: { isLoaded: true, isSignedIn: false },
+    auth: { isSignedIn: false, isSignedOut: true },
+    isFocused: true,
     segments: ["(tabs)", "lists"],
     downloads: [],
     homeBar: 34,
@@ -105,8 +111,8 @@ describe.each(["ios", "android", "web"])("the notice of an expired sign-in (%s)"
   it("comes again if a later sign-in expires", async () => {
     const go = await start({ OS });
     close();
-    await go({ auth: { isLoaded: true, isSignedIn: true } });
-    h.auth = { isLoaded: true, isSignedIn: false };
+    await go({ auth: { isSignedIn: true, isSignedOut: false } });
+    h.auth = { isSignedIn: false, isSignedOut: true };
     await mount();
     expect(notice()).not.toBeNull();
   });
@@ -137,8 +143,9 @@ it("is told only once it can be seen", async () => {
 
 it.each<[string, () => unknown]>([
   ["nobody was ever signed in", () => (h.db = createTestDb())],
-  ["somebody is signed in", () => (h.auth = { isLoaded: true, isSignedIn: true })],
-  ["it is not known, as without a connection", () => (h.auth.isLoaded = false)],
+  ["somebody is signed in", () => (h.auth = { isSignedIn: true, isSignedOut: false })],
+  ["it is not known, as without a connection", () => (h.auth.isSignedOut = false)],
+  ["its tabs are not on the screen", () => (h.isFocused = false)],
 ])("is not there if %s", async (_, set) => {
   set();
   await start({ OS: "ios" });

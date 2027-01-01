@@ -97,7 +97,8 @@ vi.mock("expo-router", () => {
   return {
     Stack: Object.assign(Stack, { Screen: nothing }),
     useSegments: () => [usePage()],
-    useRouter: () => ({ canDismiss: () => true, dismissAll: leave, dismissTo: leave }),
+    useRouter: () => ({ dismiss: leave, dismissTo: leave }),
+    useNavigationContainerRef: () => ({ getRootState: () => undefined }),
   };
 });
 vi.mock("react-native", () => {

@@ -2,13 +2,14 @@ import React, { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useSegments } from "expo-router";
+import { useIsFocused } from "@react-navigation/native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { hasHadOwner } from "@/db/data-owner";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useIsSignedOut } from "@/lib/auth";
 import { X } from "@/lib/icons";
 
 const SAYS = "You are signed out. Your lists and progress are kept on this device.";
@@ -25,14 +26,14 @@ function noteClosed(isClosed: boolean) {
 }
 
 /** Whether somebody was signed in on this device, and is not any more. */
-function useIsSignedOut() {
-  const { isSignedIn, isLoaded } = useAuth();
+function useHasLeft() {
+  const { isSignedIn } = useAuth();
+  const isSignedOut = useIsSignedOut();
   const userDb = useUserDb();
   const [hasOwner, setHasOwner] = useState(false);
   useEffect(() => {
-    if (!isLoaded) return;
-    if (isSignedIn) return noteClosed(false); // The next time it is news again.
-    if (!userDb) return;
+    if (isSignedIn) noteClosed(false); // The next time it is news again.
+    if (!isSignedOut || !userDb) return;
     let isCurrent = true;
     hasHadOwner(userDb)
       .then((had) => isCurrent && setHasOwner(had))
@@ -42,8 +43,8 @@ function useIsSignedOut() {
     return () => {
       isCurrent = false;
     };
-  }, [isLoaded, isSignedIn, userDb]);
-  return !isSignedIn && hasOwner;
+  }, [isSignedIn, isSignedOut, userDb]);
+  return isSignedOut && hasOwner;
 }
 
 /**
@@ -51,10 +52,12 @@ function useIsSignedOut() {
  * tab. A book, a game or a study session keeps its room, and would be laid out anew.
  */
 export function SignedOutNotice() {
-  const isSignedOut = useIsSignedOut();
+  const hasLeft = useHasLeft();
   const [isClosed, setIsClosed] = useState(wasClosed);
   const router = useRouter();
   const segments = useSegments() as string[];
+  // A start at "/" has expo-router put other tabs below, which are never on the screen.
+  const isOnScreen = useIsFocused();
   const insets = useSafeAreaInsets();
   const { backgroundStatus } = useDatabase();
 
@@ -64,7 +67,12 @@ export function SignedOutNotice() {
     insets.bottom === 0 &&
     backgroundStatus.some(({ state }) => state === "downloading" || state === "importing");
   const isShown =
-    isSignedOut && !isClosed && !isUnderBanner && segments[0] === "(tabs)" && segments.length === 2;
+    hasLeft &&
+    isOnScreen &&
+    !isClosed &&
+    !isUnderBanner &&
+    segments[0] === "(tabs)" &&
+    segments.length === 2;
 
   // Once, and not each time that a page with it comes back.
   const [isTold, setIsTold] = useState(false);
