@@ -1698,8 +1698,8 @@ export function useJapaneseReader({
     readerViewRef.current?.focus();
   }, [clearPendingTapTooltip]);
 
-  /** The text of the book around a tap on the page. Asked only where a name may be a person. */
-  const textNearTap = useCallback((line: string): string => {
+  /** The text of the book around `place`, where the tapped `line` is. Asked only where a name may be a person. */
+  const textNearTap = useCallback((line: string, place: number): string => {
     const [model, slice] = [modelRef.current, sliceRef.current];
     if (!slice) return "";
     // A book with ruby of its own is on the page whole.
@@ -1708,9 +1708,8 @@ export function useJapaneseReader({
         wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
       return textAround(wholeTextRef.current.shown, line);
     }
-    // The line is on the page that begins at this place, and no page has more than twice as much.
-    const from = Math.max(0, scrollPosRef.current - NEAR);
-    const { text } = sliceContent(model, from, 4 * NEAR);
+    const from = Math.max(0, place - line.length - NEAR);
+    const { text } = sliceContent(model, from, place + line.length + NEAR - from);
     return textAround(shownText(bookTextToHtml(text, formatRef.current)), line);
   }, []);
 
@@ -1773,7 +1772,7 @@ export function useJapaneseReader({
               const results = await autoSelectionLookup(text, dictDb!, extendedDb, {
                 prefix: msg.prefix || "",
                 suffix: msg.suffix || "",
-                textNear: () => textNearTap(line),
+                textNear: () => textNearTap(line, msg.place),
               });
               found = results.length;
               setLookupResults(results);
@@ -1814,7 +1813,7 @@ export function useJapaneseReader({
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
                 ? await autoLookupInText(text, tapOffset, dictDb!, extendedDb, () =>
-                    textNearTap(text),
+                    textNearTap(text, msg.place),
                   )
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 

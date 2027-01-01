@@ -48,9 +48,9 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
   afterAll(() => raw.forEach((db) => db.close()));
   afterEach(cleanup);
 
-  async function answer(rawContent: string, message: object, charOffset = 0): Promise<string> {
+  async function answer(rawContent: string, message: object): Promise<string> {
     const source = rawContent.includes("<ruby>") ? ("aozora" as const) : ("import" as const);
-    const book = { id: "b", title: "t", source, rawContent, charOffset, fontSize: 18 };
+    const book = { id: "b", title: "t", source, rawContent, charOffset: 0, fontSize: 18 };
     const bookSource = {
       loadBook: async () => ({ ...book, totalChars: rawContent.length }),
       saveProgress: async () => {},
@@ -75,8 +75,14 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
   }
 
   const LINE = "関羽は３人と馬に乗った。";
-  const TAP = { type: "tap", text: LINE, tapOffset: 1 };
-  const DRAG = { type: "selection", text: "関羽", prefix: "", suffix: "は３人と馬に乗った" };
+  const TAP = { type: "tap", text: LINE, tapOffset: 1, place: 1 };
+  const DRAG = {
+    type: "selection",
+    text: "関羽",
+    prefix: "",
+    suffix: "は３人と馬に乗った",
+    place: 0,
+  };
   const book = (between: string) =>
     `関羽は3人と馬に乗った。\n${between}関羽が来た。\n関羽が笑った。`;
 
@@ -98,14 +104,14 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
     ["a note", "関羽は馬［＃「馬」に傍点］に乗った。", "関羽は馬に乗った。"],
     ["half-width marks", "「関羽!」と言った。", "「関羽！」と言った。"],
   ])("is found in a line with %s", async (_, written, text) => {
-    const message = { type: "tap", text, tapOffset: text.indexOf("羽") };
+    const message = { type: "tap", text, tapOffset: text.indexOf("羽"), place: text.indexOf("羽") };
     expect(await answer(`${written}\n関羽が来た。\n関羽が笑った。`, message)).toBe("関羽 かんう");
   });
 
-  it("is found on the page that is read, though the line stands alone far in front", async () => {
-    const front = `関羽は3人と馬に乗った。\n${"山を見た。".repeat(400)}\n`;
-    expect(await answer(front + book(""), TAP, 2012)).toBe("関羽 かんう");
-    expect(await answer(front + book(""), TAP, 0)).toBe("羽");
+  it("is found at the place of the tap, though the same line stands alone far in front", async () => {
+    const front = `関羽は3人と馬に乗った。\n${"山を見た。".repeat(2000)}\n`;
+    expect(await answer(front + book(""), { ...TAP, place: 10013 })).toBe("関羽 かんう");
+    expect(await answer(front + book(""), TAP)).toBe("羽");
   });
 
   it("is not where the book has the name again only far behind", async () => {
