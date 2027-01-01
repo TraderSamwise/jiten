@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
     dictDb: null as unknown,
     course: null as { frames: Map<string, Frame>; db: unknown } | null,
     extendedDb: null as unknown,
+    strokesDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
     isReady: true,
   },
@@ -217,6 +218,7 @@ beforeEach(() => {
     dictDb: adapter(dict),
     course: null,
     extendedDb: adapter(extended),
+    strokesDb: null,
     backgroundStatus: [],
     isReady: true,
   };
@@ -366,6 +368,55 @@ describe("a kanji page", () => {
     dict.exec("DROP TABLE kanji_characters");
     await open(<KanjiDetail literal="猫" />);
     expect(text()).toContain("This kanji could not be loaded.");
+  });
+
+  describe("parts of it that cannot be loaded", () => {
+    const strokeFile = (db: Database.Database) => {
+      db.exec(`CREATE TABLE kanji_strokes (literal TEXT, stroke_paths TEXT);
+        INSERT INTO kanji_strokes VALUES ('猫', '[]')`);
+      return adapter(db);
+    };
+    const line = () => text()!.match(/Could not be loaded: [^.]*\./)?.[0];
+
+    it("are named, and loaded at another try", async () => {
+      addKanji("猫", "田");
+      addKanji("田");
+      addWord(1, ["猫"]);
+      dict.exec("ALTER TABLE kanji_radicals RENAME TO lost; ALTER TABLE kanji RENAME TO lost_too");
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toMatch(/components/);
+      expect(line()).toMatch(/words/);
+      expect(line()).not.toMatch(/similar|stroke/);
+      dict.exec("ALTER TABLE lost RENAME TO kanji_radicals; ALTER TABLE lost_too RENAME TO kanji");
+      fireEvent.click(screen.getByText("Try again"));
+      await settle();
+      expect(line()).toBeUndefined();
+      expect(section("Components")).toEqual(["田"]);
+      expect(cards()).toEqual(["猫よみ1"]);
+    });
+
+    it("are still named if they are of another file than the one that is opened anew", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+      const view = await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      // The full dictionary in the place of the small one.
+      h.databases = { ...h.databases, dictDb: adapter(dict) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBeUndefined();
+    });
+
+    it("are not named where there are none", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBeUndefined();
+    });
   });
 
   it("shows the level that it is listed by, and before version 29 that by words", async () => {

@@ -1836,6 +1836,23 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(screen.queryByText(/Could not be loaded/)).toBeNull();
   });
 
+  it("says in Settings which files wait for Wi-Fi, and not of newer ones beside those in use", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    await AsyncStorage.removeItem("audio-db-version");
+    manifest.strokes = 2;
+    device.onWifi = false;
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await screen.findByText("Downloaded once you are on Wi-Fi: Audio.");
+    expect(jobs().strokes).toBe("deferred");
+    expect(screen.queryByText("Try again")).toBeNull();
+    device.onWifi = true;
+    await comeBack();
+    await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+    expect(screen.queryByText(/once you are on Wi-Fi/)).toBeNull();
+  });
+
   it("says nothing of it in Settings while an installed file is in use", async () => {
     const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
     manifest.strokes = 2;
