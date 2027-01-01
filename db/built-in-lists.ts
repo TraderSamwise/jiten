@@ -12,7 +12,6 @@ import { IN_ORDER, putWordsFirst, type Word } from "@/lib/list-order";
 import { inTurn } from "@/lib/study-place";
 import { isStorageFullError } from "./db-errors";
 import {
-  BASE_SETTINGS,
   COMPARED_VERSION_KEY,
   DATA_OWNER_KEY,
   EPOCH,
@@ -24,6 +23,7 @@ import {
   ROWS_OF,
   setSyncMeta,
   shifted,
+  VERSIONS_KEPT,
   writeForSure,
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -87,13 +87,20 @@ const isAlike = (a: Values, b: Values, columns = SETTINGS) =>
 /**
  * The settings of two devices that both go back to `base`: each as the one has it that changed it
  * since. If both did, or neither, as it is on the one where the list was changed last. Studying
- * saves the settings as they are, so the date alone does not say that one was changed.
+ * saves the settings as they are, so the date alone does not say that one was changed. What they
+ * have from `sent`, which may or may not have got there from here, they did not change.
  */
-function mergeSettings(ours: Values, theirs: Values, base: Values, isOursNewer: boolean): Values {
+function mergeSettings(
+  ours: Values,
+  theirs: Values,
+  base: Values,
+  sent: Values[],
+  isOursNewer: boolean,
+): Values {
   const merged: Values = {};
   for (const columns of CHOICES) {
     const haveWe = !isAlike(ours, base, columns);
-    const haveThey = !isAlike(theirs, base, columns);
+    const haveThey = ![base, ...sent].some((version) => isAlike(theirs, version, columns));
     const from = (haveWe === haveThey ? isOursNewer : haveWe) ? ours : theirs;
     for (const column of columns) merged[column] = from[column];
   }
@@ -115,35 +122,32 @@ async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
   );
   return new Map(rows.map((row) => [row.key.slice(KNOWN_VERSIONS.length), JSON.parse(row.value)]));
 }
-const setKnown = (db: WrappedUserDb, id: string, versions: string[]) =>
-  setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
 
-/** A version of a list in the cloud, as far as its settings go. */
-type Base = Pick<CloudList, "updated_at" | "settings" | "deleted_at">;
+/** What is kept of a version of a list. Its words are too much for that. */
+type Version = Pick<CloudList, "updated_at" | "place" | "settings">;
+
+const readVersions = async (db: WrappedUserDb, id: string): Promise<Version[]> =>
+  JSON.parse((await getSyncMeta(db, VERSIONS_KEPT + id)) ?? "[]");
 
 /**
- * Keeps the settings of the version last seen in the cloud. Its row here is written over with the
- * next change, which may not get there, and by a pull.
+ * Notes the versions, and what each of them was. Their row here is written over with the next
+ * change, which may not get to the cloud, and by a pull. `rows` are those that are not kept yet.
  */
-async function setBase(db: WrappedUserDb, id: string, list: Base | null): Promise<void> {
-  if (!list || list.deleted_at) return;
-  const { updated_at, settings } = list;
-  await setSyncMeta(db, BASE_SETTINGS + id, JSON.stringify({ updated_at, settings }));
-}
-
-/** The settings of the version last seen in the cloud, or those of a new list. */
-async function readBase(
-  tx: WrappedUserDb,
+async function setKnown(
+  db: WrappedUserDb,
   id: string,
-  version: string | undefined,
-  noted: CloudList | null,
-): Promise<Values> {
-  const kept = await getSyncMeta(tx, BASE_SETTINGS + id);
-  // Builds before these were kept have only the row.
-  const base = [kept ? (JSON.parse(kept) as Base) : null, noted].find(
-    (list) => list && !list.deleted_at && list.updated_at === version,
-  );
-  return { ...DEFAULTS, ...(base && settingsOf(base)) };
+  versions: string[],
+  rows: (CloudList | null | undefined)[] = [],
+): Promise<void> {
+  const kept = new Map((await readVersions(db, id)).map((row) => [row.updated_at, row]));
+  for (const row of rows) {
+    if (!row || row.deleted_at) continue;
+    const { updated_at, place, settings } = row;
+    kept.set(updated_at, { updated_at, place, settings });
+  }
+  const left = versions.flatMap((version) => kept.get(version) ?? []);
+  await setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
+  await setSyncMeta(db, VERSIONS_KEPT + id, JSON.stringify(left));
 }
 
 /** Whether they are of the owner of the data here, which nobody is without one. */
@@ -170,7 +174,7 @@ async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
   if (await areOfOwner(tx)) return;
   const rows = await tx.runAsync("DELETE FROM built_in_lists");
   const known = await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`);
-  await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${BASE_SETTINGS}%'`);
+  await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${VERSIONS_KEPT}%'`);
   // The next compare brings those that the cloud has of this owner.
   if (rows.changes + known.changes > 0)
     await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
@@ -213,8 +217,7 @@ async function takeList(tx: WrappedUserDb, list: CloudList): Promise<void> {
     await putWordsFirst(tx, id, wordsOf(list));
     await updateList(tx, id, { ...settingsOf(list), study_position: place, updated_at });
   }
-  await setKnown(tx, id, [updated_at]);
-  await setBase(tx, id, list);
+  await setKnown(tx, id, [updated_at], [list]);
 }
 
 /**
@@ -242,6 +245,17 @@ export async function takeListsOfCloud(tx: WrappedUserDb): Promise<void> {
 
 const isNoRoom = (err: unknown) => err instanceof NotStoredError || isStorageFullError(err);
 
+/**
+ * Whether a version in the cloud is not the one with this date here. Two devices that merge the
+ * same row give theirs the same date.
+ */
+function isOther(theirs: CloudList, find: (at: string) => Version | undefined): boolean {
+  const ours = find(theirs.updated_at);
+  if (!ours || theirs.deleted_at) return false;
+  const settings = settingsOf(ours);
+  return ours.place !== theirs.place || !isAlike(settings, { ...settings, ...settingsOf(theirs) });
+}
+
 /** A list as it is here, and whether `built_in_lists` has it. */
 interface Here {
   id: string;
@@ -252,7 +266,7 @@ interface Here {
 
 /**
  * The state of a list that was changed here and, without knowing of it, on another device: the
- * larger place, with its words, and each setting as it was changed since `base`, which both go
+ * larger place, with its words, and each setting as it was changed since the version that both go
  * back to. Returns its version, or null if the row of the cloud was taken as it is.
  */
 async function mergeList(
@@ -260,12 +274,13 @@ async function mergeList(
   ours: Here & { settings: string },
   theirs: CloudList,
   base: Values,
+  sent: Values[],
 ): Promise<string | null> {
   const isOursNewer = ours.updated_at > theirs.updated_at;
   const isOurPlace = ours.place === theirs.place ? isOursNewer : ours.place > theirs.place;
   // A setting that the other build does not know was not changed there.
   const [own, others] = [ours, theirs].map((list) => ({ ...base, ...settingsOf(list) }));
-  const settings = mergeSettings(own, others, base, isOursNewer);
+  const settings = mergeSettings(own, others, base, sent, isOursNewer);
   const isTheirs = !isOurPlace && isAlike(settings, others);
   if (!isOursNewer && (theirs.deleted_at || isTheirs)) {
     await takeList(tx, theirs);
@@ -334,8 +349,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         isAlike({ ...settingsOf(ours), ...settingsOf(theirs) }, settingsOf(ours));
       if (isSame) {
         await storeRow(tx, theirs);
-        await setKnown(tx, id, [ours.updated_at]);
-        await setBase(tx, id, theirs);
+        await setKnown(tx, id, [ours.updated_at], [theirs]);
         continue;
       }
       // Not changed here since it was seen there, so what is newer there comes with the pull.
@@ -345,8 +359,23 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         id,
       ]);
       let version: string | null = ours.updated_at;
-      if (theirs && !versions.includes(theirs.updated_at)) {
-        version = await mergeList(tx, ours, theirs, await readBase(tx, id, versions[0], noted));
+      // Builds from before they were kept have only the row.
+      const kept = [
+        ...(await readVersions(tx, id)),
+        ...(noted && !noted.deleted_at ? [noted] : []),
+      ];
+      const find = (at = "") => kept.find((row) => row.updated_at === at);
+      const isKnown = theirs && versions.includes(theirs.updated_at) && !isOther(theirs, find);
+      if (theirs && !isKnown) {
+        const settings = (row?: Version): Values => ({ ...DEFAULTS, ...(row && settingsOf(row)) });
+        const sent = versions.slice(1).flatMap((at) => find(at) ?? []);
+        version = await mergeList(
+          tx,
+          ours,
+          theirs,
+          settings(find(versions[0])),
+          sent.map(settings),
+        );
         if (version !== ours.updated_at) merged++;
         if (version === null) {
           await storeRow(tx, theirs);
@@ -364,8 +393,10 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       }
       await noteList(tx, id);
       const sent = versions.filter((known) => known && known !== version);
-      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version]);
-      await setBase(tx, id, theirs ?? null);
+      const row = await tx.getFirstAsync<CloudList>("SELECT * FROM built_in_lists WHERE id = ?", [
+        id,
+      ]);
+      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version], [noted, theirs, row]);
       // The push takes what is dated after the last one. The rest only a compare finds.
       if (version <= pushedAt)
         await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
@@ -389,10 +420,7 @@ export async function noteSentLists(db: WrappedUserDb, sent: { key: string; at: 
   const known = await readKnown(db);
   for (const { key, at } of sent) {
     const place = known.get(key)?.indexOf(at) ?? -1;
-    if (place <= 0) continue;
-    await setKnown(db, key, known.get(key)!.slice(place));
-    const row = "SELECT * FROM built_in_lists WHERE id = ? AND updated_at = ?";
-    await setBase(db, key, await db.getFirstAsync<CloudList>(row, [key, at]));
+    if (place > 0) await setKnown(db, key, known.get(key)!.slice(place));
   }
 }
 
@@ -406,7 +434,7 @@ export async function noteDeletedLists(tx: WrappedUserDb, at: string): Promise<v
      SELECT id FROM built_in_lists WHERE deleted_at IS NULL`,
   );
   const known = await readKnown(tx);
-  await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${BASE_SETTINGS}%'`);
+  await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${VERSIONS_KEPT}%'`);
   for (const { id } of changed) {
     await noteList(tx, id);
     await tx.runAsync("UPDATE built_in_lists SET deleted_at = ?, updated_at = ? WHERE id = ?", [

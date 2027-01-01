@@ -1299,6 +1299,101 @@ describe("a setting changed on each of two devices", () => {
     await expectBoth([a, b], { mode: "srs", perSession: 20 });
   });
 
+  it("has both sides of a card from one of them", async () => {
+    const [a, b] = await inStep();
+    await set(a, { front_faces: '["kana"]' });
+    await set(b, { back_faces: '["kanji"]' });
+    for (let i = 0; i < 2; i++) for (const { sync } of [a, b]) await sync();
+    for (const { db } of [a, b])
+      expect(
+        await db.getFirstAsync("SELECT front_faces AS f, back_faces AS b FROM lists WHERE id = ?", [
+          N5,
+        ]),
+      ).toEqual({ f: '["kanji"]', b: '["kanji"]' });
+  });
+
+  it.each([0, 3])(
+    "is not undone if two devices took up the same version of a third one (%s words more there)",
+    async (count) => {
+      const [a, b] = await inStep();
+      const c = await addDevice(OLD);
+      await visitLists(c);
+      await c.sync();
+      await set(a, { new_per_session: 20 });
+      await set(b, { auto_play_audio: 1 });
+      await set(c, { confusion_detection: 0 });
+      if (count) await study(c, N5, count);
+      await c.sync();
+      await syncBreaksOff(b);
+      await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+    },
+  );
+
+  it("nor if one of them has gone on since", async () => {
+    const [a, b] = await inStep();
+    const c = await addDevice(OLD);
+    await visitLists(c);
+    await c.sync();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    await study(c, N5, 1);
+    await c.sync();
+    await syncBreaksOff(b);
+    await a.sync();
+    await study(b, N5, 1);
+    await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+  });
+
+  it("nor if the other one is faster with its upload", async () => {
+    const [a, b] = await inStep();
+    const c = await addDevice(OLD);
+    await visitLists(c);
+    await c.sync();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    await study(c, N5, 1);
+    await c.sync();
+    let isFirst = true;
+    const slow = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              if (isFirst) await a.sync();
+              isFirst = false;
+              return target.migrate(...args);
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    expect(await sync(b.db, slow, { userId: "me" })).toMatchObject({ ok: true });
+    expect(isFirst).toBe(false);
+    await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+  });
+
+  it("is not undone by what the other one took from here, if the answer was lost", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    const deaf = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              await target.migrate(...args);
+              throw new TypeError("Network request failed");
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    expect(await sync(a.db, deaf, { userId: "me" })).toMatchObject({ ok: false });
+    await b.sync();
+    expect(await read(b)).toMatchObject({ perSession: 20 });
+    await study(b, N5, 1);
+    await b.sync();
+    await set(a, { new_per_session: 30 });
+    await study(b, N5, 1);
+    await b.sync();
+    await expectBoth([a, b], { mode: "srs", perSession: 30 });
+  });
+
   it("is not undone after a hard sync that broke off either", async () => {
     const [a, b] = await inStep();
     await set(b, { new_per_session: 10 });
