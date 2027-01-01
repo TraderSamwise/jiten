@@ -300,5 +300,8 @@ describe("the room between bubbles", () => {
     const state = game(LONG);
     Object.assign(state, { fieldWidth: 320, fieldHeight: 90 });
     expect(wordsIn(spawnWave(state, 0))).toBe(1);
+    const flat = game(LONG);
+    Object.assign(flat, { fieldWidth: 320, fieldHeight: 1 });
+    expect(wordsIn(spawnWave(flat, 0))).toBe(1);
   });
 });

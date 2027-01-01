@@ -313,9 +313,9 @@ function ConnectGameScreen() {
       return;
     }
 
-    // Compute field dimensions (full screen minus header and safe area)
+    // Until the field is drawn: the full screen less header, HUD and safe area
     const fieldWidth = containerWidth;
-    const fieldHeight = screenHeight - insets.top - 52 - 60 - insets.bottom; // header + HUD + bottom
+    const fieldHeight = Math.max(1, screenHeight - insets.top - 52 - 60 - insets.bottom);
 
     const mode = gameMode as GameMode;
     const duration = timedDuration as TimedDuration;
