@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => ({
+  alert: vi.fn(),
   db: null as any,
   os: "web",
   push: vi.fn(),
@@ -66,7 +67,7 @@ vi.mock("@/components/SwipeableRow", () => ({
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
-vi.mock("@/lib/confirm", () => ({ alert: vi.fn(), confirm: async () => true }));
+vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: async () => true }));
 vi.mock("@/lib/seed-default-lists", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   seedDefaultBookIfNeeded: async () => {},
@@ -271,4 +272,20 @@ it("offers Syosetu only with its flag, and keeps a saved novel without it", asyn
   expect(screen.getAllByText(/syosetu/i)).toHaveLength(2);
   act(() => useFlagsStore.setState({ account: [] }));
   expect(screen.queryByText(/syosetu/i)).toBeNull();
+});
+
+it.each([
+  ["Delete", "Book not deleted"],
+  ["Save", "Book not saved"],
+])("says so if the database refuses to %s a book, which stays as it was", async (label, title) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await add("a", "import", 0);
+  render(library());
+  await waitFor(() => screen.getByTestId("a"));
+  await h.db.runAsync(
+    "CREATE TRIGGER full BEFORE UPDATE ON books BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  tap("a", label);
+  await waitFor(() => expect(h.alert).toHaveBeenCalledExactlyOnceWith(title, expect.any(String)));
+  expect(screen.getByTestId("a").textContent).toContain("Save");
 });
