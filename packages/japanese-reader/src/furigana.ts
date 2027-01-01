@@ -64,6 +64,7 @@ import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import { goesPastNoun } from "./noun-before-particle";
+import { personsReadOn } from "./person-names";
 import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
@@ -1004,7 +1005,7 @@ type ReadingsToTen = Map<string, Promise<string[] | null>>;
 const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
 
 /** A book opens without the readings of its counts if the table cannot be read. */
-function withoutCounts<T>(what: string, error: unknown, nothing: T): T {
+function withoutReadings<T>(what: string, error: unknown, nothing: T): T {
   console.warn(`[japanese-reader] no readings for ${what}:`, error);
   return nothing;
 }
@@ -1034,7 +1035,7 @@ async function readCounts(
       counter,
       toTen.catch((error) => {
         known.delete(counter);
-        return withoutCounts(`counts with ${counter}`, error, null);
+        return withoutReadings(`counts with ${counter}`, error, null);
       }),
     );
   }
@@ -1106,9 +1107,19 @@ export async function resolveFuriganaBatch(
     readCounts(counts, dictDb, extendedDb),
   ]);
 
+  const ownNames = [...nameLookupMap].map(([surface, matches]) => {
+    const own = matches.filter(({ kanjiForm }) => kanjiForm === surface);
+    return [surface, own.map((match) => ({ ...match, kana: match.kanaForm }))] as const;
+  });
+  // Where the data has one entry only, there is nothing to choose.
+  const several = new Map(ownNames.filter(([, own]) => own.length > 1));
+  const persons = await personsReadOn(dictDb, several).catch((error) =>
+    withoutReadings("persons", error, new Map<string, NameMatch>()),
+  );
+
   const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
   const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
-    withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
+    withoutReadings("names that can be counts", error, new Map<string, CounterMatch>()),
   );
 
   const spelled = ({ kanaForm, common, commonForm, headsEntry }: DictMatch) => ({
@@ -1354,7 +1365,8 @@ export async function resolveFuriganaBatch(
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
     const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
-    const chosen = useName ? bestNameMatch : bestWordMatch?.match;
+    const nameShown = persons.get(surface) ?? bestNameMatch;
+    const chosen = useName ? nameShown : bestWordMatch?.match;
     if (!chosen) continue;
 
     const { kanjiPart, reading, kanjiPartLen } = stripOkurigana(chosen.kanjiForm, chosen.kanaForm);
@@ -1385,8 +1397,7 @@ export async function resolveFuriganaBatch(
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
       // Many given names of today are listed without a class, 颯太.
-      if (/given|fem|masc|person|unclass/.test(bestNameMatch.nameType ?? ""))
-        entry.isGivenName = true;
+      if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;

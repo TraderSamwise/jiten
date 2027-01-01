@@ -120,6 +120,14 @@ test("example", async () => {
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
 
+### The bundles have to start
+
+`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. On phones three packages may throw, as they refuse to load without their native part. It checks the loading, not the drawing: a page that fails only as React draws it, or a promise that is rejected, is not seen. Nor is what only Android does, or what loads later, such as the web workers.
+
+- **How it comes about.** Modules that import each other run in the order in which the first of them is asked for. What one of them uses at once, such as a key in a template string at the top level, may not be there yet. Put it into a module that imports neither, or use it only in a function.
+- **Nothing else says so.** A browser throws "Cannot access … before initialization", and the website stays blank. Hermes gives `undefined` without a word, so on a phone a query has "undefined" in it. Vitest gives `undefined` too, and has another order than the bundle.
+- `db/load-order.test.ts` runs each of the sync's modules first, in an order that no bundle may have today.
+
 ### React component tests (jsdom)
 
 Tests that render React components (hooks, providers) use `@testing-library/react` with jsdom. Add `@vitest-environment jsdom` as a doc comment at the top of the test file — vitest picks this up automatically.
@@ -1031,7 +1039,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
-Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
+Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users back to the page they came from, or to the dictionary if they opened the sign-in by its address, from beside the pages (`components/LeaveAuthScreen.tsx`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. On the way back only they are closed, as a start at `/` leaves a second set of tabs at the bottom of the stack, which nobody has seen. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
 Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form in the middle above the keyboard, and scrolls where a small phone or large text leaves too little room. Every step after the first starts in its field. `useAuthRequest()` runs the requests: it shows their errors, and gives a button the focus back that a browser takes from it while it is disabled.
 
@@ -1509,8 +1517,11 @@ A slim progress bar + label displayed above the tab bar (native) or below the na
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
 - **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
-- **Session expired**: blue "Signed out — Sign in to sync" banner, auto-dismisses after 30 seconds
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
+
+Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
+
+**A sign-in that has expired** is told by `components/SignedOutNotice.tsx`, for data that had an owner (`hasHadOwner()`), once Clerk's server has said so (`useIsSignedOut()`, as a phone without a connection takes nobody for signed in either): that lists and progress are kept on the device, with the way to the sign-in. It stays until it is closed, so it has a row of its own, above the tab bar on phones and at the bottom on the web, and is only on the first page of each tab. A book or a study session keeps its room. Once closed it does not come back while the app runs, or in the same browser tab, unless another sign-in expires.
 
 Progress animates smoothly — moves 1% per 30ms tick toward the target, with snap-ahead logic if the target jumps more than 30%.
 
@@ -1620,6 +1631,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `db/sync-helpers.ts`                      | `softDelete()`, `resetLocalUserData()`, push filters, data categories       |
 | `server/lib/user-database.ts`             | Names, makes and deletes each user's database, and gives access to it       |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
+| `components/SignedOutNotice.tsx`          | Notice of an expired sign-in                                                |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
 | `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |

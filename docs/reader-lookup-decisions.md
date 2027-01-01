@@ -4075,11 +4075,13 @@ noun is, and so are 雪がなきゃ and 熱がなきゃ.
 2026-12-31, JTN-251. A tap on 関羽 had 関 and 羽, as `name_freq` counts people of today and nobody was seen with the name. Nothing in the data alone tells such a name from two words side by side: of 1,621 places
 in Chinese works where a name without a count would have answered, 370 were wrong, and of 510 in other books 229.
 
-**Five things together say it** (`personInText`), for a name of two kanji that nobody was seen with:
+**Seven things together say it** (`personInText`), for a name of two kanji that nobody was seen with:
 
 - the data has it as a given name, a person or unclassed, and not only as a surname,
 - **that entry is read on in both kanji**, かんう, with a shortened first and a voiced second, りょうぞう,
 - **it is no place**: 旭川, 高雄 and 清洲 are given names too, きょくせん, and a text speaks of the place,
+- **no woman has the name**, 静葉 しずは beside せいよう, unless the person is no mere given name, 晏子 あんし beside あこ,
+- **no word of the dictionary begins with it and is read otherwise**: 大英 is not たいえい, as 大英帝国 is だいえいていこく, and 正精 not せいせい, as 正精進 is しょうしょうじん,
 - **no kanji stands directly in front of it or behind it**, on a tap,
 - **the text has it three times within 1,500 characters to either side.** The reader makes that text as it makes the page, so notes, 《》 and ！ are in it as the page has them, and only such a name asks for it: 13 of 600 taps,
   a few milliseconds each. Without a text, and in word mode, all is as before.
@@ -4089,25 +4091,53 @@ It was found on one set of books and counted on 26 others, 2.4 million character
 | places of names without a count | tapped | now the person | with ruby | read the same | otherwise |
 | ------------------------------- | -----: | -------------: | --------: | ------------: | --------: |
 | Chinese works, ten              |  2,500 |          1,318 |     1,210 |         1,209 |         1 |
-| other books, sixteen            |  3,500 |            348 |        53 |            36 |        17 |
+| other books, sixteen            |  3,500 |            343 |        49 |            36 |        13 |
 
-In the Chinese works a tap had one in five of these right before. Of the 17 eight are wrong, six are another sound of the same name, 文台 ぶんたい and 鵬斎 ぼうさい, and three are 平洲 へいしゅう, where the ruby is on another ひらしま. The 403
+In the Chinese works a tap had one in five of these right before. Of the 13 four are wrong, six are another sound of the same name, 文台 ぶんたい and 鵬斎 ぼうさい, and three are 平洲 へいしゅう, where the ruby is on another ひらしま. The 402
 without ruby were read: they are people but for one 郷人, the people of a village. The rest of the gain is in 伊沢蘭軒: 蘭軒, 柏軒, 抽斎. On 2,400 random kanji of the same books nothing changes but 47 taps on such people. In
 Bocchan and Tatoeba nothing changes.
 
 A reader who did not know which answer was which judged 113 changes, each name once for taps and once for drags: 102 were better after the change. Nine letters did not fit the reason written beside them, and by the
-reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山.
+reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山. 正精 has become two kanji again since, by the
+words of the dictionary.
 
-**A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 510 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
+**A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 502 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
 
-**Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 正精 まさきよ, 弘賢 ひろかた and 正遠 まさとお, is answered せいせい, こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
-Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji.
+**Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 弘賢 ひろかた and 正遠 まさとお, is answered こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
+Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji. 蘇門 does too, for the words.
 
-**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍. With names on, the page still has せきわ on 関羽 and あきか on 明霞: nine of the 91 names
-are read otherwise there than by a tap. The page is built in pieces of a few hundred characters, and the same name would be read in two ways in one book.
+**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍.
 
 **Rejected:** every such name where **no word begins at either of its kanji**, and every one that **stands there again nearby**. Of the places judged on the first set of books 319 of 1,213 and 291 of 1,469 were wrong in
 the Chinese works, 176 of 405 and 126 of 329 in the others, and both together 248 of 1,090 and 100 of 267. The data often has a Japanese name in the same kanji, かえ for 花栄 かえい.
+
+### The page reads a person without a count as a tap does
+
+2026-12-31, JTN-251. With names on, the page read 関羽 as せきわ and 智深 as さとみ: where nobody was seen with any reading, it took the entry with the strongest class, or the first. Nine of 91 persons of the section above
+were read otherwise there than by a tap.
+
+**The page takes the same person** (`personsReadOn`), by all that is said above but the text and the kanji beside the name, so 曹操軍 has そうそう. It builds itself in pieces of a few hundred characters, and a name would be read in two ways in one book. It does not need the
+text, as it does not decide whether there is a name, only which. Every line with such a name was rendered before and after, and every 97th besides, 8,072 in all:
+
+| readings that change, names on | right now | right before | neither | no ruby |
+| ------------------------------ | --------: | -----------: | ------: | ------: |
+| Chinese works                  |       867 |            2 |       2 |     250 |
+| other books                    |        24 |           16 |      20 |     265 |
+| Tatoeba                        |         0 |            0 |       0 |       2 |
+
+In these lines not one reading comes or goes, only what it says. Before って and と a surname gives way where a person does not, 城太って. With names off none changes. 11 of the 16 are 平洲 へいしゅう, where the ruby is on another ひらしま. Much of what has no ruby is no person but two words side by side, and there the on
+reading is the likelier, 百歩 ひゃっぽ for ひゃくぶ and 百鬼 ひゃっき for おきそ. A piece of some 730 characters asks 1.2 queries more, of 41, and takes no longer.
+
+**The words of the dictionary** keep 大英 だいえい and 猶一 なおいち, 17 places of the other books. What stands behind the name was the other idea for 大英, 類典 or 人種, but one of its eight places has nothing behind it.
+
+**Of two persons read on the first counts**, and the data has them by their kana. In 44 names they differ only in the voice behind the first kana, and there it is the given name, 啓士 けいじ and not けいし, 紘司 こうじ, 勇史 ゆうじ.
+
+A reader who did not know which reading was which judged each of the 137 names once: 111 were better after the change, 11 before, and 15 were wrong in both or even, most of them two words side by side.
+
+**Lost by name:** 信西 しんぜい, 重源 ちょうげん, 四明 しめい and 円爾 えんに, whom the data has with another on reading too, しんざい. 苔石 こけいし, 定明 さだあき and 安本亀八 かめはち. A tap says the same of them.
+關羽 in old kanji stays two kanji on the page.
+
+**Rejected:** the **given name before the unclassed** person everywhere. It mends 信西, 重源 and 四明 and loses 相国 しょうこく and 大仙 たいせん: in the Chinese works 97 places right instead of 149, by the ruby.
 
 ### A name gives way where its letters are other words
 
