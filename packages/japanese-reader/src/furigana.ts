@@ -997,7 +997,7 @@ type ReadingsToTen = Map<string, Promise<string[] | null>>;
 const readingsByCounter = new WeakMap<ReaderSqlDb, WeakMap<ReaderSqlDb, ReadingsToTen>>();
 
 /** A book opens without the readings of its counts if the table cannot be read. */
-function withoutCounts<T>(what: string, error: unknown, nothing: T): T {
+function withoutReadings<T>(what: string, error: unknown, nothing: T): T {
   console.warn(`[japanese-reader] no readings for ${what}:`, error);
   return nothing;
 }
@@ -1027,7 +1027,7 @@ async function readCounts(
       counter,
       toTen.catch((error) => {
         known.delete(counter);
-        return withoutCounts(`counts with ${counter}`, error, null);
+        return withoutReadings(`counts with ${counter}`, error, null);
       }),
     );
   }
@@ -1104,14 +1104,14 @@ export async function resolveFuriganaBatch(
     return [surface, own.map((match) => ({ ...match, kana: match.kanaForm }))] as const;
   });
   // Where the data has one entry only, there is nothing to choose.
-  const persons = await personsReadOn(
-    dictDb,
-    new Map(ownNames.filter(([, own]) => own.length > 1)),
+  const several = new Map(ownNames.filter(([, own]) => own.length > 1));
+  const persons = await personsReadOn(dictDb, several).catch((error) =>
+    withoutReadings("persons", error, new Map<string, NameMatch>()),
   );
 
   const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
   const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
-    withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
+    withoutReadings("names that can be counts", error, new Map<string, CounterMatch>()),
   );
 
   const spelled = ({ kanaForm, common, commonForm, headsEntry }: DictMatch) => ({

@@ -4040,7 +4040,7 @@ the Chinese works, 176 of 405 and 126 of 329 in the others, and both together 24
 2026-12-31, JTN-251. With names on, the page read 関羽 as せきわ and 智深 as さとみ: where nobody was seen with any reading, it took the entry with the strongest class, or the first. Nine of 91 persons of the section above
 were read otherwise there than by a tap.
 
-**The page takes the same person** (`personsReadOn`), by all that is said above but the text: it builds itself in pieces of a few hundred characters, and a name would be read in two ways in one book. It does not need the
+**The page takes the same person** (`personsReadOn`), by all that is said above but the text and the kanji beside the name, so 曹操軍 has そうそう. It builds itself in pieces of a few hundred characters, and a name would be read in two ways in one book. It does not need the
 text, as it does not decide whether there is a name, only which. Every line with such a name was rendered before and after, and every 97th besides, 8,072 in all:
 
 | readings that change, names on | right now | right before | neither | no ruby |
@@ -4049,12 +4049,19 @@ text, as it does not decide whether there is a name, only which. Every line with
 | other books                    |        24 |           16 |      20 |     265 |
 | Tatoeba                        |         0 |            0 |       0 |       2 |
 
-Not one reading comes or goes, only what it says. With names off none changes. 11 of the 16 are 平洲 へいしゅう, where the ruby is on another ひらしま. Much of what has no ruby is no person but two words side by side, and there the on
+In these lines not one reading comes or goes, only what it says. Before って and と a surname gives way where a person does not, 城太って. With names off none changes. 11 of the 16 are 平洲 へいしゅう, where the ruby is on another ひらしま. Much of what has no ruby is no person but two words side by side, and there the on
 reading is the likelier, 百歩 ひゃっぽ for ひゃくぶ and 百鬼 ひゃっき for おきそ. A piece of some 730 characters asks 1.2 queries more, of 41, and takes no longer.
 
 **The words of the dictionary** keep 大英 だいえい and 猶一 なおいち, 17 places of the other books. What stands behind the name was the other idea for 大英, 類典 or 人種, but one of its eight places has nothing behind it.
 
-**Lost by name:** 信西 しんぜい, whom the data has as しんざい too, and nothing else tells; 四明 しめい; 苔石 こけいし.
+**Of two persons read on the first counts**, and the data has them by their kana. In 44 names they differ only in the voice behind the first kana, and there it is the given name, 啓士 けいじ and not けいし, 紘司 こうじ, 勇史 ゆうじ.
+
+A reader who did not know which reading was which judged each of the 137 names once: 111 were better after the change, 11 before, and 15 were wrong in both or even, most of them two words side by side.
+
+**Lost by name:** 信西 しんぜい, 重源 ちょうげん, 四明 しめい and 円爾 えんに, whom the data has with another on reading too, しんざい. 苔石 こけいし, 定明 さだあき and 安本亀八 かめはち. A tap says the same of them.
+關羽 in old kanji stays two kanji on the page.
+
+**Rejected:** the **given name before the unclassed** person everywhere. It mends 信西, 重源 and 四明 and loses 相国 しょうこく and 大仙 たいせん: in the Chinese works 97 places right instead of 149, by the ruby.
 
 ### A name gives way where its letters are other words
 

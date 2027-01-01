@@ -47,6 +47,17 @@ export function isReadOn(
   });
 }
 
+/** Whether two readings are the same but for the voice behind their first kana, けいし and けいじ. */
+function differOnlyInVoice(a: string, b: string): boolean {
+  const unvoiced = (kana: string) =>
+    kana[0] +
+    kana
+      .slice(1)
+      .normalize("NFD")
+      .replace(/[\u3099\u309a]/g, "");
+  return unvoiced(a) === unvoiced(b);
+}
+
 interface ListedName {
   kana: string;
   nameType?: string | null;
@@ -86,9 +97,15 @@ export async function personsReadOn<T extends ListedName>(
   );
   for (const { name, people } of asked) {
     const [first, second] = [...name].map((kanji) => readings.get(kanji) ?? []);
-    const person = people.find(({ kana }) =>
+    const readOn = people.filter(({ kana }) =>
       kana.split(/[,、]\s*/).some((reading) => isReadOn(toHiragana(reading), first, second)),
     );
+    // 啓士 is the given name けいじ, though けいし is in the data too and comes before it.
+    const person =
+      readOn.find(
+        ({ kana, nameType }) =>
+          /given|masc/.test(nameType ?? "") && differOnlyInVoice(kana, readOn[0].kana),
+      ) ?? readOn[0];
     if (person) persons.set(name, person);
   }
   for (const [name, readings] of await readingsOfLongerWords(dictDb, [...persons.keys()])) {

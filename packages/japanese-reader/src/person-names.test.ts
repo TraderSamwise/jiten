@@ -1,7 +1,7 @@
 /** JTN-251: a name that nobody of today has, 関羽, is a person where the text has it again and again. */
 import { bookTextToHtml } from "@tradersamwise/jiten-reader-core";
 import Database from "better-sqlite3";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
@@ -71,7 +71,8 @@ describe("the person among the entries of a name", () => {
     INSERT INTO kanji VALUES (1, '大英帝国'), (2, '𠮷羽根');
     INSERT INTO kana VALUES (1, 'だいえいていこく'), (2, 'きちうね');
     INSERT INTO kanji_characters VALUES ('関', '["カン"]', '[]', '[]'), ('羽', '["ウ"]', '[]', '[]'),
-      ('大', '["ダイ","タイ"]', '[]', '[]'), ('英', '["エイ"]', '[]', '[]'), ('𠮷', '["キチ"]', '[]', '[]');
+      ('啓', '["ケイ"]', '[]', '[]'), ('士', '["シ"]', '[]', '[]'),
+      ('相', '["ソウ","ショウ"]', '[]', '[]'), ('国', '["コク"]', '[]', '[]'), ('大', '["ダイ","タイ"]', '[]', '[]'), ('英', '["エイ"]', '[]', '[]'), ('𠮷', '["キチ"]', '[]', '[]');
   `);
   const person = async (name: string, ...listed: [string, string, number?][]) => {
     const entries = listed.map(([kana, nameType, freq]) => ({ kana, nameType, freq }));
@@ -81,6 +82,13 @@ describe("the person among the entries of a name", () => {
   it("is the one that is read on", async () => {
     expect(await person("関羽", ["せきわ", "surname"], ["かんう", "unclass"])).toBe("かんう");
     expect(await person("𠮷羽", ["よしわ", "surname"], ["きちう", "unclass"])).toBe("きちう");
+  });
+
+  it("is the given name of two that differ only in voice, and else the first", async () => {
+    expect(await person("啓士", ["けいし", "unclass"], ["けいじ", "given"])).toBe("けいじ");
+    expect(await person("相国", ["しょうこく", "unclass"], ["そうこく", "given"])).toBe(
+      "しょうこく",
+    );
   });
 
   it.each([
@@ -191,6 +199,7 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
     // A surname, a given name and a woman's name are in the data too, and come first there.
     ["関羽", "かんう"],
     ["智深", "ちしん"],
+    ["啓士", "けいじ"],
     ["武王", "ぶおう"],
     ["晏子", "あんし"],
     // No more than a given name beside a woman's.
@@ -205,6 +214,23 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
     const options = { includeNames: true, includeCounters: false };
     const found = await resolveFuriganaBatch([name], wrap(dict!), wrap(ext!), options);
     expect(found[name]?.reading).toBe(reading);
+  });
+
+  it("the page keeps its other readings where the persons cannot be asked", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const whole = wrap(dict!);
+    const failing: ReaderSqlDb = {
+      ...whole,
+      getAllAsync: (sql, params) =>
+        sql.includes("k.text >")
+          ? Promise.reject(new Error("locked"))
+          : whole.getAllAsync(sql, params),
+    };
+    const options = { includeNames: true, includeCounters: false };
+    const found = await resolveFuriganaBatch(["関羽", "笑"], failing, wrap(ext!), options);
+    expect([found["関羽"]?.reading, !!found["笑"]]).toEqual(["せきわ", true]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it("a tap leaves a woman's name too", async () => {
