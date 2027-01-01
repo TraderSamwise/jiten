@@ -1264,7 +1264,7 @@ by hand (`THREE`), and with them 千軒 せんげん and 一万足 いちまん�
 - **No count:** 世界一足が速い, 安全第一頭に, 再三足を運ぶ, 何足りないの, 二十足らず, あと５足りない, 二巻きする, 三種目 しゅもく, and 二戸 to 九戸 in kanji, most of them places, so 戸 stays こ behind them.
 - **A rare word gives way where the number is in digits**, ８頭 はっとう, ８巻 はっかん and ４足 よんそく. In kanji it stays, 八頭 はちがしら, 八巻 はちまち, 六体 りくたい, 四足 しそく and 七種 ななくさ.
 
-In 1,158 lines of Tatoeba and the books with such a count or 何 another reading stands in 253 places, and in about as many the two parts are one, as in 二軒. Three are worse: 二頭陀 and 一三〇社稷 in Chinese verse, and 七戸町, which was
+In 1,158 lines of Tatoeba and the books with such a count or 何 another reading stands in 258 places, and in about as many the two parts are one, as in 二軒. Three are worse: 二頭陀 and 一三〇社稷 in Chinese verse, and 七戸町, which was
 しち and is なな. Of 180 sentences that a reader wrote who had not seen the code 121 were right before and 174 are, none lost.
 
 **Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.

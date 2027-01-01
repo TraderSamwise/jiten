@@ -129,7 +129,7 @@ const AFTER_FIRST = /第一\|[足床音頭城色国]/;
 const AS_USUAL = "便曲箱段泊章字桁票件里尺寸艘隻輛騎丁頁";
 /** No count: 何足りない, 何巻いてるの, 何位置, 何段取り, 何頭に来てるの and 何首突っ込んでるの. */
 const NO_COUNTER_BUT = new RegExp(
-  "^(?:足(?:[りるられしすせさっ引]|を引)|巻[いくきけっ]|曲(?:が[りるっられろ]|[げるっ])|畳[んむみめ]|泊(?:ま(?!で)|[めっ])|問[いうえっ題]|" +
+  "^(?:足(?:[りるしすせさっ引]|を引)|巻[いくきけっ]|曲(?:が[りるっられろ]|[げるっ])|畳[んむみめ]|泊(?:ま(?!で)|[めっ])|問[いうえっ題]|" +
     "頭(?:に[来き入]|痛)|尾け|基[にづ]|話が違|首(?:[突振都相輪]|かし|にな)|体[操験育重力調格型]|羽[織目]|位置|件名|戸[惑締]|" +
     "段[取ボ落差]|品(?:[定質]|が[なよ])|床[掃屋]|里帰|丁寧|字幕|便[利所箋秘]|章魚|音[楽声色]|弾[いくけむきこっ]|間(?:に合|違)|" +
     "国[民語家際]|型[番通]|節[約電]|片[付方手]|城[下跡]|条[件約文例]|石[碑像])",
@@ -395,9 +395,14 @@ export function joinsSumAndSuru(text: string, start: number, end: number): boole
   return false;
 }
 
+/** 足りる, 足す, 巻く and 畳む, but not 一足しかない, 三足すべて, 二足さがる, 三巻くらい and 三畳みたい. */
+const BEGINS_ANOTHER = new RegExp(
+  "^(?:足(?:[りるらせ]|し(?!か)|す(?![べぐごきて])|さ(?=[なれせ]))|巻(?:い(?=[たてちま])|く(?!らい)|き(?!ちん|っと|り)|け(?=[るばたな]))|" +
+    "畳(?:[んむめ]|み(?!たい|ん))|体[操験育重力調格型]|羽織|戸[惑締])",
+);
 /** Whether `counter` begins a verb or a word with what is behind it: 二十足らず, あと５足りない, 二巻きする and 三畳んだ. */
 export const beginsAnotherWord = (counter: string, behind: string) =>
-  isAlsoAWord(counter) && NO_COUNTER_BUT.test(counter + behind.slice(0, 4));
+  isAlsoAWord(counter) && BEGINS_ANOTHER.test(counter + behind.slice(0, 4));
 
 /** The count that is all of `surface`. */
 export function countOf(surface: string): CountOnPage | null {

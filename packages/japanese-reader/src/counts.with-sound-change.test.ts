@@ -33,8 +33,14 @@ describe("the rules", () => {
     ["再三足を運ぶ", null],
     ["逐一頭に入れる", null],
     ["二十頭の牛", "二十頭"],
+    ["一足しかない", "一足"],
+    ["一足すぐに買う", "一足"],
+    ["三足すべて", "三足"],
+    ["二足さがる", "二足"],
+    ["三畳みたいな部屋", "三畳"],
+    ["布団を三畳んだ", null],
   ])("the count in %s is %s", (text, count) => {
-    const at = text.search(/[軒足頭種戸]/);
+    const at = text.search(/[軒足頭種戸畳]/);
     const found = countAt(text, at);
     expect(found && text.slice(found.start, found.end)).toBe(count);
   });
@@ -67,6 +73,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "８頭[はっとう]の牛[うし]",
     "４足[よんそく]の靴[くつ]",
     "包帯[ほうたい]を二[に]巻[ま]きする。",
+    "靴[くつ]は一足[いっそく]しかない。",
+    "三羽[さんば]目[め]の鳥[とり]",
     "十四畳[じゅうよじょう]の部屋[へや]",
     "第[だい]八巻[はっかん]",
     "何[なん]本[ぼん]ありますか。",
