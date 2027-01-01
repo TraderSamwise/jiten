@@ -157,7 +157,8 @@ vi.mock("@/components/ui/text", () => ({ Text: h.span }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, children, onPress, disabled }: any) => (
     <button onClick={onPress} disabled={disabled}>
-      {children ?? label}
+      {label}
+      {children}
     </button>
   ),
 }));

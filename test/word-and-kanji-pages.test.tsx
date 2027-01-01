@@ -27,6 +27,7 @@ vi.mock("react-native", () => {
     Platform: { OS: "web", select: () => undefined },
     Dimensions: { get: () => ({ width: 400, height: 800 }) },
     Linking: {},
+    useWindowDimensions: () => ({ fontScale: 1 }),
     InteractionManager: {
       runAfterInteractions: (run: () => void) => {
         run();
