@@ -75,8 +75,9 @@ function minutesInPlace(word: string, before: string, behind: string): string | 
         (last !== "十" && TAKES_FEW_MINUTES.test(behind)) ||
         BEFORE_MINUTES.test(before) ||
         (last !== "十" && ON_THE_WAY.test(before))));
-  // 四五分, four or five, is しごふん and 七八分 しちはっぷん.
-  const inFront = { 四: "し", 七: "しち" }[front] ?? (front && kanjiNumeralReading(front));
+  // 四五分, four or five, is しごふん and 七八分 しちはっぷん, but 四十分 is よんじゅっぷん.
+  const fourOrFive = last === "十" ? undefined : { 四: "し", 七: "しち" }[front];
+  const inFront = fourOrFive ?? (front && kanjiNumeralReading(front));
   return isMinutes && inFront !== null
     ? `${inFront}${MINUTES_TO_TEN[ONE_TO_TEN.indexOf(last)]}`
     : null;
