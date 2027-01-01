@@ -1232,6 +1232,10 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
+**見すぎる, 来すぎる, 着すぎる, 似すぎる, 煮すぎる and 居すぎる** have a rule of their own (`VERB_OF_ONE_KANJI`), as 食べすぎる, 寝すぎる and 出すぎる are entries and these are not. 見すぎた was 見す めす and 来すぎた 来す きたす, and 来過ぎた らい. In the 3,400 lines of Tatoeba and two
+sets of books with すぎ 9 places change on the page and 13 taps, all to the verb. The rule is for kanji only: きすぎ in kana is mostly the end of 効きすぎ and はたらきすぎ, and with it six taps in these lines were 来る. 激しすぎる stays げき, three places.
+**Accepted:** a tap on 見 in 伏見過ぎて, where 伏見 is a name only, and in 盗み見過ぎた answers 見る, as does 居 in 土居過ぎる; the first kanji still answers the name. 支障を来すぎりぎり is cut behind 来すぎ.
+
 ### A counter behind a number is read as one, 三軒 けん
 
 With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
@@ -3444,6 +3448,11 @@ still ころ, and a tap on 頃 alone answers ころ.
 三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
 number: 九大学院 and 三分野辺 are two such. On the page 一部屋 and 二部屋 are ひと and ふた, 4 and 7 before such a word よん and なな, 数 すう and 何 なん, but なに in 何大学 and 何大陸; a tap on the number
 lists its readings as before. Accepted: 二種目の薬, the second kind, is に + しゅもく, and 九大学内 and 一部隊長 are cut behind the number.
+
+**時限, 方面, 種族 and 大将 came from a count.** Every common word of two kanji that stands right behind a number in Tatoeba and two sets of books was looked up, in 5,274 lines. These four were cut wrongly in five places or more: ４時限 よじ and きり, 二方面 ふたかた and めん,
+二種族 and 二大将. 24 places read otherwise now, all better. 四時限 is よじげん. 五時|限り and ３時|限定 stay cut, and 方面 and 大将 count only before の, を, は, が, に, へ, も, で, や, と, から, まで, a pause or the end, so 一方|面白い, 一方|面積, 一大|将棋 and 二大|将軍 stay too.
+
+**Accepted:** 三方面が海だ and 一方面が割れた, where 面 is the word, have 方面 now, and 三時限って雨が降る 時限. 二方面だ, 二方面なら and 二方面作戦 are cut as before. **Left out**, as the texts have them cut twice at most: 2番|組, 3段|階, 7号|車 and 3教|科, and 三巻ください and 三巻くれた, which still have 巻く and are in no text.
 
 **Rejected:**
 
