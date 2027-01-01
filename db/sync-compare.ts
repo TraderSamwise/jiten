@@ -184,7 +184,7 @@ function daysToList(table: Scope["table"], days: Group[]) {
     run = [];
   };
   for (const day of days) {
-    if (day.same || (table.appendOnly && day.there === 0)) endRun();
+    if (day.same) endRun();
     else if (Math.min(day.here, day.there) > LARGE_DAY) {
       endRun();
       large.push({ table, where: between(day.name, day.name) });
@@ -304,11 +304,10 @@ async function byRow(
     const words = newer.filter((key) => builtInHere.has(key));
     const own = await inOwnLists(there, words);
     const pull = newer.filter((key) => !builtInHere.has(key) || own.has(key));
-    const push = appendOnly
-      ? []
-      : [...ours].filter(
-          ([key, at]) => !heldOut.has(key) && (!theirs.has(key) || at > theirs.get(key)!),
-        );
+    const push = [...ours].filter(
+      ([key, at]) =>
+        !heldOut.has(key) && (!theirs.has(key) || (!appendOnly && at > theirs.get(key)!)),
+    );
     if (pull.length > 0) difference.pull.set(name, pull);
     if (push.length > 0)
       difference.push.set(

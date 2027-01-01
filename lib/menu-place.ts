@@ -1,4 +1,5 @@
-import { Dimensions, type View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Dimensions, useWindowDimensions, type View } from "react-native";
 import { measureInViewport } from "@/lib/viewport-position";
 
 /** Kept between a menu and the edge of the window. */
@@ -13,11 +14,37 @@ export interface MenuButton {
   right: number;
 }
 
-export function measureMenuButton(view: View | null, then: (button: MenuButton) => void) {
+function measureMenuButton(view: View | null, then: (button: MenuButton) => void) {
   measureInViewport(view, (x, y, width, height) => {
     const right = Dimensions.get("window").width - x - width;
     then({ top: y, bottom: y + height, right });
   });
+}
+
+/** On iOS the page can get its new size after the window has, and turning takes some 300 ms. */
+const TURNED_MS = 500;
+
+/** Where a menu's button is from `measure` to `forget`, also once the window has another size. */
+export function useMenuButton() {
+  const ref = useRef<View>(null);
+  const [button, setButton] = useState<MenuButton>();
+  const { width, height } = useWindowDimensions();
+  const isOpen = button !== undefined;
+  useEffect(() => {
+    if (!isOpen) return;
+    const follow = () => measureMenuButton(ref.current, setButton);
+    follow();
+    const timer = setTimeout(follow, TURNED_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen, width, height]);
+
+  function measure(then: () => void) {
+    measureMenuButton(ref.current, (measured) => {
+      setButton(measured);
+      then();
+    });
+  }
+  return { ref, button, measure, forget: () => setButton(undefined) };
 }
 
 interface MenuSpace {
