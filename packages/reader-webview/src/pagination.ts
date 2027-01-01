@@ -457,7 +457,28 @@ function updatePageInfo(): void {
   state.btnNext!.disabled = !state.paginated && isAtLastOffset();
   if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
   else state.btnNext!.removeAttribute("aria-disabled");
-  state.btnPrev!.disabled = state.currentPage <= 1 && state.sliceCharOffset <= 0;
+  const offset = animTimer === null ? -state.pageEl!.scrollLeft : animTargetScroll;
+  state.btnPrev!.disabled = isStartOfBook(offset);
+}
+
+/**
+ * Whether nothing that shows is before the page at `offset`. Aozora's books begin with a blank line, and
+ * where pages are turned from a place behind it, it would be a page of its own, and an empty one.
+ */
+function isStartOfBook(offset: number): boolean {
+  if (offset <= 0 || state.sliceCharOffset > 0) return offset <= 0 && state.sliceCharOffset <= 0;
+  const isBefore = (box: DOMRect) =>
+    !isNowhere(box) &&
+    state.pageEl!.getBoundingClientRect().right - middleOf(box) < offset + state.pageEl!.scrollLeft;
+  const picture = state.pageEl!.querySelector(".picture");
+  if (picture && isBefore(picture.getBoundingClientRect())) return false;
+  const walker = placeWalker();
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    const at = text.textContent!.search(/\S/);
+    if (at >= 0 && !isNowhere(boxOfChar(text, at))) return !isBefore(boxOfChar(text, at));
+  }
+  return true;
 }
 
 function lastOffset(): number {
@@ -663,7 +684,8 @@ export function addBehindPage(way: "next" | "previous", add: () => void): void {
   add();
   if (!turns) return;
   const from = pageStart();
-  const to = Math.max(0, way === "next" ? from + cW - unused : from + unused - cW);
+  const back = isStartOfBook(-state.pageEl!.scrollLeft) ? from : from + unused - cW;
+  const to = Math.max(0, way === "next" ? from + cW - unused : back);
   state.turnsSinceStart += way === "next" ? 1 : -1;
   state.canonicalCharOffset = -1;
   padBeginToGrid(to);
@@ -696,9 +718,8 @@ export function prevPage(): void {
   cancelPageAnimation();
   resetPageShift();
   state.canonicalCharOffset = -1;
-  const cW = state.columnWidth;
-  const target = Math.max(-state.pageEl!.scrollLeft - cW, 0);
-  scrollToOffset(target);
+  const offset = -state.pageEl!.scrollLeft;
+  scrollToOffset(isStartOfBook(offset) ? offset : offset - state.columnWidth);
 }
 
 /** Turn as many pages as were turned since the document started, from the place it has now. */
