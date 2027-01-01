@@ -1400,6 +1400,18 @@ describe("the end of a session", () => {
       expect([has(/more new card/), has("Return to List")]).toEqual([false, true]);
     });
 
+    it("has its buttons at once, as soon as it is counted what is left", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await openStudy();
+      const count = bench.hold((sql) => sql.startsWith("SELECT COUNT(*)"));
+      await finish();
+      const buttons = () => [has("Return to List"), has("Study 2 more new cards")];
+      expect([has(/^You studied/), ...buttons()]).toEqual([true, false, false]);
+      count();
+      await settle();
+      expect(buttons()).toEqual([true, true]);
+    });
+
     it("lets the learner look for more if it cannot be counted", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const bench = await openBench({ mode, words: 3, list });

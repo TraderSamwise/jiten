@@ -3725,12 +3725,12 @@ function StudyScreen() {
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     const isEmptyList = !scope.multi && list?.entryCount === 0;
-    const isStillCounting = !isInOrder && !ahead && !hasAnswered;
+    const isStillCounting = !isInOrder && !ahead;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
-          {!isStillCounting && (
+          {(!isStillCounting || hasAnswered) && (
             <>
               <Text className="text-4xl mb-4">
                 {isListFinished
@@ -3790,15 +3790,18 @@ function StudyScreen() {
                   onPress={continueStudying}
                 />
               )}
-          <Button
-            className="mt-2"
-            label="Return to List"
-            variant="outline"
-            onPress={() => {
-              setNavigating(true);
-              setTimeout(() => navigateBack(), 100);
-            }}
-          />
+          {/* All at once, or a tap meant for this one would land on one that comes above it. */}
+          {!isStillCounting && (
+            <Button
+              className="mt-2"
+              label="Return to List"
+              variant="outline"
+              onPress={() => {
+                setNavigating(true);
+                setTimeout(() => navigateBack(), 100);
+              }}
+            />
+          )}
         </View>
       </CustomHeaderScreen>
     );
