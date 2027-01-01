@@ -33,9 +33,9 @@ export function BlankSentence({
         <View className="items-center">
           {/* A space holds the line height open. Rendering the real reading in
               transparent text would leave it selectable on web. */}
-          <Text className="text-base text-green-500">{answered ? answerReading : " "}</Text>
+          <Text className="text-base text-success">{answered ? answerReading : " "}</Text>
           <Text
-            className={`text-2xl font-bold ${answered ? "text-green-500" : "text-muted-foreground"}`}
+            className={`text-2xl font-bold ${answered ? "text-success" : "text-muted-foreground"}`}
           >
             {answered ? answerSurface : BLANK}
           </Text>
@@ -49,9 +49,7 @@ export function BlankSentence({
         <Text className="text-sm text-muted-foreground text-center px-4">{english}</Text>
       )}
       {answered && hint.length > 0 && (
-        <Text className="text-sm text-yellow-600 dark:text-yellow-500 text-center px-4">
-          {hint}
-        </Text>
+        <Text className="text-sm text-warning text-center px-4">{hint}</Text>
       )}
     </View>
   );

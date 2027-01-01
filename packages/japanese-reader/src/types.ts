@@ -48,6 +48,8 @@ export interface ReaderDictEntry {
   id: number;
   common: boolean;
   jlptLevel: number | null;
+  /** How common the word is, in hundredths of a JLPT level. Missing in dictionaries before version 32. */
+  frequency?: number | null;
   kanji: ReaderDictKanji[];
   kana: ReaderDictKana[];
   senses: ReaderDictSense[];

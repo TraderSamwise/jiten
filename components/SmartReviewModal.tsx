@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator } from "react-native";
 import { useAtom } from "jotai";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -102,11 +103,12 @@ export function SmartReviewModal({ visible, onClose, sourceList }: SmartReviewMo
       </Text>
 
       <Text className="text-sm font-medium text-muted-foreground mb-2">Lookback window</Text>
-      <View className="flex-row gap-2 mb-4">
+      <View role="group" accessibilityLabel="Lookback window" className="flex-row gap-2 mb-4">
         {WINDOW_OPTIONS.map((d) => (
           <Pressable
             key={windowLabel(d)}
             onPress={() => setDays(d)}
+            selected={days === d}
             className={`flex-1 items-center rounded-lg border py-2 ${
               days === d ? "border-primary bg-primary/10" : "border-border"
             }`}

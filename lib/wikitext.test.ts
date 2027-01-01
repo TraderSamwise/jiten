@@ -173,6 +173,31 @@ describe("what the 3,000 frames have besides", () => {
       "In Northern {{cog|wuu|-}} they are homophones.",
       "In Northern Wu they are homophones.",
     ],
+    [
+      "弥: the marks around a title",
+      "Found in the ''Yupian''{{lw|zh|pref=《|s:玉篇 (四庫全書本)/卷29|玉篇|suf=》}}, as {{m|zh|彌//}}.",
+      "Found in the Yupian《玉篇》, as 彌.",
+    ],
+    [
+      "云: a character borrowed for another word",
+      "{{liushu|p}}: clouds.\n\n{{jiajie|雲|to say|sc=雨|scm=rain}}\n\nNow both.",
+      "Pictogram: clouds.\nPhonetic borrowing – the character was subsequently borrowed for a near-homophone meaning “to say”, and the original meaning came to be represented by 雲, through the addition of a semantic component 雨 (rain).\nNow both.",
+    ],
+    [
+      "必: one that nothing was added to",
+      "{{jiajie|柲|must}}",
+      "Phonetic borrowing – the character was subsequently borrowed for a near-homophone meaning “must”, and the original meaning came to be represented by 柲.",
+    ],
+    [
+      "礼: where it is recorded, with a picture of it",
+      "Based on an ancient form of {{m|zh|禮//|tr=-}} recorded in [[w:Shuowen Jiezi|''Shuowen'']] as [[File:禮-ancient.svg|text-bottom|30px]]. In [[regular script]], later.",
+      "Based on an ancient form of 禮 recorded in Shuowen. In regular script, later.",
+    ],
+    [
+      "貞: a bracket with pictures that the page does not close",
+      "Thus getting {{m|zh|鼑//}} (oracle bone script [[File:貞-oracle-3.svg|30px]]; bronze script [[File:貞-bronze.svg|30px]]. The bottom was stylized.",
+      "Thus getting 鼑. The bottom was stylized.",
+    ],
   ])("%s", (_, wikitext, plain) => expect(wikitextToPlain(wikitext)).toBe(plain));
 
   it("ends before a sentence that would have a hole, as what follows can speak of it", () => {
@@ -190,6 +215,15 @@ describe("what the 3,000 frames have besides", () => {
     ).toBe("Originally 示; a variant.");
     expect(wikitextToPlain("{{liushu|p}} of {{some-new-template|x}}.")).toBe("");
   });
+
+  it.each([
+    "It is recorded in Shuowen as 禮 and as [[File:x.svg|30px]]. Next.",
+    "First recorded in Shuowen, it was later written as [[File:x.svg|30px]]. Next.",
+    "Thus 鼑 (oracle [[File:x.svg|30px]], cf. 貝. The bottom changed.",
+    "Thus 鼑 (see [[File:x.svg|30px]], cf. 鼎 (ding)) was made.",
+  ])("does not do without the picture in: %s", (wikitext) =>
+    expect(wikitextToPlain(`A variant. ${wikitext}`)).toBe("A variant."),
+  );
 
   it("takes a quotation within a sentence for a hole, and a banner for nothing", () => {
     // 民

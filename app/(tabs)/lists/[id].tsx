@@ -675,7 +675,7 @@ function ListDetailScreen() {
             {
               label: "Remove",
               icon: Trash2,
-              color: "#ef4444",
+              color: "#dc2626",
               onPress: () => handleRemoveItem(item),
             },
           ];
@@ -798,10 +798,9 @@ function ListDetailScreen() {
           totalCount > 0 ? (
             <View className="mb-2">
               <TextInput
-                className="h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+                className="h-10 rounded-lg border border-border bg-background px-3 text-foreground placeholder:text-muted-foreground"
                 placeholder={`Search ${describeCount(totalCount, kanjiCount)}...`}
                 accessibilityLabel="Search this list"
-                placeholderTextColor="#999"
                 value={search}
                 onChangeText={setSearch}
                 clearButtonMode="while-editing"

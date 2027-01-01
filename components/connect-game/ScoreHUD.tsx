@@ -58,7 +58,7 @@ export function ScoreHUD({ state }: ScoreHUDProps) {
       <View className="items-center">
         {state.combo > 0 && (
           <Animated.View style={comboStyle}>
-            <Text className="text-lg font-bold text-yellow-400">x{multiplier}</Text>
+            <Text className="text-lg font-bold text-warning">x{multiplier}</Text>
           </Animated.View>
         )}
         <Text className="text-xs text-muted-foreground">Wave {state.wave}</Text>
@@ -68,7 +68,7 @@ export function ScoreHUD({ state }: ScoreHUDProps) {
       <View className="items-end">
         {state.mode === "timed" && (
           <Text
-            className={`text-xl font-bold ${timeSeconds <= 10 ? "text-red-400" : "text-foreground"}`}
+            className={`text-xl font-bold ${timeSeconds <= 10 ? "text-destructive" : "text-foreground"}`}
           >
             {minutes}:{seconds.toString().padStart(2, "0")}
           </Text>
@@ -78,7 +78,7 @@ export function ScoreHUD({ state }: ScoreHUDProps) {
             {Array.from({ length: 3 }).map((_, i) => (
               <Text
                 key={i}
-                className={`text-lg ${i < state.lives ? "text-red-400" : "text-muted-foreground/30"}`}
+                className={`text-lg ${i < state.lives ? "text-destructive" : "text-muted-foreground/30"}`}
               >
                 {i < state.lives ? "\u2764" : "\u2661"}
               </Text>

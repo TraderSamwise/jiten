@@ -97,12 +97,12 @@ export default function BrowseAozoraScreen() {
       const isSaved = copies.get(book.sourceId)?.saved === 1;
 
       const actions: SwipeAction[] = isSaved
-        ? [{ label: "Remove", icon: Trash2, color: "#ef4444", onPress: () => save(book, 0) }]
+        ? [{ label: "Remove", icon: Trash2, color: "#dc2626", onPress: () => save(book, 0) }]
         : [
             {
               label: "Import",
               icon: Download,
-              color: "#3b82f6",
+              color: "#2563eb",
               onPress: () => save(book, 1),
             },
           ];

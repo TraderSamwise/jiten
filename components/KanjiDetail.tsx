@@ -389,13 +389,12 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           ) : editingKeyword ? (
             <TextInput
               ref={keywordInputRef}
-              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-blue-500"
+              className="mt-1 min-w-[140px] rounded bg-secondary/50 px-2 py-0.5 text-lg font-medium text-link placeholder:text-muted-foreground"
               value={keywordDraft}
               onChangeText={setKeywordDraft}
               editable={!savingKeyword}
               placeholder={frame?.keyword ?? "keyword"}
               accessibilityLabel="Keyword"
-              placeholderTextColor="#999"
               autoFocus
               onSubmitEditing={commitKeyword}
               onBlur={commitKeyword}
@@ -409,15 +408,15 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
               <Text
                 className={
                   keyword
-                    ? "text-lg font-medium text-blue-500"
+                    ? "text-lg font-medium text-link"
                     : frame?.keyword
                       ? "text-lg text-muted-foreground"
-                      : "text-lg italic text-muted-foreground/50"
+                      : "text-lg italic text-muted-foreground"
                 }
               >
                 {keyword ?? frame?.keyword ?? "set keyword…"}
               </Text>
-              <Pencil size={13} className="text-muted-foreground/50" />
+              <Pencil size={13} className="text-muted-foreground" />
             </Pressable>
           )}
         </View>
@@ -475,7 +474,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <Text className="text-sm font-medium text-muted-foreground">Mnemonic</Text>
           {mnemonic && !editingMnemonic && (
             <Pressable onPress={startEditStory} accessibilityLabel="Edit story">
-              <Text className="text-xs font-medium text-blue-500">Edit</Text>
+              <Text className="text-xs font-medium text-link">Edit</Text>
             </Pressable>
           )}
         </View>
@@ -652,7 +651,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                   const courseKw = course?.frames.get(r)?.keyword;
                   const meaning = userKw ?? courseKw ?? ck?.meanings[0];
                   const meaningColor = userKw
-                    ? "text-xs text-blue-500 font-medium"
+                    ? "text-xs text-link font-medium"
                     : courseKw
                       ? "text-xs text-foreground font-medium"
                       : "text-xs text-muted-foreground";
