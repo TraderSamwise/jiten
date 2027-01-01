@@ -4245,7 +4245,7 @@ It keeps its numeral
 
 Every line of the books and Tatoeba in which a name of the data ends in a numeral with a kanji behind it was rendered before and after, 7,514 in all. 275 change, in 327 places, and every kind of change was read. The ages in a chronicle are the most, 国|二十二 and 春|四十一 where くにじ and はるよ
 stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in eight more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
-with such a name 36 change, and 祐八 is the one that is worse. Names off and every other line stay as they were.
+with such a name 36 change, and 祐八 is the one that is worse. Names off and every other line stay as they were. A page and a tap ask as many queries as before, 40 and 146, and take as long, 235 ms and 17 ms (medians on a busy machine).
 
 **The tap has one rule less.** Of its own it had a rule for 小平二冊, which is this one. It still has 鈴木 first in 鈴木一は, where the page shows すずきはじめ: a card names the person second, and a page can show one reading.
 
