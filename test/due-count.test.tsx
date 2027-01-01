@@ -206,6 +206,10 @@ describe("the Lists page", () => {
     const reason = "The due cards could not be counted: disk I/O error";
     expect(screen.getAllByText(reason)).not.toEqual([]); // also announced
     expect([shown(), isNamed("Animals")]).toEqual([null, true]);
+    // Gone while it tries, and there again as that fails too.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(isNamed("Try again")).toBe(false);
+    await settle();
     db.getAllAsync = read;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await settle();

@@ -23,8 +23,8 @@ export function useDueCounts(): DueCounts {
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
   // None before the page is in view.
-  const [asked, countAgain] = useReducer((n: number) => n + 1, 0);
-  useFocusEffect(useCallback(() => countAgain(), []));
+  const [asked, ask] = useReducer((n: number) => n + 1, 0);
+  useFocusEffect(useCallback(() => ask(), []));
   const [dueIn, setDueIn] = useState<ReadonlyMap<string, number>>(new Map());
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -48,6 +48,12 @@ export function useDueCounts(): DueCounts {
       isCurrent = false;
     };
   }, [userDb, asked, lastSyncAt, lastPullAt, dayResetHour, recount]);
+
+  // The notice goes meanwhile, or nothing would show that another try failed too.
+  const countAgain = useCallback(() => {
+    setFailure(null);
+    ask();
+  }, []);
 
   return { dueIn, failure, countAgain };
 }
