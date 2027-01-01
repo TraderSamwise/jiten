@@ -136,7 +136,7 @@ describe.skipIf(!hasDictDb)("a page that text comes to, and goes from", () => {
 
   it.each([
     ["its reading", "<p>「主人。」</p>", "<p>「<ruby>主人<rt>あるじ</rt></ruby>。」</p>"],
-    ["what is in front of it", "<p>「減した。」</p>", "<p>１０％減した。</p>"],
+    ["what is in front of it", "<p>「照した。」</p>", "<p>％照した。</p>"],
     ["what is behind it", "<p>今日は。</p>", "<p>今日は、犬がいる。</p>"],
   ])("looks again at text that stands elsewhere too, for %s", async (_, one, other) => {
     const { asked } = await marksOn([one, one + other, other, one]);
