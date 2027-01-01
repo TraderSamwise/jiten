@@ -2,7 +2,6 @@
 
 /** What somebody reads who chooses Voice for a list and cannot have it, and where that leads. */
 import React from "react";
-import { Linking } from "react-native";
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle } from "./real-pages";
@@ -27,6 +26,7 @@ beforeEach(async () => {
   Object.assign(h, { isThere: true, isAllowed: false, opened: 0 });
   vi.clearAllMocks();
   // The website's has none.
+  const { Linking } = await import("react-native");
   Linking.openSettings = async () => void h.opened++;
   await useListsStore.getState().load(await openDatabases());
   await openPage(<FlashcardSettingsModal visible onClose={() => {}} listId="l" />);
