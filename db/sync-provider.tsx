@@ -913,7 +913,8 @@ export function SyncProvider({
           onAllPulled: async () => {
             if (hasPulledRef.current) return;
             notePulled();
-            await setSyncMeta(userDb, HAS_PULLED_KEY, "1");
+            // A device without room can still send what it has.
+            await setSyncMeta(userDb, HAS_PULLED_KEY, "1").catch(() => {});
           },
         });
         // The push takes a row instead of sending its own if the cloud has a newer one, and a

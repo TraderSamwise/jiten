@@ -50,6 +50,7 @@ vi.stubGlobal("React", React);
 
 import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { setDataOwner } from "@/db/data-owner";
+import { getSyncMeta } from "@/db/sync-local";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
@@ -214,7 +215,9 @@ it("reads nothing of it once all has come, though what is new here cannot be sen
     expect((await lists(db)).sort()).toEqual(["from the cloud", "mine"]);
     expect(line()).toBeNull();
     answer = isOffline;
+    h.stored.clear(); // or the access to the cloud of before would still be good
   }
+  expect(await getSyncMeta(db, "last_sync_completed_at")).toBeNull();
 });
 
 it("reads it after a hard sync that cleared the device and could not download", async () => {
@@ -240,7 +243,8 @@ it("is told once by a screen reader, and gives way to the banner that says why",
   await act(async () => void fireEvent.click(screen.getByText("Try again now")));
   await pass(2);
   expect(line()).toBeNull();
-  await pass(32);
+  // No longer than that is there, whenever the next try comes.
+  await pass(14);
   expect(line()).not.toBeNull();
   expect(h.announced).toHaveLength(1);
 });
