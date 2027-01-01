@@ -50,6 +50,7 @@ import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
+import { asFirstDownload } from "./first-download";
 import { NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
@@ -1137,7 +1138,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       let openedOld = dictOpenRef.current;
       isReplacingDict.current = "update";
-      await downloadDictionary(
+      const download = downloadDictionary(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
         async (status) => {
@@ -1146,6 +1147,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
+      const isFirst = !dictDbRef.current && !isOutdated.current;
+      await (isFirst ? asFirstDownload(download) : download);
       isStored = true;
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 

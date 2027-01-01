@@ -21,8 +21,9 @@ import { AssociationBackfill } from "@/components/AssociationBackfill";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { KeyboardDismissView } from "@/components/KeyboardDismissView";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
+import { openNewestVersion } from "@/lib/app-update";
 import { useThemeEffect } from "@/lib/theme-effect";
-import { initSentry, captureException } from "@/lib/sentry";
+import { initSentry } from "@/lib/sentry";
 
 import "../global.css";
 
@@ -127,19 +128,7 @@ export default function RootLayout() {
   // Check for OTA updates on app launch (native only)
   useEffect(() => {
     if (__DEV__ || Platform.OS === "web") return;
-    (async () => {
-      try {
-        const Updates = await import("expo-updates");
-        const update = await Updates.checkForUpdateAsync();
-        if (update.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (e) {
-        console.log("OTA update check failed:", e);
-        captureException(e, { tags: { type: "ota_update" } });
-      }
-    })();
+    void openNewestVersion();
   }, []);
 
   useEffect(() => {
