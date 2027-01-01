@@ -1,10 +1,12 @@
 name: Publish npm packages
 
+# Core and webview go up together: "Publishing the packages" in docs/ARCHITECTURE.md.
+
 on:
   workflow_dispatch:
     inputs:
       package:
-        description: Package to publish
+        description: Package to publish (core and webview only together, see docs/ARCHITECTURE.md)
         required: true
         default: all
         type: choice
