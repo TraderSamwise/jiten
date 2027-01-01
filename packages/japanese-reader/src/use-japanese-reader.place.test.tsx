@@ -192,7 +192,10 @@ async function open(
     toPage.length = toHook.length = frames.length = 0;
     vi.resetModules();
     const html = hook.result.current.html!;
-    document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    document.body.innerHTML = parsed.body.innerHTML;
+    // jsdom keeps every element that has an id, until it is taken out of its document.
+    parsed.documentElement.remove();
     const content = document.getElementById("content")!;
     Object.assign(content.style, { fontSize: "10px", lineHeight: "20px" });
     await import("../../reader-webview/src/index");

@@ -37,7 +37,8 @@ import { getUserDrizzle } from "@/db/drizzle";
 import { describeLoadFailure } from "@/lib/describe-failure";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
-import { getEntries, searchListEntries } from "@/db/search";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
+import { countMissing, getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFeature } from "@/stores/flags";
@@ -73,6 +74,26 @@ const countRows = (rows: ListEntryRow[]) => ({
   totalCount: rows.length,
   kanjiCount: rows.filter((r) => r.kanji_literal != null).length,
 });
+
+/** That a list has words of which its page shows nothing. Most come with the full dictionary. */
+function MissingWords({ count }: { count: number }) {
+  const small = useSmallDictionary();
+  const [words, are] = [`${countOf(count, "word")} of this list`, count === 1 ? "is" : "are"];
+  return (
+    <View className="mt-2">
+      <Text className="text-xs text-muted-foreground">
+        {small
+          ? `${words} ${are} not shown yet. ${small.text}`
+          : `${words} ${are} not in the dictionary, and ${are} not shown.`}
+      </Text>
+      {small?.action && (
+        <Pressable onPress={small.action.onPress} className="self-start py-1">
+          <Text className="text-xs font-medium text-primary">{small.action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 /** Resolve a page of ListEntryRows into full ListItems */
 async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<ListItem[]> {
@@ -125,7 +146,10 @@ function ListDetailScreen() {
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
-  const [{ totalCount, kanjiCount }, setCounts] = useState(() => countRows([]));
+  const [counts, setCounts] = useState(() => countRows([]));
+  const { totalCount, kanjiCount } = counts;
+  /** Of how many words the page shows nothing, as the dictionary lacks them. */
+  const [missingCount, setMissingCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
   const loadedCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -301,6 +325,18 @@ function ListDetailScreen() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [userDb, dictDb, id]),
   );
+
+  useEffect(() => {
+    if (!dictDb || totalCount === 0) return setMissingCount(0);
+    let isCurrent = true;
+    countMissing(dictDb, allRowsRef.current)
+      .then((count) => isCurrent && setMissingCount(count))
+      .catch((err) => console.warn("[ListDetail] could not count the missing words:", err));
+    return () => {
+      isCurrent = false;
+    };
+    // Of each new reading of the list, which can have other words and as many.
+  }, [dictDb, counts]);
 
   // Web only: restore scroll position from cache after hydration
   const hasItems = items.length > 0;
@@ -841,6 +877,7 @@ function ListDetailScreen() {
                 autoCorrect={false}
                 autoCapitalize="none"
               />
+              {missingCount > 0 && <MissingWords count={missingCount} />}
               {JLPT_LIST_IDS.includes(id) && (
                 <Text className="mt-2 text-xs text-muted-foreground">
                   Levels are a guide and can change with the dictionary. Your list keeps its words.
@@ -857,7 +894,9 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : "This list is empty.\nSearch for words and add them here."}
+                  : missingCount > 0
+                    ? ""
+                    : "This list is empty.\nSearch for words and add them here."}
               </Text>
             </View>
           ) : null

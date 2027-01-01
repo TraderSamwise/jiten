@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   listId: undefined as string | undefined,
   lastSyncAt: null as string | null,
   /** Lookups in the dictionary, each waiting to be let through. */
-  lookups: [] as { ids: number[]; answer: () => void }[],
+  lookups: [] as { ids: number[]; answer: (has?: number[]) => void }[],
 }));
 
 vi.mock("react-native", async () => {
@@ -76,7 +76,7 @@ vi.mock("@/db/search", () => ({
     new Promise((resolve) =>
       h.lookups.push({
         ids,
-        answer: () => resolve(ids.map((id) => ({ id, kanji: [], kana: [], senses: [] }))),
+        answer: (has = ids) => resolve(has.map((id) => ({ id, kanji: [], kana: [], senses: [] }))),
       }),
     ),
 }));
@@ -171,7 +171,7 @@ describe("the days of the due cards", () => {
     });
   });
 
-  it("have the new words of one day, and only under today", async () => {
+  it("leave the new words of one day to a row of their own", async () => {
     at("Europe/Berlin", "2026-05-14T09:00:00"); // a Thursday
     await db.runAsync("UPDATE lists SET flashcard_mode = 'srs', new_per_session = 4");
     for (let id = 1; id <= 30; id++)
@@ -179,13 +179,13 @@ describe("the days of the due cards", () => {
         `INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES (?, 'l', ?, '')`,
         [`e${id}`, id],
       );
-    expect(await days("srs")).toMatch(/^Today 4, Tomorrow, Saturday, .*[a-z+]$/);
+    expect(await days("srs")).toMatch(/^Today, Tomorrow, Saturday, .*\+, New today 4$/);
     cleanup();
     await dueAt("2026-05-14T12:00:00", "2026-05-15T12:00:00"); // of three words
     await db.runAsync("UPDATE srs_cards SET last_review = ?, elapsed_days = 0", [
       new Date().toISOString(),
     ]);
-    expect(await days("srs")).toMatch(/^Today 2, Tomorrow 2, Saturday, /);
+    expect(await days("srs")).toMatch(/^Today 1, Tomorrow 2, Saturday, .*\+, New today 1$/);
   });
 
   it("have a card finished today under tomorrow, as the session does", async () => {
@@ -258,6 +258,32 @@ describe("a page left open overnight", () => {
     await comeBack();
     expect([text().includes("Today1"), text().includes("Yesterday1")]).toEqual([false, true]);
   });
+});
+
+it("a flagged word that the dictionary lacks is called so, and not by its number", async () => {
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 29, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  const view = render(<MarkedForReviewScreen />);
+  await settle();
+  h.lookups.at(-1)!.answer([]);
+  await settle();
+  fireEvent.click(screen.getByText("Today").parentElement!.parentElement!); // the row
+  await settle();
+  expect(text()).toContain("Unknown wordIt is not in the dictionary on this device.");
+  expect(text()).not.toContain("#29");
+
+  // Another window has the dictionary as the next one comes.
+  h.dictDb = null;
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('n', 30, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  view.rerender(<MarkedForReviewScreen />);
+  await settle();
+  expect(text()).toContain("…");
+  expect(text().split("Unknown word")).toHaveLength(2);
 });
 
 describe("the statistics screen", () => {

@@ -66,7 +66,8 @@ function MarkedForReviewScreen() {
   const [days, setDays] = useState<MarkedDay[]>([]);
   const [weeks, setWeeks] = useState<MarkedWeek[]>([]);
   const [months, setMonths] = useState<MarkedMonth[]>([]);
-  const [entryMap, setEntryMap] = useState<Map<number, DictEntry>>(new Map());
+  /** Null for a word that the dictionary lacks; one it was not asked for yet is not in here. */
+  const [entryMap, setEntryMap] = useState<Map<number, DictEntry | null>>(new Map());
   const [kanjiMap, setKanjiMap] = useState<Map<string, KanjiCharacter>>(new Map());
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
     new Set(["recent", "days"]),
@@ -122,7 +123,8 @@ function MarkedForReviewScreen() {
 
     if (!isCurrent()) return;
     if (dictDb) {
-      setEntryMap(new Map(entries.map((e) => [e.id, e])));
+      const found = new Map(entries.map((e) => [e.id, e]));
+      setEntryMap(new Map([...wordIds].map((id) => [id, found.get(id) ?? null])));
       setKanjiMap(new Map(kanjis.map((k) => [k.literal, k])));
     }
     setWindows(r);
@@ -216,7 +218,9 @@ function MarkedForReviewScreen() {
       };
     }
     const entry = entryMap.get(mark.entryId);
-    if (!entry) return { title: `#${mark.entryId}`, subtitle: "" };
+    if (entry === undefined) return { title: "…", subtitle: "" };
+    if (!entry)
+      return { title: "Unknown word", subtitle: "It is not in the dictionary on this device." };
     const { text, beside } = spellingOf(entry);
     const gloss = entry.senses[0]?.glosses[0]?.text ?? "";
     return { title: text, subtitle: beside ? `${beside} — ${gloss}` : gloss };

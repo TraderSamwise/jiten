@@ -33,6 +33,8 @@ import {
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
+import { SignInButton } from "@/components/SignInButton";
+import { useIsSignedOut } from "@/lib/auth";
 
 const NAME_TYPE_LABELS: Record<string, string> = {
   surname: "Surname",
@@ -332,6 +334,7 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
     wordIdx: 0,
@@ -818,7 +821,15 @@ export function DictionaryPopup({
             <Text className="text-sm text-muted-foreground">Explaining selected text...</Text>
           </View>
         )}
-        {explanation.status === "error" && (
+        {explanation.status === "error" && isSignedOut && (
+          <View className="mt-2 flex-row items-center gap-3">
+            <AnnouncedText className="flex-1 text-sm text-foreground">
+              Explanations are written by AI and need a free account.
+            </AnnouncedText>
+            <SignInButton />
+          </View>
+        )}
+        {explanation.status === "error" && !isSignedOut && (
           <AnnouncedText className="mt-2 text-sm text-muted-foreground">
             {explanation.message}
           </AnnouncedText>

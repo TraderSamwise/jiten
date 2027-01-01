@@ -37,7 +37,7 @@ export function StudyProgressBar({
     <View
       role="img"
       accessible
-      accessibilityLabel={`${learned} learned, ${learning} in learning, of ${total}`}
+      accessibilityLabel={`${learned} learned, ${learning} learning, ${Math.max(0, total - learned - learning)} new`}
       className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted"
     >
       {learnedPct > 0 && <View className="bg-green-600" style={{ width: `${learnedPct}%` }} />}
