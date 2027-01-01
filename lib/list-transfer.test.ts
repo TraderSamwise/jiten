@@ -205,6 +205,11 @@ describe("parseListImport", () => {
       expect(() => parseListImport(backup)).toThrow(/backup.*Settings/);
     });
 
+    test("takes a list that someone has given a version", () => {
+      const json = JSON.stringify({ version: 1, ...validExport() });
+      expect(parseListImport(json).entries).toHaveLength(2);
+    });
+
     test("rejects missing list object", () => {
       const data = validExport();
       delete (data as any).list;
