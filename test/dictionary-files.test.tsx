@@ -1023,7 +1023,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         /did not arrive whole/,
       ],
       ["finds no room", () => void (device.free = 0), /not enough room .*Full dictionary/],
-      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /malformed|not a database/],
+      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /did not arrive whole/],
       [
         "is still under way",
         () => void (device.whileDownloading = () => new Promise(() => {})),

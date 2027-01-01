@@ -66,6 +66,10 @@ const webLockMocks = vi.hoisted(() => ({
   onOffered: (_take: () => void) => {},
 }));
 
+vi.mock("expo-file-system/legacy", () => ({
+  documentDirectory: "file:///",
+  getInfoAsync: async () => ({ exists: false }),
+}));
 vi.mock("expo-sqlite", () => ({
   openDatabaseAsync: vi.fn(),
 }));

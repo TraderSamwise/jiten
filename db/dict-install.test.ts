@@ -20,6 +20,8 @@ const device = vi.hoisted(() => ({
   reply: undefined as unknown,
   whileDownloading: undefined as (() => void) | undefined,
   free: Infinity,
+  /** Of iOS, which has deleted the file there by then. */
+  withinMove: undefined as ((to: string) => void) | undefined,
   beforeMove: undefined as (() => void | Promise<void>) | undefined,
 }));
 
@@ -84,6 +86,7 @@ vi.mock("expo-file-system/legacy", () => {
     moveAsync: async ({ from, to }: { from: string; to: string }) => {
       await device.beforeMove?.();
       if (Platform.OS === "ios") fs.rmSync(local(to), { force: true });
+      device.withinMove?.(local(to));
       fs.renameSync(local(from), local(to));
     },
     createDownloadResumable: (
@@ -108,6 +111,7 @@ import {
   downloadDictionary,
   downloadExtendedDb,
   downloadFullDictionary,
+  downloadUpdate,
   downloadStrokesDb,
   getStoredDictVersion,
   isDictFull,
@@ -168,6 +172,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     device.root = fs.mkdtempSync(path.join(tmpdir(), "dict-install-"));
     device.whileDownloading = undefined;
     device.beforeMove = undefined;
+    device.withinMove = undefined;
     device.free = Infinity;
     fs.mkdirSync(sqliteDir());
     (Platform as { OS: string }).OS = os;
@@ -311,7 +316,11 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     await setDictFull();
     setReply({ kind: "complete", bytes: databaseBytes("new") });
     let wasFull = true;
-    device.beforeMove = async () => void (wasFull = await isDictFull());
+    device.beforeMove = async () => {
+      // Of the first move. The second one puts it in its place, and the question waits for that.
+      device.beforeMove = undefined;
+      wasFull = await isDictFull();
+    };
     await downloadFullDictionary(MANIFEST);
     expect(wasFull).toBe(false);
     expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
@@ -361,7 +370,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       let fetched = 0;
       device.whileDownloading = () => void fetched++;
       setReply({ kind: "complete", bytes: Buffer.from(after).fill(0xff, 4096) });
-      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/malformed|not a database/);
+      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/did not arrive whole/);
       expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
       expect(fs.readFileSync(installed("dictionary-full.db")).equals(before)).toBe(true);
 
@@ -369,6 +378,40 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       await downloadFullDictionary(MANIFEST);
       expect(fetched).toBe(2);
       expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+    });
+
+    it("is put in its place at the next start if that was cut off", async () => {
+      const after = databaseBytes("new");
+      await setDictFull();
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      setReply({ kind: "complete", bytes: after });
+      device.withinMove = (to) => {
+        if (to.endsWith("dictionary-full.db")) throw new Error("killed");
+      };
+      await expect(downloadUpdate(MANIFEST)).rejects.toThrow("killed");
+      expect(fs.readdirSync(sqliteDir())).toContain("dictionary-full.db.ready");
+      device.withinMove = undefined;
+
+      expect(await isDictFull()).toBe(true);
+      expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+    });
+
+    it("is fetched once if it is asked for again meanwhile, as by a page that was drawn anew", async () => {
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      const after = databaseBytes("new");
+      setReply({ kind: "complete", bytes: after });
+      let fetched = 0;
+      let second: Promise<void> | undefined;
+      device.whileDownloading = () => {
+        fetched++;
+        second ??= downloadUpdate(MANIFEST);
+      };
+      await downloadUpdate(MANIFEST);
+      await second;
+      expect([fetched, fs.readdirSync(sqliteDir())]).toEqual([1, ["dictionary-full.db"]]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+      expect(await isDictFull()).toBe(true);
     });
 
     it("needs room beside the installed one, and is not fetched without", async () => {
@@ -414,7 +457,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     };
 
     await downloadDictionary(MANIFEST);
-    expect(besideTheMove).toEqual(["dictionary.db", "dictionary.db.download"]);
+    expect(besideTheMove).toEqual(["dictionary.db", "dictionary.db.ready"]);
 
     const db = new Database(file);
     expect(db.pragma("integrity_check", { simple: true })).toBe("ok");

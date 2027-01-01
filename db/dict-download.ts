@@ -5,6 +5,7 @@ import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-ver
 import {
   brokenOff,
   deleteDbFile,
+  finishInstall,
   installDbFile,
   NotWholeError,
   openDbFile,
@@ -314,6 +315,9 @@ async function prepareFullDictionary(filename: string, version: number): Promise
     await db.getFirstAsync("SELECT id FROM entries LIMIT 1");
     // Only this one file takes the place of the installed one.
     await db.execAsync("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch (err) {
+    console.warn("[DB] The full dictionary does not open:", err);
+    throw /malformed|not a database/.test(String(err)) ? new NotWholeError() : err;
   } finally {
     await db.closeAsync();
   }
@@ -630,6 +634,9 @@ async function webDbBytesExist(keyPrefix: string = IDB_KEY): Promise<boolean> {
 async function nativeDbFileExists(filename: string): Promise<boolean> {
   const FileSystem = await import("expo-file-system/legacy");
   const path = `${FileSystem.documentDirectory}SQLite/${filename}`;
+  await finishInstall(filename).catch((err) =>
+    console.warn(`[DB] Could not put the new ${filename} in its place:`, err),
+  );
   const info = await FileSystem.getInfoAsync(path);
   return info.exists && info.size > 0;
 }

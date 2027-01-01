@@ -6,6 +6,8 @@ import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 /** SQLite replays these into whatever database has the name, whoever wrote them. */
 const JOURNAL_SUFFIXES = ["-wal", "-shm", "-journal"];
 const DOWNLOAD_SUFFIX = ".download";
+/** Whole and checked, and about to take the place of the installed file. */
+const READY_SUFFIX = ".ready";
 
 const HEADER_BYTES = 100;
 const MAGIC = "SQLite format 3\0";
@@ -63,21 +65,53 @@ export class NoRoomError extends Error {
  * which goes on reading the file that a download has since replaced.
  */
 export async function openDbFile(filename: string) {
+  await finishInstall(filename);
   const SQLite = await import("expo-sqlite");
   return SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+}
+
+const pathOf = async (filename: string) => {
+  const { documentDirectory } = await import("expo-file-system/legacy");
+  return `${documentDirectory}SQLite/${filename}`;
+};
+
+/** By path. Nothing of it is lost if the app is killed: the next one goes on. */
+const finishing = new Map<string, Promise<void>>();
+
+/**
+ * Puts a file that is ready in the place of the installed one. iOS deletes that first and moves
+ * then, so one that was cut off in between is found here by whoever asks for the file.
+ */
+export async function finishInstall(filename: string): Promise<void> {
+  const fileSystem = await import("expo-file-system/legacy");
+  const installedPath = await pathOf(filename);
+  const readyPath = `${installedPath}${READY_SUFFIX}`;
+  const finish = async () => {
+    if (!(await fileSystem.getInfoAsync(readyPath)).exists) return;
+    // Before the move: killed between the two, the old database can lose its last
+    // writes, where the new one would be corrupted by the old one's journal.
+    for (const suffix of JOURNAL_SUFFIXES)
+      await fileSystem.deleteAsync(`${installedPath}${suffix}`, { idempotent: true });
+    await fileSystem.moveAsync({ from: readyPath, to: installedPath });
+  };
+  const underWay = finishing.get(installedPath);
+  if (underWay) return underWay;
+  const work = finish().finally(() => finishing.delete(installedPath));
+  finishing.set(installedPath, work);
+  return work;
 }
 
 /** Also while it is open, which expo-sqlite refuses. Its space is free once it is closed. */
 export async function deleteDbFile(filename: string): Promise<void> {
   const fileSystem = await import("expo-file-system/legacy");
-  for (const name of [filename, `${filename}${DOWNLOAD_SUFFIX}`])
+  for (const name of [filename, `${filename}${DOWNLOAD_SUFFIX}`, `${filename}${READY_SUFFIX}`])
     for (const suffix of ["", ...JOURNAL_SUFFIXES]) {
       const path = `${fileSystem.documentDirectory}SQLite/${name}${suffix}`;
       await fileSystem.deleteAsync(path, { idempotent: true });
     }
 }
 
-export async function installDbFile(options: {
+interface InstallOptions {
   /** Names the tier in the error a failed download throws. */
   label: string;
   url: string;
@@ -86,7 +120,22 @@ export async function installDbFile(options: {
   onProgress?: (progress: number) => void;
   /** Of what has arrived, by its name. If it throws, the installed file stays. */
   check?: (filename: string) => Promise<void>;
-}): Promise<void> {
+}
+
+/** By path, as the page that asked can have gone, and its place been taken by another. */
+const installing = new Map<string, Promise<void>>();
+
+/** One at a time for a file: whoever asks for it meanwhile waits for the one under way. */
+export async function installDbFile(options: InstallOptions): Promise<void> {
+  const path = await pathOf(options.filename);
+  const underWay = installing.get(path);
+  if (underWay) return underWay;
+  const work = install(options).finally(() => installing.delete(path));
+  installing.set(path, work);
+  return work;
+}
+
+async function install(options: InstallOptions): Promise<void> {
   const { label, url, sizeBytes = 0, filename, onProgress, check } = options;
   const fileSystem = await import("expo-file-system/legacy");
 
@@ -149,10 +198,8 @@ export async function installDbFile(options: {
       size,
     );
     await check?.(`${filename}${DOWNLOAD_SUFFIX}`);
-    // Before the move: killed between the two, the old database can lose its last
-    // writes, where the new one would be corrupted by the old one's journal.
-    for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);
-    await fileSystem.moveAsync({ from: downloadPath, to: installedPath });
+    await fileSystem.moveAsync({ from: downloadPath, to: `${installedPath}${READY_SUFFIX}` });
+    await finishInstall(filename);
   } catch (err) {
     await removeDownload().catch((cleanupErr) =>
       console.warn(`[DB] Could not remove ${filename}${DOWNLOAD_SUFFIX}:`, cleanupErr),
