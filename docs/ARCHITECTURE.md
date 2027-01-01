@@ -1332,6 +1332,12 @@ Settings exports the user tables to one JSON file and restores it; the recovery 
 
 The file of a large collection has over a hundred million characters, which as one string can be more than a phone has memory for. So `jsonPieces()` makes it a million characters at a time, without indentation, and `saveAndShareFile()` writes each piece before it takes the next. A phone writes under another name and gives the file its own only when it is whole; a browser starts the download only then. An export that fails says why, and so does one cancelled in the share sheet of iOS. Android and browsers do not tell. `.jiten` files are written the same way.
 
+**A file is read in pieces too** (`lib/backup-reader.ts`), on a phone through a file handle and in a browser as parts of the blob. As one string a phone could not hold it: the engine allows 268 million characters, which an account of five years reaches, and the rows come on top. With 160,000 answers, a file of 101 MB, a restore needs 31 MB of memory instead of 311.
+
+- **Once to the end before anything is written.** So a file that is cut off or damaged is refused, and changes nothing. All tables but the history stay in memory then, as lists, words and cards are looked at together. `review_logs` and `practice_events`, three quarters of the file, are only counted, and read again from their place in the file as it is their turn, within the transaction.
+- **Two layouts.** Version 1 has each row as an object, and was indented until December 2026. Version 2 names the columns of a table once, which halves the file, and says how many rows each table has. The app reads both and writes version 1. `test/fixtures/backups/` has a file of each time, written by the app of that time.
+- **A file of a newer app** says so, by its version, and asks for an update of the app. Builds before this check only say "Invalid backup file format" to version 2, and change nothing either.
+
 A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 
 | Row in the backup | Row on this device         | After the restore                                                          |
