@@ -94,15 +94,15 @@ vi.mock("expo-router", () => {
     const Page = h.pages[usePage()];
     return <Page />;
   };
+  const leave = () => {
+    set({ page: "(tabs)" });
+    setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
+  };
   return {
     Stack: Object.assign(Stack, { Screen: nothing }),
     useSegments: () => [usePage()],
-    useRouter: () => ({
-      replace: () => {
-        set({ page: "(tabs)" });
-        setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
-      },
-    }),
+    useRouter: () => ({ dismiss: leave, dismissTo: leave }),
+    useNavigationContainerRef: () => ({ getRootState: () => undefined }),
   };
 });
 vi.mock("react-native", () => {

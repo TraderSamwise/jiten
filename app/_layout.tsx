@@ -1,5 +1,5 @@
 import { useFonts } from "expo-font";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
@@ -14,6 +14,7 @@ import { DictDownloadGate } from "@/components/DictDownloadGate";
 import { OpeningJiten } from "@/components/FullScreenGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
+import { LeaveAuthScreen, useOnAuthScreen } from "@/components/LeaveAuthScreen";
 import { UserDatabaseProvider } from "@/db/user-provider";
 import { SyncProvider } from "@/db/sync-provider";
 import { AccountQuestion } from "@/components/AccountQuestion";
@@ -36,27 +37,6 @@ export const unstable_settings = {
 
 SplashScreen.preventAutoHideAsync();
 initSentry();
-
-function useOnAuthScreen(): boolean {
-  const [page] = useSegments();
-  return page === "sign-in" || page === "sign-up";
-}
-
-/**
- * Sends signed-in users on from the auth screens. Beside the pages, so not before they are
- * there: until then expo-router would mount the whole app anew, and load every database twice.
- */
-function LeaveAuthScreen() {
-  const { isSignedIn, isLoaded } = useAuth();
-  const onAuthScreen = useOnAuthScreen();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (isLoaded && isSignedIn && onAuthScreen) router.replace("/dictionary");
-  }, [isSignedIn, isLoaded, onAuthScreen]);
-
-  return null;
-}
 
 /**
  * For 5 seconds at most, as without a connection Clerk may never load. They begin once the
