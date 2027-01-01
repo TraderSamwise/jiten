@@ -370,7 +370,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       let fetched = 0;
       device.whileDownloading = () => void fetched++;
       setReply({ kind: "complete", bytes: Buffer.from(after).fill(0xff, 4096) });
-      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/did not arrive whole/);
+      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/arrived damaged/);
       expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
       expect(fs.readFileSync(installed("dictionary-full.db")).equals(before)).toBe(true);
 

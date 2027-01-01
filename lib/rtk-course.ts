@@ -169,6 +169,12 @@ export function unitSpan(frames: number, firstFrame: number): FrameSpan {
   };
 }
 
+/** That of a unit whose frames are at hand, in their order. */
+export const spanOf = (frames: readonly CourseFrame[]): FrameSpan => ({
+  ...unitSpan(frames.length, frames[0]?.index ?? 0),
+  lastFrame: frames.at(-1)?.index ?? 0,
+});
+
 /**
  * The frames a node covers, as Heisig numbers, or null when there is nothing
  * honest to say: a node outside the unit, or a unit whose frames are not one
@@ -192,6 +198,12 @@ export function formatFrameRange(range: { from: number; to: number } | null): st
   if (!range) return null;
   return range.from === range.to ? String(range.from) : `${range.from}\u2013${range.to}`;
 }
+
+/** What the learner calls a node: by its kanji, or by its place if they are no unbroken run. */
+export const nodeName = (span: FrameSpan | undefined, node: number): string => {
+  const range = span && formatFrameRange(nodeFrameRange(span, node));
+  return range ? `kanji ${range}` : `group ${node + 1}`;
+};
 
 export interface NodeCrowns {
   /** node id → crown level. A missing id means crown 0. */

@@ -8,7 +8,9 @@ import { Origin, type BrowserWindow } from "@/test/browser-windows";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { fileOfText, openBackup } from "@/lib/backup-reader";
+import { attemptBackup } from "@/test/backup";
 import { makeDefaultListId } from "@/lib/seed-default-lists";
 import { nextSequentialCards } from "@/lib/study-place";
 import { mergeWordsAddedTwice } from "./added-twice";
@@ -553,7 +555,8 @@ describe("the recovery screen", () => {
       const page = await openApp(opfs, false);
       expect(page.text).toContain("Some of the data in this browser is damaged");
       const file = await backUp(page);
-      const saved = JSON.parse(file).tables.srs_cards.map((card: { id: string }) => card.id);
+      const { tables } = await openBackup(fileOfText(file));
+      const saved = tables.srs_cards.map((card: { id: string }) => card.id);
       const old = new Set(saved.filter((id: string) => id.startsWith("card-")));
       expect(old.size).toBeGreaterThan(CARDS / 2);
 

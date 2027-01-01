@@ -4,6 +4,7 @@ import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
 import { withSyllabicN } from "@/lib/syllabic-n";
 import type { NameEntry } from "./types";
+import { whileWanted } from "./while-wanted";
 
 export type NameFilter = "all" | "person" | "place";
 
@@ -29,6 +30,7 @@ let fts5Available = true;
  * Japanese input → prefix match on kanji and kana columns (indexed).
  * English/romaji input → romaji→kana prefix match + FTS5 on translation (with LIKE fallback).
  * Results are merged, deduped, and ranked: whole names before those that only begin with the input.
+ * It runs to its end, unless `isWanted` says no before one of its statements: then it is rejected.
  * See docs/dictionary-search-decisions.md.
  */
 export async function searchNames(
@@ -36,23 +38,20 @@ export async function searchNames(
   query: string,
   limit: number = 30,
   filter: NameFilter = "all",
+  isWanted: () => boolean = () => true,
 ): Promise<NameEntry[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
   const categoryClause = IN_FILTER[filter];
 
-  try {
-    const search = hasJapanese(trimmed) ? searchByPrefix : searchEnglishRomaji;
-    const names = await search(extDb, trimmed, limit, categoryClause);
-    // In kanji there is nothing to choose between, and katakana is for what is written in it: カナダ.
-    const isBySound = HIRAGANA.test(trimmed) || !hasJapanese(trimmed);
-    const sorted = filter === "place" && isBySound ? await knownFirst(extDb, names) : names;
-    return sorted.map(toNameEntry);
-  } catch {
-    // Names table may not exist yet
-    return [];
-  }
+  const db = whileWanted(extDb, isWanted);
+  const search = hasJapanese(trimmed) ? searchByPrefix : searchEnglishRomaji;
+  const names = await search(db, trimmed, limit, categoryClause);
+  // In kanji there is nothing to choose between, and katakana is for what is written in it: カナダ.
+  const isBySound = HIRAGANA.test(trimmed) || !hasJapanese(trimmed);
+  const sorted = filter === "place" && isBySound ? await knownFirst(db, names) : names;
+  return sorted.map(toNameEntry);
 }
 
 /** What the names of known places also come with, and its reading, from a station to a prefecture. */

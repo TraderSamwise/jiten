@@ -1,18 +1,22 @@
 import type { DocumentPickerAsset } from "expo-document-picker";
 import type { FileToRead } from "./backup-reader";
+import type { MadeFile } from "./file-transfer";
 
-export async function saveAndShareFile(
+export async function makeFile(
   filename: string,
-  pieces: Iterable<string>,
+  pieces: Iterable<string> | AsyncIterable<string>,
   mimeType: string,
-): Promise<void> {
+): Promise<MadeFile> {
   // The browser keeps blobs outside the page, so that this holds one piece at a time.
   const stored: Blob[] = [];
-  for (const piece of pieces) stored.push(new Blob([piece]));
+  for await (const piece of pieces) stored.push(new Blob([piece]));
   const blob = new Blob(stored, { type: mimeType });
   // Fails if the browser had no room for a part of it, which the download would not tell us.
   await blob.slice(-1).arrayBuffer();
+  return { share: async () => download(filename, blob) };
+}
 
+function download(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

@@ -17,6 +17,11 @@ const dictDownloadMocks = vi.hoisted(() => ({
   hasInstalledAudioDb: vi.fn(),
   isDictFull: vi.fn(),
   noteSmallVersion: async () => {},
+  allowFetchingAnew: async () => {},
+  isToFetchAnew: async () => false,
+  noteDamaged: async () => {},
+  noteFetchedAnew: async () => {},
+  publishedAudio: () => 23,
   setDictFull: vi.fn(),
   fetchManifest: vi.fn(),
   downloadDictionary: vi.fn(),
@@ -112,6 +117,9 @@ vi.mock("./dict-client-migrations", () => ({
   readFileVersion: async () => null,
   runClientDictMigrations: vi.fn(),
 }));
+/** Of a file that can be read. */
+const getFirstAsync = async () => null;
+
 vi.mock("@/lib/native-guard", () => ({
   isNativeModuleAvailable: vi.fn(() => false),
 }));
@@ -178,7 +186,7 @@ describe("DatabaseProvider", () => {
     platform.OS = "ios";
     try {
       dictDownloadMocks.isDictFull.mockResolvedValue(false);
-      const db = { name: "native" } as unknown as SQLite.SQLiteDatabase;
+      const db = { name: "native", getFirstAsync } as unknown as SQLite.SQLiteDatabase;
       vi.mocked(SQLite.openDatabaseAsync).mockResolvedValue(db);
       const fetches: (() => void)[] = [];
       dictDownloadMocks.fetchManifest.mockImplementation(
@@ -205,9 +213,10 @@ describe("DatabaseProvider", () => {
       dictDownloadMocks.fetchManifest.mockResolvedValueOnce({ version: DICT_VERSION });
       dictDownloadMocks.checkForUpdate.mockResolvedValue(true);
       dictDownloadMocks.isDictFull.mockResolvedValue(false);
-      let installed = { name: "old" };
+      let installed = { name: "old", getFirstAsync };
       vi.mocked(SQLite.openDatabaseAsync).mockImplementation(
-        async (file) => (file === "dictionary.db" ? installed : { name: file }) as never,
+        async (file) =>
+          (file === "dictionary.db" ? installed : { name: file, getFirstAsync }) as never,
       );
       let arrive = () => {};
       dictDownloadMocks.downloadUpdate.mockImplementationOnce(
@@ -218,7 +227,7 @@ describe("DatabaseProvider", () => {
       act(() => void result.current.startDownload());
       act(() => app.changesTo("active"));
       await waitFor(() => expect(result.current.dictDb).toBe(installed));
-      installed = { name: "updated" };
+      installed = { name: "updated", getFirstAsync };
       await act(async () => arrive());
       await waitFor(() => expect(result.current.dictDb).toBe(installed));
     } finally {

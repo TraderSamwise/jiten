@@ -8,7 +8,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { attemptBackup, describeUnread, rescueBackup } from "./data-backup";
+import { attemptBackup, rescueBackup } from "@/test/backup";
+import { describeUnread } from "./data-backup";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
