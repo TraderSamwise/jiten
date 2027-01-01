@@ -31,6 +31,7 @@ vi.mock("react-native", async () => {
         {children}
       </div>
     ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
@@ -260,6 +261,48 @@ describe("a page left open overnight", () => {
 });
 
 describe("the statistics screen", () => {
+  it("has what was right after help in no percentage, and says so for the day", async () => {
+    vi.setSystemTime(new Date("2026-05-14T20:00:00"));
+    const store = async (id: string, session: string, correct: number, assisted: number) =>
+      db.runAsync(
+        `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, assisted, session_id, reviewed_at)
+         VALUES (?, 1, 'l', 'typing_game', ?, ?, ?, ?)`,
+        [id, correct, assisted, session, new Date().toISOString()],
+      );
+    const summarise = (session: string, mode: string, total: number, right: number) =>
+      db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
+         VALUES (?, ?, 'l', ?, ?, 5000, ?, ?)`,
+        [session, session, mode, new Date().toISOString(), total, right],
+      );
+    const openToday = async () => {
+      fireEvent.click(screen.getByText("reviews"));
+      await settle();
+      for (const lookup of h.lookups.splice(0)) lookup.answer();
+      await settle();
+    };
+    await store("a", "helped", 1, 1);
+    await summarise("helped", "typing_game", 0, 0);
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("Today1reviews—accuracy");
+    expect(text()).toContain("Typing—5s");
+    await openToday();
+    expect(text()).toMatch(/1 review · .*1 with help/);
+    cleanup();
+
+    await store("b", "mixed", 1, 1);
+    await store("c", "mixed", 1, 0);
+    await summarise("mixed", "connect_game", 2, 1);
+    render(<StatsScreen />);
+    await settle();
+    expect(text()).toContain("Today3reviews100%accuracy");
+    expect(text()).toContain("Connect100%5s");
+    await openToday();
+    expect(text()).toContain("3 reviews · 100%");
+    expect(text()).toContain("1/1 (100%) · 1 with help");
+  });
+
   const answered = (entryId: number, daysAgo: number) =>
     db.runAsync(
       `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, reviewed_at)

@@ -40,7 +40,9 @@ import {
 } from "@/lib/fill-blank-candidates";
 import { X, Settings } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
-import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { useAtom, useAtomValue } from "jotai";
 import {
   dayResetHourAtom,
@@ -92,7 +94,7 @@ function FillBlankScreen() {
   const [totalPlayable, setTotalPlayable] = useState(0);
 
   const roundStartTime = useRef(0);
-  const sessionIdRef = useRef("");
+  const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
   const answeredRef = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -126,22 +128,11 @@ function FillBlankScreen() {
     setPhase("done");
   }, [phase, round, questions.hasMore, chosenIndex]);
 
-  useEffect(() => {
-    if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
-    logSessionSummary(drizzleDb, {
-      sessionId: sessionIdRef.current,
-      listId,
-      practiceMode: "fill_blank_game",
-      startedAt: new Date(startTime).toISOString(),
-      durationMs: Date.now() - startTime,
-      totalItems: correctCount + incorrectCount,
-      correctCount,
-    })
-      .then(markDirty)
-      .catch(() => {});
-    // Logged once, when the round ends
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "fill_blank_game",
+    isDone: phase === "done",
+  });
 
   const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
@@ -174,7 +165,6 @@ function FillBlankScreen() {
     setCorrectCount(0);
     setIncorrectCount(0);
     setEndTime(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     setPhase("loading");
 
     let produced = 0;
@@ -195,6 +185,7 @@ function FillBlankScreen() {
     }
 
     setStartTime(Date.now());
+    sessionRef.current = beginGameSession();
     roundStartTime.current = Date.now();
     setPhase("playing");
   });
@@ -206,6 +197,7 @@ function FillBlankScreen() {
     answeredRef.current = true;
 
     const isCorrect = index === round.answerIndex;
+    if (sessionRef.current) countAnswer(sessionRef.current, { correct: isCorrect });
     if (isCorrect) setCorrectCount((c) => c + 1);
     else setIncorrectCount((c) => c + 1);
     setChosenIndex(index);
@@ -226,7 +218,7 @@ function FillBlankScreen() {
         assisted: false,
         responseMs: Date.now() - roundStartTime.current,
         typedAnswer: round.options[index].surface,
-        sessionId: sessionIdRef.current,
+        sessionId: sessionRef.current?.id,
       }).catch(() => {});
     }
 

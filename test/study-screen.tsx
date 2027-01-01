@@ -44,10 +44,10 @@ vi.mock("react-native", async () => {
   type Props = Record<string, any>;
   // The study row is moved by translateX and its cards placed by left, so the
   // two together say which card is in view.
-  const box = ({ children, style }: Props) => {
+  const box = ({ children, className, style }: Props) => {
     const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
     const x = flat.transform?.find?.((t: Props) => "translateX" in t)?.translateX;
-    return React.createElement("div", { "data-x": x, "data-left": flat.left }, children);
+    return React.createElement("div", { className, "data-x": x, "data-left": flat.left }, children);
   };
   const { AppState } = await vi.importActual<Props>("./__mocks__/react-native");
   return {
@@ -96,7 +96,8 @@ vi.mock("react-native-reanimated", async () => {
   const RN = await import("react-native");
   const still = (value: unknown) => value;
   return {
-    default: { View: RN.View },
+    // Without classes, as on the website.
+    default: { View: ({ className: _, ...props }: any) => React.createElement(RN.View, props) },
     useSharedValue: (value: unknown) => React.useRef({ value }).current,
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: still,
@@ -313,7 +314,7 @@ export interface StudyBench {
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
   /** Keeps the statements this returns true for waiting, until the result is called. */
-  hold: (when: (sql: string) => boolean) => () => void;
+  hold: (when: (sql: string) => boolean) => (failure?: Error) => void;
   cards: () => Promise<SrsCardRow[]>;
   card: (word: number) => Promise<SrsCardRow>;
 }
@@ -399,11 +400,15 @@ export async function openBench(options: {
       refused = when;
     },
     hold: (when) => {
-      let letThrough = () => {};
-      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
-      return () => {
+      let end = (_failure?: Error) => {};
+      const until = new Promise<void>((resolve, reject) => {
+        end = (failure) => (failure ? reject(failure) : resolve());
+      });
+      until.catch(() => {});
+      held = { when, until };
+      return (failure) => {
         held = null;
-        letThrough();
+        end(failure);
       };
     },
     cards,

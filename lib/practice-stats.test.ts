@@ -105,11 +105,12 @@ async function insertPracticeEvent(
     responseMs?: number;
     sessionId?: string;
     kanjiLiteral?: string;
+    assisted?: number | null;
   } = {},
 ) {
   await db.runAsync(
     `INSERT INTO practice_events (id, entry_id, kanji_literal, list_id, practice_mode, correct, assisted, response_ms, typed_answer, reviewed_at, session_id)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     [
       generateId(),
       entryId,
@@ -117,6 +118,7 @@ async function insertPracticeEvent(
       opts.listId ?? null,
       opts.practiceMode ?? "flashcard",
       correct ? 1 : 0,
+      opts.assisted ?? null,
       opts.responseMs ?? null,
       reviewedAt,
       opts.sessionId ?? null,
@@ -580,7 +582,7 @@ describe("getTodaySummary", () => {
     expect(summary).toMatchObject({
       reviews: 0,
       correct: 0,
-      accuracy: 0,
+      accuracy: null,
       timeMs: 0,
       sessions: 0,
     });
@@ -600,6 +602,66 @@ describe("getTodaySummary", () => {
 });
 
 // ─── getCurrentStreak ───
+
+describe("answers after help", () => {
+  const LIST = "list-1";
+  /** Two right with help, one right, and one wrong, which is no less so after help. */
+  async function playWithHelp() {
+    await createList(LIST, "List");
+    const opts = { listId: LIST, sessionId: "s", practiceMode: "typing_game" };
+    await insertPracticeEvent(1, true, onDay(1), { ...opts, assisted: 1 });
+    await insertPracticeEvent(2, true, onDay(1), { ...opts, assisted: 1 });
+    await insertPracticeEvent(3, true, onDay(1), { ...opts, assisted: 0 });
+    await insertPracticeEvent(4, false, onDay(1), { ...opts, assisted: 1 });
+    vi.setSystemTime(new Date(onDay(1)));
+  }
+
+  test("are practice, and in no accuracy, of the day and of the session alike", async () => {
+    await playWithHelp();
+    await insertSession("s", LIST, onDay(1), { totalItems: 4, correctCount: 1 }); // as until 2027
+    expect(await getTodaySummary(db, null, 0)).toMatchObject({ reviews: 4, accuracy: 0.5 });
+    expect(await getDailyActivity(db, LIST, 90, 0)).toMatchObject([
+      { reviews: 4, correct: 1, helped: 2 },
+    ]);
+    const day = onDay(1).slice(0, 10);
+    expect(await getDaySessionsWithEvents(db, day, LIST, 0)).toMatchObject([
+      { totalItems: 4, correctCount: 1, helpedCount: 2 },
+    ]);
+    expect(await getRecentSessions(db, LIST)).toMatchObject([{ totalItems: 2, correctCount: 1 }]);
+    expect(await getCurrentStreak(db, LIST, 0)).toMatchObject({ current: 1 });
+  });
+
+  test("have their part in the time of the session, which is at most a minute for each", async () => {
+    await createList(LIST, "List");
+    const minutes = (n: number) => n * 60_000;
+    for (let i = 0; i < 5; i++)
+      await insertPracticeEvent(i, true, onDay(1), { listId: LIST, sessionId: "s", assisted: 1 });
+    await insertSession("s", LIST, onDay(1), { durationMs: minutes(4), totalItems: 0 });
+    // Of another device, without its answers.
+    await insertSession("t", LIST, onDay(2), { durationMs: minutes(4), totalItems: 0 });
+    const times = async () => (await getRecentSessions(db, LIST)).map((s) => s.durationMs);
+    const day = onDay(1).slice(0, 10);
+    expect(await times()).toEqual([minutes(4), minutes(4)]);
+    expect((await getDaySessionsWithEvents(db, day, LIST, 0))[0].durationMs).toBe(minutes(4));
+    await db.runAsync("UPDATE practice_sessions SET duration_ms = ?", [minutes(600)]);
+    expect((await times())[1]).toBe(minutes(5));
+  });
+
+  test("alone give no accuracy, and no leech", async () => {
+    await createList(LIST, "List");
+    await addListEntry(LIST, 1);
+    for (let i = 0; i < 10; i++)
+      await insertPracticeEvent(1, true, onDay(1), { listId: LIST, assisted: 1 });
+    vi.setSystemTime(new Date(onDay(1)));
+    expect(await getTodaySummary(db, null, 0)).toMatchObject({ reviews: 10, accuracy: null });
+    expect(await getLeechCards(db, LIST, 8, 0.6)).toEqual([]);
+    for (let i = 0; i < 8; i++)
+      await insertPracticeEvent(1, i < 2, onDay(1), { listId: LIST, assisted: 0 });
+    expect(await getLeechCards(db, LIST, 8, 0.6)).toMatchObject([
+      { totalAttempts: 8, accuracy: 0.25 },
+    ]);
+  });
+});
 
 describe("times below zero, stored while the clock was set back", () => {
   test("count as nothing, wherever time is shown", async () => {

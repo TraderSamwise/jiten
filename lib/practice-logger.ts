@@ -11,6 +11,7 @@ export type PracticeMode =
   | "voice"
   | "context_game"
   | "fill_blank_game"
+  | "connect_game"
   // The RTK course's drills (app/(tabs)/learn): one mode per exercise, so the
   // practice history separates recognising a frame from producing it.
   | "rtk_recognise"
@@ -85,6 +86,7 @@ export async function logSessionSummary(
     practiceMode: PracticeMode;
     startedAt: string;
     durationMs: number;
+    /** Without those after help, which are in no accuracy. */
     totalItems: number;
     correctCount: number;
   },

@@ -84,6 +84,22 @@ it.each([
   expect((await Promise.all(stored)).at(-1)).toEqual([{ total_items: 1 }]);
 });
 
+it.each([
+  ["context", ContextGameScreen, () => typeAnswer()],
+  ["fill-in-the-blank", FillBlankScreen, () => press("wrong")],
+] as const)("the %s game stores what was answered when it is left", async (_, Screen, answer) => {
+  Object.assign(batch.state, { rounds: [...batch.rounds, ...batch.rounds] });
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  await answer();
+  expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+  await leaveStudy();
+  expect(await db.getAllAsync("SELECT total_items FROM practice_sessions")).toEqual([
+    { total_items: 1 },
+  ]);
+});
+
 it("the context game takes every reading of the word", async () => {
   const { db } = await openBench({ mode: "srs", words: 4 });
   await openScreen(ContextGameScreen);
@@ -94,6 +110,14 @@ it("the context game takes every reading of the word", async () => {
   expect(document.body.textContent).toContain("shows に");
   await wait(2_000);
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game's card has its looks from a view that NativeWind knows", async () => {
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  // The stub of the list inside drops its classes, as the website does.
+  expect(screen.getByText(/shows な/).closest(".bg-card.rounded-2xl.border")).not.toBeNull();
 });
 
 it("the context game takes another reading after a pause as well", async () => {

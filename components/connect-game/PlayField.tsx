@@ -46,10 +46,11 @@ interface PlayFieldProps {
   state: GameState;
   now: number;
   onStateChange: () => void;
+  onMatch: (entryId: number) => void;
 }
 
 /** Has to be right in the page, from whose edges phones place what floats over the field. */
-export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
+export function PlayField({ state, now, onStateChange, onMatch }: PlayFieldProps) {
   const [fieldSize, setFieldSize] = useState({ width: 0, height: 0 });
   const [trailPoints, setTrailPoints] = useState<{ x: number; y: number }[]>([]);
   const [isSwipeActive, setIsSwipeActive] = useState(false);
@@ -110,6 +111,7 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
 
       if (match) {
         applyMatch(state, match);
+        onMatch(match.entryId);
 
         // Reveal the missing kind when playing with only 2 kinds
         if (state.enabledKinds.size === 2) {
@@ -157,7 +159,7 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
         debounceRef.current = false;
       }, 150);
     },
-    [state, onStateChange],
+    [state, onStateChange, onMatch],
   );
 
   const handlePanStart = useCallback(() => {

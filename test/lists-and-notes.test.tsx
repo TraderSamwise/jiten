@@ -93,6 +93,7 @@ vi.mock("react-native", async () => {
         return { cancel() {} };
       },
     },
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 const useFocusEffect = (effect: () => void) => {
@@ -614,6 +615,37 @@ describe("the list page", () => {
     watch.disconnect();
     expect(words()).toEqual(range(1, 150));
     expect([...seen].filter((count) => count < 149)).toEqual([]);
+  });
+
+  it("keeps the rows that were loading as the full dictionary came", async () => {
+    h.dictDb = { missing: 120 };
+    const page = await open(250);
+    const more = hold("lookup");
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    const all = hold("lookup");
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    more();
+    await settle();
+    all();
+    await settle();
+    expect(words()).toEqual(range(1, 200));
+  });
+
+  it("says that the full dictionary could not be read, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.dictDb = { missing: 3 };
+    const page = await open(5, 4);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await screen.findByText("The list could not be loaded: disk I/O error");
+    h.lookup = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toEqual(range(1, 5)));
   });
 
   it("shows what another page did to the list, and keeps its place", async () => {

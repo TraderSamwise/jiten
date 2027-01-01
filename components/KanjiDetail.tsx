@@ -16,7 +16,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -152,8 +152,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`k:${literal}`));
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmarkKanji(literal, isBookmarked);
-  const bookmarkRef = useRef<View>(null);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
+  const menuButton = useMenuButton();
   const { mnemonic, keyword, loaded, readFailed, reload, saveMnemonic, saveKeyword } =
     useKanjiMnemonic(literal);
   const [storyError, setStoryError] = useState<string | null>(null);
@@ -214,13 +213,6 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       setSavingKeyword(false);
     }
   };
-
-  function measureAndRun(callback: () => void) {
-    measureMenuButton(bookmarkRef.current, (button) => {
-      setMenuButton(button);
-      callback();
-    });
-  }
 
   useEffect(() => {
     if (!dictDb || !isReady || !literal) return;
@@ -400,9 +392,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       <View className="items-center mb-6">
         <View className="flex-row justify-end w-full mb-2">
           <Pressable
-            ref={bookmarkRef}
-            onPress={() => measureAndRun(handlePress)}
-            onLongPress={() => measureAndRun(handleLongPress)}
+            ref={menuButton.ref}
+            onPress={() => menuButton.measure(handlePress)}
+            onLongPress={() => menuButton.measure(handleLongPress)}
             accessibilityLabel="Bookmark"
             selected={isBookmarked}
             className="p-1"
@@ -837,10 +829,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setMenuButton(undefined);
+          menuButton.forget();
         }}
         kanjiLiteral={literal}
-        button={menuButton}
+        button={menuButton.button}
         onListToggled={onListToggled}
       />
     </ScrollView>
