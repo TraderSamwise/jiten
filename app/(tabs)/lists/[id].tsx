@@ -782,7 +782,7 @@ function ListDetailScreen() {
         : newCount > 0
           ? `Study (${newCount} new)`
           : "Study"
-    : !list?.configured // not set up yet, so nobody has chosen this order
+    : !list?.configured || totalCount === 0 // not set up yet: nobody has chosen this order
       ? `Study (${totalCount} cards)`
       : leftInOrder === null
         ? "Study"

@@ -106,7 +106,12 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
 
   if (note) {
     const owed = [...new Set(note.owed.map((entryId) => staysFor.get(entryId) ?? entryId))];
-    const kept: Note = noted ? { ...note, owed, count, after: stay[count - 1] } : { ...note, owed };
+    const earlier = note.earlier && {
+      ...note.earlier,
+      upTo: staysFor.get(note.earlier.upTo) ?? note.earlier.upTo,
+    };
+    const same = { ...note, owed, earlier };
+    const kept: Note = noted ? { ...same, count, after: stay[count - 1] } : same;
     await db.runAsync("UPDATE app_flags SET value = ? WHERE key = ?", [
       JSON.stringify(kept),
       noteKey(id),

@@ -77,7 +77,7 @@ export function DueCardsSection({
     total: number;
     studied: number;
     remaining: number;
-    rounds: number;
+    timesFinished: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
@@ -110,10 +110,13 @@ export function DueCardsSection({
       : null;
 
     if (flashcardMode === "add_order") {
-      const { total, left, rounds } = await readOrderProgress(getUserDrizzle(userDb), listId);
+      const { total, left, timesFinished } = await readOrderProgress(
+        getUserDrizzle(userDb),
+        listId,
+      );
       if (!isCurrent()) return;
       setCardDistribution(distribution);
-      setAddOrderStats({ total, studied: total - left, remaining: left, rounds });
+      setAddOrderStats({ total, studied: total - left, remaining: left, timesFinished });
       setBuckets([]);
       setLoading(false);
       return;
@@ -201,8 +204,8 @@ export function DueCardsSection({
         <StatRow label="Total" count={addOrderStats.total} />
         <StatRow label="Studied" count={addOrderStats.studied} />
         <StatRow label="Remaining" count={addOrderStats.remaining} />
-        {addOrderStats.rounds > 0 && (
-          <StatRow label="Times finished before" count={addOrderStats.rounds} />
+        {addOrderStats.timesFinished > 0 && (
+          <StatRow label="Times finished before" count={addOrderStats.timesFinished} />
         )}
       </View>
     );
