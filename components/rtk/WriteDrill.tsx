@@ -86,7 +86,9 @@ export function WriteDrill({ frame, keyword, strokes, onAnswer, onDone }: Props)
 
   return (
     <View className="flex-1 p-4">
-      <Text className="text-center text-xs text-muted-foreground">Write it</Text>
+      <Text className="text-center text-xs text-muted-foreground">
+        Draw the kanji from memory, then compare with Show me
+      </Text>
       <Text className="mt-1 text-center text-2xl font-semibold text-foreground">{shown}</Text>
 
       {/* Smaller where the window is too low for the buttons below. Nothing here may scroll, as a

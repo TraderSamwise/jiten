@@ -284,7 +284,14 @@ export function MeetFrame({
                 className="text-base text-foreground"
               />
             </View>
-          ) : null}
+          ) : (
+            <Text className="text-center text-sm text-muted-foreground">
+              {primitives.length > 0
+                ? `Make up a short story that ties the parts to “${shown}”. `
+                : `Make up a short story that ties the shape of the kanji to “${shown}”. `}
+              Later you are shown that word and recall the kanji, and the story brings it back.
+            </Text>
+          )}
 
           {failed ? (
             <AnnouncedText className="text-sm text-destructive">{generation.message}</AnnouncedText>
@@ -299,7 +306,7 @@ export function MeetFrame({
 
           <View className="flex-row gap-3">
             <Action
-              label={story ? "Edit it" : "Write it"}
+              label={story ? "Edit it" : "Write a story"}
               onPress={() => {
                 setAskedAfter(null);
                 setOpened((n) => n + 1);
@@ -307,7 +314,7 @@ export function MeetFrame({
             />
             <Action
               label="Generate"
-              hint={canGenerate ? undefined : "the stroke order is loading…"}
+              hint={canGenerate ? undefined : "its parts are loading…"}
               primary={!story}
               disabled={!canGenerate || loading}
               onPress={() => {

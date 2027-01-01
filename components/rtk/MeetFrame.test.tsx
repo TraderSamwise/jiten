@@ -143,10 +143,18 @@ function editor(): string | null {
 describe("meeting a frame", () => {
   it("offers the choice before anything is generated", () => {
     view(nothing);
-    expect(screen.getByText("Write it")).toBeTruthy();
+    expect(screen.getByText("Write a story")).toBeTruthy();
     expect(screen.getByText("Generate")).toBeTruthy();
     expect(screen.getByText("Skip for now")).toBeTruthy();
     expect(editor()).toBeNull();
+  });
+
+  it("says what a story is for, until there is one", () => {
+    view(nothing);
+    expect(screen.getByText(/^Make up a short story that ties the .* to “/)).toBeTruthy();
+    cleanup();
+    view(nothing, "a [tree] stands");
+    expect(screen.queryByText(/^Make up a short story/)).toBeNull();
   });
 
   it("shows a story it already has, and offers to move on", () => {
@@ -399,7 +407,7 @@ describe("a story landing while the learner is writing their own", () => {
     const { rerender } = render(<MeetFrame {...props(loading)} />);
 
     // They tapped Generate, then opened the editor themselves while it ran.
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     const theirs = editor();
 
     rerender(
@@ -429,7 +437,7 @@ describe("a story landing while the learner is writing their own", () => {
     const { rerender } = render(<MeetFrame {...props(ready)} />);
     fireEvent.click(screen.getByText("Regenerate"));
     fireEvent.click(screen.getByText("Cancel"));
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     const theirs = editor();
     rerender(<MeetFrame {...props({ ...ready, story: "the second", attempt: 2 })} />);
     expect(editor()).toBe(theirs);
@@ -437,7 +445,7 @@ describe("a story landing while the learner is writing their own", () => {
 
   it("shows it when they ask for one after closing their own", () => {
     const { rerender } = render(<MeetFrame {...props(nothing)} />);
-    fireEvent.click(screen.getByText("Write it"));
+    fireEvent.click(screen.getByText("Write a story"));
     fireEvent.click(screen.getByText("Cancel"));
     fireEvent.click(screen.getByText("Generate"));
     expect(editor()).toBeNull();
@@ -481,7 +489,7 @@ describe("without the strokes tier", () => {
         onSkip={() => {}}
       />,
     );
-    expect(screen.getByText("the stroke order is loading…")).toBeTruthy();
+    expect(screen.getByText("its parts are loading…")).toBeTruthy();
     expect(screen.getByText("Generate").closest("button")?.disabled).toBe(true);
   });
 });
