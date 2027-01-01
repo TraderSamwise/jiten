@@ -21,10 +21,12 @@ import { emptyLookupMessage } from "@/lib/lookup-empty-state";
 import { getEnglishGloss } from "@/lib/typing-utils";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
+import { SmallDictionaryLine, SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, ChevronLeft, ChevronRight, X } from "@/lib/icons";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
 import type { DictEntry, NameEntry } from "@/db/types";
 import {
   MAX_EXPLAINED_CHARACTERS,
@@ -305,6 +307,20 @@ function LookupKindSwitch({
   );
 }
 
+function NothingFound({ message }: { message: string }) {
+  const small = useSmallDictionary();
+  // As one, since on the website a second announcement takes the place of the first. And once,
+  // though the text goes on changing with the download.
+  const [told] = useState(small ? `${message}. ${small.text}` : message);
+  useAnnouncement(told);
+  return (
+    <View className="py-8">
+      <Text className="text-center text-muted-foreground">{message}</Text>
+      <SmallDictionaryNote />
+    </View>
+  );
+}
+
 export function DictionaryPopup({
   visible,
   onClose,
@@ -327,6 +343,10 @@ export function DictionaryPopup({
   const bookmarkRef = useRef<View>(null);
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
+  // Asked before the first tap, so that the popup does not grow once it is open.
+  useSmallDictionary();
+  /** Until the book is opened again. */
+  const [isLineHidden, setIsLineHidden] = useState(false);
   const isSegmentTransitioningRef = useRef(false);
   const pendingResetFrameRef = useRef<number | null>(null);
   const pendingFinalizeFrameRef = useRef<number | null>(null);
@@ -899,9 +919,7 @@ export function DictionaryPopup({
               <ActivityIndicator size="large" />
             </View>
           ) : (
-            <AnnouncedText className="text-center text-muted-foreground py-8">
-              {emptyLookupMessage(query)}
-            </AnnouncedText>
+            <NothingFound key={query} message={emptyLookupMessage(query)} />
           )}
         </>
       );
@@ -1128,6 +1146,7 @@ export function DictionaryPopup({
             )}
           </Animated.View>
         </GestureDetector>
+        {!isLineHidden && <SmallDictionaryLine onHide={() => setIsLineHidden(true)} />}
       </>
     );
   }

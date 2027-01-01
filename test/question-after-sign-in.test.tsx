@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   driver: null as any,
   cloud: null as any,
   canSignOut: true,
+  hydrate: async () => {},
   /** What was asked with an alert, and what answers each. */
   asked: [] as { title: string; answer: (yes: boolean) => void }[],
 }));
@@ -173,7 +174,7 @@ vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
 vi.mock("@/lib/sentry", () => ({ initSentry() {}, captureException() {} }));
 vi.mock("@/hooks/useAccountFlags", () => ({ useAccountFlags: () => true }));
-vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
+vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: () => h.hydrate() }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
@@ -221,6 +222,8 @@ const books = async (db: typeof device) =>
 const press = (name: string) =>
   act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const passed = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+/** And a little more. */
+const NO_SECOND_TAP_MS = 800;
 const question = () => screen.queryByRole("heading")?.textContent;
 /** What a screen says to who looks at it, or null if something is over it. */
 const library = () =>
@@ -246,6 +249,7 @@ beforeEach(async () => {
     asked: [],
     cloud: cloudFor(cloudDb),
     canSignOut: true,
+    hydrate: async () => {},
   });
 });
 afterEach(async () => {
@@ -301,17 +305,80 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await enter();
     await waitFor(() => expect(question()).toBe("Existing Local Data"));
     await press("Use Cloud Data");
-    await act(async () => h.asked[0].answer(false));
+    expect(question()).toBe("Delete the data on this device?");
+    await press("Back");
     expect(question()).toBe("Existing Local Data");
     await press("Use Cloud Data");
     const { execute } = h.cloud;
     h.cloud.execute = async (statement: any) => (await passed(200), execute(statement));
-    await act(async () => h.asked[1].answer(true));
+    await passed(NO_SECOND_TAP_MS);
+    await press("Delete and Use Cloud Data");
     expect(question()).toBe("One moment");
     expect(library()).toBeNull();
     h.cloud.execute = execute;
     await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
     expect(question()).toBeUndefined();
+  });
+
+  it.each([
+    ["the first question", []],
+    ["the second", ["Use Cloud Data"]],
+  ])("can be left at %s, with nothing deleted or sent", async (_, before) => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    for (const button of before) await press(button);
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => expect(h.user).toBeNull());
+    await waitFor(() => expect(library()).toBe("Library: from the phone"), LONG);
+    expect(question()).toBeUndefined();
+    expect(await getDataOwner(device)).toBeNull();
+    expect(await books(cloudDb)).toEqual(["from the cloud"]);
+  });
+
+  it("deletes nothing for a second tap in the same place", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    await press("Use Cloud Data");
+    await press("Delete and Use Cloud Data");
+    await passed(100);
+    expect(question()).toBe("Delete the data on this device?");
+    // Each time the page comes up.
+    await passed(NO_SECOND_TAP_MS);
+    await press("Back");
+    await press("Use Cloud Data");
+    await press("Delete and Use Cloud Data");
+    expect(question()).toBe("Delete the data on this device?");
+    expect(await books(device)).toEqual(["from the phone"]);
+  });
+
+  it("does not ask again once the answer was carried out, whatever fails then", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    await press("Use Cloud Data");
+    await passed(NO_SECOND_TAP_MS);
+    h.hydrate = async () => {
+      throw new Error("The lists could not be read.");
+    };
+    await press("Delete and Use Cloud Data");
+    await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
+    expect(question()).toBeUndefined();
+    expect(await getDataOwner(device)).toBe("ann");
+  });
+
+  it("asks again, and says why, if the sign-out fails", async () => {
+    await addBook(device, "from the phone");
+    await enter();
+    await waitFor(() => expect(question()).toBe("Existing Local Data"));
+    h.canSignOut = false;
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => screen.getByText(/Could not sign out.*Please choose again/s), LONG);
+    expect(await books(device)).toEqual(["from the phone"]);
+    h.canSignOut = true;
+    await press("Sign Out, Change Nothing");
+    await waitFor(() => expect(library()).toBe("Library: from the phone"), LONG);
   });
 
   it("asks again, and says why, if the cloud does not answer", async () => {
@@ -323,7 +390,8 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
       throw new Error("The cloud is closed.");
     };
     await press("Use Cloud Data");
-    await act(async () => h.asked[0].answer(true));
+    await passed(NO_SECOND_TAP_MS);
+    await press("Delete and Use Cloud Data");
     await waitFor(() => screen.getByText(/The cloud is closed.*Please choose again/s), LONG);
     // With nothing over it.
     expect(question()).toBe("Existing Local Data");
