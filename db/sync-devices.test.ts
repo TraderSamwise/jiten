@@ -1537,7 +1537,7 @@ describe("a row that one side refuses", () => {
 });
 
 describe("a server without room", () => {
-  const FULL = /server is full/;
+  const FULL = /^Your space in the cloud is full/;
   const cap = (pages: number) => server.pragma(`max_page_count = ${pages}`);
   const size = () => Number(server.pragma("page_count", { simple: true }));
 

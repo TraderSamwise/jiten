@@ -205,7 +205,8 @@ describe.each([
       await expect(importBackup(cutOff, file)).rejects.toThrow("Null connection");
       expect(await everything(here)).toEqual(before);
       await restore(here, JSON.parse(file).tables);
-      expect(await words(here)).toEqual(KANJI);
+      // The place is that of the file, so its words come first.
+      expect(await words(here)).toEqual([...KANJI.slice(2), ...KANJI.slice(0, 2)]);
     });
   });
 
