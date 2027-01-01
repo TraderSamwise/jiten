@@ -61,7 +61,9 @@ it("deletes the account, the data here, and that AI was allowed", async () => {
   await press(button("Delete Account"));
   await press(dialog().getByText("Delete Account", { selector: "button *" }));
   expect(run).toHaveBeenCalledOnce();
-  expect(said.alert).not.toHaveBeenCalled();
+  expect(said.alert.mock.calls).toEqual([
+    ["Account deleted", expect.stringContaining("and on this device")],
+  ]);
   expect(await lists()).toEqual([]);
   expect(await AsyncStorage.getItem("settings")).toContain('"aiAllowedUserIds":[]');
 });
