@@ -30,7 +30,6 @@ export function isNoNegativeInN(surface: string, before: string, onPage: string)
   }
   if (/^[だで]/.test(after) && /[をがに][^をがに]+ん$/.test(surface)) return true;
   if (/^.さん/u.test(surface) && /[\p{Script=Han}ァ-ヺー]$/u.test(before)) return true;
-  return (
-    /[えけげせぜねべめれきぎしじちにびみりてで寝]ん$/.test(surface) && /^[坊ぼ中ちね]/.test(after)
-  );
+  if (surface === "寝ん" && after.startsWith("ね")) return true;
+  return /[えけげせぜねべめれきぎしじちにびみりてで寝]ん$/.test(surface) && /^[坊ぼ中]/.test(after);
 }
