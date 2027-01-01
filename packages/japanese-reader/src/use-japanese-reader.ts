@@ -240,7 +240,7 @@ interface PageSlice {
   turnAwaited: "next" | "previous" | null;
 }
 
-/** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
+/** So many pages before the loaded text begins or ends, more is asked for, in time for fast turns. */
 const PAGES_AHEAD_OF_EDGE = 5;
 
 const htmlOf = (slice: PageSlice | null) => slice?.pieces.map(({ html }) => html).join("") ?? "";
@@ -1931,7 +1931,9 @@ export function useJapaneseReader({
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
           slice.turnAwaited = msg.turnAwaited ?? null;
           const pageEnd = msg.lastCharOffset + 1;
-          const isNextDue = pageEnd < model.totalChars && pageEnd >= slice.endChar;
+          const isNear = msg.pagesAhead !== undefined && msg.pagesAhead < PAGES_AHEAD_OF_EDGE;
+          const isNextDue =
+            slice.endChar < model.totalChars && (isNear || pageEnd >= slice.endChar);
           if (isNextDue && !slice.nextPrefetching) {
             slice.nextPrefetching = true;
             const hasFuri =
@@ -1946,7 +1948,7 @@ export function useJapaneseReader({
               );
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
-            const nextSlice = sliceContent(model, pageEnd, cpp * 3);
+            const nextSlice = sliceContent(model, slice.endChar, cpp * 3);
             const { charOffset: nextStart, endChar: newEnd } = nextSlice;
             const nextHtml = await renderSliceHtml({
               sliceText: nextSlice.text,

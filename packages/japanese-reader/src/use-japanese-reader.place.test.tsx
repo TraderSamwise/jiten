@@ -1244,8 +1244,7 @@ describe("9: earlier pages arriving", () => {
     const reader = await open({ charOffset: 1050 - LINE * 2 });
     const opened = placeOf(firstLine());
     // To the start of what is loaded before the hook has heard of any turn.
-    for (let i = 0; i < 12; i++) reader.back();
-    expect(firstLine()).toBe("");
+    while (firstLine() !== "") reader.back();
     const lastShown = shownText().at(-1);
     await reader.settle();
     const place = placeOf(firstLine());
@@ -1583,7 +1582,7 @@ describe("a novel in pieces, with readings of its own", () => {
   describe("pressed on as the text behind the page is still to come", () => {
     const FULL = LINE * 5;
     /** Opens in the middle, and holds what is asked of the dictionary from then on. */
-    async function openAndHold(paragraph = FULL) {
+    async function openAndHold(paragraph = FULL, pageAnimations = false, line = 0) {
       let held: Promise<void> | undefined;
       const answer = async () => {
         await held;
@@ -1592,8 +1591,13 @@ describe("a novel in pieces, with readings of its own", () => {
       const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
       const rawContent = ALL.replace(new RegExp(`.{${paragraph}}`, "g"), "$&\n");
       const reader = await open(
-        { rawContent, source: "import", charOffset: FULL * 60, totalChars: ALL.length },
-        { backend: { dictDb } },
+        {
+          rawContent,
+          source: "import",
+          charOffset: FULL * 60 + LINE * line,
+          totalChars: ALL.length,
+        },
+        { backend: { dictDb }, pageAnimations },
       );
       await act(async () => reader.repaint());
       await reader.settle();
@@ -1640,6 +1644,35 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.close();
     });
 
+    test("turns once, as the part comes a second after the press, and pages move", async () => {
+      const { reader, state, press, comes } = await openAndHold(300, true);
+      // The last of these comes as the page is still on its way to the last one that is loaded.
+      while (state.currentPage < state.totalPages) await press("next");
+      await press("next");
+      await reader.animate(1000);
+      await reader.settle();
+      const edge = kanjiOf(shownText());
+      await comes();
+      await reader.animate(1000);
+      await reader.settle();
+      const turned = kanjiOf(shownText());
+      expect(ALL).toContain(edge + turned);
+      await reader.animate(3000);
+      expect(kanjiOf(shownText())).toBe(turned);
+      await reader.close();
+    });
+
+    test("asks for more five pages before the edge, and goes on until they are there", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      for (let turned = 0; turned < 30; turned++) {
+        expect(state.totalPages - state.currentPage).toBeGreaterThanOrEqual(5);
+        reader.next();
+        await reader.settle();
+      }
+      await reader.close();
+    });
+
     test("does not turn by itself where nobody pressed", async () => {
       const { reader, toEdge, comes } = await openAndHold();
       await toEdge("back");
@@ -1649,20 +1682,27 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.close();
     });
 
-    test("fills a page that is not full, and does not turn past what comes there", async () => {
-      const { reader, press, toEdge, comes } = await openAndHold(300);
-      await toEdge("next");
-      const last = kanjiOf(shownText());
-      expect(last.length).toBeLessThan(FULL - LINE);
-      await press("next", 3);
-      await comes();
-      const filled = kanjiOf(shownText());
-      expect(filled.startsWith(last)).toBe(true);
-      expect(filled.length).toBeGreaterThan(last.length);
-      await reader.close();
-    });
+    test.each(["next", "back"] as const)(
+      "turns from a page that is not full to the text beside what it showed: %s",
+      async (way) => {
+        const { reader, press, toEdge, comes } = await openAndHold(300, false, 2);
+        await toEdge(way);
+        const edge = kanjiOf(shownText());
+        expect(edge.length).toBeLessThan(FULL - LINE);
+        await press(way, 3);
+        await comes();
+        const turned = kanjiOf(shownText());
+        expect(turned.length).toBeGreaterThan(FULL - LINE);
+        expect(ALL).toContain(way === "next" ? edge + turned : turned + edge);
+        // And the pages go on from there.
+        await press(way);
+        const further = kanjiOf(shownText());
+        expect(ALL).toContain(way === "next" ? turned + further : further + turned);
+        await reader.close();
+      },
+    );
 
-    test("turns no further, where it has filled the page, as more comes later", async () => {
+    test("turns no further as more comes later", async () => {
       const { reader, press, toEdge, comes } = await openAndHold(300);
       await toEdge("next");
       await press("next");
@@ -1753,11 +1793,12 @@ describe("a novel in pieces, with readings of its own", () => {
       };
       const isWhole = () =>
         kanjiOf(rawContent).includes(kanjiOf(document.getElementById("page")!.textContent!));
-      return { reader, state, fault, onPartFailed, press, isWhole };
+      const text = kanjiOf(rawContent);
+      return { reader, state, fault, onPartFailed, press, isWhole, text };
     }
 
     test("tells so once, and the next press brings what is after the page", async () => {
-      const { reader, state, fault, onPartFailed, press, isWhole } = await openWithReadings();
+      const { reader, state, fault, onPartFailed, press, isWhole, text } = await openWithReadings();
       const end = state.loadedEndChar;
       const error = (fault.error = new Error("disk I/O error"));
       // Nothing is said as long as each press turns a page.
@@ -1773,10 +1814,8 @@ describe("a novel in pieces, with readings of its own", () => {
       fault.error = null;
       await press("btnNext");
       expect(state.loadedEndChar).toBeGreaterThan(end);
-      // The page fills up, and the next one can be turned to.
-      expect(shownText().startsWith(last)).toBe(true);
-      await press("btnNext");
-      expect(shownText().startsWith(last)).toBe(false);
+      // The press turns, and passes nothing over.
+      expect(text).toContain(kanjiOf(last) + kanjiOf(shownText()));
       expect(isWhole()).toBe(true);
 
       fault.error = new Error("another");
