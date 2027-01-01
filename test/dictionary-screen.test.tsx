@@ -389,7 +389,8 @@ it.each(["kanji", "names", "counter"] as const)(
     expect(h.scrollToOffset).not.toHaveBeenCalled();
     await answer();
     expect(h.scrollToOffset).toHaveBeenCalledExactlyOnceWith({ offset: 0, animated: false });
-    // The same search in a newer file, under somebody who reads.
+    // The same search, with a space behind it or in a newer file, under somebody who reads.
+    await type("inu ");
     h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
     page.rerender(<SearchScreen />);
     await settle();

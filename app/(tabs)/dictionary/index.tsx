@@ -519,7 +519,7 @@ export default function SearchScreen() {
         )}
 
         <ResultList
-          search={query}
+          search={query.trim()}
           data={kanjiResults}
           keyExtractor={(item) => item.literal}
           renderItem={({ item }) => <KanjiCard kanji={item} />}
@@ -593,7 +593,7 @@ export default function SearchScreen() {
         </View>
 
         <ResultList
-          search={`${nameFilter} ${query}`}
+          search={`${nameFilter} ${query.trim()}`}
           data={nameResults}
           keyExtractor={(item) => `${item.id}`}
           renderItem={({ item }) => <NameCard name={item} />}
@@ -638,7 +638,7 @@ export default function SearchScreen() {
         )}
 
         <ResultList
-          search={query}
+          search={query.trim()}
           data={counterResults}
           keyExtractor={(item) => `${item.counterId}`}
           renderItem={({ item }) => <CounterCard counter={item} />}
