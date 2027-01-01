@@ -52,8 +52,15 @@ describe("decodeText", () => {
     ["10\nstation\n\0\0", "utf8"],
     ["お茶、300ml\n\0", "SJIS"],
     ["弁当300本\n弁当200本\n\x1a", "SJIS"],
+    ["弁当300本\n弁当200本\0\r\n", "SJIS"],
   ] as const)("does not take a text that was filled up at its end for UTF-16: %j", (text, to) => {
     expect(decodeText(to === "utf8" ? utf8(text) : as(to, text))).toBe(text);
+  });
+
+  it("is quick with a file of very many NULs, as a program has", () => {
+    const start = performance.now();
+    decodeText(utf8("\0".repeat(100_000) + "x"));
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it("drops a byte order mark", () => {

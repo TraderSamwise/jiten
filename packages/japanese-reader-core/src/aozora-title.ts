@@ -6,9 +6,9 @@ const MOST_LINES = 6;
 const MOST_CHARACTERS = 100;
 const JAPANESE = /[\u3040-\u30ff\u3400-\u9fff]/;
 /** Who did something other than write it, as in 菊池寛訳. */
-const ROLE = /(?:訳|譯|訳注|編|編集|校訂|校注|監修|解説|画|絵)$/;
+const ROLE = /(?:訳|譯|訳注|編|編集|校訂|校注|監修|解説)$/;
 /** What looks like that and is a part of the title. */
-const PART = /(?:^|\s)(?:[前後中上下初続正本外]|第.{1,3})編$|現代語訳$/;
+const PART = /(?:^|\s)(?:(?:[前後中上下初続正本外]|続々|完結|番外|第.{1,3})編|現代語訳)$/;
 /** No name has these, but a subtitle does, and what is said. */
 const NO_NAME = /[―─—「」『』。、！？…]/;
 /** As a paragraph begins, or a sentence ends. */
@@ -43,7 +43,7 @@ export function aozoraTitle(text: string): { title: string; author: string } | n
     (line) => JAPANESE.test(line) && (!ROLE.test(line) || PART.test(line)),
   );
   const author = named.pop();
-  if (!title || !author || NO_NAME.test(author)) return null;
+  if (!title || !author || NO_NAME.test(author) || PART.test(author)) return null;
   // ハンス・クリスチャン・アンデルセン　Hans Christian Andersen
   return {
     title: [title, ...named].join(" "),
