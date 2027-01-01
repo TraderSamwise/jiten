@@ -877,7 +877,7 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 前もって|こんな, and won one 戻ってこん in all the texts. In the search of the dictionary screen 来る stood above
 今月 and 今日 for こん. So 来ん is known in kanji only, and `readingOfKuru` gives its こ by itself.
 
-**Not mended:** 来やがった, 来ねえ, 来ざる, 来とる, 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
+**Not mended:** 来やがった, 来ねえ, 来ざる, 来とる (until JTN-321), 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
 is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
@@ -1231,6 +1231,10 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
+
+**見すぎる, 来すぎる, 着すぎる, 似すぎる, 煮すぎる and 居すぎる** have a rule of their own (`VERB_OF_ONE_KANJI`), as 食べすぎる, 寝すぎる and 出すぎる are entries and these are not. 見すぎた was 見す めす and 来すぎた 来す きたす, and 来過ぎた らい. In the 3,400 lines of Tatoeba and two
+sets of books with すぎ 9 places change on the page and 13 taps, all to the verb. The rule is for kanji only: きすぎ in kana is mostly the end of 効きすぎ and はたらきすぎ, and with it six taps in these lines were 来る. 激しすぎる stays げき, three places.
+**Accepted:** a tap on 見 in 伏見過ぎて, where 伏見 is a name only, and in 盗み見過ぎた answers 見る, as does 居 in 土居過ぎる; the first kanji still answers the name. 支障を来すぎりぎり is cut behind 来すぎ.
 
 ### A counter behind a number is read as one, 三軒 けん
 
@@ -3449,6 +3453,11 @@ where no text here means a part, behind あと, and 五分 and 十分 before ほ
 number: 九大学院 and 三分野辺 are two such. On the page 一部屋 and 二部屋 are ひと and ふた, 4 and 7 before such a word よん and なな, 数 すう and 何 なん, but なに in 何大学 and 何大陸; a tap on the number
 lists its readings as before. Accepted: 二種目の薬, the second kind, is に + しゅもく, and 九大学内 and 一部隊長 are cut behind the number.
 
+**時限, 方面, 種族 and 大将 came from a count.** Every common word of two kanji that stands right behind a number in Tatoeba and two sets of books was looked up, in 5,274 lines. These four were cut wrongly in five places or more: ４時限 よじ and きり, 二方面 ふたかた and めん,
+二種族 and 二大将. 24 places read otherwise now, all better. 四時限 is よじげん. 五時|限り and ３時|限定 stay cut, and 方面 and 大将 count only before の, を, は, が, に, へ, も, で, や, と, から, まで, a pause or the end, so 一方|面白い, 一方|面積, 一大|将棋 and 二大|将軍 stay too.
+
+**Accepted:** 三方面が海だ and 一方面が割れた, where 面 is the word, have 方面 now, and 三時限って雨が降る 時限. 二方面だ, 二方面なら and 二方面作戦 are cut as before. **Left out**, as the texts have them cut twice at most: 2番|組, 3段|階, 7号|車 and 3教|科, and 三巻ください and 三巻くれた, which still have 巻く and are in no text.
+
 **Rejected:**
 
 - **The same for common words.** It mends 86 places of Tatoeba and breaks 330: 昨日|食べた has 日食, 仕事|がある 事がある, 正午|前 午前, 彼女|のこと 女のこ and 来週|休み 週休. For
@@ -3890,6 +3899,71 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
 
+### 知っとる is 知っている
+
+2027-01-01, JTN-321. Old men in stories and people of western Japan say ～とる for ～ている: 知っとる, 決まっとる, 何しとる, 死んどる, 分かっとらん, 思うとった, 待っとって. No rule knew it. Behind 食べ, 見え and
+忘れ the verb was right, and とる was 取る. Everywhere else a tap gave 知 ち, 決 けつ and 持 じ, a name for 読 and 聞, nothing for 困っとる, 湿る "damp" for しとる, 看取る for 見とる and 寝取る for 寝とる.
+
+**How often.** とる, とら, とっ, とり and the like with ど stand 5,435 times in Tatoeba and nearly all are other words, ほとんど, とって and どんな. 11 are this form, and 13 in 100 books, 3.9 million letters. So 106 more
+texts were taken, by writers with such people, 2.5 million letters with 703 places. 613 of them are in one novel, 花と龍 by Hino Ashihei, whose people are from Kyushu, and 90 in 26 texts of others. So it is rare in
+most books, and on every page of some. Most of what follows rests on that novel, and on sentences that were made up.
+
+**The rules** put て and で back, as those for ～とく and ～ちゃう do, for each kind of verb and the 13 endings in `te-oru.ts`; 思うとる and 言うとる come straight to 思う and 言う. They are a guess, so a word that is spelled
+so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Without that, 見とれていた was 見る.
+
+見とる, 寝とる, しとる and 乗っとる are entries too, 看取る, 寝取る, 湿る and 乗っ取る. They are taken for this form, but behind を 乗っとる is 乗っ取る and 寝とる 寝取る: 会社を乗っとる, 妻を寝とる.
+
+**とって is mostly 取って or the front of とっても**, and that is where this could do harm. The texts do not show it, as people who write これとってもおいしい are not in them. So:
+
+- A verb in kana alone needs three letters before と, たおれとる, or is one of 22, たべとる. Else これ, それ, おれ, つめ, うえ and だけ would be 凝る, 逸れる, 折れる, 詰める, 植える and 抱く. Before し it needs three too or is one of 29, さがしとる, and ぼうし|とって,
+  すこし|とって and むし|とる stay. Before い it is always one of a list, はたらいとる and うろついとる, as やさい, だいたい, さいてい and every adjective end so.
+- A verb of up to three letters in kana does not begin in the middle of a word: 花が|さいとる, 遊びに|きとる and もう|きとる, but けしき|とった, そのとき|とった, はがき|とった, やさい|とって and しあい|とった. Behind kana there must be a particle or a word like もう,
+  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る
+  now. Most others are nouns from the verb itself, いじめ.
+- Behind a kanji the dictionary is asked whether the verb ends a noun: 値上げ|とった, 唐揚げ|とって, 一切れ|とった and 部屋着|とって, but 毎日食べとる. So for taps and for marks. Any noun counts: with common ones alone 唐揚げとって was 揚げる. The price is verbs right behind
+  their noun, as in 今朝起きとる, 子供連れとる, 名前付けとる and 鍵掛けとる, since 朝起き, 子供連れ, 前付け and 鍵掛け are nouns; とる there is 取る, as before. きとる does not stand right behind a kanji, 葉書き|とった.
+- とって before も is とっても, 笑う|とっても, お出かけ|とっても and 親切だし|とっても, but for 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
+- とって in kana alone is 取って, but for さがしとって and what has っ, ん, い or う before it, わかっとって. もっとって is もっと|って but behind を, and こんどって is 今度 and って but behind 紛れ, 入り and 飛び.
+- 従来|とった, 本来|とる, 思い出|とって, 所得|とった, 上着|とって, わたし|とった and 意見|とって, but 日本来とる, 手紙来とる, 熱出とる, 服着とる and 本をわたしとる.
+
+Also not: に|とって; 見て|とる; 年|とる; 荷物も|うけとる; に|なっとる, as 担う, and が|なっとる, 我鳴る; も|やっとる, 催合う; も|しとる, 燃やす; 行こうと|しとる; 父は|としとる, 鳩; 言わ|ないと|って; いい|とって; そっと|ろうか; and やっと|れんらく. And とったん is とった and ん, no 突端, which it was at 70 taps,
+also in 食事をとったんだ.
+
+Measured at every place where the table gives a form of a word of the dictionary:
+
+|                                                                          | Tatoeba, 249,030 sentences |       100 books | 106 texts in dialect |
+| ------------------------------------------------------------------------ | -------------------------: | --------------: | -------------------: |
+| taps changed                                                             |                  54 of 347 |       60 of 299 |       3,461 of 7,232 |
+| places with a changed tap                                                |                   11 of 43 |        13 of 37 |           703 of 807 |
+| readings on the page changed                                             |                          3 |               7 |                  223 |
+| forms marked whole for their saved word, before and now                  |            30 and 39 of 42 | 24 and 36 of 36 |   104 and 693 of 781 |
+| forms with a mark of a saved 取る, 湿る, 糸 and the like, before and now |                  19 and 15 |         8 and 5 |           271 and 72 |
+| drags over the form, changed                                             |                         11 |              12 |                  677 |
+
+Each place was also asked with ～てる in place of ～とる, which the reader has known for long: the same word came at 106 of 887 places before and at 691 now. The others were read. They are words with 取る, where ～てる makes
+no sense, or this form is the better of the two, 来とる 来る for 来てる 来てる. All changed taps of Tatoeba and the books were read, and of the others every form with its word.
+
+**Lost, by name:**
+
+- In the texts two places, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に, both as with ～てる. A saved 夫婦喧嘩 has no mark in 夫婦喧嘩しとる, nor a saved 馬鹿 in 馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
+- 看取る is 見る in 母の最期を見とった, and 乗っ取る and 寝取る are 乗る and 寝る where を stands further off, 会社をまんまと乗っとった.
+- はなしとって with 取る, 話, is 話す. 後片付けとった and 時間切れとった are 片付ける and 間切る, as only a verb with one kanji is asked about, and 雨着とって is 着る. A saved
+  後片付け, 雨着, 支出, 到着 or 新居 has no mark there, though the tap on 支出, 到着 and 新居 is right. 汚れとって, 疲れとって,
+  引き出しとって, 揚げとって, いじめとった, はじめとった and the other nouns that are also the stem of a verb can be either, and are the verb. A saved 引き出し has no mark there. やっとって感じ is 遣る, as in 仕事やっとって. お話しとっても楽しい has お話し.
+- 扱いとった, 戦いとった and 行いとった are 扱く, 戦く and 行く, and 押し入れとって 押し入る. Behind nouns in し the noun and とって are one word, 梅干しとって, and its reading is too long by a letter: うめぼし over 梅干. So for 日差し, 物差し and 物干し. In kana the same
+  for しゅうかんしとった.
+- しんどって言うな has 死ぬ, as しんど and って are two words.
+- 岬のとったんに, 突端 in kana, is 取る and ん. 思うとるすばん and 思うとらんぼう are cut behind る and らん.
+
+In Bocchan no tap changes and no chunk of `yarn sweep:render`, and `yarn check:tap-consistency` stays at 99.4% in automatic mode, with 32 disagreeing pairs. A tap takes as long as before, 3.1 ms. The parts of the 570 words
+of the dictionary with these letters stay.
+
+**Left out:** other endings, 知っとられる, 知っとらず, 知っとりましょう and やっとれん. ～とん, 何しとん and 何しとんねん. ～とらへん and ～よる. Before も, 食べとっても, 生きとっても, 化かされとっても and 思うとっても, which stay とっても. In kana alone ～とって of verbs without っ or ん, あけとって,
+たべとって and おぼえとって, and verbs that are not on the three lists, あれとる, しめとる, ほめとる, ぬれとる, でとる, ねとる, みとる and ほしとる. Short verbs in kana with no particle in front or at the start, はいとる, ついとる and とびらがあいとる, and 客きとる; きっとる, そっとる
+and いそいどる. なめとる is 舐め取る, also where 舐めている is meant. ないとる is ないと first. だしとる at the start and behind で is 出し and しとる, 昆布でだしとって. 仲ようしとる is ようし 容姿 and 為る.
+A tap on とる in って言うとる has no answer. A saved 湿る still has its mark in 仕事をしとった, as before. Behind ぼうし, むし, ほし and おかし a tap on
+とる is 為る, where it was 湿る, and not 取る. In 熱出とる, 服着とる and 手紙来とる, with no particle and the verb in this one form, a tap on と is still 取る; on 出, 着 and 来 it is the verb, and 熱出とった is whole.
+
 ### 知らん is 知らない
 
 2027-01-01, JTN-297. Speech says ～ん for ～ない: 知らん, 読まん, 見えん, 行かんかった. Only what is an entry by itself was found, 行かん, 分からん, すまん, つまらん and ならん. A tap on 知らん gave 知 ち and
@@ -3919,7 +3993,7 @@ All taps of Tatoeba were read and none is worse. The books were read word by wor
 In Bocchan 39 taps change, all for the better, and 6 of 100 chunks of `yarn sweep:render`. A tap takes 7.1 ms for 7.0 in the books and 5.3 for 5.3 in Tatoeba, with as many queries, and a page as long as before.
 `yarn check:tap-consistency` stays at 98.9% in automatic mode, with 369 disagreeing pairs for 372.
 
-**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
+**Left out:** ～とる and ～とらん for ～ている, until the section above. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
 
 ### 思ふ is 思う, and 近き is 近い
 

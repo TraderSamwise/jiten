@@ -21,6 +21,8 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "はどう がどう そうと どうなん こうなん",
     // And ん for ない, それはいかん and そんなことはせんと.
     "はいかん はせん せんと",
+    // 寝とったんか and 写真をとったんだ, and no 突端.
+    "とったん",
     "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );

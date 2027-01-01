@@ -2066,9 +2066,15 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   `simple_run` on the row — it used to live in a screen ref, so a card answered once a
   session never graduated at all
 - **Continuous session**: no checkpoint screen — session flows until all pools and deque are exhausted
-- **Progress bar**: tracks only due cards (not new cards) — turns green when all due cards graduated
-  - Counter: `completedDueCards / totalDueAtStart (totalInList)`
-  - `simpleDueIdsRef` tracks which cards were due at start; `completedSrsIdsRef` tracks graduated due cards
+- **The top of a session** (`lib/session-progress.ts`, in FSRS too) counts the cards that are done for
+  today, "12 / 20 due · 3 / 10 new", as the Study button names them. Smart Review and Marked for
+  Review have only "3 / 10": their cards look new, but the learner knows the words
+  - The bar counts the right answers still needed: one for a card under review, three for a new one
+    here, and in FSRS as many as the scheduler asks (`fsrsStepsLeft()`): two with the default steps.
+    So it moves before the first new word is done. Here it goes back when a new word is failed. In
+    FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
+    where it was
+  - The bar and the number of due cards turn green once those are done, also while new ones are left
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.
