@@ -66,6 +66,24 @@ const page = () => {
 const answers = () =>
   db.getAllAsync("SELECT entry_id, session_id FROM practice_events ORDER BY rowid");
 
+/** To its end, and then each session has one summary with all its answers. */
+async function expectSummaries() {
+  for (let i = 0; i < 40; i++) {
+    if (screen.queryByText("Review Now")) await press(/^Review Now/);
+    else if (screen.queryAllByRole("button", { name: /^(Pass|Good)/ }).length > 0)
+      await press(/^(Pass|Good)/);
+    else break;
+  }
+  const given = await db.getAllAsync(
+    "SELECT session_id, COUNT(*) AS answers FROM practice_events GROUP BY session_id ORDER BY 1",
+  );
+  const summaries = await db.getAllAsync(
+    "SELECT session_id, total_items AS answers FROM practice_sessions ORDER BY 1",
+  );
+  expect(summaries).toEqual(given);
+  return given.length;
+}
+
 describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mode) => {
   it("goes on with its cards, its numbers and the card that is turned over", async () => {
     openSmallDictionary();
@@ -112,11 +130,29 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(before.text).toContain(mode === "add_order" ? "1 / 3" : "0 / 3 new");
     await openFullDictionary();
     expect(page()).toEqual(before);
-    for (let i = 0; i < 30 && !(await answers()).some((row: any) => row.entry_id === 1); i++) {
-      const next = ["Continue Studying", "Review Now"].find((name) => screen.queryByText(name));
-      await press(next ? new RegExp(`^${next}`) : /^(Pass|Good)/);
-    }
+    for (let i = 0; i < 30 && !(await answers()).some((row: any) => row.entry_id === 1); i++)
+      await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
     expect((await answers()).at(-1)).toMatchObject({ entry_id: 1 });
+  });
+
+  it("keeps the page of its end if the limit of new words is used up", async () => {
+    openSmallDictionary(1);
+    await open(mode, 3);
+    const finish = async () => {
+      for (let i = 0; i < 30 && !screen.queryByText("All done!"); i++)
+        await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
+    };
+    await finish();
+    if (mode === "simple_srs") {
+      // The place of the word that could not be shown is given to another one.
+      await press(/^Continue Studying/);
+      await finish();
+    }
+    const before = text().match(/You studied \d+ cards?: \d+ answers, \d+ right\./)?.[0];
+    await openFullDictionary();
+    if (mode === "add_order") return expect(text()).toContain("1 / 1"); // it has no limit
+    expect(text()).toContain("All done!");
+    expect(before && text().includes(before)).toBe(true);
   });
 
   it("goes on by itself with such a word if it was at its end, or waited", async () => {
@@ -130,6 +166,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(isOver()).toBe(false);
     const top = { srs: "0 / 3 due · 0 / 1 new", simple_srs: "0 / 1 new", add_order: "1 / 1" };
     expect(text()).toContain(top[mode]);
+    await expectSummaries();
   });
 
   it("begins by itself where the small dictionary had no word to show", async () => {
@@ -199,4 +236,22 @@ describe("other pages with something under way", () => {
     await settle(600);
     expect(text()).toContain("cat");
   });
+});
+
+it("begins a session of its own if the new word is in a step that ends later", async () => {
+  openSmallDictionary(1);
+  await db.runAsync(
+    `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+       scheduled_days, reps, lapses, state, learning_steps, last_review, created_at, updated_at)
+     VALUES ('c1', 1, 'l', ?, 1, 5, 0, 0, 1, 0, 1, 1, ?, '', '')`,
+    [new Date(Date.now() + 3_600_000).toISOString(), new Date().toISOString()],
+  );
+  await db.runAsync(`UPDATE lists SET learning_steps = '["1d"]'`);
+  await open("srs");
+  for (let i = 0; i < 3; i++) await press(/^(Pass|Good)/);
+  expect(text()).toContain("All done!");
+  await openFullDictionary();
+  expect(text()).toContain("Learning in progress");
+  expect(text()).not.toContain("0 cards");
+  expect(await expectSummaries()).toBe(2);
 });

@@ -24,6 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { GameTally } from "@/components/GameTally";
+import { countOf } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -884,7 +885,7 @@ function ContextGameScreen() {
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {total} sentences in {Math.round(elapsedSeconds)}s
+              {countOf(total, "sentence")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
               <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
