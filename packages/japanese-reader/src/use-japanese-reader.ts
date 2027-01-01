@@ -2029,7 +2029,11 @@ export function useJapaneseReader({
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
         } else if (msg.type === "pastEnd") {
-          if (msg.sliceId === sliceRef.current?.id) setTimesPastEnd(++lastTimePastEndRef.current);
+          if (msg.sliceId !== sliceRef.current?.id) return;
+          setTimesPastEnd(++lastTimePastEndRef.current);
+          // A book that was opened at its end has turned no page to it.
+          pendingReadCompleteRef.current = true;
+          scheduleReadingProgressFlush(true);
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -2202,13 +2206,15 @@ export function useJapaneseReader({
       const before = leftRef.current;
       const from = before?.charOffset ?? scrollPosRef.current;
       const charOffset = Math.round((percent / 100) * totalChars);
-      if (pendingReadCompleteRef.current) finishedAtRef.current = scrollPosRef.current;
+      if (!before) finishedAtRef.current = pendingReadCompleteRef.current ? from : null;
       const left = charOffset === from ? null : { charOffset: from, turns: 0 };
       setLeft(left);
       try {
         await jumpTo(charOffset);
       } catch (error) {
-        if (leftRef.current === left) setLeft(before);
+        // An earlier jump may not have landed either, as this one took its place.
+        const isThere = before?.charOffset === scrollPosRef.current;
+        if (leftRef.current === left) setLeft(isThere ? null : before);
         throw error;
       }
     },

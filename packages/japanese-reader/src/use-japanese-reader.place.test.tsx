@@ -348,22 +348,32 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   test("the word at the end goes as soon as the page is another", async () => {
     const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
     const { result } = reader.hook;
-    const place = reader.saves.at(-1)?.charOffset;
     reader.next();
     await reader.settle();
     expect(result.current.timesPastEnd).toBeGreaterThan(0);
-    expect(reader.saves.at(-1)?.charOffset).toBe(place);
+    expect(new Set(reader.saves.map((save) => save.charOffset))).toEqual(
+      new Set([TEXT.length - PAGE]),
+    );
     reader.back();
     await reader.settle();
     expect(result.current.timesPastEnd).toBe(0);
+  });
+
+  test("a try to go on finishes a book that was opened at its end", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE, readComplete: false });
+    reader.next();
+    await reader.settle();
+    expect(reader.saves.at(-1)).toMatchObject({ readComplete: true });
   });
 
   test("a finished book is finished again on the way back from a jump", async () => {
     // Finished on a larger screen, where the end was on this page.
     const charOffset = TEXT.length - PAGE * 2;
     const reader = await open({ rawContent, charOffset, readComplete: true });
-    await act(() => reader.hook.result.current.jumpToPercent(30));
-    await reader.settle();
+    for (const percent of [100, 30]) {
+      await act(() => reader.hook.result.current.jumpToPercent(percent));
+      await reader.settle();
+    }
     await act(() => reader.hook.result.current.goWayBack());
     await reader.settle();
     expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
@@ -757,6 +767,34 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
       expect(placeOf(firstLine())).toBe(700 + PAGE);
     },
   );
+});
+
+test("of two jumps at once, the second fails: the page has not moved, and there is no way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  await act(async () => {
+    const first = result.current.jumpToPercent(20);
+    rendering.fails = true;
+    const second = expect(result.current.jumpToPercent(60)).rejects.toThrow("no room");
+    await Promise.allSettled([first, second]);
+    rendering.fails = false;
+  });
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("back and on again at the end, before the page has moved, is at the end", async () => {
+  const charOffset = TEXT.length - PAGE;
+  const reader = await open({ charOffset }, { pageAnimations: true });
+  reader.back();
+  reader.next();
+  await reader.settle();
+  await reader.animate(600);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(charOffset);
+  expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
 });
 
 test("a jump that fails changes nothing about the way back", async () => {

@@ -554,7 +554,6 @@ const FOOT = { height: 44, arrow: 48, percentage: 64 };
 
 /** To where the book was read before the slider was moved. */
 function WayBack({ percent, onPress }: { percent: string; onPress: () => void }) {
-  useEffect(() => announce(`A button at the foot of the page goes back to ${percent}%`), [percent]);
   return (
     <View
       pointerEvents="box-none"
@@ -784,6 +783,11 @@ export default function BookReaderScreen() {
     clearAllFuriganaPins,
     furiganaPins,
   } = reader;
+
+  useEffect(() => {
+    if (wayBack !== null)
+      return announce(`A button at the foot of the page goes back to ${wayBack}%`);
+  }, [wayBack]);
 
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(

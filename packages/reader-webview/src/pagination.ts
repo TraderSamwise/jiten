@@ -540,8 +540,9 @@ export function cancelPageAnimation(): boolean {
 
 export function nextPage(): void {
   layOutIfDue();
-  // No turn, so the place stays the one that is saved.
-  if (isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
+  // No turn, so the place stays the one that is saved. A page that is moving has yet to get there.
+  const isStill = animTimer === null && state.shiftOffset === 0;
+  if (isStill && isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
   else turnForward();
 }
 
