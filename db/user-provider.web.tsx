@@ -2,13 +2,18 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
-import { isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
+import { indexDroppedBy, isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
+import { FullScreenGate } from "@/components/FullScreenGate";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
+import { LockedByTab } from "@/components/LockedByTab";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { CoverApp } from "@/components/CoverApp";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { classifyOpenError, isDamageError, isStorageFullError, noteUserDbError } from "./db-errors";
@@ -198,18 +203,21 @@ async function openUserDb(): Promise<OpenUserDb> {
   }
 }
 
-/** Those that could not be made before, as of a full disk or a damaged text. */
-async function makeMissingIndexes(db: SQLite.SQLiteDatabase, steps: string[]) {
+const warnOfIndex = (sql: string, err: unknown) =>
+  console.warn("[UserDB Web] Opened, but this failed:", sql.slice(0, 60), String(err));
+
+/** Those that could not be made or dropped before, as of a full disk or a damaged text. */
+async function catchUpOnIndexes(db: SQLite.SQLiteDatabase, steps: string[]) {
   const made = new Set(
     (
       await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'")
     ).map(({ name }) => name),
   );
   for (const sql of steps) {
-    if (!isForSpeed(sql) || made.has(partAddedBy(sql)!)) continue;
-    await db
-      .execAsync(sql)
-      .catch((err) => console.warn("[UserDB Web] Opened without an index:", String(err)));
+    const dropped = indexDroppedBy(sql);
+    const isDone = dropped ? !made.has(dropped) : made.has(partAddedBy(sql)!);
+    if (!isForSpeed(sql) || isDone) continue;
+    await db.execAsync(sql).catch((err) => warnOfIndex(sql, err));
   }
 }
 
@@ -233,7 +241,7 @@ async function migrateUserDb(
     try {
       await db.execAsync(sql);
     } catch (err) {
-      if (isForSpeed(sql)) console.warn("[UserDB Web] Opened without an index:", String(err));
+      if (isForSpeed(sql)) warnOfIndex(sql, err);
       else if (!String(err).includes("duplicate column")) throw err;
     }
   }
@@ -243,7 +251,7 @@ async function migrateUserDb(
       if (!pending.every(isForSpeed)) throw err;
     });
   }
-  await makeMissingIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
+  await catchUpOnIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
 
   const { wrapped, close } = accountHandle(db, handedOver);
 
@@ -340,11 +348,11 @@ export function UserDatabaseProvider({
       setState({
         userDb: null,
         isReady: true,
-        // A lock that never released stays silent (waits for release/visibility);
+        // A lock that never released is told as such, as there is nothing to recover;
         // a persistent I/O or fatal error surfaces the recovery screen.
         error:
           kind === "lock"
-            ? "opfs-lock"
+            ? "opfs-lock-stays"
             : isStorageFullError(err)
               ? STORAGE_FULL_MESSAGE
               : err instanceof NeedsRecoveryError
@@ -397,19 +405,36 @@ export function UserDatabaseProvider({
     };
   }, [userId, runInit, cancelRetry]);
 
-  if (state.error && state.error !== "opfs-lock") {
-    return (
+  const dismiss = () => {
+    setState({ userDb: null, isReady: true });
+    if (!state.isDamaged || evenIfDamaged) return;
+    evenIfDamaged = true;
+    runInit(0, generation.current);
+  };
+  const cover =
+    state.error === "opfs-lock-stays" ? (
+      <FullScreenGate>
+        <Card className="w-full max-w-sm items-center p-6 mx-6">
+          <LockedByTab />
+          <Button
+            className="mt-2"
+            variant="ghost"
+            label="Go on without my library"
+            onPress={dismiss}
+          />
+        </Card>
+      </FullScreenGate>
+    ) : state.error && state.error !== "opfs-lock" ? (
       <DbRecoveryScreen
         error={{ message: state.error, source: DATABASE_INIT }}
-        onDismiss={() => {
-          setState({ userDb: null, isReady: true });
-          if (!state.isDamaged || evenIfDamaged) return;
-          evenIfDamaged = true;
-          runInit(0, generation.current);
-        }}
+        onRetry={state.error === STORAGE_FULL_MESSAGE ? () => window.location.reload() : undefined}
+        onDismiss={dismiss}
       />
-    );
-  }
+    ) : null;
 
-  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
+  return (
+    <UserDbContext.Provider value={state.userDb}>
+      <CoverApp cover={cover}>{children}</CoverApp>
+    </UserDbContext.Provider>
+  );
 }

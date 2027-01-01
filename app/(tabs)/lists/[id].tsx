@@ -33,8 +33,8 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
+import { describeLoadFailure } from "@/lib/describe-failure";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
 import { useSmallDictionary } from "@/hooks/useSmallDictionary";
@@ -230,15 +230,14 @@ function ListDetailScreen() {
       setListFailure(null);
       if (found) useListsStore.getState().addList(found);
     } catch (err) {
-      setListFailure(describeFailure(err) ?? null);
+      setListFailure(describeFailure(err));
     }
   }
 
-  /** Undefined if the database is on its way to another account or window, which loads anew. */
   function describeFailure(err: unknown) {
-    if (isClosedUserDbConnectionError(err)) return undefined;
-    console.error("[ListDetail] could not load the list", err);
-    return `The list could not be loaded: ${reasonOf(err)}`;
+    const message = describeLoadFailure(err);
+    if (message) console.error("[ListDetail] could not load the list", err);
+    return message;
   }
 
   function retry() {

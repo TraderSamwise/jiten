@@ -736,12 +736,13 @@ export function reportScroll(): void {
 }
 
 /**
- * The rest of a book can arrive on a page already turned to, and no other turn
- * would say that its end has been shown. One still to come says so itself.
+ * Text can arrive on a page already turned to and not fill it, and no other turn would say that its
+ * end is shown: that of the book, or one that more has to come after. A turn to come says so itself.
  */
 export function reportEndArrived(): void {
-  if (animTimer !== null || layoutDue || state.loadedEndChar < state.totalChars) return;
-  if (isEndShown()) reportScroll();
+  if (animTimer !== null || layoutDue || !isEndShown()) return;
+  if (state.loadedEndChar < state.totalChars) reportPageRendered();
+  else reportScroll();
 }
 
 // Prepend content for backward navigation.

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { ActivityIndicator, Platform, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { AccountPage } from "@/components/AccountPage";
+import { BehindCover } from "@/components/BehindCover";
 import { FirstSyncQuestion } from "@/components/FirstSyncQuestion";
 import { Button } from "@/components/ui/button";
 import { useSync } from "@/db/sync-provider";
@@ -57,25 +58,10 @@ function FirstSync() {
 export function AccountQuestion({ children }: { children: React.ReactNode }) {
   const { needsReconciliation, needsFirstSyncChoice, answering } = useSync();
   const isCovered = needsReconciliation || needsFirstSyncChoice || answering !== null;
-  const screens = useRef<View>(null);
-
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    (screens.current as unknown as HTMLElement | null)?.toggleAttribute("inert", isCovered);
-  }, [isCovered]);
 
   return (
     <View style={{ flex: 1 }}>
-      <View
-        ref={screens}
-        style={{ flex: 1 }}
-        // Else it would come and go with the props below, and the native pages in it move house.
-        collapsable={false}
-        accessibilityElementsHidden={isCovered}
-        importantForAccessibility={isCovered ? "no-hide-descendants" : "auto"}
-      >
-        {children}
-      </View>
+      <BehindCover isCovered={isCovered}>{children}</BehindCover>
       <DifferentAccount />
       <FirstSync />
       {answering && (
