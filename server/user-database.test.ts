@@ -158,6 +158,23 @@ describe("asking for access", () => {
     expect(databases.size).toBe(2);
   });
 
+  it("makes none for an app that has nothing to send, and asks Clerk nothing", async () => {
+    h.onLookUp = () => expect.unreachable();
+    const look = () =>
+      app.request("/api/turso-token?existing=1", {
+        method: "POST",
+        headers: { Authorization: "Bearer ann" },
+      });
+    const answer = await look();
+    expect([answer.status, (await answer.json()).code]).toEqual([404, "no_database"]);
+    expect(databases.size).toBe(0);
+    h.onLookUp = null;
+    // Another device of the account has something, or an app from before.
+    const { url } = await (await access("ann")).json();
+    expect(await (await look()).json()).toMatchObject({ url });
+    expect(databases.size).toBe(1);
+  });
+
   it("asks nothing but for the token once there is a database", async () => {
     await access("ann");
     asked.length = 0;

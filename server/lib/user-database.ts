@@ -9,6 +9,7 @@ import {
   noteSizeLimit,
   readSizeLimit,
 } from "../../api/_shared/rate-limit";
+import { NO_DATABASE_CODE } from "../../lib/no-database";
 import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "../../lib/sync-unavailable";
 import { withLimit } from "../../lib/with-limit";
 import { warnLead } from "./warn-lead";
@@ -172,13 +173,17 @@ async function createDatabase(userId: string): Promise<boolean> {
   return true;
 }
 
-/** Full access to the user's own database, which is made if it is missing. */
-export async function accessTo(userId: string): Promise<{ jwt: string; url: string }> {
+/** Full access to the user's own database. If it is missing it is made, or refused if it `mustExist`. */
+export async function accessTo(
+  userId: string,
+  mustExist = false,
+): Promise<{ jwt: string; url: string }> {
   const name = nameOf(userId);
   const path = `/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
   const noted = isLimited(name);
   let response = await askHost("POST", path, [404]);
   if (response.status === 404) {
+    if (mustExist) throw new ApiError(404, "There is no database yet.", NO_DATABASE_CODE);
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {

@@ -12,6 +12,7 @@ import {
   hasRefusedChanges,
   hasUnsentChanges,
   noteRemovedBooks,
+  needsCloud,
   queueUnsentChanges,
 } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
@@ -573,5 +574,49 @@ describe("hasUnsentChanges", () => {
       await setSyncMeta(db, REFUSED_KEY, JSON.stringify(refused));
       expect(await hasUnsentChanges(db)).toBe(unsent);
     }
+  });
+});
+
+describe("whether an account needs a database in the cloud", () => {
+  const fresh = async () => {
+    const db = device();
+    await seedDefaultBookIfNeeded(db);
+    await db.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'JLPT N5', 1, ?, ?)",
+      [makeDefaultListId("JLPT N5"), now(), now()],
+    );
+    return db;
+  };
+
+  it("is not so with what the app made by itself", async () => {
+    expect(await needsCloud(await fresh())).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    [
+      "a list",
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'mine', :at, :at)",
+    ],
+    [
+      "an answer in a built-in list",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, state, created_at, updated_at)
+       VALUES ('c', '${makeDefaultListId("JLPT N5")}', 1, :at, 3, 5, 1, 3, 4, 1, 2, :at, :at)`,
+    ],
+    ["the place in a built-in list", "UPDATE lists SET study_position = 5, updated_at = :at"],
+    [
+      "the starter book, once it is read",
+      "UPDATE books SET char_offset = 9, updated_at = '2026-03-02T00:00:00.000Z'",
+    ],
+    [
+      "a story",
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'x', :at)",
+    ],
+    ["a sync in the past", "INSERT INTO sync_meta VALUES ('remote_schema_version', '1')"],
+  ])("is so with %s", async (_, sql) => {
+    const db = await fresh();
+    pass(60);
+    await db.runAsync(sql.replaceAll(":at", `'${now()}'`));
+    expect(await needsCloud(db)).toBe(true);
   });
 });
