@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterAll } from "vitest";
 import { createTestDb } from "@/test/test-db";
 import { getUserDrizzle } from "@/db/drizzle";
-import { saveGameScore, getHighScore, getRecentScores } from "./game-scores";
+import { saveGameScore, getHighScore, getRecentScores, scoredMode } from "./game-scores";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { UserDrizzle } from "@/db/drizzle";
 import type { GameScoreRecord } from "./game-scores";
@@ -91,6 +91,21 @@ describe("getHighScore", () => {
 
     const result = await getHighScore(db, "list-1", "connect", "timed", "normal");
     expect(result).toBe(100);
+  });
+
+  test("keeps the durations of timed games apart, also of those stored without", async () => {
+    const best = (duration: 60 | 90 | 120) =>
+      getHighScore(db, "list-1", "connect", scoredMode("timed", duration), "normal");
+    await saveGameScore(db, makeScore({ score: 900, gameMode: "timed", durationMs: 120_040 }));
+    expect([await best(60), await best(90), await best(120)]).toEqual([null, null, 900]);
+    await saveGameScore(db, makeScore({ score: 300, gameMode: "timed", durationMs: 60_000 }));
+    await saveGameScore(db, makeScore({ score: 400, gameMode: "timed", durationMs: 89_999 }));
+    await saveGameScore(db, makeScore({ score: 500, gameMode: "timed", durationMs: 90_010 }));
+    expect([await best(60), await best(90), await best(120)]).toEqual([400, 500, 900]);
+    // One that was ended early keeps the duration it was begun with.
+    const early = makeScore({ score: 950, durationMs: 70_000, gameMode: scoredMode("timed", 120) });
+    await saveGameScore(db, early);
+    expect([await best(60), await best(90), await best(120)]).toEqual([400, 500, 950]);
   });
 
   test("filters by game mode", async () => {
