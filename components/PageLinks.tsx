@@ -12,7 +12,7 @@ const PAGES = [
 
 export function PageLinks({ className }: { className?: string }) {
   return (
-    <View className={cn("flex-row gap-6", className)}>
+    <View className={cn("flex-row flex-wrap gap-x-6 gap-y-2", className)}>
       {PAGES.map(({ label, url }) => (
         <TextLink
           key={url}
