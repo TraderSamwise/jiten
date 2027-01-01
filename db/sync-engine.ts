@@ -6,7 +6,9 @@ import {
   dropRowsOfOthers,
   mergeBuiltInLists,
   noteSentLists,
+  readContents,
   takeListsOfCloud,
+  versionOf,
 } from "./built-in-lists";
 import { booksSince, HAS_NEW_SIZE, noteSentSizes, settleLetterSizes } from "./letter-sizes";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
@@ -15,6 +17,7 @@ import { serverRefusalMessage } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
 import { beginAnew, countPush, isLostCloud, meetCloud, notePushes } from "./lost-cloud";
 import { moveCardsInCloud } from "./moved-cards";
+import { leaveReceipt, type Sent } from "./receipts";
 import { compare, type Difference } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
@@ -467,8 +470,10 @@ function refusedStatement(err: unknown): number | null {
 async function send(
   run: Run,
   outgoing: Outgoing[],
-  onProgress?: (progress: number) => void,
-  onTaken?: (rows: SentRow[]) => void,
+  onProgress: (progress: number) => void,
+  onTaken: (rows: SentRow[]) => Promise<void>,
+  /** Those of which the next sync has to know whether they arrived. */
+  toKnow: (rows: SentRow[]) => Sent[],
 ): Promise<{
   left: SentRow[];
   version: number;
@@ -486,15 +491,19 @@ async function send(
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
     // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
     // changes nothing: each new version has every other device compare.
-    const before = [MARK_CHANGES];
     const after = [BUMP_IF_CHANGED, countPush(run.mark), readPushes(run.mark)];
     const pushedBefore = pushed;
     for (let sent = false; !sent; ) {
+      const matters = toKnow(chunk.flatMap(({ row }) => row ?? [])).filter(
+        ({ chosenAt, says }) => run.mark && (chosenAt ?? says) !== undefined,
+      );
+      const receipt = matters.length > 0 ? [leaveReceipt(run.mark, matters)] : [];
+      const before = [...receipt, MARK_CHANGES];
       try {
         const statements = [...before, ...chunk.map((o) => o.statement), ...after];
         const results = await run.turso.migrate(statements);
         const isTaken = (_: unknown, j: number) => results[before.length + j].rowsAffected > 0;
-        onTaken?.(chunk.filter(isTaken).flatMap(({ row }) => row ?? []));
+        await onTaken(chunk.filter(isTaken).flatMap(({ row }) => row ?? []));
         chunk.forEach(({ row }, j) => {
           const taken = isTaken(row, j);
           if (taken) pushed++;
@@ -591,6 +600,10 @@ export async function fetchText(
   }
   return text;
 }
+
+/** How to ask the server for the text of a book by its id. */
+export const bookTextsOf = (turso: Client) => (id: string) =>
+  fetchText(turso, { name: "books", pk: "id", col: "raw_content" }, id);
 
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(
@@ -764,6 +777,23 @@ async function isCompareDue(
   return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
 }
 
+/** The cloud has these. Without room for that the next sync asks it, and sends a size again. */
+const noteSent = (db: WrappedUserDb, sent: Sent[]): Promise<void> =>
+  noteSentLists(db, sent)
+    .then(() => noteSentSizes(db, sent))
+    .catch(() => {});
+
+/**
+ * The same for what the cloud noted of earlier uploads. A phone that was set up from the backup of
+ * another has its mark, and so its notes too. They count only for what is the same here.
+ */
+async function noteTaken(db: WrappedUserDb, taken: Sent[]): Promise<void> {
+  if (taken.length === 0) return;
+  const contents = await readContents(db);
+  const isOurs = (sent: Sent) => sent.chosenAt || contents.get(versionOf(sent)) === sent.says;
+  await noteSent(db, taken.filter(isOurs));
+}
+
 export async function sync(
   localDb: WrappedUserDb,
   turso: Client,
@@ -785,6 +815,7 @@ export async function sync(
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
     const { server, mark } = await meetCloud(localDb, turso);
+    await noteTaken(localDb, server.taken);
     const merged = await mergeBuiltInLists(localDb, turso);
     const cleared = await settleClearedHistory(localDb, turso, server);
     const { version, clearedUntil, hasAdded, unsent } = cleared;
@@ -883,24 +914,24 @@ export async function sync(
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {
-      const sentLists: SentRow[] = [];
-      const sentBooks: string[] = [];
-      const onTaken = (rows: SentRow[]) => {
-        sentBooks.push(...rows.filter((row) => row.table === books).map((row) => row.key));
-        sentLists.push(...rows.filter((row) => row.table.name === "built_in_lists"));
-        const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
+      const contents = await readContents(localDb);
+      const toKnow = (rows: SentRow[]): Sent[] =>
+        rows.flatMap(({ table, key, at }) => {
+          if (table.name === "built_in_lists")
+            return { key, at, says: contents.get(versionOf({ key, at })) };
+          return table === books && sizes.has(key) ? { key, at, chosenAt: sizes.get(key) } : [];
+        });
+      const onTaken = async (rows: SentRow[]) => {
+        // At once, as the app can be ended before the next batch is answered.
+        await noteSent(localDb, toKnow(rows));
+        const names = new Set(rows.map((row) => nameOf(row.table, row.key)));
         for (const table of MUTABLE_TABLES) {
-          const left = push.get(table.name)?.filter((key) => !taken.has(nameOf(table, key)));
+          const left = push.get(table.name)?.filter((key) => !names.has(nameOf(table, key)));
           if (left) push.set(table.name, left);
         }
       };
-      const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken).finally(
-        // Without room the next sync asks the cloud, and sends a letter size again.
-        () =>
-          noteSentLists(localDb, sentLists)
-            .then(() => noteSentSizes(localDb, sizes, sentBooks))
-            .catch(() => {}),
-      );
+      const sending = (p: number) => onProgress?.(0.4 + p * 0.3);
+      const sent = await send(run, outgoing, sending, onTaken, toKnow);
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
         const left = sent.left.filter((row) => row.table === table);

@@ -41,7 +41,7 @@ export function PlayAudioButton({ entryId, size = 20 }: PlayAudioButtonProps) {
     setPlaying(true);
     setIsMissing(false);
     await playEntryAudio(recordings, entryId, (isNotFetched) => {
-      if (!recordings.isFetched || shown.current !== entryId) return;
+      if (shown.current !== entryId) return;
       setIsMissing(true);
       if (isNotFetched) tellNotFetched();
     });

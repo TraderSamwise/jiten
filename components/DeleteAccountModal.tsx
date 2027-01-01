@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
+import { recovery } from "@/db/phone-recovery";
 import { wipeAccountData } from "@/db/sync-helpers";
 import { alert } from "@/lib/confirm";
 import { changeDataOwner } from "@/db/data-owner";
@@ -50,6 +51,7 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
         // The device keeps this by the id of the account, which would stay behind.
         if (isAiAllowed) setAiAllowed(false);
       });
+      recovery.phone?.forget();
     } catch (err) {
       // The next sync is held back then, as the account may go at any moment.
       if (err instanceof UnclearAccountError) throw err;

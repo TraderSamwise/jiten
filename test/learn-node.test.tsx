@@ -194,7 +194,7 @@ vi.mock("@/hooks/useKanjiMnemonic", () => ({
   }),
 }));
 
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({}), useIsSignedOut: () => false }));
 vi.mock("@/lib/env", () => ({ env: {} }));
 vi.mock("@/lib/kanji-mnemonic-ai", () => ({ requestKanjiMnemonic: h.askForStory }));
 

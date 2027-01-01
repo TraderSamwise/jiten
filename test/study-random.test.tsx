@@ -166,7 +166,7 @@ class Learner {
     const word = shown();
     if (word == null) {
       const next = this.pick([
-        ["Review Now", "Start Over"].find((label) => has(label)) ?? "Continue Studying",
+        ["Review Now", "Start Over", "Continue Studying"].find((label) => has(label)) ?? "wait",
         "wait",
         "leave",
       ]);
@@ -275,6 +275,7 @@ class Learner {
 beforeEach(() => {
   useStudyClock("2026-03-10T10:00:00Z");
   vi.spyOn(window, "alert").mockImplementation(() => {});
+  vi.spyOn(window, "confirm").mockReturnValue(true); // to take back the later answers
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(async () => {

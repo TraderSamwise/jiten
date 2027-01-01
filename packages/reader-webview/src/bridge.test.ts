@@ -57,7 +57,7 @@ describe("what the page reports about its slice", () => {
     applyHighlight(0, 2);
     expect(painted()).toBe("四五");
     const html = "<p><ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>と</p>";
-    receive({ type: "setPrevContent", html, charCount: 4 });
+    receive({ type: "setPrevContent", html, charCount: 4, endChar: 100, pieceStarts: [96] });
     receive({
       type: "setBookmarkHighlights",
       version: "1",
@@ -109,13 +109,31 @@ describe("what the page reports about its slice", () => {
   });
 
   it("goes on giving positions in the book after a prepend", () => {
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+      pieceStarts: [97],
+    });
     expect(reports("pageRendered").at(-1)).toMatchObject({ sliceId: 1, lastCharOffset: 109 });
     expect(reports("backPrefetchDone")).toEqual([{ type: "backPrefetchDone", sliceId: 1 }]);
   });
 
+  it("takes no text that would leave a gap, where what it goes before was let go of", () => {
+    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3, endChar: 90 });
+    expect(state.pageEl!.textContent).toBe("一二三四五六七八九十");
+    expect(reports("backPrefetchDone")).toHaveLength(1);
+  });
+
   it("cuts at the same character when a prepend arrived before the next content", () => {
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+      pieceStarts: [97],
+    });
     receive({
       type: "setNextContent",
       html: "<p>次</p>",
@@ -129,7 +147,13 @@ describe("what the page reports about its slice", () => {
 
   it("refines a tap's highlight on the character tapped, though content came before it", () => {
     state.lastTapCharOffset = 104;
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+      pieceStarts: [97],
+    });
     applyHighlight(0, 2);
     expect(painted()).toBe("五六");
   });
@@ -152,7 +176,13 @@ describe("what the page reports about its slice", () => {
   it("keeps a highlight where it is when bookmarks are repainted after a prepend", () => {
     state.lastTapCharOffset = 104;
     applyHighlight(0, 2);
-    receive({ type: "setPrevContent", html: "<p>零零零</p>", charCount: 3 });
+    receive({
+      type: "setPrevContent",
+      html: "<p>零零零</p>",
+      charCount: 3,
+      endChar: 100,
+      pieceStarts: [97],
+    });
     receive({ type: "setBookmarkHighlights", version: "1", runs: [] });
     expect(painted()).toBe("五六");
   });

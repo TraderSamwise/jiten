@@ -7,8 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { DictEntry, KanjiCharacter } from "@/db/types";
+import type { CardFace, DictEntry, KanjiCharacter } from "@/db/types";
 import {
+  linesOfMeaning,
   accentOf,
   CARD_FACES,
   shownFaces,
@@ -306,5 +307,50 @@ describe("what a card can actually show", () => {
       "kana",
       "english",
     ]);
+  });
+});
+
+describe("linesOfMeaning", () => {
+  const onPhone = { height: 400, isLower: false, fontScale: 1, rem: 14, isTablet: false };
+  const onTablet = { ...onPhone, isTablet: true };
+  const plain = { question: ["kanji"] as CardFace[], answer: ["english"] as CardFace[] };
+  const many = { ...plain, answer: ["kana", "keyword", "english"] as CardFace[] };
+
+  it("is four in the answer on a phone, whatever the size of the text and the other faces", () => {
+    for (const fontScale of [1, 1.5, 3])
+      expect(linesOfMeaning({ ...onPhone, ...many, fontScale }).inAnswer).toBe(4);
+  });
+
+  it("is as many as fit on a tablet, and fewer of larger text", () => {
+    expect(linesOfMeaning({ ...onTablet, ...plain }).inAnswer).toBe(12);
+    expect(linesOfMeaning({ ...onTablet, ...plain, fontScale: 1.35 }).inAnswer).toBe(9);
+    expect(linesOfMeaning({ ...onTablet, ...many }).inAnswer).toBe(8);
+  });
+
+  it("is as many as fit in a card that is lower, but never more than before on a phone", () => {
+    const at = (height: number, isTablet = false) =>
+      linesOfMeaning({ ...onPhone, ...plain, height, isLower: true, isTablet }).inAnswer;
+    expect([390, 190, 100].map((height) => at(height))).toEqual([4, 3, 1]);
+    expect(at(223, true)).toBe(5);
+  });
+
+  it("is in the question every line that was to be seen above the whole answer", () => {
+    for (const rem of [14, 16])
+      for (const fontScale of [1, 1.35, 1.5])
+        for (const answer of [["kana"], ["kanji", "kana"]] as CardFace[][]) {
+          const card = { ...onPhone, rem, fontScale, question: ["english"] as CardFace[], answer };
+          const lines = linesOfMeaning(card).inQuestion!;
+          // The borders, the line between with its margins, and the gap between two faces.
+          const rest = 2 + 1 + 2.5 * rem + (answer.length - 1) * 4;
+          const others = answer.length === 1 ? 29 : 36 + 29;
+          const taken = (count: number) => rest + (others + count * 23) * fontScale;
+          expect(taken(lines)).toBeLessThanOrEqual(400);
+          expect(taken(lines + 1)).toBeGreaterThan(400);
+        }
+  });
+
+  it("does not count on a room that a story may need", () => {
+    const story = { ...onTablet, ...plain, answer: ["english", "mnemonic"] as CardFace[] };
+    expect(linesOfMeaning(story)).toEqual({ inAnswer: 4, inQuestion: undefined });
   });
 });
