@@ -12,6 +12,7 @@ import {
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
   PROFESSION,
+  TITLE,
   TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
@@ -1379,6 +1380,8 @@ export async function resolveFuriganaBatch(
       fullKanjiForm: chosen.kanjiForm,
       fullKanaForm: chosen.kanaForm,
     };
+    // 清水 and 小野 are words to the page, and surnames as well.
+    if (/surname/.test(nameShown?.nameType ?? "")) entry.isSurname = true;
     if (useName) {
       entry.isName = true;
       if (countOfName) {
@@ -2402,7 +2405,60 @@ function isNameCutByWord(
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
   if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
-  return isCutByWord(name, text, furiganaMap);
+  return (
+    isCutByWord(name, text, furiganaMap) || endsInOthersNumeral(name, line, entry, furiganaMap)
+  );
+}
+
+/** A numeral that a name ends in, and no number, 百八. */
+const ENDS_IN_ONE_NUMERAL = /[^〇一二三四五六七八九十百千万][一二三四五六七八九十百千万]$/u;
+
+const DIGITS = "一二三四五六七八九";
+const NEIGHBOURS = "一二|二三|三四|四五|五六|六七|七八|八九";
+/** 二十, 一五〇, 二三百 and 三丁目. But 憲三 stands in 憲三二十五歳 and 憲三四十歳. */
+const NUMBER_BEHIND = new RegExp(
+  `^(?:[二三四五六七八九]十|[${DIGITS}][百千万]|[${DIGITS}]{2}〇|` +
+    `(?:${NEIGHBOURS})[十百千万](?![${DIGITS}歳才代])|[${DIGITS}]丁目)`,
+);
+/** What begins in a numeral and is no number: 千葉 in 憲三千葉県. But 国 stands before 二万一千. */
+const WORD_LIKE_NUMBER = new RegExp(
+  `^(?:十(?:[一二]?月|字[架路])|百[姓貨合科]|千(?:[葉鶴島鳥切]|秋楽)|` +
+    `万(?:[引能全事国葉博華病物民屋]|里(?:子|の長)|一(?![〇十百千万${DIGITS}])))`,
+);
+/** What no numeral counts behind a name, though 一又 is a name and 三両 a count. */
+const NEVER_COUNTED = /^(?:又は|共に|両[人名])/;
+/** 一十 and 三一 in 憲三一行 are no words, as 二三 in 二三巻 is. */
+const NO_WORD_OF_DIGITS = new RegExp(`^(?:一十|(?!${NEIGHBOURS})[${DIGITS}]{2})`);
+/** 三とい in 憲三という人 would be read as a form of 三つ. */
+const PARTICLE_BEHIND = /^.\p{Script=Hiragana}/u;
+
+/**
+ * Whether the numeral that a name ends in begins what stands behind: 井上|一郎, 鈴木|一行 and 国|二十二, but not in 鈴木一氏,
+ * 鈴木一|博士 and 順二|夫人. 金田一 is a surname itself. Alone 保己 is another name than in 保己一, and 伝 of 伝七|郎 つて.
+ */
+function endsInOthersNumeral(
+  name: string,
+  line: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+): boolean {
+  const front = furiganaMap.get(name.slice(0, -1));
+  if (!front || !ENDS_IN_ONE_NUMERAL.test(name)) return false;
+  if (name.length > 2 && entry.isSurname) return false;
+  const next = line.slice(name.length);
+  if ([TITLE, WORD_LIKE_NUMBER, NEVER_COUNTED].some((kept) => kept.test(next))) return false;
+  const behind = line.slice(name.length - 1);
+  if (NUMBER_BEHIND.test(behind)) return true;
+  if (NO_WORD_OF_DIGITS.test(behind) || PARTICLE_BEHIND.test(behind)) return false;
+  if (name.length === 2 && front.readingPattern !== "mostly_onyomi") return false;
+  if (name.length > 2 && !front.isSurname && !entry.reading.startsWith(front.reading)) return false;
+  // 大事 does not cut 一大事, which is a word itself, but 大佐 cuts 三大 in 三大佐.
+  return [3, 2].some((length) => {
+    const word = behind.slice(0, length);
+    return (
+      word.length === length && furiganaMap.has(word) && !isCutByWord(word, behind, furiganaMap)
+    );
+  });
 }
 
 /** 大分 in 大分市 is だいぶ without its 市, and 宮城 in 宮城県 きゅうじょう. But 仙台市内 is 仙台 and 市内. */
