@@ -42,7 +42,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Typing Game</Text>
             <Text className="text-sm text-muted-foreground">Type readings as words flow by</Text>
           </View>
@@ -59,7 +59,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Read in Context</Text>
             <Text className="text-sm text-muted-foreground">
               Type the reading of the highlighted word
@@ -78,7 +78,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Fill in the Blank</Text>
             <Text className="text-sm text-muted-foreground">
               Choose the word that completes the sentence
@@ -97,7 +97,7 @@ export function GamesModal({ visible, onClose, listId }: GamesModalProps) {
           className="flex-row items-center justify-between rounded-lg border border-border px-4 py-3"
           style={loading !== null ? { opacity: 0.5 } : undefined}
         >
-          <View>
+          <View className="min-w-0 flex-1">
             <Text className="text-base font-medium text-foreground">Connect Game</Text>
             <Text className="text-sm text-muted-foreground">
               Swipe to match kanji, readings, and meanings

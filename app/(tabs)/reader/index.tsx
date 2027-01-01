@@ -22,6 +22,7 @@ import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -30,6 +31,7 @@ import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 import { webAddress } from "@/lib/web-address";
+import { useSidePadding } from "@/lib/use-container-width";
 
 /** Not the texts, which are long, and which only the reader needs. */
 const BOOK_COLUMNS = `id, title, author, aozora_id, source_id, source, char_offset, total_chars,
@@ -59,10 +61,12 @@ function parseBookRow(row: any): Book {
 }
 
 export default function LibraryScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
-  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
+  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -131,6 +135,11 @@ export default function LibraryScreen() {
     [syncWithChoice, loadBooks],
   );
 
+  async function textOf(bookId: string) {
+    if (!tursoClient) throw new Error("There is no connection to the cloud.");
+    return bookTextsOf(tursoClient)(bookId);
+  }
+
   async function handleImport() {
     if (!userDb) {
       alert("Import failed", "The library is not open. Please try again in a moment.");
@@ -167,15 +176,20 @@ export default function LibraryScreen() {
         );
 
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const id = await addImported(userDb, title, content);
+      const id = await addImported(
+        userDb,
+        title,
+        content,
+        syncStatus === "disabled" ? undefined : textOf,
+      );
 
-      setLoading(false);
-      await loadBooks();
       triggerSync();
+      // The library is read anew as it is come back to.
       router.push(`/reader/${id}`);
     } catch (err) {
-      setLoading(false);
       alert("Import failed", err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -272,7 +286,10 @@ export default function LibraryScreen() {
       )}
 
       {hasTabs && (
-        <View className="flex-row mx-4 mt-3 mb-1 rounded-lg bg-muted p-0.5">
+        <View
+          className="flex-row mt-3 mb-1 rounded-lg bg-muted p-0.5"
+          style={{ marginHorizontal: rowSide }}
+        >
           <Pressable
             onPress={() => setTab("books")}
             selected={tab === "books"}
@@ -299,7 +316,7 @@ export default function LibraryScreen() {
       )}
 
       {tab === "books" && (
-        <View className="flex-row gap-2 px-4 py-3">
+        <View className="flex-row gap-2 py-3" style={{ paddingHorizontal: rowSide }}>
           <Button
             label="Aozora"
             variant="outline"
@@ -343,7 +360,7 @@ export default function LibraryScreen() {
             </View>
           ) : null
         }
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
         ListEmptyComponent={
           isArticleTab ? (

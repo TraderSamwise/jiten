@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -107,19 +107,6 @@ function ConfettiParticle({ data, triggered }: { data: ParticleData; triggered: 
 }
 
 // ─── Bubble ───
-
-/** Over the border of the tile, `rounded-xl`, when a swipe over it was wrong. */
-const INVALID_BORDER = {
-  position: "absolute",
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  borderWidth: 1,
-  borderRadius: 12,
-  borderColor: "rgb(239, 68, 68)",
-  pointerEvents: "none",
-} as const;
 
 interface BubbleProps {
   bubble: BubbleType;
@@ -287,7 +274,10 @@ export const BubbleView = React.memo(function BubbleView({
           </View>
         )}
       </View>
-      <Animated.View style={[INVALID_BORDER, flashStyle]} />
+      {/* Over the border of the tile, when a swipe over it was wrong */}
+      <Animated.View style={[StyleSheet.absoluteFill, { pointerEvents: "none" }, flashStyle]}>
+        <View className="flex-1 rounded-xl border border-red-500" />
+      </Animated.View>
 
       {/* Confetti burst on match */}
       {bubble.matched &&

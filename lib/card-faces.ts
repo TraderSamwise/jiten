@@ -187,3 +187,55 @@ export function getKanjiFaceText(kanji: KanjiCharacter, face: CardFace): string 
       return "";
   }
 }
+
+/** Of the text on the back of a flashcard. */
+export const BACK_FONT_SIZES: Record<CardFace, number> = {
+  kanji: 28,
+  kana: 22,
+  english: 18,
+  mnemonic: 28,
+  keyword: 22,
+};
+export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
+
+const BORDERS = 2;
+/** Above and below, in the card. */
+const PADDINGS = 32;
+/** Between two faces on the same side of the line. */
+const FACE_GAP = 4;
+/** The line between question and answer, `h-px` with `mt-6` and `mb-4`. */
+const lineBetween = (rem: number) => 1 + 2.5 * rem;
+
+interface MeaningRoom {
+  question: CardFace[];
+  answer: CardFace[];
+  /** Of the card. */
+  height: number;
+  /** Than a card is where it has room. */
+  isLower: boolean;
+  fontScale: number;
+  /** Of NativeWind, which is less on phones. */
+  rem: number;
+  isTablet: boolean;
+}
+
+/** The most lines that a meaning can have on the back, by the side it is on, or the rest is cut off. */
+export function linesOfMeaning(card: MeaningRoom) {
+  const { question, answer, fontScale } = card;
+  const faces = [...question, ...answer];
+  const gaps = Math.max(0, question.length - 1) + Math.max(0, answer.length - 1);
+  let room = card.height - BORDERS - lineBetween(card.rem) - gaps * FACE_GAP;
+  for (const face of faces)
+    if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
+  const linesIn = (height: number) =>
+    Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
+  const fitting = linesIn(room - PADDINGS);
+  // Nobody knows how long a story is.
+  const hasStory = faces.includes("mnemonic");
+  const most = card.isTablet && !hasStory ? fitting : 4;
+  return {
+    inAnswer: card.isLower ? Math.min(most, fitting) : most,
+    // All that can be seen, into the padding, as it had no limit before there was this one.
+    inQuestion: hasStory ? undefined : linesIn(room),
+  };
+}

@@ -6,8 +6,10 @@
 import type { Client } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { isStorageFullError } from "./db-errors";
+import type { Sent } from "./receipts";
 import { SENT_BOOK } from "./sync-helpers";
 import {
+  DATED_FOR_SIZE_KEY,
   getSyncMeta,
   LETTER_SIZE_KEY,
   NEXT_VERSION,
@@ -147,23 +149,38 @@ export async function settleLetterSizes(
   if (isFirst && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
   const chosen = new Map<string, string>();
-  for (const { id, chosenAt } of await readBooks(db, "value IS NOT NULL")) {
-    const date = `UPDATE books SET updated_at = ${NEXT_VERSION} WHERE id = ?`;
-    if (await ifRoom(() => db.runAsync(date, [id]))) chosen.set(id, chosenAt!);
+  for (const { id, chosenAt, updatedAt } of await readBooks(db, "value IS NOT NULL")) {
+    const date = async () => {
+      const [dated, from] = ((await getSyncMeta(db, DATED_FOR_SIZE_KEY + id)) ?? "").split(" ");
+      const next = Number.isNaN(Date.parse(updatedAt)) ? updatedAt : shifted(updatedAt, 1);
+      const note = `${next} ${updatedAt === dated ? from : updatedAt}`;
+      await setSyncMeta(db, DATED_FOR_SIZE_KEY + id, note);
+      // Not if somebody has read on since, which dated it too.
+      const sql = "UPDATE books SET updated_at = ? WHERE id = ? AND updated_at = ?";
+      await db.runAsync(sql, [next, id, updatedAt]);
+    };
+    if (await ifRoom(date)) chosen.set(id, chosenAt!);
   }
   return chosen;
 }
 
 /** The cloud has these books as they were sent. A size that was chosen since stays noted. */
-export async function noteSentSizes(
-  db: WrappedUserDb,
-  chosen: Map<string, string>,
-  sent: string[],
-): Promise<void> {
-  for (const id of sent)
-    if (chosen.has(id))
-      await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
-        LETTER_SIZE_KEY + id,
-        chosen.get(id)!,
+export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<void> {
+  const sizes = sent.filter(({ chosenAt }) => chosenAt);
+  if (sizes.length === 0) return;
+  const books = await readBooks(db, "value IS NOT NULL");
+  const noted = new Map(books.map(({ id, chosenAt }) => [id, chosenAt]));
+  for (const { key, at, chosenAt } of sizes) {
+    if (noted.get(key) !== chosenAt) continue;
+    // Back to what arrived, if a later try has only dated it anew. Else what another device chose
+    // since could have the same date, and would never come.
+    const [dated, from = ""] = ((await getSyncMeta(db, DATED_FOR_SIZE_KEY + key)) ?? "").split(" ");
+    if (from < at && at < dated)
+      await db.runAsync("UPDATE books SET updated_at = ? WHERE id = ? AND updated_at = ?", [
+        ...[at, key, dated],
       ]);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = ? OR (key = ? AND value = ?)", [
+      ...[DATED_FOR_SIZE_KEY + key, LETTER_SIZE_KEY + key, chosenAt!],
+    ]);
+  }
 }
