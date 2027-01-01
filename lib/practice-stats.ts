@@ -109,19 +109,18 @@ async function findMaybeLeeches(
   maxAccuracy: number,
 ): Promise<string> {
   const { clause, args } = answersOf(listId);
-  const rows = await userDb.getAllAsync<{ entry_id: number; literal: string }>(
-    `SELECT entry_id, literal FROM (
-       SELECT entry_id, COALESCE(kanji_literal, '') AS literal, COUNT(*) AS given,
-              SUM(correct = 0) AS wrong
+  const rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
+    `SELECT entry_id, kanji_literal FROM (
+       SELECT entry_id, kanji_literal, COUNT(*) AS given, SUM(correct = 0) AS wrong
        FROM practice_events WHERE ${clause} AND NOT ${IS_HELPED} GROUP BY 1, 2
        UNION ALL
-       SELECT card.entry_id, COALESCE(card.kanji_literal, ''), 0, SUM(review.rating <= 1)
+       SELECT card.entry_id, card.kanji_literal, 0, SUM(review.rating <= 1)
        FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
        WHERE card.deleted_at IS NULL AND card.${clause} GROUP BY card.id)
-     GROUP BY entry_id, literal HAVING SUM(wrong) >= ? * MAX(?, SUM(given))`,
+     GROUP BY entry_id, kanji_literal HAVING SUM(wrong) >= ? * MAX(?, SUM(given))`,
     [...args, ...args, 1 - maxAccuracy, minAttempts],
   );
-  return JSON.stringify(rows.map(({ entry_id, literal }) => [entry_id, literal]));
+  return JSON.stringify(rows.map((word) => [word.entry_id, word.kanji_literal ?? ""]));
 }
 
 export async function getLeechCards(
@@ -233,32 +232,6 @@ export interface SessionSummary {
   correctCount: number;
 }
 
-const DAY_MS = 86_400_000;
-
-/**
- * SQL for the answers of these sessions. By their time too, as no index has the sessions, with a
- * day to spare for a clock that was set meanwhile.
- */
-function answersDuring(sessions: SessionSummary[]): { from: string; args: string[] } {
-  const spans = new Map<string, [start: number, end: number]>();
-  for (const { sessionId, startedAt, durationMs } of sessions) {
-    const at = Date.parse(startedAt);
-    if (Number.isNaN(at)) continue;
-    // A backup can have brought a second summary of it.
-    const [start, end] = spans.get(sessionId) ?? [Infinity, -Infinity];
-    const length = Math.min(Math.max(0, durationMs), 30 * DAY_MS);
-    spans.set(sessionId, [Math.min(start, at - DAY_MS), Math.max(end, at + length + DAY_MS)]);
-  }
-  const rows = [...spans].map(([id, span]) => [id, ...span.map((t) => new Date(t).toISOString())]);
-  return {
-    from: `(SELECT json_extract(value, '$[0]') AS asked, json_extract(value, '$[1]') AS start,
-              json_extract(value, '$[2]') AS end FROM json_each(?))
-       CROSS JOIN practice_events
-         ON reviewed_at BETWEEN start AND end AND session_id = asked`,
-    args: [JSON.stringify(rows)],
-  };
-}
-
 export async function getRecentSessions(
   userDb: WrappedUserDb,
   listId?: string | null,
@@ -276,12 +249,12 @@ export async function getRecentSessions(
   if (sessions.length === 0) return sessions;
 
   // Until January 2027 a summary counted answers after help as if they had been wrong.
-  const these = answersDuring(sessions);
   const rows = await userDb.getAllAsync<Omit<DailyActivity, "day"> & { sessionId: string }>(
     `SELECT session_id as sessionId, COUNT(*) as reviews,
             SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped
-     FROM ${these.from} GROUP BY session_id`,
-    these.args,
+     FROM practice_events WHERE session_id IN (SELECT value FROM json_each(?))
+     GROUP BY session_id`,
+    [JSON.stringify(sessions.map((s) => s.sessionId))],
   );
   const answersIn = new Map(rows.map((row) => [row.sessionId, row]));
   const none = { reviews: 0, correct: 0, helped: 0 };
@@ -476,11 +449,12 @@ interface StudyDay {
  */
 function readStudyDays(userDb: WrappedUserDb, before: string, resetHour: number) {
   const midnight = "'%Y-%m-%dT%H:%M:%fZ'";
-  // A date that cannot be read is passed over.
-  const endOfDay = `COALESCE(CASE WHEN shift IS NULL
+  // At least the next time there can be. A date that cannot be read has no end, and where clocks
+  // go forward at the reset hour, SQLite gives one that is an hour too early.
+  const endOfDay = `MAX(first || ' ', COALESCE(CASE WHEN shift IS NULL
       THEN strftime(${midnight}, ${sqlDayExpr("first", resetHour)}, '+1 day', '+${resetHour} hours', 'utc')
       ELSE strftime(${midnight}, DATE(first, shift || ' minutes'), '+1 day', -shift || ' minutes')
-    END, first || ' ')`;
+    END, ''))`;
   const answersFrom = "FROM practice_events WHERE day_shift IS shift AND reviewed_at >=";
   return userDb.getAllAsync<StudyDay>(
     `WITH RECURSIVE clocks(n, shift) AS (
@@ -626,11 +600,10 @@ export async function getDaySessionsWithEvents(
      FROM practice_sessions WHERE ${ofThese} ORDER BY started_at ASC`,
     args,
   );
-  const during = answersDuring(sessionRows);
   const answerCounts = await userDb.getAllAsync<{ sessionId: string; answers: number }>(
     `SELECT session_id as sessionId, COUNT(*) as answers
-     FROM ${during.from} WHERE ${answers.clause} GROUP BY session_id`,
-    [...during.args, ...answers.args],
+     FROM practice_events WHERE ${ofThese} GROUP BY session_id`,
+    args,
   );
   const sessionMap = new Map(sessionRows.map((s) => [s.sessionId, s]));
   const answersIn = new Map(answerCounts.map((row) => [row.sessionId, row.answers]));

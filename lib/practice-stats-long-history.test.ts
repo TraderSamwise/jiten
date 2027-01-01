@@ -166,6 +166,73 @@ describe.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("with random answers (%i)", (run)
   });
 });
 
+describe("the streak in the night that clocks go forward", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  // The hour that is left out begins at the reset hour. Old answers have no clock of their own.
+  it.each([
+    ["Europe/Athens", 3, "2026-03-29"],
+    ["Europe/Berlin", 2, "2026-03-29"],
+    ["Europe/London", 1, "2026-03-29"],
+    ["America/New_York", 2, "2026-03-08"],
+    ["Asia/Beirut", 0, "2026-03-29"],
+    ["Australia/Sydney", 2, "2026-10-04"],
+  ])(
+    "comes to an end in %s, and is the same as by every answer",
+    async (timeZone, reset, night) => {
+      process.env.TZ = timeZone;
+      const from = Date.parse(`${night}T00:00:00Z`) - 2 * DAY;
+      for (let hour = 0; hour < 96; hour += 0.5)
+        await answer({ at: new Date(from + hour * 3_600_000).toISOString() });
+      await answer({ at: "1" });
+      vi.setSystemTime(from + 4 * DAY);
+      for (const resetHour of [reset, 0, 3, 4])
+        expect(await getCurrentStreak(db, null, resetHour)).toEqual(
+          await getCurrentStreak(db, "l", resetHour),
+        );
+    },
+  );
+});
+
+it("has all answers of a game that was paused for days", async () => {
+  const at = (days: number, n: number) =>
+    new Date(Date.now() - days * DAY - 3_600_000 + n * 6000).toISOString();
+  for (let n = 0; n < 20; n++) await answer({ at: at(3, n), session: "game" });
+  for (let n = 0; n < 4; n++) await answer({ at: at(0, n), session: "game", assisted: n === 0 });
+  // Its summary leaves out the pause, so it seems to have begun after the first answers.
+  await db.runAsync(
+    `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+       duration_ms, total_items, correct_count) VALUES ('g', 'game', 'l', 'typing_game', ?, 144000, 23, 23)`,
+    [at(0, -20)],
+  );
+  const timeOn = async (back: number) => {
+    const day = shiftDay(getLogicalToday(RESET), -back);
+    return (await getDaySessionsWithEvents(db, day, null, RESET))[0].durationMs;
+  };
+  expect(await timeOn(3)).toBe(120_000);
+  expect(await timeOn(0)).toBe(24_000);
+  expect((await getRecentSessions(db, null, 5))[0]).toMatchObject({ totalItems: 23 });
+});
+
+it("knows a leech by the same word as the answers do", async () => {
+  await db.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'L', '', '')",
+  );
+  await db.runAsync(
+    "INSERT INTO list_entries (id, list_id, entry_id, added_at, updated_at) VALUES ('e', 'l', 1, '', '')",
+  );
+  const at = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  for (let n = 0; n < 8; n++) await answer({ at: at(n), correct: n > 4 });
+  for (let n = 10; n < 40; n++) await answer({ at: at(n) });
+  // As if for a kanji with no name.
+  await db.runAsync("UPDATE practice_events SET kanji_literal = '' WHERE reviewed_at < ?", [at(9)]);
+  expect(await getLeechCards(db, "l", 8, 0.6)).toMatchObject([{ entryId: 1, totalAttempts: 8 }]);
+});
+
 it("counts the answers of a session once, also if it has two summaries", async () => {
   const at = (minutes: number) => new Date(Date.now() - 3_600_000 + minutes * 60_000).toISOString();
   for (const id of ["s", "spared:s"])

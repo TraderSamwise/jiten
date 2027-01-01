@@ -333,8 +333,7 @@ export const USER_DB_MIGRATIONS = [
   dateAfterFutureOne("confusion_pairs"),
   dateAfterFutureOne("course_progress"),
   // The leeches of a list need each answer to its cards, and find them in here without a
-  // look at the reviews themselves. The older index on `card_id` alone stays, as
-  // `migrateNative` adds what is missing at every launch.
+  // look at the reviews themselves.
   `CREATE INDEX IF NOT EXISTS idx_review_logs_card_answer ON review_logs(card_id, reviewed_at, rating)`,
   // The clock that an answer's study day goes by. See "The day of an answer" in docs/ARCHITECTURE.md.
   `ALTER TABLE practice_events ADD COLUMN day_shift INTEGER`,
@@ -354,6 +353,7 @@ export const USER_DB_MIGRATIONS = [
 
   // The streak goes from one day to the next by this, instead of through all answers.
   `CREATE INDEX IF NOT EXISTS idx_practice_events_clock ON practice_events(day_shift, reviewed_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_practice_events_session ON practice_events(session_id)`,
   "DROP INDEX IF EXISTS idx_list_entries_list",
   "DROP INDEX IF EXISTS idx_review_logs_card",
 ];
@@ -376,6 +376,10 @@ const NOT_BUILT_IN = "list_id NOT IN (SELECT id FROM lists WHERE is_default = 1)
 export const FIND_UNDATED_ROWS = `SELECT 1 FROM confusion_pairs WHERE updated_at IS NULL
   UNION ALL SELECT 1 FROM list_entries WHERE updated_at IS NULL AND ${NOT_BUILT_IN} LIMIT 1`;
 export const DATE_UNDATED_ROWS = [DATE_CONFUSION_PAIRS, `${DATE_LIST_ENTRIES} AND ${NOT_BUILT_IN}`];
+
+/** The index that a migration drops, if it does so. */
+export const indexDroppedBy = (sql: string): string | undefined =>
+  /^\s*DROP INDEX IF EXISTS (\w+)/i.exec(sql)?.[1];
 
 /** What a migration adds, as `table`, `index`, `trigger` or `table.column`. Null if it changes rows. */
 export function partAddedBy(sql: string): string | null {
