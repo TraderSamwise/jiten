@@ -878,9 +878,39 @@ Under "Places", for those 76:
 Under "People" and "All", each list is the same as before for these and for the 1,000 commonest names of people, in
 letters, kana and kanji. Under "Places" the rows that were there keep their order, and the time is the same.
 
-**Accepted:** the counts are of people, so under "Places" too a place whose name more people have comes first. "osaka" gives 大坂
-and 逢坂 before 大阪, which is fifth, and "sakai" gives 酒井 before 堺. Nothing in the data says how well known a place is.
+**Mended by the next section:** the counts are of people, so under "Places" too a place whose name more people have
+came first. "osaka" gave 大坂 and 逢坂 before 大阪, which was fifth, and "sakai" gave 酒井 before 堺.
 
 **Tried and rejected:** under "Places", names whose English text is exactly what was typed first. None of the 76 becomes
 the first, and 大阪 falls from the fifth place to the ninth, as the data writes it "Ōsaka" and 大坂 "Osaka". 堺, 酒井 and
 坂井 are all "Sakai".
+
+### Known places come first under "Places"
+
+The data does not count places, but it has the names of prefectures, cities, wards and stations. So of the places that are
+the whole text, one with 県 or 府 comes first, then one with 市, with 区 and with 駅 (`knownFirst()` in
+`db/name-search.ts`). That name has to be read alike: 河辺駅 is かべえき and says nothing of 河辺, こうべ. Only for letters
+and kana, and only under "Places". All else keeps its order.
+
+It was made with the first set below, and the others only checked it. First place, before and after:
+
+| Places                                        | Number | Letters, before | after | Kana, before | after |
+| --------------------------------------------- | ------ | --------------- | ----- | ------------ | ----- |
+| The prefectures, cities and sights from above | 76     | 61              | 75    | 61           | 75    |
+| Capitals of prefectures                       | 45     | 34              | 45    | 34           | 45    |
+| Busy stations                                 | 54     | 45              | 49    | 48           | 52    |
+| Other cities                                  | 50     | 44              | 49    | 44           | 49    |
+
+宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as both have a station, and
+琵琶湖 is still after びわ湖. Of the others that are not first, 新大阪 "shinosaka", 新橋 "shimbashi" and 東大阪 "higashiosaka"
+are not found as they are written on signs, 武蔵小杉 is only there as a station, and 二子玉川 in letters too.
+
+It is one more query, of at most 150 names by the index on kanji. The slowest searches take as long as before in Node: "s"
+81 ms, "k" 78 ms, "か" 17 ms.
+
+**Tried and rejected**
+
+- **The number of places that begin with the same kanji:** 69 of the 76 in letters, 40 of 45 capitals and 44 of 54 stations. 千代 and 川内 came before
+  仙台, and 袋 before 池袋, as a short name begins many that have nothing to do with it. Leaving the first place alone unless the other
+  has 1.5, two or three times as many did not bring them back.
+- **The number of the five kinds,** without their order: 72 of the 76, as 茨木 has a city and a station, and 茨城 only the prefecture.

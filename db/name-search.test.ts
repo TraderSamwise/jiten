@@ -127,6 +127,33 @@ describe("searchNames", () => {
     expect(await search("東京", "place")).toEqual(["東京", "東京駅"]);
   });
 
+  test("the place that is a city or has a station comes first, and only under places", async () => {
+    raw.close();
+    open([]);
+    const add = raw.prepare(
+      `INSERT INTO names (kanji, kana, name_type, translation, category, name_freq)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    add.run("大坂", "おおさか", "place,surname", "Osaka", "person", 12);
+    add.run("大阪", "おおさか", "place,surname", "Ōsaka", "person", 2);
+    add.run("大阪市", "おおさかし", "place", "Osaka (city)", "place", null);
+    add.run("大阪駅", "おおさかえき", "station", "Osaka Station", "place", null);
+    add.run("大坂駅", "おおさかえき", "station", "Osaka Station", "place", null);
+    // Its station is read otherwise.
+    add.run("河辺", "こうべ", "place,surname", "Kōbe", "person", 1);
+    add.run("神戸", "こうべ", "place,surname", "Kōbe; Kobe", "person", null);
+    add.run("河辺駅", "かべえき", "station", "Kabe Station", "place", null);
+    add.run("神戸駅", "こうべえき", "station", "Kobe Station", "place", null);
+    raw.exec("INSERT INTO names_fts (names_fts) VALUES ('rebuild')");
+    for (const query of ["osaka", "おおさか"]) {
+      expect((await search(query, "place")).slice(0, 2)).toEqual(["大阪", "大坂"]);
+      expect((await search(query)).slice(0, 2)).toEqual(["大坂", "大阪"]);
+      expect(await search(query, "person")).toEqual(["大坂", "大阪"]);
+    }
+    for (const query of ["kobe", "こうべ"])
+      expect((await search(query, "place")).slice(0, 2)).toEqual(["神戸", "河辺"]);
+  });
+
   test("a filter does not read all the names of its category", async () => {
     raw.exec(`CREATE INDEX by_kanji ON names(kanji); CREATE INDEX by_kana ON names(kana);
       CREATE INDEX by_category ON names(category);`);
