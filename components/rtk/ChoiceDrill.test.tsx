@@ -19,13 +19,20 @@ vi.mock("react-native", () => ({
     onPress,
     disabled,
     className,
+    accessibilityLabel,
   }: {
     children?: React.ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     className?: string;
+    accessibilityLabel?: string;
   }) => (
-    <button onClick={onPress} disabled={disabled} data-class={className}>
+    <button
+      onClick={onPress}
+      disabled={disabled}
+      data-class={className}
+      aria-label={accessibilityLabel}
+    >
       {children}
     </button>
   ),
@@ -36,6 +43,7 @@ vi.mock("react-native", () => ({
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("@/lib/icons", () => ({ Check: () => <i>tick</i>, X: () => <i>cross</i> }));
 vi.mock("@/components/PrimitiveChips", () => ({ PrimitiveChips: () => <span>CHIPS</span> }));
 vi.mock("@/components/MnemonicText", () => ({
   MnemonicText: ({ mnemonic }: { mnemonic?: string | null }) => <span>STORY:{mnemonic}</span>,
@@ -100,6 +108,34 @@ describe("asking the question", () => {
     expect(screen.queryByText(answer.keyword)).toBeNull();
     // The distractors keep the dictionary's wording, which is all they have.
     expect(screen.getByText(similar[0].keyword)).toBeTruthy();
+  });
+});
+
+describe("what it says of the choices", () => {
+  /** The sign at each that has one, and the names, of which an undecided one is just its text. */
+  const choices = () => {
+    const shown = [...document.querySelectorAll("button")].filter((each) => each.dataset.class);
+    const marked = shown.filter((each) => each.querySelector("i"));
+    return Object.fromEntries(
+      marked.map((each) => [each.ariaLabel, each.querySelector("i")!.textContent]),
+    );
+  };
+
+  it.each(["kanji", "keyword"] as const)("is not only green and red (%s)", (prompt) => {
+    drill({ prompt });
+    const textOf = (each: CourseFrame) => (prompt === "kanji" ? each.keyword : each.literal);
+    expect(choices()).toEqual({});
+    fireEvent.click(screen.getByText(textOf(similar[0])));
+    expect(choices()).toEqual({
+      [`${textOf(answer)}, right`]: "tick",
+      [`${textOf(similar[0])}, wrong`]: "cross",
+    });
+  });
+
+  it("has one tick after a right answer", () => {
+    drill();
+    fireEvent.click(screen.getByText(answer.keyword));
+    expect(choices()).toEqual({ [`${answer.keyword}, right`]: "tick" });
   });
 });
 
