@@ -49,7 +49,7 @@ const HOUR = 60 * MINUTE;
 let db: ReturnType<typeof createTestDb>;
 let cloudDb: ReturnType<typeof createTestDb>;
 /** What is refused now. */
-let refuses: "database" | "writes" | "all" | null;
+let refuses: "database" | "writes" | "all" | "growth" | null;
 /** How often the server or the cloud was asked and refused. */
 let refusals: number;
 /** What the banner said. */
@@ -99,8 +99,11 @@ function refusing(cloud: Client): Client {
   const isWrite = (statement: string | { sql: string }) =>
     !/^\s*(SELECT|PRAGMA)/i.test(typeof statement === "string" ? statement : statement.sql);
   const check = (statements: (string | { sql: string })[]) => {
-    if (refuses !== "all" && !(refuses === "writes" && statements.some(isWrite))) return;
+    const refusesWrites = refuses === "writes" || refuses === "growth";
+    if (refuses !== "all" && !(refusesWrites && statements.some(isWrite))) return;
     refusals++;
+    if (refuses === "growth")
+      throw new LibsqlError("SQLite error: database or disk is full", "SQLITE_FULL");
     throw new LibsqlError("Operation was blocked", "BLOCKED");
   };
   return {
@@ -227,4 +230,34 @@ it("does not count what it says as the app is left", async () => {
   app.currentState = "active";
   await pass(2 * MINUTE);
   expect(await isTold()).toBe(true);
+});
+
+it("tells who has used up their space, keeps what is here, and still brings what others sent", async () => {
+  await startApp();
+  await addList("before");
+  await pass(MINUTE);
+  refuses = "growth";
+  await addList("mine");
+  await pass(HOUR);
+  expect(new Set(told)).toEqual(
+    new Set([expect.stringMatching(/^Your space in the cloud is full/)]),
+  );
+  expect(sync().lastError).toMatch(/Please write to us/);
+  const at = new Date().toISOString();
+  await cloudDb.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('other', 'other', ?, ?)",
+    [at, at],
+  );
+  await cloudDb.runAsync(
+    "UPDATE sync_meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'push_version'",
+  );
+  await startApp();
+  await pass(HOUR);
+  expect((await lists(db)).sort()).toEqual(["before", "mine", "other"]);
+  expect((await lists(cloudDb)).sort()).toEqual(["before", "other"]);
+  // Once there is room, or the limit is raised.
+  refuses = null;
+  await pass(MINUTE);
+  expect((await lists(cloudDb)).sort()).toEqual(["before", "mine", "other"]);
+  expect(sync().lastError).toBeNull();
 });

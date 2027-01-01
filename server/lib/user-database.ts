@@ -20,7 +20,7 @@ const TOKEN_LIFETIME = "1d";
  * What a user's database may hold. 50,000 cards, their words, 300 books and 50 imported novels are 114 MB. Every
  * database gets a new value here the next time its user's app asks for a token.
  */
-const SIZE_LIMIT = "500mb";
+const SIZE_LIMIT = "200mb";
 /** A token waits no longer than this for the host to take the size limit, which it does once. */
 const SIZE_LIMIT_TIMEOUT_MS = 3_000;
 /** And no longer than this for the note whether it did. What is not known by then is left to the next token. */
@@ -154,7 +154,7 @@ export async function deleteDatabase(userId: string): Promise<void> {
 }
 
 /** Makes the user's database, if there is none. False, and no database, if there is no such user. */
-export async function createDatabase(userId: string): Promise<boolean> {
+async function createDatabase(userId: string): Promise<boolean> {
   if (!(await isUser(userId))) return false;
   const name = nameOf(userId);
   const wanted = { name, group: setting("TURSO_GROUP"), size_limit: SIZE_LIMIT };
