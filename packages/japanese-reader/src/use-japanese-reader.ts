@@ -1165,7 +1165,6 @@ export function useJapaneseReader({
     };
   }, [onPartFailed]);
   const tellPartFailed = useCallback((part: "next" | "previous", error: unknown) => {
-    console.error(`[reader] could not render the ${part} part of the book`, error);
     if (isPartFailureToldRef.current) return;
     isPartFailureToldRef.current = true;
     onPartFailedRef.current?.(part, error);
