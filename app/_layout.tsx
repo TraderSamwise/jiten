@@ -2,7 +2,7 @@ import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { ActivityIndicator, Platform } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -11,6 +11,8 @@ import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { FullScreenGate } from "@/components/FullScreenGate";
+import { Text } from "@/components/ui/text";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
@@ -86,7 +88,20 @@ function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, onAuthScreen]);
 
-  if ((!isLoaded && !authTimedOut) || !areFlagsKnown) return null;
+  if (!areFlagsKnown) return null;
+
+  // The dictionary is nobody's, so its first screen does not wait for the account. All else does.
+  if (!isLoaded && !authTimedOut)
+    return (
+      <DatabaseProvider>
+        <DictDownloadGate>
+          <FullScreenGate>
+            <ActivityIndicator size="large" />
+            <Text className="mt-4 text-muted-foreground">Opening Jiten...</Text>
+          </FullScreenGate>
+        </DictDownloadGate>
+      </DatabaseProvider>
+    );
 
   const effectiveUserId = userId ?? "local";
 

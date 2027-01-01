@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   driver: null as any,
   cloud: null as any,
   canSignOut: true,
+  hasDictionary: true,
+  gates: 0,
   /** What was asked with an alert, and what answers each. */
   asked: [] as { title: string; answer: (yes: boolean) => void }[],
 }));
@@ -155,7 +157,13 @@ vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
   useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
 }));
-vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
+vi.mock("@/components/DictDownloadGate", () => ({
+  DictDownloadGate: ({ children }: any) => {
+    // It must stay the same one, or a download in it would begin again.
+    const [number] = useState(() => ++h.gates);
+    return h.hasDictionary ? children : <p>Download the dictionary, gate {number}</p>;
+  },
+}));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: nothing }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: nothing }));
@@ -245,6 +253,8 @@ beforeEach(async () => {
     asked: [],
     cloud: cloudFor(cloudDb),
     canSignOut: true,
+    hasDictionary: true,
+    gates: 0,
   });
 });
 afterEach(async () => {
@@ -410,6 +420,7 @@ describe("when the app is opened on a phone whose data is the account's", () => 
   const watcher = new MutationObserver(() => seen.add(question() ?? library() ?? "nothing"));
   async function openAgain(clerk: { isLoaded: boolean }) {
     cleanup();
+    h.gates = 0;
     await passed(50);
     await setSyncMeta(device, SYNCED_AT, LONG_AGO);
     set({ user: "ann", isSheetUp: false, asked: [], ...clerk });
@@ -453,6 +464,31 @@ describe("when the app is opened on a phone whose data is the account's", () => 
       expect(await all(device)).toEqual(here);
       expect(await all(cloudDb)).toEqual(there);
     }
+  });
+
+  it("offers the dictionary before Clerk has answered, and opens no data until then", async () => {
+    h.hasDictionary = false;
+    await openAgain({ isLoaded: false });
+    await passed(300);
+    expect(screen.getByText("Download the dictionary, gate 1")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await passed(300);
+    // The same one, where the download may be under way.
+    expect(screen.getByText("Download the dictionary, gate 1")).toBeTruthy();
+    expect([...seen]).toEqual(["nothing"]);
+    expect(await getSyncMeta(device, SYNCED_AT)).toBe(LONG_AGO);
+  });
+
+  it("says that it opens while it has the dictionary and not yet the account", async () => {
+    await openAgain({ isLoaded: false });
+    await passed(300);
+    expect(screen.getByText("Opening Jiten...")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await waitFor(() => expect(library()).toBe(OWN));
+    expect(screen.queryByText("Opening Jiten...")).toBeNull();
+    // Neither an empty library nor the question of a first sign-in.
+    expect([...seen].sort()).toEqual([OWN, "Loading", "nothing"]);
+    expect(h.asked).toEqual([]);
   });
 
   it("shows the data after 5 seconds if Clerk has not answered, and once it does", async () => {
