@@ -569,6 +569,12 @@ describe("a part of a book", () => {
       const { charOffset, endChar } = sliceContent(model, place, 1 + ((place * 7) % 4000));
       expect(cuts, `opened at ${place}`).toEqual(expect.arrayContaining([charOffset, endChar]));
     }
+    // And the page shows the same lines, in one piece or in many.
+    const shown = (from: number, to: number) =>
+      bookTextToHtml(sliceContent(model, from, to - from).text, "aozora");
+    const parts = cuts.slice(1).map((cut, i) => shown(cuts[i], cut));
+    expect(shown(0, model.totalChars)).toBe(parts.join(""));
+    expect(shown(cuts[1], cuts[3])).toBe(parts.slice(1, 3).join(""));
   });
 });
 

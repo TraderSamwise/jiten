@@ -476,6 +476,30 @@ function cutAt(
   return { index: lineStart + at, place };
 }
 
+/**
+ * The text between two cuts. Each part of a long paragraph is a line of its own, as it is where the
+ * parts are loaded one by one.
+ */
+function textBetween(
+  model: TextModel,
+  start: TextModel["lines"][0],
+  end: TextModel["lines"][0],
+  longest: number,
+): string {
+  const { rawText, format } = model;
+  if (format === "html" || longest === 0) return rawText.slice(start.index, end.index);
+  let text = "";
+  for (let from = start; from.index < end.index; ) {
+    const next = cutAt(model, from.place + 1, "end", longest);
+    const to = next.place < end.place ? next : end;
+    text += rawText.slice(from.index, to.index);
+    const isInLine = to !== end && !text.endsWith("\n") && rawText[to.index] !== "\n";
+    if (isInLine) text += "\n";
+    from = to;
+  }
+  return text;
+}
+
 /** A block that goes on. Only its first line was indented by itself. */
 const opened = (tags: string[] = []) =>
   tags.map((tag) => tag.replace(/text-indent:[^;"]*;?/i, "")).join("");
@@ -500,7 +524,7 @@ export function sliceContent(
   const start = cutAt(model, startVisibleChar, "start", longest);
   const end = cutAt(model, startVisibleChar + charBudget, "end", longest);
   return {
-    text: opened(start.open) + model.rawText.slice(start.index, end.index) + closed(end.open),
+    text: opened(start.open) + textBetween(model, start, end, longest) + closed(end.open),
     charOffset: start.place,
     endChar: end.place,
   };
