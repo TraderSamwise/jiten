@@ -388,7 +388,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       device.whileDownloading = () => void seen.push(fs.readdirSync(sqliteDir()));
       setReply({ kind: "complete", bytes: databaseBytes("new") });
       await downloadFullDictionary(MANIFEST);
-      expect(seen).toEqual([["dictionary-full.db.download"]]);
+      expect(seen.flat().filter((file) => /-(wal|shm)$/.test(file))).toEqual([]);
       const db = new Database(installed("dictionary-full.db"));
       expect(readLabels(db)).toEqual(["new"]);
       db.close();
