@@ -122,21 +122,55 @@ const USUAL = new Set(SCHOOL_KANJI);
 const SIGN = /[\0-\xbf\xd7\xf7\u2000-\u27bf\u3000-\u303f]/;
 const KANA = /[\u3041-\u3096\u30a1-\u30fe\uff01-\uff5e]/;
 
+const isStrange = (character: string) =>
+  !SIGN.test(character) && !KANA.test(character) && !USUAL.has(character);
+
 /**
  * Whether the letters are unusual for Japanese, as of a text in another language that was read as
  * Shift_JIS. Of 129 books each has over 80% kana and kanji of primary school, and of samples in
- * eleven other languages none has over 40%.
+ * ten other languages none has over 40%. `unreadable` as `decodeFile()` gives it: an accented
+ * letter before a space is no character at all.
  */
-export function isUnusual(text: string): boolean {
-  const letters = [...text.slice(0, 20_000)].filter((character) => !SIGN.test(character));
-  const usual = letters.filter((character) => KANA.test(character) || USUAL.has(character));
-  return usual.length < letters.length / 2;
+export function isUnusual(text: string, unreadable: number): boolean {
+  const characters = [...text.slice(0, 20_000)];
+  const letters = characters.filter((character) => !SIGN.test(character));
+  const strange = letters.filter(isStrange).length + unreadable * characters.length;
+  return strange > letters.length - letters.filter(isStrange).length;
 }
 
-/** The text of a file, and whether its encoding is a guess, so that `isUnusual()` tells something. */
-export function decodeFile(bytes: Uint8Array): { text: string; isGuess: boolean } {
-  const [text, isGuess] = decode(bytes);
-  return { text: text.replace(/\r(?!\n)/g, "\n"), isGuess };
+/** Some of the text on one line, around the first letter that is unusual, for somebody to look at. */
+export function unusualPart(text: string, unreadable: number): string {
+  const characters = [
+    ...text
+      .slice(0, 20_000)
+      .replace(/[\s\0-\x1f]+/g, " ")
+      .trim(),
+  ];
+  const isShown = (character: string) =>
+    isStrange(character) || (unreadable > 0 && character === "?");
+  const from = Math.max(0, characters.findIndex(isShown) - 30);
+  const part = characters.slice(from, from + 60).join("");
+  return `${from > 0 ? "…" : ""}${part}${from + 60 < characters.length ? "…" : ""}`;
+}
+
+/**
+ * The text of a file, and whether its encoding is a guess, so that `isUnusual()` tells something.
+ * `unreadable` is the share of its characters that are none in that encoding.
+ */
+export function decodeFile(bytes: Uint8Array): {
+  text: string;
+  isGuess: boolean;
+  unreadable: number;
+} {
+  const [decoded, isGuess] = decode(bytes);
+  let unreadable = 0;
+  if (isGuess && decoded.length > 0) {
+    // Each became a question mark, beside those that the file has.
+    for (let at = decoded.indexOf("?"); at >= 0; at = decoded.indexOf("?", at + 1)) unreadable++;
+    for (const byte of bytes) if (byte === 0x3f) unreadable--;
+    unreadable = Math.max(0, unreadable) / decoded.length;
+  }
+  return { text: decoded.replace(/\r(?!\n)/g, "\n"), isGuess, unreadable };
 }
 
 /**

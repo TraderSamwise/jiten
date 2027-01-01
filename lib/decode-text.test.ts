@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
-import { decodeFile, decodeText, isUnusual } from "./decode-text";
+import { decodeFile, decodeText, isUnusual, unusualPart } from "./decode-text";
 
 const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -173,8 +173,8 @@ describe("decodeText", () => {
 
 describe("whether a file says what it seems to", () => {
   const isDoubtful = (bytes: Uint8Array) => {
-    const { text, isGuess } = decodeFile(bytes);
-    return isGuess && isUnusual(text);
+    const { text, isGuess, unreadable } = decodeFile(bytes);
+    return isGuess && isUnusual(text, unreadable);
   };
   const hex = (bytes: string) => new Uint8Array(Buffer.from(bytes, "hex"));
 
@@ -184,6 +184,14 @@ describe("whether a file says what it seems to", () => {
     ["Korean, EUC-KR", "bbea20c0a7bfa120c0dbc0ba20bfaac0cc20c0d6b4d92e20b9aecc20bfadb8b0b4d92e"],
     ["Russian, Windows", "cce0ebe5edfceae0ff20f1f2e0edf6e8ff20f1f2eee8f220e220e3eef0e0f52e"],
     ["Russian, KOI8", "edc1ccc5ced8cbc1d120d3d4c1cec3c9d120d3d4cfc9d420d720c7cfd2c1c82e"],
+    [
+      "Italian, Latin 1",
+      "4c612063697474e020e8206c6f6e74616e612e205065726368e93f20496c207472656e6f2076657272e0207069f92074617264692c20636f73ec20686120646574746f2e20",
+    ],
+    [
+      "French, DOS",
+      "4c6120706574697465206761726520657374207369747582652085206c61206d6f6e7461676e652e204c852d6261732c206c65206361668220612064826a85206665726d822e20",
+    ],
     ["French, Latin 1", "4c612067617265206573742073697475e965206cc0e02c206c27e974e92e"],
   ])("is in doubt of %s", (_what, bytes) => {
     expect(isDoubtful(hex(bytes))).toBe(true);
@@ -207,6 +215,18 @@ describe("whether a file says what it seems to", () => {
     ])
       expect(isDoubtful(utf8(text))).toBe(false);
     expect(isDoubtful(new Uint8Array([0xff, 0xfe, ...as("UTF16LE", "车站开门了")]))).toBe(false);
+  });
+
+  it("is in no doubt of a question in Japanese", () => {
+    expect(isDoubtful(as("SJIS", "何? 本当?? どこ???\n"))).toBe(false);
+  });
+
+  it("shows the letters that are in doubt, on one line", () => {
+    const plain = "The station opens at six every morning, and it closes at ten in the evening.";
+    expect(unusualPart(`${plain}\n\n\nJos驕\0 sold`, 0)).toMatch(/^….*evening\. Jos驕 sold$/);
+    expect(unusualPart("駅の戸が開く。", 0)).toBe("駅の戸が開く。");
+    expect(unusualPart(`${plain} citt??lontana`, 0.1)).toContain("citt??lontana");
+    expect(unusualPart("鬱".repeat(59) + "🍜🍜", 0)).toBe(`${"鬱".repeat(59)}🍜…`);
   });
 
   it("is in no doubt of any part of a book, or of its words without kana", () => {
