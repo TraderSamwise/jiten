@@ -6,12 +6,13 @@ import { getDataOwner } from "@/db/data-owner";
 import { getSyncMeta } from "@/db/sync-local";
 import { recovery, type PhoneRecovery } from "@/db/phone-recovery";
 import type { WrappedUserDb } from "@/db/user-db";
-import { saveBackupFile } from "@/lib/backup-file";
+import { rescueBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
+import { type BackupOutcome, describeUnread } from "@/lib/data-backup";
+import type { MadeFile } from "@/lib/file-transfer";
 import { withShortFile } from "@/lib/read-around-damage";
 import { withLimit } from "@/lib/with-limit";
-import { type BackupResult, describeUnread, nothingRead, rescueBackup } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
 /** The `source` of an error for which the database does not open. */
@@ -46,9 +47,9 @@ export function setRecoverySignedIn(signedIn: boolean) {
   isUserSignedIn = signedIn;
 }
 
-async function saveBackup(backup: BackupResult) {
+async function saveBackup(backup: MadeFile) {
   try {
-    await saveBackupFile(backup);
+    await backup.share();
   } catch (err) {
     alert("Export failed", err instanceof Error ? err.message : String(err));
   }
@@ -95,7 +96,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   const [backupState, setBackupState] = useState<"opening" | "idle" | "running" | "done" | "no-db">(
     phone ? "opening" : recoveryDb ? "idle" : "no-db",
   );
-  const [backup, setBackup] = useState<BackupResult | null>(null);
+  const [backup, setBackup] = useState<(BackupOutcome & MadeFile) | null>(null);
   /**
    * When this device last synced: undefined if that is not known, null if it never did with an
    * account that can be signed in to now.
@@ -172,13 +173,13 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
     if (!recoveryDb) return;
     setBackupState("running");
     try {
-      const result = await recoveryDb.alone(rescueBackup);
-      setBackup(result);
+      setBackup(await recoveryDb.alone(rescueBackupFile));
+      setBackupState("done");
     } catch (err) {
       console.error("[Recovery] Backup failed entirely:", err);
-      setBackup(nothingRead());
+      alert("The backup could not be made", err instanceof Error ? err.message : String(err));
+      setBackupState("idle");
     }
-    setBackupState("done");
   };
 
   const canSyncBack = isUserSignedIn === true && lastSync !== null;

@@ -13,7 +13,8 @@ import { createTestDb, withStatements } from "@/test/test-db";
 import { sync } from "@/db/sync-engine";
 import { softDelete } from "@/db/sync-helpers";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
-import { attemptBackup, describeUnread, importBackup, SOME_BOOKS } from "./data-backup";
+import { describeUnread, importBackup, SOME_BOOKS } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 import { seedDefaultBookIfNeeded, UNTOUCHED_DATE } from "./seed-default-lists";
 
 vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
@@ -551,7 +552,7 @@ describe("the text of a book", () => {
     const db = device();
     await add(db, "book");
     await remove(db, "book");
-    expect((await attemptBackup(db)).tables.books[0]).not.toHaveProperty("raw_content");
+    expect((await attemptBackup(db)).tables.books[0]).toMatchObject({ raw_content: null });
   });
 
   it("is reported when it cannot be read and the rest of its row can", async () => {
