@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
+import { aozoraTitle, decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
 import { REMOVED_BOOK, REMOVED_BOOK_KEY, SENT_BOOK, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
@@ -203,6 +203,7 @@ export async function addDownloaded(
 
 /** 本 for 本 (1), as a browser names a file that it has downloaded before. */
 const withoutNumber = (title: string) => title.replace(/ ?\(\d+\)$/, "");
+const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",")})`;
 
 /**
  * The imported book that came here without its text, as from a backup or a sync, and that this is
@@ -211,22 +212,25 @@ const withoutNumber = (title: string) => title.replace(/ ?\(\d+\)$/, "");
  */
 async function findWithoutText(
   db: WrappedUserDb,
-  title: string,
+  { titles, bases, author }: { titles: string[]; bases: string[]; author: string },
   rawContent: string,
   tried: string[],
 ) {
+  const all = [...titles, ...bases];
   const found = await startsEdit(
-    db.getAllAsync<{ id: string; title: string; saved: 0 | 1; length: number }>(
-      `SELECT id, title, saved, total_chars AS length FROM books
-       WHERE source = 'import' AND title IN (?, ?) AND raw_content IS NULL AND deleted_at IS NULL`,
-      [title, withoutNumber(title)],
+    db.getAllAsync<{ id: string; title: string; author: string; saved: 0 | 1; length: number }>(
+      `SELECT id, title, author, saved, total_chars AS length FROM books
+       WHERE source = 'import' AND ${titleIn(all)} AND raw_content IS NULL AND deleted_at IS NULL`,
+      all,
     ),
   );
-  const books = found.filter(({ id }) => !tried.includes(id));
+  const books = found.filter(
+    (book) => !tried.includes(book.id) && (!book.author || book.author === author),
+  );
   if (books.length === 0) return;
   const { totalChars } = parseStoredBook("import", rawContent);
   const offBy = ({ length }: { length: number }) => Math.abs(length - totalChars);
-  const named = books.filter((book) => book.title === title);
+  const named = books.filter((book) => titles.includes(book.title));
   const alike = named.filter((book) => book.length > 0 && offBy(book) <= totalChars / 10);
   const [book, next] =
     named.length === 0
@@ -252,31 +256,46 @@ const giveText = async (db: WrappedUserDb, id: string, rawContent: string) =>
  * the place that was reached in it. Returns its id. Another text under the same
  * name is another book.
  *
+ * A text of Aozora's has the title and the author it begins with, as they are not shown in it.
+ * One that was imported under the name of its file keeps that, and is known by it.
+ *
  * With an account, `textOf` gets the text that the cloud has of a book. One that came without its
  * text gets that, as other devices have the same place in it, and else the file's.
  */
 export async function addImported(
   db: WrappedUserDb,
-  title: string,
+  fileName: string,
   rawContent: string,
   textOf?: (id: string) => Promise<string | null>,
   /** Books that could not be given the text. */
   tried: string[] = [],
 ): Promise<string> {
-  const known = await startsEdit(
-    db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
-      `SELECT id, saved FROM books
-       WHERE source = 'import' AND title IN (?, ?) AND raw_content = ? AND deleted_at IS NULL
-       ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
-      [title, withoutNumber(title), rawContent],
-    ),
-  );
-  if (known) {
-    if (!known.saved) await setBookSaved(db, known.id, 1);
-    return known.id;
-  }
+  const ownName = fileName.replace(/\.txt$/i, "");
+  // A Mac writes が as two characters.
+  const name = ownName.normalize("NFC").trim() || "Imported Book";
+  const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
+  const titles = [title, name, ownName, name.normalize("NFD")];
+  const findText = (names: string[]) =>
+    startsEdit(
+      db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
+        `SELECT id, saved FROM books
+         WHERE source = 'import' AND ${titleIn(names)} AND raw_content = ? AND deleted_at IS NULL
+         ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
+        [...names, rawContent],
+      ),
+    );
+  const open = async ({ id, saved }: { id: string; saved: 0 | 1 }) => {
+    if (!saved) await setBookSaved(db, id, 1);
+    return id;
+  };
 
-  const book = await findWithoutText(db, title, rawContent, tried);
+  const known = await findText(titles);
+  if (known) return open(known);
+  const bases = titles.map(withoutNumber);
+  const first = await findText(bases);
+  // Of 本 (1) a book 本 that lacks the text counts only if none has it.
+  const names = { titles, bases: first ? [] : bases, author };
+  const book = await findWithoutText(db, names, rawContent, tried);
   if (book) {
     const inCloud =
       textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));
@@ -285,20 +304,21 @@ export async function addImported(
     if (isSure) {
       const isGiven = await giveText(db, book.id, inCloud || rawContent);
       if (isGiven && (!inCloud || inCloud === rawContent)) {
-        if (!book.saved) await setBookSaved(db, book.id, 1);
-        return book.id;
+        return open(book);
       }
       // It has another text by now, or is deleted.
-      return addImported(db, title, rawContent, textOf, [...tried, book.id]);
+      return addImported(db, fileName, rawContent, textOf, [...tried, book.id]);
     }
   }
+
+  if (first) return open(first);
 
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
     `INSERT OR IGNORE INTO books (id, title, author, source, raw_content, created_at, updated_at)
-     VALUES (?, ?, '', 'import', ?, ?, ?)`,
-    [id, title, rawContent, now, now],
+     VALUES (?, ?, ?, 'import', ?, ?, ?)`,
+    [id, title, author, rawContent, now, now],
   );
   return id;
 }

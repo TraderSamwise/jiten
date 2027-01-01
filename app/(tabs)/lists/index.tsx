@@ -24,7 +24,9 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
+import { decodeText } from "@/lib/decode-text";
 import { describeCount } from "@/lib/describe-count";
+import { readPickedFile } from "@/lib/read-picked-file";
 import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -40,6 +42,9 @@ import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
+
+/** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
+const MOST_BYTES = 50_000_000;
 
 export default function ListsIndexScreen() {
   const side = useSidePadding("list");
@@ -257,19 +262,13 @@ export default function ListsIndexScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const asset = result.assets[0];
+      // More than a phone may have memory for, and no list has as much.
+      if ((asset.size ?? 0) > MOST_BYTES)
+        throw new Error(
+          "This file is too large for a list. If it is a backup, restore it in Settings, with Import Data.",
+        );
 
-      let content: string;
-      if (Platform.OS === "web") {
-        const response = await fetch(asset.uri);
-        content = await response.text();
-      } else {
-        const { readAsStringAsync, EncodingType } = await import("expo-file-system/legacy");
-        content = await readAsStringAsync(asset.uri, {
-          encoding: EncodingType.UTF8,
-        });
-      }
-
-      const data = parseListImport(content);
+      const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
 
       const hasStudyHistory =
         !!data.studyHistory?.srsCards?.length || !!data.simpleSrsData?.cards?.length;
