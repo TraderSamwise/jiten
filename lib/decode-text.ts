@@ -51,11 +51,38 @@ function convert(bytes: Uint8Array, from: "SJIS" | "EUCJP" | "JIS" | "UTF16LE" |
   return Encoding.codeToString(Encoding.convert(bytes, { to: "UNICODE", from }));
 }
 
+const CONTROLS = /[\0-\x08\x0e-\x1a\x1c-\x1f]/;
+/** All that is no character of a text in Japanese or a European language. */
+const STRANGE =
+  /[^\t\n\r\x20-\x7e\xa0-\u04ff\u2000-\u33ff\u3400-\u9fff\ud800-\udfff\uf900-\ufaff\ufe00-\ufe0f\uff00-\uffef]/;
+
+/**
+ * UTF-16 without a mark at its start, told by its first characters. Only for a file that has
+ * control characters in any other encoding, where UTF-16 has its line ends, spaces, 、 and 。:
+ * in Shift_JIS the digit of 100円 and half of its kanji would make a kana.
+ */
+function findUtf16(bytes: Uint8Array): "UTF16LE" | "UTF16BE" | undefined {
+  const start = bytes.subarray(0, Math.min(2000, bytes.length - (bytes.length % 2)));
+  return (["UTF16LE", "UTF16BE"] as const).find((encoding) => {
+    const text = convert(start, encoding);
+    // With its bytes the other way round a text has neither.
+    const kana = text.match(/[\u3041-\u30fa]/g)?.length ?? 0;
+    return !STRANGE.test(text) && (kana > text.length / 10 || /[\n\r ]/.test(text));
+  });
+}
+
 function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return convert(bytes.subarray(2), "UTF16LE");
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return convert(bytes.subarray(2), "UTF16BE");
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
+  // Some old devices fill a file up at its end.
+  let end = utf8.length;
+  while (end > 0 && "\0\x1a\r\n".includes(utf8[end - 1])) end--;
+  if (CONTROLS.test(utf8.slice(0, end))) {
+    const utf16 = findUtf16(bytes);
+    if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
+  }
   if (/\x1b\$[@B]/.test(utf8)) return convert(bytes, "JIS");
   const count = (chars: RegExp) => utf8.match(chars)?.length ?? 0;
   const bad = count(/\ufffd/g);

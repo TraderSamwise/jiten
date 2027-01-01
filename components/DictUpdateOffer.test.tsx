@@ -49,16 +49,16 @@ afterEach(cleanup);
 it("names the size of all that the update brings, with the audio only if that is newer", async () => {
   await AsyncStorage.setItem("audio-db-version", "23");
   const page = render(<DictUpdateOffer />);
-  fireEvent.click(await screen.findByText("Update (145 MB)"));
+  fireEvent.click(await screen.findByText("Update (114 MB)"));
   expect(db.startDownload).toHaveBeenCalledOnce();
   db.downloadStatus = offer(28, 24);
   page.rerender(<DictUpdateOffer />);
-  await screen.findByText("Update (334 MB)");
+  await screen.findByText("Update (303 MB)");
   // Without any, it comes by itself.
   await AsyncStorage.removeItem("audio-db-version");
   db.downloadStatus = offer(28, 24);
   page.rerender(<DictUpdateOffer />);
-  await screen.findByText("Update (145 MB)");
+  await screen.findByText("Update (114 MB)");
 });
 
 it("leaves the start page once it was not wanted, but not the settings, until the next one", () => {
