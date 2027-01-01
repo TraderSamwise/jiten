@@ -16,8 +16,8 @@ const dictDownloadMocks = vi.hoisted(() => ({
   isAudioReady: vi.fn(),
   hasInstalledAudioDb: vi.fn(),
   isDictFull: vi.fn(),
+  noteSmallVersion: async () => {},
   setDictFull: vi.fn(),
-  clearDictFull: vi.fn(),
   fetchManifest: vi.fn(),
   downloadDictionary: vi.fn(),
   downloadUpdate: vi.fn(),
@@ -109,6 +109,7 @@ vi.mock("./web-lock", async (importActual) => ({
   },
 }));
 vi.mock("./dict-client-migrations", () => ({
+  readFileVersion: async () => null,
   runClientDictMigrations: vi.fn(),
 }));
 vi.mock("@/lib/native-guard", () => ({
@@ -148,6 +149,7 @@ describe("DatabaseProvider", () => {
   });
 
   it("opens locally installed optional DBs when manifest fetch fails", async () => {
+    dictDownloadMocks.isDictFull.mockResolvedValue(true);
     const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
 
     await waitFor(() => {
@@ -170,14 +172,12 @@ describe("DatabaseProvider", () => {
       expect.objectContaining({ key: "extended", state: "ready" }),
     ]);
     expect(dictDownloadMocks.fetchManifest).toHaveBeenCalledOnce();
-    expect(dictDownloadMocks.hasInstalledAudioDb).toHaveBeenCalledOnce();
-    expect(dictDownloadMocks.hasInstalledStrokesDb).toHaveBeenCalledOnce();
-    expect(extendedDownloadMocks.hasInstalledExtendedDb).toHaveBeenCalledOnce();
   });
 
   it("opens once on native when the app becomes active before the network has answered", async () => {
     platform.OS = "ios";
     try {
+      dictDownloadMocks.isDictFull.mockResolvedValue(false);
       const db = { name: "native" } as unknown as SQLite.SQLiteDatabase;
       vi.mocked(SQLite.openDatabaseAsync).mockResolvedValue(db);
       const fetches: (() => void)[] = [];

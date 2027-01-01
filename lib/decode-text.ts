@@ -146,9 +146,12 @@ export function unusualPart(text: string, unreadable: number): string {
       .replace(/[\s\0-\x1f]+/g, " ")
       .trim(),
   ];
-  const isShown = (character: string) =>
-    isStrange(character) || (unreadable > 0 && character === "?");
-  const from = Math.max(0, characters.findIndex(isShown) - 30);
+  // One of the text's own has a space or a quote behind it, and a letter that cannot be read a letter.
+  const isUnread = (character: string, at: number) =>
+    unreadable > 0 && character === "?" && /[a-z]/i.test(characters[at + 1] ?? "");
+  let first = characters.findIndex((each, at) => isStrange(each) || isUnread(each, at));
+  if (first < 0 && unreadable > 0) first = characters.lastIndexOf("?");
+  const from = Math.max(0, first - 30);
   const part = characters.slice(from, from + 60).join("");
   return `${from > 0 ? "…" : ""}${part}${from + 60 < characters.length ? "…" : ""}`;
 }
@@ -178,6 +181,9 @@ export function decodeFile(bytes: Uint8Array): {
  * A line that ends in a lone CR ends in LF, since nothing past here splits at CR.
  */
 export const decodeText = (bytes: Uint8Array): string => decodeFile(bytes).text;
+
+/** A text whose lines end in LF also where it has a rarer end: that of a page, NEL, or Unicode's two. */
+export const endLines = (text: string): string => text.replace(/[\v\f\x85\u2028\u2029]/g, "\n");
 
 /**
  * Whether what came out is no text: a PDF or an RTF, or a file with a NUL near its start, as EPUB,

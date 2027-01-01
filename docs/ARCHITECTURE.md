@@ -1590,6 +1590,9 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
+
+   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update, or the page for one that is too old. A full file that is there and does not open is not given up: the small one opens that time, if it is not too old, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
+
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
 
@@ -2482,7 +2485,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 24 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. That of 參 has two strokes stored twice, and the count of 耂 is that of 老. So do not take the count from the diagrams alone.
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. So do not take the count from the diagrams alone.
 
 #### JLPT levels
 
@@ -2638,7 +2641,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 - **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
   - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
   - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
-- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
+- **Words and kanji come from a named release** of jmdict-simplified, `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`, which the published dictionary is from too. [data/README.md](../data/README.md#regenerating) says how to raise it. The strokes come from a named release of KanjiVG, `KANJIVG_RELEASE` in `scripts/kanji/build-kanji-tables.ts`. It is newer than the one of strokes file 4: a build changes 參, 悠 and 縱 and adds 橅, so that file needs version 5 when it is published.
 
 #### Principle: always patch, never rebuild
 

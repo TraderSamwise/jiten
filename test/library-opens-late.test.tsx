@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import { likeOpSqlite } from "./native-user-db";
-import { createMigratedDb } from "./test-db";
+import { createMigratedDb, createTestDb } from "./test-db";
 
 const h = vi.hoisted(() => ({
   os: "ios",
@@ -52,10 +52,14 @@ vi.stubGlobal("React", React);
 import { AccountQuestion } from "@/components/AccountQuestion";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { LateLibraryNotice } from "@/components/LateLibraryNotice";
+import { getDataOwner, setDataOwner } from "@/db/data-owner";
 import { SyncProvider } from "@/db/sync-provider";
 import * as phone from "@/db/user-provider.native";
 import * as browser from "@/db/user-provider.web";
 
+const noNetwork = async () => {
+  throw new TypeError("Network request failed");
+};
 function Page() {
   return <p>{phone.useUserDb() ? "the library" : "Loading..."}</p>;
 }
@@ -65,7 +69,7 @@ const app = (
   isConfirmed = true,
 ) => (
   <UserDatabaseProvider key={userId} userId={userId}>
-    <SyncProvider userId={userId} isAccountConfirmed={isConfirmed} getToken={async () => null}>
+    <SyncProvider userId={userId} isAccountConfirmed={isConfirmed} getToken={noNetwork}>
       <AccountQuestion>
         <Page />
         <LateLibraryNotice />
@@ -226,6 +230,67 @@ it("is silent for an account that is not confirmed yet, as its pages have a libr
   await after(60);
   expect(screen.getByText("the library")).toBeTruthy();
   expect(said()).toBeUndefined();
+});
+
+describe("in flight mode, for hours", () => {
+  const hours = async () => {
+    await after(60);
+    await act(() => vi.advanceTimersByTimeAsync(3 * 3600 * 1000));
+  };
+  const addList = () =>
+    raw.exec("INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'mine', '1', '1')");
+  /** Clerk gives up on its server: with who was here before, or with nobody. */
+  const STARTS = ["ann", "local", "ann", "local"];
+
+  const lists = () => raw.prepare("SELECT name FROM lists").pluck().all();
+
+  it("has the library at once at every start if it is known whose it is", async () => {
+    addList();
+    await setDataOwner(createTestDb(raw), "ann");
+    for (const userId of STARTS) {
+      render(app(userId, phone, false));
+      await after(1);
+      expect(screen.getByText("the library")).toBeTruthy();
+      await hours();
+      expect(screen.getByText("the library")).toBeTruthy();
+      expect([said(), screen.queryByRole("heading")]).toEqual([undefined, null]);
+      cleanup();
+    }
+  });
+
+  it("has the data of before for who signed up and was not asked yet, at every start", async () => {
+    addList();
+    for (const userId of STARTS) {
+      render(app(userId, phone, false));
+      await after(1);
+      expect(screen.getByText("the library")).toBeTruthy();
+      await hours();
+      expect(screen.getByText("the library")).toBeTruthy();
+      expect([said(), screen.queryByRole("heading")]).toEqual([undefined, null]);
+      cleanup();
+    }
+    expect(await getDataOwner(createTestDb(raw))).toBeNull();
+    expect(lists()).toContain("mine");
+  });
+
+  it("opens with Merge if the network went while the question was there, and else says why not", async () => {
+    addList();
+    render(app("ann"));
+    await after(1);
+    fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+    await after(1);
+    fireEvent.click(screen.getByRole("button", { name: "Delete and Use Cloud Data" }));
+    await after(15);
+    expect(screen.getByRole("heading").textContent).toBe("Existing Local Data");
+    expect(document.body.textContent).toMatch(/Nothing on this device was cleared/);
+    await hours();
+    expect(said()).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+    await after(1);
+    expect(screen.getByText("the library")).toBeTruthy();
+    await hours();
+    expect(said()).toBeUndefined();
+  });
 });
 
 it("waits as long again the next time", async () => {

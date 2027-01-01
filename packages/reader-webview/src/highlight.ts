@@ -230,6 +230,8 @@ export function applyHighlight(startDelta: number, len: number): void {
 
 export function highlightAbsRange(absStart: number, absEnd: number): void {
   if (absEnd <= absStart) return;
+  // Whoever looks at a word waits for no turn any more.
+  state.turnAwaited = null;
   activeCharRange = {
     start: state.sliceCharOffset + absStart,
     end: state.sliceCharOffset + absEnd,
