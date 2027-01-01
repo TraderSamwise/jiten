@@ -427,6 +427,7 @@ async function runOnce(run: Run): Promise<Problems> {
       const file = { version: 1, tables: { list_entries: ownWords, srs_cards } };
       await engine.importBackup(own, JSON.stringify(file));
       trace(`${name} restores the words of a list without it`);
+      await sync(devices[damaged], true); // also as the settings do
     }
     if (step === deletedAt && deletedBy < devices.length) {
       const { db: own, engine, name } = devices[deletedBy];
@@ -436,7 +437,6 @@ async function runOnce(run: Run): Promise<Problems> {
         count.deleted++;
         trace(`${name} deletes the recovered list`);
       }
-      await sync(devices[damaged], true); // also as the settings do
     }
     const device = devices[random(devices.length)];
     const { db } = device;
