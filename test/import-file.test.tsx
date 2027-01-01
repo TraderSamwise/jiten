@@ -356,6 +356,13 @@ describe("the same file again", () => {
         expect(await opened()).not.toBe("/reader/b0");
       });
 
+      it("gives the text also to the one of that name if another has it already", async () => {
+        await addWithoutText(totalChars, totalChars);
+        await h.db.runAsync("UPDATE books SET title = '猫 (2)' WHERE id = 'b1'");
+        await h.db.runAsync("UPDATE books SET raw_content = ? WHERE id = 'b0'", [TEXT.repeat(20)]);
+        expect(await opened()).toBe("/reader/b1");
+      });
+
       it("goes to the one that has just that name, if there is one", async () => {
         await addWithoutText(totalChars, 0);
         await h.db.runAsync("UPDATE books SET title = '猫 (2)' WHERE id = 'b1'");

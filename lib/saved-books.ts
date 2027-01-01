@@ -271,20 +271,22 @@ export async function addImported(
   const name = ownName.normalize("NFC").trim() || "Imported Book";
   const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
   const titles = [title, name, ownName, name.normalize("NFD")];
-  const all = [...titles, ...titles.map(withoutNumber)];
-  const known = await startsEdit(
-    db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
-      `SELECT id, saved FROM books
-       WHERE source = 'import' AND ${titleIn(all)} AND raw_content = ? AND deleted_at IS NULL
-       ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
-      [...all, rawContent],
-    ),
-  );
-  if (known) {
-    if (!known.saved) await setBookSaved(db, known.id, 1);
-    return known.id;
-  }
+  const findText = (names: string[]) =>
+    startsEdit(
+      db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
+        `SELECT id, saved FROM books
+         WHERE source = 'import' AND ${titleIn(names)} AND raw_content = ? AND deleted_at IS NULL
+         ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
+        [...names, rawContent],
+      ),
+    );
+  const open = async ({ id, saved }: { id: string; saved: 0 | 1 }) => {
+    if (!saved) await setBookSaved(db, id, 1);
+    return id;
+  };
 
+  const known = await findText(titles);
+  if (known) return open(known);
   const book = await findWithoutText(db, { titles, author }, rawContent, tried);
   if (book) {
     const inCloud =
@@ -294,13 +296,15 @@ export async function addImported(
     if (isSure) {
       const isGiven = await giveText(db, book.id, inCloud || rawContent);
       if (isGiven && (!inCloud || inCloud === rawContent)) {
-        if (!book.saved) await setBookSaved(db, book.id, 1);
-        return book.id;
+        return open(book);
       }
       // It has another text by now, or is deleted.
       return addImported(db, fileName, rawContent, textOf, [...tried, book.id]);
     }
   }
+
+  const first = await findText(titles.map(withoutNumber));
+  if (first) return open(first);
 
   const id = generateId();
   const now = new Date().toISOString();
