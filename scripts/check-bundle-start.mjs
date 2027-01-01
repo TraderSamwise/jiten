@@ -9,15 +9,16 @@
  *   node scripts/check-bundle-start.mjs <dir>
  *
  * What a phone has of its own, or a browser, are stand-ins. Not seen: what only Android does, what
- * loads later (the web workers, a dynamic import), and on phones a function that reads early for
- * the very module that is loading, which the website's bundle shows.
+ * loads later (the web workers, a dynamic import), what fails only as React draws it or in a
+ * promise, and on phones a function that reads early for the very module that is loading, which
+ * the website's bundle shows.
  */
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { JSDOM, VirtualConsole } from "jsdom";
 
-/** Packages that refuse to load without their native part. Nothing else may throw. */
+/** Packages of the phones that refuse to load without their native part. Nothing else may throw. */
 const NEEDS_PHONE = [
   /^\[Worklets\] Native part of Worklets/,
   /^\[Reanimated\] Native part of Reanimated/,
@@ -98,7 +99,11 @@ function phone() {
   for (const timer of ["clearTimeout", "clearInterval", "clearImmediate"])
     context[timer] = () => {};
   context.queueMicrotask = () => {};
-  return { context, run: (script) => script.runInContext(context) };
+  return {
+    context,
+    run: (script) => script.runInContext(context),
+    mayThrow: NEEDS_PHONE,
+  };
 }
 
 function browser() {
@@ -134,7 +139,7 @@ function browser() {
 const isTooEarly = (err) => /before initialization/.test(String(err?.message));
 
 /** Runs a bundle with an eye on its modules, and then loads the layouts and this page. */
-function load(script, { context, run }, page) {
+function load(script, { context, run, mayThrow = [] }, page) {
   /** What is wrong, each thing once. */
   const faults = new Set();
   const loading = [];
@@ -183,7 +188,7 @@ function load(script, { context, run }, page) {
             if (module.exports !== proxy) modules.set(id, module.exports);
           } catch (err) {
             const message = String(err?.message ?? err).split("\n")[0];
-            if (!NEEDS_PHONE.some((known) => known.test(message)))
+            if (!mayThrow.some((known) => known.test(message)))
               faults.add(`${nameOf(id)} threw: ${message}`);
             const missing = standIn(`module ${id}`);
             module.exports = new Proxy(plain, {
