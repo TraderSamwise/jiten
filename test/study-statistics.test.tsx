@@ -31,6 +31,7 @@ vi.mock("react-native", async () => {
         {children}
       </div>
     ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));

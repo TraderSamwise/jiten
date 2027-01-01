@@ -653,9 +653,21 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
 
+## Widths on a tablet
+
+The website is at most 960 wide, the app on an iPad as wide as the window. From 744 on, an iPad mini held upright, most pages get no wider than they can be read (`COLUMN_WIDTHS` in `lib/use-container-width.ts`):
+
+- **500:** dialogs, signing in, and the pages before and after a game
+- **700:** settings and statistics
+- **800:** words, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
+
+Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+
+No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, or one sticks out of its box. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
+
 ## Classes on components from packages
 
-On the website NativeWind gives `className` only to the components it knows: those of React Native and the icons in `lib/icons.ts`. Any other, such as `Animated.View` or the `ScrollView` of `react-native-gesture-handler`, drops its classes there without a word, while phones show them. So put the classes on a plain `View` around or inside it, and only `style` on the component itself. `Link` of Expo Router takes classes on its own.
+On the website NativeWind gives `className` only to the components it knows: those of React Native, `SafeAreaView` of `react-native-safe-area-context` and the icons in `lib/icons.ts`. Any other, such as `Animated.View` or the `ScrollView` of `react-native-gesture-handler`, drops its classes there without a word. Phones show those of these two, as Metro builds them there from their source with the JSX of the app, but not those of a package that comes compiled. So put the classes on a plain `View` around or inside it, and only `style` on the component itself. `Link` of Expo Router takes classes on its own.
 
 ## Virtualized Lists (FlashList)
 
