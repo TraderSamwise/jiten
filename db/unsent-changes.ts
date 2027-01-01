@@ -7,6 +7,7 @@ import {
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
   SESSIONS_CLEARED_HERE_KEY,
+  SESSIONS_MADE_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { IS_CHANGED_BUILT_IN, IS_NOT_NOTED } from "./built-in-lists";
@@ -59,6 +60,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   if (pushedAt > new Date().toISOString()) return true;
   if (await hasRefusedChanges(db)) return true;
   if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
+  if (await getMeta(db, SESSIONS_MADE_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
@@ -149,7 +151,8 @@ async function sendSessions(db: WrappedUserDb, turso: Client, pushedAt: string) 
   const cols =
     "id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count";
   const rows = await db.getAllAsync<Record<string, any>>(
-    `SELECT ${cols} FROM practice_sessions WHERE started_at <= ?`,
+    // One made since has more columns, and is sent by the sync itself.
+    `SELECT ${cols} FROM practice_sessions WHERE started_at <= ? AND days IS NULL`,
     [pushedAt],
   );
   const names = cols.split(", ");

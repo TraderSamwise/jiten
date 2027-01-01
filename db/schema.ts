@@ -211,6 +211,8 @@ export const practiceSessions = sqliteTable("practice_sessions", {
   durationMs: integer("duration_ms").notNull(),
   totalItems: integer("total_items").notNull(),
   correctCount: integer("correct_count").notNull(),
+  /** Its study days by its answers, see daysOfSession(). Null from a build that stored none. */
+  days: text("days"),
 });
 
 export const confusionPairs = sqliteTable("confusion_pairs", {

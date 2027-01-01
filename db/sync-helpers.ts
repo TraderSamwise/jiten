@@ -154,6 +154,12 @@ export const SESSIONS_CLEARED_HERE_KEY = "sessions_cleared_here";
 /** `sync_meta` key: sessions from a backup or from before the first sign-in, until the next sync. */
 export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
 
+/** `sync_meta` key: summaries made here long after their sessions ended, until they are sent. */
+export const SESSIONS_MADE_HERE_KEY = "sessions_made_here";
+
+/** On the server the date itself, and on a device the one it has last carried out. */
+export const SESSIONS_CLEARED_UNTIL_KEY = "sessions_cleared_until";
+
 /**
  * Forget all that is noted of the account's cloud: what it has, and what it has yet to hear.
  * The owner stays noted: data that is left, or comes back, is still theirs.

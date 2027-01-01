@@ -156,6 +156,12 @@ export function DayReviewDetail({
                     </Text>
                   </View>
 
+                  {session.isElsewhere && (
+                    <Text className="text-xs text-muted-foreground px-1 py-1.5">
+                      Studied on another device, where you can see the words.
+                    </Text>
+                  )}
+
                   {/* Entry rows */}
                   <View className="gap-0.5">
                     {session.entries.map((entry) => (
