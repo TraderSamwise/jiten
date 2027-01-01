@@ -15,6 +15,7 @@ import {
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
+  shifted,
   SIZES_NOTED_KEY,
   writeForSure,
 } from "./sync-local";
@@ -54,10 +55,14 @@ export async function dateNewSizes(
   db: WrappedUserDb,
   books: { id: string; updated_at?: string | null }[],
 ): Promise<void> {
-  const query = `SELECT id, ${NEXT_VERSION} AS at FROM books WHERE ${HAS_NEW_SIZE}`;
-  const rows = await db.getAllAsync<{ id: string; at: string }>(query).catch(() => []);
-  const dates = new Map(rows.map(({ id, at }) => [id, at]));
-  for (const book of books) if (dates.has(book.id)) book.updated_at = dates.get(book.id);
+  const query = `SELECT id FROM books WHERE ${HAS_NEW_SIZE}`;
+  const rows = await db.getAllAsync<{ id: string }>(query).catch(() => []);
+  const noted = new Set(rows.map(({ id }) => id));
+  for (const book of books) {
+    // From its own date, as a sync can have brought another version since the book was read.
+    const { id, updated_at: at } = book;
+    if (at && noted.has(id) && !Number.isNaN(Date.parse(at))) book.updated_at = shifted(at, 1);
+  }
 }
 
 /** Whether a size was chosen here after `at` that the cloud has yet to hear. */
@@ -105,6 +110,7 @@ export async function settleLetterSizes(
   // Of what an older build or a backup brought, or a cloud that is an older copy by now, nothing
   // tells which size is the later one. So once, what is here stays, if it is no older.
   const isFirst = !(await getSyncMeta(db, SIZES_NOTED_KEY));
+  let isNoted = true;
   const sent = new Set(toSend);
   const asked =
     isFirst || hasNews
@@ -123,7 +129,9 @@ export async function settleLetterSizes(
       if (theirs > updatedAt) newer.push(id);
       else if (chosenAt || theirSize === size || theirs < (versionThere(id) ?? "")) continue;
       else if (isFirst)
-        await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()));
+        isNoted =
+          (await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()))) &&
+          isNoted;
       else if (theirs < updatedAt)
         // Dated anew, as the row may be on its way with the other size.
         await ifRoom(() =>
@@ -136,7 +144,7 @@ export async function settleLetterSizes(
     }
     if (newer.length > 0) await ifRoom(() => pull(newer));
   }
-  if (isFirst) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
+  if (isFirst && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
   const chosen = new Map<string, string>();
   for (const { id, chosenAt } of await readBooks(db, "value IS NOT NULL")) {

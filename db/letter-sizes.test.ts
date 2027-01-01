@@ -10,6 +10,7 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
+import { dateNewSizes } from "./letter-sizes";
 import { sync } from "./sync-engine";
 import { hasChangedSince, hasUnsentChanges, thisMoment } from "./unsent-changes";
 
@@ -244,6 +245,55 @@ describe("a letter size", () => {
     expect(await bookOn(phone)).toEqual({ place: 0, size: 26 });
     tablet = await addDevice();
     await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
+  it("does not date an old place as the newest in a backup that is made during a sync", async () => {
+    await choose(tablet, 26);
+    const read = tablet.getAllAsync;
+    const during = vi.spyOn(tablet, "getAllAsync").mockImplementation(async (sql, params) => {
+      const rows = await read.call(tablet, sql, params);
+      if (!/^SELECT id, title, author/.test(sql)) return rows as never;
+      during.mockRestore();
+      // The place from there comes, and the upload of the size breaks off.
+      await readTo(phone, 5);
+      await syncAll(phone);
+      await syncOn(tablet, cutOff());
+      return rows as never;
+    });
+    const { tables } = await attemptBackup(tablet);
+    tablet = await addDevice();
+    await importBackup(tablet, JSON.stringify({ version: 1, tables }));
+    await syncAll(tablet, phone, tablet);
+    expect(await bookOn(tablet)).toMatchObject({ place: 5 });
+    expect(await bookOn(phone)).toMatchObject({ place: 5 });
+  });
+
+  it("moves each of two rows of a book in a backup on from its own date", async () => {
+    await choose(tablet, 26);
+    const [newer, older] = ["2027-01-01T10:00:00.000Z", "2026-06-01T10:00:00.000Z"];
+    const books = [newer, older, null, "?"].map((updated_at) => ({ id: "b", updated_at }));
+    await dateNewSizes(tablet, books);
+    expect(books.map((book) => book.updated_at)).toEqual([
+      "2027-01-01T10:00:00.001Z",
+      "2026-06-01T10:00:00.001Z",
+      null,
+      "?",
+    ]);
+  });
+
+  it("is noted with the next sync if there was no room for it in the first", async () => {
+    await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+    await tablet.runAsync("UPDATE books SET font_size = 26");
+    const run = tablet.runAsync;
+    const full = vi.spyOn(tablet, "runAsync").mockImplementation(async (sql, params) => {
+      if (String(params?.[0]).startsWith("letter_size:"))
+        throw new Error("database or disk is full");
+      return run.call(tablet, sql, params);
+    });
+    await syncAll(tablet);
+    full.mockRestore();
+    await syncAll(tablet, phone);
     await expectAll({ place: 0, size: 26 }, phone, tablet);
   });
 
