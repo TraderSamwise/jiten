@@ -1,5 +1,5 @@
 import { decodeHtmlEntities } from "@tradersamwise/jiten-reader-core";
-import { REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
+import { REMOVED_BOOK, REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -250,25 +250,16 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
 /** When a book was added, or last opened if that was later. */
 const LAST_USED = "MAX(created_at, COALESCE(last_read_at, ''))";
 
-/** Drop unsaved books and articles that were last used before `cutoff`. */
-export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
-  await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND ${LAST_USED} < ?
-     AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
-    [cutoff],
-  );
-}
-
 const MOST_UNSAVED = 10;
 type Kind = "books" | "articles";
 
 /** The unsaved ones beyond the `most` that were last used. Articles have a cap of their own. */
-const beyond = (kind: Kind, most: number) => {
+const beyond = (kind: Kind, most: number, lastUsed = LAST_USED) => {
   const unsaved = `saved = 0 AND deleted_at IS NULL
      AND source ${kind === "articles" ? "=" : "!="} 'article'`;
   return `${unsaved}
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${LAST_USED} DESC LIMIT ${most})`;
+     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${lastUsed} DESC LIMIT ${most})`;
 };
 const idsIn = (ids: string[]) => `id IN (${ids.map(() => "?").join(",")})`;
 
@@ -293,4 +284,17 @@ export async function capUnsaved(
      AND NOT ${idsIn(spared)}${only ? ` AND ${idsIn(only)}` : ""}`,
     [...spared, ...(only ?? [])],
   );
+}
+
+/**
+ * A sync brings all that another device took out of its library, whatever the number. Of these the
+ * ones beyond ten go, and no others: a preview is on this device alone, and may be half read. To
+ * take one out counts as using it, or it could go the moment after.
+ */
+export async function capRemoved(db: WrappedUserDb) {
+  for (const kind of ["books", "articles"] as const)
+    await db.runAsync(
+      `DELETE FROM books
+       WHERE ${beyond(kind, MOST_UNSAVED, `MAX(${LAST_USED}, updated_at)`)} AND ${REMOVED_BOOK}`,
+    );
 }
