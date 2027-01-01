@@ -116,7 +116,7 @@ async function readingsOfLongerWords(
       batch.flatMap((name) => [name, `${name}\uffff`]),
     );
     for (const { text, kana } of rows) {
-      const name = text.slice(0, 2);
+      const name = batch.find((begin) => text.startsWith(begin))!;
       readings.set(name, [...(readings.get(name) ?? []), toHiragana(kana)]);
     }
   }

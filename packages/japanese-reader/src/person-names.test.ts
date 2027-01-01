@@ -7,8 +7,15 @@ import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-
 import type { ReaderSqlDb } from "./backend";
 import { resolveFuriganaBatch } from "./furigana";
 import { autoLookupInText, autoLookupWithOffset, autoSelectionLookup } from "./lookup";
-import { isReadOn, shownText, textAround } from "./person-names";
+import { isReadOn, personsReadOn, shownText, textAround } from "./person-names";
 import type { LookupResult } from "./types";
+
+const wrap = (db: Database.Database): ReaderSqlDb => ({
+  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
 
 describe("a name read on", () => {
   it.each([
@@ -54,17 +61,74 @@ describe("the text around a tap", () => {
   });
 });
 
+describe("the person among the entries of a name", () => {
+  const db = new Database(":memory:");
+  afterAll(() => void db.close());
+  db.exec(`
+    CREATE TABLE kanji (entry_id INTEGER, text TEXT);
+    CREATE TABLE kana (entry_id INTEGER, text TEXT);
+    CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
+    INSERT INTO kanji VALUES (1, '大英帝国'), (2, '𠮷羽根');
+    INSERT INTO kana VALUES (1, 'だいえいていこく'), (2, 'きちうね');
+    INSERT INTO kanji_characters VALUES ('関', '["カン"]', '[]', '[]'), ('羽', '["ウ"]', '[]', '[]'),
+      ('大', '["ダイ","タイ"]', '[]', '[]'), ('英', '["エイ"]', '[]', '[]'), ('𠮷', '["キチ"]', '[]', '[]');
+  `);
+  const person = async (name: string, ...listed: [string, string, number?][]) => {
+    const entries = listed.map(([kana, nameType, freq]) => ({ kana, nameType, freq }));
+    return (await personsReadOn(wrap(db), new Map([[name, entries]]))).get(name)?.kana;
+  };
+
+  it("is the one that is read on", async () => {
+    expect(await person("関羽", ["せきわ", "surname"], ["かんう", "unclass"])).toBe("かんう");
+    expect(await person("𠮷羽", ["よしわ", "surname"], ["きちう", "unclass"])).toBe("きちう");
+  });
+
+  it.each([
+    [
+      "a place",
+      "関羽",
+      [
+        ["せきわ", "place"],
+        ["かんう", "unclass"],
+      ],
+    ],
+    [
+      "somebody of today",
+      "関羽",
+      [
+        ["せきわ", "surname", 1],
+        ["かんう", "unclass"],
+      ],
+    ],
+    [
+      "a woman beside a given name",
+      "関羽",
+      [
+        ["みう", "fem"],
+        ["かんう", "given"],
+      ],
+    ],
+    [
+      "the beginning of a word read otherwise",
+      "大英",
+      [
+        ["だいえい", "surname"],
+        ["たいえい", "unclass"],
+      ],
+    ],
+  ] as [string, string, [string, string, number?][]][])(
+    "is none for %s",
+    async (_, name, listed) => {
+      expect(await person(name, ...listed)).toBeUndefined();
+    },
+  );
+});
+
 const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
 afterAll(() => {
   dict?.close();
   ext?.close();
-});
-const wrap = (db: Database.Database): ReaderSqlDb => ({
-  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
-    db.prepare(sql).all(...params) as T[],
-  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
-    (db.prepare(sql).get(...params) as T) ?? null,
 });
 
 describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
