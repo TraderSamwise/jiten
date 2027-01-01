@@ -26,6 +26,10 @@ import {
   determineUpdateAction,
   loadWebDictDb,
   loadWebAudioDb,
+  knownAudioPacks,
+  rememberAudioPacks,
+  removeAudio,
+  hasStoredAudio,
   isStrokesReady,
   hasInstalledStrokesDb,
   downloadStrokesDb,
@@ -69,8 +73,11 @@ import {
   onDatabaseOffered,
   onReleaseRequested,
   takeDatabase,
+  watchHandOver,
 } from "./web-lock";
 import { announce } from "@/lib/announce";
+import type { AudioPacks } from "@/lib/audio-packs";
+import { recordingsInFile, recordingsInPacks, type Recordings } from "@/lib/recordings";
 import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
@@ -89,6 +96,10 @@ function isOpfsLockError(err: unknown): boolean {
 interface DatabaseContextType {
   dictDb: SQLite.SQLiteDatabase | null;
   audioDb: SQLite.SQLiteDatabase | null;
+  /** Of the words, from the file with all of them or, on the website, from packs. */
+  recordings: Recordings | null;
+  /** Web: deletes the file with all recordings. Null if there is none, or nothing in its place. */
+  deleteAudioFile: (() => Promise<void>) | null;
   strokesDb: SQLite.SQLiteDatabase | null;
   extendedDb: SQLite.SQLiteDatabase | null;
   /** Null without the flag for it, and until its file is there. */
@@ -116,6 +127,8 @@ interface DatabaseContextType {
 const DatabaseContext = createContext<DatabaseContextType>({
   dictDb: null,
   audioDb: null,
+  recordings: null,
+  deleteAudioFile: null,
   strokesDb: null,
   extendedDb: null,
   course: null,
@@ -255,6 +268,18 @@ const PENDING_COURSE: BackgroundDownloadItem = {
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
+  const [audioPacks, setAudioPacks] = useState<AudioPacks | null>(null);
+  /** Undefined until the file with all recordings, if it is here, is open or has failed to. */
+  const [hasAudioFile, setHasAudioFile] = useState<boolean>();
+  /** As the manifest comes, and not at each run: that of an old window would bring back old ones. */
+  const takeAudioPacks = useCallback((m: DictManifest) => {
+    if (Platform.OS !== "web") return;
+    const packs = m.audioPacks ?? null;
+    setAudioPacks((before) => (before?.url === packs?.url ? before : packs));
+    rememberAudioPacks(packs).catch((err) =>
+      console.warn("[DB] Could not note where the recordings are:", err),
+    );
+  }, []);
   const [strokesDb, setStrokesDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [extendedDb, setExtendedDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const hasRtk = useFeature("rtk");
@@ -394,6 +419,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const initBackgroundData = useCallback(
     async (m?: DictManifest) => {
       let failed = false;
+      const hasPacks = Platform.OS === "web" && !!m?.audioPacks;
       const plannedItems: BackgroundDownloadItem[] = [];
       // Full dict upgrade (highest priority — unlocks all entries)
       const isFull = await isDictFull();
@@ -406,7 +432,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         });
       }
       // Then existing items — audio, strokes, extended
-      if (m?.audioUrl) {
+      if (m?.audioUrl && !hasPacks) {
         plannedItems.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
       }
       for (const file of ["strokes", "extended"] as const) {
@@ -452,6 +478,18 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           }
           if (err instanceof NoRoomError) withoutRoom.push(err.file);
           throw err;
+        }
+      };
+
+      const tellOfNoRoom = async () => {
+        const lacksRoom = withoutRoom.length > 0;
+        const wasTold = toldOfNoRoom.current;
+        toldOfNoRoom.current = lacksRoom;
+        if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
+          alert(
+            "Not enough room",
+            `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
+          );
         }
       };
 
@@ -557,10 +595,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         await takeCourse();
       };
       await takeCourse();
-      if (isCourseAlone) return failed;
+      if (isCourseAlone) {
+        // Without a word on the others, which had no turn.
+        if (withoutRoom.length > 0) await tellOfNoRoom();
+        // The rest is still to come, if there was a return to the app meanwhile: perhaps on Wi-Fi.
+        return true;
+      }
 
-      // Audio download first (smaller, immediately useful)
-      try {
+      // Audio download first (smaller, immediately useful). With packs a page takes what it plays,
+      // and a file that is there from before was opened with the others.
+      const takeAudio = async () => {
         // Newer audio comes with the dictionary, if there is an update of that.
         const awaitsUpdate = !!m && (await checkForUpdate(m)) && (await hasInstalledAudioDb());
         if (m?.audioUrl && !awaitsUpdate && !(await isAudioReady(m))) {
@@ -573,6 +617,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           updateBgItem("audio", { state: "ready", progress: 1 });
           console.log("[DB] Audio DB ready");
         }
+      };
+      try {
+        if (!hasPacks) await takeAudio();
       } catch (err) {
         console.warn("[DB] Audio init failed (non-blocking):", err);
         updateBgItem("audio", { state: "error", progress: 0 });
@@ -588,15 +635,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         const untold = takeUntold();
         if (untold.length > 0) alert("Download not stored", untold.join("\n"));
       }
-      const lacksRoom = withoutRoom.length > 0;
-      const wasTold = toldOfNoRoom.current;
-      toldOfNoRoom.current = lacksRoom;
-      if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
-        alert(
-          "Not enough room",
-          `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
-        );
-      }
+      await tellOfNoRoom();
       // An update meanwhile put a small one in the place of the full one.
       const lacksCourse =
         couldTakeCourse &&
@@ -611,6 +650,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** Does not throw: a file that does not open must not keep the others from it. */
   const initInstalledOptionalData = useCallback(async () => {
     const items: BackgroundDownloadItem[] = [];
+    const handedOver = watchHandOver();
 
     for (const file of Object.keys(OPTIONAL_FILES) as OptionalFile[]) {
       const { label, isInstalled, isWanted = () => true } = OPTIONAL_FILES[file];
@@ -624,6 +664,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         items.push({ key: file, label, state: "error", progress: 0 });
         console.warn(`[DB] ${label} open failed from local install:`, err);
+      } finally {
+        if (file === "audio") {
+          const isStored = await hasStoredAudio().catch(() => false);
+          // Another window has it then, and the next open finds out anew.
+          if (!handedOver()) setHasAudioFile(isStored);
+        }
       }
     }
 
@@ -712,12 +758,13 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const isNewer = await checkForUpdate(m).catch(() => false);
       manifestForBg.current = m;
       setManifest(m);
+      takeAudioPacks(m);
       maybeStartBackgroundDownloads();
       // The full one may still fail to come, and the offer waits for it (`DictUpdateOffer`).
       if (isNewer && dictDbRef.current && isReplacingDict.current !== "update")
         setDownloadStatus({ state: "needs-download", manifest: m, update: m });
     },
-    [maybeStartBackgroundDownloads],
+    [maybeStartBackgroundDownloads, takeAudioPacks],
   );
 
   /** For the start-up screen, without a dictionary that this version can open. */
@@ -732,6 +779,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       firstOffers.current++;
       if (dictDbRef.current || isReplacingDict.current) return;
       setManifest(m);
+      takeAudioPacks(m);
       show({
         state: "needs-download",
         manifest: m,
@@ -750,7 +798,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       });
     }
     setIsReady(true);
-  }, []);
+  }, [takeAudioPacks]);
 
   // Full init sequence — used on mount and on visibility reacquire
   const runInit = useCallback(async () => {
@@ -885,6 +933,30 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   // The screen this is pressed on has already told of a refused edit.
   const takeDatabaseHere = useCallback(() => void takeAndReopen(), [takeAndReopen]);
 
+  // Before the network, as for the installed files.
+  useEffect(() => {
+    knownAudioPacks().then(
+      (known) => known && setAudioPacks((packs) => packs ?? known),
+      (err) => console.warn("[DB] Could not read where the recordings are:", err),
+    );
+  }, []);
+
+  const recordings = useMemo(() => {
+    if (audioDb) return recordingsInFile(audioDb);
+    // Not before it is known whether they are all here.
+    if (hasAudioFile === undefined || !audioPacks || !dictDb) return null;
+    return recordingsInPacks(audioPacks, dictDb);
+  }, [audioDb, audioPacks, dictDb, hasAudioFile]);
+
+  const deleteAudioFile = useCallback(async () => {
+    await removeAudio();
+    delete optionalOpensRef.current.audio;
+    setAudioDb(null);
+    setHasAudioFile(false);
+    setOptionalDataSource((prev) => ({ ...prev, audio: null }));
+    setBackgroundStatus((prev) => prev.filter(({ key }) => key !== "audio"));
+  }, []);
+
   /** Not if a start asks for it anyway. The request of the last start may still be under way. */
   const askAgainForManifest = useCallback(async () => {
     if (manifestForBg.current || !(dictDbRef.current || isDictOpening())) return;
@@ -955,6 +1027,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       setDictDb(null);
       optionalOpensRef.current = {};
       setAudioDb(null);
+      setHasAudioFile(undefined);
       setStrokesDb(null);
       setExtendedDb(null);
       showCourse(null);
@@ -1100,6 +1173,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       value={{
         dictDb,
         audioDb,
+        recordings,
+        deleteAudioFile: hasAudioFile && audioPacks ? deleteAudioFile : null,
         strokesDb,
         extendedDb,
         course,

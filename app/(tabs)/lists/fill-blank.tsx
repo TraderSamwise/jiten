@@ -28,6 +28,7 @@ import { useFillBlankQuestions } from "@/hooks/useFillBlankQuestions";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSingleRun } from "@/hooks/useSingleRun";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import {
@@ -58,7 +59,7 @@ function FillBlankScreen() {
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, recordings } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty } = useSync();
@@ -93,6 +94,7 @@ function FillBlankScreen() {
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const round = questions.rounds[currentIndex];
+  usePrepareRecordings(playAudio, [round?.entry.id, questions.rounds[currentIndex + 1]?.entry.id]);
   const canPlay = isSignedIn && !!env.API_BASE_URL;
 
   useEffect(() => {
@@ -224,7 +226,7 @@ function FillBlankScreen() {
       }).catch(() => {});
     }
 
-    if (playAudio && audioDb) playEntryAudio(audioDb, round.entry.id);
+    if (playAudio && recordings) playEntryAudio(recordings, round.entry.id);
 
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     advanceTimer.current = setTimeout(() => {

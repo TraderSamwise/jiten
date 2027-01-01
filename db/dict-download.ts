@@ -12,6 +12,7 @@ import {
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+import type { AudioPacks } from "@/lib/audio-packs";
 import { partsOf } from "@/lib/file-parts";
 import { withLimit } from "@/lib/with-limit";
 
@@ -42,6 +43,8 @@ export interface DictManifest {
   audioVersion?: number;
   audioSizeBytes?: number;
   audioUrl?: string;
+  /** The same recordings in packs, on the website's host. A page then takes only what it plays. */
+  audioPacks?: AudioPacks;
   strokes?: PartManifest;
   extended?: PartManifest;
   /** For the flag `rtk`. */
@@ -69,6 +72,7 @@ const AUDIO_VERSION_KEY = "audio-db-version";
 /** Earlier builds kept DICT_VERSION here: up to 25, all of them for the first audio. */
 const OLD_AUDIO_VERSION_KEY = "dict-audio-version";
 const AUDIO_DB_NAME = "dictionary-audio.db";
+const AUDIO_PACKS_KEY = "audio-packs";
 
 import { env } from "@/lib/env";
 
@@ -176,6 +180,7 @@ export async function deleteDownloadedData(): Promise<void> {
     FULL_DB_KEY,
     AUDIO_VERSION_KEY,
     OLD_AUDIO_VERSION_KEY,
+    AUDIO_PACKS_KEY,
     ...Object.values(PARTS).map(({ versionKey }) => versionKey),
   ]);
   if (Platform.OS === "web") {
@@ -235,7 +240,9 @@ export const sizeToFetch = (manifest: DictManifest) =>
 
 /** Of all that an accepted update brings: the small dictionary, the full one, and newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
-  const bringsAudio = (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  // The website with packs never takes another file with all recordings.
+  const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
+  const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
   return megabytes(
     dictionaryToFetch(manifest).sizeBytes +
       manifest.sizeBytes +
@@ -656,6 +663,57 @@ export async function downloadAudio(
 export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
   return openStoredWebDb("dictionary-audio", "audio");
 }
+
+/** Also one that has lost its version or does not open, which takes as much room. */
+export const hasStoredAudio = async (): Promise<boolean> =>
+  Platform.OS === "web" && webDbBytesExist("dictionary-audio");
+
+/** The file with all recordings, on the website. If that fails, it stays as it was. */
+export async function removeAudio(): Promise<void> {
+  await changeStored((store) => {
+    store.delete("dictionary-audio");
+    store.delete(IDBKeyRange.bound("dictionary-audio:", "dictionary-audio:\uffff"));
+  });
+  await AsyncStorage.multiRemove([AUDIO_VERSION_KEY, OLD_AUDIO_VERSION_KEY]);
+}
+
+// ─── The recordings in packs, on the website ───
+
+const PACK_KEY = "audio-pack:";
+
+/** Those of the last visit too, as what was played works without a connection. */
+export async function knownAudioPacks(): Promise<AudioPacks | null> {
+  if (Platform.OS !== "web") return null;
+  const known = await AsyncStorage.getItem(AUDIO_PACKS_KEY);
+  return known ? JSON.parse(known) : null;
+}
+
+/** Other recordings have another address, and those that were kept would never be asked for. */
+export async function rememberAudioPacks(packs: AudioPacks | null): Promise<void> {
+  const before = await knownAudioPacks();
+  if (before?.url === packs?.url) return;
+  if (packs) await AsyncStorage.setItem(AUDIO_PACKS_KEY, JSON.stringify(packs));
+  else await AsyncStorage.removeItem(AUDIO_PACKS_KEY);
+  if (before)
+    await changeStored((store) => store.delete(IDBKeyRange.bound(PACK_KEY, `${PACK_KEY}\uffff`)));
+}
+
+export async function storedAudioPack(address: string): Promise<ArrayBuffer | null> {
+  const db = await openIdb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(PACK_KEY + address);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export const storeAudioPack = (address: string, pack: ArrayBuffer) =>
+  changeStored((store) => store.put(pack, PACK_KEY + address));
 
 // ─── The files with a version of their own ───
 
