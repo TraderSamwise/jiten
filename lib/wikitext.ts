@@ -133,12 +133,13 @@ function linkTemplate(name: string, params: Params): string {
 
 /** `{{jiajie|雲|to say|sc=雨|scm=rain}}`, in the words of that template. */
 function borrowedFor(params: Params): string {
-  const [original, meaning] = params.positional;
+  const [glyph = "", meaning] = params.positional;
+  const original = term(glyph);
   const part = term(params.named.sc ?? "", params.named.scm);
   return [
     `${LIUSHU.j} – the character was subsequently borrowed for a near-homophone`,
     meaning && ` meaning “${meaning}”`,
-    original && `, and the original meaning came to be represented by ${term(original)}`,
+    original && `, and the original meaning came to be represented by ${original}`,
     original && part && `, through the addition of a semantic component ${part}`,
     ".",
   ]
@@ -297,12 +298,18 @@ const UNSAYABLE = new RegExp(`[${HOLE}{}|]|\\[\\[|\\]\\]|https?:|&#?\\w+;|<\\/?[
 const MAX_LENGTH = 20_000;
 
 /**
- * Brackets with a hole; if the page does not close them, to the end of the sentence. Each try
- * ends at the next bracket, or an unclosed one would take minutes.
+ * Brackets with a hole; of one that the page does not close, up to a hole that ends the sentence.
+ * Each try ends at the next bracket, or an unclosed one would take minutes.
  */
-const ASIDE = new RegExp(`\\s?\\([^()${HOLE}]*${HOLE}(?:[^()]*\\)|[^().\\n]*(?=\\.\\s))`, "g");
+const ASIDE = new RegExp(
+  `\\s?\\([^()${HOLE}]*${HOLE}(?:[^()]*\\)|(?:[^().\\n]*${HOLE})?(?=\\.(?:\\s|$)))`,
+  "g",
+);
 /** "An ancient form recorded in Shuowen as", with a picture of it: that it is recorded is enough. */
-const AS_PICTURED = new RegExp(`(\\brecorded in [^.;:()\\n]{1,80}) as ${HOLE}(?=\\s*[.;])`, "g");
+const AS_PICTURED = new RegExp(
+  `(\\brecorded in (?:the )?[A-Z][a-z]+(?: [A-Z][a-z]+){0,3}) as ${HOLE}(?=\\s*[.;])`,
+  "g",
+);
 
 /** What comes before the first sentence that cannot be said. */
 function untilHole(text: string): string {

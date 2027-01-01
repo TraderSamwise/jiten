@@ -216,6 +216,15 @@ describe("what the 3,000 frames have besides", () => {
     expect(wikitextToPlain("{{liushu|p}} of {{some-new-template|x}}.")).toBe("");
   });
 
+  it.each([
+    "It is recorded in Shuowen as 禮 and as [[File:x.svg|30px]]. Next.",
+    "First recorded in Shuowen, it was later written as [[File:x.svg|30px]]. Next.",
+    "Thus 鼑 (oracle [[File:x.svg|30px]], cf. 貝. The bottom changed.",
+    "Thus 鼑 (see [[File:x.svg|30px]], cf. 鼎 (ding)) was made.",
+  ])("does not do without the picture in: %s", (wikitext) =>
+    expect(wikitextToPlain(`A variant. ${wikitext}`)).toBe("A variant."),
+  );
+
   it("takes a quotation within a sentence for a hole, and a banner for nothing", () => {
     // 民
     expect(
