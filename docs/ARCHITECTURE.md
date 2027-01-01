@@ -471,7 +471,7 @@ The size is in the row of the book, and there the newest row wins with all that 
 - **The place goes by when it was read.** A pull brings the newer place and leaves a size that is still noted. The note goes once the cloud has taken the row, so an upload that breaks off is made up for, on top of what came meanwhile. If the cloud took the row and only [its answer was lost](#an-answer-that-was-lost), the note goes with the next sync, before the size could replace one that another device chose since.
 - **The size stays when somebody reads on.** A device that read without having heard of the size takes it from the cloud before it sends the place, 1 ms later again, as the same row can already be on its way with the old size. For that the sync asks for the sizes of the books that it is about to send and of those with a noted size. That is one request for each 1,000 books, and only if another device has sent something since.
 - **If two devices choose one**, the one that syncs last has it.
-- **When nothing tells which size is the later one**, the size here stays, unless the book is newer in the cloud. That is so for a size from an older build that was not sent before the update, for one in a backup, and after the cloud was lost, as it can be an older copy. So the first sync after each of these asks for the sizes of all books, and notes those that differ. `letter_sizes_noted` says that this is done, and `takeNothingAsSent()` clears it. A device without room cannot note it and asks again with each sync. In a backup, a book with a size that the cloud has yet to hear is dated 1 ms later (`dateNewSizes()`), so that it also replaces the same version on the device that it is restored to.
+- **When nothing tells which size is the later one**, the size here stays, unless the book is newer in the cloud, or is one of which this device [is unsure](#an-answer-that-was-lost). That is so for a size from an older build that was not sent before the update, for one in a backup, and after the cloud was lost, as it can be an older copy. So the first sync after each of these asks for the sizes of all books, and notes those that differ. `letter_sizes_noted` says that this is done, and `takeNothingAsSent()` clears it. A device without room cannot note it and asks again with each sync. In a backup, a book with a size that the cloud has yet to hear is dated 1 ms later (`dateNewSizes()`), so that it also replaces the same version on the device that it is restored to.
 - **It counts as unsent** for an account switch and a hard sync (`hasUnsentChanges()`, `hasChangedSince()`). That of a book that is only previewed stays on the device until the book is saved.
 - **Older builds** still date the row, and send the size they know if they read on before they have heard of a new one. Those from before the compare, up to Build 25, hear of a size only with the next place, as the row is older than their last sync.
 - **Not covered:** a size that is chosen after the app was rolled back to an older build, if it was not sent before the next update: nothing then asks for the sizes again. A backup with such a size replaces a size that was chosen on the same device since, if no sync came between. A device without room cannot take the size from the cloud, and sends a place that was read there with the old one. Saving a book to the library or taking it out dates the row too, and sends the place that the device has. If one device sends a place in the very moment in which another sends a size, or its place arrives late, the size can be lost, and has to be chosen again. The shortest case: one device reads a page, another chooses a size, both sync at once, and the row with the page arrives last. The same happens if the answer to the upload of the size was lost: until the cloud began to note [what it took](#an-answer-that-was-lost), the size was then sent a second time, which could save it by chance. The shortest case of that: one device chooses a size, the answer is lost, and a device on OTA 48 that has not heard of it reads a page and syncs. A hard sync of a device with a new size for a book that is dated in the future is refused once, as if the book had been changed meanwhile.
@@ -1207,10 +1207,14 @@ So a push with such rows has the cloud note which of them it takes (`leaveReceip
 - **Why the cloud has to say it.** If it has something newer than what was sent, that can be from a device that had seen it, or the push never arrived and the other device knows nothing of it. In the second case the size has to be sent again. The rows look the same in both.
 - **Noted before the rows are written**, as two devices can give a version the same date. Only what is newer than what the cloud has is taken.
 - **What was noted stays**, as it stays true, when another upload comes: the next batch, one from a second tab or from a phone with the same mark, or an earlier one that arrives late. Each sync downloads the notes, so the cloud keeps the last 30. What is not among them is sent again, as without them.
-- **If the book was dated here since**, its date says nothing about the size. Each try for a new size dates the book 1 ms later, and a download that comes meanwhile dates it too, but leaves the size alone. So the book here can have the very date of a row in the cloud with a size that another device chose, or get it later, and a compare, which goes by the date, would not find it. Such a book is noted with the version that arrived (`SIZE_UNSURE_KEY`), and each sync asks the cloud for its size, until the cloud has a version that is no older than the one here. That size is then taken. An answer that is older than what arrived is from a copy of the cloud that lags behind, and does not count. A page that was read stays.
+- **If the book was dated here since**, its date says nothing about the size. Each try for a new size dates the book 1 ms later, and a download that comes meanwhile dates it too, but leaves the size alone. So the book here can have the very date of a row in the cloud with a size that another device chose, or get it later, and a compare, which goes by the date, would not find it. Such a book is noted with the version that arrived (`SIZE_UNSURE_KEY`), and each sync asks the cloud for its size, until the cloud has a version that is no older than the one here. That size is then taken. An answer that is older than what arrived is from a copy of the cloud that lags behind, or from an older copy that took its place, and does not count. A page that was read stays.
 - **Two phones with the same mark**, as one was set up from the backup of the other, read each other's notes. So that of a list has a number made from what it says (`readContents()`), and counts only if the version with that date says the same here. That of a size has the time at which it was chosen.
 - **No other device is woken.** The note comes before the changes are counted, so it raises no version.
 - **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived, and can put its size over one that another device chose meanwhile. If it is cut off before that, the one after it knows better.
+- **Not covered, while a device is unsure of a size** (found in tests, never seen in use):
+  - **A backup from another device** is restored on it before its next sync. Then the size in the backup gives way to the one in the cloud, if the cloud's is no older than what arrived.
+  - **Two windows at once.** If a size is changed and changed back while the other window waits for the cloud's answer, that window takes the older answer, and the sizes differ until the book is dated again, as by reading on.
+  - **An older copy of the cloud takes its place** and the next sync is cut off. Then the size here stays, and gets to the others once one of them sends something or the book is read on. Until then each sync asks for it.
 
 #### A cloud that was lost
 
@@ -1532,31 +1536,32 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                      | Purpose                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------ |
-| `last_sync_completed_at` | ISO timestamp of last successful sync                                                            |
-| `compared_at_version`    | The server's version when this device last knew all it holds                                     |
-| `compared_at`            | When it last compared                                                                            |
-| `last_pushed_at`         | Edits since then go with the next push                                                           |
-| `last_pulled_at`         | When this device last held all that the server had                                               |
-| `last_seen_push_version` | As older builds use it, for a rollback                                                           |
-| `remote_schema_version`  | Last remote migration confirmed on the server                                                    |
-| `columns_cache`          | Columns both sides have, by table (JSON)                                                         |
-| `sync_paused_until`      | No sync before that, after an account deletion began                                             |
-| `refused_rows`           | Versions of rows one side would not take (JSON)                                                  |
-| `losing_pairs`           | Ids to delete with the next push (JSON)                                                          |
-| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`                                             |
-| `sync_dirty`             | `"1"` if unsaved changes exist since last sync                                                   |
-| `removed_book:<id>`      | Taken out of the library, here or elsewhere                                                      |
-| `letter_size:<id>`       | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
-| `letter_sizes_noted`     | This build has noted each size here that the cloud did not have                                  |
-| `unsent_changes_queued`  | `queueUnsentChanges()` has run                                                                   |
-| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet                                                |
-| `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
-| `last_change_stored`     | The mark of the last `writeForSure()`                                                            |
-| `sessions_cleared_until` | The server's date that this device last carried out                                              |
-| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent                                     |
-| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when                                     |
+| Key                       | Purpose                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `last_sync_completed_at`  | ISO timestamp of last successful sync                                                            |
+| `compared_at_version`     | The server's version when this device last knew all it holds                                     |
+| `compared_at`             | When it last compared                                                                            |
+| `last_pushed_at`          | Edits since then go with the next push                                                           |
+| `last_pulled_at`          | When this device last held all that the server had                                               |
+| `last_seen_push_version`  | As older builds use it, for a rollback                                                           |
+| `remote_schema_version`   | Last remote migration confirmed on the server                                                    |
+| `columns_cache`           | Columns both sides have, by table (JSON)                                                         |
+| `sync_paused_until`       | No sync before that, after an account deletion began                                             |
+| `refused_rows`            | Versions of rows one side would not take (JSON)                                                  |
+| `losing_pairs`            | Ids to delete with the next push (JSON)                                                          |
+| `data_owner`              | Whose the local data is: `<user id>@<host of Clerk>`                                             |
+| `sync_dirty`              | `"1"` if unsaved changes exist since last sync                                                   |
+| `removed_book:<id>`       | Taken out of the library, here or elsewhere                                                      |
+| `letter_size:<id>`        | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
+| `letter_size_unsure:<id>` | The version of a book whose letter size got there, if it was dated here since                    |
+| `letter_sizes_noted`      | This build has noted each size here that the cloud did not have                                  |
+| `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
+| `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
+| `mark_in_cloud`           | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
+| `last_change_stored`      | The mark of the last `writeForSure()`                                                            |
+| `sessions_cleared_until`  | The server's date that this device last carried out                                              |
+| `sessions_cleared_here`   | When the practice history was cleared here, until it is sent                                     |
+| `sessions_added_here`     | Sessions from a backup or before the first sign-in, and when                                     |
 
 ### Background downloads and sync ordering
 

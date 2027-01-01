@@ -697,6 +697,23 @@ describe("a letter size", () => {
       await syncAll(tablet, phone);
       await expectAll({ place: 0, size: 31 }, phone, tablet);
     });
+
+    it("nor if a page was read there, and this one waited for the size to go with it", async () => {
+      await choose(phone, 30);
+      await syncAll(phone);
+      await readTo(tablet, 5);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        // The other window sends the page with that size, and then takes the next one.
+        await syncAll(tablet, phone);
+        await choose(phone, 31);
+        await syncAll(phone, tablet);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place: 5, size: 31 }, phone, tablet);
+    });
   });
 
   it("chosen later elsewhere stays if the cloud was lost while the one here was unsure", async () => {
