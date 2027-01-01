@@ -2303,7 +2303,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 
 `kanji_characters.glyph_origin` is the "Glyph origin" of the English Wiktionary for the 3,000 kanji of the course, which every kanji page shows. Migration 25 asks for them, one page at a time, for about 13 minutes. Wiktionary turns some requests away; those are tried again, and if any stay without an answer the migration stops and names them, as they would be published as if there were none. Run it again then: what came is kept, as it is written there, in `.cache/wiktionary-glyph-sections.json`. So a change to `lib/wikitext.ts` asks for nothing again.
 
-`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. The server grounds its stories in the same text.
+`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. "Recorded in Shuowen as", with a picture, only loses the "as". Eight of the 3,000 texts ended early, four do since January 2027. The server grounds its stories in the same text.
 
 #### jiten-data public repo
 
