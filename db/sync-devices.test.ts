@@ -2395,6 +2395,37 @@ describe("the text of a deleted book", () => {
     expect(await b.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
   });
 
+  it("goes alone: no other table or column is touched, here or in the cloud", async () => {
+    const [a] = devices;
+    const other = { ...a, db: a.db };
+    await addBook(a);
+    await a.db.runAsync(
+      `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+       VALUES ('kept', 'Kept', 'its text', ?, ?)`,
+      [now(), now()],
+    );
+    await createList(other, "l");
+    await saveNote(a, "猫", "a cat");
+    await settle();
+    for (const [table, key] of Object.entries(TABLES))
+      await softDelete(a.db, table, `${key} IS NOT NULL`, []);
+    await deleteBook(a.db, "b");
+    await settle();
+    const hold = async () => {
+      const tables = [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES].map(({ name }) => name);
+      const read = tables.map((table) => `SELECT * FROM ${table} ORDER BY 1, 2`);
+      return [
+        await Promise.all(read.map((sql) => a.db.getAllAsync<Row>(sql))),
+        read.map((sql) => onServer(sql)),
+      ];
+    };
+    const before = await hold();
+    pass(40 * DAY);
+    await settle();
+    const without = (row: Row) => (row.id === "b" ? { ...row, raw_content: null } : row);
+    expect(await hold()).toEqual(before.map((side) => side.map((rows) => rows.map(without))));
+  });
+
   it("is no edit of the user's when it goes", () => {
     expect(isEdit("UPDATE books SET raw_content = NULL WHERE deleted_at < ? AND id IN (?)")).toBe(
       false,
