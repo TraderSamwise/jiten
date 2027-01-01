@@ -759,7 +759,7 @@ async function usualWordOfLoneKanjiFirst(params: {
   if (!record) return entries;
   kanjiCache?.set(matchedText, record);
   const kunReadings = bareKunReadings(record.readingsKun);
-  const asCounter = counterBehindNumber(params.before, matchedText);
+  const asCounter = counterBehindNumber(params.before, matchedText, after);
   const readSo = asCounter ? entries.filter(({ kana }) => kana[0]?.text === asCounter) : [];
   const counter = readSo.find((entry) => isTagged(entry, COUNTER_TAG)) ?? readSo[0];
   if (counter) return [counter, ...entries.filter((entry) => entry !== counter)];
@@ -2774,7 +2774,11 @@ async function suffixBehindTime(
   if (!reading) return null;
   if (matchStart === at && behind && !isParticleBehindSuffix(behind)) return null;
   if (matchStart < at) {
-    const front = counterBehindNumber(text.slice(0, matchStart), text.slice(matchStart, at));
+    const front = counterBehindNumber(
+      text.slice(0, matchStart),
+      text.slice(matchStart, at),
+      text.slice(at),
+    );
     const isReadSo = !!front && !!found?.kana[0]?.text.startsWith(front);
     if (isReadSo || [...matchedText].some(isOfNumber)) return null;
   }
