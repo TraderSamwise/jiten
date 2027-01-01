@@ -2,7 +2,7 @@ import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-error
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
 import { SUMMARIES_MADE_KEY } from "@/db/sync-helpers";
-import { dateNewSizes } from "@/db/letter-sizes";
+import { dateNewSizes, keepSizesNoted } from "@/db/letter-sizes";
 import { takeNothingAsSent } from "@/db/sync-helpers";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import { generateId } from "@/db/helpers";
@@ -1015,6 +1015,7 @@ async function restoreTables(
 
   // The next sync compares everything, because rows that kept their dates are
   // older than its cursors and would never be pushed. None passes for sent.
+  const noteSizes = await keepSizesNoted(db);
   await takeNothingAsSent(db);
 
   for (const tableName of IMPORT_ORDER) {
@@ -1325,6 +1326,12 @@ async function restoreTables(
       processedRows += count;
     }
   }
+
+  // Left out, the next sync takes every size here for a later one.
+  await noteSizes().catch((err) => {
+    if (endsRestore(err)) throw err;
+    console.error("[Import] The letter sizes will all be asked for:", err);
+  });
 
   // Its answers are older than what this device has looked at.
   await db.runAsync("DELETE FROM app_flags WHERE key = ?", [SUMMARIES_MADE_KEY]).catch((err) => {

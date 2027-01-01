@@ -67,6 +67,30 @@ export async function dateNewSizes(
   }
 }
 
+/**
+ * For a restore: only of the books whose size it changes, or that it brings, nothing tells whether
+ * that size is later than the cloud's. Call this before, and what it returns once all is restored
+ * and `takeNothingAsSent()` has forgotten that the sizes were noted.
+ */
+export async function keepSizesNoted(db: WrappedUserDb): Promise<() => Promise<void>> {
+  const noted = await getSyncMeta(db, SIZES_NOTED_KEY);
+  if (!noted) return async () => {};
+  const readSizes = () =>
+    db.getAllAsync<{ id: string; size: number }>("SELECT id, font_size AS size FROM books");
+  // A damaged table must not cost the restore. All sizes are then asked for.
+  const sizes = await readSizes().catch(() => null);
+  if (!sizes) return async () => {};
+  const before = new Map(sizes.map(({ id, size }) => [id, size]));
+  return async () => {
+    const changed = (await readSizes()).filter(({ id, size }) => before.get(id) !== size);
+    const unnoted = new Set([...readUnnoted(noted), ...changed.map(({ id }) => id)]);
+    await setSyncMeta(db, SIZES_NOTED_KEY, unnoted.size > 0 ? JSON.stringify([...unnoted]) : "1");
+  };
+}
+
+/** The value of `SIZES_NOTED_KEY` is 1, or after a restore the ids of the books still to be noted. */
+const readUnnoted = (noted: string): string[] => (noted === "1" ? [] : JSON.parse(noted));
+
 /** Whether a size was chosen here after `at` that the cloud has yet to hear. */
 export const hasNewSize = async (db: WrappedUserDb, at = ""): Promise<boolean> =>
   (await readBooks(db, "value > ?", [at])).length > 0;
@@ -119,14 +143,16 @@ export async function settleLetterSizes(
 
   // Of what an older build or a backup brought, or a cloud that is an older copy by now, nothing
   // tells which size is the later one. So once, what is here stays, if it is no older.
-  const isFirst = !(await getSyncMeta(db, SIZES_NOTED_KEY));
+  const noted = await getSyncMeta(db, SIZES_NOTED_KEY);
+  const unnoted = new Set(noted ? readUnnoted(noted) : []);
+  const isFirst = (id: string) => !noted || unnoted.has(id);
   let isNoted = true;
   const sent = new Set(toSend);
   const unsure = await readUnsure(db);
   const mayDiffer = ({ id, chosenAt }: SizedBook) =>
-    isFirst || unsure.has(id) || (hasNews && (chosenAt || sent.has(id)));
+    isFirst(id) || unsure.has(id) || (hasNews && (chosenAt || sent.has(id)));
   const asked =
-    isFirst || hasNews || unsure.size > 0 ? (await readBooks(db)).filter(mayDiffer) : [];
+    noted !== "1" || hasNews || unsure.size > 0 ? (await readBooks(db)).filter(mayDiffer) : [];
   for (let i = 0; i < asked.length; i += PAGE_SIZE) {
     const books = new Map(asked.slice(i, i + PAGE_SIZE).map((book) => [book.id, book]));
     const { rows } = await turso.execute({
@@ -143,7 +169,7 @@ export async function settleLetterSizes(
       if (unsure.has(id) && theirs >= updatedAt && !isLate) sure.add(id);
       if (theirs > updatedAt) newer.push(id);
       else if (chosenAt || theirSize === size || isLate) continue;
-      else if (isFirst && !unsure.has(id))
+      else if (isFirst(id) && !unsure.has(id))
         isNoted =
           (await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()))) &&
           isNoted;
@@ -167,7 +193,7 @@ export async function settleLetterSizes(
     const forget = "DELETE FROM sync_meta WHERE key = ?";
     for (const id of sure) await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id]));
   }
-  if (isFirst && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
+  if (noted !== "1" && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
   const chosen = new Map<string, string>();
   for (const { id, chosenAt } of await readBooks(db, "value IS NOT NULL")) {
