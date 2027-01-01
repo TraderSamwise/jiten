@@ -74,6 +74,19 @@ describe("the rules", () => {
     ["二世", "帯同居", true],
     ["二世", "帯刀を", false],
     ["一種", "目に見えない", false],
+    ["４時", "限が休み", true],
+    ["五時", "限りで帰る", false],
+    ["二方", "面のまん中", true],
+    ["一方", "面白い話", false],
+    ["一種", "族による", true],
+    ["二大", "将は", true],
+    ["二大", "将軍", false],
+    ["一方", "面積は", false],
+    ["一方", "面々は", false],
+    ["一方", "面と向かって", false],
+    ["一大", "将棋ブーム", false],
+    ["三大", "将校", false],
+    ["三方", "面へ", true],
     ["二世", "代表", false],
     ["十分", "野外で", false],
   ])("%s before %s cuts a word: %s", (span, behind, cuts) => {
@@ -110,6 +123,10 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "二[に]世帯[せたい]が住[す]む。",
     "何[なん]部屋[へや]ありますか。",
     "数[すう]世帯[せたい]が住[す]む。",
+    "四[よ]時限[じげん]は休[やす]みだ。",
+    "二[に]方面[ほうめん]のまん中[なか]",
+    "一[いち]種族[しゅぞく]による",
+    "一方[いっぽう]面白[おもしろ]い話[はなし]だ。",
   ])("the page reads %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
     const found = await resolveFuriganaBatch(
