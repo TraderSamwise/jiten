@@ -103,12 +103,11 @@ export function ClozeDrill({
 
       <View className="mt-4 flex-row items-center gap-2">
         <TextInput
-          className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground"
+          className="flex-1 rounded-lg bg-secondary/50 px-3 py-2 text-base text-foreground placeholder:text-muted-foreground"
           value={typed}
           onChangeText={setTyped}
           placeholder="the missing keyword"
           accessibilityLabel="The missing keyword"
-          placeholderTextColor="#999"
           autoCapitalize="none"
           autoCorrect={false}
           editable={verdict === "waiting"}
@@ -133,7 +132,7 @@ export function ClozeDrill({
       </View>
 
       {verdict === "right" ? (
-        <Text className="mt-3 text-center text-sm text-green-600">{shown}</Text>
+        <Text className="mt-3 text-center text-sm text-success">{shown}</Text>
       ) : null}
 
       {verdict === "wrong" ? (

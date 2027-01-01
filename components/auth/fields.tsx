@@ -12,12 +12,11 @@ function Field({ label, className, ...props }: FieldProps) {
   return (
     <TextInput
       className={cn(
-        "h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3",
+        "h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 placeholder:text-muted-foreground",
         className,
       )}
       placeholder={label}
       accessibilityLabel={label}
-      placeholderTextColor="#9ca3af"
       {...props}
     />
   );

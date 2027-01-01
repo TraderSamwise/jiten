@@ -231,7 +231,7 @@ export default function LibraryScreen() {
         actions.push({
           label: "Save",
           icon: Bookmark,
-          color: "#3b82f6",
+          color: "#2563eb",
           onPress: () => handleSave(item.id),
         });
       }
@@ -249,7 +249,7 @@ export default function LibraryScreen() {
       actions.push({
         label: "Delete",
         icon: Trash2,
-        color: "#ef4444",
+        color: "#dc2626",
         onPress: () => handleDelete(item.id),
       });
 

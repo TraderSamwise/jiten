@@ -213,11 +213,11 @@ function EntryRow({
         }
       >
         {result.correct && !result.assisted ? (
-          <Check size={14} className="text-green-500" />
+          <Check size={14} className="text-success" />
         ) : result.correct && result.assisted ? (
-          <Check size={14} className="text-yellow-500" />
+          <Check size={14} className="text-warning" />
         ) : (
-          <X size={14} className="text-red-500" />
+          <X size={14} className="text-destructive" />
         )}
       </View>
       <View className="flex-1">
@@ -229,7 +229,7 @@ function EntryRow({
           <Text className="text-sm text-muted-foreground">#{result.entryId}</Text>
         )}
         {!result.correct && result.lastTypedAnswer && (
-          <Text className="text-xs text-red-400 ml-5">typed: {result.lastTypedAnswer}</Text>
+          <Text className="text-xs text-destructive ml-5">typed: {result.lastTypedAnswer}</Text>
         )}
       </View>
       {result.avgResponseMs != null && (

@@ -46,7 +46,7 @@ export function GameOverScreen({
         <Text className="text-5xl font-bold text-primary">{state.score}</Text>
         <Text className="text-sm text-muted-foreground mt-1">points</Text>
         {isNewHighScore && (
-          <Text className="text-base font-bold text-yellow-400 mt-2">New High Score!</Text>
+          <Text className="text-base font-bold text-warning mt-2">New High Score!</Text>
         )}
         {previousBest != null && !isNewHighScore && (
           <Text className="text-sm text-muted-foreground mt-1">
@@ -69,7 +69,7 @@ export function GameOverScreen({
         </View>
         <View className="flex-row justify-between">
           <Text className="text-base text-muted-foreground">Best combo</Text>
-          <Text className="text-base font-semibold text-yellow-400">x{state.maxCombo + 1}</Text>
+          <Text className="text-base font-semibold text-warning">x{state.maxCombo + 1}</Text>
         </View>
         <View className="flex-row justify-between">
           <Text className="text-base text-muted-foreground">Accuracy</Text>

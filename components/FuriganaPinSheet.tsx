@@ -1,8 +1,9 @@
 import React from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, Trash2, X } from "@/lib/icons";
 import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react-native";
@@ -84,7 +85,7 @@ export function FuriganaPinSheet({
                   {run}
                 </Text>
               </View>
-              <Pressable onPress={onClose} hitSlop={8} className="p-1">
+              <Pressable onPress={onClose} hitSlop={8} className="p-1" accessibilityLabel="Close">
                 <X size={18} className="text-muted-foreground" />
               </Pressable>
             </View>
@@ -116,6 +117,7 @@ export function FuriganaPinSheet({
                   <Pressable
                     key={candidate.reading}
                     onPress={() => onChoose(candidate.reading)}
+                    selected={isActive}
                     className={`flex-row items-center gap-3 border-b border-border/50 px-4 py-3 ${
                       isActive ? "bg-primary/10" : ""
                     }`}
@@ -146,6 +148,7 @@ export function FuriganaPinSheet({
           <View className="border-t border-border">
             <Pressable
               onPress={() => onChoose("")}
+              selected={pinnedReading === ""}
               className={`flex-row items-center gap-3 px-4 py-3 ${
                 pinnedReading === "" ? "bg-primary/10" : ""
               }`}

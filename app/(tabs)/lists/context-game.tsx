@@ -704,9 +704,9 @@ function ContextGameScreen() {
           <View className="flex-row items-center justify-between px-4 py-2">
             {total > 0 ? (
               <View className="flex-row items-center gap-1.5">
-                <Text className="text-sm font-medium text-green-500">{correctCount}</Text>
+                <Text className="text-sm font-medium text-success">{correctCount}</Text>
                 {assistedCount > 0 && (
-                  <Text className="text-sm font-medium text-yellow-500">+{assistedCount}</Text>
+                  <Text className="text-sm font-medium text-warning">+{assistedCount}</Text>
                 )}
                 <Text className="text-sm text-muted-foreground">/{total}</Text>
               </View>
@@ -854,7 +854,7 @@ function ContextGameScreen() {
           >
             <TextInput
               ref={inputRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg"
+              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg placeholder:text-muted-foreground"
               value={currentAnswer ? currentAnswer.typedRomaji : typedRomaji}
               onChangeText={handleInput}
               editable={!answeredThisRound && !!round}
@@ -869,7 +869,6 @@ function ContextGameScreen() {
               autoComplete="off"
               placeholder="Type the reading..."
               accessibilityLabel="Reading"
-              placeholderTextColor="#999"
             />
             {typedKana.length > 0 && !answeredThisRound && (
               <Text className="text-sm text-muted-foreground mt-2 text-center">{typedKana}</Text>
@@ -887,22 +886,22 @@ function ContextGameScreen() {
               {total} sentences in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
-              <Text className="text-2xl font-semibold text-green-500">{correctCount}</Text>
+              <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
               {assistedCount > 0 && (
-                <Text className="text-2xl font-semibold text-yellow-500">+{assistedCount}</Text>
+                <Text className="text-2xl font-semibold text-warning">+{assistedCount}</Text>
               )}
               <Text className="text-2xl font-semibold text-muted-foreground">/{total}</Text>
             </View>
             <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-green-500">{correctCount} correct</Text>
+              <Text className="text-sm text-success">{correctCount} correct</Text>
               {assistedCount > 0 && (
-                <Text className="text-sm text-yellow-500">{assistedCount} assisted</Text>
+                <Text className="text-sm text-warning">{assistedCount} assisted</Text>
               )}
-              <Text className="text-sm text-red-400">{incorrectCount} wrong</Text>
+              <Text className="text-sm text-destructive">{incorrectCount} wrong</Text>
             </View>
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
             {sentences.error && (
-              <Text className="text-sm text-yellow-500 text-center mt-2">
+              <Text className="text-sm text-warning text-center mt-2">
                 Some sentences couldn&apos;t be generated: {sentences.error}
               </Text>
             )}

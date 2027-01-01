@@ -124,6 +124,8 @@ describe("a book given to the page whole, with its own ruby", () => {
     // What is left is the last page, and what it holds but does not show.
     expect(charOffset / loadedEndChar).toBeGreaterThan(0.9);
     expect(label()).toBe(`${((charOffset / loadedEndChar) * 100).toFixed(1)}%`);
+    const name = document.getElementById("page-num")!.getAttribute("aria-label");
+    expect(name).toBe(`${label()}, go to another place`);
   });
 
   it("is sent again at a place and a font size, and measures what it was sent", async () => {

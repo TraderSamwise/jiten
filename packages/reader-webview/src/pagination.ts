@@ -430,6 +430,7 @@ function updatePageInfo(): void {
   const globalChar = state.sliceCharOffset + firstChar;
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
+  state.pageNumEl!.setAttribute("aria-label", pct + "%, go to another place");
   state.btnNext!.disabled = isAtLastOffset();
   state.btnPrev!.disabled = state.currentPage <= 1;
 }

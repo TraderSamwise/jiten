@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { Switch, View } from "react-native";
-import { Text } from "@/components/ui/text";
+import { View } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
@@ -95,19 +95,25 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       }
     >
       {/* Select All */}
-      <View className="mt-3 flex-row items-center justify-between py-2">
-        <Text className="text-sm font-medium text-foreground">Select All</Text>
-        <Switch value={allDataSelected} onValueChange={toggleAll} />
-      </View>
+      <SwitchRow
+        label="Select All"
+        value={allDataSelected}
+        onValueChange={toggleAll}
+        className="mt-3 py-2"
+        labelClassName="font-medium"
+      />
 
       <Separator className="my-1" />
 
       {/* Data categories */}
       {shownKeys.map((key) => (
-        <View key={key} className="flex-row items-center justify-between py-2">
-          <Text className="text-sm text-foreground">{DATA_CATEGORIES[key].label}</Text>
-          <Switch value={selected.has(key)} onValueChange={() => toggleCategory(key)} />
-        </View>
+        <SwitchRow
+          key={key}
+          label={DATA_CATEGORIES[key].label}
+          value={selected.has(key)}
+          onValueChange={() => toggleCategory(key)}
+          className="py-2"
+        />
       ))}
     </Dialog>
   );

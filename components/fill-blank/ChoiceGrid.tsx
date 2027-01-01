@@ -20,8 +20,8 @@ function choiceClass(state: "idle" | "correct" | "wrong" | "missed"): string {
 }
 
 function textClass(state: "idle" | "correct" | "wrong" | "missed"): string {
-  if (state === "correct" || state === "missed") return "text-green-500";
-  if (state === "wrong") return "text-red-500";
+  if (state === "correct" || state === "missed") return "text-success";
+  if (state === "wrong") return "text-destructive";
   return "text-foreground";
 }
 
