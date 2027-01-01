@@ -106,7 +106,7 @@ const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/
  * a rare adjective beside them, 面倒い めんどい and 夏い, or are mostly of another, 難い にくい.
  */
 const TOO_STEM =
-  /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑愛謎美全今小旧初懐紅朱緋丹]|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
+  /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑謎美全今小旧初懐紅朱緋丹]|(?<!可)愛|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;

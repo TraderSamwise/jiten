@@ -106,6 +106,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["意味|深すぎる。", "意味深", "いみしん"],
     ["昨日|暑すぎて寝た。", "暑すぎて", "あつい"],
     ["来|ざるを得ない。", "ざるを得ない", "ざるをえない"],
+    ["驚か|ざるを得ず。", "驚かざる", "おどろく"],
+    ["|可愛すぎる。", "可愛すぎる", "かわいい"],
     ["答え|ちゃんと書いた。", "ちゃんと", "ちゃんと"],
   ])("a tap at %s", async (marked, matched, kana) => {
     const [found] = await autoLookupWithOffset(

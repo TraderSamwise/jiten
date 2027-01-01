@@ -535,13 +535,13 @@ export function endsInsideChan(span: string, behind: string): boolean {
 /** 悪 before すぎる, and no verb as in 食べすぎる. */
 export const BEFORE_TOO_MUCH = /^\p{Script=Han}+?(?:すぎ|過ぎ)/u;
 
-/** 笑わざるを得ない is 笑わ and the phrase ざるを得ない. */
-export const BEFORE_ZARU_WO_ENAI = /^ざるを[得え]/;
+/** 笑わざるを得ない is 笑わ and the phrase ざるを得ない. ざるを得ず is listed as none. */
+export const BEFORE_ZARU_WO_ENAI = /^ざるを[得え](?!ず)/;
 export function takesFromZaruWoEnai(text: string, start: number, end: number): boolean {
   return (
     end - start > 2 &&
     /(?<!^せ)ざる$/.test(text.slice(start, end)) &&
-    /^を[得え]/.test(text.slice(end))
+    /^を[得え](?!ず)/.test(text.slice(end))
   );
 }
 
