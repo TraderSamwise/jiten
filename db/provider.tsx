@@ -11,6 +11,7 @@ import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
   isDictReady,
+  wasDictOutdated,
   isAudioReady,
   hasInstalledAudioDb,
   isDictFull,
@@ -121,6 +122,8 @@ interface DatabaseContextType {
   };
   isReady: boolean;
   isDownloaded: boolean;
+  /** Nothing is open, since the dictionary that was here is too old for this version of the app. */
+  isDictOutdated: boolean;
   downloadStatus: DownloadStatus;
   backgroundStatus: BackgroundDownloadItem[];
   startDownload: () => Promise<void>;
@@ -149,6 +152,7 @@ const DatabaseContext = createContext<DatabaseContextType>({
   },
   isReady: false,
   isDownloaded: false,
+  isDictOutdated: false,
   downloadStatus: { state: "checking" },
   backgroundStatus: [],
   startDownload: async () => {},
@@ -343,7 +347,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
-  const isOutdated = useRef(false);
+  const [isDictOutdated, setIsDictOutdated] = useState(false);
   /** Beside the stored note, which a phone without any room may refuse. */
   const toldOfNoRoom = useRef(false);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -824,7 +828,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       show({
         state: "needs-download",
         manifest: m,
-        isOutdated: isOutdated.current,
       });
     } catch (err) {
       // A newer request has yet to answer, or one that came through already did.
@@ -853,7 +856,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Only here must the user wait for the network: there is nothing this version can open.
       if (action.type === "full-download") {
-        if (installed != null) isOutdated.current = true;
+        // The note may be missing on a full device, and the version is there at the first start only.
+        if (installed != null || (await wasDictOutdated())) setIsDictOutdated(true);
         await offerFirstDownload();
         return;
       }
@@ -1147,9 +1151,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
-      const isFirst = !dictDbRef.current && !isOutdated.current;
-      await (isFirst ? asFirstDownload(download) : download);
+      await (dictDbRef.current ? download : asFirstDownload(download));
       isStored = true;
+      setIsDictOutdated(false);
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
       // Whoever came back meanwhile opens the new file, and says when it is ready.
@@ -1236,6 +1240,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         optionalDataSource,
         isReady,
         isDownloaded,
+        isDictOutdated,
         downloadStatus,
         backgroundStatus,
         startDownload,

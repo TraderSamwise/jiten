@@ -21,7 +21,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
-import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -31,11 +31,11 @@ import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 import { webAddress } from "@/lib/web-address";
 
-const STALE_DAYS = 30;
-
 /** Not the texts, which are long, and which only the reader needs. */
 const BOOK_COLUMNS = `id, title, author, aozora_id, source_id, source, char_offset, total_chars,
   font_size, created_at, updated_at, last_read_at, source_url, image_url, saved, read_complete`;
+
+const RECENT = "Recent";
 
 function parseBookRow(row: any): Book {
   return {
@@ -90,13 +90,13 @@ export default function LibraryScreen() {
     }
   }, [userDb, lastSyncAt]);
 
-  // Auto-cleanup stale unsaved items on focus
+  // Each new one makes room for itself, but a sync can bring any number that others took out.
   useFocusEffect(
     useCallback(() => {
       if (!userDb) return;
-      const cutoff = new Date(Date.now() - STALE_DAYS * 86400000).toISOString();
-      dropStaleUnsaved(userDb, cutoff);
-      loadBooks();
+      capRemoved(userDb)
+        .catch((err) => console.warn("[Reader] Could not make room among the recent ones:", err))
+        .then(loadBooks);
     }, [userDb, loadBooks]),
   );
 
@@ -217,7 +217,7 @@ export default function LibraryScreen() {
       return [{ title: "", data: savedItems }];
     }
     const result: { title: string; data: Book[] }[] = [];
-    result.push({ title: "Recent", data: recentItems });
+    result.push({ title: RECENT, data: recentItems });
     if (savedItems.length > 0) result.push({ title: "Saved", data: savedItems });
     return result;
   }, [hasRecent, recentItems, savedItems]);
@@ -334,6 +334,12 @@ export default function LibraryScreen() {
           section.title ? (
             <View className="px-4 pt-4 pb-1 bg-background">
               <Text className="text-sm font-semibold text-muted-foreground">{section.title}</Text>
+              {section.title === RECENT && (
+                <Text className="mt-1 text-xs text-muted-foreground">
+                  The ten last used are kept. To keep one for good, open it and tap the download
+                  arrow at the top (Save to library).
+                </Text>
+              )}
             </View>
           ) : null
         }

@@ -47,7 +47,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
-import { NEAR, shownText, textAround } from "./person-names";
+import { NEAR, shownText, textAround, textWithSpaces } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
@@ -423,7 +423,7 @@ export function useJapaneseReader({
   /** The slice last sent. Reports about any other are ignored; all are while this is null. */
   const sliceRef = useRef<PageSlice | null>(null);
   /** What a book that is on the page whole shows, made once a name asks for it. */
-  const wholeTextRef = useRef<{ html: string; shown: string } | null>(null);
+  const wholeTextRef = useRef<{ html: string; shown: string; places: number } | null>(null);
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
@@ -1705,10 +1705,13 @@ export function useJapaneseReader({
     // A book with ruby of its own is on the page whole.
     if (!model) {
       if (wholeTextRef.current?.html !== slice.html)
-        wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
-      const { shown } = wholeTextRef.current;
-      // Spaces and line breaks count in a place, and are not in this text.
-      return textAround(shown, line, (place / totalCharsRef.current) * shown.length);
+        wholeTextRef.current = {
+          html: slice.html,
+          shown: shownText(slice.html),
+          places: textWithSpaces(slice.html).length,
+        };
+      const { shown, places } = wholeTextRef.current;
+      return textAround(shown, line, (place / places) * shown.length);
     }
     const from = Math.max(0, place - line.length - NEAR);
     const { text, charOffset } = sliceContent(model, from, place + line.length + NEAR - from);

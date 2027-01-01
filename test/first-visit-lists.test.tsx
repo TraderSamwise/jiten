@@ -4,8 +4,7 @@
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
-import { useDatabase } from "@/db/provider";
+import { databases, closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useListsStore } from "@/stores/lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
@@ -36,7 +35,7 @@ beforeEach(async () => {
   userDb = await openDatabases();
   await userDb.runAsync("DELETE FROM lists");
   words = undefined;
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
     if (/kanji_characters WHERE grade/.test(sql)) return [];
@@ -109,7 +108,7 @@ it("says that a link's list is being prepared, and not that it does not exist", 
 });
 
 it("says that there are no lists once that is certain", async () => {
-  (useDatabase() as any).dictDb.getAllAsync = async () => [];
+  databases().dictDb.getAllAsync = async () => [];
   await openPage(<ListsScreen />);
   await settle(100);
   expect(text()).toContain("No lists yet");
@@ -234,7 +233,7 @@ it("makes them anew after Delete Data, on a page that stayed open and on one of 
 });
 
 it("looks again if they are deleted while they are being made", async () => {
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) =>
     /kanji_characters WHERE jlpt_level/.test(sql) && params![0] === 5
@@ -252,7 +251,7 @@ it("looks again if they are deleted while they are being made", async () => {
 });
 
 it("makes every list if they are deleted when some of a kind have been read", async () => {
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));

@@ -76,11 +76,12 @@ async function comeBackAt(time: string) {
   fireEvent(document, new Event("visibilitychange"));
   await settle();
 }
-/** The due cards that the session has at its top, or what it says instead. */
+/** What the session counts at its top, or what it says instead. */
 async function startSession() {
   closePage();
   await openPage(<StudyScreen />, { listId: "l" });
-  return document.body.textContent!.match(/0 \/ \d+|Nothing to study!/)?.[0];
+  const text = document.body.textContent!.replaceAll("\u00a0", " ");
+  return text.match(/0 \/ \d+ (due|new)( · 0 \/ \d+ new)?|Nothing to study!/)?.[0];
 }
 
 describe("the Study button of a list in the simple mode", () => {
@@ -88,29 +89,29 @@ describe("the Study button of a list in the simple mode", () => {
   const later = graduated("2026-05-20T12:00:00");
 
   it.each([
-    ["all that are due", null, [overdue, overdue, overdue, LEARNING], "Study (4 due)", "0 / 4"],
+    ["all that are due", null, [overdue, overdue, overdue, LEARNING], "Study (4 due)", "0 / 4 due"],
     [
       "the new words that come after them",
       1,
       [overdue, later],
       "Study (1 due, 1 new)", // of two that are left
-      "0 / 1",
+      "0 / 1 due · 0 / 1 new",
     ],
     [
       "of those in learning only as many as the session takes",
       1,
       [LEARNING, LEARNING, LEARNING, LEARNING],
       "Study (3 due)",
-      "0 / 3",
+      "0 / 3 due",
     ],
     [
       "those due tonight, without the one finished this morning",
       null,
       [graduated("2026-05-15T02:30:00"), graduated("2026-05-14T23:00:00", 0.6), later, later],
       "Study (1 due)",
-      "0 / 1",
+      "0 / 1 due",
     ],
-    ["only new words", 3, [later], "Study (3 new)", "0 / 0"],
+    ["only new words", 3, [later], "Study (3 new)", "0 / 3 new"],
     ["nothing", null, [later, later, later, later], "Study", "Nothing to study!"],
   ])("counts %s", async (_, perSession, cards, text, top) => {
     await makeList("simple_srs", perSession, cards);
@@ -124,7 +125,7 @@ describe("the Study button of a list in the simple mode", () => {
     await db.runAsync("UPDATE list_entries SET deleted_at = 'x' WHERE entry_id = 1");
     await openList();
     expect(label()).toBe("Study (1 due)");
-    expect(await startSession()).toBe("0 / 1");
+    expect(await startSession()).toBe("0 / 1 due");
   });
 
   it("counts again on a new study day, and for another limit of new words", async () => {
@@ -171,7 +172,7 @@ describe("the Lists page", () => {
       // Told once, with the name.
       const box = screen.getByText("3 due").parentElement!; // the phones do not hide a text
       expect(box.getAttribute("aria-hidden")).toBe("true");
-      expect(await startSession()).toBe("0 / 3");
+      expect(await startSession()).toBe("0 / 3 due");
     },
   );
 

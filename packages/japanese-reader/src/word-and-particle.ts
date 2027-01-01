@@ -1,5 +1,6 @@
 import { cutsNumberedWord, endsInsideDivision, joinsSumAndSuru } from "./counts";
 import { BEFORE_SEN } from "./negative-n";
+import { goesPastNoun } from "./noun-before-particle";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -20,6 +21,8 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "はどう がどう そうと どうなん こうなん",
     // And ん for ない, それはいかん and そんなことはせんと.
     "はいかん はせん せんと",
+    // 寝とったんか and 写真をとったんだ, and no 突端.
+    "とったん",
     "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
@@ -79,7 +82,7 @@ const WHAT_HOUR_IS_IT = new RegExp(
 const IS_ASKED = /^何時か(?:$|[。、」』]|を|が(?!来)|と(?:聞|訊|尋|き))/;
 const NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)(?:は|って)?、?$/;
 const IS_ASKED_OF_NOW =
-  /^何時か(?:な(?!い|く|っ(?!て[思言見聞]))|しら|も?(?:分か|わか|判|知)|気にな|確認|調べ)/;
+  /^何時か(?:な(?!い|く|っ(?!て[思言見聞]))|しら|も?(?:分か|わか|判|知)|気にな|確認|調べ|教えて(?![あや]))/;
 const RIGHT_NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)が?$/;
 
 /** Whether `text` asks the hour with 何時 and some kana that the dictionary has as いつごろ and いつか. */
@@ -548,6 +551,7 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     takesFromZaruWoEnai(text, start, end) ||
     endsInsideChan(text.slice(start, end), text.slice(end)) ||
     cutsNumberedWord(text.slice(start, end), text.slice(end)) ||
+    goesPastNoun(text.slice(start, end), text.slice(end), () => text.slice(0, start)) ||
     // 顔 in 何時か|お分かりですか, 川 in 何時か|わからへん.
     (text.slice(0, start).endsWith("何時") && /^か[おごわ]/.test(text.slice(start, end))) ||
     endsInsideDivision(text.slice(start, end), text.slice(end)) ||

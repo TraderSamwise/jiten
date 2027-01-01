@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
+import { FullScreenGate, OpeningJiten } from "@/components/FullScreenGate";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -13,31 +14,6 @@ import {
   wasEditRefused,
 } from "@/db/web-lock";
 import { getVersionString, getVersionCode } from "@/lib/version";
-
-/** On web, gate screens render inside the 960px container but need to
- *  break out to fill the full viewport (no navbar backdrop is mounted). */
-function FullScreenGate({ children }: { children: React.ReactNode }) {
-  if (Platform.OS !== "web") {
-    return <View className="flex-1 items-center justify-center bg-background">{children}</View>;
-  }
-  return (
-    <View
-      style={{
-        position: "fixed" as any,
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        display: "flex" as any,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-      className="bg-background"
-    >
-      {children}
-    </View>
-  );
-}
 
 /** Another visible window has the databases, so this one waits to be told. */
 function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
@@ -96,11 +72,18 @@ function DownloadProgress({ progress }: { progress: number }) {
   );
 }
 
-export function DictDownloadGate({ children }: { children: React.ReactNode }) {
+interface DictDownloadGateProps {
+  /** False while `children` is only what stands in the place of the pages. */
+  arePagesReady?: boolean;
+  children: React.ReactNode;
+}
+
+export function DictDownloadGate({ arePagesReady = true, children }: DictDownloadGateProps) {
   const {
     dictDb,
     isReady,
     isDownloaded,
+    isDictOutdated,
     downloadStatus,
     startDownload,
     retryManifest,
@@ -113,8 +96,8 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
   );
 
   // On web, keep the gate overlay visible for one extra frame after the DB is ready
-  // so children (tabs) can mount underneath without a flash of empty black screen.
-  const ready = isReady && isDownloaded && !!dictDb;
+  // so the pages (tabs) can mount underneath without a flash of empty black screen.
+  const ready = isReady && isDownloaded && !!dictDb && arePagesReady;
   const [gateVisible, setGateVisible] = useState(true);
   useEffect(() => {
     if (!ready) {
@@ -128,25 +111,13 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
   if (elsewhere) return <OpenElsewhere onUseHere={takeDatabaseHere} />;
 
-  if (!isReady) {
-    return (
-      <FullScreenGate>
-        <ActivityIndicator size="large" />
-        <Text className="mt-4 text-muted-foreground">Loading dictionary...</Text>
-      </FullScreenGate>
-    );
-  }
+  if (!isReady) return <OpeningJiten />;
 
   if (isDownloaded && dictDb) {
     return (
       <>
         {children}
-        {Platform.OS === "web" && gateVisible && (
-          <FullScreenGate>
-            <ActivityIndicator size="large" />
-            <Text className="mt-4 text-muted-foreground">Preparing dictionary...</Text>
-          </FullScreenGate>
-        )}
+        {Platform.OS === "web" && gateVisible && <OpeningJiten />}
       </>
     );
   }
@@ -171,6 +142,12 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         <Text className="text-sm text-muted-foreground text-center mb-6">
           Japanese dictionary, reader, and flashcards
         </Text>
+        {isDictOutdated && (
+          <Text className="text-sm text-foreground text-center mb-4">
+            This version of Jiten needs a newer dictionary than the one on this device. Your lists,
+            books and progress are kept.
+          </Text>
+        )}
 
         {downloadStatus.state === "checking" && (
           <>
@@ -183,11 +160,11 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
         {downloadStatus.state === "needs-download" && (
           <>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              {downloadStatus.isOutdated
-                ? "This version of Jiten needs a newer dictionary than the one on this device. Your lists, books and reviews are kept."
-                : "The dictionary database needs to be downloaded before you can search."}
-            </Text>
+            {!isDictOutdated && (
+              <Text className="text-sm text-muted-foreground text-center mb-4">
+                The dictionary database needs to be downloaded before you can search.
+              </Text>
+            )}
             <Button
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}

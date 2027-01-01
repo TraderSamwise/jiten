@@ -1036,6 +1036,8 @@ describe("a row that cannot simply be written", () => {
     const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
     await setMeta(a, COMPARED_VERSION_KEY, String(value));
     await setMeta(a, "last_seen_push_version", String(value));
+    server.exec("INSERT INTO sync_meta VALUES ('pushes_of:a', 0)");
+    await setMeta(a, "mark_in_cloud", "pushes_of:a 0");
     await a.db.runAsync("UPDATE confusion_pairs SET updated_at = ?", [now()]);
     await syncOn(a);
     expect(onServer("SELECT id FROM confusion_pairs")).toHaveLength(2);

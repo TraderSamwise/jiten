@@ -1,4 +1,6 @@
 import { answersOf, cardsIn, EVERY_LIST, isWordIn, singleList } from "./list-scope";
+import { readOrderProgress } from "./study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
@@ -259,15 +261,11 @@ export async function getCardStateDistribution(
   const total = totalEntries?.cnt ?? 0;
 
   if (flashcardMode === "add_order") {
-    const listRow = await userDb.getFirstAsync<{ studyPosition: number }>(
-      `SELECT study_position as studyPosition FROM lists WHERE id = ? AND deleted_at IS NULL`,
-      [listId],
-    );
-    const learned = Math.min(Math.max(listRow?.studyPosition ?? 0, 0), total);
+    const { left } = await readOrderProgress(getUserDrizzle(userDb), listId);
     return {
-      newCount: Math.max(0, total - learned),
+      newCount: left,
       learning: 0,
-      review: learned,
+      review: total - left,
       relearning: 0,
       total,
     };
