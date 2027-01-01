@@ -1,19 +1,37 @@
 /**
- * Loads the exported bundles of the website and of the phones as the app does, page by page, and
- * fails if a module reads something of another one before that has a value. It happens where
- * modules import each other and use at once what they import. A browser throws then, and the
- * website stays blank. Hermes and Vitest give `undefined` without a word.
+ * Loads the exported bundles of the website and of the phones, once for each page, as if that were
+ * the first to be opened. It fails if anything throws meanwhile, and if a module reads something
+ * of another one before that has a value. That happens where modules import each other and use at
+ * once what they import. A browser throws then, and the website stays blank. Hermes and Vitest
+ * give `undefined` without a word.
  *
  *   expo export -p web -p ios --no-minify --no-bytecode --output-dir <dir>
  *   node scripts/check-bundle-start.mjs <dir>
  *
- * What a phone has of its own, or a browser, are stand-ins. Packages that need more throw as they
- * load and get one too, so only what the app's pages throw counts.
+ * What a phone has of its own, or a browser, are stand-ins. Not seen: what only Android does, what
+ * loads later (the web workers, a dynamic import), and on phones a function that reads early for
+ * the very module that is loading, which the website's bundle shows.
  */
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { JSDOM, VirtualConsole } from "jsdom";
+
+/** Packages that refuse to load without their native part. Nothing else may throw. */
+const NEEDS_PHONE = [
+  /^\[Worklets\] Native part of Worklets/,
+  /^\[Reanimated\] Native part of Reanimated/,
+  /^OPSqlite native object is not available/,
+];
+
+/** Where a stand-in is not enough: the settings of the app are read as it loads. */
+const MODULES = {
+  ExponentConstants: { manifest: "{}" },
+  // Without these the app goes by the settings above.
+  EXDevLauncher: null,
+  EXUpdates: null,
+  ExpoUpdates: null,
+};
 
 const LAYOUTS = ["./_layout.tsx", "./(tabs)/_layout.tsx"];
 
@@ -57,13 +75,20 @@ function phone() {
     performance: { now: () => Date.now(), mark() {}, measure() {} },
     nativePerformanceNow: () => Date.now(),
     nativeLoggingHook() {},
-    __turboModuleProxy: standIn,
-    nativeModuleProxy: new Proxy({}, { get: (_, name) => standIn(String(name)) }),
+    __turboModuleProxy: (name) => (name in MODULES ? MODULES[name] : standIn(name)),
+    nativeModuleProxy: new Proxy(
+      {},
+      { get: (_, name) => (name in MODULES ? MODULES[name] : standIn(String(name))) },
+    ),
     nativeFabricUIManager: standIn("fabric"),
+    RN$registerCallableModule() {},
     RN$Bridgeless: true,
     expo: {
       ...{ EventEmitter, NativeModule: Native, SharedObject: Native, SharedRef: Native },
-      modules: new Proxy({}, { get: (_, name) => standIn(`expo.${String(name)}`) }),
+      modules: new Proxy(
+        {},
+        { get: (_, name) => (name in MODULES ? MODULES[name] : standIn(`expo.${String(name)}`)) },
+      ),
       uuidv4: () => "0",
       uuidv5: () => "0",
       getViewConfig: () => ({ validAttributes: {}, directEventTypes: {} }),
@@ -73,15 +98,16 @@ function phone() {
   for (const timer of ["clearTimeout", "clearInterval", "clearImmediate"])
     context[timer] = () => {};
   context.queueMicrotask = () => {};
-  return { context, run: (code, filename) => vm.runInContext(code, context, { filename }) };
+  return { context, run: (script) => script.runInContext(context) };
 }
 
 function browser() {
-  const { window } = new JSDOM('<!doctype html><div id="root"></div>', {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
     url: "https://jiten.test/",
     runScripts: "outside-only",
     virtualConsole: new VirtualConsole(),
   });
+  const { window } = dom;
   const observer = class {
     observe() {}
     unobserve() {}
@@ -91,7 +117,10 @@ function browser() {
     CSSFontFaceRule: class {},
     ResizeObserver: observer,
     IntersectionObserver: observer,
-    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: () => ({
+      ...{ matches: false, addListener() {}, removeListener() {} },
+      ...{ addEventListener() {}, removeEventListener() {} },
+    }),
     // Only the loading counts here. Nothing is to go on afterwards.
     setTimeout: () => 1,
     setInterval: () => 1,
@@ -99,20 +128,22 @@ function browser() {
     queueMicrotask: () => {},
     fetch: () => new Promise(() => {}),
   });
-  const context = window;
-  return {
-    context,
-    run: (code) => window.eval(code),
-  };
+  return { context: window, run: (script) => script.runInContext(dom.getInternalVMContext()) };
 }
 
 const isTooEarly = (err) => /before initialization/.test(String(err?.message));
 
-/** Runs a bundle with an eye on what its modules read of each other, and then every page. */
-function load(file, { context, run }, inOrder) {
-  const early = new Map();
+/** Runs a bundle with an eye on its modules, and then loads the layouts and this page. */
+function load(script, { context, run }, page) {
+  /** What is wrong, each thing once. */
+  const faults = new Set();
   const loading = [];
-  const names = new Map();
+  const nameOf = (id) => {
+    const names = Object.keys(modules.get(id) ?? {}).slice(0, 4);
+    return `module ${id} {${names.join(", ")}}`;
+  };
+  const modules = new Map();
+  const early = [];
   let pages;
 
   // Metro defines its functions first, and then each module with `__d`.
@@ -126,6 +157,7 @@ function load(file, { context, run }, inOrder) {
         const watched = function (global, require, importDefault, importAll, module, exports, map) {
           loading.push(id);
           const plain = module.exports;
+          modules.set(id, plain);
           let isDone = false;
           const proxy = new Proxy(plain, {
             get(target, key) {
@@ -137,23 +169,22 @@ function load(file, { context, run }, inOrder) {
                 if (!isTooEarly(err)) throw err;
                 error = err;
               }
-              // Metro itself asks for the first two, to tell what kind of module it is.
+              // Metro itself asks for these, to tell what kind of module it is.
               const isMeant = typeof key === "string" && !["__esModule", "$$typeof"].includes(key);
-              const isOwn = loading.at(-1) === id;
-              if (error || (value === undefined && isMeant && !isDone && !isOwn))
-                early.set(`${String(key)} of ${id} read by ${loading.at(-1)}`, {
-                  key: String(key),
-                  of: id,
-                  by: loading.at(-1),
-                });
+              const by = loading.at(-1);
+              if (error || (value === undefined && isMeant && !isDone && by !== id))
+                early.push({ key, of: id, by });
               return value;
             },
           });
           module.exports = proxy;
           try {
             factory.call(this, global, require, importDefault, importAll, module, proxy, map);
+            if (module.exports !== proxy) modules.set(id, module.exports);
           } catch (err) {
-            if (!names.has(id)) names.set(id, String(err?.message).split("\n")[0]);
+            const message = String(err?.message ?? err).split("\n")[0];
+            if (!NEEDS_PHONE.some((known) => known.test(message)))
+              faults.add(`${nameOf(id)} threw: ${message}`);
             const missing = standIn(`module ${id}`);
             module.exports = new Proxy(plain, {
               get: (target, key) => target[key] ?? (key === "__esModule" ? true : missing[key]),
@@ -168,35 +199,25 @@ function load(file, { context, run }, inOrder) {
     },
   });
 
-  run(fs.readFileSync(file, "utf8"), file);
+  run(script);
   if (pages === undefined) throw new Error("There is no module with the pages of the app.");
   const routes = context.__r(pages);
-  const files = routes.keys().filter((name) => /\.tsx$/.test(name) && !LAYOUTS.includes(name));
-  const failed = [];
-  for (const name of [...LAYOUTS, ...inOrder(files)]) {
-    try {
-      if (!routes(name).default) failed.push(`${name} has no page`);
-    } catch (err) {
-      failed.push(`${name}: ${err?.message}`);
-    }
-  }
-  return { early: [...early.values()], failed, pages: LAYOUTS.length + files.length, threw: names };
+  for (const name of page ? [...LAYOUTS, page] : LAYOUTS)
+    if (!routes(name).default) faults.add(`${name} has no page`);
+  for (const { key, of, by } of early)
+    faults.add(`${String(key)} of ${nameOf(of)} is read too early, by ${nameOf(by)}`);
+  return {
+    faults,
+    pages: routes.keys().filter((name) => /\.tsx$/.test(name) && !LAYOUTS.includes(name)),
+  };
 }
 
-/** The names that a module exports, to tell which one it is. */
-function describe(context, id) {
-  try {
-    return `module ${id} {${Object.keys(context.__r(id)).slice(0, 4).join(", ")}}`;
-  } catch {
-    return `module ${id}`;
-  }
+function findBundle(dir, platform) {
+  const folder = path.join(dir, "_expo", "static", "js", platform);
+  const names = fs.readdirSync(folder).filter((name) => /^entry-.*\.js$/.test(name));
+  if (names.length !== 1) throw new Error(`There are ${names.length} bundles in ${folder}, not 1.`);
+  return path.join(folder, names[0]);
 }
-
-const findBundles = (dir, platform) =>
-  fs
-    .readdirSync(path.join(dir, "_expo", "static", "js", platform))
-    .filter((name) => /^entry-.*\.js$/.test(name))
-    .map((name) => path.join(dir, "_expo", "static", "js", platform, name));
 
 const [dir] = process.argv.slice(2);
 if (!dir) throw new Error("Which export? node scripts/check-bundle-start.mjs <dir>");
@@ -205,26 +226,14 @@ for (const [platform, makeWorld] of [
   ["web", browser],
   ["ios", phone],
 ]) {
-  const [file] = findBundles(dir, platform);
-  if (!file) throw new Error(`There is no bundle for ${platform} in ${dir}.`);
-  // A page opened by its address comes before those that are mostly seen first.
-  for (const [order, inOrder] of [
-    ["first to last", (files) => files],
-    ["last to first", (files) => files.toReversed()],
-  ]) {
-    const world = makeWorld();
-    const { early, failed, pages, threw } = load(file, world, inOrder);
-    console.log(
-      `${platform}, ${order}: ${pages} pages, ${failed.length} failed, ${early.length} values read too early, ${threw.size} modules with a stand-in`,
-    );
-    for (const { key, of, by } of early)
-      console.log(
-        `  ${key} of ${describe(world.context, of)}, read by ${describe(world.context, by)}`,
-      );
-    for (const failure of failed) console.log(`  ${failure}`);
-    if (process.env.VERBOSE) for (const [id, why] of threw) console.log(`  (${id}: ${why})`);
-    if (early.length > 0 || failed.length > 0) isFine = false;
-  }
+  const file = findBundle(dir, platform);
+  const script = new vm.Script(fs.readFileSync(file, "utf8"), { filename: file });
+  const { faults, pages } = load(script, makeWorld());
+  for (const page of pages)
+    for (const fault of load(script, makeWorld(), page).faults) faults.add(fault);
+  console.log(`${platform}: ${pages.length} pages opened first, ${faults.size} faults`);
+  for (const fault of faults) console.log(`  ${fault}`);
+  if (faults.size > 0) isFine = false;
 }
 // Something of the app can still wait for an answer.
 process.exit(isFine ? 0 : 1);
