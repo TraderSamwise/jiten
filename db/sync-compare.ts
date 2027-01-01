@@ -158,7 +158,7 @@ const DAY = 10;
 /**
  * The sums of each day, one day after the other through the index by date. To group all rows by
  * their day, SQLite sorts them, and the server reads each row twice. `isWhole()` has to confirm the
- * answer: a date can hold anything, and after one with a NUL in it the search finds no later day.
+ * answer: a date can hold anything, and with a NUL in one the search never gets past it.
  */
 function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }: Condition) {
   // No character comes after that one. A date that is shorter than a day is a group by itself.
@@ -166,22 +166,19 @@ function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }
   const firstDay = (where: string) =>
     `(SELECT substr(${at}, 1, ${DAY}) FROM ${name} WHERE ${at} ${where} ORDER BY ${at} LIMIT 1)`;
   return {
-    // UNION stops at a day that was there, should a damaged date lead back to one.
+    // After the last day comes a NULL. UNION stops without it at a day that was there already.
     sql: `WITH RECURSIVE days(day) AS (
         SELECT ${firstDay(">= ''")} UNION
         SELECT ${firstDay(`> ${end}`)} FROM days WHERE day IS NOT NULL)
-      SELECT day AS name, (SELECT json_array(COUNT(*), COUNT(*) FILTER (WHERE ${sql}),
-          SUM(${mark(pk, at)}) FILTER (WHERE ${sql})) FROM ${name}
-        WHERE ${at} >= day AND ${at} <= ${end} AND substr(${at}, 1, ${DAY}) = day) AS sums,
-        (SELECT COUNT(*) FROM ${name}) - (SELECT COUNT(*) FROM ${name} WHERE ${at} IS NULL) AS dated
-      FROM days WHERE day IS NOT NULL`,
-    args: [...args, ...args],
+      SELECT day AS name, (SELECT json_array(COUNT(*), SUM(${mark(pk, at)})) FROM ${name}
+        WHERE ${at} >= day AND ${at} <= ${end} AND substr(${at}, 1, ${DAY}) = day AND ${sql}) AS sums
+      FROM days`,
+    args,
   };
 }
 
-/** Whether these sums by day have each row that has a date. No row is in two of them. */
-const isWhole = (rows: Row[]) =>
-  rows.reduce((n, { sums }) => n + JSON.parse(String(sums))[0], 0) === Number(rows[0]?.dated ?? 0);
+/** Whether the search for days went on until there was no later date. */
+const isWhole = (rows: Row[]) => rows.some(({ name }) => name === null);
 
 /** Sum up both sides of each scope in groups. */
 async function sumUp(
@@ -215,7 +212,7 @@ async function sumUp(
       return answers.map((rows) =>
         rows.flatMap((row) => {
           if (row.sums === undefined) return row;
-          const [, n, sum] = JSON.parse(String(row.sums));
+          const [n, sum] = JSON.parse(String(row.sums));
           return n > 0 ? { name: row.name, n, sum } : [];
         }),
       );
