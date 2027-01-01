@@ -550,6 +550,7 @@ The OCR helper does not include books, extracted text, screenshots, credentials,
 | `novel-syosetu`   | Chapter list   | Table of contents for a Syosetu novel    |
 | `[bookId]`        | Reader         | Full-screen reading (headerShown: false) |
 | `word/[id]`       | Word detail    | Dictionary entry from reader lookup      |
+| `name/[id]`       | Name           | A name, how else its kanji are read      |
 | `kanji/[literal]` | Kanji detail   | Kanji detail from reader lookup          |
 
 ### Deterministic swipe/card UI rule
@@ -2565,6 +2566,10 @@ The app downloads the mini DB first (blocking gate), then the full dictionary, t
 `counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
 
 Which counters go with a noun is in the dictionary instead, in `noun_counters` from version 33 on: the word page shows them, the usual one first, and a counter page the nouns, if there are at least three. It is [noun-counters.csv](../data/README.md#counters-of-nouns-noun-counterscsv), put in by the step of that version, and a change there needs a new one. The names of the counters come from the extended data, so without it neither section is there. Nor is it with an older dictionary, for which there is no migration, or with the small one, which the full one soon replaces.
+
+#### Names
+
+A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. How many read it so is from `names.name_freq` ([name-frequency.tsv](../data/README.md)): a part of those who write their name with the same kanji, told from ten people on. A name cannot be saved to a list: that would be a new kind of entry in the sync.
 
 #### Building extended data
 

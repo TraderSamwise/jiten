@@ -60,7 +60,9 @@ vi.mock("@/lib/env", () => ({ env: {} }));
 const askForExamples = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/word-examples", () => ({ requestWordExampleSentences: askForExamples }));
 vi.mock("@/components/ui/text", () => ({
-  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Text: ({ children, selectable }: { children?: React.ReactNode; selectable?: boolean }) => (
+    <span data-selectable={selectable}>{children}</span>
+  ),
 }));
 vi.mock("@/components/ui/card", () => {
   const Card = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
@@ -106,6 +108,7 @@ vi.mock("@tradersamwise/jiten-reader-react-native", async (original) => ({
 
 import { CounterDetail } from "@/components/CounterDetail";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { NameDetail } from "@/components/NameDetail";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { PrimitiveDetail } from "@/components/PrimitiveDetail";
 import { WordDetail } from "@/components/WordDetail";
@@ -212,6 +215,17 @@ beforeEach(() => {
     INSERT INTO counter_readings VALUES
       (1, '本', 'ほん', 'long things', '1', '一', '一本', 'いっぽん'),
       (2, '匹', 'ひき', 'small animals', '1', '一', '一匹', 'いっぴき');
+    CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT,
+      translation TEXT, category TEXT, name_freq INTEGER);
+    INSERT INTO names (id, kanji, kana, name_type, translation, name_freq) VALUES
+      (51, '東', 'あがり', 'unclass', 'Agari', NULL),
+      (52, '東', 'ひがし', 'surname', 'Higashi', 90),
+      (53, '東', 'あずま', 'surname', 'Azuma', 109),
+      (54, '東', 'あきら', 'given', 'Akira', 1),
+      (55, '日菓子', 'ひがし', 'fem', 'Higashi', 2),
+      (56, '比嘉氏', 'ひがし', 'surname', 'Higashi', NULL),
+      (57, '陽菓子', 'ひがし', 'fem', 'Higashi', 7),
+      (58, NULL, 'マリア', 'fem', 'Maria', NULL);
   `);
   answer = Promise.resolve();
   h.databases = {
@@ -762,6 +776,42 @@ describe("a counter page", () => {
     await settle();
     expect(text()).toContain("small animals");
     expect(cards()).toEqual([]);
+  });
+});
+
+describe("a name's page", () => {
+  it("has its kind, its translation, and how else its kanji are read and it is written", async () => {
+    await open(<NameDetail nameId={52} />);
+    expect(text()).toContain("東ひがしSurnameHigashi");
+    expect(text()).toContain("Of the people in Wikidata who write their name 東, 45% read it so.");
+    expect(text()).toContain(
+      "Other readings of 東あずまSurname55%あきらGiven nameunder 1%あがりName",
+    );
+    expect(text()).toContain("ひがし is also written陽菓子日菓子");
+    expect(text()).not.toContain("比嘉氏"); // of which no one is known
+    const toCopy = [...document.querySelectorAll("[data-selectable=true]")];
+    expect(toCopy.map((part) => part.textContent)).toEqual(["東", "ひがし", "Higashi"]);
+  });
+
+  it("speaks of no part of the people where only a few are known", async () => {
+    await open(<NameDetail nameId={55} />);
+    expect(text()).toContain("日菓子ひがし");
+    expect(text()).not.toMatch(/%|Other readings/);
+  });
+
+  it("has no more than the name for one in kana", async () => {
+    await open(<NameDetail nameId={58} />);
+    expect(text()).toBe("マリアFemale nameMaria");
+  });
+
+  it("is there with data that counts no people, and says if there is no such name", async () => {
+    extended.exec("ALTER TABLE names DROP COLUMN name_freq");
+    const view = await open(<NameDetail nameId={52} />);
+    expect(text()).toContain("Other readings of 東あがりNameあずまSurnameあきらGiven name");
+    expect(text()).not.toMatch(/%|also written/);
+    view.rerender(<NameDetail nameId={9} />);
+    await settle();
+    expect(text()).toBe("This name is not in the dictionary.");
   });
 });
 

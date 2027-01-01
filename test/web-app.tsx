@@ -21,6 +21,8 @@ const PAGES = [
   "lists/study",
   "lists/context-game",
   "learn/study",
+  "dictionary/name/[id]",
+  "reader/name/[id]",
   "reader/[bookId]",
   "reader/browse",
   "reader/browse-syosetu",

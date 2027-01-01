@@ -287,6 +287,53 @@ export async function lookupExactName(extDb: SQLiteDatabase, text: string): Prom
   }
 }
 
+/** A name as its page shows it. */
+export interface NamePage extends NameReading {
+  /** How else its kanji are read, as far as it is known the usual ones first. */
+  readings: NameReading[];
+  /** How else people with this reading write their names, the most frequent ones first. */
+  spellings: NameEntry[];
+}
+
+export interface NameReading extends NameEntry {
+  /** Of the people who write their name so, the part that reads it this way. Null if too few are known. */
+  share: number | null;
+}
+
+const MOST_OTHER_SPELLINGS = 8;
+/** One person of one would be 100%. */
+const LEAST_PEOPLE = 10;
+
+/** A name by its id, which is that of JMnedict and stays the same in other versions of the data. */
+export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<NamePage | null> {
+  const people = (await hasNameFreqColumn(extDb)) ? "name_freq" : "NULL";
+  const read = (rest: string, params: (string | number | null)[]) =>
+    extDb.getAllAsync<Omit<NameRow, "place"> & { people: number | null }>(
+      `SELECT id, kanji, kana, name_type, translation, ${people} AS people FROM names ${rest}`,
+      params,
+    );
+  const [own] = await read("WHERE id = ?", [id]);
+  if (!own) return null;
+  const sameKanji = own.kanji
+    ? await read("WHERE kanji = ? ORDER BY people IS NULL, people DESC, id", [own.kanji])
+    : [own];
+  const sameKana = await read(
+    `WHERE kana = ? AND kanji IS NOT NULL AND kanji IS NOT ? AND people IS NOT NULL
+     ORDER BY people DESC, id LIMIT ?`,
+    [own.kana, own.kanji, MOST_OTHER_SPELLINGS],
+  );
+  const all = sameKanji.reduce((sum, row) => sum + (row.people ?? 0), 0);
+  const withShare = (row: (typeof sameKanji)[number]): NameReading => ({
+    ...toNameEntry(row),
+    share: row.people !== null && all >= LEAST_PEOPLE ? row.people / all : null,
+  });
+  return {
+    ...withShare(own),
+    readings: sameKanji.filter((row) => row.id !== id).map(withShare),
+    spellings: sameKana.map(toNameEntry),
+  };
+}
+
 function toNameEntry(row: Omit<NameRow, "place">): NameEntry {
   return {
     id: row.id,
