@@ -66,6 +66,12 @@ let making: Promise<void> | null = null;
 /** The status the host answers a request with instead, if it matches. */
 let trouble: { request: RegExp; status: number } | null = null;
 
+/** What the host says of all databases together, and how often it was asked. */
+let planUsage: object | null = null;
+let looks = 0;
+/** Until then it does not say it. */
+let planTrouble: Promise<void> | null = null;
+
 /** What was told to Sentry. */
 const events: { fingerprint: string[]; message: string }[] = [];
 
@@ -74,6 +80,11 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   if (url.host === "sentry.example") {
     events.push(JSON.parse(body!.split("\n")[2]));
     return new Response();
+  }
+  if (url.pathname === "/v1/organizations/org/usage") {
+    looks++;
+    await planTrouble;
+    return planUsage ? Response.json(planUsage) : new Response("trouble", { status: 500 });
   }
   const [, name] = /^\/v1\/organizations\/org\/databases(?:\/([^/]+))?/.exec(url.pathname)!;
   const request = `${method} ${url.pathname.replace("/v1/organizations/org/databases", "")}`;
@@ -89,7 +100,10 @@ const host = async (address: string, { method, body }: { method: string; body?: 
     const usage = { usage: { rows_read: 0 }, [usageField]: { rows_read: rowsRead } };
     return Response.json({ database: usage });
   }
-  if (method === "GET") return Response.json({ databases: [...databases.keys()] });
+  if (method === "GET")
+    return Response.json({
+      databases: [...databases.keys()].map((Name) => ({ Name, DbId: `id of ${Name}` })),
+    });
   if (!name) {
     const wanted = JSON.parse(body!) as { name: string; group: string; size_limit?: string };
     expect(wanted.group).toBe("group");
@@ -121,7 +135,9 @@ beforeEach(() => {
   h.users.clear();
   h.users.add("ann").add("ben");
   h.onLookUp = null;
-  asked.length = events.length = 0;
+  asked.length = events.length = looks = 0;
+  planUsage = { organization: { usage: {}, databases: [] } };
+  planTrouble = null;
   trouble = making = usageTrouble = hostTrouble = null;
   rowsRead = 0;
   usageField = "usage";
@@ -661,5 +677,111 @@ describe("what the sign-in service says", () => {
     expect(await send("user.deleted", { deleted: true })).toBe(400);
     expect(await send("user.updated", { id: "ann" })).toBe(200);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("the usage of all databases together", () => {
+  /** One database for each of these numbers of rows, and one that is gone since. */
+  const use = (rows: number[], other: object = {}) => {
+    const names = rows.map((_, i) => `user-${i}`);
+    for (const name of names) databases.set(name, "200mb");
+    const all = rows.reduce((a, b) => a + b, 0);
+    const each = names.map((name, i) => ({ uuid: `id of ${name}`, usage: { rows_read: rows[i] } }));
+    planUsage = { organization: { usage: { rows_read: all, ...other }, databases: each } };
+  };
+  const told = () => events.map(({ message }) => message);
+  /** As another process of the server would, which knows nothing of this one but its notes. */
+  const fromAnother = async () => {
+    vi.resetModules();
+    const { app: another } = await import("./app");
+    const headers = { Authorization: "Bearer ann" };
+    return another.request("/api/turso-token", { method: "POST", headers });
+  };
+  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2027, 0, 5, 12), toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+  const wait = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
+
+  it("is told at half of the plan, with the database that used most", async () => {
+    use([1_000_000, 240_000_000, 8_999_999]);
+    await fromAnother();
+    expect(told()).toEqual([]);
+    wait(1);
+    use([1_000_000, 240_000_000, 9_000_000]);
+    expect((await fromAnother()).status).toBe(200);
+    expect(told()).toEqual([
+      "Turso: over 50% of the plan, 250,000,000 of 500,000,000 rows read this month. Most by user-1: 240,000,000",
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/ann/);
+  });
+
+  it("is told again at each step, once a day by all processes together", async () => {
+    const steps: string[] = [];
+    for (const rows of [250e6, 260e6, 375e6, 449e6, 450e6, 500e6]) {
+      use([rows]);
+      await fromAnother();
+      wait(1);
+      steps.push(`${events.length}`);
+    }
+    expect(steps).toEqual(["1", "1", "2", "2", "3", "3"]);
+    wait(24);
+    await fromAnother();
+    expect(told().map((message) => /over (\d+)%/.exec(message)![1])).toEqual([
+      "50",
+      "75",
+      "90",
+      "90",
+    ]);
+    // Sentry can keep quiet about what it has heard of before.
+    expect(events[0].fingerprint[0]).toMatch(/2027-01/);
+  });
+
+  it("is looked at once an hour, whoever asks and whatever process answers", async () => {
+    await Promise.all([access("ann"), access("ben"), access("ann")]);
+    await fromAnother();
+    wait(0.5);
+    await fromAnother();
+    expect(looks).toBe(1);
+    wait(0.5);
+    await fromAnother();
+    await access("ann");
+    expect(looks).toBe(2);
+  });
+
+  it("is told for what is written and stored as well, as each closes all databases", async () => {
+    use([1], { rows_written: 7_500_000, storage_bytes: 4_600_000_000 });
+    await fromAnother();
+    expect(told()).toEqual([
+      expect.stringContaining("over 75% of the plan, 7,500,000 of 10,000,000 rows written"),
+      expect.stringContaining("over 90% of the plan, 4,600,000,000 of 5,000,000,000 bytes stored"),
+    ]);
+  });
+
+  it("is looked at also when the host gives no access, and if the notes cannot be read", async () => {
+    use([450e6]);
+    h.notesTrouble = "refuses";
+    trouble = { request: /tokens$/, status: 500 };
+    expect((await fromAnother()).status).toBe(503);
+    expect(told()).toContainEqual(expect.stringContaining("over 90%"));
+  });
+
+  it("names the id if the name is not to be had", async () => {
+    use([300e6]);
+    trouble = { request: /^GET $/, status: 500 };
+    await fromAnother();
+    expect(told()).toEqual([expect.stringContaining("Most by the one with the id id of user-0")]);
+  });
+
+  it.each([
+    ["fails", () => (planUsage = null)],
+    ["answers something else", () => (planUsage = { other: 1 })],
+    ["does not answer", () => (planTrouble = new Promise(() => {}))],
+  ])("stands in nobody's way if the host %s", async (_, begin) => {
+    begin();
+    const from = performance.now();
+    expect((await fromAnother()).status).toBe(200);
+    expect(performance.now() - from).toBeLessThan(2_500);
+    expect(log.join("\n")).toMatch(/Could not look at the usage of all databases/);
+    expect((await fromAnother()).status).toBe(200);
+    expect(looks).toBe(1);
   });
 });
