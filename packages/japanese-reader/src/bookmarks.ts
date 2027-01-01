@@ -14,7 +14,7 @@ import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
-import { counterAtStart } from "./counts";
+import { counterAtStart, cutsNumberedWord } from "./counts";
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
 import { NUMERAL } from "./numerals";
@@ -545,6 +545,7 @@ export function segmentRun(
         if (endsInsideCompound(i, i + length)) continue;
         if (takesFromZaruWoEnai(text, i, i + length)) continue;
         if (endsInsideChan(piece, text.slice(i + length))) continue;
+        if (cutsNumberedWord(piece, text.slice(i + length))) continue;
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
@@ -1106,7 +1107,7 @@ export async function analyseHtmlForBookmarks(
     // 脛 in 熱はないで|すね.
     if (before === "で" && /^す[かがけねよ]$/.test(surface)) return false;
     if (
-      (mataAndWord(surface) || mayBeCutBehindLetter(surface)) &&
+      (mataAndWord(surface) || mayBeCutBehindLetter(surface) || surface.startsWith("何時")) &&
       isSeveralWordsHere(surface, before, after)
     )
       return false;

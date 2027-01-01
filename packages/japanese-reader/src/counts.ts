@@ -177,16 +177,38 @@ export function counterAtStart(text: string): string | null {
   return COUNTER_NEXT.exec(text)?.[0] ?? null;
 }
 
+/** Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. */
+const NUMBERED_WORD =
+  /^(?:部(?:[屋門隊]|署(?!名)|分(?![かけ]))|大(?:会(?![談議見社])|陸|学(?![問説]))|世[代帯]|言語|種目|球団|分野(?![球菜原]))/;
+const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
+
+/** Whether `span` is a number and the first kanji of such a word: 2部 in 2部屋, 4大 in 4大会 and 4分 in 4分野. */
+export function cutsNumberedWord(span: string, behind: string): boolean {
+  return (
+    ENDS_IN_NUMBER.test(span.slice(0, -1)) &&
+    NUMBERED_WORD.test(span.slice(-1) + behind.slice(0, 3))
+  );
+}
+
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
-  if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind)) return null;
+  const room =
+    behind.startsWith("部屋") && { 一: "ひと", 二: "ふた" }[numberInKanji(surface) ?? ""];
+  if (room) return room;
+  if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind) && !NUMBERED_WORD.test(behind))
+    return null;
   if (/^[数數]$/.test(surface)) return "すう";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }
 
-/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. */
+/** 三時頃, 何時頃, ７時半頃 and 中旬頃. */
+const POINT_IN_TIME =
+  /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|[年月日時分歳才])半?|[上中下]旬)$/;
+
+/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ. */
 export function readingBehindTime(before: string, char: string): string | null {
+  if (char === "頃") return POINT_IN_TIME.test(before) ? "ごろ" : null;
   const isTime =
     /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
   // 半分後で is あとで, half of it later.

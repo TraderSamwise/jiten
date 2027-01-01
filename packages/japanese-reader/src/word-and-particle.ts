@@ -1,4 +1,4 @@
-import { endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { cutsNumberedWord, endsInsideDivision, joinsSumAndSuru } from "./counts";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -61,6 +61,20 @@ const HOUR_AND_PARTICLE = /^何時(?:から|まで)(?!も|か(?!か)|とも|た[
 
 export function beginsWithHourAndParticle(text: string): boolean {
   return HOUR_AND_PARTICLE.test(text);
+}
+
+/** 夕食は何時ごろですか. But 何時頃からか is いつごろ. */
+const ABOUT_WHAT_HOUR = /^何時(?:ごろ|頃)(?!からか|からとも)/;
+/** 何時か分かりますか, 何時かな and 何時か？, and not 何時か行きたい and 何時か知らないうちに, いつか. */
+const WHAT_HOUR_IS_IT =
+  /^何時か(?:お?(?:分か|判|解り|わか)|ご存|知り(?!合)|教えて|調べ|確か|[ねな](?!い)|しら|[？?])/;
+const NOW = /(?:^|[^ぁ-ん])(?:今|いま)(?:は|って)?、?$/;
+
+/** Whether `text` asks the hour with 何時 and some kana that the dictionary has as いつごろ and いつか. */
+export function asksTheHour(text: string, before: string): boolean {
+  if (!text.startsWith("何時")) return false;
+  if (HOUR_AND_PARTICLE.test(text) || ABOUT_WHAT_HOUR.test(text)) return true;
+  return WHAT_HOUR_IS_IT.test(text) || (/^何時か(?!ら)/.test(text) && NOW.test(before));
 }
 
 /** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
@@ -243,7 +257,7 @@ const SAY_NOT = /^(?:ない|なか(?:った|ろ)|なく(?!て?は)|ません|ま
 export function isSeveralWordsHere(word: string, before: string, after: string): boolean {
   if (isGreeting(word)) return !ENDS_CLAUSE.test(after);
   // The dictionary has なんじから, but no なんじまで.
-  if (word === "何時まで") return beginsWithHourAndParticle(word + after);
+  if (/^何時(?:まで|ごろ|頃|か|かしら)$/.test(word)) return asksTheHour(word + after, before);
   // 村上さん and 父上さん are none of 上さん "landlady", who is お上さん and 家の上さん.
   if (word === "上さん") return BEHIND_KANJI.test(before);
   if (word === "いるか") return !isDolphin(before, after);
@@ -517,6 +531,9 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     cutsNebari(text, start, end) ||
     takesFromZaruWoEnai(text, start, end) ||
     endsInsideChan(text.slice(start, end), text.slice(end)) ||
+    cutsNumberedWord(text.slice(start, end), text.slice(end)) ||
+    // 顔 in 何時か|お分かりですか.
+    (text.slice(0, start).endsWith("何時") && /^か[おご]/.test(text.slice(start, end))) ||
     endsInsideDivision(text.slice(start, end), text.slice(end)) ||
     joinsSumAndSuru(text, start, end)
   );

@@ -3321,13 +3321,13 @@ is as before in both modes, and `yarn sweep:render` changes in 5 of 100 chunks, 
 dictionary has no なんじまで. In Tatoeba's index 何時から is なんじから in 13 of 15 places and 何時まで なんじまで in 6, いつまで in 1 and not told in 3. いつ stays
 in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. 何時まで続くの, 何時まで寝てるんだ and
 何時から好きだったの are なんじ too, and wrong. So are two places in the books, 何時から江戸へ and 何時までお芝居を.
-Left as they are:
+**何時ごろ and 何時頃 ask the hour too** (`asksTheHour`), in all 22 places of Tatoeba and the books but one, where the book prints いつごろ over it. いつごろ stays in 何時頃からか. **何時か** is なんじか where
+something behind it says so, 何時か分かりますか, 何時かな and 何時か？, or 今 in front, and else いつか, 何時か行きたい. With them 31 places changed.
 
-| phrase   | places | なんじ in Tatoeba            | in the books             |
-| -------- | -----: | ---------------------------- | ------------------------ |
-| 何時か   |     16 | 8 of 9, 今何時か分かりますか | 2 of 7, mostly いつか    |
-| 何時ごろ |     13 | the index has 3, all read so | all 3                    |
-| 何時頃   |      6 | the index has 1 of each      | one has いつごろ over it |
+**頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139.
+
+**A number takes no kanji of the next word for its own**, 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野 (`NUMBERED_WORD` in `counts.ts`), 26 places. They are named, as 2部構成 and
+三年生 are right. 一部屋 and 二部屋 are ひと and ふた, and 4 and 7 before such a word よん and なな.
 
 **Rejected:**
 

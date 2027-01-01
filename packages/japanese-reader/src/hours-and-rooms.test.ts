@@ -1,0 +1,109 @@
+/** 何時ごろ asks the hour, 三時頃 is さんじごろ, and a number takes no kanji of 部屋 and 大会 for its own. */
+import Database from "better-sqlite3";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { cutsNumberedWord, readingBehindTime } from "./counts";
+import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
+import { defaultReaderFuriganaSettings } from "./furigana-types";
+import { autoLookupWithOffset } from "./lookup";
+import { asksTheHour } from "./word-and-particle";
+
+describe("the rules", () => {
+  it.each([
+    ["夕食は", "何時ごろですか", true],
+    ["", "何時頃に寝るの", true],
+    ["", "何時か分かりますか", true],
+    ["", "何時かな", true],
+    ["今は、", "何時か", true],
+    ["", "何時頃からか", false],
+    ["", "何時か行きたい", false],
+    ["", "何時か知らないうちに", false],
+    ["", "何時も遅い", false],
+    ["", "何時でもいい", false],
+  ])("%s|%s asks the hour: %s", (before, text, asks) => {
+    expect(asksTheHour(text, before)).toBe(asks);
+  });
+
+  it.each([
+    ["三時", "ごろ"],
+    ["何時", "ごろ"],
+    ["７時半", "ごろ"],
+    ["2005年", "ごろ"],
+    ["一月の中旬", "ごろ"],
+    ["子供の", null],
+    ["その", null],
+  ])("頃 behind %s is %s", (before, reading) => {
+    expect(readingBehindTime(before, "頃")).toBe(reading);
+  });
+
+  it.each([
+    ["2部", "屋", true],
+    ["4大", "会ぶり", true],
+    ["二世", "帯", true],
+    ["4分", "野で", true],
+    ["二大", "会談", false],
+    ["4分", "野菜を", false],
+    ["2部", "構成", false],
+    ["一部", "分かる", false],
+  ])("%s before %s cuts a word: %s", (span, behind, cuts) => {
+    expect(cutsNumberedWord(span, behind)).toBe(cuts);
+  });
+});
+
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+const wrap = (db: Database.Database) => ({
+  getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
+const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+const every = { all: true, chars: new Set<string>() };
+
+describe.skipIf(!hasBothDbs)("with the dictionary", () => {
+  it.each([
+    "夕食[ゆうしょく]は何時[なんじ]ごろですか。",
+    "何時[なんじ]頃[ごろ]着[つ]きますか。",
+    "今[いま]何時[なんじ]か分[わ]かりますか。",
+    "何時[いつ]か行[い]きたい。",
+    "三時[さんじ]頃[ごろ]に来[き]た。",
+    "その頃[ころ]",
+    "うちは二[ふた]部屋[へや]しかない。",
+    "四[よん]大会[たいかい]ぶりの優勝[ゆうしょう]",
+    "二[に]世帯[せたい]が住[す]む。",
+  ])("the page reads %s", async (page) => {
+    const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
+    const found = await resolveFuriganaBatch(
+      extractSurfacesFromHtml(html, every),
+      wrap(dict!),
+      wrap(ext!),
+      { includeNames: false, includeCounters: false },
+    );
+    const painted = applyFuriganaToHtml(html, new Map(Object.entries(found)), every, {
+      ...defaultReaderFuriganaSettings,
+      sourceDefault: true,
+      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
+    });
+    const plain = painted.replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "$1[$2]");
+    expect(plain.replace(/<[^>]*>/g, "")).toBe(page);
+  });
+
+  it.each([
+    ["夕食は|何時ごろですか。", "何時", "なんじ"],
+    ["今|何時か分かりますか。", "何時", "なんじ"],
+    ["|何時か行きたい。", "何時か", "いつか"],
+    ["今何時|かお分かりですか。", "か", "か"],
+    ["うちは2|部屋しかない。", "部屋", "へや"],
+    ["三|大会連続", "大会", "たいかい"],
+  ])("a tap at %s answers %s", async (marked, matched, kana) => {
+    const text = marked.replace("|", "");
+    const [top] = await autoLookupWithOffset(text, marked.indexOf("|"), wrap(dict!), wrap(ext!));
+    expect([top.matchedText, top.entries[0].kana[0].text]).toEqual([matched, kana]);
+  });
+});
