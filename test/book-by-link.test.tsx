@@ -72,6 +72,22 @@ describe("a book whose text is not here", () => {
     return message;
   };
 
+  it("says that the library has the book again, with its text", async () => {
+    await userDb.runAsync(
+      `INSERT INTO books (id, title, source, raw_content, created_at, updated_at)
+       VALUES ('again', 'I am a cat', 'import', '吾輩は猫である。', '', '')`,
+    );
+    await userDb.runAsync("UPDATE books SET raw_content = NULL, source = 'import' WHERE id = 'b'");
+    await openPage(<BookScreen />, { bookId: "b" });
+    await setUserDb(userDb);
+    expect(alerts.mock.lastCall![0]).toMatch(/another book of that name, with its text/);
+  });
+
+  it("does not send to a site that the app does not show", async () => {
+    Object.assign(useSync(), { syncStatus: "disabled" });
+    expect(await open("syosetu")).not.toMatch(/download/i);
+  });
+
   it("says to import the file again", async () => {
     Object.assign(useSync(), { syncStatus: "disabled" });
     const message = await open("import");
@@ -85,7 +101,6 @@ describe("a book whose text is not here", () => {
 
   it.each([
     ["aozora", /Download it again/],
-    ["syosetu", /Download it again/],
     ["article", /[Ss]hare/],
   ])("says where to get one of %s", async (source, where) => {
     Object.assign(useSync(), { syncStatus: "disabled" });

@@ -198,33 +198,53 @@ export async function addDownloaded(
 }
 
 /**
- * The imported book that came here without its text, as from a backup or a sync, if this can be
- * the text. Builds have counted a text differently, so its length need only be about the same.
+ * The imported book that came here without its text, as from a backup or a sync, and that this is
+ * most likely the text of. Builds have counted a text differently, so its length need only be
+ * about the same. None if two are as likely.
  */
 async function findWithoutText(db: WrappedUserDb, title: string, rawContent: string) {
   const books = await startsEdit(
     db.getAllAsync<{ id: string; saved: 0 | 1; length: number }>(
       `SELECT id, saved, total_chars AS length FROM books
-       WHERE source = 'import' AND title = ? AND raw_content IS NULL AND deleted_at IS NULL
-         AND total_chars > 0
-       ORDER BY saved DESC, last_read_at DESC`,
-      [title],
+       WHERE source = 'import' AND title IN (?, ?) AND raw_content IS NULL AND deleted_at IS NULL`,
+      // As a browser names a file that it has downloaded before.
+      [title, title.replace(/ ?\(\d+\)$/, "")],
     ),
   );
   if (books.length === 0) return;
   const { totalChars } = parseStoredBook("import", rawContent);
-  return books.find(({ length }) => Math.abs(length - totalChars) <= totalChars / 10);
+  const offBy = ({ length }: { length: number }) => Math.abs(length - totalChars);
+  const alike = books.filter((book) => book.length > 0 && offBy(book) <= totalChars / 10);
+  const [book, next] =
+    alike.length > 0
+      ? alike.sort((a, b) => offBy(a) - offBy(b))
+      : // Never opened, or not since places were counted.
+        books.filter(({ length }) => length === 0);
+  if (!book || (next && offBy(next) === offBy(book))) return;
+  return { ...book, isSameLength: offBy(book) === 0 };
 }
+
+const giveText = async (db: WrappedUserDb, id: string, rawContent: string) =>
+  (
+    await db.runAsync(
+      "UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL",
+      [rawContent, id],
+    )
+  ).changes > 0;
 
 /**
  * Store an imported file, or put the book it already is back in the library, with
  * the place that was reached in it. Returns its id. Another text under the same
  * name is another book.
+ *
+ * With an account, `textOf` gets the text that the cloud has of a book. One that came without its
+ * text gets that, as other devices have the same place in it, and else the file's.
  */
 export async function addImported(
   db: WrappedUserDb,
   title: string,
   rawContent: string,
+  textOf?: (id: string) => Promise<string | null>,
 ): Promise<string> {
   const known = await startsEdit(
     db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
@@ -238,15 +258,24 @@ export async function addImported(
     if (!known.saved) await setBookSaved(db, known.id, 1);
     return known.id;
   }
-  const withoutText = await findWithoutText(db, title, rawContent);
-  if (withoutText) {
-    await db.runAsync("UPDATE books SET raw_content = ? WHERE id = ? AND raw_content IS NULL", [
-      rawContent,
-      withoutText.id,
-    ]);
-    if (!withoutText.saved) await setBookSaved(db, withoutText.id, 1);
-    return withoutText.id;
+
+  const book = await findWithoutText(db, title, rawContent);
+  if (book) {
+    const inCloud =
+      textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));
+    // Without an answer it is only sure of a text that is as long as the one that was read.
+    const isSure = !textOf || inCloud !== undefined || book.isSameLength;
+    if (isSure) {
+      const isGiven = await giveText(db, book.id, inCloud || rawContent);
+      if (isGiven && (!inCloud || inCloud === rawContent)) {
+        if (!book.saved) await setBookSaved(db, book.id, 1);
+        return book.id;
+      }
+      // It has another text by now, or is deleted.
+      return addImported(db, title, rawContent, textOf);
+    }
   }
+
   const id = generateId();
   const now = new Date().toISOString();
   await db.runAsync(
@@ -261,21 +290,29 @@ export async function addImported(
 export async function describeMissingText(
   db: WrappedUserDb,
   bookId: string,
-  canSync: boolean,
+  { canSync, hasSyosetu }: { canSync: boolean; hasSyosetu: boolean },
 ): Promise<string | null> {
-  const book = await db.getFirstAsync<{ title: string; source: string }>(
-    "SELECT title, source FROM books WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL",
+  const book = await db.getFirstAsync<{ title: string; source: string; hasTwin: 0 | 1 }>(
+    `SELECT title, source, EXISTS (
+       SELECT 1 FROM books twin WHERE twin.title = books.title AND twin.source = books.source
+         AND twin.raw_content IS NOT NULL AND twin.deleted_at IS NULL) AS hasTwin
+     FROM books WHERE id = ? AND raw_content IS NULL AND deleted_at IS NULL`,
     [bookId],
   );
   if (!book) return null;
-  const again =
-    {
-      import: "import its file again, and the book goes on where you were.",
-      article: "open the page again and share it to Jiten.",
-    }[book.source] ?? "download it again.";
   const missing = `The text of “${book.title}” is not on this device.`;
+  if (book.source === "import" && book.hasTwin)
+    return `${missing} Your library has another book of that name, with its text.`;
+  const again = {
+    import: "import its file again.",
+    article: "open the page again and share it to Jiten.",
+    aozora: "download it again.",
+    syosetu: hasSyosetu && "download it again.",
+  }[book.source];
+  const sync = canSync ? " The next sync brings it if another device has sent it." : "";
+  if (!again) return missing + sync;
   return canSync
-    ? `${missing} The next sync brings it if another device has sent it. Otherwise, ${again}`
+    ? `${missing}${sync} Otherwise, ${again}`
     : `${missing} ${again[0].toUpperCase()}${again.slice(1)}`;
 }
 

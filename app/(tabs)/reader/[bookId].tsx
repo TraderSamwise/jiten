@@ -66,6 +66,7 @@ import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
 import { alert, confirm } from "@/lib/confirm";
+import { useFeature } from "@/stores/flags";
 import { describeMissingText, setBookSaved } from "@/lib/saved-books";
 
 const TOOLBAR_GAP = 24;
@@ -616,6 +617,7 @@ export default function BookReaderScreen() {
   const { dictDb, extendedDb } = useDatabase();
   const { markDirty, triggerSync, lastPullAt, syncStatus } = useSync();
   const canSync = syncStatus !== "disabled";
+  const hasSyosetu = useFeature("syosetu");
   const { getToken } = useAuth();
   const { webBgStyle } = useWebBackdrop(15);
   const [readerHeight, setReaderHeight] = useState(Dimensions.get("window").height);
@@ -796,10 +798,10 @@ export default function BookReaderScreen() {
       if (!missingBook) return;
       goBack();
       if (!userDb || !bookId) return;
-      describeMissingText(userDb, bookId, canSync)
+      describeMissingText(userDb, bookId, { canSync, hasSyosetu })
         .then((message) => message && alert("Text missing", message))
         .catch((err) => console.warn("[reader] could not tell what the book lacks:", err));
-    }, [goBack, missingBook, userDb, bookId, canSync]),
+    }, [goBack, missingBook, userDb, bookId, canSync, hasSyosetu]),
   );
 
   const handleChooseFuriganaReading = useCallback(
