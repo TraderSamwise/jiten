@@ -28,12 +28,13 @@ import { noteClockSetBack, REFUSED_KEY, sync } from "./sync-engine";
 import {
   COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
+  DATA_OWNER_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  ROWS_OF,
   STORED_KEY,
 } from "./sync-local";
 import {
   DATA_CATEGORIES,
-  DATA_OWNER_KEY,
   deleteSelectedData,
   MUTABLE_TABLES,
   resetLocalUserData,
@@ -887,8 +888,11 @@ describe("Delete Data", () => {
     return live(db as unknown as TestDb);
   };
 
-  /** One row in every table, on both devices. */
+  /** One row in every table, on both devices, which are of one account as any that sync. */
   async function fill() {
+    for (const device of [a, b])
+      for (const key of [DATA_OWNER_KEY, ROWS_OF])
+        await device.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'me')", [key]);
     await createList(a, "l");
     await createEntry(a, "e", "l");
     await createCard(a, "c", "l");
@@ -915,13 +919,9 @@ describe("Delete Data", () => {
     expect(await live(b)).toHaveLength(MUTABLE_TABLES.length + 1);
   }
   const everything = new Set(Object.keys(DATA_CATEGORIES));
-  /** A history cleared before the first sign-in is no account's. */
-  const setOwner = () =>
-    a.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'me')", [DATA_OWNER_KEY]);
 
   it("is not undone by a device that was offline and still holds everything", async () => {
     await fill();
-    await setOwner();
     pass(24 * 3_600_000);
     await deleteSelectedData(a, connect(server), everything);
     await syncOn(a);
@@ -937,7 +937,6 @@ describe("Delete Data", () => {
 
   it("is undone only by what the other device did since", async () => {
     await fill();
-    await setOwner();
     await logSession(b, "too early");
     pass(1000);
     await deleteSelectedData(a, connect(server), everything);
@@ -955,7 +954,6 @@ describe("Delete Data", () => {
 
   it("made offline is sent later", async () => {
     await fill();
-    await setOwner();
     await deleteSelectedData(a, null, everything);
     await compareAfterNews();
     expect(await live(a)).toEqual(["user_kanji_notes"]);

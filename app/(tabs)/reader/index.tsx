@@ -336,8 +336,8 @@ export default function LibraryScreen() {
               <Text className="text-sm font-semibold text-muted-foreground">{section.title}</Text>
               {section.title === RECENT && (
                 <Text className="mt-1 text-xs text-muted-foreground">
-                  The ten last used are kept. To keep one for good, open it and tap the arrow at the
-                  top (Save to library).
+                  The ten last used are kept. To keep one for good, open it and tap the download
+                  arrow at the top (Save to library).
                 </Text>
               )}
             </View>

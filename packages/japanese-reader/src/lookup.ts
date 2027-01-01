@@ -25,6 +25,7 @@ import type { ReaderSqlDb } from "./backend";
 import {
   beginsInsideNumber,
   countAt,
+  isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
   endsInsideNumber,
@@ -67,7 +68,13 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
 import { personInText, type TextNear } from "./person-names";
-import { SPELLED_LIKE_PLACE } from "./place-names";
+import {
+  isOtherwiseAPerson,
+  isPersonBefore,
+  isPlaceOverWordWithKind,
+  placeOverWord,
+  SPELLED_LIKE_PLACE,
+} from "./place-names";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
@@ -349,6 +356,17 @@ function asNoPlace(result: LookupResult): LookupResult {
   };
 }
 
+/** `result` with the commonest name of people before that of a place, if they are called otherwise: 西宮さん is にしみや. */
+function asPersonBeforeTitle(result: LookupResult, behind: string): LookupResult {
+  if (!isPersonBefore(behind) || placeOverWord(result.matchedText, behind)) return result;
+  const [place, ...others] = result.nameMatches ?? [];
+  if (!place?.isPlace) return result;
+  const person = others.reduce((a, b) => ((b.freq ?? 0) > (a.freq ?? 0) ? b : a), place);
+  if (!isOtherwiseAPerson(person.freq ?? 0, place.freq ?? 0)) return result;
+  const rest = [place, ...others].filter((name) => name !== person);
+  return asNoPlace({ ...result, nameMatches: [person, ...rest] });
+}
+
 function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9\uff10-\uff19]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
 }
@@ -495,7 +513,9 @@ function sortEntriesForMatchedSurface(
   );
   if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
   const asSuffix =
-    readingBehindNoun(matchedText, () => before, after) ?? readingOfHou(matchedText, before, after);
+    readingBehindNoun(matchedText, () => before, after) ??
+    readingOfHou(matchedText, before, after) ??
+    placeOverWord(matchedText, after);
   const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
@@ -1876,6 +1896,7 @@ function chooseAutoLookupVariants(
   wordResult: LookupResult,
   nameResults: LookupResult[],
   nameCutsAWord = false,
+  behind = "",
 ): LookupResult[] {
   const taggedWord = asWordLookupResult(wordResult);
   if (nameResults.length === 0) return [taggedWord];
@@ -1891,6 +1912,12 @@ function chooseAutoLookupVariants(
       ? [bestName, taggedWord]
       : [taggedWord];
   }
+  const place =
+    bestName.matchedText === taggedWord.matchedText && placeOverWord(bestName.matchedText, behind);
+  if (place && bestName.nameMatches?.[0]?.kana === place)
+    return taggedWord.entries[0]?.kana[0]?.text === place
+      ? [taggedWord, bestName]
+      : [bestName, taggedWord];
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -1927,11 +1954,12 @@ function chooseAutoLookupVariants(
     (nameConfidence >= nameOnlyConfidence ||
       (!cutsAWord &&
         nameSpellingIsSurface(bestName) &&
-        nameMayOverrideShorterWord(
-          bestName.matchedText,
-          bestName.nameMatches?.[0]?.freq,
-          bestName.nameMatches?.[0]?.isPlace || bestName.nameMatches?.[0]?.isInText,
-        )))
+        (isPlaceOverWordWithKind(bestName.matchedText) ||
+          nameMayOverrideShorterWord(
+            bestName.matchedText,
+            bestName.nameMatches?.[0]?.freq,
+            bestName.nameMatches?.[0]?.isPlace || bestName.nameMatches?.[0]?.isInText,
+          ))))
   ) {
     return taggedNames;
   }
@@ -1979,11 +2007,14 @@ function chooseAutoLookupVariants(
 function attachAutoSelectionAlternates(
   wordResults: LookupResult[],
   nameMatchesByText: Map<string, LookupResult[]>,
+  behindOf: (word: string) => string,
 ): LookupResult[] {
   return wordResults.map((result) => {
     const variants = chooseAutoLookupVariants(
       result,
       nameMatchesByText.get(result.matchedText) ?? [],
+      false,
+      behindOf(result.matchedText),
     );
     if (variants.length <= 1) return variants[0];
     return {
@@ -2033,6 +2064,8 @@ export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
   nameCutsAWord = false,
+  /** What stands behind the name. */
+  behind = "",
 ): LookupResult[] {
   const taggedWordResults = wordResults.map(asWordLookupResult);
   const taggedNameResults = nameResults.map(asNameLookupResult);
@@ -2040,7 +2073,12 @@ export function chooseAutoLookupResults(
   if (taggedWordResults.length === 0) return taggedNameResults;
   if (taggedNameResults.length === 0) return taggedWordResults;
 
-  const variants = chooseAutoLookupVariants(taggedWordResults[0], taggedNameResults, nameCutsAWord);
+  const variants = chooseAutoLookupVariants(
+    taggedWordResults[0],
+    taggedNameResults,
+    nameCutsAWord,
+    behind,
+  );
   if (variants.length <= 1) {
     return variants[0]?.lookupKind === "name" ? taggedNameResults : taggedWordResults;
   }
@@ -2923,7 +2961,7 @@ async function particleBeforeWord(
 async function countUnderTap(params: {
   text: string;
   tapOffset: number;
-  answer: { start: number; length: number } | null;
+  answer: { start: number; length: number; result: LookupResult } | null;
   extDb: ReaderSqlDb | null | undefined;
   lookupOnce: LookupWord;
   lookupCuttable: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>;
@@ -2933,7 +2971,6 @@ async function countUnderTap(params: {
   if (!count) return null;
   const { start, end, counter, counterReading, isRestOfRange: isRest } = count;
   if (answer && answer.start < start) return null;
-  if (answer?.start === start && answer.length >= end - start) return null;
   const answerWith = (
     entries: ReaderDictEntry[],
     word: string,
@@ -2947,6 +2984,18 @@ async function countUnderTap(params: {
       matchStart: start,
       countReading,
     });
+  if (answer?.start === start && answer.length >= end - start) {
+    // ８頭 is no 八頭 やつがしら, and ８巻 no はちまち. In kanji they may be.
+    const mayBeOther = isAlsoAWord(counter) && /[0-9０-９]/.test(text.slice(start, end));
+    if (!mayBeOther || answer.length > end - start) return null;
+    const counted = await readCount(count, extDb, lookupOnce);
+    const readings = answer.result.entries.flatMap(({ kana }) => kana.map(({ text }) => text));
+    if (!counted || readings.includes(counted)) return null;
+    const entries = (await lookupOnce(counter)).filter(({ kana }) =>
+      kana.some(({ text }) => text === counterReading),
+    );
+    return entries.length > 0 ? answerWith(entries, counter, end, counted) : null;
+  }
   const wordTo = async (to: number): Promise<LookupResult | null> => {
     const written = text.slice(start, to);
     for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
@@ -3901,10 +3950,12 @@ async function autoTapOnce(
     !isKanjiAt(text, front.length - 1) && !isKanjiAt(text, behind)
       ? await withPersonFirst(topName, textNear, dictDb)
       : null;
+  const names = nameResults.map((name) => asPersonBeforeTitle(name, text.slice(behind)));
   const asScored = chooseAutoLookupResults(
     wordResults,
-    person ? [person] : isCutFromNoun ? nameResults.map(asNoPlace) : nameResults,
+    person ? [person] : isCutFromNoun ? names.map(asNoPlace) : names,
     cutsAWord,
+    text.slice(behind),
   );
   const givesWay =
     asScored[0]?.lookupKind === "name" &&
@@ -3965,13 +4016,22 @@ export async function autoSelectionLookup(
 
   // A drag over exactly 新宿 or 諸葛亮 says where the name ends, if no word is so long or goes on in kana, 明日|来る.
   const dragged = text.trim();
+  // A drag over 野 of 上野 answers 上野, which begins in front of it.
+  const before = options?.prefix ?? "";
+  const line = before + text + (options?.suffix ?? "");
+  const behindOf = (word: string) => {
+    const at = line.indexOf(word, Math.max(0, before.length - word.length + 1));
+    return at < 0 ? "" : line.slice(at + word.length);
+  };
+  const namesOf = async (word: string) =>
+    (await nameLookup(word, extDb)).map((name) => asPersonBeforeTitle(name, behindOf(word)));
   const isOfWords = wordResults.some(
     ({ matchedText }) =>
       matchedText.length >= dragged.length ||
       (/[ぁ-ゖ]$/.test(matchedText) && !dragged.includes(matchedText)),
   );
   if (SPELLED_LIKE_PLACE.test(dragged) && !isOfWords) {
-    const [found] = await nameLookup(dragged, extDb);
+    const [found] = await namesOf(dragged);
     const name = (await withPersonFirst(found, options?.textNear, dictDb)) ?? found;
     const listed = name?.matchedText === dragged ? name.nameMatches?.[0] : undefined;
     // 家の前 is a name too, and 自由が丘 a place.
@@ -3982,15 +4042,13 @@ export async function autoSelectionLookup(
   }
 
   const uniqueTexts = [...new Set(wordResults.map((result) => result.matchedText))];
-  const nameLookups = await Promise.all(
-    uniqueTexts.map((matchedText) => nameLookup(matchedText, extDb)),
-  );
+  const nameLookups = await Promise.all(uniqueTexts.map(namesOf));
   const nameMatchesByText = new Map<string, LookupResult[]>();
   uniqueTexts.forEach((matchedText, index) => {
     nameMatchesByText.set(matchedText, nameLookups[index]);
   });
 
-  return attachAutoSelectionAlternates(wordResults, nameMatchesByText);
+  return attachAutoSelectionAlternates(wordResults, nameMatchesByText, behindOf);
 }
 
 // ---------------------------------------------------------------------------
