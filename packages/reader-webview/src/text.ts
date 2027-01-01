@@ -261,6 +261,13 @@ export function resolveCharacterAt(x: number, y: number): { node: Node; offset: 
   return { node: letter.startContainer, offset: letter.startOffset };
 }
 
+/** Whether a point is on a character of Japanese, be it a 。, that the gap it is nearest to is behind. */
+export function isOnJapaneseBefore(gap: { node: Node; offset: number }, x: number, y: number) {
+  const character = { node: gap.node, offset: gap.offset - 1 };
+  if (gap.offset === 0 || !isJapanese(gap.node.textContent!, character.offset)) return false;
+  return distanceTo(characterRange(character), x, y) < Infinity;
+}
+
 function characterRange(at: { node: Node; offset: number } | null): Range | null {
   if (!at || at.offset >= at.node.textContent!.length) return null;
   const range = document.createRange();

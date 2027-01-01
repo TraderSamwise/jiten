@@ -294,9 +294,13 @@ describe("a selection beside a word with a reading", () => {
     const reading = state.pageEl!.querySelector("rt")!;
     if (to[2] && on === "reading") document.elementFromPoint = () => reading;
     const inReading = document.createRange();
+    // What a browser names for the blank below a line.
+    const behindFirst = document.createRange();
+    behindFirst.selectNodeContents(document.createTreeWalker(state.pageEl!, 4).nextNode()!);
+    behindFirst.collapse();
     inReading.setStart(reading, 1);
     document.caretRangeFromPoint = (x, y) =>
-      on === "white" && x === end.x ? inReading : caretFromPoint(x, y);
+      on === "white" && x === end.x ? inReading : (caretFromPoint(x, y) ?? behindFirst);
     const said = vi.fn<(message: string) => void>();
     vi.stubGlobal("ReactNativeWebView", { postMessage: said });
     beginDrag(start.x, start.y);
@@ -329,6 +333,13 @@ describe("a selection beside a word with a reading", () => {
     expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
     expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
     expect(select([2, 0.8], [0, 0.2])).toBe("それで");
+  });
+
+  it("begins over both halves of a 。 that ends a text, and not in the blank below it", () => {
+    expect(select([0, 0.2], [4, 0.8], { before: "た。" })).toBe("た。杏子は");
+    expect(select([1, 0.8], [3, 0.8], { before: "た。" })).toBe("杏子");
+    expect(select([1, 0.8], [0, 0.2], { before: "た。" })).toBe("た。");
+    expect(select([1, 1.8], [0, 0.2], { before: "た。</p><p>" })).toBe("");
   });
 
   it("has the word if it is made backwards from its last character", () => {
