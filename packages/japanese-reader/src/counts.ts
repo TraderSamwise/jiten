@@ -72,8 +72,18 @@ export const isAlsoAWord = (counter: string) => ALSO_A_WORD.includes(counter);
 /** Where the table has the plain sound, さんけん, さんそく and さんわ. */
 const THREE: Record<string, string> = { 軒: "さんげん", 足: "さんぞく", 羽: "さんば" };
 /** Whether `reading` of a count is voiced as さんぞく is, where the dictionary has さんそく first. */
-export const isVoicedAsThree = (reading: string, counter: string) =>
+const isVoicedAsThree = (reading: string, counter: string) =>
   counter in THREE && reading.endsWith(THREE[counter].slice(1));
+/**
+ * Whether a count is said as `counted`, though the dictionary has `listed` first: はっぽん behind はちほん, and さんぞく
+ * behind さんそく. But しちにん is as good as ななにん.
+ */
+export const isSaidAsCounted = (
+  counted: string,
+  listed: string,
+  { counter, counterReading }: Pick<CountOnPage, "counter" | "counterReading">,
+) =>
+  (listed.endsWith(counterReading) && counted.includes("っ")) || isVoicedAsThree(counted, counter);
 /** 何 changes the sound behind it as 三 does, but for 何羽 なんわ. */
 const BEHIND_NAN: Record<string, string> = {
   本: "ぼん",

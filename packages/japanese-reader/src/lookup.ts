@@ -35,6 +35,8 @@ import {
   startsWithCounter,
   stopsInsideDigits,
   wordsOutOfCounter,
+  isSaidAsCounted,
+  type CountOnPage,
 } from "./counts";
 import {
   ANY_TYPE_MASK,
@@ -65,6 +67,7 @@ import {
 import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { readingOfHou } from "./hou-or-kata";
 import { tapInOldForms } from "./lookup-old-forms";
+import { nameBeforeNumeral } from "./before-a-count";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
 import { personInText, type TextNear } from "./person-names";
@@ -2954,6 +2957,22 @@ async function particleBeforeWord(
   });
 }
 
+/** `answer` with the reading first that the count has on the page, さんぞく for 三足. Null if it stays. */
+async function asCounted(
+  answer: LookupResult,
+  count: CountOnPage,
+  read: () => Promise<string | null>,
+): Promise<LookupResult | null> {
+  const [entry, ...others] = answer.entries;
+  if (!entry || entry.kana.length < 2) return null;
+  const counted = await read();
+  const said = entry.kana.find(({ text }) => text === counted);
+  if (!said || said === entry.kana[0] || !isSaidAsCounted(said.text, entry.kana[0].text, count))
+    return null;
+  const kana = [said, ...entry.kana.filter((other) => other !== said)];
+  return { ...answer, entries: [{ ...entry, kana }, ...others] };
+}
+
 /**
  * The count under the tap where the answer is only a piece of it: the word that it is, or its
  * counter with the reading of the whole, 18歳 as 歳.
@@ -2987,6 +3006,8 @@ async function countUnderTap(params: {
   if (answer?.start === start && answer.length >= end - start) {
     // ８頭 is no 八頭 やつがしら, and ８巻 no はちまち. In kanji they may be.
     const mayBeOther = isAlsoAWord(counter) && /[0-9０-９]/.test(text.slice(start, end));
+    if (!mayBeOther && answer.length === end - start)
+      return asCounted(answer.result, count, () => readCount(count, extDb, lookupOnce));
     if (!mayBeOther || answer.length > end - start) return null;
     const counted = await readCount(count, extDb, lookupOnce);
     const readings = answer.result.entries.flatMap(({ kana }) => kana.map(({ text }) => text));
@@ -3890,6 +3911,40 @@ async function isNameAcrossWords(
   );
 }
 
+/**
+ * Whether `name` is surname and given name of somebody nobody else was seen with, 鈴木一, and hides 鈴木: a number may begin
+ * with its end. 保己一 is a given name, and stays whole.
+ */
+async function hidesSurname(name: string, extDb: ReaderSqlDb): Promise<boolean> {
+  if (!/^\p{Script=Han}{2,}[一二三四五六七八九十百千万]$/u.test(name)) return false;
+  const [whole] = await lookupExactName(extDb, name);
+  if (whole?.nameType !== "person" || whole.freq) return false;
+  const [surname] = await lookupExactName(extDb, name.slice(0, -1));
+  return (surname?.freq ?? 0) > 0 && /surname/.test(surname.nameType ?? "");
+}
+
+/** The starts inside a name in front of a number that one of `answers` is cut out of: 中 of 田中一人, for 中一. */
+async function startsInsideName(
+  text: string,
+  answers: (LookupResult | undefined)[],
+  textNear: TextNear | undefined,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb,
+): Promise<number[]> {
+  for (const answer of answers) {
+    const cut = nameBeforeNumeral(text, answer);
+    if (!cut || !answer) continue;
+    const [name] = await nameLookup(cut.name, extDb);
+    if (name?.matchedText !== cut.name) continue;
+    const seen = name.nameMatches?.[0]?.freq ?? 0;
+    const [other] = await lookupExactName(extDb, answer.matchedText);
+    const isMeant =
+      seen > (other?.freq ?? 0) || (await withPersonFirst(name, textNear, dictDb)) !== null;
+    if (isMeant) return [...cut.name].slice(1).map((_, i) => cut.start + 1 + i);
+  }
+  return [];
+}
+
 async function autoTapOnce(
   text: string,
   tapOffset: number,
@@ -3908,8 +3963,14 @@ async function autoTapOnce(
   const [wordResults, allNameResults] = await Promise.all([
     tapOnce(text, tapOffset, dictDb, extDb, okuriganaStarts, caches),
     extDb
-      ? nameLookupWithOffset(text, tapOffset, extDb, okuriganaStarts, (name, start) =>
-          isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb),
+      ? nameLookupWithOffset(
+          text,
+          tapOffset,
+          extDb,
+          okuriganaStarts,
+          async (name, start) =>
+            (await hidesSurname(name, extDb)) ||
+            (await isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb)),
         )
       : Promise.resolve([]),
   ]);
@@ -3946,8 +4007,13 @@ async function autoTapOnce(
     isKanjiChar(front.slice(-1)) &&
     (await frontOnPage(front, topName.matchedText[0], dictDb)) !== "adverb";
   const behind = front.length + (topName?.matchedText.length ?? 0);
+  // 鉄三郎 is the name in 子鉄三郎, and not 子鉄.
+  const isCutBehind =
+    isKanjiAt(text, behind) &&
+    (!NUMERAL.test(text[behind]) ||
+      (extDb && (await lookupExactName(extDb, text.slice(behind - 1, behind + 2))).length > 0));
   const person =
-    !isKanjiAt(text, front.length - 1) && !isKanjiAt(text, behind)
+    !isKanjiAt(text, front.length - 1) && !isCutBehind
       ? await withPersonFirst(topName, textNear, dictDb)
       : null;
   const names = nameResults.map((name) => asPersonBeforeTitle(name, text.slice(behind)));
@@ -3969,7 +4035,10 @@ async function autoTapOnce(
   // The name that gives way stays second on the card.
   const second = givesWay ? [asNameLookupResult(topName)] : [];
   if (closedStarts.length === 0) {
-    const closed = await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries);
+    const closed = [
+      ...(await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries)),
+      ...(extDb ? await startsInsideName(text, [chosen[0], topName], textNear, dictDb, extDb) : []),
+    ];
     if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, textNear, closed);
   }
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
