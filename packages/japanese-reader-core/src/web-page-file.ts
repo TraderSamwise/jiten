@@ -1,10 +1,12 @@
 import { replaceGaiji } from "./aozora-parser";
-import { BREAKS_LINE, webPageToText } from "./html-text";
+import { BREAKS_LINE, htmlToText, webPageToText } from "./html-text";
 
 const NOT_TEXT = new Set(["script", "style", "template", "noscript", "title"]);
 
 /** More names of characters than every web page here needs, as a file can come from any program. */
 const CHARACTERS: Record<string, string> = {
+  lpar: "(",
+  rpar: ")",
   lsquo: "‘",
   rsquo: "’",
   ldquo: "“",
@@ -50,18 +52,21 @@ const nameCharacters = (html: string) =>
  */
 function simplify(html: string): string {
   const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
-  const last = new Map<string, number>();
-  /** Where it is next, or -1. */
+  const found = new Map<string, { from: number; at: number }>();
+  /** Where it is next, or -1. Each place is looked for once, as the same one can be asked for often. */
   const find = (what: string, from: number) => {
-    if (!last.has(what)) last.set(what, lower.lastIndexOf(what));
-    return last.get(what)! < from ? -1 : lower.indexOf(what, from);
+    const known = found.get(what);
+    if (known && known.from <= from && (known.at < 0 || known.at >= from)) return known.at;
+    const at = lower.indexOf(what, from);
+    found.set(what, { from, at });
+    return at;
   };
   /** Behind the tag at `from`. A value can have a > in it, if its quotes end. */
   const endOfTag = (from: number) => {
     const end = lower.indexOf(">", from) + 1;
     const marks = /=\s*(["'])|>/g;
     marks.lastIndex = from;
-    for (let values = 0; values < 1000; values++) {
+    for (let values = 0; values < 30; values++) {
       const mark = marks.exec(html);
       if (!mark) return end;
       if (!mark[1]) return marks.lastIndex;
@@ -73,17 +78,59 @@ function simplify(html: string): string {
 
   let out = "";
   let pre = 0;
-  /** The `rt` or `rp` that is open. Many pages do not end them. */
-  let open = "";
-  const close = () => {
-    if (open) out += `</${open}>`;
-    open = "";
+  /** Whether a word with a reading is open, and its reading. Many pages do not end them. */
+  let isInRuby = false;
+  let isInReading = false;
+  /** What was read of the word that the next reading is for. */
+  let word: "nothing" | "a line" | "a line and its end" | "two lines" = "nothing";
+  /** Whether the open `<ruby>` had a reading. One right behind it goes on with it. */
+  let hadReading = false;
+  const endRuby = () => {
+    if (isInReading) out += "</rt>";
+    isInReading = false;
+    if (isInRuby) out += "</ruby>";
+    isInRuby = false;
+  };
+  /** No reading goes on in the next line, and one that does would be left out with its text. */
+  const endLine = () => {
+    if (isInReading) endRuby();
+    if (word === "a line") word = "a line and its end";
+  };
+  const addText = (text: string) => {
+    out += text;
+    if (!isInRuby || isInReading || word === "two lines" || !htmlToText(text).trim()) return;
+    word = word === "a line and its end" ? "two lines" : "a line";
+  };
+  /** Where the first of them is, or the end. */
+  const nextOf = (at: number, ...names: string[]) =>
+    Math.min(html.length, ...names.map((name) => find(name, at)).filter((place) => place >= 0));
+  /** Whether the `<ruby>` that `at` is in has a reading from there on. */
+  const hasReading = (at: number) => {
+    const end = nextOf(at, "</ruby", "<ruby");
+    let reading = find("<rt", at);
+    // An <rtc> is none.
+    while (reading >= 0 && reading < end && lower[reading + 3] === "c")
+      reading = find("<rt", reading + 3);
+    return reading >= 0 && reading < end;
+  };
+  /** What is behind the last reading is no part of a word, and can be all the rest of a page. */
+  const endReading = (at: number) => {
+    if (!isInReading) return;
+    out += "</rt>";
+    isInReading = false;
+    if (!hasReading(at)) endRuby();
   };
 
   for (let at = 0; at < html.length; ) {
     const next = find("<", at);
     const text = nameCharacters(html.slice(at, next < 0 ? html.length : next));
-    out += pre > 0 ? text.replace(/\r\n?|\n/g, "<br>") : text;
+    for (const [index, line] of (pre > 0 ? text.split(/\r\n?|\n/) : [text]).entries()) {
+      if (index > 0) {
+        endLine();
+        out += "<br>";
+      }
+      addText(line);
+    }
     if (next < 0) break;
     if (html.startsWith("<!--", next)) {
       const end = find("-->", next);
@@ -103,25 +150,43 @@ function simplify(html: string): string {
       if (end < 0) break;
       at = find(">", end) + 1 || html.length;
     } else if (name === "img") {
-      // One that stands for a character. Any other is no tag for the text.
-      const shown = replaceGaiji(html.slice(next, at), (note) => `※${note}`);
-      if (!shown.startsWith("<")) out += shown;
-    } else if (name === "rt" || name === "rp") {
-      if (!slash) {
-        close();
-        open = name;
-        out += `<${name}>`;
-      } else if (name === open) close();
-    } else if (name === "ruby" || name === "rb") {
-      close();
-      // Without an end it would take all of the page for the word.
-      if (slash || find(`</${name}`, at) >= 0) out += `<${slash}${name}>`;
+      // One that stands for a character, also if the picture itself is in the tag. Any other is no text.
+      const tag = html.slice(next, at).replace(/\ssrc\s*=\s*(?:"[^"]*"|'[^']*')/i, "");
+      const shown = tag.length < 2000 ? replaceGaiji(tag, (note) => `※${note}`) : "<";
+      if (!shown.startsWith("<")) addText(shown);
+    } else if (name === "rt") {
+      if (isInReading) out += "</rt>";
+      // One over no word, or over two lines, is text, or `webPageToText()` would leave it out.
+      const hasWord: boolean =
+        isInReading || word.startsWith("a line") || (word === "nothing" && hadReading);
+      isInReading = isInRuby && !slash && hasWord;
+      if (isInReading) {
+        out += "<rt>";
+        word = "nothing";
+        hadReading = true;
+      } else if (!hasWord || !hasReading(at)) endRuby();
+    } else if (name === "rp") {
+      endReading(at);
+      // A bracket for browsers that do not know readings. Anything else in it is text.
+      const end = nextOf(at, "</rp", "<rt", "</ruby", "<ruby");
+      const hasEnd = end - at <= 100 && /^<(?:\/|rt)/.test(lower.slice(end, end + 3));
+      const isText = () => /[\p{L}\p{N}]/u.test(htmlToText(nameCharacters(html.slice(at, end))));
+      if (!slash && hasEnd && !isText()) at = end;
+    } else if (name === "ruby") {
+      endRuby();
+      isInRuby = !slash && hasReading(at);
+      word = "nothing";
+      hadReading = false;
+      if (isInRuby) out += "<ruby>";
+    } else if (name === "rb") {
+      endReading(at);
     } else if (BREAKS_LINE.test(name)) {
+      endLine();
       if (name === "pre") pre = Math.max(0, pre + (slash ? -1 : 1));
       out += `<${slash}${name}>`;
     }
   }
-  close();
+  endRuby();
   return out;
 }
 
