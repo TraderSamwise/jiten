@@ -627,11 +627,41 @@ export function nextPage(): void {
   // No turn, so the place stays the one that is saved. A page that is moving has yet to get there.
   const isStill = animTimer === null && state.shiftOffset === 0;
   if (isStill && isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
+  else if (isStill && state.paginated && isAtLastOffset()) awaitTurn("next");
   else turnForward();
+}
+
+/** The report has RN send the text behind the page, also if that failed before. */
+function awaitTurn(way: "next" | "previous"): void {
+  state.turnAwaited = way;
+  reportPageRendered();
+}
+
+/** Less than a line of it is blank on the side where more text is to come. */
+function isPageFull(way: "next" | "previous"): boolean {
+  const offset = -state.pageEl!.scrollLeft;
+  const blank =
+    way === "next" ? offset + state.columnWidth - contentWidth() : beginPadding() - offset;
+  return blank < getLineW();
+}
+
+/**
+ * Adds text that a press may have waited for. Then the page turns, once for any number of presses. But
+ * one that was not full fills up instead, or what comes there would be passed over unread.
+ */
+export function addBehindPage(way: "next" | "previous", add: () => void): void {
+  const isInUse = isHighlighted() || state.dragMode !== "idle" || state.shiftOffset !== 0;
+  const turns = state.turnAwaited === way && !isInUse && isPageFull(way);
+  if (state.turnAwaited === way) state.turnAwaited = null;
+  add();
+  if (!turns) return;
+  if (way === "next") turnForward();
+  else prevPage();
 }
 
 function turnForward(): void {
   state.turnsSinceStart++;
+  state.turnAwaited = null;
   layOutIfDue();
   cancelPageAnimation();
   resetPageShift();
@@ -643,8 +673,14 @@ function turnForward(): void {
 }
 
 export function prevPage(): void {
-  state.turnsSinceStart--;
   layOutIfDue();
+  const isStill = animTimer === null && state.shiftOffset === 0;
+  if (isStill && state.currentPage <= 1 && state.sliceCharOffset > 0) {
+    awaitTurn("previous");
+    return;
+  }
+  state.turnsSinceStart--;
+  state.turnAwaited = null;
   cancelPageAnimation();
   resetPageShift();
   state.canonicalCharOffset = -1;

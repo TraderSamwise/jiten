@@ -1577,6 +1577,102 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  describe("pressed on as the text behind the page is still to come", () => {
+    const FULL = LINE * 5;
+    /** Opens in the middle, and holds what is asked of the dictionary from then on. */
+    async function openAndHold(paragraph = FULL) {
+      let held: Promise<void> | undefined;
+      const answer = async () => {
+        await held;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const rawContent = ALL.replace(new RegExp(`.{${paragraph}}`, "g"), "$&\n");
+      const reader = await open(
+        { rawContent, source: "import", charOffset: FULL * 60, totalChars: ALL.length },
+        { backend: { dictDb } },
+      );
+      await act(async () => reader.repaint());
+      await reader.settle();
+      const { state } = await import("../../reader-webview/src/state");
+      let arrive = () => {};
+      held = new Promise((resolve) => (arrive = resolve));
+      const press = async (way: "next" | "back", times = 1) => {
+        for (let pressed = 0; pressed < times; pressed++) {
+          reader[way]();
+          await reader.settle();
+        }
+      };
+      /** To the last page that is loaded, or to the first. */
+      const toEdge = async (way: "next" | "back") => {
+        for (let last = ""; last !== shownText(); ) {
+          last = shownText();
+          await press(way);
+        }
+        state.turnAwaited = null;
+      };
+      const comes = async () => {
+        arrive();
+        held = undefined;
+        await reader.settle();
+      };
+      return { reader, state, press, toEdge, comes };
+    }
+    test.each([
+      ["back", 1],
+      ["back", 4],
+      ["next", 1],
+      ["next", 4],
+    ] as const)("turns one page once that is there: %s, %i presses", async (way, presses) => {
+      const { reader, press, toEdge, comes } = await openAndHold();
+      await toEdge(way);
+      const edge = kanjiOf(shownText());
+      expect(edge).toHaveLength(FULL);
+      await press(way, presses);
+      expect(kanjiOf(shownText())).toBe(edge);
+      await comes();
+      const turned = kanjiOf(shownText());
+      expect(turned).toHaveLength(FULL);
+      expect(ALL).toContain(way === "next" ? edge + turned : turned + edge);
+      await reader.close();
+    });
+
+    test("does not turn by itself where nobody pressed", async () => {
+      const { reader, toEdge, comes } = await openAndHold();
+      await toEdge("back");
+      const first = shownText();
+      await comes();
+      expect(shownText()).toBe(first);
+      await reader.close();
+    });
+
+    test("fills a page that is not full, and does not turn past what comes there", async () => {
+      const { reader, press, toEdge, comes } = await openAndHold(300);
+      await toEdge("next");
+      const last = kanjiOf(shownText());
+      expect(last.length).toBeLessThan(FULL - LINE);
+      await press("next", 3);
+      await comes();
+      const filled = kanjiOf(shownText());
+      expect(filled.startsWith(last)).toBe(true);
+      expect(filled.length).toBeGreaterThan(last.length);
+      await reader.close();
+    });
+
+    test("stays where a word has been highlighted meanwhile", async () => {
+      const { reader, state, press, toEdge, comes } = await openAndHold();
+      await toEdge("back");
+      const first = shownText();
+      await press("back");
+      const { applyHighlight } = await import("../../reader-webview/src/highlight");
+      state.lastTapCharOffset = state.sliceCharOffset + 5;
+      applyHighlight(0, 2);
+      await comes();
+      expect(shownText()).toBe(first);
+      await reader.close();
+    });
+  });
+
   describe("whose dictionary fails as a part of it is rendered", () => {
     async function openWithReadings() {
       const fault = { error: null as Error | null, held: undefined as Promise<void> | undefined };
@@ -1917,6 +2013,10 @@ describe("a novel in pieces, with readings of its own", () => {
       };
       for (let turned = 0; turned < 39; turned++) await turn();
       const { state } = await import("../../reader-webview/src/state");
+      // Nothing goes yet, up to a page with two more behind it.
+      state.dragMode = "selecting";
+      while (state.currentPage + 1 >= state.totalPages) await turn();
+      state.dragMode = "idle";
       const at = state.sliceCharOffset;
       const { ReactNativeWebView: hears } = window as unknown as {
         ReactNativeWebView: { postMessage: (raw: string) => void };

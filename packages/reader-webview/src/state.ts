@@ -50,6 +50,7 @@ export const state = {
 
   // Pages turned on, less those turned back, since the document started or they were repeated.
   turnsSinceStart: 0,
+  turnAwaited: null as "next" | "previous" | null, // pressed where the text behind is yet to come
 
   // Page animation setting
   pageAnimations: true,

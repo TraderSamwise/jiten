@@ -5,6 +5,7 @@ import {
   holdPlace,
   layOutOnNextFrame,
   paginate,
+  addBehindPage,
   goToPage,
   replaceOffscreenContent,
   prependBackSlice,
@@ -111,12 +112,14 @@ export function setupMessageListener(): void {
         state.pieceStarts.push(msg.replaceFromChar);
         // First, as the button for the next page goes by it.
         state.loadedEndChar = msg.loadedEndChar;
-        // By no count of characters where nothing has to go.
-        replaceOffscreenContent(
-          goesOn ? null : msg.replaceFromChar - state.sliceCharOffset,
-          msg.html,
-        );
-        reportEndArrived();
+        addBehindPage("next", () => {
+          // By no count of characters where nothing has to go.
+          replaceOffscreenContent(
+            goesOn ? null : msg.replaceFromChar - state.sliceCharOffset,
+            msg.html,
+          );
+          reportEndArrived();
+        });
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
         // What it goes before was let go of meanwhile, which RN is yet to hear.
@@ -124,8 +127,10 @@ export function setupMessageListener(): void {
           postSliceReport({ type: "backPrefetchDone" });
           return;
         }
-        moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
-        state.pieceStarts.unshift(state.sliceCharOffset);
+        addBehindPage("previous", () => {
+          moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
+          state.pieceStarts.unshift(state.sliceCharOffset);
+        });
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
         const held = holdPlace();
@@ -142,6 +147,7 @@ export function setupMessageListener(): void {
         state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
+        state.turnAwaited = null;
         resetBookmarkHighlightState();
         // A repaint goes where the page is, which RN may not have heard of yet.
         const stays = msg.keepPlace && held >= state.sliceCharOffset && held < state.loadedEndChar;
