@@ -15,7 +15,7 @@ let tell: ((err: unknown) => void) | null = null;
 export const isDictionaryError = (err: unknown) => errors.has(Object(err));
 
 export const isDictionaryDamage = (err: unknown) =>
-  isDictionaryError(err) && /malformed|not a database/i.test(String(err));
+  isDictionaryError(err) && /disk image is malformed|not a database/i.test(String(err));
 
 /** Hears of it also where the page that asked catches the error, as most do. */
 export function onDictionaryDamage(listener: (err: unknown) => void): () => void {
