@@ -574,6 +574,22 @@ describe("the counters on a word page", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("do not come to the next word with a late answer", async () => {
+    addNounCounters([1, 1]);
+    addWord(2, ["犬"]);
+    const view = await open(<WordDetail entryId={2} />);
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    view.rerender(<WordDetail entryId={1} />);
+    answer = Promise.resolve();
+    view.rerender(<WordDetail entryId={2} />);
+    await settle();
+    release();
+    await settle();
+    expect(text()).toContain("犬");
+    expect(text()).not.toContain("Counters");
+  });
+
   it("do not stay for the next word", async () => {
     addNounCounters([1, 1]);
     addWord(2, ["犬"]);
