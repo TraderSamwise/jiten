@@ -120,6 +120,14 @@ test("example", async () => {
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
 
+### The bundles have to start
+
+`yarn check:bundle-start` exports the bundles of the website and of the phones and loads every page of them, as CI does in a job of its own (`scripts/check-bundle-start.mjs`). It fails if a module reads something of another one before that has a value, or if a page does not load.
+
+- **How it comes about.** Modules that import each other run in the order in which the first of them is asked for. What one of them uses at once, such as a key in a template string at the top level, may not be there yet. Put it into a module that imports neither, or use it only in a function.
+- **Nothing else says so.** A browser throws "Cannot access … before initialization", and the website stays blank. Hermes gives `undefined` without a word, so on a phone a query has "undefined" in it. Vitest gives `undefined` too, and has another order than the bundle.
+- `db/load-order.test.ts` runs each of the sync's modules first, in an order that no bundle may have today.
+
 ### React component tests (jsdom)
 
 Tests that render React components (hooks, providers) use `@testing-library/react` with jsdom. Add `@vitest-environment jsdom` as a doc comment at the top of the test file — vitest picks this up automatically.
