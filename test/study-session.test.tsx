@@ -1093,7 +1093,6 @@ describe("the session's summary", () => {
       await wait(1000);
       await press(/^Pass/);
     }
-    // Past the end it starts over, so the summary is that of the answers so far.
     expect(await events(bench)).toHaveLength(12);
     const ids = await bench.db.getAllAsync("SELECT DISTINCT session_id FROM practice_events");
     expect(ids).toHaveLength(1);
@@ -1425,25 +1424,40 @@ describe("the place in a sequential list", () => {
     expect(await bench.db.getFirstAsync("SELECT * FROM lists")).toEqual(before);
   });
 
-  it("starts over at the end of the list", async () => {
+  it("is at the end once the list is finished, which the page says, also when opened again", async () => {
     const bench = await open(3);
     await openStudy();
     for (let i = 0; i < 3; i++) await press(/^Pass/);
-    expect(shown()).toBe(1);
-    expect(await position(bench)).toBe(0);
-    expect(await reopen()).toEqual([1]);
+    const finished = async () => [
+      has("List finished!"),
+      has("You have studied all of it: 3 words."),
+      await position(bench),
+    ];
+    expect(await finished()).toEqual([true, true, 3]);
+    expect(await sessions(bench)).toMatchObject([{ total_items: 3 }]);
+    expect(await reopen()).toEqual([null]);
+    expect(await finished()).toEqual([true, true, 3]);
   });
 
-  it("tells the sync when it starts over as it is opened, and only then", async () => {
+  it("goes back to the first word only if the learner starts over, and tells the sync", async () => {
     const bench = await openBench({ mode: "add_order", words: 2, list: { study_position: 2 } });
     const places: Promise<number>[] = [];
     onMarkDirty(() => places.push(position(bench)));
     await openStudy();
+    expect(places).toEqual([]);
+    await slowTaps("Start Over");
+    expect(shown()).toBe(1);
     expect(await Promise.all(places)).toEqual([0]);
-    await leaveStudy();
-    onMarkDirty(() => places.push(position(bench)));
+  });
+
+  it("stays at the end if starting over is refused, and says so", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const bench = await open(2, 2);
     await openStudy();
-    expect(places).toHaveLength(1);
+    bench.refuse((sql) => /^(UPDATE lists|INSERT OR REPLACE INTO app_flags)/.test(sql));
+    await press("Start Over");
+    expect(alerts).toHaveBeenCalledOnce();
+    expect([has("List finished!"), await position(bench)]).toEqual([true, 2]);
   });
 
   it("starts over when the statistics are cleared", async () => {
@@ -1478,7 +1492,7 @@ describe("the place in a sequential list", () => {
       expect(await reopen(3)).toEqual([5, 6, 8]);
     });
 
-    it("starts over when only those are left, a failed one too", async () => {
+    it("is not called finished when only those are left, a failed one too", async () => {
       const bench = await open(4);
       await openStudy();
       await press(/^Fail/);
@@ -1487,8 +1501,10 @@ describe("the place in a sequential list", () => {
       await leaveStudy();
       lackWords(1, 4);
       await openStudy();
-      expect(shown()).toBe(2);
-      expect(await position(bench)).toBe(0);
+      expect([shown(), has("List finished!")]).toEqual([null, false]);
+      expect(has(/^2 cards could not be shown/)).toBe(true);
+      await press("Start Over");
+      expect([shown(), await position(bench)]).toEqual([2, 0]);
     });
 
     it("stays where it is if there is no other", async () => {
@@ -1525,13 +1541,14 @@ describe("the place in a sequential list", () => {
       expect(await reopen()).toEqual([5]);
     });
 
-    it("asks them before the list starts over", async () => {
+    it("asks them before the list is finished", async () => {
       await open(3);
       await openStudy();
       await press(/^Fail/);
       await press(/^Pass/);
       await press(/^Pass/);
-      expect(await reopen(3)).toEqual([1, 1, 2]);
+      expect(await reopen(2)).toEqual([1, null]);
+      expect(has("List finished!")).toBe(true);
     });
 
     it("does not ask one that was removed, or passed after going back", async () => {

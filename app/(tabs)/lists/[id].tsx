@@ -56,6 +56,7 @@ import { countDueCards } from "@/db/missing-cards";
 import { countSimpleCards } from "@/db/simple-queue";
 import { countNewWordsToday } from "@/db/new-words";
 import { describeCount } from "@/lib/describe-count";
+import { readOrderProgress } from "@/lib/study-place";
 import { JLPT_LIST_IDS } from "@/lib/seed-default-lists";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
@@ -145,6 +146,8 @@ function ListDetailScreen() {
   /** Of a list with a schedule: those the next session asks, and all there are. */
   const [newWords, setNewWords] = useState({ left: 0, unseen: 0 });
   const newCount = newWords.left;
+  /** Of a list studied in order. Null until they are counted. */
+  const [leftInOrder, setLeftInOrder] = useState<number | null>(null);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
   useSearchInAddress(search);
@@ -330,9 +333,9 @@ function ListDetailScreen() {
   async function updateStudyCount(isCurrent: () => boolean) {
     if (!userDb || !list || !id) return;
     if (list.flashcardMode === "add_order") {
-      const remaining = totalCount - (list.studyPosition ?? 0);
-      setReviewCount(Math.max(0, remaining));
-      setNewWords({ left: 0, unseen: 0 });
+      const { left } = await readOrderProgress(getUserDrizzle(userDb), id);
+      if (!isCurrent()) return;
+      setLeftInOrder(left);
     } else if (list.flashcardMode === "simple_srs") {
       const { due, ...words } = await countSimpleCards(userDb, id, dayResetHour);
       if (!isCurrent()) return;
@@ -779,7 +782,13 @@ function ListDetailScreen() {
         : newCount > 0
           ? `Study (${newCount} new)`
           : "Study"
-    : `Study (${totalCount} cards)`;
+    : !list?.configured // not set up yet, so nobody has chosen this order
+      ? `Study (${totalCount} cards)`
+      : leftInOrder === null
+        ? "Study"
+        : leftInOrder > 0
+          ? `Study (${leftInOrder} left)`
+          : "Study (finished)";
 
   return (
     <View ref={pageRef} className="flex-1 bg-background">
