@@ -3475,6 +3475,7 @@ function StudyScreen() {
     const hasAnswered = givenRef.current.length > 0;
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
+    const isEmptyList = !scope.multi && list?.entryCount === 0;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
@@ -3487,13 +3488,15 @@ function StudyScreen() {
               ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
               : hasAnswered
                 ? `You studied ${describeAnswers(givenRef.current)}.`
-                : isInOrder
-                  ? "There is nothing left to ask in this list."
-                  : isOfferingMore
-                    ? "No cards are due, and today's new cards are done."
-                    : sessionMode === "simple_srs" && hasUnseenLeft
-                      ? "No cards are due, and the new cards of this session are done."
-                      : "No cards are due and no new cards remain."}
+                : isEmptyList
+                  ? "This list has no words yet."
+                  : isInOrder
+                    ? "There is nothing left to ask in this list."
+                    : isOfferingMore
+                      ? "No cards are due, and today's new cards are done."
+                      : sessionMode === "simple_srs" && hasUnseenLeft
+                        ? "No cards are due, and the new cards of this session are done."
+                        : "No cards are due and no new cards remain."}
           </Text>
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
@@ -3507,23 +3510,23 @@ function StudyScreen() {
               onPress={studyMoreNewWords}
             />
           )}
-          {isInOrder ? (
-            canStartOver && (
-              <>
-                <Text className="mt-2 text-center text-sm text-muted-foreground">
-                  If you start over, the count of learned words begins anew.
-                </Text>
-                <Button className="mt-4" label="Start Over" onPress={beginAgain} />
-              </>
-            )
-          ) : (
-            <Button
-              className={isOfferingMore ? "mt-2" : "mt-4"}
-              variant={isOfferingMore ? "outline" : "default"}
-              label="Continue Studying"
-              onPress={continueStudying}
-            />
-          )}
+          {isInOrder
+            ? canStartOver && (
+                <>
+                  <Text className="mt-2 text-center text-sm text-muted-foreground">
+                    If you start over, the count of learned words begins anew.
+                  </Text>
+                  <Button className="mt-4" label="Start Over" onPress={beginAgain} />
+                </>
+              )
+            : !isEmptyList && (
+                <Button
+                  className={isOfferingMore ? "mt-2" : "mt-4"}
+                  variant={isOfferingMore ? "outline" : "default"}
+                  label="Continue Studying"
+                  onPress={continueStudying}
+                />
+              )}
           <Button
             className="mt-2"
             label="Return to List"

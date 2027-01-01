@@ -1096,6 +1096,20 @@ describe("the end of a session", () => {
     expect([has("Nothing to study!"), has(text)]).toEqual([true, true]);
   });
 
+  it.each(["srs", "simple_srs", "add_order"] as const)(
+    "says that a list has no words yet, and offers nothing to go on with (%s)",
+    async (mode) => {
+      await openBench({ mode, words: 0 });
+      await openStudy();
+      expect(has("This list has no words yet.")).toBe(true);
+      expect([has("Continue Studying"), has("Start Over"), has("Return to List")]).toEqual([
+        false,
+        false,
+        true,
+      ]);
+    },
+  );
+
   it("counts no word as one that remains if the dictionary lacks it", async () => {
     await openBench({ mode: "simple_srs", words: 3 });
     lackWords(1, 2, 3);

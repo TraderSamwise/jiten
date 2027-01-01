@@ -187,6 +187,12 @@ describe("a list begun again", () => {
   });
 });
 
+it("has one card, not one cards", async () => {
+  await db.runAsync("UPDATE list_entries SET deleted_at = 'x' WHERE entry_id > 1");
+  await db.runAsync("UPDATE lists SET configured = 0");
+  expect(await button()).toBe("Study (1 card)");
+});
+
 it("has no word left to count once it is empty", async () => {
   await db.runAsync("UPDATE list_entries SET deleted_at = 'x'");
   expect(await button()).toBe("Study (0 cards)");
