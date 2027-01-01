@@ -209,8 +209,8 @@ describe("sync helper table contracts", () => {
     const tables = await db.getAllAsync<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     );
-    // What the app notes for itself.
-    const own = ["app_flags", "sync_meta"];
+    // What the app notes for itself. Of `built_in_lists` it marks the rows that there are.
+    const own = ["app_flags", "sync_meta", "built_in_lists"];
     const missed = tables.map(({ name }) => name).filter((name) => !cleared.has(name));
     expect(missed.filter((name) => !own.includes(name))).toEqual([]);
     db.close();

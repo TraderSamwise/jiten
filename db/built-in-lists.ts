@@ -7,7 +7,9 @@
  * and keeps its own order for the rest. See "Built-in lists" in docs/ARCHITECTURE.md.
  */
 import type { Client } from "@libsql/client/web";
+import { dropDoubledWords } from "@/lib/doubled-words";
 import { IN_ORDER, putWordsFirst, type Word } from "@/lib/list-order";
+import { inTurn } from "@/lib/study-place";
 import { isStorageFullError } from "./db-errors";
 import {
   COMPARED_VERSION_KEY,
@@ -75,16 +77,16 @@ const updateList = (db: WrappedUserDb, id: string, values: Values) =>
  * the one that was last seen there, then those that this device wrote since, any of which can
  * have got there. Another one there is from a device that did not know of what was done here.
  */
-const KNOWN = "built_in_known:";
+export const KNOWN_VERSIONS = "built_in_known:";
 
 async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
   const rows = await db.getAllAsync<{ key: string; value: string }>(
-    `SELECT key, value FROM sync_meta WHERE key LIKE '${KNOWN}%'`,
+    `SELECT key, value FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`,
   );
-  return new Map(rows.map((row) => [row.key.slice(KNOWN.length), JSON.parse(row.value)]));
+  return new Map(rows.map((row) => [row.key.slice(KNOWN_VERSIONS.length), JSON.parse(row.value)]));
 }
 const setKnown = (db: WrappedUserDb, id: string, versions: string[]) =>
-  setSyncMeta(db, KNOWN + id, JSON.stringify(versions));
+  setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
 
 /** Writes a list as it is here for the next push, the place and its words at once. */
 const noteList = (db: WrappedUserDb, id: string) =>
@@ -96,6 +98,14 @@ const noteList = (db: WrappedUserDb, id: string) =>
      ON CONFLICT(id) DO UPDATE SET place = excluded.place, words = excluded.words,
        settings = excluded.settings, updated_at = excluded.updated_at, deleted_at = NULL`,
     [id],
+  );
+
+/** Stores a row as the cloud has it, which the push then leaves out. */
+const storeRow = (db: WrappedUserDb, row: CloudList) =>
+  db.runAsync(
+    `INSERT OR REPLACE INTO built_in_lists (id, place, words, settings, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [row.id, row.place, row.words, row.settings, row.updated_at, row.deleted_at],
   );
 
 /** Takes a row of the cloud for what is here. */
@@ -116,7 +126,8 @@ async function takeList(tx: WrappedUserDb, list: CloudList): Promise<void> {
 /**
  * Takes over what has come from the cloud of these lists, where they are made already: after a
  * pull, and once they are made. One that was changed here since is left to `mergeBuiltInLists()`
- * of the next sync, as the change can be from during this one.
+ * of the next sync, as the change can be from during this one. To be called `inTurn()` with the
+ * answers of a study session, each of which reads the place and then writes it.
  */
 export async function takeListsOfCloud(tx: WrappedUserDb): Promise<void> {
   const lists = await tx.getAllAsync<CloudList & { here: string; is_changed: number }>(
@@ -178,6 +189,8 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
   const ids = [...(await readChanged(db)).changed.keys()];
   // A device without any room can still send the rest.
   if (ids.length === 0) return 0;
+  // Else the place would count words twice, which another device has once.
+  await dropDoubledWords(db);
   const { rows } = await turso.execute({
     sql: `SELECT id, place, words, settings, updated_at, deleted_at FROM built_in_lists
       WHERE id IN (${placeholdersFor(ids)})`,
@@ -195,6 +208,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       if (!ours) continue;
       let versions = known.get(id) ?? [];
       if (theirs?.updated_at === ours.updated_at && theirs.place === ours.place) {
+        await storeRow(tx, theirs);
         await setKnown(tx, id, [ours.updated_at]);
         continue;
       }
@@ -202,7 +216,10 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       if (theirs && !versions.includes(theirs.updated_at)) {
         version = await mergeList(tx, ours, theirs);
         if (version !== ours.updated_at) merged++;
-        if (version === null) continue;
+        if (version === null) {
+          await storeRow(tx, theirs);
+          continue;
+        }
       }
       if (theirs) versions = versions.slice(versions.indexOf(theirs.updated_at) + 1);
       // The date of a deletion, or of a clock that was ahead, must not stand against it.
@@ -216,7 +233,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         await updateList(tx, id, { updated_at: version });
       }
       await noteList(tx, id);
-      const own = versions.filter((known) => known !== version);
+      const own = versions.filter((known) => known && known !== version);
       await setKnown(tx, id, [theirs?.updated_at ?? "", ...own, version]);
       // The push takes what is dated after the last one. The rest only a compare finds.
       if (version <= pushedAt)
@@ -224,7 +241,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     }
   };
   try {
-    await writeForSure(db, merge);
+    await inTurn(() => writeForSure(db, merge));
   } catch (err) {
     // Without room it waits for a later sync. A pull takes nothing from a list changed here.
     if (!(err instanceof NotStoredError || isStorageFullError(err))) throw err;

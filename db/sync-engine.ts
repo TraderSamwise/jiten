@@ -27,6 +27,7 @@ import {
 } from "./sync-local";
 import { BUMP_IF_CHANGED, MARK_CHANGES, prepareServer, type TableColumns } from "./sync-schema";
 import { captureException } from "@/lib/sentry";
+import { inTurn } from "@/lib/study-place";
 
 export interface SyncResult {
   ok: boolean;
@@ -332,10 +333,12 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   for (let i = 0; i < rows.length; i += size) {
     const part = rows.slice(i, i + size);
     // Looked up in the same turn, as the app can remove a list between two.
-    await db.alone(async (own) => {
-      const anyParent = await hasUnknownList(own, part);
-      await writeForSure(own, (tx) => write(tx, part), { anyParent });
-    });
+    const store = () =>
+      db.alone(async (own) => {
+        const anyParent = await hasUnknownList(own, part);
+        await writeForSure(own, (tx) => write(tx, part), { anyParent });
+      });
+    await (name === "built_in_lists" ? inTurn(store) : store());
   }
 }
 

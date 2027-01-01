@@ -3772,7 +3772,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   describe("on a device from another instance of the sign-in service", () => {
-    const SYNCED = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
+    // `built_in_lists` has only what a sync writes there from `lists`.
+    const MUTABLE = MUTABLE_TABLES.filter(({ name }) => name !== "built_in_lists");
+    const SYNCED = [...MUTABLE, ...CLOUD_APPEND_TABLES];
     const OLD = "2026-01-05T10:00:00.000Z";
     const LATER = "2026-01-06T10:00:00.000Z";
     let nodes = 0;
@@ -3912,7 +3914,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         await pass(3_000);
         await fill("unsent", new Date().toISOString());
         await fill("deleted", OLD);
-        for (const { name } of MUTABLE_TABLES)
+        for (const { name } of MUTABLE)
           await h.device.runAsync(
             `UPDATE ${name} SET deleted_at = updated_at WHERE ${name === "user_kanji_notes" ? "literal" : "id"} = 'deleted'`,
           );
@@ -4181,7 +4183,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await takeUp(first);
       await signIn("new-ann");
       const db = h.app.db as WrappedUserDb;
-      for (const { name } of MUTABLE_TABLES) {
+      for (const { name } of MUTABLE) {
         const key = name === "user_kanji_notes" ? "literal" : "id";
         const deletion = softDelete(db, name, `${key} = ?`, ["sent"]);
         await pass(100);
@@ -4190,9 +4192,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       h.app.sync.markDirty();
       await pass(60_000);
       const left = await held(first.device);
-      expect(left.filter((row) => / sent .* deleted$/.test(row))).toHaveLength(
-        MUTABLE_TABLES.length,
-      );
+      expect(left.filter((row) => / sent .* deleted$/.test(row))).toHaveLength(MUTABLE.length);
       cleanup();
       await pass(5_000);
       vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60_000);

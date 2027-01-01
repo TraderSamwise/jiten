@@ -9,6 +9,7 @@ import { isUpToDate } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
 import { IS_SPARE_CARD } from "@/lib/list-order";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
+import { inTurn } from "@/lib/study-place";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
 const FLAG_KEY = "default_lists_seeded_v3";
@@ -144,7 +145,7 @@ async function makeLists(
     )
     // Numbered, as a thousand are made in a millisecond, and one with a taken id is left out.
     .map((entry, n) => [generateId() + n.toString(36), ...entry]);
-  await writeForSure(userDb, async (tx) => {
+  const make = async (tx: WrappedUserDb) => {
     await clearDefaultLists(tx, JSON.stringify(cleared));
     await tx.runAsync(
       `INSERT OR IGNORE INTO lists (id, name, is_default, created_at, updated_at)
@@ -167,7 +168,8 @@ async function makeLists(
     );
     await takeListsOfCloud(tx);
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
-  });
+  };
+  await inTurn(() => writeForSure(userDb, make));
 }
 
 /**

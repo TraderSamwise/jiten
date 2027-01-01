@@ -18,7 +18,7 @@ import {
 } from "@/lib/study-place";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createTestDb } from "@/test/test-db";
+import { createTestDb, withStatements } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
 import { addMissingCards } from "./missing-cards";
@@ -575,6 +575,85 @@ describe("a list changed on two devices that do not know of each other yet", () 
     await syncBreaksOff(third);
     await second.sync();
     await expectBoth([first, third, second], 30);
+  });
+
+  it("keeps the larger one wherever the sync comes in the midst of an answer", async () => {
+    for (let n = 0, isOver = false; !isOver; n++) {
+      server = createSyncServer();
+      opened.push(server);
+      const [phone, website] = await inStep();
+      await study(phone, N5, 20);
+      await phone.sync();
+      let statements = 0;
+      let syncing: Promise<void> | undefined;
+      const wait = async () => {
+        if (statements++ !== n) return;
+        syncing = website.sync();
+        await Promise.race([syncing, new Promise((resolve) => setTimeout(resolve, 40))]);
+      };
+      const watched = withStatements(website.db, (own) => ({
+        runAsync: async (...args) => (await wait(), own.runAsync(...args)),
+        getFirstAsync: async (...args) => (await wait(), own.getFirstAsync(...args)) as never,
+        getAllAsync: async (...args) => (await wait(), own.getAllAsync(...args)) as never,
+      }));
+      const [next] = await ask(website, N5, 1);
+      pass(1000);
+      // The one that takes turns with the sync of this device.
+      const place = await import("@/lib/study-place");
+      await place.answerInPlace(getUserDrizzle(watched), N5, next.id, true);
+      isOver = !syncing;
+      await syncing;
+      for (let i = 0; i < 2; i++) for (const { sync } of [website, phone]) await sync();
+      for (const { db } of [phone, website])
+        expect((await read(db, N5))!.place, `statement ${n}`).toBeGreaterThanOrEqual(25);
+    }
+  });
+
+  it("starts over though the other device has had a hard sync that broke off", async () => {
+    const [phone, website] = await inStep();
+    await resetLocalUserData(phone.db);
+    await website.db.runAsync("UPDATE lists SET study_position = 0, updated_at = ? WHERE id = ?", [
+      now(),
+      N5,
+    ]);
+    await website.sync();
+    await expectBoth([phone, website], 0);
+  });
+
+  it("counts as sent once the row of the cloud was taken as it is", async () => {
+    const [phone, website] = await inStep();
+    await study(website, N5, 1);
+    await study(phone, N5, 20);
+    await phone.sync();
+    const { sync } = await import("./sync-engine");
+    await sync(website.db, connect(server), { userId: "me", background: true });
+    await website.db.runAsync(
+      "INSERT OR REPLACE INTO sync_meta VALUES ('unsent_changes_queued', '1'), ('last_sync_completed_at', ?)",
+      [now()],
+    );
+    expect(await read(website.db, N5)).toMatchObject({ place: 25 });
+    expect(await hasUnsentChanges(website.db)).toBe(false);
+  });
+
+  it("counts each word once of a list that an earlier restore doubled", async () => {
+    const phone = await addDevice(OLD);
+    await visitLists(phone);
+    await phone.db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, position, added_at)
+       SELECT 'twice' || id, list_id, entry_id, position, added_at FROM list_entries WHERE list_id = ?`,
+      [N5],
+    );
+    await phone.db.runAsync("UPDATE lists SET study_position = 10, updated_at = ? WHERE id = ?", [
+      now(),
+      N5,
+    ]);
+    await phone.sync();
+    const website = await addDevice(NEW);
+    await visitLists(website);
+    await website.sync();
+    const { place, words } = inCloud(N5);
+    expect(JSON.parse(words)).toHaveLength(place);
+    expect(await passed(website, N5)).toEqual(WORDS.slice(0, place));
   });
 
   it("goes back where the other device knew of the larger place", async () => {
