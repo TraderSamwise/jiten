@@ -1,5 +1,12 @@
 import { toHiragana } from "wanakana";
 import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
+import {
+  ORU_ENDINGS,
+  ORU_STEM,
+  ORU_STEM_BEFORE_I,
+  ORU_STEM_BEFORE_SHI,
+  TE_ORU_REASON,
+} from "./te-oru";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -28,7 +35,11 @@ export const SURU_NOUN_REASON = "suru-verb noun";
 /** Same rule for ～ちゃう / ～じゃう, the contraction of ～てしまう / ～でしまう. */
 export const TE_SHIMAU_REASON = "te-shimau (casual)";
 /** Undoing any of these is a guess; a reading that needs no guess wins first. */
-export const CONTRACTION_REASONS: ReadonlySet<string> = new Set([TE_OKU_REASON, TE_SHIMAU_REASON]);
+export const CONTRACTION_REASONS: ReadonlySet<string> = new Set([
+  TE_OKU_REASON,
+  TE_SHIMAU_REASON,
+  TE_ORU_REASON,
+]);
 const ANY = 0xff;
 /**
  * Everything but a godan verb. The masu-stem rules type their output V5, so a
@@ -200,6 +211,30 @@ const CONTRACTED_TE: DeinflectRule[] = [
         : /\p{Script=Han}[ぁ-ん]{0,2}$/u,
   })),
 ];
+
+/** What is left of て and で in ～とる, the verbs that have it, and what may stand before it. */
+const TE_BEFORE_ORU: [contracted: string, te: string, typeOut: number, stem?: RegExp][] = [
+  // Not そっと|ろうか, に|なっとる, が|なっとる, も|やっとる or メモ|とっとる.
+  ["っと", "って", V5_OR_IKU, /^(?!(?:[そほずきじ]|[にが]な|もや|[もモ]と)$)/],
+  // 書いとる and 用いとる, but not 言わ|ないと|って or いい|とって.
+  ["いと", "いて", V5 | V1, ORU_STEM_BEFORE_I],
+  ["いど", "いで", V5, /\p{Script=Han}$/u],
+  ["しと", "して", V5 | SURU, ORU_STEM_BEFORE_SHI],
+  ["んど", "んで", V5],
+  // 思うとる and いうとる, which has its う in this speech.
+  ["うと", "う", V5, /(?:\p{Script=Han}|^い|[はがをとにて]い)$/u],
+  ["と", "て", KURU_OR_V1, ORU_STEM],
+];
+const CONTRACTED_TE_ORU: DeinflectRule[] = ORU_ENDINGS.flatMap((ending) =>
+  TE_BEFORE_ORU.map(([contracted, to, typeOut, stem]) => ({
+    from: contracted + ending,
+    to,
+    typeIn: RAW,
+    typeOut,
+    reason: TE_ORU_REASON,
+    stem,
+  })),
+);
 
 // ─── Deinflection rules ───
 // Modeled on rikaikun/10ten-ja-reader/yomichan deinflect.dat
@@ -1178,6 +1213,9 @@ const RULES: DeinflectRule[] = [
   // Spelled out, as reaching 行っちゃった through the past rule would let a masu-stem through too, and ～ちゃい is
   // 云っちゃいけない.
   ...CONTRACTED_TE,
+
+  // ── ～とる and ～どる for ～ている ──
+  ...CONTRACTED_TE_ORU,
 
   // ── たい (want to) ──
   // Its own endings are undone first and arrive typed ADJ. A row takes only TAI

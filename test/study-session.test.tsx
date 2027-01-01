@@ -484,7 +484,7 @@ describe("a learning card whose step ends later in the study day", () => {
       const bench = await openBench({ mode: "srs", words: 3 });
       await inLearning(bench, 5);
       await openStudy();
-      expect(has(/^0 \/ 0/)).toBe(true); // it is not of today
+      expect([has(/due$/), has("0 / 2 new")]).toEqual([false, true]); // it is not of today
       expect(shown()).toBe(2);
       await wait(5 * MINUTE);
       await press(/^Pass/);

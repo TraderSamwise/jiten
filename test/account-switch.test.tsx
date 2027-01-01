@@ -2547,7 +2547,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    failSyncs();
+    const repair = failSyncs();
     h.answer = null;
     replace["a hard sync"]();
     await pass(10_000);
@@ -2555,10 +2555,38 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await Promise.all([h.app.sync.withoutSync(async () => void (ran = true)), pass(1_000)]);
     expect(ran).toBe(true);
     const name = await edit("ann");
+    repair();
     h.reply!(true);
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
     expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(
+    both.flatMap(([what, ask]) => [
+      [what, "answers", ask] as const,
+      [what, "answers only that it is there", ask] as const,
+    ]),
+  )("clears nothing for %s if the cloud was lost and %s", async (_, state, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    expect(before.length).toBeGreaterThan(0);
+    for (const { name } of h.clouds.ann.raw
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all())
+      h.clouds.ann.raw.exec(`DELETE FROM ${name}`);
+    const repair = state === "answers" ? () => {} : failSyncs();
+    h.answer = true;
+    ask();
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(before);
+    repair();
+    await pass(6 * 60_000);
+    expect(await rows(h.device)).toEqual(before);
+    expect(await rows(h.clouds.ann.db)).toEqual(before);
   });
 
   it.each(both)("clears nothing changed after %s was asked for", async (_, ask) => {
@@ -3242,7 +3270,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(ignored).toBeNull();
     }
     const points = {
-      "at the first read": /push_version'"/,
+      "at the first read": /push_version'\) AS version/,
       "while downloading": /SELECT id, [^"]* FROM lists WHERE/,
       "while sending": /INSERT OR IGNORE INTO lists/,
     };
@@ -3417,7 +3445,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
 
     it.each([
-      ["at the first read", /push_version'"/],
+      ["at the first read", /push_version'\) AS version/],
       ["while comparing", /FROM lists[^"]*GROUP BY/],
       ["while downloading", /SELECT id, [^"]* FROM lists WHERE/],
       ["while sending", /INSERT OR IGNORE INTO lists/],

@@ -16,7 +16,7 @@ import {
 } from "@/db/unsent-changes";
 import { buildListExport, importListToDb, type JitenExportFile } from "@/lib/list-transfer";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, setBookSaved } from "@/lib/saved-books";
 import { makeDefaultListId, seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
 import { createTestDb } from "@/test/test-db";
@@ -206,7 +206,7 @@ describe("removing a saved book", () => {
     expect(await ids(a, "books", "deleted_at IS NULL")).toEqual([]);
   });
 
-  it("is sent even if the library screen clears old books first", async () => {
+  it("is sent even if the library screen makes room first", async () => {
     const [a, b, cloud] = [device(), device(), device()];
     await addBook(a, "book", 1, OLD);
     await syncOk(a, cloud);
@@ -214,7 +214,6 @@ describe("removing a saved book", () => {
 
     await setBookSaved(a, "book", 0);
     for (let i = 0; i < 10; i++) await addBook(a, `preview${i}`, 0);
-    await dropStaleUnsaved(a, now());
     await capUnsaved(a, "books");
     await syncOk(a, cloud);
     await syncOk(b, cloud);
@@ -272,7 +271,8 @@ describe("removing a saved book", () => {
     await syncOk(b, cloud);
     await b.runAsync("DELETE FROM sync_meta WHERE key = 'last_pushed_at'");
     await setBookSaved(b, "book", 0);
-    await dropStaleUnsaved(b, now());
+    for (let i = 0; i < 10; i++) await addBook(b, `preview${i}`, 0);
+    await capUnsaved(b, "books");
     await syncOk(b, cloud);
     await syncOk(a, cloud);
     expect(await library(a)).toEqual([]);
@@ -321,15 +321,6 @@ describe("the starter book", () => {
     await syncOk(b, cloud);
     await syncOk(a, cloud);
     expect(await place(a)).toEqual({ char_offset: 200 });
-  });
-
-  it("is not cleared as an old book when it is taken out of the library", async () => {
-    const a = device();
-    await seedDefaultBookIfNeeded(a);
-    pass(1);
-    await setBookSaved(a, STARTER, 0);
-    await dropStaleUnsaved(a, new Date(Date.now() - 30 * 86400000).toISOString());
-    expect(await ids(a, "books")).toEqual([STARTER]);
   });
 });
 
