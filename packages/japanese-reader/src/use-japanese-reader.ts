@@ -233,6 +233,9 @@ interface PageSlice {
   backPrefetching: boolean;
 }
 
+/** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
+const PAGES_AHEAD_OF_EDGE = 5;
+
 const htmlOf = (slice: PageSlice | null) => slice?.pieces.map(({ html }) => html).join("") ?? "";
 
 function warnOnce(key: string, message: string, onWarning?: (message: string) => void) {
@@ -1922,7 +1925,7 @@ export function useJapaneseReader({
           }
 
           const localPage = msg.localPage ?? 1;
-          if (localPage <= 2 && slice.startChar > 0 && !slice.backPrefetching) {
+          if (localPage <= PAGES_AHEAD_OF_EDGE && slice.startChar > 0 && !slice.backPrefetching) {
             slice.backPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||

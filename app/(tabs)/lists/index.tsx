@@ -29,9 +29,11 @@ import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { parseListImport, importListToDb } from "@/lib/list-transfer";
+import { LoadFailed } from "@/components/LoadFailed";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { PreparingLists } from "@/components/BuiltInLists";
 import { useBuiltInLists } from "@/hooks/useBuiltInLists";
+import { useDueCounts } from "@/hooks/useDueCounts";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
@@ -43,6 +45,7 @@ export default function ListsIndexScreen() {
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
   const lists = useListsStore((s) => s.lists);
+  const { dueIn, failure: dueFailure, countAgain } = useDueCounts();
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
   const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
@@ -104,6 +107,7 @@ export default function ListsIndexScreen() {
   }, [hasOnlyDefaults, defaultsExpanded, toggleDefaults]);
 
   const handleRefresh = useCallback(async () => {
+    countAgain();
     if (syncStatus === "disabled") {
       // Not signed in — just reload from DB
       await loadLists();
@@ -305,6 +309,7 @@ export default function ListsIndexScreen() {
 
   function renderListCard(item: WordList) {
     const open = () => router.push(`/lists/${item.id}`);
+    const due = dueIn.get(item.id) ?? 0;
     const card = (
       <PressableCard className="mb-2" pressedBy="pointer" onPress={open}>
         {renamingId === item.id ? (
@@ -321,12 +326,25 @@ export default function ListsIndexScreen() {
             selectTextOnFocus
           />
         ) : (
-          <Pressable pressedBy="keys" className="active:opacity-80" onPress={open}>
+          <Pressable
+            pressedBy="keys"
+            className="active:opacity-80"
+            onPress={open}
+            accessibilityLabel={due > 0 ? `${item.name}, ${due} due` : undefined}
+          >
             <CardTitle>{item.name}</CardTitle>
           </Pressable>
         )}
-        <View className="flex-row items-center justify-between">
-          <CardDescription>{describeCount(item.entryCount ?? 0, item.kanjiCount)}</CardDescription>
+        <View className="flex-row items-center gap-3">
+          <CardDescription className="flex-1">
+            {describeCount(item.entryCount ?? 0, item.kanjiCount)}
+          </CardDescription>
+          {due > 0 && (
+            // A screen reader has it with the name. The phones only hide a View.
+            <View aria-hidden>
+              <CardDescription>{`${due} due`}</CardDescription>
+            </View>
+          )}
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
@@ -429,6 +447,8 @@ export default function ListsIndexScreen() {
             </Text>
           </View>
         )}
+
+        {dueFailure && <LoadFailed message={dueFailure} onRetry={countAgain} />}
 
         {customLists.map(renderListCard)}
 

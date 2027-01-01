@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 
-/** The number of due cards on the page of a list, beside the one its session then shows. */
+/** The number of due cards on the pages of the lists, beside the one a session then shows. */
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
-vi.mock("@/components/BuiltInLists", () => ({ withBuiltInLists: (Page: unknown) => Page }));
+vi.mock("@/components/BuiltInLists", () => ({
+  withBuiltInLists: (Page: unknown) => Page,
+  PreparingLists: () => null,
+}));
 
 import ListScreen from "@/app/(tabs)/lists/[id]";
+import ListsScreen from "@/app/(tabs)/lists/index";
 import StudyScreen from "@/app/(tabs)/lists/study";
 import { DueCardsSection } from "@/components/DueCardsSection";
 import { useListsStore } from "@/stores/lists";
@@ -145,5 +149,71 @@ describe("the Study button of a list in the simple mode", () => {
     closePage();
     await openPage(<DueCardsSection listId="l" flashcardMode="simple_srs" showHeader={false} />);
     expect(document.body.textContent).toMatch(/^Today3Tomorrow/);
+  });
+});
+
+describe("the Lists page", () => {
+  const openLists = async () => {
+    await useListsStore.getState().load(db);
+    await openPage(<ListsScreen />);
+  };
+  const isNamed = (name: string) => screen.queryByRole("button", { name }) !== null;
+  const shown = () => document.body.textContent!.match(/\d+ due/g);
+  const DUE = { state: 2, simple_stage: 1, simple_n: YESTERDAY, simple_interval: 4 };
+  const LATER = { ...DUE, simple_n: "2026-05-20T12:00:00" };
+
+  it.each(["srs", "simple_srs"] as const)(
+    "has beside a list the number that its session shows (%s)",
+    async (mode) => {
+      await makeList(mode, null, [DUE, DUE, DUE, LATER]);
+      await db.runAsync("UPDATE srs_cards SET due = '2026-05-20T12:00:00.000Z' WHERE id = 'c4'");
+      await openLists();
+      expect([shown(), isNamed("Animals, 3 due")]).toEqual([["3 due"], true]);
+      // Told once, with the name.
+      const box = screen.getByText("3 due").parentElement!; // the phones do not hide a text
+      expect(box.getAttribute("aria-hidden")).toBe("true");
+      expect(await startSession()).toBe("0 / 3 due");
+    },
+  );
+
+  it("has it beside a built-in list too", async () => {
+    await makeList("srs", null, [DUE]);
+    await db.runAsync("UPDATE lists SET is_default = 1");
+    await openLists();
+    // They open by themselves, as there are no others.
+    await screen.findByRole("button", { name: "Animals, 1 due" });
+  });
+
+  it("has nothing where nothing is due, until a new study day begins", async () => {
+    await makeList("simple_srs", null, [{ ...DUE, simple_n: "2026-05-15T12:00:00" }]);
+    await openLists();
+    expect([shown(), isNamed("Animals")]).toEqual([null, true]);
+    await comeBackAt("2026-05-15T02:59:00");
+    expect(shown()).toBe(null);
+    await comeBackAt("2026-05-15T03:00:00");
+    expect(shown()).toEqual(["1 due"]);
+  });
+
+  it("says that it could not count, and shows the lists all the same", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await makeList("srs", null, [DUE]);
+    await useListsStore.getState().load(db);
+    const read = db.getAllAsync;
+    db.getAllAsync = async (sql, params) => {
+      if (sql.includes("AS due")) throw new Error("disk I/O error");
+      return read(sql, params);
+    };
+    await openPage(<ListsScreen />);
+    const reason = "The due cards could not be counted: disk I/O error";
+    expect(screen.getAllByText(reason)).not.toEqual([]); // also announced
+    expect([shown(), isNamed("Animals")]).toEqual([null, true]);
+    // Gone while it tries, and there again as that fails too.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(isNamed("Try again")).toBe(false);
+    await settle();
+    db.getAllAsync = read;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect([shown(), isNamed("Try again")]).toEqual([["1 due"], false]);
   });
 });

@@ -33,7 +33,9 @@ export function GameOverScreen({
       <Text className="text-3xl font-bold text-foreground text-center mb-2">Game Over</Text>
 
       {state.mode === "timed" ? (
-        <Text className="text-base text-muted-foreground text-center mb-6">Time's up!</Text>
+        <Text className="text-base text-muted-foreground text-center mb-6">
+          {state.timeRemaining > 0 ? "Game ended" : "Time's up!"}
+        </Text>
       ) : state.mode === "zen" ? (
         <Text className="text-base text-muted-foreground text-center mb-6">Good session!</Text>
       ) : (

@@ -560,6 +560,26 @@ describe("markup is cut where the page shows nothing of it", () => {
     expect(cutsOf("<h3>一</h3><br /><br />二")).toEqual(["<br "]);
   });
 
+  test("and a character written as its number counts as it does on a page", () => {
+    const html = "<ruby>犬<rt>いぬ</rt></ruby>&#x20BB7;&#134071;&#60;&amp;<br />\n二";
+    const model = parseStoredBook("aozora", html);
+    expect(model.rawText).toBe("<ruby>犬<rt>いぬ</rt></ruby>𠮷𠮷&#60;&amp;<br />\n二");
+    expect(model.totalChars).toBe("犬𠮷𠮷<&\n二".length);
+    // Places were measured on the page before too, though the length was not.
+    const then = { charOffset: 8, totalChars: model.totalChars - 2 };
+    expect(placeNow(model, "aozora", html, then, 0)).toBe(8);
+  });
+
+  test.each([
+    '<b class="&#34; title=&#x22;犬">猫</b>',
+    '<b class="&#62;犬&#60;i">猫</b>',
+    "犬&#151;&#133;&#146;猫",
+    "&#0;&#xD842;&#x110000;猫",
+  ])("and any other number stays as it is written: %s", (written) => {
+    const html = `<ruby>犬<rt>いぬ</rt></ruby>${written}`;
+    expect(parseStoredBook("aozora", html).rawText).toBe(html);
+  });
+
   test("whatever a badly written page leaves open or closes twice", () => {
     expect(cutsOf("<p>一<br />\n二<p>三<br />\n四")).toEqual(["\n二<p", "\n四"]);
     expect(piecesOf("<p>一<br />\n二<p>三<br />\n四", 4)[1].text).toBe("<p>\n四");

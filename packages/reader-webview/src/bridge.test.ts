@@ -68,6 +68,27 @@ describe("what the page reports about its slice", () => {
     expect(painted()).toBe("四五六");
   });
 
+  it.each([
+    ["fewer", 113],
+    ["more", 107],
+  ])("gives the end that was counted for it, if the page has %s characters", (_, loadedEndChar) => {
+    state.loadedEndChar = loadedEndChar;
+    goToPage(1);
+    expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: loadedEndChar - 1 }]);
+    const next = { type: "setNextContent", html: "<p>次</p>", replaceFromChar: loadedEndChar };
+    receive({ ...next, loadedEndChar: loadedEndChar + 1 });
+    expect(state.pageEl!.textContent).toBe("一二三四五六七八九十次");
+  });
+
+  it("gives no character behind what it was sent, if the page has more before its end", () => {
+    Object.assign(state, { loadedEndChar: 107, totalPages: 2 });
+    // The lines reach 20 to the left of the page's right edge, and a page shows 10.
+    state.pageEl!.getBoundingClientRect = () => new DOMRect(0, 0, 30, 10);
+    goToPage(1);
+    expect(reports("scroll")).toMatchObject([{ isLastPage: false }]);
+    expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: 106 }]);
+  });
+
   it("names the new slice from the moment a reload replaces the old one", () => {
     const frames: (() => void)[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));

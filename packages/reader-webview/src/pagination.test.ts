@@ -119,6 +119,13 @@ describe("replaceOffscreenContent", () => {
     expect(state.pageEl!.innerHTML).toMatch(new RegExp(`^${before}<p>猫</p><div id="end-spacer"`));
   });
 
+  it("goes past a text without characters, as where a mark was taken away", () => {
+    show(`と犬<br>${PICTURE}鳥`);
+    state.pageEl!.querySelector(".picture")!.after("");
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toMatch(/^と犬<br><p>猫<\/p>/);
+  });
+
   it("leaves a picture that stands in the line before the place", () => {
     show(`<p>と犬${PICTURE}鳥</p>`);
     replaceOffscreenContent(2, "<p>猫</p>");

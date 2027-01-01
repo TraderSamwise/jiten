@@ -654,6 +654,10 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
 
+## Classes on components from packages
+
+On the website NativeWind gives `className` only to the components it knows: those of React Native and the icons in `lib/icons.ts`. Any other, such as `Animated.View` or the `ScrollView` of `react-native-gesture-handler`, drops its classes there without a word, while phones show them. So put the classes on a plain `View` around or inside it, and only `style` on the component itself. `Link` of Expo Router takes classes on its own.
+
 ## Virtualized Lists (FlashList)
 
 **Always use `@shopify/flash-list` instead of React Native's `FlatList` or `SectionList`.** FlatList has cell recycling bugs with NativeWind where items render as empty shells after re-renders. FlashList handles recycling correctly and is used throughout the app (dictionary, lists, browse screens).
@@ -1555,6 +1559,8 @@ After an update of the dictionary, as at a start, the installed audio, strokes a
 
 A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. Once no more tries follow, the user is told at the end of the first run that ends with the page in view. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
 
+**No file fails without a word.** Each has its state in `backgroundStatus`, and who needs it says so: the search, the names and the counters, the course. Of the recordings and the strokes no page says anything, so Settings does (`FailedDownloadsNote`). If a run itself breaks off, as when a look at what is there fails, whatever was still on its way counts as failed, and the next return to the app tries again. So does all that is missing if the list of the files does not come.
+
 "Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. Their space is free once they are closed: on iOS as the app restarts, on Android only as its process ends, since expo-sqlite does not close them there.
 
 On native, background downloads are WiFi-gated. The full dictionary and the course can be had at once with "Download now" (`fullDownload` and `courseDownload` of the provider): the file comes alone, and the others go on waiting. That holds until it is there or the app is closed, so a try that failed goes on. "Try again" starts the full dictionary beside a file that is on its way (`takeFullNow`). On web, the visibility handler retries incomplete background downloads when the tab regains focus. The `bgInitStarted` ref prevents concurrent executions and resets in `.finally()` to allow re-triggering.
@@ -1912,6 +1918,12 @@ implementation.
   session, and `twin` says what the input is of one. Its letters are not wrong, and the whole of it
   empties the field with a line that says so. Nothing is stored. チョコ on the way to チョコレート
   could be either, so only Enter tells. An Enter right after the line takes it away, and is no hint.
+- **The typing game has twins too: words with the same spelling.** It shows 人気 and no meaning, so にんき is
+  no mistake where ひとけ is asked. `readOtherReadings()` (`db/same-spelling.ts`) reads them with each page:
+  those of the list, and of the rest of the dictionary the common ones, or さん would do for 山. Who types
+  right on, as after an answer that was taken, is told as well, and the letters after that are dropped
+  until half a second passes without one, as they were meant for the next word. Backspace goes to the word
+  before only once the line is gone. Read in Context has none: there the sentence decides.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
@@ -2025,7 +2037,9 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 
 ### Practice statistics (`lib/practice-stats.ts`)
 
-- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
+- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store theirs when they are finished, given up or left (`lib/game-session.ts`). Only a typing game that is left without X stores none yet, as it goes on when it is opened again
+- **The Connect game** stores an answer for each word: right as it is matched, wrong as it runs out. What is still up at the end is neither, and so is what runs out before the first swipe, when nobody is playing yet. An ordinary game of 90 seconds has about 23. The time of an answer is that since the one before, as several words are up at once
+- **Right after help** (`assisted`, such as with the reading shown) is practice: it counts for the reviews, the streak, the calendar and the time. It is in no accuracy, neither as right nor as wrong, since typing what is shown proves nothing. A mistake is one with help too. The summary of a session leaves such answers out of `total_items`, which the cloud has no other way to know. Summaries from before January 2027 counted them as if they had been wrong, so `getRecentSessions()` takes the numbers from the answers where there are any
 - **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by the day they began
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
@@ -2036,9 +2050,13 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one
 - **Reset Progress** (below the statistics of a list) resets the schedule of the list's cards, or the place in a list studied in order. Events, reviews and session summaries stay, as they do for a deleted list, and so do the streak, the activity and the leeches. No scheduler reads the reviews
-- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
+- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. Those after help are in no summary, so they are counted from the answers on the device. On another one a session of nothing else has no limit, and a mixed one can show less time than it took. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
 - **No time below zero.** If the clock is set back while a card is open, the answer is stored without a time and a session lasts 0 at least. Rows stored below zero before that count as 0 when they are read
 - **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
+
+### Due cards on the Lists page (`db/due-counts.ts`)
+
+`countDueByList()` counts for all lists in one query, each in its own mode, and gives the number that the session of the list would show at its top. Only cards whose word the installed dictionary lacks are counted too, here and on the Study button, and the session leaves them out. `useDueCounts()` asks it at each visit to the page, after a sync and as a study day begins. A list studied in order has no due cards, and neither has a lesson of the course with no mode chosen yet: its cards are due in the Review of the course.
 
 ### Simple SRS (`stores/simple-srs.ts`)
 
@@ -2159,6 +2177,9 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
 - A card in a learning step comes back on a timer, behind the card in view. When nothing else is
   left the screen waits for it. That holds for a card just answered and for one that a load of the
   queue finds in its step: a list opened again, a changed setting, "Continue Studying"
+- **"Review Now" on that screen** brings the next card and all that are due within 20 minutes of it
+  (`REVIEW_AHEAD_MS`), in the order they are due. Later ones, those whose step ends after the study
+  day and cards under review stay where they are. Cards that cannot be read go on waiting. See [simple-srs-decisions.md](simple-srs-decisions.md)
 - **A session waits only for its own study day.** A card whose step ends after the reset hour still
   comes back while the session goes on, but does not keep it from ending. Once it has ended the
   card is due when a session is next begun

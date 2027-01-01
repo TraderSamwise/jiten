@@ -345,6 +345,27 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     expect(shownText()).toContain(TEXT.at(-1));
   });
 
+  test("measures by one range, as a browser has each to keep up to date at the next jump", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const make = vi.spyOn(document, "createRange");
+    // With its end still in another text, a WebKit before June 2026 goes through all behind both.
+    const { setStart } = Range.prototype;
+    let across = 0;
+    vi.spyOn(Range.prototype, "setStart").mockImplementation(function (this: Range, node, at) {
+      if (this.endContainer !== node && this.endContainer !== document) across++;
+      setStart.call(this, node, at);
+    });
+    for (const percent of [1, 100, 50]) {
+      await reader.jump(percent);
+      await reader.settle();
+      reader.back();
+      await reader.settle();
+    }
+    expect(make.mock.calls.length).toBeLessThan(10);
+    expect(across).toBeLessThan(10);
+    await reader.close();
+  });
+
   test("offers the way back from a jump until three pages were turned since", async () => {
     const reader = await open({ rawContent, charOffset: 700 });
     const { result } = reader.hook;
@@ -1549,6 +1570,54 @@ describe("a novel in pieces, with readings of its own", () => {
         await reader.close();
       },
     );
+
+    test("and has them in time as one leafs back fast, and it takes them a while", async () => {
+      const reader = await openNovel();
+      const there = [kanjiOf(shownText()), ...(await read(reader, "next", 90))];
+      const view = reader.hook.result.current.readerViewRef.current!;
+      const { postMessage } = view;
+      view.postMessage = (raw: string) => {
+        if (raw.includes("setPrevContent")) setTimeout(() => postMessage(raw), 900);
+        else postMessage(raw);
+      };
+      const back = [];
+      for (let turned = 0; turned < 90; turned++) {
+        back.push(...(await read(reader, "back")));
+        await reader.animate(299);
+        await reader.settle();
+      }
+      expect(back.reverse()).toEqual(there.slice(0, -1));
+      await reader.close();
+    });
+
+    test("and keeps them where the page has other characters than were counted", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      await read(reader, "next", 10);
+      state.pageEl!.querySelector("br")!.after("犬");
+      const at = state.sliceCharOffset;
+      await read(reader, "next", 50);
+      expect(state.sliceCharOffset).toBe(at);
+      await reader.close();
+    });
+
+    test("and of those before a paragraph that is longer than all that stays", async () => {
+      const lines = NOVEL.split("<br />\n");
+      const long = kanjiOf(
+        lines
+          .slice(40)
+          .join("")
+          .replace(/<rt>.*?<\/rt>|<[^>]*>/g, ""),
+      );
+      const rawContent = [...lines.slice(0, 40), long].join("<br />\n");
+      const reader = await open({ rawContent, source: "aozora", totalChars: 0 });
+      await read(reader, "next", 90);
+      const shown = kanjiOf(document.getElementById("page")!.textContent!);
+      expect(shown.endsWith(long)).toBe(true);
+      // Its own piece begins up to three pages before it.
+      expect(shown.length - long.length).toBeLessThan(3 * 36);
+      await reader.close();
+    });
 
     test("but not of the last twenty, which are there without being sent again", async () => {
       const reader = await openNovel();

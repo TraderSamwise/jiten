@@ -157,9 +157,17 @@ export function shipsOwnRuby(source: string, rawContent: string): boolean {
   return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
-/** The markup of a book with ruby of its own, with one character for a line break, as on a page. */
+/**
+ * The markup of a book with ruby of its own, with one character for a line break, as on a page. A
+ * number there that stands for two, as of 𠮷, is written as them. Every other is the browser's to read.
+ */
 export function storedMarkup(rawContent: string): string {
-  return keepBookMarkup(rawContent).replace(/\r\n?/g, "\n");
+  return keepBookMarkup(rawContent)
+    .replace(/&#(?:x[\da-f]+|\d+);/gi, (number) => {
+      const character = decodeHtmlEntities(number);
+      return character.codePointAt(0)! > 0xffff ? character : number;
+    })
+    .replace(/\r\n?/g, "\n");
 }
 
 /**

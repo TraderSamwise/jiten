@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   dictDb: { missing: 0 },
   params: {} as object,
   lastSyncAt: null as string | null,
+  lastPullAt: null as string | null,
   markDirty: vi.fn(),
   focus: [] as (() => void)[],
   os: "ios",
@@ -221,7 +222,12 @@ vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ dictDb: h.dictDb, strokesDb: null, course: COURSE, isReady: true }),
 }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ lastSyncAt: h.lastSyncAt, markDirty: h.markDirty, triggerSync() {} }),
+  useSync: () => ({
+    lastSyncAt: h.lastSyncAt,
+    lastPullAt: h.lastPullAt,
+    markDirty: h.markDirty,
+    triggerSync() {},
+  }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (db: { missing: number }, ids: number[]) => {
@@ -309,7 +315,7 @@ beforeEach(async () => {
   h.os = "ios";
   h.params = { id: "one" };
   h.focus = [];
-  h.lastSyncAt = null;
+  h.lastSyncAt = h.lastPullAt = null;
   h.lookup = h.searching = h.found = undefined;
   h.markDirty.mockClear();
   await addList("one", "One");
@@ -610,6 +616,37 @@ describe("the list page", () => {
     expect([...seen].filter((count) => count < 149)).toEqual([]);
   });
 
+  it("keeps the rows that were loading as the full dictionary came", async () => {
+    h.dictDb = { missing: 120 };
+    const page = await open(250);
+    const more = hold("lookup");
+    fireEvent.click(screen.getByText("more"));
+    await settle();
+    const all = hold("lookup");
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await settle();
+    more();
+    await settle();
+    all();
+    await settle();
+    expect(words()).toEqual(range(1, 200));
+  });
+
+  it("says that the full dictionary could not be read, and tries again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.dictDb = { missing: 3 };
+    const page = await open(5, 4);
+    h.lookup = Promise.reject(new Error("disk I/O error"));
+    h.lookup.catch(() => {});
+    h.dictDb = { missing: 0 };
+    page.rerender(<ListDetailScreen />);
+    await screen.findByText("The list could not be loaded: disk I/O error");
+    h.lookup = undefined;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(() => expect(words()).toEqual(range(1, 5)));
+  });
+
   it("shows what another page did to the list, and keeps its place", async () => {
     await open(150);
     fireEvent.click(screen.getByText("more"));
@@ -827,6 +864,35 @@ describe("the page of all lists", () => {
     fireEvent.click(screen.getByText("Create"));
     await screen.findByText("N5");
   });
+});
+
+it("counts the due cards of the lists again at each visit, and after each sync or pull", async () => {
+  const setDue = async (count: number) => {
+    await h.userDb.runAsync("DELETE FROM srs_cards");
+    for (let id = 1; id <= count; id++)
+      await h.userDb.runAsync(
+        `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+           scheduled_days, reps, lapses, state, created_at, updated_at)
+         VALUES (?, ?, 'one', ?, 1, 1, 1, 1, 1, 0, 2, '', '')`,
+        [`c${id}`, id, AT],
+      );
+  };
+  await h.userDb.runAsync("UPDATE lists SET flashcard_mode = 'srs', configured = 1");
+  await setDue(4);
+  const page = await show(<ListsIndexScreen />);
+  await screen.findByText("4 due");
+  // Back from a session.
+  await setDue(3);
+  await act(async () => h.focus.forEach((effect) => effect()));
+  await screen.findByText("3 due");
+  await setDue(2);
+  h.lastSyncAt = later();
+  page.rerender(<ListsIndexScreen />);
+  await screen.findByText("2 due");
+  await setDue(1);
+  h.lastPullAt = later();
+  page.rerender(<ListsIndexScreen />);
+  await screen.findByText("1 due");
 });
 
 describe("the bar of a list on the page that was left open", () => {

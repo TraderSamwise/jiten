@@ -88,6 +88,8 @@ export interface GameState {
   activeEntryIds: Set<number>;
   /** Timestamp when game started */
   startedAt: number;
+  /** When the last word was matched or ran out; at first as startedAt */
+  turnAt: number;
   /** Remaining time in ms (timed mode) */
   timeRemaining: number;
   /** Entries loaded from the list */
