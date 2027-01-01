@@ -20,7 +20,7 @@ import { withLimit } from "@/lib/with-limit";
 /** With an `update` it is about one that is offered beside the dictionary in use. */
 export type DownloadStatus =
   | { state: "checking" }
-  | { state: "needs-download"; manifest: DictManifest; update?: DictManifest; isOutdated?: boolean }
+  | { state: "needs-download"; manifest: DictManifest; update?: DictManifest }
   | { state: "downloading"; progress: number }
   | { state: "preparing" }
   | { state: "ready"; opensAtNextStart?: boolean }
@@ -69,6 +69,8 @@ export type UpdateAction =
 const VERSION_KEY = "dict-db-version";
 const FORMAT_KEY = "dict-db-format";
 const FULL_DB_KEY = "dict-db-full";
+/** Set from the moment in which the installed one was found too old until another is there. */
+const OUTDATED_KEY = "dict-db-outdated";
 const DB_NAME = "dictionary.db";
 const FULL_DB_NAME = "dictionary-full.db";
 const AUDIO_VERSION_KEY = "audio-db-version";
@@ -95,6 +97,12 @@ async function getLocalFormat(): Promise<number | null> {
 export async function setLocalVersion(version: number): Promise<void> {
   await AsyncStorage.setItem(VERSION_KEY, String(version));
   await AsyncStorage.setItem(FORMAT_KEY, String(DICT_VERSION));
+  await AsyncStorage.removeItem(OUTDATED_KEY);
+}
+
+/** Whether there was a dictionary here that this version of the app cannot use. */
+export async function wasDictOutdated(): Promise<boolean> {
+  return (await AsyncStorage.getItem(OUTDATED_KEY)) !== null;
 }
 
 export async function isDictFull(): Promise<boolean> {
@@ -156,6 +164,10 @@ export async function isDictReady(): Promise<boolean> {
   // From DICT_BASE_VERSION on, the client migrations bring the installed file up to
   // date. Clearing it here would shut an offline user out until the next download.
   if (version !== null && format !== null && version < DICT_BASE_VERSION) {
+    // First, or a start that is cut off here would leave somebody who looks new.
+    await AsyncStorage.setItem(OUTDATED_KEY, "true").catch((err) =>
+      console.warn("[DB] No room to note that the dictionary is too old:", err),
+    );
     await clearStaleWebData(format);
     await AsyncStorage.removeItem(VERSION_KEY);
     await AsyncStorage.removeItem(FORMAT_KEY);
@@ -181,6 +193,7 @@ export async function deleteDownloadedData(): Promise<void> {
     VERSION_KEY,
     FORMAT_KEY,
     FULL_DB_KEY,
+    OUTDATED_KEY,
     AUDIO_VERSION_KEY,
     OLD_AUDIO_VERSION_KEY,
     AUDIO_PACKS_KEY,
