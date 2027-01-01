@@ -100,7 +100,8 @@ function HeaderRoom() {
         </View>
         <View className="py-2">
           <Text className="text-sm font-semibold" numberOfLines={1}>
-            {" "}
+            {/* A browser gives a line of a usual space no height. */}
+            {"\u00A0"}
           </Text>
         </View>
       </View>

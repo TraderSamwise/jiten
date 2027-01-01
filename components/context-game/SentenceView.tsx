@@ -42,11 +42,7 @@ export function SentenceView({
   const readingChars = [...reading];
   const showReading = revealed || completed;
 
-  const targetColor = completed
-    ? correct
-      ? "text-success"
-      : "text-destructive"
-    : "text-destructive";
+  const targetColor = completed ? letterClass(correct ? "correct" : "wrong") : "text-destructive";
 
   return (
     <View className="items-center gap-4">

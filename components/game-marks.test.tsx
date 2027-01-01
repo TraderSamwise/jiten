@@ -23,6 +23,7 @@ vi.mock("@/lib/icons", () => ({
   X: () => <i>cross</i>,
 }));
 
+import { SentenceView } from "./context-game/SentenceView";
 import { ChoiceGrid } from "./fill-blank/ChoiceGrid";
 import { GameTally } from "./GameTally";
 import { letterClass } from "./typing-colors";
@@ -73,6 +74,26 @@ describe("a letter that is typed", () => {
     expect(letterClass("untyped")).toBe("text-muted-foreground");
     expect(letterClass("default", "text-foreground")).toBe("text-foreground");
   });
+});
+
+it.each([
+  ["while it is asked", false, false, false],
+  ["once it was given up, though nothing was typed", true, false, true],
+  ["once it was right", true, true, false],
+])("the word of a sentence: %s", (_, completed, correct, isUnderlined) => {
+  const sentence = { sentence: "猫がいる。", targetSurface: "猫", english: "" };
+  const { getByText } = render(
+    <SentenceView
+      sentence={sentence as React.ComponentProps<typeof SentenceView>["sentence"]}
+      reading="ねこ"
+      statuses={["untyped", "untyped"]}
+      revealed={false}
+      completed={completed}
+      correct={correct}
+      showEnglish={false}
+    />,
+  );
+  expect(getByText("猫").className.split(" ").includes("underline")).toBe(isUnderlined);
 });
 
 it("the result of a game can take two lines", () => {

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { View } from "react-native";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { Pressable, type PressableProps } from "./pressable";
@@ -51,7 +52,7 @@ const buttonTextVariants = cva("shrink text-center font-medium", {
 
 interface ButtonProps extends PressableProps, VariantProps<typeof buttonVariants> {
   label?: string;
-  /** What comes after the label. */
+  /** Shown in place of the label, which keeps its room and stays the name. */
   children?: React.ReactNode;
 }
 
@@ -63,10 +64,12 @@ const Button = React.forwardRef<React.ComponentRef<typeof Pressable>, ButtonProp
         className={cn(buttonVariants({ variant, size }), props.disabled && "opacity-50", className)}
         {...props}
       >
-        {label !== undefined && (
-          <Text className={buttonTextVariants({ variant, size })}>{label}</Text>
+        <Text className={cn(buttonTextVariants({ variant, size }), children && "opacity-0")}>
+          {label}
+        </Text>
+        {children && (
+          <View className="absolute inset-0 items-center justify-center">{children}</View>
         )}
-        {children}
       </Pressable>
     );
   },

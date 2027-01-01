@@ -627,9 +627,11 @@ const StudyCardView = React.memo(
 
     /** A screen reader stays on the button that turned the card, and the answer lies beside it. */
     function tellAnswer() {
-      takeBackAnswer.current = announce(
-        item.kind === "entry" ? spokenEntry(item.entry) : spokenKanji(item.kanji, keywordText),
-      );
+      const answer =
+        item.kind === "entry" ? spokenEntry(item.entry) : spokenKanji(item.kanji, keywordText);
+      // Said aloud, it was right: a wrong one does not turn the card.
+      takeBackAnswer.current =
+        voiceStatus === "correct" ? announceAnswer(true, answer, true) : announce(answer);
     }
 
     // Turned back, or beside the next card, its answer is not to be found in the page.
@@ -764,9 +766,10 @@ const StudyCardView = React.memo(
         keyword: clozeKeyword,
       });
       const handleTypingComplete = (wasCorrect: boolean) => {
-        // The cloze tells its keyword by itself.
-        if (item.kind === "entry")
-          takeBackAnswer.current = announceAnswer(wasCorrect, spokenEntry(item.entry), true);
+        takeBackAnswer.current =
+          item.kind === "entry"
+            ? announceAnswer(wasCorrect, spokenEntry(item.entry), true)
+            : announceAnswer(wasCorrect, clozeKeyword ?? "");
         turn();
         onTypingComplete(wasCorrect, isCloze);
       };

@@ -861,9 +861,7 @@ function ListDetailScreen() {
             aria-busy={studyLoading}
             label={studyLabel}
           >
-            {studyLoading && (
-              <ActivityIndicator size="small" className="text-primary-foreground ml-2" />
-            )}
+            {studyLoading && <ActivityIndicator size="small" className="text-primary-foreground" />}
           </Button>
           <Button
             className="flex-1"

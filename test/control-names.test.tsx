@@ -15,6 +15,14 @@ import {
 } from "./real-pages";
 
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+let heardAloud: (words: string) => void;
+vi.mock("@/lib/voice-recognition", () => ({
+  useVoiceRecognition: ({ onResult }: { onResult: (words: string) => void }) => {
+    heardAloud = onResult;
+    return { isListening: true };
+  },
+  requestVoicePermissions: async () => true,
+}));
 const batch = vi.hoisted(() => {
   const round = {
     entry: { id: 1 },
@@ -316,6 +324,8 @@ it("the settings of a book take the focus and give it back, and the book keeps i
   await openPage(<BookScreen />, { bookId: "b" });
   const room = () => screen.getByTestId("header-room").outerHTML;
   const withBook = room();
+  // A usual space has no height in a browser, and large text would be higher than this.
+  expect(screen.getByTestId("header-room").textContent).toBe("\u00A0");
   for (const close of ["Cancel", "Save"]) {
     fireEvent.click(button("Reader settings"));
     await settle();
@@ -407,6 +417,21 @@ it("the answer of a card is told as it turns, and not before or on the way back"
   await pressKey(button("Show answer"), " ");
   expect(region.textContent).toBe("猫, ねこ, cat");
   await pressKey(button("Show question"), " ");
+  expect(region.textContent).toBe("");
+});
+
+it("an answer that is said aloud is told, and is gone with the next card", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1, voice_mode = 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  act(() => heardAloud("ねこ"));
+  await settle(100);
+  expect(region.textContent).toBe("Right. 猫, ねこ, cat.");
+  fireEvent.click(button("Pass"));
+  await settle(400);
   expect(region.textContent).toBe("");
 });
 
