@@ -64,6 +64,7 @@ import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./fur
 import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
+import { personInText, type TextNear } from "./person-names";
 import { SPELLED_LIKE_PLACE } from "./place-names";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
@@ -321,6 +322,19 @@ function asWordLookupResult(result: LookupResult): LookupResult {
 
 function asNameLookupResult(result: LookupResult): LookupResult {
   return { ...result, lookupKind: "name" };
+}
+
+/** `result` with the person first that the text speaks of again and again, or null. */
+async function withPersonFirst(
+  result: LookupResult | undefined,
+  textNear: TextNear | undefined,
+  dictDb: ReaderSqlDb,
+): Promise<LookupResult | null> {
+  const names = result?.nameMatches ?? [];
+  const person = textNear && (await personInText(names, textNear, dictDb));
+  if (!result || !person) return null;
+  const others = names.filter((name) => name !== person);
+  return { ...result, nameMatches: [{ ...person, isInText: true }, ...others] };
 }
 
 function asNoPlace(result: LookupResult): LookupResult {
@@ -1912,7 +1926,7 @@ function chooseAutoLookupVariants(
         nameMayOverrideShorterWord(
           bestName.matchedText,
           bestName.nameMatches?.[0]?.freq,
-          bestName.nameMatches?.[0]?.isPlace,
+          bestName.nameMatches?.[0]?.isPlace || bestName.nameMatches?.[0]?.isInText,
         )))
   ) {
     return taggedNames;
@@ -3732,7 +3746,20 @@ export async function autoLookupWithOffset(
   dictDb: ReaderSqlDb,
   extDb?: ReaderSqlDb | null,
 ): Promise<LookupResult[]> {
-  return tapInOldForms(text, tapOffset, (written, at) => autoTapOnce(written, at, dictDb, extDb));
+  return autoLookupInText(text, tapOffset, dictDb, extDb, undefined);
+}
+
+/** The same with the text around the tap at hand, which tells of whom a book speaks. */
+export async function autoLookupInText(
+  text: string,
+  tapOffset: number,
+  dictDb: ReaderSqlDb,
+  extDb: ReaderSqlDb | null | undefined,
+  textNear: TextNear | undefined,
+): Promise<LookupResult[]> {
+  return tapInOldForms(text, tapOffset, (written, at) =>
+    autoTapOnce(written, at, dictDb, extDb, textNear),
+  );
 }
 
 /**
@@ -3798,6 +3825,7 @@ async function autoTapOnce(
   tapOffset: number,
   dictDb: ReaderSqlDb,
   extDb: ReaderSqlDb | null | undefined,
+  textNear: TextNear | undefined,
   closedStarts: readonly number[] = [],
 ): Promise<LookupResult[]> {
   // Both walks have to refuse the same starts, or the name walk answers a span
@@ -3846,9 +3874,14 @@ async function autoTapOnce(
     !!topName?.nameMatches?.[0]?.isPlace &&
     isKanjiChar(front.slice(-1)) &&
     (await frontOnPage(front, topName.matchedText[0], dictDb)) !== "adverb";
+  const behind = text[front.length + (topName?.matchedText.length ?? 0)];
+  const person =
+    !isKanjiChar(front.slice(-1)) && !isKanjiChar(behind)
+      ? await withPersonFirst(topName, textNear, dictDb)
+      : null;
   const asScored = chooseAutoLookupResults(
     wordResults,
-    isCutFromNoun ? nameResults.map(asNoPlace) : nameResults,
+    person ? [person] : isCutFromNoun ? nameResults.map(asNoPlace) : nameResults,
     cutsAWord,
   );
   const givesWay =
@@ -3864,7 +3897,7 @@ async function autoTapOnce(
   const second = givesWay ? [asNameLookupResult(topName)] : [];
   if (closedStarts.length === 0) {
     const closed = await startsInsideWordOfPage(text, chosen[0], dictDb, caches.entries);
-    if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, closed);
+    if (closed.length > 0) return autoTapOnce(text, tapOffset, dictDb, extDb, textNear, closed);
   }
   const suffix = await suffixBehindTime(text, tapOffset, chosen[0], caches.entries.lookupOnce);
   if (suffix) return [suffix, ...second];
@@ -3883,10 +3916,12 @@ export async function autoSelectionLookup(
   text: string,
   dictDb: ReaderSqlDb,
   extDb: ReaderSqlDb | null | undefined,
-  options?: { prefix?: string; suffix?: string },
+  options?: { prefix?: string; suffix?: string; textNear?: TextNear },
 ): Promise<LookupResult[]> {
   const kana = oneKanaInItsLine(text, options);
-  const tapped = kana ? await autoLookupWithOffset(kana.line, kana.at, dictDb, extDb) : [];
+  const tapped = kana
+    ? await autoLookupInText(kana.line, kana.at, dictDb, extDb, options?.textNear)
+    : [];
   if (tapped.length > 0) return tapped;
   const wordResults: LookupResult[] = [];
   await selectionLookup(
@@ -3914,11 +3949,13 @@ export async function autoSelectionLookup(
       (/[ぁ-ゖ]$/.test(matchedText) && !dragged.includes(matchedText)),
   );
   if (SPELLED_LIKE_PLACE.test(dragged) && !isOfWords) {
-    const [name] = await nameLookup(dragged, extDb);
+    const [found] = await nameLookup(dragged, extDb);
+    const name = (await withPersonFirst(found, options?.textNear, dictDb)) ?? found;
     const listed = name?.matchedText === dragged ? name.nameMatches?.[0] : undefined;
     // 家の前 is a name too, and 自由が丘 a place.
     const mayBeName = listed?.isPlace || !/[のが]/.test(dragged);
-    if (listed && mayBeName && nameMayOverrideShorterWord(dragged, listed.freq, listed.isPlace))
+    const isProven = listed?.isPlace || listed?.isInText;
+    if (listed && mayBeName && nameMayOverrideShorterWord(dragged, listed.freq, isProven))
       return [name, ...wordResults.map(asWordLookupResult)];
   }
 

@@ -38,7 +38,7 @@ import { hasFuriganaActive, hasInjectedFuriganaActive } from "./furigana-active"
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
-  autoLookupWithOffset,
+  autoLookupInText,
   autoSelectionLookup,
   nameLookup,
   nameLookupWithOffset,
@@ -47,6 +47,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { NEAR, textAround } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
@@ -1695,6 +1696,14 @@ export function useJapaneseReader({
     readerViewRef.current?.focus();
   }, [clearPendingTapTooltip]);
 
+  /** The text of the book around a tap in the loaded pages. Asked only where a name may be a person. */
+  const textNearTap = useCallback((line: string): string => {
+    const [model, slice] = [modelRef.current, sliceRef.current];
+    if (!model || !slice) return "";
+    const from = Math.max(0, slice.startChar - NEAR);
+    return textAround(sliceContent(model, from, slice.endChar + NEAR - from).text, line);
+  }, []);
+
   const handleMessage = useCallback(
     async (data: string) => {
       try {
@@ -1750,9 +1759,11 @@ export function useJapaneseReader({
               found = names.length;
               setLookupResults(names);
             } else if (isAutoMode) {
+              const line = (msg.prefix || "") + text + (msg.suffix || "");
               const results = await autoSelectionLookup(text, dictDb!, extendedDb, {
                 prefix: msg.prefix || "",
                 suffix: msg.suffix || "",
+                textNear: () => textNearTap(line),
               });
               found = results.length;
               setLookupResults(results);
@@ -1792,7 +1803,9 @@ export function useJapaneseReader({
                 ? await nameLookupWithOffset(text, tapOffset, extendedDb!, nameModeStarts)
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
-                ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
+                ? await autoLookupInText(text, tapOffset, dictDb!, extendedDb, () =>
+                    textNearTap(text),
+                  )
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
@@ -2010,6 +2023,7 @@ export function useJapaneseReader({
       scheduleTapTooltipFallback,
       settleForBootSlice,
       syncBookmarkHighlights,
+      textNearTap,
     ],
   );
 
