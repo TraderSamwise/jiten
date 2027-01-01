@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { matchBookmarksInHtml } from "./bookmarks";
 import {
   applyFuriganaToHtml,
   defaultReaderFuriganaSettings,
@@ -16,7 +17,9 @@ import { cutsFormOfEat } from "./word-and-particle";
 describe("a verb spelled like a noun with する", () => {
   it("has that noun in front of its す", () => {
     const forms =
-      "した して しました され させ せず せよ せん すべき すまい すれば すりゃ すら".split(" ");
+      "した して しました され させ せず せよ せん せざる せしめた すべき すまい すれば すりゃ すら".split(
+        " ",
+      );
     for (const form of forms) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBe("指示");
     const ofVerb = "す さない さず そう せば すな すなら すと せ".split(" ");
     for (const form of ofVerb) expect(nounBeforeSuru("指示す", `指示${form}`), form).toBeNull();
@@ -75,6 +78,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "指示[しじ]すべきだ。",
     "指示[しじ]すれば。",
     "脱出[だっしゅつ]せんとする。",
+    "脱出[だっしゅつ]せざるをえない。",
     "風邪[かぜ]を伝染[うつ]すなよ。",
     "脱出[だっしゅつ]したい。",
     "病気[びょうき]に感染[かんせん]して。",
@@ -103,6 +107,25 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     });
     const read = painted.replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "$1[$2]");
     expect(read.replace(/<[^>]*>/g, "")).toBe(page);
+  });
+
+  it.each([
+    ["指し示す", "指示しました。", null],
+    ["指示", "指示しました。", "指示"],
+    ["移す", "感染した。", null],
+    ["移す", "感染さないで。", "感染さない"],
+    ["抜け出す", "脱出すべきだ。", null],
+    ["脱出", "脱出すべきだ。", "脱出"],
+  ])("a saved %s is marked so in %s, without furigana too: %s", async (saved, text, marked) => {
+    const ids = dict!.prepare("SELECT entry_id FROM kanji WHERE text = ?").pluck().all(saved);
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: saved,
+      hasEntryId: (id) => ids.includes(id),
+    });
+    const spans = placements.flatMap(({ run, spans }) =>
+      spans.map(([start, length]) => run.slice(start, start + length)),
+    );
+    expect(spans).toEqual(marked === null ? [] : [marked]);
   });
 
   it.each([

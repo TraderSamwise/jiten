@@ -921,15 +921,15 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 What the content policy allows, and for what:
 
-| Source                                                                                          | Needed by                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'unsafe-inline'` for scripts and styles                                                        | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline                                                                                                                     |
-| `'wasm-unsafe-eval'`                                                                            | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                                                                                                                                                   |
-| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                                     | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                                                                                                                                          |
-| `challenges.cloudflare.com`, for scripts and frames                                             | Clerk's captcha on sign-up                                                                                                                                                                                                                                       |
-| `blob:` for workers, media and requests                                                         | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                                                                                                                                                  |
-| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `dict.jiten.tokyo`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`: the first of the two today, the second once the files are there [in parts](#background-downloads-and-sync-ordering)), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it |
-| `https:` for images                                                                             | The picture of an imported article, which can be on any site                                                                                                                                                                                                     |
+| Source                                                                                          | Needed by                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                                        | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline                                                                                |
+| `'wasm-unsafe-eval'`                                                                            | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                                                                                                              |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                                     | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                                                                                                     |
+| `challenges.cloudflare.com`, for scripts and frames                                             | Clerk's captcha on sign-up                                                                                                                                                                                                  |
+| `blob:` for workers, media and requests                                                         | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                                                                                                             |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `dict.jiten.tokyo`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`: the second today, [in parts](#the-websites-host), and the first for a way back), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it |
+| `https:` for images                                                                             | The picture of an imported article, which can be on any site                                                                                                                                                                |
 
 A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
 
@@ -1419,7 +1419,7 @@ The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
-3. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
+3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 
@@ -1427,7 +1427,7 @@ On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`
 
 On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
 
-**A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since the host meant for the website takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
+**A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since [the website's host](#the-websites-host) takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
 
 - Each part has to have exactly its length, and the whole has to pass the check of any other file (below). A missing or cut part never passes.
 - If one fails, those before it stay in memory, and the next try goes on at that part, unless another download of it, or of the other dictionary (small or full), ran meanwhile. A reload starts over, unless the browser still has them in its own cache.
@@ -2080,8 +2080,9 @@ below, which additionally gate on `DICT_BASE_VERSION`.
 ### Dictionary Database
 
 ```bash
-yarn migrate:dict  # Apply incremental dictionary migrations (the normal workflow)
-yarn publish:dict  # Upload dictionary assets to GitHub release
+yarn migrate:dict   # Apply incremental dictionary migrations (the normal workflow)
+yarn build:counters # Take the counters of jiten-data into the extended data
+yarn publish:dict   # Upload dictionary assets to GitHub release
 ```
 
 The dictionary lives in `assets/` as six database files plus a manifest:
@@ -2094,14 +2095,14 @@ The dictionary lives in `assets/` as six database files plus a manifest:
   person, built by `yarn build:name-freq` from `data/name-frequency.tsv` — see
   [data/README.md](../data/README.md) for its sources, limits and how to
   regenerate it, and [reader-lookup-decisions.md](reader-lookup-decisions.md)
-  for how the reader uses it. Extended DB version **4**.
+  for how the reader uses it. Also the counters, see [below](#counters).
 - `dictionary-strokes.db` — stroke order (~10MB)
 - `dictionary-course.db` — the kanji course (~5MB), for accounts with [its flag](#without-the-course-rtk)
 - `dict-manifest.json` — version, file sizes (full + mini + compressed), and download URLs
 
 #### The course file
 
-`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moved them there, once, out of the dictionary and the strokes database, and checked every row. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
+`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moves them there out of the dictionary and the strokes database, and checks every row. If the file is there already, as once it is published, it only empties the strokes database. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
 
 It downloads in the background like the strokes and the extended data (`PARTS` in `db/dict-download.ts`, `takePart()` in `db/provider.tsx`), by the same rules for Wi-Fi, versions and what breaks off, and with these of its own:
 
@@ -2145,7 +2146,7 @@ Client devices compare their local version against both constants:
 
 Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
 
-A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
+A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). Its button names all that the update downloads: the mini and the full dictionary, and the audio if that is newer (`sizeOfUpdate()`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
 On web the copy that an update or the full dictionary replaces is not closed, as a query may still be reading it. It takes memory until the next reload.
 
@@ -2171,10 +2172,10 @@ There are two types of dictionary updates:
 
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
-3. Run `yarn publish:dict` to upload to GitHub (publishes all six files)
+3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Version 28, which empties the columns of the course, is one of these. Run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, and 29, which adds `jlpt_list_level`, are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2207,18 +2208,29 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**The dictionary after 28 has to read the list again.** Version 28 is [the course file](#the-course-file) alone, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+**A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
-**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
+- The old level 2 became N3 and N2. A kanji of it is N3 if it is in a common N5 word, or in four or more common words of N5 to N3, else N2.
+- The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
+- Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
-| Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
-| ------------------------------ | --: | --: | --: | --: | --: |
-| published, version 23          | 629 | 551 | 570 | 262 | 124 |
-| the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
-| the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
+Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). Lists that are made already keep their words, and get only [what is studied in them](#built-in-lists).
+
+**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words of the new list below, and over 4,999 instead of 1,022 with N1.
+
+**The dictionary after 29 has to read the list again.** Versions 28, [the course file](#the-course-file), and 29 do not, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+
+**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
+
+| Kanji                          |  N5 |  N4 |  N3 |  N2 |   N1 |
+| ------------------------------ | --: | --: | --: | --: | ---: |
+| published, version 23          | 629 | 551 | 570 | 262 |  124 |
+| the new list, all spellings    | 570 | 422 | 733 | 281 |  130 |
+| the new list, common spellings | 456 | 359 | 769 | 364 |  188 |
+| `jlpt_list_level`              | 103 | 181 | 436 | 361 | 1055 |
 
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
-- **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
@@ -2238,15 +2250,46 @@ The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts publish
 
 #### Publishing dictionary updates
 
-After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release (requires `gh` CLI):
+After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release and to [the website's host](#the-websites-host) (requires the `gh` and `wrangler` CLIs, and `JITEN_CLOUDFLARE_API_TOKEN` and `JITEN_CLOUDFLARE_ACCOUNT_ID` in the environment):
 
 ```bash
 yarn publish:dict
 ```
 
-The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended, strokes or course version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
+
+It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version or has a base below `DICT_BASE_VERSION`, when a size there is not that of the file, when the audio file has no audio, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+
+**Before it, in this order**, with the published files and manifest in `assets/` (`gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern 'dict*' --clobber`) and jiten-data cloned beside this repo:
+
+1. `yarn build:counters`, if the counters changed
+2. `yarn build:course`, until the strokes database is without the course
+3. `yarn migrate:dict`, if there is a new migration
+
+Each raises the version of what it changed. **To go back**, publish the old content under a higher version: no app takes a lower one.
+
+##### The website's host
+
+A page cannot read GitHub's release files, and the relay that it used for them was refused at random. So the website has files of its own: static assets of the Worker `jiten-dict-files` at Cloudflare, under `dict.jiten.tokyo` (`scripts/website-files.mjs`). On the free plan requests for them have no limit and cost nothing.
+
+- **In parts of 25 MiB**, the most that it takes. Each file's name has the hash of its content, and its address in the manifest ends in `#parts=26214400`, by which the app joins them.
+- **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
+- **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
+- **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
+- **The files of the version before stay** for the length of one version, for whoever is downloading them, and after a run that broke off those that it kept as well. `kept.json` there names them.
+- **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token comes from the template "Edit Cloudflare Workers", for the account that has `jiten.tokyo` and for that zone: it has to change Workers and their routes. Before anything is uploaded the script only sees whether it can read.
+- **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
+- **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.
+
+If GitHub has every file already, the command goes to the website alone, as it does the first time. That time it can wait for up to half an hour, until the new name is known everywhere. The website uses the host by `EXPO_PUBLIC_DICT_MANIFEST_URL` of its own build, at Vercel, which says `https://dict.jiten.tokyo/dict-manifest.json`. That of phones, in `.env.production`, stays as it is: they cannot read files in parts. A page from before keeps its old address, which goes on working.
+
+##### What apps download
 
 The app downloads the mini DB first (blocking gate), then the full dictionary, the course for who has it, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
+
+#### Counters
+
+`counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
 
 #### Building extended data
 
@@ -2285,11 +2328,13 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 
 > **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
 
-**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level and no origin for a kanji. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 19 and 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 28](#jlpt-levels).
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level and no origin for a kanji. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 19 and 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 29](#jlpt-levels).
 
 - **`migrate:dict` needs `dictionary-course.db`** in `assets/`, as step 28 compares it before it takes the course out of the dictionary. Take the published file: a build from scratch does not make one.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
-- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
+- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
+  - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
+  - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
 - **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
 
 #### Principle: always patch, never rebuild

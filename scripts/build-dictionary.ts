@@ -13,11 +13,12 @@ import * as path from "path";
 import { toRomaji } from "wanakana";
 import { buildKanjiTables } from "./kanji/build-kanji-tables";
 import { buildAudioTable } from "./audio/build-audio-table";
+import { DICT_VERSION } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
 import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
 import { createEmptyCourseTables } from "./lib/build-course";
 import { buildMiniDb } from "./lib/build-mini";
-import { moveAudioToOwnFile } from "./lib/audio-file";
+import { audioVersionAfter, moveAudioToOwnFile } from "./lib/audio-file";
 
 const KANJIUM_URL =
   "https://raw.githubusercontent.com/mifunetoshiro/kanjium/master/data/source_files/raw/accents.txt";
@@ -403,7 +404,7 @@ async function main() {
   console.log("\n20. Splitting audio into separate database...");
   const AUDIO_DB_PATH = path.join(OUT_DIR, "dictionary-audio.db");
   const mainDb = new Database(DB_PATH);
-  moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
+  const hasNewAudio = moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
   mainDb.exec("VACUUM");
   mainDb.close();
 
@@ -463,12 +464,19 @@ async function main() {
   // Write manifest JSON for on-demand download
   // DB download URLs are derived at runtime from the manifest URL (sibling files)
   const manifestPath = path.join(OUT_DIR, "dict-manifest.json");
+  const before = fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, "utf-8"))
+    : { version: DICT_VERSION };
   const manifest = {
     version: LAST_STEP_CONTAINED,
     sizeBytes: coreStats.size,
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
     miniCompressedSizeBytes: miniResult.compressedSizeBytes,
+    audioVersion: audioVersionAfter(
+      { ...before, version: Math.max(DICT_VERSION, before.version) },
+      hasNewAudio,
+    ),
     audioSizeBytes: audioStats.size,
     strokes: {
       version: STROKES_VERSION,

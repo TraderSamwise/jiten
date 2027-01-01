@@ -37,7 +37,8 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     strokeCount: row.stroke_count as number,
     frequencyRank: row.frequency_rank as number | null,
     jlptOld: row.jlpt_old as number | null,
-    jlptLevel: row.jlpt_level as number | null,
+    // Dictionaries before version 29 have only the level by words.
+    jlptLevel: (row.jlpt_list_level ?? row.jlpt_level) as number | null,
     readingsOn: parseJsonArray<string>(row.readings_on as string | null),
     readingsKun: parseJsonArray<string>(row.readings_kun as string | null),
     meanings: parseJsonArray<string>(row.meanings as string | null),
@@ -48,6 +49,12 @@ function rowToKanjiCharacter(row: Record<string, unknown>): KanjiCharacter {
     strokePaths: parseJsonArray<StrokePath>(row.stroke_paths as string | null),
     glyphOrigin: (row.glyph_origin as string | null) ?? null,
   };
+}
+
+/** The column with the level that kanji are listed by. Older dictionaries have only that by words. */
+export async function listLevelIn(db: SQLite.SQLiteDatabase): Promise<string> {
+  const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(kanji_characters)", []);
+  return columns.some(({ name }) => name === "jlpt_list_level") ? "jlpt_list_level" : "jlpt_level";
 }
 
 /** Get a single kanji by its literal character. */
@@ -103,16 +110,6 @@ export function getKanjiByGrade(db: QueryDB, grade: number): KanjiCharacter[] {
       "SELECT * FROM kanji_characters WHERE grade = ? ORDER BY frequency_rank IS NULL, frequency_rank",
     )
     .all(grade) as Record<string, unknown>[];
-  return rows.map(rowToKanjiCharacter);
-}
-
-/** Get all kanji for a given JLPT level. */
-export function getKanjiByJlpt(db: QueryDB, level: number): KanjiCharacter[] {
-  const rows = db
-    .prepare(
-      "SELECT * FROM kanji_characters WHERE jlpt_level = ? ORDER BY frequency_rank IS NULL, frequency_rank",
-    )
-    .all(level) as Record<string, unknown>[];
   return rows.map(rowToKanjiCharacter);
 }
 
@@ -449,17 +446,4 @@ export async function getKanjiUsingRadicalAsync(
     [...params, radical, limit],
   );
   return { kanji: rows.map(rowToKanjiCharacter), total: Number(rows[0]?.total ?? 0) };
-}
-
-/** Get kanji literals for a JLPT level (null = non-jouyou). */
-export async function getKanjiLiteralsByJlptAsync(
-  db: SQLite.SQLiteDatabase,
-  level: number | null,
-): Promise<string[]> {
-  const sql =
-    level === null
-      ? "SELECT literal FROM kanji_characters WHERE jlpt_level IS NULL"
-      : "SELECT literal FROM kanji_characters WHERE jlpt_level = ?";
-  const rows = await db.getAllAsync<{ literal: string }>(sql, level === null ? [] : [level]);
-  return rows.map((r) => r.literal);
 }

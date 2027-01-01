@@ -91,6 +91,7 @@ import {
   kanaFit,
   ownsKanji,
   scoreKanaSpelling,
+  isRatherNoun,
   sortByScoreAndUse,
   type Usage,
   usageOfForm,
@@ -99,7 +100,6 @@ import {
   wordOfLoneKanji,
 } from "./usage";
 import {
-  isNounBeforeSuru,
   fullSpelling,
   isByFullSpelling,
   isNounInstead,
@@ -1341,15 +1341,8 @@ async function isNounWithSuru(
 ): Promise<boolean> {
   const noun = nounBeforeSuru(verb, onPage);
   if (!noun) return false;
-  const spelled = (entry: ReaderDictEntry, word: string) => ({
-    kana: entry.kana[0]?.text ?? "",
-    common: entry.common,
-    isUsual: isCommonWordFor(entry, word) || entry.kanji[0]?.text === word,
-  });
-  const verbs = (await lookupOnce(verb)).map((entry) => spelled(entry, verb));
-  if (verbs.length === 0) return false;
-  const nouns = (await lookupOnce(noun)).filter(entryTakesSuru);
-  return nouns.some((entry) => verbs.every((each) => isNounBeforeSuru(each, spelled(entry, noun))));
+  const verbs = await lookupOnce(verb);
+  return verbs.length > 0 && isRatherNoun(verb, verbs, noun, await lookupOnce(noun));
 }
 
 async function withoutNouns(
@@ -2078,6 +2071,19 @@ interface SelectionOptions {
   extendedDb?: ReaderSqlDb | null;
 }
 
+/**
+ * Where a tap on a drag over one kana is. Alone it says less than its sentence, so a drag answers what a tap has there:
+ * に in 学校に and not ぬ, は in りんごは and not 語派.
+ */
+function oneKanaInItsLine(
+  text: string,
+  { prefix = "", suffix = "" }: { prefix?: string; suffix?: string } = {},
+): { line: string; at: number } | null {
+  const kana = text.trim();
+  if (!/^[ぁ-ゖァ-ヺ]$/.test(kana)) return null;
+  return { line: prefix + text + suffix, at: prefix.length + text.indexOf(kana) };
+}
+
 async function lookupWordsOfSelection(
   text: string,
   dictDb: ReaderSqlDb,
@@ -2093,6 +2099,12 @@ async function lookupWordsOfSelection(
   const prefix = (options?.prefix ?? "") + (startsLine ? "\n" : "");
   const suffix = (endsLine ? "\n" : "") + (options?.suffix ?? "");
   const surroundings = prefix + trimmed + suffix;
+  const kana = oneKanaInItsLine(text, options);
+  if (kana) {
+    const tapped = await smartLookupWithOffset(kana.line, kana.at, dictDb, options?.extendedDb);
+    tapped.forEach(onResult);
+    if (tapped.length > 0) return;
+  }
   const counterHints = await buildCounterHintMap(
     generateSubstrings(surroundings, Math.min(surroundings.length, 20)),
     options?.extendedDb,
@@ -3851,6 +3863,9 @@ export async function autoSelectionLookup(
   extDb: ReaderSqlDb | null | undefined,
   options?: { prefix?: string; suffix?: string },
 ): Promise<LookupResult[]> {
+  const kana = oneKanaInItsLine(text, options);
+  const tapped = kana ? await autoLookupWithOffset(kana.line, kana.at, dictDb, extDb) : [];
+  if (tapped.length > 0) return tapped;
   const wordResults: LookupResult[] = [];
   await selectionLookup(
     text,
