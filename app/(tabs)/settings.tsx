@@ -11,7 +11,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { FailedDownloadsNote } from "@/components/FailedDownloadsNote";
+import { MissingFilesNote } from "@/components/MissingFilesNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
@@ -622,7 +622,7 @@ export default function SettingsScreen() {
           <View className="mb-4">
             <SmallDictionaryNote />
           </View>
-          <FailedDownloadsNote />
+          <MissingFilesNote />
         </View>
         {/* What support may ask for, out of the way of everybody else. */}
         <Pressable

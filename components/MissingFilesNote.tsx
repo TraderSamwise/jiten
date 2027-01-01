@@ -5,12 +5,14 @@ import { Text } from "@/components/ui/text";
 import { whyNotStored } from "@/db/not-stored";
 import { useDatabase } from "@/db/provider";
 
+const namesOf = (files: { label: string }[]) => files.map(({ label }) => label).join(", ");
+
 /**
  * In Settings, as a word without its recording or a kanji without its strokes says nothing. Not
- * of a newer file that did not come beside one in use. The full dictionary and the course have
+ * of a newer file that is to come beside one in use. The full dictionary and the course have
  * notes of their own.
  */
-export function FailedDownloadsNote() {
+export function MissingFilesNote() {
   const { backgroundStatus, retryBackgroundDownloads, audioDb, strokesDb, extendedDb } =
     useDatabase();
   const inUse: Record<string, unknown> = {
@@ -18,18 +20,23 @@ export function FailedDownloadsNote() {
     strokes: strokesDb,
     extended: extendedDb,
   };
-  const failed = backgroundStatus.filter(
-    ({ key, state }) => state === "error" && key in inUse && !inUse[key],
-  );
-  if (failed.length === 0) return null;
+  const lacking = (wanted: string) =>
+    backgroundStatus.filter(({ key, state }) => state === wanted && key in inUse && !inUse[key]);
+  const failed = lacking("error");
+  const waiting = lacking("deferred");
+  if (failed.length + waiting.length === 0) return null;
   // The browser cannot store these, so they are not downloaded again in this tab.
   const refusals = failed.flatMap(({ key }) => (Platform.OS === "web" && whyNotStored(key)) || []);
   return (
     <View className="mb-4 items-center px-8">
       <Text className="text-center text-sm text-muted-foreground">
-        {[`Could not be loaded: ${failed.map(({ label }) => label).join(", ")}.`, ...refusals].join(
-          " ",
-        )}
+        {[
+          failed.length > 0 && `Could not be loaded: ${namesOf(failed)}.`,
+          ...refusals,
+          waiting.length > 0 && `Downloaded once you are on Wi-Fi: ${namesOf(waiting)}.`,
+        ]
+          .filter(Boolean)
+          .join(" ")}
       </Text>
       {refusals.length < failed.length && (
         <Button
