@@ -4,7 +4,7 @@
  *
  * Each count here is both the total (総画数) of that form in the MJ character table
  * (MJ文字情報一覧表 00602) and the number of strokes in the KanjiVG diagram. The diagrams
- * alone will not do: 24 others differ where MJ agrees with KANJIDIC, mostly as they draw
+ * alone will not do: 23 others differ where MJ agrees with KANJIDIC, mostly as they draw
  * another form, such as 飴 with 14 strokes in place of 13.
  */
 export const STROKE_COUNT_CORRECTIONS: ReadonlyMap<string, number> = new Map([

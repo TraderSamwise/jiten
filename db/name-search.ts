@@ -18,6 +18,7 @@ const IN_FILTER: Record<NameFilter, string> = {
 };
 
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
+const HIRAGANA = /^[ぁ-ゖー]+$/;
 
 /** False once a query found it missing. Others under way at the time find it missing too. */
 let fts5Available = true;
@@ -41,16 +42,52 @@ export async function searchNames(
   const categoryClause = IN_FILTER[filter];
 
   try {
-    if (hasJapanese(trimmed)) {
-      const names = await searchByPrefix(extDb, trimmed, limit, categoryClause);
-      return names.map(toNameEntry);
-    } else {
-      return await searchEnglishRomaji(extDb, trimmed, limit, categoryClause);
-    }
+    const search = hasJapanese(trimmed) ? searchByPrefix : searchEnglishRomaji;
+    const names = await search(extDb, trimmed, limit, categoryClause);
+    // In kanji there is nothing to choose between, and katakana is for what is written in it: カナダ.
+    const isBySound = HIRAGANA.test(trimmed) || !hasJapanese(trimmed);
+    const sorted = filter === "place" && isBySound ? await knownFirst(extDb, names) : names;
+    return sorted.map(toNameEntry);
   } catch {
     // Names table may not exist yet
     return [];
   }
+}
+
+/** What the names of known places also come with, and its reading, from a station to a prefecture. */
+const KNOWN_BY = [
+  ["駅", "えき"],
+  ["区", "く"],
+  ["市", "し"],
+  ["府", "ふ"],
+  ["県", "けん"],
+];
+
+/**
+ * Of the places that are the whole text, a prefecture comes first, then a city, a ward, and one
+ * with a station: 大阪府 and 大阪市 tell 大阪 from 大坂, which more people are called. Only if
+ * that is read alike: 河辺駅 is かべえき and says nothing of 河辺, こうべ, and 五日市 is not the
+ * city of 五日. The others stay as they are.
+ */
+async function knownFirst(extDb: SQLiteDatabase, names: NameRow[]): Promise<NameRow[]> {
+  const whole = names.filter(isWhole);
+  if (whole.length < 2) return names;
+  const spellings = whole.flatMap(({ kanji }) => kanji?.split(", ")[0] ?? []);
+  const asked = spellings.flatMap((spelling) => KNOWN_BY.map(([end]) => spelling + end));
+  const found = await extDb.getAllAsync<{ kanji: string; kana: string }>(
+    `SELECT kanji, kana FROM names WHERE kanji IN (${asked.map(() => "?").join(", ")})`,
+    asked,
+  );
+  const known = new Set(found.map(({ kanji, kana }) => `${kanji} ${kana}`));
+  const weigh = ({ kanji, kana }: NameRow) =>
+    KNOWN_BY.reduce(
+      (sum, [end, read], i) =>
+        known.has(`${kanji?.split(", ")[0]}${end} ${kana}${read}`) ? sum + 2 ** i : sum,
+      0,
+    );
+  const weight = new Map(whole.map((name) => [name, weigh(name)]));
+  whole.sort((a, b) => weight.get(b)! - weight.get(a)!);
+  return [...whole, ...names.filter((name) => !isWhole(name))];
 }
 
 /** Sorts after every other character, so it ends the range of the names with one prefix. */
@@ -142,7 +179,7 @@ async function searchEnglishRomaji(
   input: string,
   limit: number,
   categoryClause: string,
-): Promise<NameEntry[]> {
+): Promise<NameRow[]> {
   const hiragana = toHiragana(input.toLowerCase());
 
   // 1. Romaji→kana prefix match (fast, uses B-tree index)
@@ -168,10 +205,7 @@ async function searchEnglishRomaji(
     }
   }
 
-  const isWhole = ({ place }: NameRow) => place < 3;
-  return [...results.filter(isWhole), ...results.filter((name) => !isWhole(name))]
-    .slice(0, limit)
-    .map(toNameEntry);
+  return [...results.filter(isWhole), ...results.filter((name) => !isWhole(name))].slice(0, limit);
 }
 
 /** 0 for a name that is the text, as in "Kōbe; Kobe" or "Sapporo (city)", and 3 for the others. */
@@ -259,6 +293,8 @@ interface NameRow {
   /** Below 3 if it is the whole name that was searched for, and not only begins so. */
   place: number;
 }
+
+const isWhole = ({ place }: NameRow) => place < 3;
 
 /**
  * Exact name lookup for reader fallback: matches kanji = ? or kana = ? (or hiragana-converted).
