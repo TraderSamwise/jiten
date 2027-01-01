@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { siteOf, webAddress } from "./web-address";
+import { afterEach, expect, it, vi } from "vitest";
+import { plainSiteOf, siteOf, webAddress } from "./web-address";
 
 it.each(["https://example.com/a?b=1", "http://example.com/", "HTTPS://example.com/"])(
   "takes %s",
@@ -26,4 +26,14 @@ it.each([
 
 it("names the site without www", () => {
   expect(siteOf("https://www.example.com:8080/a")).toBe("example.com");
+});
+
+afterEach(() => void vi.unstubAllGlobals());
+
+it("spells out the letters of a site that the phone's URL leaves as they are", async () => {
+  const native = await vi.importActual<{ URL: typeof URL }>("whatwg-url-without-unicode");
+  vi.stubGlobal("URL", native.URL);
+  expect(plainSiteOf("https://www.example.com/a")).toBe("example.com");
+  expect(plainSiteOf("https://\u0430pple.com/")).toBe("\\u0430pple.com");
+  expect(plainSiteOf("https://a.com\u2044b.example/")).toBe("a.com\\u2044b.example");
 });

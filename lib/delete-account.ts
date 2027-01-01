@@ -39,7 +39,6 @@ async function requireSession(
   userId: string,
   endedMessage: string,
 ): Promise<string> {
-  if (clerk.user && clerk.user.id !== userId) throw new UnclearAccountError(endedMessage);
   let token: string | null;
   try {
     token = await askForToken(clerk);
@@ -50,7 +49,9 @@ async function requireSession(
   // This is how Clerk says that there is no connection.
   if (!token) throw new Error("There is no connection to the sign-in service.");
   // Goes on only for the account that it was asked for. One that cannot be read is the server's to judge.
-  if ((claimsOf(token)?.sub ?? userId) !== userId) throw new UnclearAccountError(endedMessage);
+  // Clerk sends what follows for whoever is signed in by now, so that is looked at last.
+  if ((claimsOf(token)?.sub ?? userId) !== userId || clerk.user?.id !== userId)
+    throw new UnclearAccountError(endedMessage);
   return token;
 }
 

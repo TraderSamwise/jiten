@@ -208,14 +208,25 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     expect(wasAsked()).toBe(false);
   });
 
-  it("deletes no other account that is signed in by then", async () => {
+  it.each([
+    ["of its own", () => newToken()],
+    ["of the other one", () => newToken({ sub: "ben" })],
+    ["that cannot be read", () => "a.b.c"],
+  ])("deletes no other account that signs in meanwhile, with a token %s", async (_, token) => {
     const remove = vi.fn();
-    const session = { getToken: async () => newToken({ sub: "ben" }) };
-    const user = { id: "ben", deleteSelfEnabled: true, delete: remove };
-    const deletion = accountDeletion({ ...clerk, user, session }, "ann");
-    await expect(deletion.run()).rejects.toThrow(UnclearAccountError);
+    const own = { ...clerk.user, deleteSelfEnabled: true, delete: remove };
+    const fake = {
+      user: own,
+      session: {
+        getToken: async () => {
+          fake.user = { ...own, id: "ben" };
+          return token();
+        },
+      },
+      setActive: async () => {},
+    };
+    await expect(accountDeletion(fake, "ann").run()).rejects.toThrow(UnclearAccountError);
     expect(remove).not.toHaveBeenCalled();
-    expect(net.exists).toBe(true);
   });
 
   it("does not ask for it without a connection", async () => {

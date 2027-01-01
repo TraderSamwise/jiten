@@ -7,6 +7,13 @@ export function webAddress(address: string | null | undefined): string | null {
   }
 }
 
+/** The same for a question to the user. Any letter that could pass for another is spelled out. */
+export const plainSiteOf = (address: string) =>
+  siteOf(address)?.replace(
+    /[^\x21-\x7e]/g,
+    (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  ) ?? null;
+
 /** The name of the site, as `example.com`, or null without an address of the web. */
 export function siteOf(address: string | null | undefined): string | null {
   const known = webAddress(address);
