@@ -136,6 +136,8 @@ function databaseBytes(label: string): Buffer {
     CREATE TABLE kanji_characters (literal TEXT, heisig_lesson INTEGER, heisig_index INTEGER, stroke_count INTEGER, jlpt_level INTEGER);
     CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
     INSERT INTO entries VALUES (7, 1, 5);
+    CREATE VIEW kanji AS SELECT 7 entry_id, 0 common;
+    CREATE VIEW kana AS SELECT 7 entry_id, 1 common;
     CREATE TABLE frames (literal TEXT, number INTEGER, keyword TEXT, lesson INTEGER);
     INSERT INTO frames VALUES ('一', 1, '${label}', 1)`);
   db.close();
