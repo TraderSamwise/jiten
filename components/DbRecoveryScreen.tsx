@@ -12,6 +12,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { type BackupOutcome, describeUnread } from "@/lib/data-backup";
 import type { MadeFile } from "@/lib/file-transfer";
 import { withShortFile } from "@/lib/read-around-damage";
+import { restartApp } from "@/lib/restart-app";
 import { withLimit } from "@/lib/with-limit";
 import { Pressable } from "@/components/ui/pressable";
 
@@ -76,12 +77,7 @@ async function resetDatabase(): Promise<boolean> {
     alert("Not reset", "Nothing was deleted. Please close Jiten, open it again and try once more.");
     return false;
   }
-  try {
-    const Updates = await import("expo-updates");
-    await Updates.reloadAsync();
-  } catch {
-    alert("Restart required", "Please close and reopen the app to complete the reset.");
-  }
+  await restartApp("Please close and reopen the app to complete the reset.");
   return true;
 }
 

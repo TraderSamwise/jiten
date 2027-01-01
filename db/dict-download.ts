@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
-import { noteFileWork } from "./dictionary-errors";
+import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
   brokenOff,
   deleteDbFile,
@@ -619,7 +619,10 @@ async function openStoredWebDb(
   noteFileWork(`read ${keyPrefix}, ${data.byteLength} bytes`);
   // Opening now would take the lock back from the window it was handed to.
   if (handedOver()) throw new DatabaseElsewhereError();
-  const db = await deserializeWebDb(data, label);
+  const db = await deserializeWebDb(data, label).catch((err) => {
+    logDamage(keyPrefix, err);
+    throw err;
+  });
   if (handedOver()) throw new DatabaseElsewhereError();
   return db;
 }

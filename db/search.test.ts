@@ -497,6 +497,8 @@ describe("searchDictionary on conjugated words", () => {
       ["shimbun", "新聞", "しんぶん"],
       ["honya", "本屋", "ほんや"],
       ["renai", "恋愛", "れんあい"],
+      ["nihonichi", "日本一", "にほんいち"],
+      ["zeninicchi", "全員一致", "ぜんいんいっち"],
       ["byoin", "病院", "びょういん"],
       ["tuzuki", "続き", "つづき"],
       ["onna no ko", "女の子", "おんなのこ"],
@@ -580,8 +582,13 @@ describe("searchDictionary on conjugated words", () => {
     test("a loanword does not come before a verb in the form that is typed", async () => {
       add(word("買う", "かう", "to buy", "v5u"), word("カッター", "カッター", "cutter"));
       expect(await first("katta")).toBe("買う");
-      rare("買う");
-      expect(await first("katta")).toBe("カッター");
+    });
+
+    test("a loanword comes before a rare verb in the form that is typed", async () => {
+      add(word("似る", "にる", "x", "v1"), word("ニーズ", "ニーズ", "needs"));
+      expect(await first("nizu")).toBe("似る");
+      rare("似る");
+      expect(await first("nizu")).toBe("ニーズ");
     });
 
     test("the particle e is read as it is written, へ", async () => {
