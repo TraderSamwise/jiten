@@ -69,13 +69,20 @@ export function stopVoiceListening(): void {
   }
 }
 
+/** On an iPhone the answer comes after any start that is under way, and so tells of its round. */
+async function isRoundRunning(): Promise<boolean> {
+  try {
+    return (await getModule()?.getStateAsync()) === "recognizing";
+  } catch {
+    return false;
+  }
+}
+
 /** Returns true if the native speech recognition module is available. */
 export function isVoiceRecognitionAvailable(): boolean {
   return getModule() != null;
 }
 
-/** Long enough for a start, also with Bluetooth. An iPhone does those of several cards one by one. */
-const START_TAKES_AT_MOST_MS = 5000;
 /** What another try does not change. */
 const REASONS: Record<string, string> = {
   "not-allowed":
@@ -111,8 +118,8 @@ export function useVoiceRecognition(options: {
   /** How long it has waited between tries since a round went well. The answers in between do not count. */
   const failing = useRef<{ waitedMs: number; waitMs: number } | null>(null);
   const hasFailed = useRef(false);
-  /** Starts that neither a "start" nor an error has answered yet. Until then an "end" is of a round before. */
-  const startsUnderWay = useRef(0);
+  /** For this card, how many rounds in a row ended without a word, an error or a silence. */
+  const cutOff = useRef(0);
   /** What `timesChosen` was when it gave up. */
   const gaveUpAt = useRef<number | null>(null);
   const enabledRef = useRef(enabled);
@@ -123,27 +130,30 @@ export function useVoiceRecognition(options: {
   });
 
   /** One for an error and the end that follows it, or each round would start two more. */
-  const restart = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restart = useRef<object | null>(null);
   const startListening = useCallback(() => {
     if (!enabledRef.current || gaveUpAt.current === timesChosen) return;
-    clearTimeout(restart.current);
+    restart.current = null;
     hasFailed.current = false;
-    startsUnderWay.current++;
     startVoiceListening("ja-JP");
   }, []);
+  /**
+   * Unless a round runs by then. An "end" can be that of the card before and come after the "start"
+   * of this one, and a start would cut off what runs, whose "end" would bring the next one (JTN-343).
+   */
   const startAgainIn = useCallback(
-    (ms: number) => {
-      clearTimeout(restart.current);
-      restart.current = setTimeout(startListening, ms);
+    (ms: number, onStart = () => {}) => {
+      const own = (restart.current = {});
+      setTimeout(async () => {
+        if (own !== restart.current || (await isRoundRunning())) return;
+        if (own !== restart.current) return;
+        onStart();
+        startListening();
+      }, ms);
     },
     [startListening],
   );
-  /** Only if no start is answered: another one would end the round of the one under way. */
-  const startAgainIfNoneComes = useCallback(
-    () => startAgainIn(START_TAKES_AT_MOST_MS * Math.max(1, startsUnderWay.current)),
-    [startAgainIn],
-  );
-  useEffect(() => () => clearTimeout(restart.current), []);
+  useEffect(() => () => void (restart.current = null), []);
 
   useEffect(() => {
     const emitter = getEmitter();
@@ -151,41 +161,38 @@ export function useVoiceRecognition(options: {
 
     const subs = [
       emitter.addListener("start", () => {
-        clearTimeout(restart.current);
+        restart.current = null;
         hasFailed.current = false;
-        startsUnderWay.current = Math.max(0, startsUnderWay.current - 1);
         if (enabledRef.current) setIsListening(true);
       }),
       emitter.addListener("result", (ev: { results?: { transcript?: string }[] }) => {
-        startsUnderWay.current = 0;
+        cutOff.current = 0;
         if (!enabledRef.current) return;
         failing.current = null;
         const transcript = ev.results?.[0]?.transcript;
         if (transcript) onResultRef.current(transcript);
       }),
+      emitter.addListener("nomatch", () => void (cutOff.current = 0)),
       emitter.addListener("end", () => {
         setIsListening(false);
         // The one after an error has its time set by that.
         if (hasFailed.current) return;
-        if (startsUnderWay.current > 0) {
-          if (enabledRef.current) startAgainIfNoneComes();
-          return;
-        }
         failing.current = null;
-        if (enabledRef.current) startAgainIn(300);
+        // Longer each time: what was cut off says so late, and that cuts off the one that runs by then.
+        const waitMs = Math.min(300 * 2 ** cutOff.current, LONGEST_WAIT_MS);
+        if (enabledRef.current) startAgainIn(waitMs, () => cutOff.current++);
       }),
       emitter.addListener(
         "error",
         ({ error = "", message }: { error?: string; message?: string }) => {
           setIsListening(false);
           hasFailed.current = true;
-          if (error !== "aborted") startsUnderWay.current = Math.max(0, startsUnderWay.current - 1);
           if (!enabledRef.current || gaveUpAt.current === timesChosen) return;
           // Of the card before, whose round was ended for this one, which is about to start.
-          if (error === "aborted") return startAgainIfNoneComes();
+          if (error === "aborted") return startAgainIn(2000);
           if (SILENCE.has(error)) {
             failing.current = null;
-            startsUnderWay.current = 0;
+            cutOff.current = 0;
             return startAgainIn(500);
           }
           const { waitedMs, waitMs } = (failing.current ??= { waitedMs: 0, waitMs: 500 });
@@ -211,10 +218,11 @@ export function useVoiceRecognition(options: {
     ];
 
     return () => subs.forEach((s) => s.remove());
-  }, [startAgainIn, startAgainIfNoneComes]);
+  }, [startAgainIn]);
 
   useEffect(() => {
     if (!getModule() || !enabled) return;
+    cutOff.current = 0;
     startListening();
     const startAgain = () => {
       if (gaveUpAt.current !== null) startListening();

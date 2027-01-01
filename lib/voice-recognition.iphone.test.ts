@@ -2,7 +2,8 @@
 
 /**
  * Voice mode as cards are turned faster than an iPhone starts to listen. The stand-in does what
- * ExpoSpeechRecognizer.swift does: one thing after the other, and a start ends the round before.
+ * ExpoSpeechRecognizer.swift does, by its code: one thing after the other, and a start ends the
+ * round before. How long it takes, and when a cancelled round reports back, no one has measured.
  */
 import Module from "module";
 import { cleanup, renderHook } from "@testing-library/react";
@@ -19,6 +20,10 @@ const phone = {
   /** How long it takes until it listens. */
   setUpMs: 0,
   isDeaf: false,
+  /** Whether the "end" of a round waits for its turn too, behind the start of the next one. */
+  isEndLate: true,
+  /** After how long a round that was cut off says so, which ends the one that runs by then. */
+  reportsAfterMs: null as number | null,
   starts: 0,
   /** When each round began that nothing but silence ended. */
   wholeRounds: [] as number[],
@@ -31,9 +36,11 @@ function endRound(isTold: boolean) {
   const wasRunning = phone.round !== undefined;
   clearTimeout(phone.round);
   phone.round = undefined;
-  if (wasRunning || isTold) setTimeout(() => tell("end"), 1);
-  // A round that was cut off says so later, and then ends the one that runs by now.
-  if (wasRunning) setTimeout(() => inTurn(() => phone.round && endRound(false)), 20);
+  const end = () => tell("end");
+  if ((wasRunning || isTold) && phone.isEndLate) inTurn(end);
+  else if (wasRunning || isTold) setTimeout(end, 1);
+  if (wasRunning && phone.reportsAfterMs !== null)
+    setTimeout(() => inTurn(() => endRound(false)), phone.reportsAfterMs);
 }
 const fake = {
   ExpoSpeechRecognitionModule: {
@@ -56,6 +63,10 @@ const fake = {
       setTimeout(() => tell("error", { error: "aborted" }), 1);
       inTurn(() => endRound(true));
     },
+    getStateAsync: () =>
+      new Promise((resolve) =>
+        inTurn(() => resolve(phone.round === undefined ? "inactive" : "recognizing")),
+      ),
   },
   ExpoSpeechRecognitionModuleEmitter: {
     addListener: (name: string, listener: (event: object) => void) => {
@@ -83,41 +94,52 @@ async function turnCards(cards: number, eachMs: number) {
   }
 }
 
+function reset(changes: Partial<typeof phone> = {}) {
+  clearTimeout(phone.round);
+  Object.assign(phone, { setUpMs: 0, isDeaf: false, isEndLate: true, reportsAfterMs: null });
+  Object.assign(phone, { starts: 0, wholeRounds: [], round: undefined, jobs: Promise.resolve() });
+  Object.assign(phone, changes);
+}
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(phone, { isDeaf: false, starts: 0, wholeRounds: [], round: undefined });
-  phone.jobs = Promise.resolve();
+  reset();
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-describe.each([100, 350, 1000, 2500, 4000])("with a set-up of %i ms", (setUpMs) => {
-  it.each([
-    [1, 50],
-    [2, 50],
-    [2, 400],
-    [5, 30],
-    [3, 1500],
-  ])("listens in the end after %i cards of %i ms each", async (cards, eachMs) => {
-    phone.setUpMs = setUpMs;
-    await turnCards(cards, eachMs);
-    const turned = Date.now();
-    await vi.advanceTimersByTimeAsync(40_000);
-    const first = phone.wholeRounds.find((began) => began >= turned)!;
-    // The set-ups that were asked for, and at most one more after a pause.
-    expect(first - turned).toBeLessThanOrEqual((cards + 2) * setUpMs + 400);
+const TURNS = [1, 2, 3, 6].flatMap((cards) =>
+  [30, 100, 250, 500, 1000, 2000].map((eachMs) => [cards, eachMs] as const),
+);
+describe.each([true, false])("with the end of a round after the next start: %s", (isEndLate) => {
+  describe.each([null, 5, 20, 300, 800, 2000])("and its report after %s ms", (reportsAfterMs) => {
+    it.each([50, 150, 350, 700, 1500, 4000])("listens with a set-up of %i ms", async (setUpMs) => {
+      for (const [cards, eachMs] of TURNS) {
+        reset({ isEndLate, reportsAfterMs, setUpMs });
+        await turnCards(cards, eachMs);
+        const turned = Date.now();
+        await vi.advanceTimersByTimeAsync(75_000);
+        const first = phone.wholeRounds.find((began) => began >= turned) ?? Infinity;
+        // The set-ups asked for, and one more for each time that a late report ended the round.
+        const again = (reportsAfterMs ?? 0) < 300 ? 1 : 5; // times, until the pause is longer
+        const pauses = again === 1 ? 300 : 300 + 600 + 1200 + 2400 + 4800;
+        const atMost = (cards + 1 + again) * setUpMs + again * (reportsAfterMs ?? 0) + pauses + 100;
+        expect(first - turned, `${cards} cards of ${eachMs} ms`).toBeLessThanOrEqual(atMost);
+        cleanup();
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+    });
   });
 });
 
-it("tries again if no start is answered, and not before it could have been", async () => {
+it("tries again if no start is answered", async () => {
   phone.isDeaf = true;
   await turnCards(1, 50);
-  await vi.advanceTimersByTimeAsync(4900);
+  await vi.advanceTimersByTimeAsync(1900);
   expect(phone.starts).toBe(2);
   phone.isDeaf = false;
-  await vi.advanceTimersByTimeAsync(20_000);
+  await vi.advanceTimersByTimeAsync(10_000);
   expect(phone.wholeRounds.length).toBeGreaterThan(1);
 });
 
