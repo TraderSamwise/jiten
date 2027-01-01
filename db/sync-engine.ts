@@ -68,6 +68,8 @@ export interface SyncOptions {
   /** At once, as the sync can still break off, and the next one has no cards to pull then. */
   onCardsPulled?: () => void | Promise<void>;
   onPullApplied?: (pulledRows: number) => void | Promise<void>;
+  /** All that the cloud has is here now but the texts of books, whatever becomes of the rest of the sync. */
+  onAllPulled?: () => Promise<void>;
 }
 
 type Row = Record<string, any>;
@@ -900,7 +902,7 @@ export async function sync(
   isLost = false,
 ): Promise<SyncResult> {
   const { userId, background = false, beforeClearing = false } = options;
-  const { onProgress, onLabel, onCardsPulled, onPullApplied } = options;
+  const { onProgress, onLabel, onCardsPulled, onPullApplied, onAllPulled } = options;
   try {
     await requireOwner(localDb, userId);
     onProgress?.(0);
@@ -987,6 +989,7 @@ export async function sync(
     push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
+    if (found) await onAllPulled?.();
     onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.

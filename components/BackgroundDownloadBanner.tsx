@@ -9,6 +9,7 @@ import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
+import { useShowsSyncError } from "@/hooks/useShowsSyncError";
 import { cn } from "@/lib/utils";
 
 const TAB_BAR_HEIGHT = 49;
@@ -50,14 +51,7 @@ export function BackgroundDownloadBanner() {
     ? shareDone(backgroundStatus.filter(({ key }) => (key === "course") === isCourse))
     : 0;
 
-  // Show error state briefly when sync fails, or until the next sync starts
-  const [showError, setShowError] = useState(false);
-  useEffect(() => {
-    setShowError(syncStatus === "error");
-    if (syncStatus !== "error") return;
-    const timer = setTimeout(() => setShowError(false), 15_000);
-    return () => clearTimeout(timer);
-  }, [syncStatus]);
+  const showError = useShowsSyncError();
 
   const hasActivity = isWaiting || (isSilentSync ? false : isSyncing) || showError || !!activeItem;
   const targetPercent =

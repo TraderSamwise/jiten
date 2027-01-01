@@ -18,6 +18,11 @@ import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-
 import { env } from "@/lib/env";
 import { NoDatabaseYetError } from "@/lib/no-database";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
+import {
+  forgetNothingElsewhere,
+  isNothingElsewhere,
+  noteNothingElsewhere,
+} from "@/lib/nothing-elsewhere";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
 import {
@@ -35,7 +40,7 @@ import {
   wipeAccountData,
 } from "./sync-helpers";
 import { forgetPutAside } from "./phone-recovery";
-import { writeForSure } from "./sync-local";
+import { getSyncMeta, setSyncMeta, writeForSure } from "./sync-local";
 import { isTooEarly, nextBackoff, noteBackoff, readBackoff, type Backoff } from "./sync-backoff";
 import { pauseSync, requireNoSyncPause, SyncPausedError } from "./sync-pause";
 import {
@@ -97,6 +102,8 @@ interface SyncContextType {
   answering: "sign-out" | "prepare" | null;
   /** The screens have waited for the database longer than any sound one takes to open. */
   isLibraryLate: boolean;
+  /** A sync has failed, and none has brought this account's data to this device. */
+  isFirstSyncLate: boolean;
 }
 
 interface ReplaceOptions {
@@ -144,6 +151,8 @@ export const SYNC_INTERVAL_MS = 30_000; // Sync loop cadence (30s)
 const CONNECT_LIMIT_MS = 10_000; // Clerk alone can go on trying for minutes
 export const FORCE_SYNC_EVERY_N = 10; // Every Nth tick, sync unconditionally (10 × 30s = 5 min)
 const LAST_SYNC_COMPLETED_AT_KEY = "last_sync_completed_at";
+/** That what the cloud had is on this device, though no sync may have got to its end since. */
+const HAS_PULLED_KEY = "has_pulled_all";
 
 /** Pure decision: should the sync loop fire on this tick? */
 export function shouldSyncOnTick(tick: number, isDirty: boolean, forceEveryN: number): boolean {
@@ -193,6 +202,7 @@ const SyncContext = createContext<SyncContextType>({
   resolveFirstSyncChoice: () => {},
   answering: null,
   isLibraryLate: false,
+  isFirstSyncLate: false,
 });
 
 /**
@@ -307,6 +317,9 @@ export function SyncProvider({
   /** Since the cloud had nothing for the account, until a sync gets through. */
   const backoffRef = useRef<Backoff | null>(null);
   const lastSyncCompletedRef = useRef(0);
+  /** Whether this device has had all that the cloud has, or knows that it has nothing. */
+  const hasPulledRef = useRef(true);
+  const [isFirstSyncLate, setIsFirstSyncLate] = useState(false);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
   // Len-1 sync queue: if a sync is requested while one is in progress, queue it.
@@ -385,8 +398,10 @@ export function SyncProvider({
     (async () => {
       let dirtyRow: { value: string } | null = null;
       let lastSyncRow: { value: string } | null = null;
+      let hasPulled: string | null = null;
+      const hasNothing = await isNothingElsewhere(userId);
       try {
-        [dirtyRow, lastSyncRow, backoffRef.current] = await Promise.all([
+        [dirtyRow, lastSyncRow, backoffRef.current, hasPulled] = await Promise.all([
           userDb.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [
             "sync_dirty",
           ]),
@@ -394,6 +409,7 @@ export function SyncProvider({
             LAST_SYNC_COMPLETED_AT_KEY,
           ]),
           readBackoff(userDb),
+          getSyncMeta(userDb, HAS_PULLED_KEY),
         ]);
       } catch (err) {
         if (cancelled || userDbRef.current !== userDb || isClosedUserDbConnectionError(err)) return;
@@ -403,6 +419,7 @@ export function SyncProvider({
         return;
       }
       if (cancelled) return;
+      hasPulledRef.current = !!lastSyncRow || !!hasPulled || hasNothing;
       const wasDirty = !!dirtyRow;
       if (wasDirty) {
         dirtyRef.current = true;
@@ -424,7 +441,7 @@ export function SyncProvider({
     return () => {
       cancelled = true;
     };
-  }, [connect, isRealUser, reconciled, userDb]);
+  }, [connect, isRealUser, reconciled, userDb, userId]);
 
   // Check for account change before first sync
   useEffect(() => {
@@ -634,6 +651,7 @@ export function SyncProvider({
               );
           });
           cleared = true;
+          hasPulledRef.current = false;
           dirtyRef.current = false;
           setIsDirtyState(false);
           await hydrateUserStores(userDb);
@@ -725,6 +743,7 @@ export function SyncProvider({
         retryRef.current ??= { silent: true, compareNow };
         // Settings says so, and the downloads wait for how the first sync ends.
         setLastError(SYNC_UNAVAILABLE);
+        if (!hasPulledRef.current) setIsFirstSyncLate(true);
         return { ok: false, error: SYNC_UNAVAILABLE, pulled: 0, pushed: 0 };
       }
 
@@ -786,6 +805,8 @@ export function SyncProvider({
         // Being offline is no news by itself, but it replaces an older reason.
         setLastError((last) => (asked || !offline || last ? error : null));
         setSyncStatus(tell ? "error" : "idle");
+        if (!hasPulledRef.current && (offline || tell || backoffRef.current))
+          setIsFirstSyncLate(true);
         if (isStorageFullError(err)) reportStorageFull(err);
         // The next try takes the banner away, so it must not come at once.
         if (tell && mountedRef.current) resetInterval();
@@ -802,9 +823,14 @@ export function SyncProvider({
           userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
         }
       };
+      const notePulled = () => {
+        hasPulledRef.current = true;
+        setIsFirstSyncLate(false);
+      };
       const noteSuccess = () => {
         setSyncStatus("idle");
         failureRef.current = null;
+        notePulled();
         if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
         backoffRef.current = null;
         setLastError(null);
@@ -837,6 +863,7 @@ export function SyncProvider({
         if (isNothingYet && mountedRef.current) {
           clearDirty(changesBeforeConnecting);
           noteSuccess();
+          void noteNothingElsewhere(userId);
         }
         const failed = isNothingYet ? noopResult : fail(err);
         if (!syncingRef.current) runQueuedSync();
@@ -883,6 +910,12 @@ export function SyncProvider({
             );
             await hydrateUserStores(userDb);
           },
+          onAllPulled: async () => {
+            if (hasPulledRef.current) return;
+            notePulled();
+            // A device without room can still send what it has.
+            await setSyncMeta(userDb, HAS_PULLED_KEY, "1").catch(() => {});
+          },
         });
         // The push takes a row instead of sending its own if the cloud has a newer one, and a
         // sync that failed does not say whether it did.
@@ -893,6 +926,8 @@ export function SyncProvider({
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
           noteSuccess();
+          // Not in noteSuccess(): without a database the next start has to know that nothing is to come.
+          void forgetNothingElsewhere(userId);
           // Blob pulls happen later in the sync cycle, so do one final reload only if
           // more rows were pulled after the initial download-phase refresh.
           if (result.pulled > pulledRowsAppliedDuringSync) {
@@ -1007,6 +1042,7 @@ export function SyncProvider({
         resolveFirstSyncChoice,
         answering,
         isLibraryLate,
+        isFirstSyncLate,
       }}
     >
       {/* The screens start afresh after the wait, as they do after a sign-in. */}
