@@ -49,6 +49,7 @@ import {
 } from "@/lib/practice-stats";
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const alerts = vi.fn();
 
 beforeEach(() => {
@@ -1287,6 +1288,58 @@ describe("the end of a session", () => {
     expect(new Set(went.asked)).toEqual(new Set(Array.from({ length: 10 }, (_, i) => i + 11)));
   });
 
+  describe.each(["srs", "simple_srs"] as const)("with the page left open (%s)", (mode) => {
+    const list = { new_per_session: 3, learning_steps: '["1d"]' };
+    const remove = (bench: StudyBench, from: number, at: string | null) =>
+      Promise.all(
+        ["list_entries", "srs_cards"].map((table) =>
+          bench.db.runAsync(`UPDATE ${table} SET deleted_at = ? WHERE entry_id >= ?`, [at, from]),
+        ),
+      );
+    const finish = async () => {
+      for (let i = 0; i < 9 && shown() != null; i++) await press(/^Pass/);
+      expect(has("All done!")).toBe(true);
+    };
+
+    it("offers the words that are added to the list meanwhile", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await remove(bench, 4, new Date().toISOString());
+      await openStudy();
+      await finish();
+      expect(has(/more new card/)).toBe(false);
+      await remove(bench, 4, null);
+      await comeBack();
+      await press("Study 2 more new cards");
+      expect([4, 5]).toContain(shown());
+    });
+
+    it("no longer offers the words that are gone meanwhile", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await openStudy();
+      await finish();
+      expect(has("Study 2 more new cards")).toBe(true);
+      await remove(bench, 4, new Date().toISOString());
+      await comeBack();
+      expect([has(/more new card/), has("Return to List")]).toEqual([false, true]);
+    });
+
+    it("says that there is more as the next day begins", async () => {
+      const bench = await openBench({ mode, words: 2, list });
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET state = 2, due = ?, simple_stage = 1, simple_interval = 1,
+           simple_n = ${dateToSrsEpochDays(new Date(Date.now() + DAY))}`,
+        [new Date(Date.now() + DAY).toISOString()],
+      );
+      await openStudy();
+      expect([has("Nothing to study!"), has("Continue Studying")]).toEqual([true, false]);
+      await wait(DAY);
+      await comeBack();
+      expect([has("Nothing to study!"), has("More to study!")]).toEqual([false, true]);
+      await press("Continue Studying");
+      expect(shown()).not.toBeNull();
+    });
+  });
+
   it("goes on with failed cards that are too many for one session", async () => {
     const bench = await openBench({ mode: "simple_srs", words: 7, list: { new_per_session: 1 } });
     await bench.db.runAsync("UPDATE srs_cards SET simple_stage = 0, simple_n = 0, simple_run = 2");
@@ -1489,10 +1542,15 @@ describe("a session left midway", () => {
   });
 
   it("has no second one when it was done", async () => {
-    const bench = await openBench({ mode: "simple_srs", words: 1 });
+    const bench = await openBench({
+      mode: "simple_srs",
+      words: 2,
+      list: { new_per_session: 1 },
+    });
     await openStudy();
     for (let i = 0; i < 3; i++) await press(/^Pass/);
     expect(await sessions(bench)).toHaveLength(1);
+    await press("Study 1 more new card");
     await leaveStudy();
     expect(await sessions(bench)).toHaveLength(1);
   });

@@ -23,7 +23,7 @@ import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import type { WrappedUserDb } from "@/db/user-db";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
 import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
-import { countUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
+import { countCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
@@ -1103,6 +1103,15 @@ const newSession = () => ({
 
 type CardStatus = "pending" | "revealed" | "rated";
 
+/** What there is to go on with after a session. */
+interface Ahead {
+  /** Whether another load would find a card, as on the next day, or of many failed cards. */
+  isMore: boolean;
+  /** How many new cards the learner may add, beyond the limit. */
+  moreNew: number;
+}
+const NOTHING_AHEAD: Ahead = { isMore: false, moreNew: 0 };
+
 /** A card in a learning step, which comes back as the step ends. */
 interface CardReturn {
   id: string;
@@ -1302,8 +1311,6 @@ function StudyScreen() {
    */
   const unresolvableIdsRef = useRef<Set<string>>(new Set());
   const [unresolvableCount, setUnresolvableCount] = useState(0);
-  /** FSRS: how many new words beyond today's the end of the session offers. */
-  const [moreNewWords, setMoreNewWords] = useState(0);
   /** In order: whether any word was passed since the beginning of the list. */
   const [canStartOver, setCanStartOver] = useState(false);
   /**
@@ -1316,8 +1323,8 @@ function StudyScreen() {
   const givenRef = useRef<GivenAnswer[]>([]);
   /** In a list studied in order, how far it was when its cards were loaded. */
   const [orderProgress, setOrderProgress] = useState({ total: 0, studied: 0 });
-  /** At the end, whether there is more to ask, as on the next day, or of many failed cards. */
-  const [isMoreWaiting, setIsMoreWaiting] = useState(false);
+  /** What there is to go on with, for the page at the end of a session. Null until it is counted. */
+  const [ahead, setAhead] = useState<Ahead | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
@@ -1416,7 +1423,7 @@ function StudyScreen() {
    * scope it would pull them into the FSRS new pool and start a second,
    * parallel history on the same row.
    */
-  const newCardGuard = scope.multi ? "AND simple_stage IS NULL" : "";
+  const unseenInFsrs = scope.multi ? "state = 0 AND simple_stage IS NULL" : "state = 0";
   /**
    * How this session schedules. A scoped session is FSRS whatever the settings
    * row says: add_order walks one list's `position` and writes `study_position`
@@ -2051,12 +2058,15 @@ function StudyScreen() {
 
   // Also as a new study day begins, and after answers that were given elsewhere.
   useEffect(() => {
-    if (sessionPhase !== "done" || sessionMode === "add_order" || !userDb || !listId)
-      return setIsMoreWaiting(false);
+    if (sessionPhase !== "done" || sessionMode === "add_order") return setAhead(null);
+    if (!userDb || !listId) return setAhead(NOTHING_AHEAD);
     let isCurrent = true;
-    hasMoreToAsk(userDb, listId)
-      .then((isMore) => isCurrent && setIsMoreWaiting(isMore))
-      .catch((err) => console.warn("could not look for more cards:", err));
+    lookAhead(userDb, listId)
+      .catch((err) => {
+        console.warn("could not look for more cards:", err);
+        return NOTHING_AHEAD;
+      })
+      .then((found) => isCurrent && setAhead(found));
     return () => {
       isCurrent = false;
     };
@@ -2078,7 +2088,7 @@ function StudyScreen() {
       return;
     }
     try {
-      await allowMoreNewWords(userDb, listId, dayResetHour, moreNewWords);
+      await allowMoreNewWords(userDb, listId, dayResetHour, ahead?.moreNew ?? 0);
       continueStudying();
     } catch (err) {
       console.error("could not add new words:", err);
@@ -2104,45 +2114,54 @@ function StudyScreen() {
     givenRef.current = [];
   }
 
-  /** What a session in FSRS has: the cards in their steps until tomorrow, those to review, and all new ones. */
-  async function readFsrsPools(user: WrappedUserDb) {
+  /** What a session in FSRS has to ask again: the cards in their steps until tomorrow, and those to review. */
+  async function readFsrsDue(user: WrappedUserDb) {
     const nowISO = new Date().toISOString();
-    const { clause, args } = cardsIn(scope);
-    const read = (which: string, ...more: string[]) =>
-      user.getAllAsync<SrsCardRow>(
-        `${srsSelectClause} FROM srs_cards WHERE ${clause} AND ${which}`,
-        [...args, ...more],
-      );
-    const learningRows = await read(
+    const learningRows = await readCards(
+      user,
       "state IN (1, 3) AND due < ? AND deleted_at IS NULL ORDER BY due ASC",
       new Date(Date.now() + DAY_MS).toISOString(),
     );
-    const reviewRows = await read(
+    const reviewRows = await readCards(
+      user,
       "state = 2 AND due < ? AND deleted_at IS NULL ORDER BY due ASC",
       endOfLogicalDayISO(dayResetHour),
     );
-    const newRows = await read(
-      `state = 0 ${newCardGuard} AND deleted_at IS NULL ORDER BY created_at ASC`,
-    );
-    return { nowISO, learningRows, reviewRows, newRows };
+    return { nowISO, learningRows, reviewRows };
   }
+
+  const readCards = (user: WrappedUserDb, which: string, ...more: string[]) => {
+    const { clause, args } = cardsIn(scope);
+    return user.getAllAsync<SrsCardRow>(
+      `${srsSelectClause} FROM srs_cards WHERE ${clause} AND ${which}`,
+      [...args, ...more],
+    );
+  };
 
   const readNewLeft = async (user: WrappedUserDb, id: string) =>
     // The kanji course is reviewed as a whole, without the limits of its lessons.
     scope.multi ? { left: Infinity, perDay: 0 } : readNewWordsLeft(user, id, dayResetHour);
 
-  /** Whether another load would find a card to ask, now or later today. */
-  async function hasMoreToAsk(user: WrappedUserDb, id: string): Promise<boolean> {
+  /** What another load would find, now or later today, and the new cards it would leave. */
+  async function lookAhead(user: WrappedUserDb, id: string): Promise<Ahead> {
+    const lacking = unresolvableIdsRef.current;
     if (sessionMode === "simple_srs") {
-      const { dueRows, newRows } = await readSimplePools(user, id);
-      return dueRows.length + newRows.length > 0;
+      const { newCap, dueRows, newRows } = await readSimplePools(user, id);
+      const unseen = await countCards(user, cardsIn(scope), "simple_stage IS NULL", lacking);
+      return {
+        isMore: dueRows.length + newRows.length > 0,
+        moreNew: newCap === UNLIMITED ? 0 : Math.min(newCap, unseen - newRows.length),
+      };
     }
-    const { learningRows, reviewRows, newRows } = await readFsrsPools(user);
-    const canShow = ({ id: card }: SrsCardRow) => !unresolvableIdsRef.current.has(card);
-    const dayEnd = endOfLogicalDayISO(dayResetHour);
-    if ([...learningRows.filter(({ due }) => due < dayEnd), ...reviewRows].some(canShow))
-      return true;
-    return newRows.some(canShow) && (await readNewLeft(user, id)).left > 0;
+    const { learningRows, reviewRows } = await readFsrsDue(user);
+    const today = learningRows.filter(({ due }) => due < endOfLogicalDayISO(dayResetHour));
+    const isDue = [...today, ...reviewRows].some((card) => !lacking.has(card.id));
+    const unseen = await countCards(user, cardsIn(scope), unseenInFsrs, lacking);
+    const { left, perDay } = await readNewLeft(user, id);
+    return {
+      isMore: isDue || Math.min(unseen, left) > 0,
+      moreNew: Math.min(perDay, Math.max(0, unseen - left)),
+    };
   }
 
   /** What a session in simple SRS may still ask. */
@@ -2216,7 +2235,6 @@ function StudyScreen() {
         );
       }
 
-      const inScope = cardsIn(scope);
       if (sessionMode === "add_order") {
         let lacking = 0;
         const items = await nextSequentialCards(
@@ -2244,14 +2262,12 @@ function StudyScreen() {
         {
           // Dynamic deque: load all due + all new into pools,
           // then seed the active deque with the first batch.
-          const { newCap, dueRows, newRows } = await readSimplePools(userDb, listId);
+          const { dueRows, newRows } = await readSimplePools(userDb, listId);
 
           const dueItems = await resolveCards(dueRows);
           const newItems = await resolveCards(newRows);
-          const unseen = await countUnseenCards(userDb, inScope, unresolvableIdsRef.current);
           if (isStale()) return;
           replaceCards();
-          setMoreNewWords(newCap === UNLIMITED ? 0 : Math.min(newCap, unseen - newItems.length));
           if (dueItems.length > 0 || newItems.length > 0) {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
@@ -2277,11 +2293,15 @@ function StudyScreen() {
         const dueCutoffISO = endOfLogicalDayISO(dayResetHour);
 
         {
-          const { nowISO, learningRows, reviewRows, newRows } = await readFsrsPools(userDb);
+          const { nowISO, learningRows, reviewRows } = await readFsrsDue(userDb);
+          const newRows = await readCards(
+            userDb,
+            `${unseenInFsrs} AND deleted_at IS NULL ORDER BY created_at ASC`,
+          );
           const allDueRows = [...learningRows.filter((row) => row.due <= nowISO), ...reviewRows];
 
           const dueItems = await resolveCards(allDueRows);
-          const { left, perDay } = await readNewLeft(userDb, listId);
+          const { left } = await readNewLeft(userDb, listId);
           const newItems: QueueItem[] = [];
           let taken = 0;
           // Again for those the dictionary lacks, or they would use up every day's.
@@ -2295,7 +2315,6 @@ function StudyScreen() {
           const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
           if (isStale()) return;
           replaceCards();
-          setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
             beginAsking();
           } else {
@@ -3594,34 +3613,46 @@ function StudyScreen() {
   }
 
   if (sessionPhase === "done") {
-    const isOfferingMore = isSrsMode && moreNewWords > 0;
+    const { isMore, moreNew } = ahead ?? NOTHING_AHEAD;
+    const isOfferingMore = moreNew > 0;
     const isInOrder = sessionMode === "add_order";
     const hasAnswered = givenRef.current.length > 0;
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     const isEmptyList = !scope.multi && list?.entryCount === 0;
+    const isStillCounting = !isInOrder && !ahead && !hasAnswered;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-4xl mb-4">
-            {isListFinished ? "List finished!" : hasAnswered ? "All done!" : "Nothing to study!"}
-          </Text>
-          <Text className="text-lg text-muted-foreground text-center mb-2">
-            {isListFinished
-              ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
-              : hasAnswered
-                ? `You studied ${describeAnswers(givenRef.current)}.`
-                : isEmptyList
-                  ? "This list has no words yet."
-                  : isInOrder
-                    ? "There is nothing left to ask in this list."
-                    : isMoreWaiting
-                      ? "There are cards to study again."
-                      : isOfferingMore
-                        ? `No cards are due, and ${isSimpleSrs ? "the new cards of this session" : "today's new cards"} are done.`
-                        : "No cards are due and no new cards remain."}
-          </Text>
+          {!isStillCounting && (
+            <>
+              <Text className="text-4xl mb-4">
+                {isListFinished
+                  ? "List finished!"
+                  : hasAnswered
+                    ? "All done!"
+                    : isMore
+                      ? "More to study!"
+                      : "Nothing to study!"}
+              </Text>
+              <Text className="text-lg text-muted-foreground text-center mb-2">
+                {isListFinished
+                  ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
+                  : hasAnswered
+                    ? `You studied ${describeAnswers(givenRef.current)}.`
+                    : isEmptyList
+                      ? "This list has no words yet."
+                      : isInOrder
+                        ? "There is nothing left to ask in this list."
+                        : isMore
+                          ? "There are cards to study now."
+                          : isOfferingMore
+                            ? `No cards are due, and ${isSimpleSrs ? "the new cards of this session" : "today's new cards"} are done.`
+                            : "No cards are due and no new cards remain."}
+              </Text>
+            </>
+          )}
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
               {`${unresolvableCount} card${unresolvableCount === 1 ? "" : "s"} could not be shown: the installed dictionary does not have ${unresolvableCount === 1 ? "its entry" : "their entries"}.`}
@@ -3630,7 +3661,7 @@ function StudyScreen() {
           {isOfferingMore && (
             <Button
               className="mt-4"
-              label={`Study ${moreNewWords} more new card${moreNewWords === 1 ? "" : "s"}`}
+              label={`Study ${moreNew} more new card${moreNew === 1 ? "" : "s"}`}
               onPress={studyMoreNewWords}
             />
           )}
@@ -3644,7 +3675,7 @@ function StudyScreen() {
                   <Button className="mt-4" label="Start Over" onPress={beginAgain} />
                 </>
               )
-            : isMoreWaiting && (
+            : isMore && (
                 <Button
                   className={isOfferingMore ? "mt-2" : "mt-4"}
                   variant={isOfferingMore ? "outline" : "default"}

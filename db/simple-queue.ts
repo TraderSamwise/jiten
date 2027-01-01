@@ -154,14 +154,15 @@ export async function loadSimpleQueuePools({
   };
 }
 
-/** The cards that were never seen, but for those that the session cannot show. */
-export async function countUnseenCards(
+/** How many cards are `which`, but for those that the session cannot show. */
+export async function countCards(
   userDb: WrappedUserDb,
   { clause, args }: SimpleQueueScope,
+  which: string,
   excludeIds: ReadonlySet<string>,
 ): Promise<number> {
   const row = await userDb.getFirstAsync<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM srs_cards WHERE ${clause} AND simple_stage IS NULL AND deleted_at IS NULL
+    `SELECT COUNT(*) AS count FROM srs_cards WHERE ${clause} AND ${which} AND deleted_at IS NULL
        AND id NOT IN (SELECT value FROM json_each(?))`,
     [...args, JSON.stringify([...excludeIds])],
   );
