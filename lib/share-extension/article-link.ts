@@ -28,5 +28,7 @@ export function articleLink({ content = "", ...article }: SharedArticle): string
 export function articleFromLink(params: Record<string, string | undefined>): SharedArticle {
   // An update of the app can meet the extension of an older build, which sent each part by itself.
   if (!params.article) return params as SharedArticle;
-  return JSON.parse(decodeURIComponent(params.article.replace(/_/g, "%")));
+  const article: unknown = JSON.parse(decodeURIComponent(params.article.replace(/_/g, "%")));
+  if (!article || typeof article !== "object") throw new Error("There is no article in the link.");
+  return article;
 }

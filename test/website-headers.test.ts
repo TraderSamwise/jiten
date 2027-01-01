@@ -41,7 +41,8 @@ it.each(["/", PAGE, "/sign-in", WORKER, "/api/health", "/proxy/aozora/cards/1/fi
     expect(headersOf(path)).toMatchObject({
       "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",
-      "referrer-policy": "strict-origin-when-cross-origin",
+      // Without the path, which can have the words of a search.
+      "referrer-policy": "strict-origin",
     });
   },
 );
@@ -74,6 +75,9 @@ describe("the content policy", () => {
     ["script-src", "'unsafe-inline'"], // the reader's page
     ["script-src", "https://challenges.cloudflare.com"], // Clerk's captcha
     ["frame-src", "https://challenges.cloudflare.com"],
+    ["script-src", "https://*.protect.clerk.com"], // Clerk's check of a sign-in
+    ["frame-src", "https://*.protect.clerk.com"],
+    ["connect-src", "https://*.protect.clerk.com:*"], // on ports of its own
     ["worker-src", "blob:"], // Clerk's timer
     ["connect-src", "https://*.turso.io"],
     ["connect-src", "https://jiten-dict.m3edge.workers.dev"], // the dictionary's files

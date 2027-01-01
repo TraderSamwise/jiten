@@ -125,12 +125,12 @@ describe.skipIf(!hasDictDb)("setListRanks with the built dictionary", () => {
     const read = (order: string, count: number) =>
       db
         .prepare(
-          `SELECT id FROM entries WHERE list_rank <= 733 ORDER BY list_rank ${order} LIMIT ${count}`,
+          `SELECT id FROM entries WHERE list_rank <= 757 ORDER BY list_rank ${order} LIMIT ${count}`,
         )
         .pluck()
         .all();
-    // する 私 ある 言う 行く 来る
-    expect(read("ASC", 6)).toEqual([1157170, 1311110, 1296400, 1587040, 1578850, 1547720]);
+    // する 私 ある 言う なる 行く
+    expect(read("ASC", 6)).toEqual([1157170, 1311110, 1296400, 1587040, 1375610, 1578850]);
     // ない, そうですね, だった
     expect(read("DESC", 3)).toEqual([2257550, 2008670, 2819970]);
     expect(

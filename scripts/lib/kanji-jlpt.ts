@@ -54,6 +54,17 @@ const WORDS_FOR_N3 = 4;
 /** The level of each word in `data/jlpt-words.csv`, by its id. */
 export const readWordLevels = () => new Map(readWordList().map(({ id, level }) => [id, level]));
 
+/** Gives the words of `data/jlpt-words.csv` the level they have there, all others none. */
+export function setWordLevels(db: Database.Database): void {
+  const update = db.prepare("UPDATE entries SET jlpt_level = ? WHERE id = ?");
+  let count = 0;
+  db.transaction(() => {
+    db.exec("UPDATE entries SET jlpt_level = NULL");
+    for (const [id, level] of readWordLevels()) count += update.run(level, id).changes;
+  })();
+  console.log(`  ${count} words have the level of the list`);
+}
+
 /**
  * Gives each jouyou kanji the level by which the lists of kanji and the badges go, in a column
  * of its own. By `jlpt_level`, the easiest word, N5 is four to six times the usual size. Which of the old

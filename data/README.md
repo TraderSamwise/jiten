@@ -94,6 +94,10 @@ Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after W
 
 `jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
 
+#### Greetings
+
+Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
+
 #### Everyday words that frequency had made too hard
 
 Novels seldom need 電話番号, 中国語 or 行ってきます, so frequency had them at N2 and N1. In December 2026 **2,340 words were looked at**: 299 that Tatoeba has two levels or more easier, and 2,041 of N2 and N1 in groups that everyday life needs, such as dates, languages, food, school, phones and loanwords. 696 of them are easier now, and 61 others that go with them, 十一 with 十二. These 757 are in `jlpt-audit-frequency.csv` too, with the 123 of the 299 that stay and 7 that stay for the order below.
@@ -174,7 +178,7 @@ The command downloads the Waller CSVs and frequency data (cached in `.cache/`), 
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 29](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` and `jlpt-audit-greetings.csv` change has none: it comes with [the published dictionary from version 30 on](../docs/ARCHITECTURE.md#jlpt-levels). A change after that needs a step of its own. The copy of the list in the jiten-data repository is updated by hand.
 
 ### The order of the word lists
 
