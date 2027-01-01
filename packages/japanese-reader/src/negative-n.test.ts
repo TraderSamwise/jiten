@@ -62,6 +62,9 @@ describe("where it is something else", () => {
     ["絶対", "許さん", "ぞ", false],
     ["心", "配せん", "で", true],
     ["", "負けん", "気が強い", true],
+    ["", "知らん", "ふりをした", true],
+    ["比べ", "物にならん", "。", true],
+    ["", "買わん", "と欲する", true],
     ["荷物を", "渡さん", "ぞ", false],
     ["", "寝ん", "ね", true],
     ["", "空かん", "を", true],
@@ -193,6 +196,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["反対せんよ。", "反対", "はんたい", ["反対"]],
     ["負けん気が強い。", "負けん気", "まけんき", ["負けん気"]],
     ["手をつかんだ。", "掴む", "つかむ", ["つかんだ"]],
+    ["知らんふりをした。", "知らん振り", "しらんふり", ["知らんふり"]],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
   });

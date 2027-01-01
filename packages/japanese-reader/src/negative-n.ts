@@ -47,6 +47,10 @@ export function isNoNegativeInN(surface: string, before: string, onPage: string)
   // 心|配せん, and 負けん気.
   if (/^\p{Script=Han}せん/u.test(surface) && /\p{Script=Han}$/u.test(before)) return true;
   if (/^(?:負け|聞か|利か)ん$/.test(surface) && after.startsWith("気")) return true;
+  // 知らんふり, 比べ|物にならん, and んと欲する, ほっする, which is a phrase of its own.
+  if (surface === "知らん" && /^(?:[ふぷ]り|顔|かお)/.test(after)) return true;
+  if (surface.startsWith("物に") && before.endsWith("べ")) return true;
+  if (after.startsWith("と欲")) return true;
   // A can, and a child's word for sleep.
   if (surface === "空かん" || (surface === "寝ん" && after.startsWith("ね"))) return true;
   return /[えけげせぜねべめれきぎしじちにびみりてで寝]ん$/.test(surface) && /^[坊ぼ中]/.test(after);
