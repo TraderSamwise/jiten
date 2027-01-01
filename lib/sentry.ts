@@ -11,6 +11,7 @@ import { isClosedUserDbConnectionError } from "@/db/db-errors";
 
 import { env } from "./env";
 import { describeViolation } from "./policy-violations";
+import { addressOf, envelopeOf, newEventId } from "./sentry-envelope";
 import { APP_VERSION } from "./version";
 
 /** For each device. The same error counts once. */
@@ -60,6 +61,7 @@ const NAMES = new Set([
  */
 export const KNOWN_WORDS = [
   /Failed query/,
+  /BLOCKED:/,
   /Write refused/,
   /count_changes is off/,
   /The user database is missing/,
@@ -181,9 +183,7 @@ function reportOf(values: Value[], tags: Tags) {
     return value && (values as readonly string[]).includes(value) ? [[key, value]] : [];
   });
   return {
-    event_id: Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(
-      "",
-    ),
+    event_id: newEventId(),
     timestamp: Math.floor(Date.now() / 1000),
     platform: "javascript",
     level: "error",
@@ -197,13 +197,6 @@ function reportOf(values: Value[], tags: Tags) {
     sdk: { name: "jiten", version: "1", settings: { infer_ip: "never" } },
   };
 }
-
-const addressOf = (dsn: string) => {
-  const [, server, key, project] = /^(https?:\/\/)(\w+)@([\w.:-]+\/\d+)\/?$/.exec(dsn.trim()) ?? [];
-  if (!server) return null;
-  const [host, id] = project.split("/");
-  return `${server}${host}/api/${id}/envelope/?sentry_key=${key}&sentry_version=7`;
-};
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -232,9 +225,7 @@ async function count(day: string, error: string, most: number): Promise<boolean>
 const send = (address: string, report: { event_id: string }) =>
   fetch(address, {
     method: "POST",
-    body: [{ event_id: report.event_id }, { type: "event" }, report]
-      .map((part) => JSON.stringify(part))
-      .join("\n"),
+    body: envelopeOf(report),
     headers: { "Content-Type": "text/plain;charset=UTF-8" },
     credentials: "omit",
     referrerPolicy: "no-referrer",

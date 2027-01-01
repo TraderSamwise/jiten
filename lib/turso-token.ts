@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "./sync-unavailable";
 import { isTokenOf } from "./token-claims";
 
 /** What it takes to reach an account's data in the cloud. Only the server knows which database. */
@@ -72,7 +73,12 @@ export async function getCloudAccess(
   // Without the exact time, or each try of the sync would have something new to say.
   if (response.status === 429)
     throw new Error("There were too many requests. Please try again in a few minutes.");
-  const access = response.ok ? toAccess(await response.json()) : null;
+  // A page that says it is an error need not be JSON.
+  const answer = await response.json().catch((err) => {
+    if (response.ok) throw err;
+  });
+  if (answer?.code === SYNC_UNAVAILABLE_CODE) throw new Error(SYNC_UNAVAILABLE);
+  const access = response.ok ? toAccess(answer) : null;
   if (!access) throw new Error(`The server gave no access to your data (${response.status}).`);
 
   // Not stored if nobody can say by now whose session this is. It is still that of `userId`.
