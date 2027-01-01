@@ -330,7 +330,11 @@ it("draws an open page anew once the lists were deleted, and not if that failed"
   expect(text()).toContain("Answers: 0");
 });
 
-it("still opens a list that is there if they could not be made anew", async () => {
+it.each([
+  ["a word that it lacks", "list_entries", 3],
+  // Nothing is missing, but it is still written that the lists are made.
+  ["the note that they are made", "app_flags", 4],
+])("still opens a list that is there if there is no room for %s", async (_, table, count) => {
   await openPage(<ListsScreen />);
   await settle(100);
   closePage();
@@ -340,15 +344,15 @@ it("still opens a list that is there if they could not be made anew", async () =
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
   const told = vi.spyOn(window, "alert").mockImplementation(() => {});
-  // No word is missing, so what finds no room is the note that the lists are made.
+  if (count === 3) await userDb.runAsync("DELETE FROM list_entries WHERE position = 3");
   await userDb.runAsync(
-    `CREATE TRIGGER full BEFORE INSERT ON app_flags WHEN NEW.key LIKE 'default%'
+    `CREATE TRIGGER full BEFORE INSERT ON ${table}
      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
   );
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await countWords()).toBe(4);
+  expect(await countWords()).toBe(count);
   expect(told).toHaveBeenCalledWith(expect.stringContaining("Storage full"));
   closePage();
   await openPage(<StudyScreen />, { listId: BUILT_IN });
