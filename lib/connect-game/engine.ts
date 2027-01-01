@@ -257,6 +257,8 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
  * are too close in it, the wave comes up anew.
  */
 export function setFieldSize(state: GameState, width: number, height: number, time: number): void {
+  // On the web a page under another has no size. It comes back with the one it had.
+  if (width <= 0 || height <= 0) return;
   if (state.fieldWidth === width && state.fieldHeight === height) return;
   Object.assign(state, { fieldWidth: width, fieldHeight: height });
   const up = state.bubbles.filter(isUp);

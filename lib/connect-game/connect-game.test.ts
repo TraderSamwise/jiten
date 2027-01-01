@@ -286,6 +286,8 @@ describe("the room between bubbles", () => {
     const first = state.bubbles;
     setFieldSize(state, state.fieldWidth, state.fieldHeight + 200, 1000);
     expect(state.bubbles).toBe(first);
+    setFieldSize(state, 0, 0, 1500); // under another page of the website
+    expect(state.bubbles).toBe(first);
     setFieldSize(state, 375, 480, 2000);
     expect(close(state)).toBe(false);
     expect(wordsIn(state.bubbles)).toBeGreaterThan(1);
