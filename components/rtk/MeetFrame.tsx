@@ -307,7 +307,7 @@ export function MeetFrame({
             />
             <Action
               label="Generate"
-              hint={canGenerate ? undefined : "stroke data is loading…"}
+              hint={canGenerate ? undefined : "the stroke order is loading…"}
               primary={!story}
               disabled={!canGenerate || loading}
               onPress={() => {

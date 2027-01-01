@@ -508,7 +508,7 @@ it("says why the data of names is not tried again in this tab", async () => {
     isReady: true,
     backgroundStatus: [{ key: "extended", state: "error" }],
   };
-  noteNotStored("extended", "Extended data", new NotStoredError(new RangeError("too big")));
+  noteNotStored("extended", "Names and counters", new NotStoredError(new RangeError("too big")));
   await open("names");
   expect(text()).toContain("not enough memory for it. Close other tabs");
   expect(screen.queryByText("Try again")).toBeNull();

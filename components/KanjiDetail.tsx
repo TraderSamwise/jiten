@@ -672,7 +672,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {/* Glyph origin — Wiktionary, CC BY-SA 4.0 (see THIRD_PARTY_NOTICES.md) */}
       {kanji.glyphOrigin ? (
         <Card className="mb-3">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">Glyph origin</Text>
+          <Text className="text-sm font-medium text-muted-foreground mb-2">Origin</Text>
           <Text className="text-base text-foreground">
             {firstSentences(kanji.glyphOrigin, 320)}
           </Text>
@@ -686,7 +686,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
           <ReadingRow label="ON'yomi" readings={kanji.readingsOn} className="mb-2" />
           <ReadingRow label="KUN'yomi" readings={kanji.readingsKun} className="mb-2" />
-          <ReadingRow label="Nanori" readings={kanji.nanori} />
+          <ReadingRow label="In names" readings={kanji.nanori} />
         </Card>
       )}
 

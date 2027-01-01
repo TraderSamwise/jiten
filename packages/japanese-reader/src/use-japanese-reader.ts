@@ -60,19 +60,14 @@ import type {
   ReaderViewRef,
 } from "./types";
 
+/** Shown too when the furigana of an open book change, so the words are not of opening one. */
 type ReaderLoadStage = "preparing" | "parsing" | "generatingPages" | "generatingFurigana";
 
 const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: string }> = {
-  preparing: { title: "Preparing reader", detail: "Loading book data" },
-  parsing: { title: "Parsing book", detail: "Reading and normalizing content" },
-  generatingPages: {
-    title: "Generating pages",
-    detail: "Building the current reading slice",
-  },
-  generatingFurigana: {
-    title: "Generating furigana",
-    detail: "Applying reading annotations",
-  },
+  preparing: { title: "Preparing the book", detail: "This takes a moment" },
+  parsing: { title: "Preparing the book", detail: "Reading the text" },
+  generatingPages: { title: "Preparing the book", detail: "Laying out the pages" },
+  generatingFurigana: { title: "Adding furigana", detail: "Finding how the kanji are read" },
 };
 
 const READER_LOAD_STEP_DURATION_MS = 1000;
