@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import {
   View,
   ActionSheetIOS,
+  KeyboardAvoidingView,
   Platform,
   Modal,
   TextInput,
   ActivityIndicator,
   AppState,
+  useWindowDimensions,
+  type PlatformIOSStatic,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { COLUMN_WIDTHS, useContainerWidth, useIsTablet } from "@/lib/use-container-width";
+import {
+  COLUMN_WIDTHS,
+  useContainerWidth,
+  useIsTablet,
+  remOfClasses,
+} from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -26,6 +34,9 @@ import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  BACK_FONT_SIZES,
+  backLineHeight,
+  linesOfMeaning,
   accentOf,
   getFaceText,
   sidesOfWord,
@@ -499,6 +510,8 @@ function seen(opacity: 0 | 1) {
 
 const BASE_FONT_SIZE = 84;
 const MAX_ENGLISH_FONT_SIZE = 18;
+/** Less where the window or the keyboard leaves less. */
+const CARD_HEIGHT = 400;
 const MAX_KEYWORD_FONT_SIZE = 34;
 function scaledFontStyle(
   count: number,
@@ -528,6 +541,8 @@ function scaledFontStyle(
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
   item: QueueItem;
+  /** Of the card, which has less in a low window or above a keyboard. */
+  height: number;
   /** The one in view, and so the only one for the keys and screen readers. */
   isCurrent: boolean;
   /** What a screen reader on a phone can do with it besides turning it, by name. */
@@ -566,6 +581,7 @@ const StudyCardView = React.memo(
   React.forwardRef<StudyCardViewHandle, StudyCardViewProps>(function StudyCardView(
     {
       item,
+      height,
       isCurrent,
       otherActions,
       status,
@@ -590,6 +606,8 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
+    const isTablet = useIsTablet();
+    const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
     // course's keyword rather than hiding the face until they arrive.
@@ -895,20 +913,21 @@ const StudyCardView = React.memo(
     // --- Back content ---
     function renderBack() {
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
-      const backKanjiSize = 28;
-      const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
-
       function backFontStyle(face: CardFace) {
-        const size =
-          face === "english"
-            ? backEnglishSize
-            : face === "kana" || face === "keyword"
-              ? 22
-              : backKanjiSize;
-        return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
+        const fontSize = BACK_FONT_SIZES[face];
+        return { fontSize, lineHeight: backLineHeight(face), textAlign: "center" as const };
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
+      const lines = linesOfMeaning({
+        question: renderableBackFront,
+        answer: renderableBack,
+        height,
+        isLower: height < CARD_HEIGHT,
+        fontScale,
+        rem: remOfClasses(),
+        isTablet,
+      });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
@@ -922,12 +941,15 @@ const StudyCardView = React.memo(
           </View>
         );
       }
+      const questionLines = (face: CardFace) =>
+        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
+          {renderableBackFront[0] &&
+            renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderBackFace(face)}
+              {renderBackFace(face, questionLines(face))}
             </View>
           ))}
           <View className="mt-6 items-center">
@@ -936,7 +958,7 @@ const StudyCardView = React.memo(
               renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
-                    ? 4
+                    ? lines.inAnswer
                     : renderableBack[0] === "keyword"
                       ? 2
                       : undefined,
@@ -944,7 +966,8 @@ const StudyCardView = React.memo(
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
                 {renderBackFace(face, {
-                  numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
+                  numberOfLines:
+                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
                 })}
               </View>
             ))}
@@ -1257,6 +1280,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const isTablet = useIsTablet();
+  const [cardHeight, setCardHeight] = useState(CARD_HEIGHT);
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
@@ -3687,10 +3711,24 @@ function StudyScreen() {
         />
       </View>
 
-      {/* Centered study stack: card + rating buttons */}
-      <View className="flex-1 justify-center">
+      {/* Centered study stack: card + rating buttons. Without an offset, as it is laid out from the
+          top of the window. Above a phone's keyboard the field is in view as it is. */}
+      <KeyboardAvoidingView
+        className="flex-1 justify-center"
+        // Not "height", which goes by the first layout and never settles once the window was turned.
+        behavior="padding"
+        enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
+      >
         <GestureDetector gesture={composedGesture}>
-          <View style={{ overflow: "hidden", paddingHorizontal: 16, height: 400 }}>
+          <View
+            style={{
+              overflow: "hidden",
+              paddingHorizontal: 16,
+              height: CARD_HEIGHT,
+              flexShrink: 1,
+            }}
+            onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
+          >
             <Animated.View
               style={[
                 rowStyle,
@@ -3719,6 +3757,7 @@ function StudyScreen() {
                     <StudyCardView
                       ref={isCursor ? cursorCardRef : null}
                       item={studyCard.item}
+                      height={cardHeight}
                       isCurrent={isCursor}
                       otherActions={otherActions}
                       status={studyCard.status}
@@ -3893,7 +3932,7 @@ function StudyScreen() {
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
 
       {/* Desktop navigation buttons */}
       {Platform.OS === "web" && (

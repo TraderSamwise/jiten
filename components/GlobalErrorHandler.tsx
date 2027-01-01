@@ -53,6 +53,8 @@ export function notifyDbError(err: unknown, sql?: string) {
   });
 
   if (bestEffort) return;
+  // The data is sound then, and a reset would lose it for nothing.
+  if (isStorageFullError(err)) return reportStorageFull(err);
 
   // Web: stale background tabs can produce transient WASM SQLite errors.
   // Auto-refresh once — if the error recurs after refresh, show recovery UI.

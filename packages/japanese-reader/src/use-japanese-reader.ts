@@ -224,11 +224,19 @@ interface PageSlice {
   id: number;
   startChar: number;
   endChar: number;
-  html: string;
+  /** Each as it was rendered, by where it starts in the book. */
+  pieces: { startChar: number; html: string }[];
+  /** Where those began that the page has let go of. */
+  goneStarts: number[];
   hasFurigana: boolean;
   /** From asking for the content before this slice until the page has it. */
   backPrefetching: boolean;
 }
+
+/** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
+const PAGES_AHEAD_OF_EDGE = 5;
+
+const htmlOf = (slice: PageSlice | null) => slice?.pieces.map(({ html }) => html).join("") ?? "";
 
 function warnOnce(key: string, message: string, onWarning?: (message: string) => void) {
   if (warnedKeys.has(key)) return;
@@ -800,7 +808,7 @@ export function useJapaneseReader({
   }, []);
 
   const syncBookmarkHighlights = useCallback(
-    async (contentHtml = sliceRef.current?.html ?? "") => {
+    async (contentHtml = htmlOf(sliceRef.current)) => {
       const token = ++bookmarkHighlightRequestRef.current;
       // Dropped first: between a slice swapping and the matcher returning, a
       // tap would otherwise be answered from the slice that just left.
@@ -1128,8 +1136,13 @@ export function useJapaneseReader({
   }, [isDark]);
 
   const newSlice = useCallback(
-    (content: Pick<PageSlice, "startChar" | "endChar" | "html" | "hasFurigana">): PageSlice => ({
+    ({
+      html,
+      ...content
+    }: Pick<PageSlice, "startChar" | "endChar" | "hasFurigana"> & { html: string }): PageSlice => ({
       ...content,
+      pieces: [{ startChar: content.startChar, html }],
+      goneStarts: [],
       id: ++lastSliceIdRef.current,
       backPrefetching: false,
     }),
@@ -1162,7 +1175,7 @@ export function useJapaneseReader({
       readerViewRef.current?.postMessage(
         JSON.stringify({
           type: "reloadContent",
-          html: slice.html,
+          html: htmlOf(slice),
           sliceId: slice.id,
           fontSize: size,
           sliceCharOffset: slice.startChar,
@@ -1174,7 +1187,7 @@ export function useJapaneseReader({
           hasFurigana: slice.hasFurigana,
         }),
       );
-      void syncBookmarkHighlights(slice.html);
+      void syncBookmarkHighlights(htmlOf(slice));
     },
     [syncBookmarkHighlights],
   );
@@ -1893,8 +1906,13 @@ export function useJapaneseReader({
             // appends, so the matcher's copy is cut at the same place. Left
             // whole it would describe a paragraph the page no longer shows,
             // and a bookmark placement is keyed by the text of its run.
-            slice.html =
-              truncateHtmlAtVisibleChars(slice.html, nextStart - slice.startChar) + nextHtml;
+            const before = slice.pieces.filter(({ startChar }) => startChar < nextStart);
+            const last = before.pop();
+            if (last) {
+              const html = truncateHtmlAtVisibleChars(last.html, nextStart - last.startChar);
+              before.push({ ...last, html });
+            }
+            slice.pieces = [...before, { startChar: nextStart, html: nextHtml }];
             readerViewRef.current?.postMessage(
               JSON.stringify({
                 type: "setNextContent",
@@ -1907,7 +1925,7 @@ export function useJapaneseReader({
           }
 
           const localPage = msg.localPage ?? 1;
-          if (localPage <= 2 && slice.startChar > 0 && !slice.backPrefetching) {
+          if (localPage <= PAGES_AHEAD_OF_EDGE && slice.startChar > 0 && !slice.backPrefetching) {
             slice.backPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||
@@ -1922,45 +1940,67 @@ export function useJapaneseReader({
             const screen = Dimensions.get("window");
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
             const from = Math.max(0, slice.startChar - cpp * 10);
-            const backSlice = sliceContent(model, from, slice.startChar - from);
-            const backStart = backSlice.charOffset;
-            const backChars = slice.startChar - backStart;
-            if (backChars > 0) {
-              const backHtml = await renderSliceHtml({
-                sliceText: backSlice.text,
-                startChar: backStart,
-                charCount: backSlice.text.length,
-                format: formatRef.current,
-                hasFuri,
-                sourceDefault: sourceFuriganaEnabledRef.current,
-                ruleLevels: furiganaRuleLevelsRef.current,
-                includeCounters: readerCounterFuriganaRef.current,
-                includeNames: readerNameFuriganaRef.current,
-              }).catch((error) => {
-                slice.backPrefetching = false;
-                throw error;
-              });
-              if (outdated()) {
-                slice.backPrefetching = false;
-                return;
+            const end = slice.startChar;
+            // The pieces that were there before, or a long paragraph would be broken in other
+            // places, and the pages that come again would not be those that were read.
+            const { goneStarts } = slice;
+            const isFarEnough = goneStarts.filter((start) => start <= from).length;
+            const kept = Math.max(0, isFarEnough - 1);
+            const starts =
+              goneStarts.length > 0
+                ? goneStarts.slice(kept)
+                : [sliceContent(model, from, end - from).charOffset];
+            const pieces: PageSlice["pieces"] = [];
+            try {
+              for (const [i, startChar] of starts.entries()) {
+                const { text } = sliceContent(model, startChar, (starts[i + 1] ?? end) - startChar);
+                const html = await renderSliceHtml({
+                  sliceText: text,
+                  startChar,
+                  charCount: text.length,
+                  format: formatRef.current,
+                  hasFuri,
+                  sourceDefault: sourceFuriganaEnabledRef.current,
+                  ruleLevels: furiganaRuleLevelsRef.current,
+                  includeCounters: readerCounterFuriganaRef.current,
+                  includeNames: readerNameFuriganaRef.current,
+                });
+                pieces.push({ startChar, html });
               }
-              slice.html = backHtml + slice.html;
-              slice.startChar = backStart;
-              readerViewRef.current?.postMessage(
-                JSON.stringify({
-                  type: "setPrevContent",
-                  html: backHtml,
-                  charCount: backChars,
-                }),
-              );
-              void syncBookmarkHighlights();
-            } else {
+            } catch (error) {
               slice.backPrefetching = false;
+              throw error;
             }
+            // The page may have let go meanwhile of what this goes before.
+            if (outdated() || slice.startChar !== end || starts[0] >= end) {
+              slice.backPrefetching = false;
+              return;
+            }
+            slice.goneStarts = goneStarts.slice(0, kept);
+            slice.pieces = [...pieces, ...slice.pieces];
+            slice.startChar = starts[0];
+            readerViewRef.current?.postMessage(
+              JSON.stringify({
+                type: "setPrevContent",
+                html: pieces.map(({ html }) => html).join(""),
+                charCount: end - starts[0],
+                endChar: end,
+                pieceStarts: starts,
+              }),
+            );
+            void syncBookmarkHighlights();
           }
         } else if (msg.type === "backPrefetchDone") {
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
+        } else if (msg.type === "frontLetGo") {
+          const slice = sliceRef.current;
+          if (!slice || msg.sliceId !== slice.id) return;
+          const isGone = ({ startChar }: { startChar: number }) => startChar < msg.startChar;
+          const gone = slice.pieces.filter(isGone).map(({ startChar }) => startChar);
+          slice.goneStarts = [...slice.goneStarts, ...gone];
+          slice.pieces = slice.pieces.filter((piece) => !isGone(piece));
+          slice.startChar = msg.startChar;
         } else if (msg.type === "pastEnd") {
           if (msg.sliceId !== sliceRef.current?.id || reloadRef.current?.jumpTo != null) return;
           setTimesPastEnd(++lastTimePastEndRef.current);
