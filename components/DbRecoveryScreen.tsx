@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
   },
   toggleText: {
     fontSize: 13,
-    color: "#2196F3",
+    color: "#1976D2",
     marginBottom: 8,
   },
   infoText: {
@@ -327,14 +327,14 @@ const styles = StyleSheet.create({
   },
   warningText: {
     fontSize: 13,
-    color: "#e65100",
+    color: "#bf360c",
     marginTop: 8,
   },
   stepLabel: {
     fontWeight: "700",
   },
   button: {
-    backgroundColor: "#2196F3",
+    backgroundColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
@@ -366,14 +366,14 @@ const styles = StyleSheet.create({
   },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 12,
   },
   buttonOutlineText: {
-    color: "#2196F3",
+    color: "#1976D2",
     fontSize: 16,
     fontWeight: "600",
   },
@@ -420,7 +420,7 @@ const darkStyles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: "700", color: "#ef5350", marginBottom: 16 },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",

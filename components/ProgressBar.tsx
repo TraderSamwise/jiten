@@ -12,7 +12,15 @@ export function ProgressBar({
   if (percent <= 0) return null;
   const clamped = Math.min(100, Math.max(0, percent));
   return (
-    <View className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted">
+    <View
+      role="progressbar"
+      accessible
+      accessibilityLabel="Progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
+      className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted"
+    >
       <View className={color} style={{ width: `${clamped}%` }} />
     </View>
   );
@@ -34,7 +42,12 @@ export function StudyProgressBar({
   if (learnedPct <= 0 && learningPct <= 0) return null;
 
   return (
-    <View className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted">
+    <View
+      role="img"
+      accessible
+      accessibilityLabel={`${learned} learned, ${learning} in learning, of ${total}`}
+      className="mt-2 h-1.5 flex-row rounded-full overflow-hidden bg-muted"
+    >
       {learnedPct > 0 && <View className="bg-green-600" style={{ width: `${learnedPct}%` }} />}
       {learningPct > 0 && <View className="bg-yellow-500" style={{ width: `${learningPct}%` }} />}
     </View>

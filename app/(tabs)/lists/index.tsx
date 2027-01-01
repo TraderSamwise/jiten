@@ -347,13 +347,13 @@ export default function ListsIndexScreen() {
           {
             label: "Rename",
             icon: Pencil,
-            color: "#3b82f6",
+            color: "#2563eb",
             onPress: () => handleRenameStart(item),
           },
           {
             label: "Delete",
             icon: Trash2,
-            color: "#ef4444",
+            color: "#dc2626",
             onPress: () => handleDeleteList(item.id),
           },
         ]}

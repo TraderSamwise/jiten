@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -87,7 +88,7 @@ export function StudyStatisticsModal({
             onPress={handleClear}
             className="flex-1 items-center justify-center rounded-lg border border-red-500 py-2"
           >
-            <Text className="text-sm font-medium text-red-500">Reset Progress</Text>
+            <Text className="text-sm font-medium text-destructive">Reset Progress</Text>
           </Pressable>
         </View>
       }

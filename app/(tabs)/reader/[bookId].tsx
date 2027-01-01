@@ -70,6 +70,8 @@ const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
 const ADVANCED_FADE_MS = 180;
+/** In percent of the book, for a screen reader. */
+const JUMP_STEP = 5;
 const LOOKUP_MODE_NAMES = { auto: "automatic", word: "words", name: "names" };
 
 /** Of what is drawn but not seen, once it has faded: no screen reader and no Tab key finds it. */
@@ -373,6 +375,13 @@ function JumpSlider({
     onJump(pct);
   };
 
+  const step = (by: number) => setPercent((now) => Math.max(0, Math.min(100, now + by)));
+  const actions: Record<string, () => void> = {
+    increment: () => step(JUMP_STEP),
+    decrement: () => step(-JUMP_STEP),
+    activate: () => onJump(percent),
+  };
+
   const bg = isDark ? "#1c1c1e" : "#f2f2f7";
   const trackBg = isDark ? "#3a3a3c" : "#d1d1d6";
   const fillColor = isDark ? "#0a84ff" : "#007aff";
@@ -431,6 +440,16 @@ function JumpSlider({
             });
           }}
           style={{ height: 36, justifyContent: "center" }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Place in the book"
+          accessibilityHint="Double-tap to go there"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={`${percent}%`}
+          accessibilityActions={Object.keys(actions).map((name) => ({ name }))}
+          onAccessibilityAction={(e) => actions[e.nativeEvent.actionName]?.()}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
           onResponderGrant={handleTouchStart}
@@ -872,7 +891,10 @@ export default function BookReaderScreen() {
                 if (nextHeight > 0) setReaderHeight(nextHeight);
               }}
             >
-              <ReaderView ref={readerViewRef} {...readerViewProps} />
+              {/* Not read out behind what covers it. */}
+              <View style={{ flex: 1 }} aria-hidden={showSettings || showJumpSlider}>
+                <ReaderView ref={readerViewRef} {...readerViewProps} />
+              </View>
               {showSettings && (
                 <ScrollView
                   className="absolute left-0 right-0 top-0 px-4 py-3 border-b border-border bg-background gap-3"

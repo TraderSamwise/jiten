@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
   },
   button: {
-    backgroundColor: "#2196F3",
+    backgroundColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
@@ -126,14 +126,14 @@ const styles = StyleSheet.create({
   },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 10,
   },
   buttonOutlineText: {
-    color: "#2196F3",
+    color: "#1976D2",
     fontSize: 16,
     fontWeight: "600",
   },
@@ -164,12 +164,12 @@ const darkStyles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: "700", color: "#ef5350", marginBottom: 16 },
   buttonOutline: {
     borderWidth: 1,
-    borderColor: "#2196F3",
+    borderColor: "#1976D2",
     padding: 14,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 10,
   },
   buttonOutlineText: { color: "#42a5f5", fontSize: 16, fontWeight: "600" },
-  version: { textAlign: "center", fontSize: 11, color: "#666", marginTop: 20, marginBottom: 16 },
+  version: { textAlign: "center", fontSize: 11, color: "#999", marginTop: 20, marginBottom: 16 },
 });

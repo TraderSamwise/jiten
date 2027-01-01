@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Animated, Easing, View } from "react-native";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 
 function getStepPercent(step: number, totalSteps: number): number {
@@ -100,7 +101,7 @@ export function PhasedLoadingOverlay({
           transform: [{ translateY: translateYAnimation }],
         }}
       >
-        <Text className="text-base font-semibold text-foreground">{title}</Text>
+        <AnnouncedText className="text-base font-semibold text-foreground">{title}</AnnouncedText>
         <Text className="mt-1 text-center text-sm text-muted-foreground">{detail}</Text>
 
         <View

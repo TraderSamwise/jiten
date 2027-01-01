@@ -200,9 +200,24 @@ describe("every control has a name", () => {
     const word = { entries: [entry(1), entry(2)], matchedText: "猫", deinflectReasons: [] };
     await openPage(<DictionaryPopup visible onClose={() => {}} results={[word]} />);
     expect(nameless()).toEqual([]);
+    expect(document.querySelector("[aria-live]")!.textContent).toBe("猫, ねこ");
     const [previous, next] = ["Previous entry", "Next entry"].map(button);
     expect([previous.disabled, next.disabled]).toEqual([true, false]);
   });
+});
+
+it("a lookup without a result is told", async () => {
+  await openPage(<DictionaryPopup visible onClose={() => {}} results={[]} query="ぬぬ" />);
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("No results for 「ぬぬ」");
+});
+
+it("the page of a book is not read out behind its settings", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  const isHidden = () => !!document.querySelector("article")!.closest("[aria-hidden=true]");
+  expect(isHidden()).toBe(false);
+  fireEvent.click(button("Reader settings"));
+  await settle();
+  expect(isHidden()).toBe(true);
 });
 
 it("the button for the search mode names the mode", async () => {

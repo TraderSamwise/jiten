@@ -15,7 +15,9 @@ import { Text } from "@/components/ui/text";
 import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { AnnouncedText } from "@/components/ui/announced-text";
+import { useAnnouncement } from "@/hooks/useAnnouncement";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
+import { getDisplayText, getEnglishGloss, getTargetReading } from "@/lib/typing-utils";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
@@ -237,6 +239,17 @@ function renderMatchMeta(result: LookupResult, entry: DictEntry): React.ReactNod
   );
 }
 
+/** What a lookup found, for a screen reader: the popup comes up away from its focus. */
+function describePanel({ panelEntry, panelWordResult, panelIsNameResult }: PanelPayload): string {
+  const name = panelIsNameResult && panelWordResult?.nameMatches?.[0];
+  const parts = name
+    ? [name.kanji, name.kana, name.translation]
+    : panelEntry
+      ? [getDisplayText(panelEntry), getTargetReading(panelEntry), getEnglishGloss(panelEntry)]
+      : [];
+  return [...new Set(parts.filter(Boolean))].join(", ");
+}
+
 function LookupKindSwitch({
   variants,
   selectedIdx,
@@ -383,6 +396,8 @@ export function DictionaryPopup({
   const total = centerPayload?.panelTotal ?? 0;
   const safeEntryIdx = centerPayload?.panelSafeEntryIdx ?? 0;
   const useSwipePager = Platform.OS !== "web" && pagerWidth > 0;
+
+  useAnnouncement(visible && hasResults && centerPayload && describePanel(centerPayload));
 
   const isBookmarked = useBookmarkStore((s) =>
     currentEntry ? s.bookmarkedIds.has(`e:${currentEntry.id}`) : false,
@@ -853,7 +868,11 @@ export function DictionaryPopup({
 
     // Error state
     if (errorMessage && !explanationPanel) {
-      return <Text className="text-center text-muted-foreground py-8">{errorMessage}</Text>;
+      return (
+        <AnnouncedText className="text-center text-muted-foreground py-8">
+          {errorMessage}
+        </AnnouncedText>
+      );
     }
 
     // No results
@@ -862,15 +881,17 @@ export function DictionaryPopup({
         <>
           {explanationPanel}
           {errorMessage ? (
-            <Text className="text-center text-muted-foreground py-8">{errorMessage}</Text>
+            <AnnouncedText className="text-center text-muted-foreground py-8">
+              {errorMessage}
+            </AnnouncedText>
           ) : loading ? (
             <View className="items-center py-8">
               <ActivityIndicator size="large" />
             </View>
           ) : (
-            <Text className="text-center text-muted-foreground py-8">
+            <AnnouncedText className="text-center text-muted-foreground py-8">
               {emptyLookupMessage(query)}
-            </Text>
+            </AnnouncedText>
           )}
         </>
       );
@@ -1035,6 +1056,8 @@ export function DictionaryPopup({
                   (panelPayload, panelIdx) => (
                     <View
                       key={`panel-${panelIdx}`}
+                      // Those beside it are drawn for the swipe only.
+                      aria-hidden={panelIdx !== 1}
                       style={{
                         width: pagerWidth,
                         flex: 0,
@@ -1056,6 +1079,7 @@ export function DictionaryPopup({
             )}
             {useSwipePager && useStagingLayer && stagingWindow && (
               <View
+                aria-hidden
                 pointerEvents="none"
                 style={{
                   position: "absolute",

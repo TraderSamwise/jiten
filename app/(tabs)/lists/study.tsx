@@ -292,9 +292,9 @@ function TypingInput({
               key={ci}
               className={`text-sm ${
                 charStatuses[charIdx] === "correct"
-                  ? "text-green-500"
+                  ? "text-success"
                   : charStatuses[charIdx] === "wrong"
-                    ? "text-red-500"
+                    ? "text-destructive"
                     : charStatuses[charIdx] === "pending"
                       ? PENDING_LETTER
                       : "text-muted-foreground"
@@ -386,9 +386,9 @@ function TypingInput({
   // Color helper for kana chars
   const charColorClass = (status: CharStatus) =>
     status === "correct"
-      ? "text-green-500"
+      ? "text-success"
       : status === "wrong"
-        ? "text-red-500"
+        ? "text-destructive"
         : status === "pending"
           ? PENDING_LETTER
           : "text-muted-foreground";
@@ -444,9 +444,9 @@ function TypingInput({
             const color = getKanjiColor(displayChars, charStatuses, targetChars.length, i);
             const colorClass =
               color === "green"
-                ? "text-green-500"
+                ? "text-success"
                 : color === "red"
-                  ? "text-red-500"
+                  ? "text-destructive"
                   : color === "pending"
                     ? PENDING_LETTER
                     : "text-foreground";
@@ -474,7 +474,7 @@ function TypingInput({
       {/* Visible TextInput -- triggers virtual keyboard on mobile */}
       <TextInput
         ref={inputRef}
-        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 text-center text-foreground text-lg"
+        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 text-center text-foreground text-lg placeholder:text-muted-foreground"
         value={typedRomaji}
         onChangeText={handleInput}
         onSubmitEditing={handleSubmitEditing}
@@ -483,7 +483,6 @@ function TypingInput({
         blurOnSubmit={false}
         placeholder="Type reading..."
         accessibilityLabel="Reading"
-        placeholderTextColor="#999"
       />
       {isTwinTold && (
         <Text className="mt-2 text-center text-sm text-muted-foreground">{TWIN_TYPED}</Text>
@@ -852,10 +851,10 @@ const StudyCardView = React.memo(
           {!isTyping && voiceMode && item.kind === "entry" && (
             <View className="mt-6 items-center">
               {voiceStatus === "correct" ? (
-                <Text className="text-lg font-bold text-green-500">Correct!</Text>
+                <Text className="text-lg font-bold text-success">Correct!</Text>
               ) : voiceStatus === "wrong" ? (
                 <>
-                  <Text className="text-lg font-bold text-red-500">Try again</Text>
+                  <Text className="text-lg font-bold text-destructive">Try again</Text>
                   {voiceHeard && (
                     <Text className="text-sm text-muted-foreground mt-1">Heard: {voiceHeard}</Text>
                   )}
@@ -949,7 +948,7 @@ const StudyCardView = React.memo(
             className="flex-row items-center"
           >
             {Array.from({ length: checkCount }, (_, ci) => (
-              <Check key={ci} size={14} className="text-green-500" style={{ marginRight: -4 }} />
+              <Check key={ci} size={14} className="text-success" style={{ marginRight: -4 }} />
             ))}
             {onMarkForReview && (
               <GestureDetector gesture={pointerTap(onMarkForReview)}>
@@ -3500,7 +3499,7 @@ function StudyScreen() {
           <X size={24} className="text-foreground" />
         </Pressable>
         <Text
-          className={`text-sm ${allDueComplete ? "text-green-500 font-medium" : "text-muted-foreground"}`}
+          className={`text-sm ${allDueComplete ? "text-success font-medium" : "text-muted-foreground"}`}
         >
           {isBrowsingHistory
             ? (() => {
@@ -3835,7 +3834,7 @@ function StudyScreen() {
                         {[...failedKanji].map((ch, ci) => (
                           <Text
                             key={ci}
-                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-red-500" : "text-foreground"}`}
+                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-destructive" : "text-foreground"}`}
                           >
                             {ch}
                           </Text>
@@ -3857,7 +3856,7 @@ function StudyScreen() {
                         {[...confusedKanji].map((ch, ci) => (
                           <Text
                             key={ci}
-                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-orange-500" : "text-foreground"}`}
+                            className={`text-2xl font-bold ${matchPositions.has(ci) ? "text-orange-700 dark:text-orange-500" : "text-foreground"}`}
                           >
                             {ch}
                           </Text>
@@ -3876,9 +3875,9 @@ function StudyScreen() {
                   <View className="flex-row flex-wrap justify-center gap-2 mb-2">
                     {result.matches.map((m, mi) => (
                       <View key={mi} className="flex-row items-center bg-muted rounded px-2 py-1">
-                        <Text className="text-sm text-red-500 font-bold">{m.failedKanji}</Text>
+                        <Text className="text-sm text-destructive font-bold">{m.failedKanji}</Text>
                         <Text className="text-xs text-muted-foreground mx-1">{"\u2248"}</Text>
-                        <Text className="text-sm text-orange-500 font-bold">
+                        <Text className="text-sm text-orange-700 dark:text-orange-500 font-bold">
                           {m.candidateKanji}
                         </Text>
                         <Text className="text-xs text-muted-foreground ml-1">

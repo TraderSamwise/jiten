@@ -205,7 +205,7 @@ function WordBlock({
     charStatuses = targetChars.map(() => "untyped" as CharStatus);
   }
 
-  const completedColor = correct ? "text-green-500" : "text-red-400";
+  const completedColor = correct ? "text-success" : "text-destructive";
 
   // Build mora → char offset mapping for pitch+furigana integration
   const morae = pitch ? splitMorae(targetReading) : [];
@@ -230,9 +230,9 @@ function WordBlock({
               key={ci}
               className={`text-sm ${
                 charStatuses[charIdx] === "correct"
-                  ? "text-green-500"
+                  ? "text-success"
                   : charStatuses[charIdx] === "wrong"
-                    ? "text-red-500"
+                    ? "text-destructive"
                     : charStatuses[charIdx] === "pending"
                       ? PENDING_LETTER
                       : "text-muted-foreground"
@@ -303,9 +303,9 @@ function WordBlock({
               key={i}
               className={`text-base ${
                 charStatuses[i] === "correct"
-                  ? "text-green-500"
+                  ? "text-success"
                   : charStatuses[i] === "wrong"
-                    ? "text-red-500"
+                    ? "text-destructive"
                     : charStatuses[i] === "pending"
                       ? PENDING_LETTER
                       : "text-muted-foreground"
@@ -332,9 +332,9 @@ function WordBlock({
               const color = getKanjiColor(displayChars, charStatuses, targetChars.length, i);
               const colorClass =
                 color === "green"
-                  ? "text-green-500"
+                  ? "text-success"
                   : color === "red"
-                    ? "text-red-500"
+                    ? "text-destructive"
                     : color === "pending"
                       ? PENDING_LETTER
                       : "text-foreground";
@@ -1085,9 +1085,9 @@ function TypingGameScreen() {
           <View className="flex-row items-center justify-between px-4 py-2">
             {correctCount + assistedCount + incorrectCount > 0 ? (
               <View className="flex-row items-center gap-1.5">
-                <Text className="text-sm font-medium text-green-500">{correctCount}</Text>
+                <Text className="text-sm font-medium text-success">{correctCount}</Text>
                 {assistedCount > 0 && (
-                  <Text className="text-sm font-medium text-yellow-500">+{assistedCount}</Text>
+                  <Text className="text-sm font-medium text-warning">+{assistedCount}</Text>
                 )}
                 <Text className="text-sm text-muted-foreground">
                   /{correctCount + assistedCount + incorrectCount}
@@ -1146,7 +1146,7 @@ function TypingGameScreen() {
           >
             <TextInput
               ref={inputRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg"
+              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg placeholder:text-muted-foreground"
               value={typedRomaji}
               onChangeText={handleInput}
               onKeyPress={handleKeyPress}
@@ -1167,7 +1167,6 @@ function TypingGameScreen() {
               autoComplete="off"
               placeholder="Type romaji..."
               accessibilityLabel="Reading in romaji"
-              placeholderTextColor="#999"
             />
           </View>
         </KeyboardAvoidingView>
@@ -1193,20 +1192,20 @@ function TypingGameScreen() {
               {completedTotal} words in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
-              <Text className="text-2xl font-semibold text-green-500">{correctCount}</Text>
+              <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
               {assistedCount > 0 && (
-                <Text className="text-2xl font-semibold text-yellow-500">+{assistedCount}</Text>
+                <Text className="text-2xl font-semibold text-warning">+{assistedCount}</Text>
               )}
               <Text className="text-2xl font-semibold text-muted-foreground">
                 /{completedTotal}
               </Text>
             </View>
             <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-green-500">{correctCount} correct</Text>
+              <Text className="text-sm text-success">{correctCount} correct</Text>
               {assistedCount > 0 && (
-                <Text className="text-sm text-yellow-500">{assistedCount} assisted</Text>
+                <Text className="text-sm text-warning">{assistedCount} assisted</Text>
               )}
-              <Text className="text-sm text-red-400">{incorrectCount} wrong</Text>
+              <Text className="text-sm text-destructive">{incorrectCount} wrong</Text>
             </View>
             <Text className="text-2xl font-semibold text-primary">{wordsPerMinute} words/min</Text>
           </View>

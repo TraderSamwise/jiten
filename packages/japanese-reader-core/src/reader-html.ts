@@ -64,7 +64,7 @@ ${css}</style>
 <div id="content"><div id="page"${hasFurigana ? ' class="furigana-active"' : ""}></div></div>
 <div id="page-controls" lang="en">
   <button id="btn-next" aria-label="Next page">\u2039</button>
-  <span id="page-num"></span>
+  <button id="page-num"></button>
   <button id="btn-prev" aria-label="Previous page">\u203A</button>
 </div>
 <script>window.__READER_CONFIG__={targetLocalChar:${targetLocalChar},sliceId:${sliceId},sliceCharOffset:${sliceCharOffset},loadedEndChar:${loadedEndChar},totalChars:${totalChars},theme:${JSON.stringify(theme)},pageAnimations:${pageAnimations}}</script>
