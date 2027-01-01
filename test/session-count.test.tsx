@@ -9,6 +9,12 @@ import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 vi.mock("@/components/BuiltInLists", () => ({ withBuiltInLists: (Page: unknown) => Page }));
 
+vi.mock("@/lib/session-progress", async (original) => {
+  const actual = await original<typeof import("@/lib/session-progress")>();
+  return { ...actual, sumUpSession: vi.fn(actual.sumUpSession) };
+});
+
+import { sumUpSession } from "@/lib/session-progress";
 import StudyScreen from "@/app/(tabs)/lists/study";
 import { useListsStore } from "@/stores/lists";
 import { dateToSrsEpochDays } from "@/stores/simple-srs";
@@ -52,6 +58,8 @@ async function press(name: RegExp) {
 }
 const PASS = /^(Pass|Good)/;
 const FAIL = /^(Fail|Again)/;
+/** The colour itself is in the classes, which no page here draws. */
+const isGreen = () => vi.mocked(sumUpSession).mock.results.at(-1)!.value.isDueDone;
 const count = () => screen.getByRole("img", { name: /done$/ });
 /** The text, and how much of the bar is filled, in percent. */
 const top = () => {
@@ -129,12 +137,24 @@ describe("the top after the end of a session", () => {
   });
 });
 
+it("waits with the bar at a wrong answer to a new word in FSRS, also with three steps", async () => {
+  await db.runAsync(`UPDATE lists SET learning_steps = '["1m","5m","10m"]'`);
+  await open("srs", 0, 2);
+  await press(FAIL);
+  expect(top()).toEqual(["0 / 2 new", 0]);
+  await press(PASS);
+  await press(/^Review Now/);
+  expect(top()).toEqual(["0 / 2 new", 25]); // FSRS passes over one of the three
+  await press(PASS);
+  await press(/^Review Now/);
+  expect(top()).toEqual(["0 / 2 new", 50]);
+});
+
 describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)", (mode) => {
-  it("counts what is due and what is new, and turns green with the last due card", async () => {
+  it("counts what is due and what is new", async () => {
     await open(mode, 2);
     const [dueSteps, newSteps] = [2, mode === "srs" ? 4 : 6];
     const percent = (done: number) => Math.round((done / (dueSteps + newSteps)) * 100);
-    const isGreen = () => document.querySelector(".bg-green-500") !== null;
     expect(top()).toEqual(["0 / 2 due · 0 / 2 new", 0]);
     await press(FAIL); // it comes back, and the bar stays
     expect(top()).toEqual(["0 / 2 due · 0 / 2 new", 0]);
@@ -142,7 +162,6 @@ describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)",
     expect(top()).toEqual(["1 / 2 due · 0 / 2 new", percent(1)]);
     await press(PASS); // the first new one
     expect(top()).toEqual(["1 / 2 due · 0 / 2 new", percent(2)]);
-    expect(isGreen()).toBe(false);
   });
 
   it("has only the cards that are due if no word is new, and is told in words", async () => {
@@ -150,6 +169,18 @@ describe.each(["srs", "simple_srs"] as const)("the top of a later session (%s)",
     await press(PASS);
     expect(top()).toEqual(["1 / 4 due", 25]);
     expect(count().getAttribute("aria-label")).toBe("1 of 4 due cards done");
+  });
+
+  it("is green once the due cards are done, and goes back past one of them", async () => {
+    await open(mode, 2);
+    await press(PASS);
+    expect(isGreen()).toBe(false);
+    await press(PASS);
+    expect([top()[0], isGreen()]).toEqual(["2 / 2 due · 0 / 2 new", true]);
+    await press(/^Previous card/);
+    await press(/^Previous card/);
+    await press(PASS); // the first again, which takes the second back
+    expect([top()[0], isGreen()]).toEqual(["1 / 2 due · 0 / 2 new", false]);
   });
 
   it("is told with both, and goes back with an answer that is taken back", async () => {

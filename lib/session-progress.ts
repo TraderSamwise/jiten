@@ -1,6 +1,7 @@
+import { State, type Card, type FSRS } from "ts-fsrs";
 import type { SrsCardRow } from "@/db/types";
 import { SIMPLE_SRS_REQUIRED_CORRECT } from "@/stores/simple-srs";
-import { DEFAULT_LEARNING_STEPS, DEFAULT_RELEARNING_STEPS } from "@/stores/srs";
+import { createNewCard, Rating, reviewCard } from "@/stores/srs";
 
 /** "chosen" are those of Smart Review and Marked for Review, which the learner knows already. */
 type Kind = "due" | "new" | "chosen";
@@ -8,27 +9,35 @@ type Kind = "due" | "new" | "chosen";
 /** The cards a session counts, by id, and how many right answers each needs. */
 export type SessionCards = Map<string, { kind: Kind; atStart: number; left: number }>;
 
-interface StepSettings {
-  learningSteps?: string[] | null;
-  relearningSteps?: string[] | null;
-}
+/** How many right answers in a row finish a card of the simple mode for today. */
+export const simpleStepsLeft = (card: Pick<SrsCardRow, "simpleStage" | "simpleRun">) =>
+  card.simpleStage === 1 ? 1 : SIMPLE_SRS_REQUIRED_CORRECT - (card.simpleRun ?? 0);
 
-type Schedule = Pick<SrsCardRow, "state" | "learningSteps" | "simpleStage" | "simpleRun">;
+type FsrsStep = Pick<SrsCardRow, "state" | "learningSteps">;
+const fsrsSteps = new WeakMap<FSRS, Map<string, number>>();
 
-/** How many right answers in a row finish a card for today. */
-export function stepsLeft(
-  card: Schedule,
-  mode: "srs" | "simple_srs",
-  { learningSteps, relearningSteps }: StepSettings = {},
-): number {
-  if (mode === "simple_srs")
-    return card.simpleStage === 1 ? 1 : SIMPLE_SRS_REQUIRED_CORRECT - (card.simpleRun ?? 0);
-  if (card.state === 2) return 1;
-  const steps =
-    card.state === 3
-      ? (relearningSteps ?? DEFAULT_RELEARNING_STEPS)
-      : (learningSteps ?? DEFAULT_LEARNING_STEPS);
-  return Math.max(1, steps.length - (card.learningSteps ?? 0));
+/**
+ * The same in FSRS, by asking the scheduler: after a wrong answer it passes over a step, so the
+ * steps in the settings do not say it. It goes by the step alone, so each is asked about once.
+ */
+export function fsrsStepsLeft({ state, learningSteps }: FsrsStep, scheduler: FSRS): number {
+  if (state === State.Review) return 1;
+  const known = fsrsSteps.get(scheduler) ?? new Map<string, number>();
+  fsrsSteps.set(scheduler, known);
+  const step = `${state}/${learningSteps}`;
+  const before = known.get(step);
+  if (before) return before;
+
+  const now = new Date();
+  let left = 0;
+  let card: Card = { ...createNewCard(), state, learning_steps: learningSteps };
+  if (state !== State.New) card = { ...card, stability: 1, difficulty: 5, last_review: now };
+  while (card.state !== State.Review) {
+    card = reviewCard(card, Rating.Good, 0, now, scheduler);
+    left++;
+  }
+  known.set(step, left);
+  return left;
 }
 
 export function countCard(cards: SessionCards, id: string, kind: Kind, steps: number) {

@@ -2047,8 +2047,9 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   today, "12 / 20 due · 3 / 10 new", as the Study button names them. Smart Review and Marked for
   Review have only "3 / 10": their cards look new, but the learner knows the words
   - The bar counts the right answers still needed: one for a card under review, three for a new one
-    here and as many as there are learning steps in FSRS. So it moves before the first new word is
-    done, and goes back when a new word is failed. A due card that is failed does not take it below
+    here, and in FSRS as many as the scheduler asks (`fsrsStepsLeft()`): two with the default steps.
+    So it moves before the first new word is done. Here it goes back when a new word is failed. In
+    FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
     where it was
   - The bar and the number of due cards turn green once those are done, also while new ones are left
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously

@@ -63,8 +63,9 @@ import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
 import {
   countCard,
+  fsrsStepsLeft,
   noteStepsLeft,
-  stepsLeft,
+  simpleStepsLeft,
   sumUpSession,
   type SessionCards,
 } from "@/lib/session-progress";
@@ -1316,7 +1317,6 @@ function StudyScreen() {
   const revealTimeRef = useRef(0);
   const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
-  // Simple SRS: track correct-in-a-row per card (need 3 to graduate)
   /** SRS: what the top of the session counts, due and new. */
   const countedRef = useRef<SessionCards>(new Map());
   /** The answer being stored, during which another tap is not a second answer. */
@@ -1748,8 +1748,10 @@ function StudyScreen() {
     });
   }
 
-  const stepsLeftOf = (card: Parameters<typeof stepsLeft>[0]) =>
-    stepsLeft(card, sessionMode === "srs" ? "srs" : "simple_srs", list);
+  const getScheduler = () =>
+    getFsrsInstance(list?.learningSteps ?? undefined, list?.relearningSteps ?? undefined);
+  const stepsLeftOf = (card: SrsSnapshot | SrsCardRow) =>
+    sessionMode === "srs" ? fsrsStepsLeft(card, getScheduler()) : simpleStepsLeft(card);
 
   /** Begins to count anew, by the cards that a load of the queue found. */
   function countSession(dueItems: QueueItem[], newItems: QueueItem[]) {
@@ -2530,10 +2532,7 @@ function StudyScreen() {
   ): Promise<{ state: number; due: Date; markId: string | null } | undefined> {
     if (!userDb) return;
 
-    const fsrsInstance = getFsrsInstance(
-      list?.learningSteps ?? undefined,
-      list?.relearningSteps ?? undefined,
-    );
+    const fsrsInstance = getScheduler();
 
     const fsrsCard: FsrsCard = {
       due: new Date(card.due),
@@ -2590,12 +2589,10 @@ function StudyScreen() {
       }),
     );
     const { state, learning_steps: learningSteps } = updated;
-    const isFinished = state === 2;
-    noteStepsLeft(
-      countedRef.current,
-      card.id,
-      isFinished ? 0 : stepsLeftOf({ ...card, state, learningSteps }),
-    );
+    const left = state === 2 ? 0 : stepsLeftOf({ ...card, state, learningSteps });
+    // FSRS asks no more after a wrong answer to a new word than after a right one. The bar waits.
+    const before = rating === Rating.Again ? (countedRef.current.get(card.id)?.left ?? 0) : 0;
+    noteStepsLeft(countedRef.current, card.id, Math.max(left, before));
 
     await userDb.runAsync(
       `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
