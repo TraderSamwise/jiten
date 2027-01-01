@@ -782,3 +782,55 @@ differ by. Nothing was measured on a phone.
 - **Another spelling for what is a common word already:** it would put 高校 on the page for "koko", ここ.
 - **Rare words by another spelling:** a short text has several, such as 校旗 for "koki".
 - **Joining several words whatever their length:** 33 of the 3,817 English phrases would begin with another word.
+
+## Names: whole ones come first in letters (2027-01-01)
+
+The search for names (`db/name-search.ts`) is apart from the one for words. In kana and kanji it already put
+whole names first, by how many people have them. In letters, "tokyo" was read ときょ, so 東京 (とうきょう)
+was only found by its translation, among all others with that word, and on the web the first was TEPCO.
+"sato" gave 里 and not 佐藤, and "London" gave ロンドーニョ, Londono.
+
+- **A short vowel also stands for a long one,** as most people leave it out: "o" for おう, "u" for うう,
+  and at the beginning of a name "o" for おお, as in 太田 "ota". These count as whole names, and the one that
+  more people have comes first.
+- **A translation that is the text counts as whole,** also if it is one of several ("Kōbe; Kobe") or has
+  a remark behind it ("Sapporo (city)"). It comes after the whole names in kana, and before those that only begin
+  with the text.
+
+### Results
+
+The share of queries with the right name in the first place, on phones. On the web it is the same after
+the change. Before, it was 82.6% for the names in English, and within 1.3 points of the others.
+
+| Queries                                                         | Number | Before | After |
+| --------------------------------------------------------------- | ------ | ------ | ----- |
+| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.0% |
+| The same with long vowels written out, "satou"                  | 787    | 99.2%  | 99.1% |
+| The same in kana                                                | 788    | 100%   | 100%  |
+| The same in kanji                                               | 975    | 100%   | 100%  |
+| Prefectures, cities and sights, in letters as on signs, "osaka" | 76     | 60.5%  | 65.8% |
+| The same in kanji                                               | 76     | 100%   | 100%  |
+| Foreign places, people and firms in English, "London"           | 69     | 65.2%  | 91.3% |
+| Every 1,493rd name, in letters                                  | 427    | 97.7%  | 97.4% |
+| The same as its translation is written, "Kōha"                  | 493    | 98.2%  | 99.2% |
+
+Where several names fit a query, the commonest counts as right for people, and for places the one that is meant.
+The lists for all queries in kana and kanji are exactly the same as before. No list lost a name that it still has
+room for. The time is the same: 0.2 ms with full-text search, and 60 ms without where the names in kana do
+not fill the list, both in Node.
+
+### Accepted losses
+
+"ohara" gives 大原 before 小原, "fukuo" 福王 before 福尾, and "yokichi" 洋吉 before 与吉: more people have the long
+one. The other is in the second place each time.
+
+### Not mended
+
+- **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
+  place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
+- **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
+
+### Tried and rejected
+
+- **"o" for おお anywhere in a name:** no more of the common names come first (99.1%), and "hiroka" gives 広岡,
+  which is written Hirooka.

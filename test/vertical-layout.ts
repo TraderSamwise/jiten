@@ -1,5 +1,3 @@
-import { vi } from "vitest";
-
 /**
  * jsdom has no layout. This stands in for one: the text of `#page` as vertical
  * lines that overflow leftward, scrolled and measured as a browser would.
@@ -169,7 +167,6 @@ export const firstLine = () => textBetween(layOut().pageWidth, layOut().pageWidt
 /** All the text the page shows. */
 export const shownText = () => textBetween(1, layOut().pageWidth);
 
-/** Undone by `vi.restoreAllMocks()`, but for the method jsdom does not have. */
 export function installLayout(): void {
   layout.charsPerLine = null;
   layout.contentWidth = PAGE_WIDTH;
@@ -185,27 +182,34 @@ export function installLayout(): void {
     attributeFilter: ["style"],
   });
   Range.prototype.getBoundingClientRect = rangeRect;
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(rectOfElement);
-  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
-    return this.id === "content" && !layout.hidden ? layout.contentWidth : 0;
-  });
-  vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() =>
-    layout.hidden ? 0 : scrollWidthOf(layOut()),
-  );
   const scrolled = new WeakMap<Element, number>();
   // A browser keeps this within the content, also when the content shrinks.
   const clamp = (left: number) => {
     return Math.min(0, Math.max(left, layOut().pageWidth - scrollWidthOf(layOut())));
   };
-  vi.spyOn(Element.prototype, "scrollLeft", "get").mockImplementation(function (this: Element) {
-    const left = clamp(scrolled.get(this) ?? 0);
-    scrolled.set(this, left);
-    return left;
-  });
-  vi.spyOn(Element.prototype, "scrollLeft", "set").mockImplementation(function (
-    this: Element,
-    left: number,
-  ) {
-    scrolled.set(this, clamp(left));
+  // No spies, which keep every call for as long as the file runs, and a page is asked thousands.
+  Element.prototype.getBoundingClientRect = rectOfElement;
+  Object.defineProperties(Element.prototype, {
+    clientWidth: {
+      configurable: true,
+      get(this: Element) {
+        return this.id === "content" && !layout.hidden ? layout.contentWidth : 0;
+      },
+    },
+    scrollWidth: {
+      configurable: true,
+      get: () => (layout.hidden ? 0 : scrollWidthOf(layOut())),
+    },
+    scrollLeft: {
+      configurable: true,
+      get(this: Element) {
+        const left = clamp(scrolled.get(this) ?? 0);
+        scrolled.set(this, left);
+        return left;
+      },
+      set(this: Element, left: number) {
+        scrolled.set(this, clamp(left));
+      },
+    },
   });
 }
