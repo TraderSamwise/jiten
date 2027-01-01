@@ -907,6 +907,22 @@ describe("the words of a list that is not in the file", () => {
     },
   );
 
+  it("do not make an older file outdo the cloud, if nobody used the recovered list", async () => {
+    const [owner, fresh, cloud] = [device(), device(), device()];
+    await addReal(owner);
+    const file = await backupOf(owner);
+    tick();
+    await owner.runAsync("UPDATE lists SET name = 'Renamed since', updated_at = ?", [
+      new Date().toISOString(),
+    ]);
+    await syncOk(owner, cloud);
+    await restore(fresh, without(file, "a"));
+    await restore(fresh, file);
+    for (const db of [fresh, owner, fresh]) await syncOk(db, cloud);
+    for (const db of [owner, fresh, cloud])
+      expect(await listsOn(db)).toMatchObject([{ id: "a", name: "Renamed since" }]);
+  });
+
   it("keep a name that the user gave it, and a spoilt table of lists is told as before", async () => {
     const [old, fresh] = [device(), device()];
     await add(old, "a");

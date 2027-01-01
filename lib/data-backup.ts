@@ -939,11 +939,11 @@ async function restoreTables(
   result.recoveredLists = lost.map(({ name }) => name);
   const madeNow = new Set(lost.map(({ id }) => id));
   const madeBefore = new Map(
-    (
-      await db.getAllAsync<{ id: string; name: string; study_position: number }>(
-        "SELECT id, name, study_position FROM lists",
-      )
-    ).flatMap((list) => (isRecovered(list.name) ? [[list.id, list]] : [])),
+    (await db.getAllAsync<Record<string, any>>("SELECT * FROM lists")).flatMap((list) => {
+      // Untouched it is older than any, and gives way by that.
+      const isUsed = isRecovered(list.name) && list.updated_at !== UNTOUCHED_DATE;
+      return isUsed ? [[list.id, list]] : [];
+    }),
   );
   const tables =
     lost.length > 0 ? { ...fromFile, lists: [...(fromFile.lists ?? []), ...lost] } : fromFile;
@@ -1055,7 +1055,10 @@ async function restoreTables(
           // The file has the real one. It replaces what an earlier restore made, used or not.
           const made = madeBefore.get(row[pk]);
           if (made && row.deleted_at == null && !isRecovered(row.name)) {
-            const study_position = Math.max(made.study_position, Number(row.study_position) || 0);
+            const study_position = Math.max(
+              made.study_position ?? 0,
+              Number(row.study_position) || 0,
+            );
             return { ...row, study_position, updated_at: now, deleted_at: null };
           }
         }
