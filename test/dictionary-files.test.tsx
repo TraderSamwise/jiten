@@ -48,6 +48,8 @@ vi.mock("@/lib/confirm", () => ({
 }));
 const announce = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/announce", () => ({ announce }));
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sentry", () => ({ captureException }));
 vi.mock("expo-updates", () => ({ reloadAsync: async () => void device.reloads++ }));
 
 // `require` does not go through the mocks above.
@@ -272,6 +274,7 @@ const os = Platform.OS;
 beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
+  captureException.mockClear();
   Object.assign(device, { onWifi: true, downloads: [], undeletable: "", open: [], alerts: [] });
   device.free = Infinity;
   device.askedForNetwork = Promise.resolve();
@@ -1094,7 +1097,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await begin();
       expect(shown.current.dictDb).toBeNull();
       // And not that another tab has it, as a browser says of such an error.
-      const message = expect.stringContaining("disk I/O error");
+      const message = expect.stringMatching(/does not open. Connect to the internet/);
       expect(shown.current.downloadStatus).toEqual({ state: "error", message });
       cleanup();
       await begin();
@@ -1160,6 +1163,103 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         await settle();
       }
       expect(device.downloads).toEqual([FILES.full]);
+    });
+
+    it("opens after an update of the app though there is no room to note it", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION });
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key.startsWith("dict-db")) throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.downloadStatus.state).not.toBe("error");
+    });
+
+    it("says that the phone is full, and opens once there is room", async () => {
+      const open = sqlite.openDatabaseAsync;
+      let isFull = true;
+      device.free = 0;
+      // As SQLite does: the file opens, and the first read fails.
+      vi.spyOn(sqlite, "openDatabaseAsync").mockImplementation(async (name, options) => {
+        const db = (await open(name, options)) as { getFirstAsync: (sql: string) => unknown };
+        const read = db.getFirstAsync;
+        const getFirstAsync = async (sql: string, ...rest: []) => {
+          if (isFull) throw new Error("disk I/O error");
+          return read(sql, ...rest);
+        };
+        return { ...db, getFirstAsync };
+      });
+      start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+      await screen.findByText(/There is no storage left on this device. Free up some space/);
+      expect(shown.current.dictDb).toBeNull();
+      // Sentry hears why, of both files.
+      expect(captureException.mock.calls).toEqual([
+        [
+          expect.objectContaining({ message: "disk I/O error" }),
+          { tags: { type: "database", source: "dictionary_init" } },
+        ],
+        [expect.objectContaining({ cause: captureException.mock.calls[0][0] }), expect.anything()],
+      ]);
+
+      isFull = false;
+      device.free = Infinity;
+      act(() => app._simulateChange("background"));
+      act(() => app._simulateChange("active"));
+      await screen.findByText("the app");
+      expect((await labels()).dict).toBe("old full");
+      expect(device.downloads).toEqual([]);
+    });
+
+    it("opens a good one though its first read fails", async () => {
+      const open = sqlite.openDatabaseAsync;
+      let failures = 1;
+      smallOf(DICT_BASE_VERSION - 1);
+      vi.spyOn(sqlite, "openDatabaseAsync").mockImplementation(async (name, options) => {
+        const db = (await open(name, options)) as { getFirstAsync: (sql: string) => unknown };
+        const read = db.getFirstAsync;
+        const getFirstAsync = async (sql: string, ...rest: []) => {
+          if (name === "dictionary-full.db" && failures-- > 0) throw new Error("disk I/O error");
+          return read(sql, ...rest);
+        };
+        return { ...db, getFirstAsync };
+      });
+      await begin();
+      expect(failures).toBeLessThan(0);
+      expect((await labels()).dict).toBe("old full");
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it("does not blame a dictionary if something else fails", async () => {
+      vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("the storage cannot be read"));
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("error"));
+      expect(shown.current.downloadStatus).toMatchObject({ message: "the storage cannot be read" });
+    });
+
+    it("says how to get one if the full one never opens and the small one is too old", async () => {
+      const online = fetch;
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
+      smallOf(DICT_BASE_VERSION - 1);
+      openFrom(Infinity);
+      const press = async (name: string | RegExp) => {
+        await act(async () => void fireEvent.click(screen.getByText(name)));
+        await settle();
+      };
+      for (let i = 0; i < 2; i++) {
+        cleanup();
+        start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+        await screen.findByText(/does not open. Connect to the internet, then tap Retry/);
+        await press("Retry");
+        expect(screen.getByText(/could not reach its dictionary server. Check/)).toBeTruthy();
+      }
+      vi.stubGlobal("fetch", online);
+      await press("Retry");
+      expect(device.downloads).toEqual([]);
+      await press(/^Download Dictionary/);
+      await screen.findByText("the app");
+      expect((await labels()).dict).toBe("new mini");
     });
 
     it("fetches a full one anew that does not open, on Wi-Fi", async () => {

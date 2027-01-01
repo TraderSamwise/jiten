@@ -50,7 +50,8 @@ import {
 } from "./dict-download";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
-import { classifyOpenError } from "./db-errors";
+import { classifyOpenError, isStorageFullError } from "./db-errors";
+import { hasLittleRoom } from "./little-room";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
 import { knowErrorsOf } from "./dictionary-errors";
@@ -84,6 +85,7 @@ import type { AudioPacks } from "@/lib/audio-packs";
 import { recordingsInFile, recordingsInPacks, type Recordings } from "@/lib/recordings";
 import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
+import { captureException } from "@/lib/sentry";
 import { isOnWifi } from "@/lib/wifi";
 import { isFeatureOn, useFeature } from "@/stores/flags";
 
@@ -171,6 +173,21 @@ const OPEN_ENDED_POLL_MS = 50;
 const NOT_REACHED =
   "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
+const reportInit = (err: unknown) =>
+  captureException(err, { tags: { type: "database", source: "dictionary_init" } });
+
+/** For the start page of a phone. Retry offers the download if there is a connection. */
+async function doesNotOpen(cause: unknown): Promise<Error> {
+  const isFull = isStorageFullError(cause) || (await hasLittleRoom());
+  const advice = isFull
+    ? "There is no storage left on this device. Free up some space, then come back to Jiten."
+    : "Connect to the internet, then tap Retry to download it again.";
+  return new Error(
+    `The dictionary does not open. ${advice} Your lists and books are not affected.`,
+    { cause },
+  );
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface DictOpen {
@@ -194,6 +211,26 @@ export function useDictDb() {
 let didFullFail = false;
 const hasFull = async () => !didFullFail && (await isDictFull());
 
+const CANNOT_READ = /disk I\/O error|database or disk is full|unable to open database file/i;
+
+/**
+ * Opening alone reads nothing. A phone without any room fails at the first read, as SQLite then
+ * makes a file beside this one. Damage is told by whoever asks for what is damaged.
+ */
+async function openReadable(filename: string): Promise<SQLite.SQLiteDatabase> {
+  const db = await openDbFile(filename);
+  const read = () => db.getFirstAsync("SELECT 1 FROM sqlite_master LIMIT 1");
+  // Twice, as an error that passes must not cost anybody a good dictionary.
+  await read()
+    .catch(read)
+    .catch((err) => {
+      if (!CANNOT_READ.test(String(err))) return;
+      discard(db);
+      throw err;
+    });
+  return db;
+}
+
 /**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
  * file (dictionary-full.db) vs the mini (dictionary.db). `onlyFull` is for a full one that is
@@ -204,7 +241,7 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
     let fullError: unknown;
     if (await isDictFull()) {
       try {
-        const full = await openDbFile("dictionary-full.db");
+        const full = await openReadable("dictionary-full.db");
         // The version on record can be that of the small one, if that was opened in its place.
         await runClientDictMigrations(full, DICT_BASE_VERSION, DICT_VERSION);
         didFullFail = false;
@@ -212,15 +249,18 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
       } catch (err) {
         if (onlyFull) throw err;
         console.warn("[DB] Full DB open failed, falling back to mini:", err);
+        reportInit(err);
         didFullFail = true;
         fullError = err;
       }
     }
-    const mini = await openDbFile("dictionary.db");
+    const mini = await openReadable("dictionary.db").catch(async (err) => {
+      throw await doesNotOpen(err);
+    });
     // The version on record is that of a full one that is there, so it does not tell of this one's.
     if (((await readFileVersion(mini)) ?? DICT_BASE_VERSION) < DICT_BASE_VERSION) {
       discard(mini);
-      throw fullError ?? new Error("The dictionary did not open. Please start Jiten again.");
+      throw await doesNotOpen(fullError);
     }
     // What changed while a full one was in use, which has been lost since, passed it by.
     await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
@@ -957,7 +997,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // bounds". Re-applying the in-memory-safe migrations is milliseconds
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
-          if (Platform.OS !== "web") await setLocalVersion(finalVersion);
+          if (Platform.OS !== "web")
+            await setLocalVersion(finalVersion).catch((err) =>
+              // On a full phone. The dictionary is open, and the next start goes by the file itself.
+              console.warn("[DB] Could not note the version of the dictionary:", err),
+            );
           if (lostClaim()) return discard(db);
         }
 
@@ -1008,7 +1052,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      console.error("[DB] Init error:", err);
+      console.error("[DB] Init error:", err, (err as Partial<Error> | null)?.cause ?? "");
+      // In a browser the others mean that another tab has it.
+      if (Platform.OS !== "web" || kind === "fatal") reportInit(err);
       setIsReady(true);
       setDownloadStatus({
         state: "error",
