@@ -304,6 +304,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)
+- An Aozora download with `<ruby>` is cut as the markup it is, and keeps its own readings and its own count of places. `markupLines()` finds where that can be done without the page showing it: where a line ends with a character that is seen, outside frames, tables and lists. A block that goes on is closed and opened again. What stands between two lines without a place, such as a picture or a blank line, belongs to the piece after it, and `replaceOffscreenContent()` in the page takes it away with that. So a line is never broken, and a slice can be as long as the longest line, 10,000 characters in 吾輩は猫である. Until JTN-328 such a book went to the page whole, and turning a page took longer the further on it was
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle
 - `calcTotalPages()` derives total pages for the progress bar
 

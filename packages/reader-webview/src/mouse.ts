@@ -1,6 +1,12 @@
 import { state } from "./state";
 import { isJapanese } from "./japanese";
-import { nodeOffsetToAbsolute, getAbsRangeBounds, getSelectedText, resolveCaretAt } from "./text";
+import {
+  nodeOffsetToAbsolute,
+  placeOfChar,
+  getAbsRangeBounds,
+  getSelectedText,
+  resolveCaretAt,
+} from "./text";
 import { clearHighlight, highlightAbsRange } from "./highlight";
 import { reportFuriganaPinTarget } from "./furigana-pin";
 import {
@@ -136,7 +142,7 @@ export function setupMouseHandlers(): void {
             JSON.stringify({
               type: "selection",
               ...selected,
-              place: state.sliceCharOffset + lo,
+              place: placeOfChar(lo),
               startX: mouseStartX,
               startY: mouseStartY,
               selectionX: bounds?.centerX,
