@@ -233,6 +233,8 @@ export default function LibraryScreen() {
   const hasRecent = recentItems.length > 0;
 
   const sections = useMemo(() => {
+    // One without books still counts as something to show, and then nothing says that there is none.
+    if (!hasRecent && savedItems.length === 0) return [];
     if (!hasRecent) {
       // No unsaved items — flat list, no section headers
       return [{ title: "", data: savedItems }];

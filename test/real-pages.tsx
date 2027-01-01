@@ -181,7 +181,9 @@ vi.mock("@clerk/clerk-expo", () => {
 });
 vi.mock("@/lib/auth", () => {
   const auth = {
-    isSignedIn: true,
+    get isSignedIn() {
+      return !h.isSignedOut;
+    },
     isLoaded: true,
     userId: "local",
     getToken: () => h.session.getToken(),

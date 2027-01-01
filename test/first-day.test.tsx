@@ -27,7 +27,10 @@ vi.mock("@/lib/word-examples", async (importActual) => {
 });
 
 import BookScreen from "@/app/(tabs)/reader/[bookId]";
+import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
+import ContextGameScreen from "@/app/(tabs)/lists/context-game";
 import SettingsScreen from "@/app/(tabs)/settings";
+import { GamesModal } from "@/components/GamesModal";
 import { WordDetail } from "@/components/WordDetail";
 
 beforeEach(async () => void (await openDatabases()));
@@ -73,6 +76,26 @@ describe("what the AI writes", () => {
     await explain();
     expect(has("Explanations are written by AI and need a free account.")).toBe(true);
     expect(has(/check your internet connection/)).toBe(false);
+    fireEvent.click(screen.getByText("Sign In"));
+    expect(visited()).toEqual(["/sign-in"]);
+  });
+
+  it("is named in the choice of games, with what it needs", async () => {
+    signOut();
+    await openPage(<GamesModal visible onClose={() => {}} listId="l" />);
+    expect(screen.getAllByText(/written by AI. Needs a free account/)).toHaveLength(2);
+    closePage();
+    await openPage(<GamesModal visible onClose={() => {}} listId="l" />);
+    expect(screen.getAllByText("The sentences are written by AI.")).toHaveLength(2);
+  });
+
+  it.each([
+    ["Fill in the Blank", FillBlankScreen],
+    ["Read in Context", ContextGameScreen],
+  ])("has a way to sign in where the game %s cannot start without", async (_name, Game) => {
+    signOut();
+    await openPage(<Game />, { listId: "l" });
+    expect(has(/written by AI. That needs a free account/)).toBe(true);
     fireEvent.click(screen.getByText("Sign In"));
     expect(visited()).toEqual(["/sign-in"]);
   });

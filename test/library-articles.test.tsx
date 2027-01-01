@@ -29,7 +29,8 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   RefreshControl: () => null,
   SectionList: ({ sections, renderItem, renderSectionHeader, ListEmptyComponent }: any) => {
-    if (sections.every((section: any) => section.data.length === 0)) return ListEmptyComponent;
+    // As the real one, for which a section without anything in it is something.
+    if (sections.length === 0) return ListEmptyComponent;
     return sections.map((section: any) => (
       <section key={section.title}>
         {renderSectionHeader({ section })}
