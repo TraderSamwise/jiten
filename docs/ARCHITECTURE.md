@@ -304,6 +304,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)
+- An Aozora download with `<ruby>` is cut as the markup it is, and keeps its own readings and its own count of places. `markupLines()` finds where that can be done without the page showing it: where a line ends with a character that is seen, outside frames, tables and lists. A block that goes on is closed and opened again. What stands between two lines without a place, such as a picture or a blank line, belongs to the piece after it, and `replaceOffscreenContent()` in the page takes it away with that. So a line is never broken, and a slice can be as long as the longest line, 10,000 characters in 吾輩は猫である. Until JTN-328 such a book went to the page whole, and turning a page took longer the further on it was
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle
 - `calcTotalPages()` derives total pages for the progress bar
 
@@ -1568,6 +1569,8 @@ Audio, strokes and extended data are each opened once and stay open until the fi
 After an update of the dictionary, as at a start, the installed audio, strokes and extended files are opened first (`initInstalledOptionalData()`), whether or not newer ones can be downloaded.
 
 A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. Once no more tries follow, the user is told at the end of the first run that ends with the page in view. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
+
+**No file fails without a word.** Each has its state in `backgroundStatus`, and who needs it says so: the search, the names and the counters, the course. Of the recordings and the strokes no page says anything, so Settings does (`FailedDownloadsNote`). If a run itself breaks off, as when a look at what is there fails, whatever was still on its way counts as failed, and the next return to the app tries again. So does all that is missing if the list of the files does not come.
 
 "Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. Their space is free once they are closed: on iOS as the app restarts, on Android only as its process ends, since expo-sqlite does not close them there.
 
