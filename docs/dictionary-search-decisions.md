@@ -804,6 +804,83 @@ For 1,134 queries of the four lists the median is 1.0 ms before and after, and t
 - **Rare words by another spelling:** a short text has several, such as 校旗 for "koki".
 - **Joining several words whatever their length:** 33 of the 3,817 English phrases would begin with another word.
 
+## A note and "to get" do not hide the word (2027-01-01)
+
+公園 means "(public) park" and 牛乳 "(cow's) milk". The note made that a meaning which only holds the word, so "park"
+began with パーク and had 公園 in the 17th place. And 怒る, "to get angry", was 16th for "angry", behind 怒号.
+
+`withNearMeanings()` in `db/search.ts` looks at the first sense of each word:
+
+- **A note at the beginning** does not count: "(public) park" is as good as "park". Not so if it changes the
+  meaning, as in "(not) anything" and "(a) little", nor for an adverb with と, whose note says what it goes with:
+  ずるずる is "(dragging a large or heavy item) slowly".
+- **"to get", "to become", "to grow" or "to feel" something,** if it is the very first meaning and nothing follows:
+  the best such word comes first. "to get on" and the like are not this.
+
+No harder word takes the first place from an easier one. Further down it may pass one, as 応用 for "application". By the
+JLPT level a word with a note may pass the first one if it is as easy, and a verb for becoming only if it is easier. A
+word without a level counts as the hardest. One with a note that is harder stands right behind the first, and one
+without a level stays where it was.
+
+### Results
+
+With `yarn sweep:search`, in %. All other kinds of queries stay as they were:
+
+| Queries                |    n | 23 before  | 23 after    | 33 before  | 33 after    |
+| ---------------------- | ---: | ---------- | ----------- | ---------- | ----------- |
+| Nouns                  |   93 | 83.9, 95.7 | 84.9, 96.8  | 90.3, 95.7 | 91.4, 96.8  |
+| Adjectives             |   56 | 76.8, 89.3 | 80.4, 91.1  | 78.6, 91.1 | 82.1, 92.9  |
+| N5, one word           |  490 | 99.4, 99.6 | 99.8, 100.0 | 99.4, 99.6 | 99.8, 100.0 |
+| N4, one word           |  513 | 94.5, 97.5 | 95.7, 98.6  | 96.5, 97.5 | 97.9, 98.6  |
+| N3, one word           | 2057 | 93.0, 97.9 | 94.0, 98.9  | 91.6, 97.1 | 92.5, 98.1  |
+| N3, two or three words | 1015 | 97.2, 99.3 | 97.9, 99.7  | 96.7, 99.3 | 97.3, 99.7  |
+
+Of all 5,090 queries the right word comes first for 37 more and 1 fewer with dictionary 33, and for 41 more and 3
+fewer with 23. It is within the first five for 34 and 36 more, and for none fewer. None of the 1,240 forms of verbs
+and nouns moves into the first five or out of them.
+
+The first word also changes for 173 of the 1,623 English words and phrases that stand in the dictionary with such a
+note or after such a verb (184 of 1,698 with 23). Mostly for the better: "milk" 牛乳, "rice" 米, "ring" 指輪, "soup"
+スープ, "nurse" 看護婦, "washer" 洗濯機, "outlet" コンセント, "cardboard" 段ボール, "wet" 濡れる, "cloudy" 曇る.
+
+That no harder word passes costs 2 of the 37 that the note alone would bring, "through" 中 and "tens" 何十, with
+dictionary 23 also "a year" 年間. It saves "looks" 顔立ち, "sight" 照準 and "remains" 亡骸.
+
+The time of a search is 13.2 ms before and 13.6 after, in the middle of the 564 English queries of the sweep, with
+dictionary 33 on a busy machine.
+
+### Accepted losses
+
+- **"tired"** has 疲れる first and no longer しんどい, and with dictionary 23 "dry" 乾く and no longer 干る. Both are
+  the better answer, and count as lost only because the other is of N3. "whereabouts" begins with 行方 there and
+  not with 居場所. Also only there "schedule" has ダイヤ before 日程, "positive" 陽 before 積極的, "division" 師団 before
+  分け, "territory" 領内 before 領域 and "merits" 優劣 before 良さ.
+- **"better"** has 治る, "to get better", and no longer 増し, which is of N1.
+- **A word of the same level with a narrower meaning** can pass the plain one: "detective" 刑事 before 探偵, "abuse" 悪口
+  before 虐待, "emergency" 万一 before 非常, "temperature" 気温 before 温度, "hanging" 縛り首, "sex" 性別. With dictionary 23 also
+  "front" 戦線, "mine" 機雷, "industry" 工業 and "pharmacy" 薬学. Each has the plain one further down.
+- **Phrases that only begin a meaning:** "who are" and "which is" give たる, "(those) who are".
+- **"yakuza"** loses 任侠, 極道 and これ者 from the end of the page, as what scores far below the first is left out.
+
+### Not mended
+
+- **"little"** begins with リトル as before.
+- **Plurals:** "park" begins with 公園 and "parks" with パーク, as the meaning is compared with what was typed.
+- **"at all" and "whatsoever"** show 何も, "(nothing) at all", and 何ら, "(none) whatsoever".
+
+### Tried and rejected
+
+- **A word of the same level stays behind one that has just that meaning:** it keeps 探偵, 虐待 and 非常, but also
+  "secretary" 長官 and not 秘書, "manual" 手動, "ruler" 物差し, "knight" ナイト, "mask" 仮面 and "feed" 飼う, and
+  brings 2 fewer first places with dictionary 33 and 3 with 23.
+- **No word passes one that is harder than any with just that meaning,** and not only than the first: it loses
+  "secretary" 秘書, "weight" 体重, "candy" 飴, "canal" 運河 and "power" 権力.
+- **No note with an article counts:** it loses "only child" 一人っ子 and "step" 一歩.
+- **"to get" for a word of the same level as well:** it brings nothing more.
+- **An easy word whose first meaning ends with the word,** as "railway station" for "station", before those that are
+  three levels harder: 1 more first place with dictionary 33 and 13 other first words, among them "meat" 鶏肉,
+  "million" 億 and "hall" 会場. With two levels it is 3 more and 9 fewer.
+
 ## Names: whole ones come first in letters (2027-01-01)
 
 The search for names (`db/name-search.ts`) is apart from the one for words. In kana and kanji it already put
