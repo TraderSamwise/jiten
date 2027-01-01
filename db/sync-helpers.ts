@@ -288,7 +288,7 @@ export const DATA_CATEGORIES: Record<
   },
   games: { label: "Game Scores", mutable: [], append: ["game_scores"] },
   confusion: {
-    label: "Confusion Data",
+    label: "Words You Mix Up",
     mutable: ["confusion_pairs"],
     append: ["confusion_events"],
   },
