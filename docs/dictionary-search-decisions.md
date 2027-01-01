@@ -50,7 +50,8 @@ From the last letter to the result, in seconds, the median of five, and the numb
 
 Measured with the SQLite of the website in Node and dictionary 33, in no browser. The computer had other work, so all
 of the times are too long. Before and after took turns, so they can be compared, but for differences as small as those of
-the first row, where nothing has changed. The statements do not depend on the computer.
+the first row, where nothing has changed. The number of statements before does not depend on the computer. The
+one after does: the faster it is, the more of an old search has run when the next letter comes.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
@@ -860,9 +861,10 @@ For 1,134 queries of the four lists the median is 1.0 ms before and after, and t
     is not among them, as no word that means it is marked common. Too few for a rule of their own.
   - Behind **any** word: 125 change. 24 are English words that get better, such as "soda", "moose", "mute" and "yoyo". 20
     are Japanese words as English writes them, "shumai" 焼売 and "gobo" 牛蒡, some of them in place of another word that is
-    read just so: "jujutsu" is 呪術, "kukai" 句会. 33 are abbreviations, and there the word typed in romaji is lost: "uni" is
-    ユーザー網インタフェース before 海胆, "ema" 企業経営協会 before 絵馬. The other 48 are mostly as good as before or worse: "susu"
-    is a dolphin before 煤, "nu" the Greek letter before ぬ.
+    read just so: today "jujutsu" gives 呪術 and "kukai" 句会. 33 are abbreviations, and
+    there the word typed in romaji is no longer first: "uni" is ユーザー網インタフェース before 海胆, "ema" 企業経営協会
+    before 絵馬. The other 48 are mostly as good as before or worse: "susu" is a dolphin before 煤, "nu" the Greek
+    letter before ぬ.
 
 ## A note and "to get" do not hide the word (2027-01-01)
 
@@ -903,7 +905,7 @@ The first word also changes for 173 of the 1,623 English words and phrases that 
 note or after such a verb (184 of 1,698 with 23). Mostly for the better: "milk" 牛乳, "rice" 米, "ring" 指輪, "soup"
 スープ, "nurse" 看護婦, "washer" 洗濯機, "outlet" コンセント, "cardboard" 段ボール, "wet" 濡れる, "cloudy" 曇る.
 
-That no harder word passes costs 2 of the 37 that the note alone would bring, "through" 中 and "tens" 何十, with
+That no harder word passes costs 2 of the 39 that the note alone would bring, "through" 中 and "tens" 何十, with
 dictionary 23 also "a year" 年間. It saves "looks" 顔立ち, "sight" 照準 and "remains" 亡骸.
 
 The time of a search is 13.2 ms before and 13.6 after, in the middle of the 564 English queries of the sweep, with
