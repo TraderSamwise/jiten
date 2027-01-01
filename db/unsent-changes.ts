@@ -8,6 +8,7 @@ import {
   SESSIONS_CLEARED_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
+import { IS_CHANGED_BUILT_IN, IS_NOT_NOTED } from "./built-in-lists";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -60,8 +61,18 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
+  // Changed during the last sync, or in a build before these were sent.
+  const isLeft = `SELECT EXISTS (SELECT 1 FROM lists WHERE ${IS_NOT_NOTED}) AS found`;
+  if ((await readRow<{ found: number }>(db, isLeft, [])).found) return true;
   return hasRowsDated(db, pushedAt);
 }
+
+/** What is sent, by date. A sync first writes the built-in lists into a table of their own. */
+const SENT: { name: string; pk: string; timestampCol: string; pushFilter?: string }[] = [
+  ...MUTABLE_TABLES,
+  ...CLOUD_APPEND_TABLES,
+  { name: "lists", pk: "id", timestampCol: "updated_at", pushFilter: IS_CHANGED_BUILT_IN },
+];
 
 /** A time, and what this device had then with a date after it, from a clock that was ahead. */
 export interface Moment {
@@ -87,26 +98,21 @@ export async function hasChangedSince(db: WrappedUserDb, { at, ahead }: Moment):
 
 /** The rows dated after `at`, each as its table, key and date. In one query, so of one moment. */
 async function versionsAfter(db: WrappedUserDb, at: string): Promise<Set<string>> {
-  const tables = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
-  const versions = tables.map((table) => {
-    const { name, pk, timestampCol } = table;
-    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    return `SELECT '${name} ' || ${pk} || ' ' || ${timestampCol} AS version FROM ${name} WHERE ${timestampCol} > ?${filter}`;
+  const versions = SENT.map(({ name, pk, timestampCol, pushFilter = "1" }) => {
+    return `SELECT '${name} ' || ${pk} || ' ' || ${timestampCol} AS version FROM ${name} WHERE ${timestampCol} > ? AND ${pushFilter}`;
   });
   const query = `SELECT json_group_array(version) AS found FROM (${versions.join(" UNION ALL ")})`;
   const { found } = await readRow<{ found: string }>(
     db,
     query,
-    tables.map(() => at),
+    SENT.map(() => at),
   );
   return new Set(JSON.parse(found) as string[]);
 }
 
 async function hasRowsDated(db: WrappedUserDb, after: string): Promise<boolean> {
-  for (const table of [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES]) {
-    const at = table.timestampCol;
-    const filter = "pushFilter" in table ? ` AND ${table.pushFilter}` : "";
-    const query = `SELECT EXISTS (SELECT 1 FROM ${table.name} WHERE ${at} > ?${filter}) AS found`;
+  for (const { name, timestampCol: at, pushFilter = "1" } of SENT) {
+    const query = `SELECT EXISTS (SELECT 1 FROM ${name} WHERE ${at} > ? AND ${pushFilter}) AS found`;
     if ((await readRow<{ found: number }>(db, query, [after])).found) return true;
   }
   return false;
