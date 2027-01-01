@@ -1,6 +1,5 @@
 /**
- * How many rows the hosted database reads for a device, which is what its host bills. It counts as
- * libsql-server does: each row that a query looks at, and once more where SQLite has to sort them
+ * How many rows the hosted database reads for a device. It counts as libsql-server does: each row that a query looks at, and once more where SQLite has to sort them
  * (`USE TEMP B-TREE`). Checked against the server itself on a library of two years. The server also
  * counts the ids that a query is given, so a look at single rows costs it about twice as much.
  */

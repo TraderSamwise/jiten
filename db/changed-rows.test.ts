@@ -5,6 +5,7 @@ import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { isWholeDue, noteWhole } from "./changed-rows";
+import { compare } from "./sync-compare";
 import { sync } from "./sync-engine";
 
 vi.mock("@/db/data-owner", () => ({ requireOwner: async () => {} }));
@@ -109,6 +110,23 @@ describe("a compare", () => {
     }
   });
 
+  it("stays of the news if another device uploads in the midst of a sync", async () => {
+    await save(a, "二", "two");
+    await syncOn(a);
+    await save(b, "三", "three");
+    const turso = connect(server);
+    const migrate = turso.migrate.bind(turso);
+    turso.migrate = async (statements) => {
+      await save(c, "四", "four");
+      await sync(c, connect(server), { userId: "me" });
+      return migrate(statements);
+    };
+    expect(await syncOn(b, turso)).toBe(true);
+    await syncOn(b);
+    expect(compared()).toBe("news");
+    await expectSame(b);
+  });
+
   it("takes an upload whose answer was lost, or that arrives late", async () => {
     const arriving: (() => unknown)[] = [];
     await save(a, "二", "two");
@@ -206,6 +224,53 @@ describe("a compare", () => {
     vi.setSystemTime(from);
     expect([...days.keys()].sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
     for (const count of days.values()) expect(count).toBeGreaterThan(50);
+  });
+
+  it("finds the words of a list that the cloud refused at first", async () => {
+    server.exec(`CREATE TRIGGER no_list BEFORE INSERT ON lists WHEN NEW.name = 'late'
+      BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: late'); END`);
+    const at = new Date().toISOString();
+    await a.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'late', ?, ?)",
+      [at, at],
+    );
+    await a.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+       VALUES ('w', 'l', 1, ?, 0, ?)`,
+      [at, at],
+    );
+    for (const db of [a, b]) expect(await syncOn(db)).toBe(true);
+    expect(server.prepare("SELECT id FROM list_entries").pluck().all()).toEqual(["w"]);
+    server.exec("DROP TRIGGER no_list");
+    await save(c, "二", "a reason to compare");
+    for (const db of [c, a, b]) expect(await syncOn(db)).toBe(true);
+    expect(compared()).toBe("news");
+    expect(await b.getAllAsync("SELECT id, list_id FROM list_entries")).toEqual([
+      { id: "w", list_id: "l" },
+    ]);
+  });
+
+  it("of everything finds no difference where there is none, whatever the dates", async () => {
+    const dates = ["", "2026", "2026-02-03", "2026-02-03é", "2026-02-03~", "?", "9999-12-31T00"];
+    const rows = [...dates, "2026-02-03T10:00:00.000Z", "2026-02-04T10:00:00.000Z"];
+    const at = "2026-01-01T00:00:00.000Z";
+    for (const db of [a, b, server] as const)
+      for (const [sql, args] of [
+        ["INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'l', ?, ?)", [at, at]],
+        ...rows.map((date, n) => [
+          `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at)
+           VALUES (?, 'l', ?, ?, ?, ?)`,
+          [`w${n}`, n, at, n, date],
+        ]),
+      ] as [string, unknown[]][])
+        if ("prepare" in db) db.prepare(sql).run(...args);
+        else await db.runAsync(sql, args);
+    const turso = connect(server);
+    const batch = vi.spyOn(turso, "batch");
+    const { pull, push } = await compare(b, turso);
+    expect([...pull, ...push]).toEqual([]);
+    // The sums said so, and no row was listed.
+    expect(batch).toHaveBeenCalledTimes(1);
   });
 
   it("is of everything if the notes are too long to download", async () => {

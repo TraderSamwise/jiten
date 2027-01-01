@@ -23,8 +23,8 @@ type Condition = { sql: string; args: string[] };
 
 /** One of the two databases: how to ask it, and which of its rows take part. */
 interface Side {
-  /** Reading is billed by the row, and sorting reads each once more. */
-  isBilled?: boolean;
+  /** Where it matters how many rows are read. */
+  isServer?: boolean;
   ask: (statements: { sql: string; args: string[] }[]) => Promise<Row[][]>;
   takesPart: (table: string) => Condition;
 }
@@ -106,7 +106,7 @@ async function theServer(db: WrappedUserDb, turso: Client): Promise<Side> {
     args: dropped.map((book) => book.id),
   };
   return {
-    isBilled: true,
+    isServer: true,
     ask: async (statements) =>
       statements.length === 0
         ? []
@@ -142,17 +142,20 @@ const DAY = 10;
 
 /**
  * The sums of each day, one day after the other through the index by date. To group all rows by
- * their day, SQLite sorts them, and the server counts each row twice.
+ * their day, SQLite sorts them, and the server reads each row twice.
  */
 function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }: Condition) {
-  const nextDay = (after: string) =>
-    `(SELECT substr(${at}, 1, ${DAY}) FROM ${name} WHERE ${at} > ${after} ORDER BY ${at} LIMIT 1)`;
+  // No character comes after that one. A date that is shorter than a day is a group by itself.
+  const end = `iif(length(day) < ${DAY}, day, day || char(1114111))`;
+  const firstDay = (where: string) =>
+    `(SELECT substr(${at}, 1, ${DAY}) FROM ${name} WHERE ${at} ${where} ORDER BY ${at} LIMIT 1)`;
   return {
+    // UNION stops at a day that was there, should a damaged date lead back to one.
     sql: `WITH RECURSIVE days(day) AS (
-        SELECT ${nextDay("''")} UNION ALL
-        SELECT ${nextDay("day || '~'")} FROM days WHERE day IS NOT NULL)
+        SELECT ${firstDay(">= ''")} UNION
+        SELECT ${firstDay(`> ${end}`)} FROM days WHERE day IS NOT NULL)
       SELECT day AS name, (SELECT json_array(COUNT(*), SUM(${mark(pk, at)})) FROM ${name}
-        WHERE ${at} >= day AND ${at} < day || '~' AND ${sql}) AS sums
+        WHERE ${at} >= day AND ${at} <= ${end} AND substr(${at}, 1, ${DAY}) = day AND ${sql}) AS sums
       FROM days WHERE day IS NOT NULL`,
     args,
   };
@@ -169,7 +172,7 @@ async function sumUp(
       const answers = await side.ask(
         scopes.map(({ table, where }) => {
           const { sql, args } = both(side.takesPart(table.name), where);
-          if (side.isBilled && where === everything && BY_DATE.includes(table.name))
+          if (side.isServer && where === everything && BY_DATE.includes(table.name))
             return sumsByDay(table, { sql, args });
           return {
             sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,

@@ -41,6 +41,11 @@ export const noteChanged = (tag: string, rows: KeysByTable): InStatement[] => [
   },
 ];
 
+/** The ids go along with the rows of an account. The notes stay, or other devices would send all. */
+export const EMPTY_NOTES = `UPDATE sync_meta
+  SET value = json_object('tag', json_extract(value, '$.tag'), 'rows', json_object())
+  WHERE key LIKE '${NOTE}%'`;
+
 export interface Changed {
   /** Of the note of the last version, if it has one. */
   tag: string | null;

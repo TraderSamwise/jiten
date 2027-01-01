@@ -330,6 +330,11 @@ describe("a server that refuses writes", () => {
       );
       await note(b, "五", "theirs");
       await syncOn(b);
+      // As one of its rows.
+      server.exec(
+        `UPDATE sync_meta SET value = json_insert(value, '$.rows.user_kanji_notes[#]', '一')
+         WHERE key = (SELECT MAX(key) FROM sync_meta WHERE key LIKE 'changed_rows:%')`,
+      );
     },
   };
 

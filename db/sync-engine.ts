@@ -465,6 +465,21 @@ async function rowsToPush(
     }));
 }
 
+/**
+ * The words of those of these lists that the server refused before. It may have taken the words,
+ * which no device looks at without their list, so they are news along with it.
+ */
+async function wordsOfRefusedLists(run: Run, lists: string[]): Promise<string[]> {
+  const refused = [...run.refusedBefore];
+  const late = lists.filter((id) => refused.some((row) => row.startsWith(`push lists ${id} `)));
+  if (late.length === 0) return [];
+  const words = await run.db.getAllAsync<{ id: string }>(
+    `SELECT id FROM list_entries WHERE list_id IN (${placeholdersFor(late)})`,
+    late,
+  );
+  return words.map(({ id }) => id);
+}
+
 /** The place in the batch of a row the server refused, or null for any other failure. */
 function refusedStatement(err: unknown): number | null {
   const { statementIndex } = err as { statementIndex?: unknown };
@@ -517,6 +532,9 @@ async function send(
         if (!rows.has(row.table.name)) rows.set(row.table.name, []);
         rows.get(row.table.name)!.push(row.key);
       }
+      const words = await wordsOfRefusedLists(run, rows.get("lists") ?? []);
+      if (words.length > 0)
+        rows.set("list_entries", [...(rows.get("list_entries") ?? []), ...words]);
       const raise = [BUMP_IF_CHANGED, countPush(run.mark), ...noteChanged(own, rows)];
       const after = [...raise, readPushes(run.mark)];
       try {
@@ -799,7 +817,7 @@ async function findDifference(
   const { rows, tag } = await readChanged(db, turso, known, version);
   // Each compare tries again what was refused.
   for (const refusal of rows ? refusedBefore : []) {
-    const [, table, key] = /^\w+ (\w+) (.*) \S*$/s.exec(refusal) ?? [];
+    const [, table, key] = /^\w+ (\w+) (.*?) (?:\d{4}-\d\d-\d\d.*|\S*)$/s.exec(refusal) ?? [];
     if (table) rows!.set(table, [...(rows!.get(table) ?? []), key]);
   }
   const difference = rows ? await compareRows(db, turso, rows) : await compare(db, turso);
@@ -1029,8 +1047,10 @@ export async function sync(
       pushed = sent.pushed;
       // Also if nothing was new to it, as after a push that it took without its answer arriving.
       if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
-      if (known === version && sent.version === version + sent.raised) seen = sent.version;
-      tag = sent.tag ?? tag;
+      if (known === version && sent.version === version + sent.raised) {
+        seen = sent.version;
+        tag = sent.tag ?? tag;
+      }
     }
     await localDb.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       SESSIONS_MADE_HERE_KEY,
