@@ -12,6 +12,7 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import { searchBooks, fetchBookContent, getAuthorName, type AozoraBook } from "@/lib/aozora-api";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function toRemote(book: AozoraBook): RemoteBook {
   return {
@@ -34,6 +35,8 @@ interface Found {
 let cached: Found | null = null;
 
 export default function BrowseAozoraScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const params = useTextParams<{ q?: string }>();
   const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
@@ -130,7 +133,7 @@ export default function BrowseAozoraScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search title or author..."
           accessibilityLabel="Search title or author"
@@ -147,7 +150,7 @@ export default function BrowseAozoraScreen() {
         data={found?.books}
         keyExtractor={(item) => String(item.bookId)}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         ListHeaderComponent={
           searching ? (
             <View className="items-center py-8">

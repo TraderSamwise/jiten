@@ -57,6 +57,7 @@ vi.mock("react-native", () => ({
   ),
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 
 vi.mock("@/components/ui/card", () => ({

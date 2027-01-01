@@ -35,6 +35,7 @@ vi.mock("react-native", async () => {
     Text: box,
     Switch: nothing,
     ActivityIndicator: nothing,
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 

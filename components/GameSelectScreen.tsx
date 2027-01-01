@@ -1,5 +1,5 @@
 import React from "react";
-import { View } from "react-native";
+import { ScrollView } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { isClosedUserDbConnectionError, isUserDbError } from "@/db/db-errors";
@@ -7,6 +7,7 @@ import { useSingleRun } from "@/hooks/useSingleRun";
 import { alert } from "@/lib/confirm";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { WordFilterMode } from "@/hooks/useWordFilter";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface GameSelectScreenProps {
   title: string;
@@ -35,6 +36,7 @@ export function GameSelectScreen({
   minEntries = 1,
   children,
 }: GameSelectScreenProps) {
+  const side = useSidePadding("form", "px-6");
   const filteredCount =
     selectedFilter === "review"
       ? wordFilter.reviewCount
@@ -56,7 +58,16 @@ export function GameSelectScreen({
   });
 
   return (
-    <View className="flex-1 justify-center px-6">
+    <ScrollView
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        paddingHorizontal: side,
+        paddingVertical: 16,
+      }}
+      keyboardShouldPersistTaps="handled"
+      alwaysBounceVertical={false}
+    >
       <Text
         className={`text-xl font-bold text-foreground text-center ${subtitle ? "mb-2" : "mb-6"}`}
       >
@@ -89,6 +100,6 @@ export function GameSelectScreen({
       {children}
 
       <Button label="Start" onPress={start} disabled={disabled || notEnough} />
-    </View>
+    </ScrollView>
   );
 }
