@@ -266,6 +266,9 @@ let ruler: Range | undefined;
  */
 export function boxOf(text: Node, start = 0, end = text.textContent!.length): DOMRect {
   ruler ??= document.createRange();
+  // To the text at once. With an end still in the one before it, WebKit until June 2026 compares
+  // the two by going through all that come after them.
+  ruler.selectNodeContents(text);
   ruler.setStart(text, start);
   ruler.setEnd(text, end);
   return ruler.getBoundingClientRect();
