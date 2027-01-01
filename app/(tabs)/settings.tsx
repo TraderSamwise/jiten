@@ -11,7 +11,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { FailedDownloadsNote } from "@/components/FailedDownloadsNote";
+import { MissingFilesNote } from "@/components/MissingFilesNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
@@ -41,6 +41,7 @@ import { useUserDb } from "@/db/user-provider";
 import {
   attemptBackup,
   describeFailedImport,
+  describeUnread,
   importBackup,
   type ImportResult,
 } from "@/lib/data-backup";
@@ -470,8 +471,8 @@ export default function SettingsScreen() {
                   await saveBackupFile(backup);
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
-                  if (backup.failed.length > 0) {
-                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  if (backup.unread.length > 0) {
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");
@@ -622,7 +623,7 @@ export default function SettingsScreen() {
           <View className="mb-4">
             <SmallDictionaryNote />
           </View>
-          <FailedDownloadsNote />
+          <MissingFilesNote />
         </View>
         {/* What support may ask for, out of the way of everybody else. */}
         <Pressable

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { LoadFailed } from "@/components/LoadFailed";
 import { Button } from "@/components/ui/button";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, Pencil } from "@/lib/icons";
@@ -69,6 +70,10 @@ interface KanjiDetailProps {
 function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
+
+/** Of files of their own, which can come later than the dictionary. */
+const STROKES = "stroke order";
+const PRIMITIVES = "primitive elements";
 
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
@@ -214,9 +219,21 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     }
   };
 
+  /** The parts of the page whose data could not be read, and would be missing without a word. */
+  const [missing, setMissing] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const noteMissing = (part: string, isCurrent: () => boolean) => (err: unknown) => {
+    console.warn(`[KanjiDetail] could not load the ${part}`, err);
+    if (isCurrent()) setMissing((parts) => [...parts.filter((each) => each !== part), part]);
+  };
+  const forget = (isOf: (part: string) => boolean) =>
+    setMissing((parts) => (parts.some(isOf) ? parts.filter((part) => !isOf(part)) : parts));
+
   useEffect(() => {
+    forget((part) => part !== STROKES && part !== PRIMITIVES);
     if (!dictDb || !isReady || !literal) return;
     let cancelled = false;
+    const orNote = (part: string) => noteMissing(part, () => !cancelled);
 
     const task = InteractionManager.runAfterInteractions(() => {
       getKanjiAsync(dictDb, literal)
@@ -228,15 +245,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           console.warn("[KanjiDetail] could not load the kanji", err);
           setAbsence("This kanji could not be loaded.");
         });
-      getSimilarKanjiAsync(dictDb, literal)
-        .then(setSimilar)
-        .catch(() => {});
+      getSimilarKanjiAsync(dictDb, literal).then(setSimilar).catch(orNote("similar kanji"));
       getSimilarByMeaningAsync(dictDb, literal)
         .then(setSimilarMeaning)
-        .catch((e) => console.warn("similarMeaning query failed:", e));
-      getRadicalsForKanjiAsync(dictDb, literal)
-        .then(setRadicals)
-        .catch(() => {});
+        .catch(orNote("similar kanji"));
+      getRadicalsForKanjiAsync(dictDb, literal).then(setRadicals).catch(orNote("components"));
       getWordsForKanjiAsync(dictDb, literal)
         .then((found) => {
           // The small dictionary may answer after the full one.
@@ -245,31 +258,37 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           setWordTotal(found.total);
           setSearchOnly(found.searchOnly);
         })
-        .catch(() => {});
+        .catch(orNote("words"));
       getKanjiUsingRadicalAsync(dictDb, literal)
         .then((found) => {
           setUsedIn(found.kanji);
           setUsedInTotal(found.total);
         })
-        .catch(() => {});
+        .catch(orNote("kanji with this component"));
     });
     return () => {
       cancelled = true;
       task.cancel();
     };
-  }, [dictDb, isReady, literal]);
+  }, [dictDb, isReady, literal, attempt]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
   useEffect(() => {
+    forget((part) => part === STROKES);
     if (!strokesDb || !literal) return;
+    let isCurrent = true;
     getStrokePathsAsync(strokesDb, literal)
       .then(setStrokePaths)
-      .catch(() => {});
-  }, [strokesDb, literal]);
+      .catch(noteMissing(STROKES, () => isCurrent));
+    return () => {
+      isCurrent = false;
+    };
+  }, [strokesDb, literal, attempt]);
 
   // The course's primitives, where there is a course
   const courseDb = course?.db;
   useEffect(() => {
+    forget((part) => part === PRIMITIVES);
     if (!courseDb || !literal) {
       setPrimitives([]);
       return;
@@ -277,11 +296,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     let isCurrent = true;
     getPrimitivesForKanjiAsync(courseDb, literal)
       .then((found) => isCurrent && setPrimitives(found))
-      .catch(() => {});
+      .catch(noteMissing(PRIMITIVES, () => isCurrent));
     return () => {
       isCurrent = false;
     };
-  }, [courseDb, literal]);
+  }, [courseDb, literal, attempt]);
 
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
@@ -292,7 +311,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
-      .catch(() => {});
+      .catch((err) => console.warn("[KanjiDetail] could not load the meanings below", err));
   }, [dictDb, radicals]);
 
   // Batch-load user keywords for component radicals (re-fetch on focus)
@@ -492,6 +511,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           </View>
         )}
       </View>
+
+      {missing.length > 0 && (
+        <LoadFailed
+          message={`Could not be loaded: ${missing.join(", ")}.`}
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      )}
 
       {/* Stroke Order */}
       {strokePaths.length > 0 && (

@@ -23,8 +23,8 @@ interface FormerCount {
   counted(line: string): number[];
   /** What it kept whole when it cut the text, besides words with a reading. */
   whole: RegExp;
-  /** Up to what length it kept a paragraph whole, if not as now. */
-  longest?: number;
+  /** Up to what length it kept a paragraph whole. */
+  longest: number;
 }
 
 const WITH_BARS: FormerCount = {
@@ -44,6 +44,7 @@ const WITH_BARS: FormerCount = {
     return counted;
   },
   whole: /(?!)/g,
+  longest: 1000,
 };
 
 const WITHOUT_BARS: FormerCount = {

@@ -1484,6 +1484,19 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("asks for few boxes at a turn, however long a paragraph is", async () => {
+    const rawContent = kanjiOf(COUNTED).slice(0, 2900);
+    const reader = await open({ rawContent, source: "import", totalChars: 0 });
+    const asked = vi.spyOn(Range.prototype, "getBoundingClientRect");
+    for (let turned = 0; turned < 50; turned++) {
+      reader.next();
+      await reader.settle();
+    }
+    // About 7,000 each if it went from letter to letter.
+    expect(asked.mock.calls.length / 50).toBeLessThan(100);
+    await reader.close();
+  });
+
   test("is sent each piece once, though pages are turned faster than it is rendered", async () => {
     let wait = 0;
     const answer = async () => {
@@ -1609,12 +1622,15 @@ describe("a novel in pieces, with readings of its own", () => {
     const BOOKS_TO_READ = [
       ["with readings of its own", NOVEL, "aozora"],
       ["without", COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n"), "import"],
-      // Such a paragraph is cut between its sentences, and each part has lines of its own.
+      // One of 3,900 characters is cut between two sentences, and each part has lines of its own.
       [
-        "with long paragraphs",
+        "with a long paragraph",
         [...kanjiOf(COUNTED)]
           .map(
-            (char, i) => char + (i % 29 === 9 || i % 31 === 0 ? "。" : "") + (i % 2200 ? "" : "\n"),
+            (char, i) =>
+              char +
+              (i % 29 === 9 || i % 31 === 0 ? "。" : "") +
+              (i === 300 || i === 4200 ? "\n" : ""),
           )
           .join(""),
         "import",
@@ -1635,8 +1651,9 @@ describe("a novel in pieces, with readings of its own", () => {
         expect(there.join("")).toBe(
           kanjiOf(rawContent.replace(/<rt>.*?<\/rt>|<[^>]*>/g, "")).slice(0, there.join("").length),
         );
-        // 40 pages of up to 35 characters, and what is loaded ahead.
-        expect(most).toBeLessThan(40 * 35 + 400);
+        // 40 pages of up to 35 characters, what is loaded ahead, and a paragraph that stays whole.
+        const longest = rawContent.includes("\n") && !rawContent.includes("<") ? 3000 : 0;
+        expect(most).toBeLessThan(40 * 35 + 400 + longest);
         const back = await read(reader, "back", 90);
         expect(back.reverse()).toEqual(there.slice(0, -1));
         // A line break can come before the first character that shows.
@@ -1661,8 +1678,7 @@ describe("a novel in pieces, with readings of its own", () => {
         await read(reader, "next");
         await act(() => result.current.goWayBack());
         await reader.settle();
-        // In a long paragraph, which is cut in other places now, a line can begin elsewhere.
-        expect(firstLine()).toContain(left);
+        expect(kanjiOf(firstLine())[0]).toBe(left);
         const here = kanjiOf(shownText());
 
         // And all that went is there again, in both directions.

@@ -13,6 +13,7 @@ import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
 import { DATABASE_INIT, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { CoverApp } from "@/components/CoverApp";
+import { withShortFile } from "@/lib/read-around-damage";
 import { withLimit } from "@/lib/with-limit";
 import { recovery } from "./phone-recovery";
 import {
@@ -74,7 +75,9 @@ recovery.phone = {
     beside.add(close);
     try {
       wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
-      const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
+      const table = await withShortFile(wrapped, (own) =>
+        own.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1"),
+      );
       if (!table) throw new Error("There is nothing in it");
       if (closing) throw new Error("A reset has closed it");
       return { db: wrapped, close };
