@@ -39,7 +39,6 @@ export interface FuriganaEntry {
   reading: string;
   kanjiPartLen: number;
   wordJlpt?: number;
-  irregularReading?: boolean;
   isName?: boolean;
   /** People with a name spelled so were seen so often that it stays before a word, 宮本 in 宮本家. */
   isNameSeenOften?: boolean;

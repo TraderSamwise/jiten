@@ -1,4 +1,3 @@
-import { toHiragana } from "wanakana";
 import { isKanji } from "./japanese-text";
 
 export interface ReaderKanjiCharacter {
@@ -50,53 +49,76 @@ const VOICED_EQUIVALENTS: Record<string, string[]> = {
   ほ: ["ぼ", "ぽ"],
 };
 
-function normalizeKana(text: string): string {
-  return toHiragana(text.replace(/\./g, "\u0000"))
-    .replace(/\u0000/g, ".")
-    .replace(/[-ー]/g, "");
+const LENGTHENED: [RegExp, string][] = [
+  [/([あかがさざただなはばぱまやらわゃ])ー/g, "$1あ"],
+  [/([いきぎしじちぢにひびぴみり])ー/g, "$1い"],
+  [/([うくぐすずつづぬふぶぷむゆるゅおこごそぞとどのほぼぽもよろょ])ー/g, "$1う"],
+  [/([えけげせぜてでねへべぺめれ])ー/g, "$1え"],
+];
+
+/** In hiragana, サイコー as さいこう. */
+const normalizeKana = (text: string): string =>
+  LENGTHENED.reduce(
+    (kana, [long, asVowel]) => kana.replace(long, asVowel),
+    text
+      .replace(/[ァ-ヶ]/g, (letter) => String.fromCodePoint(letter.codePointAt(0)! - 0x60))
+      .replace(/-/g, ""),
+  );
+
+/** What a letter of the word can be in its reading. */
+function soundsOf(letter: string): string[] {
+  if (letter === "ー") return ["あ", "い", "う", "え"];
+  if (/[ヶヵ]/.test(letter)) return ["か", "が", "こ"];
+  return [normalizeKana(letter)];
 }
 
-function renderLiteralReading(literal: string): string {
-  return normalizeKana(literal);
-}
+const voiced = (text: string): string[] =>
+  (VOICED_EQUIVALENTS[text[0]] ?? []).map((first) => first + text.slice(1));
 
-function withVoicedVariant(text: string): string[] {
-  if (!text) return [];
-  const [first, ...rest] = [...text];
-  const variants = VOICED_EQUIVALENTS[first];
-  if (!variants) return [];
-  return variants.map((v) => `${v}${rest.join("")}`);
-}
+/** Its last sound doubles the next one: がく is がっ in 学校, and き.る is きっ in 切手. */
+const doubled = (text: string): string => `${text.slice(0, -1)}っ`;
 
+const withVoiced = (readings: string[]): string[] => [...readings, ...readings.flatMap(voiced)];
+
+const STEM_ENDINGS: Record<string, string> = {
+  う: "い",
+  く: "き",
+  ぐ: "ぎ",
+  す: "し",
+  つ: "ち",
+  ぬ: "に",
+  ぶ: "び",
+  む: "み",
+  る: "り",
+};
+
+/** With the forms that a verb has inside of words: う.ける is うけ in 受付, and かた.る かたり in 物語. */
 function expandKunReading(reading: string): string[] {
-  const normalized = normalizeKana(reading);
-  if (!normalized) return [];
-  const dotIndex = normalized.indexOf(".");
-  const base = dotIndex >= 0 ? normalized.slice(0, dotIndex) : normalized;
-  const undotted = normalized.replace(/\./g, "");
-  const variants = new Set<string>();
-  if (base) variants.add(base);
-  if (undotted) variants.add(undotted);
-  for (const value of [...variants]) {
-    for (const voiced of withVoicedVariant(value)) variants.add(voiced);
-  }
-  return [...variants];
+  const [base, ending] = normalizeKana(reading).split(".");
+  if (!base) return [];
+  if (!ending) return withVoiced(base.length > 1 ? [base, doubled(base)] : [base]);
+  const whole = base + ending;
+  const stem = STEM_ENDINGS[whole.at(-1)!];
+  // Some leave okurigana out: おと of お.とす in 落し物.
+  const beginnings = [...ending].map((_, at) => whole.slice(0, base.length + at));
+  const forms = [...beginnings, whole, doubled(whole)];
+  if (stem) forms.push(whole.slice(0, -1) + stem);
+  if (/[いきぎしじちぢにひびみりえけげせぜてでねへべめれ]る$/.test(whole))
+    forms.push(whole.slice(0, -1));
+  return withVoiced(forms);
 }
 
 function expandOnReading(reading: string): string[] {
-  const normalized = normalizeKana(reading);
-  if (!normalized) return [];
-  const variants = new Set<string>([normalized]);
-  if (/[くつちき]$/.test(normalized)) {
-    variants.add(`${normalized.slice(0, -1)}っ`);
-  }
-  return [...variants];
+  const whole = normalizeKana(reading);
+  if (!whole) return [];
+  return /[くつちき]$/.test(whole) ? [whole, doubled(whole)] : [whole];
 }
 
-function buildReadingSegments(kanji: ReaderKanjiCharacter): ReadingSegment[] {
+function buildReadingSegments(kanji: ReaderKanjiCharacter, isPlain: boolean): ReadingSegment[] {
   const segments: ReadingSegment[] = [];
   for (const reading of kanji.readingsOn) {
-    for (const expanded of expandOnReading(reading)) {
+    const readings = expandOnReading(reading);
+    for (const expanded of isPlain ? readings : withVoiced(readings)) {
       segments.push({ text: expanded, kind: "on" });
     }
   }
@@ -151,6 +173,7 @@ function matchWord(
   pos: number,
   kanjiByLiteral: Map<string, ReaderKanjiCharacter>,
   cache: Map<string, MatchResult | null>,
+  isPlain: boolean,
 ): MatchResult | null {
   const key = `${index}:${pos}`;
   if (cache.has(key)) return cache.get(key)!;
@@ -165,9 +188,17 @@ function matchWord(
   let best: MatchResult | null = null;
 
   if (!isKanji(ch)) {
-    const literal = renderLiteralReading(ch);
-    if (literal && reading.startsWith(literal, pos)) {
-      best = matchWord(chars, index + 1, reading, pos + literal.length, kanjiByLiteral, cache);
+    for (const literal of soundsOf(ch)) {
+      if (!reading.startsWith(literal, pos)) continue;
+      best ??= matchWord(
+        chars,
+        index + 1,
+        reading,
+        pos + literal.length,
+        kanjiByLiteral,
+        cache,
+        isPlain,
+      );
     }
     cache.set(key, best);
     return best;
@@ -179,7 +210,7 @@ function matchWord(
     return null;
   }
 
-  for (const segment of buildReadingSegments(kanji)) {
+  for (const segment of buildReadingSegments(kanji, isPlain)) {
     if (!reading.startsWith(segment.text, pos)) continue;
     const next = matchWord(
       chars,
@@ -188,6 +219,7 @@ function matchWord(
       pos + segment.text.length,
       kanjiByLiteral,
       cache,
+      isPlain,
     );
     if (!next) continue;
     const candidate: MatchResult = {
@@ -207,24 +239,61 @@ function matchWord(
   return best;
 }
 
+/**
+ * Of the table of special readings in the list of kanji for general use (常用漢字表, 付表), those that
+ * the readings of their kanji would seem to give. None of the others can be split.
+ */
+const SPECIAL_ALL_THE_SAME: [string, string][] = [
+  ["一人", "ひとり"],
+  ["二人", "ふたり"],
+  ["友達", "ともだち"],
+  ["上手", "じょうず"],
+  ["手伝", "てつだ"],
+  ["仮名", "かな"],
+  ["笑顔", "えがお"],
+  ["乙女", "おとめ"],
+  ["早苗", "さなえ"],
+  ["砂利", "じゃり"],
+  ["草履", "ぞうり"],
+  ["凸凹", "でこぼこ"],
+  ["稚児", "ちご"],
+  ["居士", "こじ"],
+  ["波止場", "はとば"],
+  ["伝馬船", "てんません"],
+  ["数寄屋", "すきや"],
+  ["数奇屋", "すきや"],
+  ["立ち退", "たちの"],
+  ["差し支", "さしつか"],
+];
+
+const hasSpecialPart = (kanjiForm: string, reading: string): boolean =>
+  SPECIAL_ALL_THE_SAME.some(
+    ([word, special]) => kanjiForm.includes(word) && reading.includes(special),
+  );
+
+/** "irregular" is a word that is not read as its kanji are elsewhere, 今日 (きょう). */
 export function classifyReaderReadingPattern(params: {
   kanjiForm: string;
   kanaForm: string;
-  irregularReading?: boolean;
   kanjiByLiteral: Map<string, ReaderKanjiCharacter>;
+  /** Only on-readings as they are alone: not ぱい of 心配, nor a 々. */
+  isPlain?: boolean;
 }): ReaderReadingPattern {
-  const { kanjiForm, kanaForm, irregularReading = false, kanjiByLiteral } = params;
-  if (irregularReading) return "irregular";
+  const { kanjiForm, kanaForm, kanjiByLiteral, isPlain = false } = params;
 
-  const chars = [...kanjiForm];
+  // 々 is the kanji before it.
+  const chars = [...kanjiForm].map((ch, at, all) => (ch === "々" ? (all[at - 1] ?? ch) : ch));
+  if (isPlain && kanjiForm.includes("々")) return "unknown";
   const kanjiChars = chars.filter(isKanji);
   if (kanjiChars.length === 0) return "unknown";
+  // １月 and Ｘ線, or a kanji whose readings are not known.
+  if (!chars.every((ch) => kanjiByLiteral.has(ch) || /[\u3041-\u30ff]/.test(ch))) return "unknown";
 
   const reading = normalizeKana(kanaForm);
   if (!reading) return "unknown";
+  if (hasSpecialPart(kanjiForm, reading)) return "irregular";
 
-  const cache = new Map<string, MatchResult | null>();
-  const result = matchWord(chars, 0, reading, 0, kanjiByLiteral, cache);
+  const result = matchWord(chars, 0, reading, 0, kanjiByLiteral, new Map(), isPlain);
   if (!result) return "irregular";
   return classifyKinds(result.kinds);
 }

@@ -285,7 +285,6 @@ export interface DictMatch {
   givesWay: boolean;
   mayBeMeant: boolean;
   jlptLevel: number | null;
-  irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
   usage: Usage | null;
   /** The same against another dictionary form, see `usageOfForm`. */
@@ -441,10 +440,7 @@ async function batchLookup(
   const entryKana = new Map<number, string[]>();
   const entryCommon = new Map<number, boolean>();
   const entryJlpt = new Map<number, number | null>();
-  const entryIrregular = new Map<number, boolean>();
   const entrySenses = new Map<number, { partOfSpeech: string[]; misc: string | null }[]>();
-
-  const IRREGULAR_TAGS = new Set(["ateji", "gikun", "iK", "ik"]);
 
   for (let i = 0; i < idList.length; i += BATCH_SIZE) {
     const batch = idList.slice(i, i + BATCH_SIZE);
@@ -488,12 +484,12 @@ async function batchLookup(
         `SELECT entry_id, part_of_speech, misc FROM senses WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
-      dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null; common: number }>(
-        `SELECT entry_id, text, tags, common FROM kanji WHERE entry_id IN (${ph}) ORDER BY rowid`,
+      dictDb.getAllAsync<{ entry_id: number; text: string; common: number }>(
+        `SELECT entry_id, text, common FROM kanji WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
-      dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null }>(
-        `SELECT entry_id, text, tags FROM kana WHERE entry_id IN (${ph}) ORDER BY rowid`,
+      dictDb.getAllAsync<{ entry_id: number; text: string }>(
+        `SELECT entry_id, text FROM kana WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
       entryRowsPromise,
@@ -514,28 +510,10 @@ async function batchLookup(
       if (!entryKanji.has(r.entry_id)) entryKanji.set(r.entry_id, []);
       entryKanji.get(r.entry_id)!.push(r.text);
       if (r.common) commonForms.add(`${r.entry_id}\u0000${r.text}`);
-      // Check for irregular reading tags
-      if (r.tags) {
-        try {
-          const tags: string[] = JSON.parse(r.tags);
-          if (tags.some((t) => IRREGULAR_TAGS.has(t))) {
-            entryIrregular.set(r.entry_id, true);
-          }
-        } catch {}
-      }
     }
     for (const r of kanaRows) {
       if (!entryKana.has(r.entry_id)) entryKana.set(r.entry_id, []);
       entryKana.get(r.entry_id)!.push(r.text);
-      // Check for irregular reading tags on kana too
-      if (r.tags) {
-        try {
-          const tags: string[] = JSON.parse(r.tags);
-          if (tags.some((t) => IRREGULAR_TAGS.has(t))) {
-            entryIrregular.set(r.entry_id, true);
-          }
-        } catch {}
-      }
     }
   }
 
@@ -597,7 +575,6 @@ async function batchLookup(
         givesWay: givesWayToForm(spelledAs(id), word),
         mayBeMeant: isSuffix(spelledAs(id)) || mayBeRareWord(word),
         jlptLevel: entryJlpt.get(id) ?? null,
-        irregularReading: entryIrregular.get(id) ?? false,
         usage,
         formUsage: usageOfForm(spelledAs(id), word),
         typeMask: typeMaskOf(id),
@@ -1402,7 +1379,6 @@ export async function resolveFuriganaBatch(
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
-      if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
     if (gaveWay?.mayBeMeant) {
@@ -1460,7 +1436,6 @@ export async function resolveFuriganaBatch(
       entry.readingPattern = classifyReaderReadingPattern({
         kanjiForm: inUse(entry.fullKanjiForm),
         kanaForm: entry.fullKanaForm,
-        irregularReading: entry.irregularReading,
         kanjiByLiteral,
       });
     }
@@ -1653,7 +1628,7 @@ function shouldShowFuriganaForSurface(
   const mixedLevelSet = buildEnabledWordLevels(settings.ruleLevels.matchMixedOnKun);
   const wordLevelMatches = matchesSelectedWordLevel(entry, wordLevelSet);
   const irregularMatches =
-    !!entry.irregularReading && matchesSelectedWordLevel(entry, irregularLevelSet);
+    entry.readingPattern === "irregular" && matchesSelectedWordLevel(entry, irregularLevelSet);
   const mostlyKunMatches =
     matchesSelectedWordLevel(entry, mostlyKunLevelSet) && entry.readingPattern === "mostly_kunyomi";
   const mostlyOnMatches =

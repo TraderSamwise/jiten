@@ -356,7 +356,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase A: Find entry IDs by kanji table search
    - Phase B: Batch fetch kanji forms, kana readings, common flags
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
-   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
+   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `readingPattern`.
 
 4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. Kana in front of them are left out too, お金 → かね over 金, by `withReading()`, which names them in `data-front`. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
@@ -366,32 +366,17 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Respects paragraph boundaries (never matches across `</p><p>`)
    - Applies three-tier word-level JLPT filtering (see below)
 
-#### Level filtering algorithm
+#### Which words get furigana
 
-When `kanjiSet.all` is true (user selected "All"), every matched word gets furigana. Otherwise the algorithm uses three pieces of data — the kanji-level filter set, the word's `wordJlpt`, and the `irregularReading` flag — to decide per-word:
+`shouldShowFuriganaForSurface()` shows a word if one of these fits. Each row of the settings has levels of its own:
 
-**1. Kanji match + word-level suppression (Category B)**
+- **By kanji**: it has a kanji of these levels.
+- **By word**: the word itself is of these levels.
+- **Special readings**: a word of these levels that is not read as its kanji are elsewhere, 今日 (きょう) and 部屋 (へや).
+- Under "Advanced furigana": a word of these levels that is read mostly by kun-readings, mostly by on-readings, or by both.
+- Counters and names have switches of their own. With names off a name gets none, whatever fits.
 
-If any kanji in the surface matches the enabled kanji set, the word is a candidate. But if `wordJlpt` is easier (higher number) than all enabled levels, furigana is suppressed. Example: user enables N2, 綺麗 has N2 kanji but is N5 vocabulary — everyone knows this word, no furigana needed.
-
-**2. No kanji match + irregular reading (Category A)**
-
-If no kanji matches the filter but the word has `irregularReading: true` and its `wordJlpt` is in `enabledLevels`, furigana is shown. This catches jukujikun and non-standard readings where you can't sound out the word from the kanji. Example: 今朝 (けさ) — both kanji are N5 but the reading is unpredictable.
-
-**3. No kanji match + standard reading (Category C)**
-
-If no kanji matches and the reading is standard (derivable from on/kun readings), no furigana. The word may be hard vocabulary but you can read the kanji. Example: 世話 (せわ) — N5 kanji, standard reading, furigana wouldn't help.
-
-**Fallback**: If `wordJlpt` is null (no JLPT data), the word falls back to kanji-level filtering only (show if any kanji matches, skip otherwise).
-
-#### Partial level example
-
-With only N3 enabled:
-
-- 反省会 (反=N5, 省=N3, 会=N5) — 省 matches N3 → shows furigana (whole word gets はんせいかい)
-- 今朝 (今=N5, 朝=N5, word=N3, irregular) — no kanji match but irregular + N3 word → shows furigana
-- 世話 (世=N5, 話=N5, word=N3, standard) — no kanji match, standard reading → no furigana
-- 綺麗 (綺=N2, 麗=N2, word=N5) with N2 enabled — kanji match but word is N5 (easier) → no furigana
+"Other" is a kanji or word without a JLPT level. The last two rows ask `classifyReaderReadingPattern()` (`packages/japanese-reader-core`), which splits the reading among the readings of the kanji. It knows voiced sounds (しんぱい), doubled ones (きって), the stems of verbs (うけつけ) and 々. A reading that cannot be split is special, and so are some that only seem to split (一人, 友達).
 
 ### Dictionary lookup in reader
 
