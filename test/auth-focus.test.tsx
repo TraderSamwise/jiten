@@ -6,7 +6,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle } from "./real-pages";
 
-const WRONG = { errors: [{ code: "form_password_incorrect", longMessage: "Wrong password." }] };
+const WRONG = { errors: [{ code: "user_locked", longMessage: "Your account is locked." }] };
 const clerk = {
   refusal: null as unknown,
   refused: "",
@@ -91,7 +91,7 @@ describe("after an error", () => {
     expect(focused()).toBe(null);
     clerk.refusal = WRONG;
     await press(submit);
-    expect(told.mock.calls).toEqual([["Wrong password."]]);
+    expect(told.mock.calls).toEqual([["Your account is locked."]]);
     expect(focused()).toBe(submit);
     const letGo = vi.fn();
     field("Password").addEventListener("blur", letGo);
@@ -119,7 +119,7 @@ describe("after an error", () => {
     fireEvent.click(button("Sign In"));
     field("Email").focus();
     await settle(40);
-    expect(told).toHaveBeenLastCalledWith("Wrong password.");
+    expect(told).toHaveBeenLastCalledWith("Your account is locked.");
     expect(focused()).toBe("Email");
   });
 });
