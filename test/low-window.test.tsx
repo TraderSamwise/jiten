@@ -25,8 +25,8 @@ import StudyScreen from "@/app/(tabs)/lists/study";
 import { useListsStore } from "@/stores/lists";
 import { createInitialState } from "@/lib/connect-game/engine";
 
-const windowOf = (width: number) =>
-  vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+const windowOf = (width: number, fontScale = 1) =>
+  vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale });
 
 let userDb: UserDb;
 beforeEach(async () => {
@@ -63,20 +63,24 @@ describe("a flashcard", () => {
     await openPage(<StudyScreen />, { listId: "l" });
     await layOutCard(223);
     // On its front three, and on its back what fits above the answer.
-    expect(linesOfMeaning()).toEqual(expect.arrayContaining([3, 5]));
+    expect(linesOfMeaning()).toEqual(expect.arrayContaining([3, 6]));
   });
 
   it.each([
     ["a phone", 375, 400, 4],
     ["a low window", 600, 190, 3],
     ["an iPad", 820, 400, 12],
+    ["an iPad with larger text", 820, 400, 8, 1.35],
     ["an iPad's keyboard", 1180, 220, 4],
-  ])("has as many lines of a meaning as fit on %s", async (_, width, height, lines) => {
-    windowOf(width);
-    await openPage(<StudyScreen />, { listId: "l" });
-    await layOutCard(height);
-    expect(linesOfMeaning()).toContain(lines);
-  });
+  ])(
+    "has as many lines of a meaning as fit on %s",
+    async (_, width, height, lines, fontScale = 1) => {
+      windowOf(width, fontScale);
+      await openPage(<StudyScreen />, { listId: "l" });
+      await layOutCard(height);
+      expect(linesOfMeaning()).toContain(lines);
+    },
+  );
 });
 
 describe("a typed card makes room for the keyboard", () => {

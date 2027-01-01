@@ -169,10 +169,12 @@ async function isInReach(label) {
   for (let turn = 0; turn < 10; turn++) {
     await page.waitForTimeout(150);
     const isSeen = await button.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-      const isInside = box.top >= 0 && box.bottom <= innerHeight;
-      return isInside && el.contains(document.elementFromPoint(x, y));
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const isInside = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+      // Within its round corners.
+      const points = [left + 6, right - 6].flatMap((x) => [top + 6, bottom - 6].map((y) => [x, y]));
+      points.push([(left + right) / 2, (top + bottom) / 2]);
+      return isInside && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
     });
     if (isSeen) return true;
     await page.mouse.wheel(0, 80);

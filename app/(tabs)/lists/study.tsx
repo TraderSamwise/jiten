@@ -13,7 +13,12 @@ import {
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { COLUMN_WIDTHS, useContainerWidth, useIsTablet } from "@/lib/use-container-width";
+import {
+  COLUMN_WIDTHS,
+  useContainerWidth,
+  useIsTablet,
+  remOfClasses,
+} from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -908,9 +913,15 @@ const StudyCardView = React.memo(
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
-      const faces = [...renderableBackFront, ...renderableBack];
-      const isLower = height < CARD_HEIGHT;
-      const lines = linesOfMeaning({ faces, height, fontScale, isLower, isTablet });
+      const lines = linesOfMeaning({
+        question: renderableBackFront,
+        answer: renderableBack,
+        height,
+        isLower: height < CARD_HEIGHT,
+        fontScale,
+        rem: remOfClasses(),
+        isTablet,
+      });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
