@@ -64,6 +64,21 @@ function cutOff(): Client {
   });
 }
 
+/** Syncs each of them twice more, and returns how often one sent a book, and the cloud's versions. */
+async function syncOnceSettled(...dbs: Db[]) {
+  const version = server.prepare("SELECT value FROM sync_meta WHERE key = 'push_version'").pluck();
+  const before = version.get();
+  const turso = connect(server);
+  let books = 0;
+  const counting = Object.assign(Object.create(turso), {
+    migrate: (statements: Parameters<Client["migrate"]>[0]) => {
+      books += statements.filter((one) => /INTO books /.test(JSON.stringify(one))).length;
+      return turso.migrate(statements);
+    },
+  });
+  for (const db of [...dbs, ...dbs]) expect(await syncOn(db, counting)).toMatchObject({ ok: true });
+  return { books, versions: Number(version.get()) - Number(before) };
+}
 /** One that takes the next push, and whose answer to it never comes. */
 function unheard(): Client {
   const turso = connect(server);
@@ -325,8 +340,9 @@ describe("a letter size", () => {
     });
     expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
     expect(hasPulled).toBe(true);
-    await syncAll(tablet, phone, tablet, phone);
+    await syncAll(tablet, phone);
     await expectAll({ place: 0, size: 25 }, phone, tablet);
+    expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
   });
 
   it("gives way though a page was read just when the book was being dated for it", async () => {
@@ -347,6 +363,15 @@ describe("a letter size", () => {
     await choose(phone, 25);
     await syncAll(phone, tablet, phone);
     await expectAll({ place: 5, size: 25 }, phone, tablet);
+    expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
+  });
+
+  it("comes to rest if nobody chose another one meanwhile", async () => {
+    await choose(tablet, 24);
+    await arrivesLate();
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 24 }, phone, tablet);
+    expect(await syncOnceSettled(tablet, phone)).toEqual({ books: 0, versions: 0 });
   });
 
   it("is sent if it was chosen after such an upload", async () => {
