@@ -627,8 +627,10 @@ describe("the list page", () => {
     await h.userDb.runAsync("UPDATE list_entries SET entry_id = 9 WHERE entry_id = 3");
     h.lastSyncAt = later();
     page.rerender(<ListDetailScreen />);
-    await waitFor(() => expect(words()).toHaveLength(5));
-    expect(screen.queryByText(/not in the dictionary/)).toBeNull();
+    await waitFor(() => {
+      expect(words()).toHaveLength(5);
+      expect(screen.queryByText(/not in the dictionary/)).toBeNull();
+    });
   });
 
   it("keeps the rows that were loading as the full dictionary came", async () => {
