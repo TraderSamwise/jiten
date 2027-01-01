@@ -880,6 +880,7 @@ interface Waiting {
 }
 
 const RECOVERED = "Recovered list";
+const isRecovered = (name: unknown) => new RegExp(`^${RECOVERED}( \\d+)?$`).test(String(name));
 
 /**
  * Lists for the words that name one which neither the file nor this device has, as the backup of a
@@ -888,6 +889,8 @@ const RECOVERED = "Recovered list";
  * those of the course are made anyway, and temporary ones are not missed.
  */
 async function findLostLists(db: WrappedUserDb, tables: Record<string, any[]>): Promise<any[]> {
+  // Spoilt, which is reported as for any table.
+  if (tables.lists && !Array.isArray(tables.lists)) return [];
   const rowsOf = (table: string) =>
     (Array.isArray(tables[table]) ? tables[table] : []).filter(isRow) as Record<string, any>[];
   const here = await db.getAllAsync<{ id: string; name: string }>("SELECT id, name FROM lists");
@@ -934,6 +937,14 @@ async function restoreTables(
   };
   const lost = await findLostLists(db, fromFile);
   result.recoveredLists = lost.map(({ name }) => name);
+  const madeNow = new Set(lost.map(({ id }) => id));
+  const madeBefore = new Map(
+    (
+      await db.getAllAsync<{ id: string; name: string; study_position: number }>(
+        "SELECT id, name, study_position FROM lists",
+      )
+    ).flatMap((list) => (isRecovered(list.name) ? [[list.id, list]] : [])),
+  );
   const tables =
     lost.length > 0 ? { ...fromFile, lists: [...(fromFile.lists ?? []), ...lost] } : fromFile;
   let processedRows = 0;
@@ -1038,6 +1049,16 @@ async function restoreTables(
         // visit. That does not happen for a deletion from a file, so it is not taken over.
         if (tableName === "lists" && row.is_default && row.deleted_at != null && local)
           return "keep";
+        if (tableName === "lists") {
+          // Not dated as restored now, or it would win over the real one.
+          if (madeNow.has(row[pk])) return row;
+          // The file has the real one. It replaces what an earlier restore made, used or not.
+          const made = madeBefore.get(row[pk]);
+          if (made && row.deleted_at == null && !isRecovered(row.name)) {
+            const study_position = Math.max(made.study_position, Number(row.study_position) || 0);
+            return { ...row, study_position, updated_at: now, deleted_at: null };
+          }
+        }
         return version ? resolveRow(row, local, synced.justNow ? now : null) : row;
       };
 
