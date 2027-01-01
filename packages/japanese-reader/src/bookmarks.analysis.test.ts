@@ -11,7 +11,14 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, hasDictDb } from "../../../test/dictionary-db";
-import { analyseHtmlForBookmarks, matchAnalysedBookmarks, matchBookmarksInHtml } from "./bookmarks";
+import {
+  analyseHtmlForBookmarks,
+  analysePage,
+  matchAnalysedBookmarks,
+  matchBookmarksInHtml,
+  matchPage,
+  type BookmarkPlacements,
+} from "./bookmarks";
 
 const db = hasDictDb ? new Database(DICT_DB_PATH, { readonly: true }) : null;
 afterAll(() => db?.close());
@@ -84,5 +91,56 @@ describe.skipIf(!hasDictDb)("analysis and match", () => {
     const match = matchAnalysedBookmarks(analysis, { version: "a", hasEntryId: () => true });
     expect(match.provenance.size).toBe(0);
     expect(match.placements).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasDictDb)("a page that text comes to, and goes from", () => {
+  const all = { version: "all", hasEntryId: () => true };
+  const byRun = (placements: BookmarkPlacements[]) =>
+    [...placements].sort((a, b) => (a.run < b.run ? -1 : 1));
+  /** The marks after each of these pages, and that they are those of a page that is read afresh. */
+  async function marksOn(pages: string[]) {
+    const counting = countingDb();
+    let page = await analysePage(counting.db, "");
+    const asked: number[] = [];
+    let marks: BookmarkPlacements[] = [];
+    for (const html of pages) {
+      const before = counting.queries;
+      page = await analysePage(counting.db, html, page);
+      asked.push(counting.queries - before);
+      marks = byRun(matchPage(page, all));
+      const fresh = await matchBookmarksInHtml(countingDb().db, html, all);
+      expect(marks, html).toEqual(byRun(fresh.placements));
+    }
+    const words = marks.flatMap(({ run, spans }) =>
+      spans.map(([start, length]) => run.slice(start, start + length)),
+    );
+    return { asked, words };
+  }
+
+  it("asks the dictionary about what is new, and about nothing as text goes", async () => {
+    const more = "<p>毎朝ウォーキングに励む。</p><p>公園で犬が走る。</p>";
+    const { asked } = await marksOn([HTML, HTML + more, more, HTML + more]);
+    expect(asked[0]).toBeGreaterThan(0);
+    expect(asked[1]).toBeGreaterThan(0);
+    expect(asked[2]).toBe(0);
+    // What was gone is asked for again.
+    expect(asked[3]).toBeGreaterThan(0);
+  });
+
+  it("finds a word whose second half comes later", async () => {
+    const { words } = await marksOn(["明日は飛行<br />", "明日は飛行<br />機で帰る。"]);
+    expect(words).toContain("飛行機");
+    expect(words).not.toContain("飛行");
+  });
+
+  it.each([
+    ["its reading", "<p>「主人。」</p>", "<p>「<ruby>主人<rt>あるじ</rt></ruby>。」</p>"],
+    ["what is in front of it", "<p>「減した。」</p>", "<p>１０％減した。</p>"],
+    ["what is behind it", "<p>今日は。</p>", "<p>今日は、犬がいる。</p>"],
+  ])("looks again at text that stands elsewhere too, for %s", async (_, one, other) => {
+    const { asked } = await marksOn([one, one + other, other, one]);
+    expect(asked[1]).toBeGreaterThan(0);
+    await marksOn([other, other + one, one]);
   });
 });
