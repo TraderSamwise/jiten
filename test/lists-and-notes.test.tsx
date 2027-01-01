@@ -235,6 +235,7 @@ vi.mock("@/db/search", () => ({
     await h.lookup;
     return ids.filter((id) => id !== db.missing).map((id) => ({ id }));
   },
+  hasAllEntries: async () => true,
   countMissing: async (db: { missing: number }, rows: { entry_id: number }[]) =>
     rows.filter((row) => row.entry_id === db.missing).length,
   // Finds every word of the list but the last, unless a test says which.

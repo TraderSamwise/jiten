@@ -37,6 +37,7 @@ import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
 import { countMissing, getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -75,6 +76,26 @@ const countRows = (rows: ListEntryRow[]) => ({
 });
 
 /** Resolve a page of ListEntryRows into full ListItems */
+/** That a list has words of which its page shows nothing. Most come with the full dictionary. */
+function MissingWords({ count }: { count: number }) {
+  const small = useSmallDictionary();
+  const [words, are] = [`${countOf(count, "word")} of this list`, count === 1 ? "is" : "are"];
+  return (
+    <View className="mt-2">
+      <Text className="text-xs text-muted-foreground">
+        {small
+          ? `${words} ${are} not shown yet. ${small.text}`
+          : `${words} ${are} not in the dictionary, and ${are} not shown.`}
+      </Text>
+      {small?.action && (
+        <Pressable onPress={small.action.onPress} className="self-start py-1">
+          <Text className="text-xs font-medium text-primary">{small.action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<ListItem[]> {
   const wordEntryIds: number[] = [];
   const kanjiLiterals: string[] = [];
@@ -855,13 +876,7 @@ function ListDetailScreen() {
                 autoCorrect={false}
                 autoCapitalize="none"
               />
-              {missingCount > 0 && (
-                <Text className="mt-2 text-xs text-muted-foreground">
-                  {missingCount === 1
-                    ? "1 word of this list is not in the dictionary, and is not shown."
-                    : `${missingCount} words of this list are not in the dictionary, and are not shown.`}
-                </Text>
-              )}
+              {missingCount > 0 && <MissingWords count={missingCount} />}
               {JLPT_LIST_IDS.includes(id) && (
                 <Text className="mt-2 text-xs text-muted-foreground">
                   Levels are a guide and can change with the dictionary. Your list keeps its words.

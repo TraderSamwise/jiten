@@ -13,7 +13,14 @@ vi.mock("react-native", () => ({
 }));
 vi.stubGlobal("React", React);
 
-import { generateReaderHtml, type ReaderOptions } from "@tradersamwise/jiten-reader-core";
+import {
+  bookTextToHtml,
+  generateReaderHtml,
+  parseStoredBook,
+  type ReaderOptions,
+  type TextFormat,
+  webPageFileToText,
+} from "@tradersamwise/jiten-reader-core";
 import vercel from "@/vercel.json";
 
 const { ReaderView } = await import("../packages/japanese-reader/src/reader-view.web");
@@ -184,5 +191,67 @@ describe("the website's content policy", () => {
 
   it("allows no other script within a page", () => {
     expect(scripts).not.toContain("'unsafe-inline'");
+  });
+});
+
+describe("the text of a web page that someone imports", () => {
+  // No digits, which a book has in the width of its other characters.
+  const ATTACK = "img src=x onerror=window.hacked=true";
+  const letters = `<${ATTACK}>`;
+  /** As a page writes the letters of a tag. */
+  const WAYS = [
+    `&lt;${ATTACK}&gt;`,
+    `&#60;${ATTACK}&#62;`,
+    `&#x3c;${ATTACK}&#x3E;`,
+    `&l<b></b>t;${ATTACK}&gt;`,
+    `&lt;<b>${ATTACK}</b>&gt;`,
+  ];
+  const asBook = (body: string) => {
+    const text = webPageFileToText(`<!doctype html><html><body>${body}</body></html>`);
+    const { rawText, format } = parseStoredBook("import", text);
+    return bookTextToHtml(rawText, format as TextFormat);
+  };
+  /** The page with the book in it, and the names of all elements of the book. */
+  const open = (body: string, asGiven: (html: string) => string) => {
+    const { window } = load(asGiven(pageOf({}, asBook(body))));
+    const page = window.document.getElementById("page")!;
+    const names = [...page.querySelectorAll("*")].map((each) => each.localName);
+    return { window, page, names: new Set(names) };
+  };
+
+  describe.each(PLACES)("on %s", (_, asGiven) => {
+    it.each(WAYS)("shows %s as letters", (written) => {
+      for (const [body, shown] of [
+        [`<p>駅${written}の戸</p>`, `駅${letters}の戸`],
+        [`<p>駅《${written}》の戸</p>`, null],
+        [`<p>｜${written}《えき》の戸</p>`, null],
+        [`<p><ruby>${written}<rt>えき</rt></ruby>の戸</p>`, null],
+        [`<p><ruby>駅<rt>${written}</rt></ruby>の戸</p>`, null],
+        [`<p>※［＃「${written}」、第3水準1-14-88］と［＃${written}（fig.png）入る］の戸</p>`, null],
+      ] as const) {
+        const { window, page, names } = open(body, asGiven);
+        expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined();
+        for (const name of names) expect(["p", "ruby", "rt", "span"]).toContain(name);
+        for (const each of page.querySelectorAll("*"))
+          for (const { name } of each.attributes) expect(name).not.toMatch(/^(on|src|href)/);
+        expect(page.textContent).toContain("の戸");
+        if (shown) expect(page.textContent).toContain(shown);
+      }
+    });
+
+    it("leaves what a page has written twice as it is shown there", () => {
+      const { page, names } = open("<p>&amp;lt;script&amp;gt;と&amp;#60;b&gt;</p>", asGiven);
+      expect(page.textContent).toBe("&lt;script&gt;と&#６０;b>");
+      expect([...names]).toEqual(["p"]);
+    });
+
+    it("has no script of the page", () => {
+      const { window, names } = open(
+        "<p>一</p><script>window.hacked = true</script><scr<script></script>ipt>window.hacked = true</scr</script>ipt>",
+        asGiven,
+      );
+      expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined();
+      expect([...names]).toEqual(["p"]);
+    });
   });
 });
