@@ -2392,7 +2392,7 @@ const COUNT_GOES_ON = /^(?:円[高安]|世紀末|\p{Script=Han}{2}(?:[えけげ�
 
 /** 何足止めてるの, 何位牌 and 何段々, but not 何問答えた and 何段目. No count of these counters was checked, so any word will do. */
 function beginsLongerWord(text: string, furiganaMap: ReadonlyMap<string, FuriganaEntry>): boolean {
-  if (!/^(?!問答え).(?![目中頃敷建分以前後])[々\u4e00-\u9fff]/.test(text)) return false;
+  if (!/^(?!問答え).(?![目中頃敷建分以前後差])[々\u4e00-\u9fff]/.test(text)) return false;
   return [2, 3, 4, 5].some((length) => {
     const word = furiganaMap.get(text.slice(0, length));
     return text.length >= length && !!word && !word.isName;
@@ -2405,7 +2405,7 @@ function readingOfWhat(
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
-  if (POWER_OF_TEN.test(behind)) return "なん";
+  if (POWER_OF_TEN.test(behind) || behind.startsWith("段階")) return "なん";
   const counter = counterBehindWhat(behind);
   if (!counter) return null;
   if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;

@@ -31,7 +31,7 @@ describe("a counter alone", () => {
     ["第一", "話", "を見る", "わ"],
     ["10、20", "等", "の", null],
     ["PS5", "等", "の", null],
-    ["iPhone14", "色", "は", null],
+    ["LED2", "基", "の", "き"],
     ["五万", "位", "かな", null],
     ["三", "家", "に", null],
     ["12", "話", "すべて", "わ"],
@@ -44,6 +44,8 @@ describe("a counter alone", () => {
   it("何 and 数 know which counters follow", () => {
     expect(counterBehindWhat("便ありますか")).toBe("便");
     expect(counterBehindWhat("話見ました")).toBe("話");
+    for (const behind of ["曲がありますか", "泊まで", "品が並ぶ", "箱入りますか"])
+      expect(counterBehindWhat(behind)).toBe(behind[0]);
     for (const behind of [
       "話してるの",
       "色が好き",
@@ -53,6 +55,9 @@ describe("a counter alone", () => {
       "巻いてるの",
       "位置",
       "頭に来てるの",
+      "曲がってるの",
+      "間に合わないの",
+      "弾きますか",
     ])
       expect(counterBehindWhat(behind)).toBeNull();
     expect(numberBeforeCounter("数", "軒の店")).toBe("すう");
@@ -88,6 +93,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "八[はち]畳[じょう]の部屋[へや]",
     "二人[ふたり]とも何[なに]話[はな]してるの？",
     "何[なに]足止[あしど]めてるの。",
+    "何[なん]段階[だんかい]ですか。",
     "何[なん]畳[じょう]の部屋[へや]ですか。",
     "被害[ひがい]は数[すう]億[おく]円[えん]だ。",
   ])("the page reads %s", async (page) => {

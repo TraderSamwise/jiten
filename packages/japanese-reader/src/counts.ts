@@ -101,21 +101,20 @@ const NOT_BY_ITSELF: Record<string, RegExp> = {
   色: /幾\|/,
   条: /幾\|/,
   石: /[^十百千万]\|/,
-  等: /(?:(?![第勲二三四五六七八九十百])[\u4e00-\u9fff].|[、，・][0-9０-９一二三四五六七八九十百]+)\|/,
+  等: /(?:(?![第勲二三四五六七八九十百])[\u4e00-\u9fff].|[、，・A-Za-zＡ-Ｚａ-ｚ][0-9０-９一二三四五六七八九十百]+)\|/,
 };
 /** 世界一足が速い, 万一家が燃えたら and 安全第一床に注意: the 一 is of the word in front. */
 const WORD_IN_ONE =
   /(?:(?<![0-9０-９〇一二三四五六七八九十百千何数])万|唯|世界|日本|統|均|単|随|画|純|択)一$/;
-/** iPhone14色 and PS5等: the number is of a name. */
-const NUMBER_IN_NAME = /[A-Za-zＡ-Ｚａ-ｚ][0-9０-９]+$/;
-const AFTER_FIRST = /第一\|[足床音首頭城色国]/;
+const AFTER_FIRST = /第一\|[足床音頭城色国]/;
 /** Counters whose usual reading is right as it is, and that 何 なん and 数 すう stand before. */
 const AS_USUAL = "便曲箱段泊章字桁票件里尺寸艘隻輛騎丁頁";
 /** No count: 何足りない, 何巻いてるの, 何位置, 何段取り, 何頭に来てるの and 何首突っ込んでるの. */
 const NO_COUNTER_BUT = new RegExp(
-  "^(?:足(?:[りるしすせさっ引]|を引)|巻[いくきけっ]|曲[げがりるっ]|畳[んむみめ]|泊[まめっ]|問[いうえっ題]|頭(?:に[来き入]|痛)|尾け|基に|話が違|" +
-    "首(?:[突振都相輪]|かし)|体[操験育重力調格型]|羽織|位置|件名|戸[惑締]|段[取ボ落差階]|品[定質が]|床[掃屋]|里帰|丁寧|字幕|" +
-    "箱[入詰]|便[利所箋秘]|章[魚]|音[楽声色]|弾[いくけむ]|国[民語家際]|型[番通]|節[約電]|片[付方手]|城[下跡])",
+  "^(?:足(?:[りるしすせさっ引]|を引)|巻[いくきけっ]|曲(?:が[りるっられろ]|[げるっ])|畳[んむみめ]|泊(?:ま(?!で)|[めっ])|問[いうえっ題]|" +
+    "頭(?:に[来き入]|痛)|尾け|基[にづ]|話が違|首(?:[突振都相輪]|かし|にな)|体[操験育重力調格型]|羽[織目]|位置|件名|戸[惑締]|" +
+    "段[取ボ落差]|品(?:[定質]|が[なよ])|床[掃屋]|里帰|丁寧|字幕|便[利所箋秘]|章魚|音[楽声色]|弾[いくけむきこっ]|間(?:に合|違)|" +
+    "国[民語家際]|型[番通]|節[約電]|片[付方手]|城[下跡]|条[件約文例]|石[碑像])",
 );
 
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
@@ -228,8 +227,7 @@ export function counterBehindNumber(
   if (!isOfNumber(before.slice(-1))) return null;
   if (COUNTERS[surface]) return COUNTERS[surface];
   const place = `${before}|${surface}`;
-  if (WORD_IN_ONE.test(before) || NUMBER_IN_NAME.test(before) || AFTER_FIRST.test(place))
-    return null;
+  if (WORD_IN_ONE.test(before) || AFTER_FIRST.test(place)) return null;
   if (NOT_BY_ITSELF[surface]?.test(`${before}|${behind}`)) return null;
   if (/[何数數]$/.test(before) && NO_COUNTER_BUT.test(surface + behind)) return null;
   return BY_ITSELF[surface] ?? null;

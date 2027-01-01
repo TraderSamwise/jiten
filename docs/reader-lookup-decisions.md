@@ -1149,17 +1149,18 @@ and the books. No count of theirs is put together, as none was checked: 三軒 i
 
 - **何 is なん and 数 すう** before most of them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. 何 stays なに in 何色, 何国, 何語, 何町 and 何等, before a longer word, 何位牌, and before
   what is no counter there, 何足りない, 何話した, 何首突っ込んでるの (`NO_COUNTER_BUT`).
-- **The 一 of a word is no number**, 世界一足が速い, 万一話がこじれたら and 安全第一床に注意, nor is a number in a name, PS5等, or in another line, cell or note, 二<br>話は.
+- **The 一 of a word is no number**, 世界一足が速い, 万一話がこじれたら and 安全第一床に注意, nor is one in another line, cell or note, 二<br>話は. PS5等 is など.
 - **社 behind a letter or katakana** is しゃ, Ａ社 and ボーイング社.
 - **Not** 五分の一位, 五万位 くらい, 幾条 いくすじ, 統一等 and 三石, where 三百石 is こく.
 - **Left out** are 輪, 刀 and 夫, which mostly stand in names there, お三輪 and 三刀屋, 家, which is いえ today, and 対, which is たい in ３対１.
 
-In the 26,306 lines with such a kanji behind a number 1,076 places changed, 243 of them in Tatoeba. A reader who did not know the answers judged 100 places: of 70 that changed 69 are right and one is not, 二十五位であった for about 25 years. Of 200
-sentences written for it, a quarter of them notices, web pages and mails, 168 were right and 188 are, and none was lost. Neither had what a review then found, 世界一足が速い, 何足りない and a number in
-the line above: the rules above are of it. A tap answers the same but for 国 and 型, which have no entry read so.
+In the 26,306 lines with such a kanji behind a number 1,076 places changed, 243 of them in Tatoeba. A reader who did not know the answers judged 100 places: of 70 that changed 69 are right
+and one is not, 二十五位であった for about 25 years. That was before the rules of the review. Of 200 sentences written for it, a quarter of them notices, web pages and mails, 168 were right and 188
+are, and none was lost. Neither had what a review then found, 世界一足が速い, 何足りない and a number in the line above: the rules above are of it. A tap answers the same but for 国 and 型, which have no
+entry read so, and as before says すう for 数 in 数足りない and 一足 in 世界一足が速い.
 
 **Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
-何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの.
+何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
 
 **Still wrong:** 4大会 is よんだい and かい, 2部屋 にぶ and や, and 何時ごろ いつごろ.
 
