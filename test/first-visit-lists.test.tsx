@@ -340,10 +340,13 @@ it.each([
   closePage();
   const place = () =>
     userDb.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [BUILT_IN]);
-  await userDb.runAsync("UPDATE lists SET study_position = 3");
+  await userDb.runAsync("UPDATE lists SET study_position = 2");
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
   const told = vi.spyOn(window, "alert").mockImplementation(() => {});
+  // It is told again only some minutes later.
+  const clock = Date.now;
+  vi.spyOn(Date, "now").mockImplementation(() => clock() + count * 600_000);
   if (count === 3) await userDb.runAsync("DELETE FROM list_entries WHERE position = 3");
   await userDb.runAsync(
     `CREATE TRIGGER full BEFORE INSERT ON ${table}
@@ -357,7 +360,7 @@ it.each([
   closePage();
   await openPage(<StudyScreen />, { listId: BUILT_IN });
   await settle(200);
-  expect(await place()).toEqual({ study_position: 3 });
+  expect(await place()).toEqual({ study_position: 2 });
   closePage();
   await openPage(<ListsScreen />);
   await settle(100);

@@ -292,7 +292,8 @@ describe("a restored backup", () => {
     await study(other, "add_order");
     const [next] = await ask(other, 1);
     await deleteSelectedData(other, null, new Set(["lists"]));
-    await importBackup(other, file);
+    const { totalRows } = await importBackup(other, file);
+    expect(totalRows).toBeGreaterThan(191);
     expect((await ask(other, 1))[0].id).toBe(next.id);
     expect(await wordsOf(other)).toHaveLength(191);
   });

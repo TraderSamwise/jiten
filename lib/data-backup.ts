@@ -949,10 +949,10 @@ async function restoreTables(
           );
           written++;
           // Its words went with it, and its place counts also those that the file lacks.
-          if (tableName === "lists" && row.is_default)
-            await db.runAsync("UPDATE list_entries SET deleted_at = NULL WHERE list_id = ?", [
-              row[pk],
-            ]);
+          if (tableName === "lists" && row.is_default) {
+            const words = "UPDATE list_entries SET deleted_at = NULL WHERE list_id = ?";
+            written += (await db.runAsync(words, [row[pk]])).changes;
+          }
         } else {
           kept++;
         }
@@ -1089,10 +1089,8 @@ async function restoreTables(
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
-        if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id)) {
-          kept++;
+        if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id))
           continue;
-        }
         if (cards && !cards.has(row.card_id)) {
           rowErrors.push(`No card for review ${row.id}`);
           continue;
