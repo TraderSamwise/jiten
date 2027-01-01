@@ -348,10 +348,10 @@ describe("searchDictionary on conjugated words", () => {
       add(2200001, "動", "どう", ["n"]);
       add(2200002, "動かす", "うごかす", ["v5s"]);
       expect(await shown("動か")).toEqual({ firstWord: undefined, words: ["動かす"] });
-      add(2200003, "手", "て", ["n"]);
-      add(2200004, "手がない", "てがない", ["exp", "adj-i"]);
-      add(2200005, "手が込む", "てがこむ", ["v5m"]);
-      expect(await shown("手が")).toMatchObject({ firstWord: "手" });
+      add(2200003, "背", "せ", ["n"]);
+      add(2200004, "背がたかい", "せがたかい", ["exp", "adj-i"]);
+      add(2200005, "背が伸びる", "せがのびる", ["v1"]);
+      expect(await shown("背が")).toMatchObject({ firstWord: "背" });
     });
 
     test("gives no first word if that is all of the text", async () => {
@@ -1129,6 +1129,84 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
 
   test.each(["looked", "looking"])("%s is the verb before the noun", async (query) => {
     expect(await search(query)).toEqual(["見る", "一見"]);
+  });
+
+  describe("with easy words", () => {
+    /** Each sense is given as its meanings with "; " between them. */
+    const add = (id: number, kanji: string, level: number, pos: string, ...senses: string[]) => {
+      const kana = { kana: `さ${id}`, romaji: `sa${id}` };
+      addWord(raw, id, { kanji, ...kana, pos: pos.split(" "), glosses: senses, level });
+      for (const sense of senses) {
+        const glosses = sense.split("; ").map((text) => ({ lang: "eng", text }));
+        raw
+          .prepare("UPDATE senses SET glosses = ? WHERE entry_id = ? AND glosses LIKE ?")
+          .run(JSON.stringify(glosses), id, `%"${sense}"%`);
+      }
+    };
+
+    test.each([
+      [5, "賑やか"],
+      [4, "賑やか"],
+      [3, "込む"],
+    ])("crowded as a meaning of an adjective of level %i has %s first", async (level, first) => {
+      add(6100000, "込む", 4, "v5m", "to crowd");
+      add(6100001, "賑やか", level, "adj-na", "bustling; busy; crowded");
+      const words = await search("crowded");
+      expect(words[0]).toBe(first);
+      expect(words.sort()).toEqual(["込む", "賑やか"].sort());
+    });
+
+    test.each([
+      ["a noun", "n", ["congestion; crush; crowded"]],
+      ["an adjective in its second sense", "adj-na", ["bustling", "busy; crowded"]],
+    ])("crowded as a later meaning of %s stays behind", async (_, pos, senses) => {
+      add(6100000, "込む", 4, "v5m", "to crowd");
+      add(6100001, "混雑", 5, pos, ...senses);
+      expect(await search("crowded")).toEqual(["込む", "混雑"]);
+    });
+
+    test.each([
+      [5, ["靴", "シューズ"]],
+      [3, ["シューズ", "靴"]],
+    ])("a shoe of level %i stands with shoes of level 3 as %j", async (level, words) => {
+      add(6100000, "シューズ", 3, "n", "shoes");
+      add(6100001, "靴", level, "n", "shoe");
+      expect(await search("shoes")).toEqual(words);
+    });
+
+    test("an easier adjective passes no word that has the meaning itself first", async () => {
+      add(6100000, "意外", 3, "adj-na", "unexpected");
+      add(6100001, "急", 5, "adj-na", "sudden; unexpected");
+      expect(await search("unexpected")).toEqual(["意外", "急"]);
+    });
+
+    test("broken, a form that does not end in -ed or -ing, has its verb first", async () => {
+      add(6100000, "壊す", 4, "v5s", "to break");
+      add(6100001, "駄目", 5, "adj-na", "no good; broken");
+      expect(await search("broken")).toEqual(["壊す", "駄目"]);
+    });
+
+    test("no noun that only means one of them among others comes first", async () => {
+      add(6100000, "資源", 3, "n", "resources");
+      add(6100001, "仕方", 5, "n", "way; resource");
+      expect(await search("resources")).toEqual(["資源", "仕方"]);
+    });
+
+    test("no easier noun passes one that also means one of them", async () => {
+      add(6100000, "シューズ", 3, "n", "shoes", "shoe");
+      add(6100001, "靴", 5, "n", "shoe");
+      expect(await search("shoes")).toEqual(["シューズ", "靴"]);
+    });
+
+    test.each([
+      ["a verb", "v5r", "to good"],
+      ["an adjective", "adj-i", "good"],
+      ["a noun that is also an adjective", "adj-na n", "good"],
+    ])("%s is not the word for one of the goods", async (_, pos, sense) => {
+      add(6100000, "物資", 3, "n", "goods");
+      add(6100001, "良い", 5, pos, sense);
+      expect(await search("goods")).toEqual(["物資", "良い"]);
+    });
   });
 
   test("studied is as much a noun that する makes a verb of", async () => {

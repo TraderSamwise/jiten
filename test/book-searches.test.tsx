@@ -14,6 +14,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: ({ children }: Box) => <div>{children}</div>,
   ActivityIndicator: () => null,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@shopify/flash-list", () => ({
   FlashList: (list: any) => (

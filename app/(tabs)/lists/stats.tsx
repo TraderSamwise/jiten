@@ -49,6 +49,7 @@ import type { DictEntry } from "@/db/types";
 import type { WrappedUserDb } from "@/db/user-db";
 import { reasonOf } from "@/lib/reason-of";
 import { spellingOf } from "@/lib/word-spelling";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function formatDuration(ms: number): string {
   const totalSeconds = Math.round(ms / 1000);
@@ -76,6 +77,8 @@ function formatRelativeTime(iso: string, resetHour: number): string {
 }
 
 function StatsScreen() {
+  const side = useSidePadding("page");
+  const rowSide = useSidePadding("page", "px-4");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
   const goBack = useSafeGoBack("/lists");
@@ -262,7 +265,10 @@ function StatsScreen() {
 
       {/* Scope toggle */}
       {listId && (
-        <View className="flex-row mx-4 mt-3 rounded-lg border border-border overflow-hidden">
+        <View
+          className="flex-row mt-3 rounded-lg border border-border overflow-hidden"
+          style={{ marginHorizontal: rowSide }}
+        >
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
@@ -296,7 +302,12 @@ function StatsScreen() {
         <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
+          contentContainerStyle={{
+            paddingTop: 16,
+            paddingHorizontal: side,
+            paddingBottom: insets.bottom + 20,
+            gap: 16,
+          }}
         >
           {/* Today Summary — tappable to drill into today */}
           <Pressable onPress={() => setSelectedDay(todayStr)}>

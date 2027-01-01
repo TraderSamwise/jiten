@@ -9,7 +9,7 @@ import type { Bubble } from "@/lib/connect-game/types";
 type Props = { children?: React.ReactNode; className?: string };
 vi.mock("react-native", () => {
   const View = ({ children, className }: Props) => <div className={className}>{children}</div>;
-  return { View, Text: View, Platform: { OS: "web" } };
+  return { View, Text: View, Platform: { OS: "web" }, StyleSheet: {} };
 });
 vi.mock("react-native-reanimated", () => {
   const still = (value: unknown) => value;
@@ -46,4 +46,10 @@ it.each([
   expect([...tile.classList]).toEqual(
     expect.arrayContaining([ground, "border", "rounded-xl", "items-center", "justify-center"]),
   );
+});
+
+it("has a border of its own shape over its own, which a wrong swipe shows in red", () => {
+  render(<BubbleView bubble={WORD} fieldWidth={300} fieldHeight={300} now={1} invalidTick={1} />);
+  const over = screen.getByText("猫").parentElement!.nextElementSibling!.firstElementChild!;
+  expect([...over.classList]).toEqual(expect.arrayContaining(["border-red-500", "rounded-xl"]));
 });

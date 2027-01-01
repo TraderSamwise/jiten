@@ -17,6 +17,7 @@ import {
   type NovelSearch,
   type SyosetuNovel,
 } from "@/lib/syosetu-api";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface Found extends NovelSearch {
   query: string;
@@ -26,6 +27,8 @@ interface Found extends NovelSearch {
 let cached: Found | null = null;
 
 export default function BrowseSyosetuScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const params = useTextParams<{ q?: string }>();
   const initialQ = params.q ?? "";
@@ -107,7 +110,7 @@ export default function BrowseSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search novels..."
           accessibilityLabel="Search novels"
@@ -127,7 +130,7 @@ export default function BrowseSyosetuScreen() {
         data={found?.novels}
         keyExtractor={(item) => item.ncode}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         ListHeaderComponent={
           searching ? (
             <View className="items-center py-8">
