@@ -397,7 +397,7 @@ export function partAddedBy(sql: string): string | null {
 }
 
 /** Whether a step only makes queries faster. To make an index can need room, or fail on a damaged text. */
-export const isForSpeed = (sql: string) => /^\s*CREATE INDEX\b/i.test(sql);
+export const isForSpeed = (sql: string) => /^\s*(CREATE|DROP) INDEX\b/i.test(sql);
 
 // The repair of already-ratcheted intervals is deliberately NOT here. It is
 // keyed to an `app_flags` row rather than `PRAGMA user_version`, and the flag is
