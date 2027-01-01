@@ -268,6 +268,8 @@ afterEach(() => {
   cleanup();
   app._reset();
   vi.useRealTimers();
+  // They keep each call for good, and so every listener and box, and all pages of all tests.
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
