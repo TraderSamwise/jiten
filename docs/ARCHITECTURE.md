@@ -2241,7 +2241,7 @@ There are two types of dictionary updates:
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), and 32, which [says how common a word is](#jlpt-levels), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), 32, which [says how common a word is](#jlpt-levels), and 33, which [says how nouns are counted](#counters), are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2369,6 +2369,8 @@ The app downloads the mini DB first (blocking gate), then the full dictionary, t
 #### Counters
 
 `counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
+
+Which counters go with a noun is in the dictionary instead, in `noun_counters` from version 33 on: the word page shows them, the usual one first, and a counter page the nouns, if there are at least three. It is [noun-counters.csv](../data/README.md#counters-of-nouns-noun-counterscsv), put in by the step of that version, and a change there needs a new one. The names of the counters come from the extended data, so without it neither section is there. Nor is it with an older dictionary, for which there is no migration, or with the small one, which the full one soon replaces.
 
 #### Building extended data
 

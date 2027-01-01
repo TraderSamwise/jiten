@@ -306,6 +306,51 @@ published together.
 
 ---
 
+# Counters of nouns (`noun-counters.csv`)
+
+Which counters (助数詞) a noun is counted with: 犬 with 匹, ビール with 杯 and 本. 861 pairs for 742 nouns. Built into the
+table `noun_counters` of the dictionary, for the word pages and the counter pages.
+
+| Column       | Description                                                                   |
+| ------------ | ----------------------------------------------------------------------------- |
+| `jmdict_id`  | JMdict entry sequence ID of the noun                                          |
+| `noun`       | One of its spellings, for people                                              |
+| `counter_id` | `counter_id` in `counter_readings` of the extended data                       |
+| `counter`    | The counter as it is written there: 丁 is also 挺, and 編 is 篇               |
+| `place`      | 1 for the usual counter of the noun, 3 at most                                |
+| `source`     | Where the pair is found, `+` between several, or `by hand` if in none of them |
+
+## How it is made
+
+No source is good enough by itself, so they only gave the candidates, and every pair was read:
+
+| Source       | What was taken                                                                                                        | Pairs here |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `wikipedia`  | the list in the article [助数詞](https://ja.wikipedia.org/wiki/%E5%8A%A9%E6%95%B0%E8%A9%9E) of the Japanese Wikipedia | 65         |
+| `wiktionary` | the mark `count=` of the nouns in the English [Wiktionary](https://en.wiktionary.org/)                                | 143        |
+| `tatoeba`    | the noun beside a number with the counter, 本を三冊 or 三冊の本, in the sentences of [Tatoeba](https://tatoeba.org/)  | 242        |
+| `aozora`     | the same in 100 books of [Aozora Bunko](https://www.aozora.gr.jp/)                                                    | 106        |
+| `by hand`    | everyday nouns, five in six of them N5 to N3, for which none of these has the counter                                 | 442        |
+
+- **The sources err.** Of 174 pairs of Wiktionary six were wrong, such as コッペパン with 斤. Counting alone is worse:
+  a number stands beside many nouns that it does not count, as in 仕事は三人で.
+- **Only what a learner can copy.** Correct but rare pairs are left out, 駕籠 with 挺 and 魚 with 喉. 兎 with 羽 is in, behind
+  匹, since every learner is taught it.
+- **Two readers.** The second saw only the nouns, their meanings and the counters. Eight pairs on which the two differed
+  are out, such as 電車 with 両, which counts its cars, and six nouns have the order of the second. Both readers were
+  language models. **No native speaker has read the list.**
+- **つ is not in it**, and so neither is 部屋, for which no other counter here is usual.
+
+It reaches the app with a published dictionary only, by version 33.
+
+## License
+
+- **Wikipedia and Wiktionary**: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), by their contributors
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences by the contributors of [tatoeba.org](https://tatoeba.org)
+- **This list**: CC-BY-SA 4.0
+
+---
+
 # Name reading frequency (`name-frequency.tsv`)
 
 How often a Japanese name spelling is actually read a given way, as
