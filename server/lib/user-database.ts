@@ -111,7 +111,7 @@ async function limitSize(name: string): Promise<void> {
   }
 }
 
-/** Deletes the user's database, if there is one, and what is noted of it. Fails if either stays. */
+/** Deletes the user's database, if there is one, and the note of its size limit. Fails if either cannot be deleted. */
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
   const { status } = await askHost("DELETE", `/${name}`, [404]);
