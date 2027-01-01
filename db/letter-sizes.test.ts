@@ -7,7 +7,8 @@ import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { setBookSaved } from "@/lib/saved-books";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createTestDb } from "@/test/test-db";
+import { createNativeTestDb } from "@/test/native-user-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import { sync } from "./sync-engine";
 import { hasChangedSince, hasUnsentChanges, thisMoment } from "./unsent-changes";
@@ -236,6 +237,16 @@ describe("a letter size", () => {
     await expectAll({ place: hasRead ? 5 : 0, size: 26 }, phone, tablet);
   });
 
+  it("in such a backup is kept on a device that has the book already", async () => {
+    await choose(tablet, 26);
+    const { tables } = await attemptBackup(tablet);
+    await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    expect(await bookOn(phone)).toEqual({ place: 0, size: 26 });
+    tablet = await addDevice();
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
   it("is the same everywhere if a place with an older one arrives late", async () => {
     await readTo(tablet, 5);
     const real = connect(server);
@@ -325,6 +336,31 @@ describe("a letter size", () => {
     expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
     await syncAll(tablet, phone);
     await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("does not hold up a phone whose file cannot grow, which says no reason", async () => {
+    const raw = createMigratedDb();
+    const db = createNativeTestDb(raw);
+    await setDataOwner(db, "me");
+    await db.runAsync("INSERT INTO sync_meta VALUES ('unsent_changes_queued', '1')");
+    await syncAll(db as Db);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+    await addNote(db as Db);
+    raw.pragma(`max_page_count = ${raw.pragma("page_count", { simple: true })}`);
+    raw.exec("PRAGMA count_changes = OFF");
+    const fill = raw.prepare("INSERT INTO sync_meta VALUES (?, ?)");
+    for (const length of [900, 200, 40, 1])
+      for (let i = 0, misses = 0; misses < 5; i++)
+        try {
+          // Beside the key that is to be written, as each page has room of its own.
+          fill.run(`letter_sizes_n${length}_${String(i).padStart(5, "0")}`, "x".repeat(length));
+        } catch {
+          misses++;
+        }
+    raw.exec("PRAGMA count_changes = ON");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncOn(db as Db);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
   });
 
   it("costs no question to the cloud while only this device has sent something", async () => {

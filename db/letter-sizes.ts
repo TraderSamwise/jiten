@@ -11,6 +11,7 @@ import {
   getSyncMeta,
   LETTER_SIZE_KEY,
   NEXT_VERSION,
+  NotStoredError,
   PAGE_SIZE,
   placeholdersFor,
   setSyncMeta,
@@ -43,6 +44,21 @@ const readBooks = (db: WrappedUserDb, where = "1", args: string[] = []): Promise
      FROM books LEFT JOIN sync_meta ON key = ${NOTE} WHERE ${SENT_BOOK} AND (${where})`,
     args,
   );
+
+/**
+ * For a backup, which has no notes: a book with a size that the cloud has yet to hear is newer than
+ * the version that it is on, or a device with that version would not take it. Left as it is where
+ * the database is damaged.
+ */
+export async function dateNewSizes(
+  db: WrappedUserDb,
+  books: { id: string; updated_at?: string | null }[],
+): Promise<void> {
+  const query = `SELECT id, ${NEXT_VERSION} AS at FROM books WHERE ${HAS_NEW_SIZE}`;
+  const rows = await db.getAllAsync<{ id: string; at: string }>(query).catch(() => []);
+  const dates = new Map(rows.map(({ id, at }) => [id, at]));
+  for (const book of books) if (dates.has(book.id)) book.updated_at = dates.get(book.id);
+}
 
 /** Whether a size was chosen here after `at` that the cloud has yet to hear. */
 export const hasNewSize = async (db: WrappedUserDb, at = ""): Promise<boolean> =>
@@ -78,7 +94,10 @@ export async function settleLetterSizes(
       await change();
       return true;
     } catch (err) {
-      if (isStorageFullError(err)) return false;
+      // A phone does not say why it refused a write. By its name, as its module brings the screens.
+      const isNoRoom =
+        err instanceof NotStoredError || (err as Error | null)?.name === "RefusedWriteError";
+      if (isNoRoom || isStorageFullError(err)) return false;
       throw err;
     }
   };
