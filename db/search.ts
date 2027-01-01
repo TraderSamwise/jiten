@@ -7,6 +7,7 @@ import {
   lookupExactJapaneseMany,
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
+import { columnsOf } from "./dictionary-columns";
 import type {
   DictEntry,
   DictKanji,
@@ -376,21 +377,17 @@ function findFirstMatchingGloss(entry: DictEntry, query: string): string {
 
 // ─── How common a word is ───
 
-/** Dictionaries before version 12 have no `jlpt_level`. */
-const jlptLevelKnown = new WeakMap<SQLite.SQLiteDatabase, Promise<boolean>>();
+/** Dictionaries before version 12 have no `jlpt_level`, and those before 32 no `frequency`. */
+const entryColumns = new WeakMap<SQLite.SQLiteDatabase, Promise<Set<string>>>();
 
-function hasJlptLevel(db: SQLite.SQLiteDatabase): Promise<boolean> {
-  let known = jlptLevelKnown.get(db);
+function columnsOfEntries(db: SQLite.SQLiteDatabase): Promise<Set<string>> {
+  let known = entryColumns.get(db);
   if (!known) {
-    known = db.getAllAsync("SELECT jlpt_level FROM entries LIMIT 1", []).then(
-      () => true,
-      (e) => {
-        if (String(e).includes("jlpt_level")) return false;
-        jlptLevelKnown.delete(db);
-        throw e;
-      },
-    );
-    jlptLevelKnown.set(db, known);
+    known = columnsOf(db, "entries").catch((e) => {
+      entryColumns.delete(db);
+      throw e;
+    });
+    entryColumns.set(db, known);
   }
   return known;
 }
@@ -398,16 +395,29 @@ function hasJlptLevel(db: SQLite.SQLiteDatabase): Promise<boolean> {
 /** Common words have at least this frequency, and all others less. */
 const COMMON = 100;
 
-/** What one JLPT level is worth. Within a level `priority` decides, which gives 0 to 7. */
+/** What one JLPT level is worth. */
 const LEVEL = 10;
 
 /**
- * SQL for how common the word `e` is. Every common word has a JLPT level, 5 the easiest and
- * mostly the most common. `priority` only says how short the word is: 52 to 80.
+ * SQL for the JLPT level of the word `e`, 5 the easiest, or for its frequency on the same scale if
+ * the dictionary has that: 漢字 is N5 and 感じ N3, but かんじ is mostly 感じ. Null if it has neither.
+ */
+async function levelOf(db: SQLite.SQLiteDatabase): Promise<string | null> {
+  const columns = await columnsOfEntries(db);
+  if (columns.has("frequency")) return "(e.frequency / 100.0)";
+  return columns.has("jlpt_level") ? "e.jlpt_level" : null;
+}
+
+/**
+ * SQL for how common the word `e` is. Every common word has a level. `priority` only says how short
+ * the word is, 52 to 80, and decides within one JLPT level, where it gives 0 to 7.
  */
 async function frequencyOf(db: SQLite.SQLiteDatabase): Promise<string> {
   const priority = "e.priority + e.common * 50";
-  if (!(await hasJlptLevel(db))) return `(${priority})`;
+  const level = await levelOf(db);
+  if (!level) return `(${priority})`;
+  if (level !== "e.jlpt_level")
+    return `(CASE WHEN ${level} IS NULL THEN ${priority} ELSE ${COMMON} + ${level} * ${LEVEL} END)`;
   return `(CASE WHEN e.jlpt_level IS NULL THEN ${priority}
            ELSE ${COMMON} + e.jlpt_level * ${LEVEL} + (e.priority - 50) / 4 END)`;
 }
@@ -483,7 +493,7 @@ const GRAMMAR = /"(prt|cop|aux|aux-v|aux-adj)"/;
 /** Only a suffix, prefix or counter: 力 by itself is ちから before it is りょく. */
 const AFFIX = /^\["(n-suf|suf|n-pref|pref|ctr)"(,"(n-suf|suf|n-pref|pref|ctr)")*\]$/;
 
-/** More than the levels are apart: typed as カツ, the cutlet is before 勝つ. */
+/** Nearly all that the levels are apart: typed as カツ, the cutlet is before 勝つ. */
 const KATAKANA_GAIN = 5;
 
 /** A verb or an adjective, but not a noun that する can follow. */
@@ -500,7 +510,8 @@ async function weighSpellings(
   spellingsOf: (id: number) => Set<string>,
   kanaGain: number,
 ): Promise<void> {
-  if (words.size < 2 || !(await hasJlptLevel(db))) return;
+  const level = await levelOf(db);
+  if (words.size < 2 || !level) return;
   const first = (column: string, table: string) =>
     `(SELECT ${column} FROM ${table} WHERE entry_id = e.id ORDER BY id LIMIT 1)`;
   const rows = await db.getAllAsync<{
@@ -513,12 +524,12 @@ async function weighSpellings(
     misc: string | null;
     senses: number;
   }>(
-    `SELECT e.id, e.jlpt_level AS level, ${first("text", "kanji")} AS kanji,
+    `SELECT e.id, ${level} AS level, ${first("text", "kanji")} AS kanji,
        ${first("text", "kana")} AS kana, ${first("romaji", "kana")} AS romaji,
        ${first("part_of_speech", "senses")} AS pos, ${first("misc", "senses")} AS misc,
        (SELECT COUNT(*) FROM senses WHERE entry_id = e.id) AS senses
      FROM entries e
-     WHERE e.jlpt_level IS NOT NULL AND e.id IN (${[...words].map(() => "?").join(",")})`,
+     WHERE ${level} IS NOT NULL AND e.id IN (${[...words].map(() => "?").join(",")})`,
     [...words.keys()],
   );
   for (const { id, level, kanji, kana, romaji, pos, misc, senses } of rows) {
@@ -611,7 +622,7 @@ async function searchRomaji(
 /** Lifts common dictionary forms above the beginnings, and leaves them below the whole matches. */
 const DICTIONARY_FORM_LIFT = 900;
 
-/** More than the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
+/** As much as the levels are apart, so 続けた is 続ける before 続く, which takes a rule more. */
 const RULE_COST = 60;
 
 /** As much as six meanings. With a whole level all forms of いった would be 要る before 行く. */
@@ -676,13 +687,15 @@ async function addDictionaryForms(
     const { word } = forms.get(id)!;
     return new Set([word, toHiragana(word)]);
   };
+  // Before they are weighed, as a common word can weigh less than that in another spelling.
+  const common = new Set(rows.filter((r) => r.frequency >= COMMON).map((r) => r.entry_id));
   await weighSpellings(db, new Map(rows.map((r) => [r.entry_id, r])), spellingsOf, FORM_KANA_GAIN);
   // A rare word stays among the beginnings: かれ is the beginning of 彼ら before it is 嗄れる.
   const scored = rows.map(({ entry_id, frequency }) => ({
     entryId: entry_id,
     score:
       beginnings +
-      (frequency < COMMON ? 0 : DICTIONARY_FORM_LIFT) +
+      (common.has(entry_id) ? DICTIONARY_FORM_LIFT : 0) +
       frequency -
       forms.get(entry_id)!.cost,
   }));
@@ -717,7 +730,8 @@ async function queryEntryRows(
   whereClause: string,
   params: any[],
 ): Promise<{ id: number; common: number; jlpt_level: number | null }[]> {
-  const level = (await hasJlptLevel(db)) ? "jlpt_level" : "NULL AS jlpt_level";
+  const hasLevel = (await columnsOfEntries(db)).has("jlpt_level");
+  const level = hasLevel ? "jlpt_level" : "NULL AS jlpt_level";
   return db.getAllAsync(`SELECT id, common, ${level} FROM entries WHERE ${whereClause}`, params);
 }
 

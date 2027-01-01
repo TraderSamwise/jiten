@@ -2237,7 +2237,7 @@ There are two types of dictionary updates:
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), and 31, which [orders the word lists](#built-in-lists), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), and 32, which [says how common a word is](#jlpt-levels), are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2306,6 +2306,8 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it. That was measured without the greetings.
 
 **Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists). The page of each JLPT list says that levels can change and its words stay, as the level shown with a word or kanji can then differ from the list it is in.
+
+**How common a word is stands in `entries.frequency`**, from version 32, for the words with a level. Before that the level stood in for it, in search and in taps in kana, and still does with an older dictionary: there is no migration for a phone. [data/README.md](../data/README.md#word-frequency-word-frequencycsv) says how it is made. It is computed from the levels in `data/jlpt-words.csv`, so after a change there run `yarn build:word-freq`.
 
 #### Word origins
 

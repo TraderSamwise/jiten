@@ -10,6 +10,7 @@ import * as path from "path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { runClientDictMigrations } from "../db/dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "../db/dict-version";
+import { hasColumn } from "../db/dictionary-columns";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
 
 // Every suite here queries the built dictionaries, which a fresh checkout and CI
@@ -154,12 +155,15 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["と", "と"],
       ["いえ", "家"],
       ["いる", "居る"],
-      ["かみ", "紙"],
       ["ha", "は"],
-      ["kami", "紙"],
     ])("'%s' → %s first", async (query, word) => {
       const [first] = await searchDictionary(db, query);
       expect(first.kanjiTexts[0] ?? first.kanaTexts[0]).toBe(word);
+    });
+
+    test.each(["かみ", "kami"])("'%s' → 神 first by frequency, 紙 by level", async (query) => {
+      const word = (await hasColumn(db, "entries", "frequency")) ? "神" : "紙";
+      expectFirstKanji(await searchDictionary(db, query), word);
     });
 
     test.each([
@@ -447,8 +451,9 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, "dream"), "夢");
     });
 
-    test("'love' → 愛", async () => {
-      expectFirstKanji(await searchDictionary(db, "love"), "愛");
+    test("'love' → 愛, or second behind 愛する", async () => {
+      const results = (await searchDictionary(db, "love")).slice(0, 2);
+      expectContainsKanji(results, "愛");
     });
 
     test("'school' → 学校", async () => {
