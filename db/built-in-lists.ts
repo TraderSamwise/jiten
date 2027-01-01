@@ -106,7 +106,7 @@ function mergeSettings(
   }
   return merged;
 }
-const wordsOf = ({ words }: CloudList) => JSON.parse(words ?? "[]") as Word[];
+const wordsOf = ({ words }: { words: string | null }) => JSON.parse(words ?? "[]") as Word[];
 
 const updateList = (db: WrappedUserDb, id: string, values: Values) =>
   db.runAsync(
@@ -123,8 +123,15 @@ async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
   return new Map(rows.map((row) => [row.key.slice(KNOWN_VERSIONS.length), JSON.parse(row.value)]));
 }
 
-/** What is kept of a version of a list. Its words are too much for that. */
-type Version = Pick<CloudList, "updated_at" | "place" | "settings">;
+/** What is kept of a version of a list, with a short mark of its words, which are too many. */
+type Version = Pick<CloudList, "updated_at" | "place" | "settings"> & { mark?: number };
+
+/** A number that two sets of words have in common only by a rare chance, whatever their order. */
+const markOf = (words: Word[]): number =>
+  words.reduce<number>((sum, word) => {
+    const n = typeof word === "string" ? 1e8 + word.codePointAt(0)! : word;
+    return (sum + (((n * 1000003) % 94906249) ** 2 % 94906249)) % 94906249;
+  }, 0);
 
 const readVersions = async (db: WrappedUserDb, id: string): Promise<Version[]> =>
   JSON.parse((await getSyncMeta(db, VERSIONS_KEPT + id)) ?? "[]");
@@ -143,7 +150,7 @@ async function setKnown(
   for (const row of rows) {
     if (!row || row.deleted_at) continue;
     const { updated_at, place, settings } = row;
-    kept.set(updated_at, { updated_at, place, settings });
+    kept.set(updated_at, { updated_at, place, settings, mark: markOf(wordsOf(row)) });
   }
   const left = versions.flatMap((version) => kept.get(version) ?? []);
   await setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
@@ -253,7 +260,11 @@ function isOther(theirs: CloudList, find: (at: string) => Version | undefined): 
   const ours = find(theirs.updated_at);
   if (!ours || theirs.deleted_at) return false;
   const settings = settingsOf(ours);
-  return ours.place !== theirs.place || !isAlike(settings, { ...settings, ...settingsOf(theirs) });
+  return (
+    ours.place !== theirs.place ||
+    (ours.mark ?? markOf(wordsOf(theirs))) !== markOf(wordsOf(theirs)) ||
+    !isAlike(settings, { ...settings, ...settingsOf(theirs) })
+  );
 }
 
 /** A list as it is here, and whether `built_in_lists` has it. */
@@ -266,12 +277,13 @@ interface Here {
 
 /**
  * The state of a list that was changed here and, without knowing of it, on another device: the
- * larger place, with its words, and each setting as it was changed since the version that both go
- * back to. Returns its version, or null if the row of the cloud was taken as it is.
+ * words of both, those of the larger place first, and each setting as it was changed since the
+ * version that both go back to. Returns its version, or null if the row of the cloud was taken as
+ * it is.
  */
 async function mergeList(
   tx: WrappedUserDb,
-  ours: Here & { settings: string },
+  ours: Here & { settings: string; words: string },
   theirs: CloudList,
   base: Values,
   sent: Values[],
@@ -281,17 +293,20 @@ async function mergeList(
   // A setting that the other build does not know was not changed there.
   const [own, others] = [ours, theirs].map((list) => ({ ...base, ...settingsOf(list) }));
   const settings = mergeSettings(own, others, base, sent, isOursNewer);
-  const isTheirs = !isOurPlace && isAlike(settings, others);
+  const [words, lesser] = (isOurPlace ? [ours, theirs] : [theirs, ours]).map(wordsOf);
+  const counted = new Set(words);
+  const more = lesser.filter((word) => !counted.has(word));
+  const isTheirs = !isOurPlace && more.length === 0 && isAlike(settings, others);
   if (!isOursNewer && (theirs.deleted_at || isTheirs)) {
     await takeList(tx, theirs);
     return null;
   }
-  if (theirs.deleted_at || (isOursNewer && isOurPlace && isAlike(settings, own)))
-    return ours.updated_at;
-  if (!isOurPlace) await putWordsFirst(tx, theirs.id, wordsOf(theirs));
+  const isOurs = isOurPlace && more.length === 0 && isAlike(settings, own);
+  if (theirs.deleted_at || (isOursNewer && isOurs)) return ours.updated_at;
+  await putWordsFirst(tx, theirs.id, [...words, ...more]);
   // Newer than both, but not than what a third device has changed since. Two devices can merge
   // the same row at once, and then the one with the larger place has the later date.
-  const place = Math.max(ours.place, theirs.place);
+  const place = Math.max(ours.place, theirs.place) + more.length;
   const updated_at = shifted(isOursNewer ? ours.updated_at : theirs.updated_at, 1 + place);
   await updateList(tx, theirs.id, { ...settings, study_position: place, updated_at });
   return updated_at;
@@ -340,12 +355,14 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       const here = changed.get(id);
       const theirs = inCloud.get(id);
       if (!here) continue;
-      const own = `SELECT ${SETTINGS_JSON} AS settings FROM lists WHERE id = ?`;
-      const ours = { ...here, ...(await tx.getFirstAsync<{ settings: string }>(own, [id]))! };
+      const own = `SELECT ${SETTINGS_JSON} AS settings, ${WORDS} AS words FROM lists WHERE id = ?`;
+      const row = await tx.getFirstAsync<{ settings: string; words: string }>(own, [id]);
+      const ours = { ...here, ...row! };
       let versions = known.get(id) ?? [];
       const isSame =
         theirs?.updated_at === ours.updated_at &&
         theirs.place === ours.place &&
+        markOf(wordsOf(theirs)) === markOf(wordsOf(ours)) &&
         isAlike({ ...settingsOf(ours), ...settingsOf(theirs) }, settingsOf(ours));
       if (isSame) {
         await storeRow(tx, theirs);
@@ -397,10 +414,9 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       }
       await noteList(tx, id);
       const sent = versions.filter((known) => known && known !== version);
-      const row = await tx.getFirstAsync<CloudList>("SELECT * FROM built_in_lists WHERE id = ?", [
-        id,
-      ]);
-      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version], [noted, theirs, row]);
+      const sql = "SELECT * FROM built_in_lists WHERE id = ?";
+      const next = await tx.getFirstAsync<CloudList>(sql, [id]);
+      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version], [noted, theirs, next]);
       // The push takes what is dated after the last one. The rest only a compare finds.
       if (version <= pushedAt)
         await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
