@@ -4,12 +4,24 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSegments } from "expo-router";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import type { BackgroundDownloadItem } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
 import { cn } from "@/lib/utils";
 
 const TAB_BAR_HEIGHT = 49;
+
+/**
+ * Of all files that are coming, so that it does not begin again with each. Not of those that wait
+ * for Wi-Fi. One that failed is done with.
+ */
+function shareDone(items: BackgroundDownloadItem[]): number {
+  const done = items
+    .filter(({ state }) => state !== "deferred")
+    .map(({ state, progress }) => (state === "ready" || state === "error" ? 1 : progress));
+  return done.reduce((sum, each) => sum + each, 0) / done.length;
+}
 
 const STATE_LABELS: Record<string, string> = {
   downloading: "Downloading",
@@ -32,6 +44,11 @@ export function BackgroundDownloadBanner() {
     (item) => item.state === "downloading" || item.state === "importing",
   );
 
+  const isCourse = activeItem?.key === "course";
+  const share = activeItem
+    ? shareDone(backgroundStatus.filter(({ key }) => (key === "course") === isCourse))
+    : 0;
+
   // Show error state briefly when sync fails, or until the next sync starts
   const [showError, setShowError] = useState(false);
   useEffect(() => {
@@ -47,7 +64,7 @@ export function BackgroundDownloadBanner() {
       ? 100
       : isSyncing
         ? Math.round(syncProgress * 100)
-        : Math.round((activeItem?.progress ?? 0) * 100);
+        : Math.round(share * 100);
 
   // Smoothly animate displayPercent toward targetPercent via interval
   const [displayPercent, setDisplayPercent] = useState(0);
@@ -108,7 +125,7 @@ export function BackgroundDownloadBanner() {
       ? `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
       : isSyncing
         ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
-        : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
+        : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${isCourse ? "the course" : "the rest of the dictionary"}... ${Math.round(share * 100)}%`;
 
   const Label = !isWaiting && showError ? AnnouncedText : Text;
   const barColor = showError ? "bg-destructive" : "bg-primary";

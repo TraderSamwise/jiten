@@ -13,7 +13,7 @@ vi.mock("react-native", async () => ({ ...(await vi.importActual<object>("react-
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.database }));
 vi.mock("@/db/dict-download", () => ({
   sizeToFetch: () => "31 MB",
-  sizeOfRest: () => h.rest,
+  sizeOfRest: (_: object, hasOtherFiles: boolean) => (hasOtherFiles ? "115 MB" : h.rest),
 }));
 vi.mock("@/lib/version", () => ({ getVersionString: () => "", getVersionCode: () => "" }));
 vi.stubGlobal("React", React);
@@ -58,10 +58,10 @@ it("does so too if the dictionary was open long before them", () => {
 });
 
 describe("the first download", () => {
-  const open = (os: string, rest: string | null, isDictOutdated = false) => {
+  const open = (os: string, rest: string | null) => {
     Object.assign(Platform, { OS: os });
     const downloadStatus = { state: "needs-download", manifest: {} };
-    Object.assign(h, { rest, database: { isReady: true, downloadStatus, isDictOutdated } });
+    Object.assign(h, { rest, database: { isReady: true, downloadStatus } });
     render(<DictDownloadGate>the pages</DictDownloadGate>);
   };
   afterEach(() => Object.assign(Platform, { OS: "web" }));
@@ -74,15 +74,17 @@ describe("the first download", () => {
     expect(screen.getByText("Another 437 MB follows once you are on Wi-Fi.")).toBeTruthy();
   });
 
+  it("names only the dictionary to who needs a newer one, and has the other files", () => {
+    open("ios", "437 MB");
+    cleanup();
+    h.database.isDictOutdated = true;
+    render(<DictDownloadGate>the pages</DictDownloadGate>);
+    expect(screen.getByText("Another 115 MB follows once you are on Wi-Fi.")).toBeTruthy();
+  });
+
   it("does not speak of more where none follows", () => {
     open("ios", null);
     expect(screen.getByText("Download Dictionary (31 MB)")).toBeTruthy();
-    expect(screen.queryByText(/^Another/)).toBeNull();
-  });
-
-  it("names no size to who only needs a newer dictionary, and has the rest", () => {
-    open("ios", "437 MB", true);
-    expect(screen.getByText(/needs a newer dictionary/)).toBeTruthy();
     expect(screen.queryByText(/^Another/)).toBeNull();
   });
 });

@@ -3,32 +3,14 @@ import { View } from "react-native";
 import { Card } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import type { NameEntry } from "@/db/types";
-
-const TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
-
-function formatType(nameType: string | null): string | null {
-  if (!nameType) return null;
-  return TYPE_LABELS[nameType] ?? nameType;
-}
+import { formatNameTypes } from "@/lib/sense-tags";
 
 interface NameCardProps {
   name: NameEntry;
 }
 
 export const NameCard = React.memo(function NameCard({ name }: NameCardProps) {
-  const typeLabel = formatType(name.nameType);
+  const typeLabel = formatNameTypes(name.nameType);
 
   return (
     <Card className="mb-2">

@@ -10,6 +10,7 @@ import {
   BOOKMARK_HIGHLIGHT_STYLE,
 } from "@/lib/bookmark-styles";
 import { displayKanjiForSurface } from "@/lib/entry-surface";
+import { formatPartsOfSpeech } from "@/lib/sense-tags";
 import { spellingOf } from "@/lib/word-spelling";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import type { DictEntry } from "@/db/types";
@@ -42,7 +43,6 @@ export const EntrySummary = React.memo(function EntrySummary({
     .filter((g) => g.lang === "eng")
     .map((g) => g.text)
     .join("; ");
-  const pos = entry.senses[0]?.partOfSpeech?.join(", ");
 
   if (variant === "compact") {
     const spelling = spellingOf(entry);
@@ -135,7 +135,7 @@ export const EntrySummary = React.memo(function EntrySummary({
         {rightAccessory ? <View className="shrink-0">{rightAccessory}</View> : null}
       </View>
       {sensesToShow.map((sense, i) => {
-        const sensePos = sense.partOfSpeech?.join(", ");
+        const sensePos = formatPartsOfSpeech(sense.partOfSpeech).join(", ");
         const senseGloss = sense.glosses
           .filter((g) => g.lang === "eng")
           .map((g) => g.text)
