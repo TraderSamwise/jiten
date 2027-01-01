@@ -349,11 +349,15 @@ function findOnyomiOnlyKanaReadings(
       const forms = entryKanjiForms.get(entryId) ?? [];
       if (forms.length === 0) continue;
       // Every spelling has to be on-reading. One kun spelling and the kana is
-      // a way the word is written.
+      // a way the word is written. Plain, as せいぜい and だんだん are written so.
       const everyFormIsOnyomi = forms.every(
         (kanjiForm) =>
-          classifyReaderReadingPattern({ kanjiForm, kanaForm: reading, kanjiByLiteral }) ===
-          "mostly_onyomi",
+          classifyReaderReadingPattern({
+            kanjiForm,
+            kanaForm: reading,
+            kanjiByLiteral,
+            isPlain: true,
+          }) === "mostly_onyomi",
       );
       if (everyFormIsOnyomi) onyomiOnly.add(`${entryId}\u0000${reading}`);
     }

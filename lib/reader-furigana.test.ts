@@ -278,16 +278,16 @@ describe("applyFuriganaToHtml", () => {
 // to ensure the mock values still represent realistic scenarios.
 
 function makeMapWithJlpt(
-  entries: [string, string, string, number | null, boolean?][],
+  entries: [string, string, string, number | null, FuriganaEntry["readingPattern"]?][],
 ): Map<string, FuriganaEntry> {
   const map = new Map<string, FuriganaEntry>();
-  for (const [surface, kanjiPart, reading, wordJlpt, irregularReading] of entries) {
+  for (const [surface, kanjiPart, reading, wordJlpt, readingPattern] of entries) {
     map.set(surface, {
       kanjiPart,
       reading,
       kanjiPartLen: [...kanjiPart].length,
       wordJlpt: wordJlpt ?? undefined,
-      irregularReading: irregularReading ?? undefined,
+      readingPattern,
     });
   }
   return map;
@@ -409,7 +409,7 @@ describe("reader furigana rule levels", () => {
 
   it("matchIrregularReading shows irregular readings when the word level matches", () => {
     const n4Only: FuriganaKanjiSet = { all: false, chars: new Set(["昨"]) };
-    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 4, true]]);
+    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 4, "irregular"]]);
     const html = "<p>左右を見る</p>";
     const result = applyFuriganaToHtml(
       html,
@@ -431,7 +431,7 @@ describe("reader furigana rule levels", () => {
 
   it("does not show irregular readings when the word level is not selected", () => {
     const n4Only: FuriganaKanjiSet = { all: false, chars: new Set(["昨"]) };
-    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 5, true]]);
+    const map = makeMapWithJlpt([["左右", "左右", "さゆう", 5, "irregular"]]);
     const html = "<p>左右を見る</p>";
     const result = applyFuriganaToHtml(
       html,
@@ -1142,7 +1142,7 @@ describe("counter readings vs dictionary words", () => {
       CREATE TABLE counter_readings (
         counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
       );
-      CREATE TABLE names (kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
+      CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT);
     `);
     for (const [form, reading] of counterRows) {
       ext

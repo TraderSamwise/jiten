@@ -285,7 +285,6 @@ export interface DictMatch {
   givesWay: boolean;
   mayBeMeant: boolean;
   jlptLevel: number | null;
-  irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
   usage: Usage | null;
   /** The same against another dictionary form, see `usageOfForm`. */
@@ -434,17 +433,14 @@ async function batchLookup(
 
   const idList = [...allIds];
 
-  // Phase B: Batch fetch forms + common flag + jlpt_level + tags
+  // Phase B: Batch fetch forms + common flag + jlpt_level
   const entryKanji = new Map<number, string[]>();
   /** Spellings JMdict marks common in their own right, not via their entry. */
   const commonForms = new Set<string>();
   const entryKana = new Map<number, string[]>();
   const entryCommon = new Map<number, boolean>();
   const entryJlpt = new Map<number, number | null>();
-  const entryIrregular = new Map<number, boolean>();
   const entrySenses = new Map<number, { partOfSpeech: string[]; misc: string | null }[]>();
-
-  const IRREGULAR_TAGS = new Set(["ateji", "gikun", "iK", "ik"]);
 
   for (let i = 0; i < idList.length; i += BATCH_SIZE) {
     const batch = idList.slice(i, i + BATCH_SIZE);
@@ -488,12 +484,12 @@ async function batchLookup(
         `SELECT entry_id, part_of_speech, misc FROM senses WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
-      dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null; common: number }>(
-        `SELECT entry_id, text, tags, common FROM kanji WHERE entry_id IN (${ph}) ORDER BY rowid`,
+      dictDb.getAllAsync<{ entry_id: number; text: string; common: number }>(
+        `SELECT entry_id, text, common FROM kanji WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
-      dictDb.getAllAsync<{ entry_id: number; text: string; tags: string | null }>(
-        `SELECT entry_id, text, tags FROM kana WHERE entry_id IN (${ph}) ORDER BY rowid`,
+      dictDb.getAllAsync<{ entry_id: number; text: string }>(
+        `SELECT entry_id, text FROM kana WHERE entry_id IN (${ph}) ORDER BY rowid`,
         batch,
       ),
       entryRowsPromise,
@@ -514,28 +510,10 @@ async function batchLookup(
       if (!entryKanji.has(r.entry_id)) entryKanji.set(r.entry_id, []);
       entryKanji.get(r.entry_id)!.push(r.text);
       if (r.common) commonForms.add(`${r.entry_id}\u0000${r.text}`);
-      // Check for irregular reading tags
-      if (r.tags) {
-        try {
-          const tags: string[] = JSON.parse(r.tags);
-          if (tags.some((t) => IRREGULAR_TAGS.has(t))) {
-            entryIrregular.set(r.entry_id, true);
-          }
-        } catch {}
-      }
     }
     for (const r of kanaRows) {
       if (!entryKana.has(r.entry_id)) entryKana.set(r.entry_id, []);
       entryKana.get(r.entry_id)!.push(r.text);
-      // Check for irregular reading tags on kana too
-      if (r.tags) {
-        try {
-          const tags: string[] = JSON.parse(r.tags);
-          if (tags.some((t) => IRREGULAR_TAGS.has(t))) {
-            entryIrregular.set(r.entry_id, true);
-          }
-        } catch {}
-      }
     }
   }
 
@@ -597,7 +575,6 @@ async function batchLookup(
         givesWay: givesWayToForm(spelledAs(id), word),
         mayBeMeant: isSuffix(spelledAs(id)) || mayBeRareWord(word),
         jlptLevel: entryJlpt.get(id) ?? null,
-        irregularReading: entryIrregular.get(id) ?? false,
         usage,
         formUsage: usageOfForm(spelledAs(id), word),
         typeMask: typeMaskOf(id),
@@ -664,6 +641,15 @@ async function batchLookup(
   return result;
 }
 
+interface NameRow {
+  id: number;
+  kanji: string | null;
+  kana: string;
+  name_type: string | null;
+  translation: string | null;
+  name_freq?: number | null;
+}
+
 async function batchLookupNames(
   extDb: ReaderSqlDb | null | undefined,
   surfaces: string[],
@@ -687,19 +673,13 @@ async function batchLookupNames(
   }
 
   const formList = [...allForms];
-  const pushed = new Set<string>();
+  const rowsOf = new Map<string, Map<number, NameRow>>();
   for (let i = 0; i < formList.length; i += BATCH_SIZE) {
     const batch = formList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const freqColumn = (await hasNameFreqColumn(extDb)) ? ", name_freq" : "";
-    const rows = await extDb.getAllAsync<{
-      kanji: string | null;
-      kana: string;
-      name_type: string | null;
-      translation: string | null;
-      name_freq?: number | null;
-    }>(
-      `SELECT kanji, kana, name_type, translation${freqColumn}
+    const rows = await extDb.getAllAsync<NameRow>(
+      `SELECT id, kanji, kana, name_type, translation${freqColumn}
        FROM names
        WHERE kanji IN (${ph}) OR kana IN (${ph})`,
       [...batch, ...batch],
@@ -713,23 +693,23 @@ async function batchLookupNames(
       }
 
       for (const surface of matchedSurfaces) {
-        // A row matching one surface by kanji and another by kana comes back in
-        // both their batches, and the surfaces are resolved globally, so the
-        // same reading can be pushed twice. Dominance sums these, and a
-        // double-counted total halves the winner's share.
-        const seen = `${surface}\u0000${row.kanji ?? ""}\u0000${row.kana}`;
-        if (pushed.has(seen)) continue;
-        pushed.add(seen);
-        if (!result.has(surface)) result.set(surface, []);
-        result.get(surface)!.push({
-          kanjiForm: row.kanji ?? surface,
-          kanaForm: row.kana,
-          nameType: row.name_type,
-          translation: row.translation,
-          freq: row.name_freq ?? null,
-        });
+        const found = rowsOf.get(surface) ?? new Map<number, NameRow>();
+        rowsOf.set(surface, found.set(row.id, row));
       }
     }
+  }
+
+  for (const [surface, found] of rowsOf) {
+    // The first of equal readings is taken, and which part of a page finds a row first is chance.
+    const inOrder = [...found.values()].sort((a, b) => a.id - b.id);
+    const matches = inOrder.map((row) => ({
+      kanjiForm: row.kanji ?? surface,
+      kanaForm: row.kana,
+      nameType: row.name_type,
+      translation: row.translation,
+      freq: row.name_freq ?? null,
+    }));
+    result.set(surface, matches);
   }
 
   const spelledSo = [...result].map(([surface, matches]) => {
@@ -929,41 +909,16 @@ function shouldConsiderNameFuriganaSurface(surface: string): boolean {
   return !(PARTICLE_KANA.has(last) && chars.length > 1 && isKanji(chars[chars.length - 2]));
 }
 
-function resolveLexicalSuffixJlpt(
-  surface: string,
-  lookupMap: Map<string, DictMatch>,
-): number | null | undefined {
-  const tryWords = (candidateSurface: string): number | null | undefined => {
-    const candidateWords = deinflect(candidateSurface)
-      .filter((c) => !c.guessed)
-      .map((c) => c.word);
-    for (const word of candidateWords) {
-      const match = lookupMap.get(word);
-      if (match?.jlptLevel != null) return match.jlptLevel;
-    }
-    return undefined;
-  };
-
+/** What a word of no level has its level from: its part from the first kanji, 共に in と共に, and 嫌 in 嫌に. */
+function partsWithLevel(surface: string): string[] {
   const kanjiStart = firstKanjiIndex(surface);
-  if (kanjiStart < 0) return undefined;
-
-  const suffixSurface = [...surface].slice(kanjiStart).join("");
-  const directJlpt = tryWords(suffixSurface);
-  if (directJlpt != null) return directJlpt;
-
-  const suffixChars = [...suffixSurface];
-  let trailingKanaStart = suffixChars.length;
-  while (trailingKanaStart > 0 && isKana(suffixChars[trailingKanaStart - 1])) {
-    trailingKanaStart--;
-  }
-  if (trailingKanaStart > 0 && trailingKanaStart < suffixChars.length) {
-    const coreChars = suffixChars.slice(0, trailingKanaStart);
-    if (coreChars.every((ch) => isKanji(ch) || isDigit(ch))) {
-      return tryWords(coreChars.join(""));
-    }
-  }
-
-  return undefined;
+  if (kanjiStart < 0) return [];
+  const suffix = [...surface].slice(kanjiStart);
+  let end = suffix.length;
+  while (end > 0 && isKana(suffix[end - 1])) end--;
+  const core = suffix.slice(0, end);
+  const hasCore = end < suffix.length && core.every((ch) => isKanji(ch) || isDigit(ch));
+  return hasCore ? [suffix.join(""), core.join("")] : [suffix.join("")];
 }
 
 // ─── Public API ───
@@ -1064,6 +1019,12 @@ export async function resolveFuriganaBatch(
   const surfaceToDeinflected = new Map<string, SearchWord[]>();
   const allSearchWords = new Set<string>();
   const counts = new Map<string, CountOnPage>();
+  const known = new Map<string, ReturnType<typeof deinflect>>();
+  const formsOf = (text: string) => {
+    const forms = known.get(text) ?? deinflect(text);
+    known.set(text, forms);
+    return forms;
+  };
 
   for (const surface of surfaces) {
     const words: SearchWord[] = [];
@@ -1080,11 +1041,11 @@ export async function resolveFuriganaBatch(
         if (!guessed) words[seen].guessed = false;
       }
     };
-    for (const c of deinflect(surface)) add(c);
+    for (const c of formsOf(surface)) add(c);
     // Also try digit→kanji normalized forms (e.g. １人 → 一人)
     const normalized = normalizeDigitsToKanji(surface);
     if (normalized !== surface) {
-      for (const c of deinflect(normalized)) add(c);
+      for (const c of formsOf(normalized)) add(c);
     }
     surfaceToDeinflected.set(surface, words);
     for (const w of words) allSearchWords.add(w.word);
@@ -1098,6 +1059,16 @@ export async function resolveFuriganaBatch(
       for (const word of spellingsOfCount(surface)) allSearchWords.add(word);
     }
   }
+
+  const levelWordsOf = (part: string) =>
+    formsOf(part)
+      .filter(({ guessed }) => !guessed)
+      .map(({ word }) => word);
+  // What is looked up below has to be asked for here, or a word is read by what else is on its page. One of these
+  // parts is the noun before する as well, 脱出 in 脱出す.
+  for (const surface of surfaceToDeinflected.keys())
+    for (const part of partsWithLevel(surface))
+      for (const word of levelWordsOf(part)) allSearchWords.add(word);
 
   // Batch lookup
   const [lookupMap, counterLookupMap, nameLookupMap, countReadings] = await Promise.all([
@@ -1129,6 +1100,13 @@ export async function resolveFuriganaBatch(
     common,
     isUsual: commonForm || headsEntry,
   });
+  const levelOfPart = (surface: string) => {
+    for (const word of partsWithLevel(surface).flatMap(levelWordsOf)) {
+      const level = lookupMap.get(word)?.jlptLevel;
+      if (level != null) return level;
+    }
+    return null;
+  };
   const isNounWithSuru = (verb: string, onPage: string, found: DictMatch) => {
     const noun = lookupMap.get(nounBeforeSuru(verb, onPage) ?? "")?.withSuru();
     return !!noun && isNounBeforeSuru(spelled(found), spelled(noun));
@@ -1400,9 +1378,7 @@ export async function resolveFuriganaBatch(
       // Many given names of today are listed without a class, 颯太.
       if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
-      entry.wordJlpt =
-        bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
-      if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
+      entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
     if (gaveWay?.mayBeMeant) {
@@ -1460,7 +1436,6 @@ export async function resolveFuriganaBatch(
       entry.readingPattern = classifyReaderReadingPattern({
         kanjiForm: inUse(entry.fullKanjiForm),
         kanaForm: entry.fullKanaForm,
-        irregularReading: entry.irregularReading,
         kanjiByLiteral,
       });
     }
@@ -1653,7 +1628,7 @@ function shouldShowFuriganaForSurface(
   const mixedLevelSet = buildEnabledWordLevels(settings.ruleLevels.matchMixedOnKun);
   const wordLevelMatches = matchesSelectedWordLevel(entry, wordLevelSet);
   const irregularMatches =
-    !!entry.irregularReading && matchesSelectedWordLevel(entry, irregularLevelSet);
+    entry.readingPattern === "irregular" && matchesSelectedWordLevel(entry, irregularLevelSet);
   const mostlyKunMatches =
     matchesSelectedWordLevel(entry, mostlyKunLevelSet) && entry.readingPattern === "mostly_kunyomi";
   const mostlyOnMatches =

@@ -38,7 +38,9 @@ import {
   CROWN_MAX,
   nextCrown,
   nodeId,
+  nodeName,
   nodeRefFromParams,
+  spanOf,
   splitUnitIntoNodes,
   type CourseFrame,
 } from "@/lib/rtk-course";
@@ -696,7 +698,7 @@ export default function LearnNodeScreen() {
 
   const headerWith = (right: React.ReactNode) => (
     <View className="flex-row items-center justify-between px-4 py-2">
-      <Pressable onPress={goBack} className="p-2 active:opacity-70" accessibilityLabel="Leave node">
+      <Pressable onPress={goBack} className="p-2 active:opacity-70" accessibilityLabel="Close">
         <X size={24} className="text-foreground" />
       </Pressable>
       {right}
@@ -704,11 +706,7 @@ export default function LearnNodeScreen() {
   );
 
   const header = headerWith(
-    ref ? (
-      <Text className="text-xs text-muted-foreground">
-        Lesson {ref.unit} · node {ref.node + 1}
-      </Text>
-    ) : null,
+    ref ? <Text className="text-xs text-muted-foreground">Lesson {ref.unit}</Text> : null,
   );
 
   if (!ref) {
@@ -716,7 +714,9 @@ export default function LearnNodeScreen() {
       <CustomHeaderScreen>
         {header}
         <Centred>
-          <Text className="text-base text-muted-foreground">That is not a node of the course.</Text>
+          <Text className="text-base text-muted-foreground">
+            There is no such group of kanji in the course.
+          </Text>
         </Centred>
       </CustomHeaderScreen>
     );
@@ -761,7 +761,7 @@ export default function LearnNodeScreen() {
         {header}
         <Centred>
           <Text className="text-base text-muted-foreground">
-            Lesson {ref.unit} has no node {ref.node + 1}.
+            Lesson {ref.unit} has no group {ref.node + 1}.
           </Text>
         </Centred>
       </CustomHeaderScreen>
@@ -777,8 +777,8 @@ export default function LearnNodeScreen() {
   return (
     <CustomHeaderScreen>
       {headerWith(
-        <Text className="text-xs text-muted-foreground">
-          Lesson {ref.unit} · node {ref.node + 1}
+        <Text className="shrink text-right text-xs text-muted-foreground">
+          Lesson {ref.unit} · {nodeName(spanOf(unitFrames), ref.node)}
           {total > 0 ? ` · ${Math.min(answered + 1, total)} of ${total}` : ""}
         </Text>,
       )}
@@ -868,7 +868,7 @@ export default function LearnNodeScreen() {
           {notStored === nodeId(ref) ? (
             <>
               <Text className="text-center text-base text-foreground">
-                This pass could not be saved.
+                This round could not be saved.
               </Text>
               <Pressable
                 onPress={storePass}
@@ -885,26 +885,24 @@ export default function LearnNodeScreen() {
         <Centred>
           <Text className="text-xl font-semibold text-foreground">
             {crown >= CROWN_MAX
-              ? "Already crowned"
+              ? "All three rounds done"
               : total === 0
                 ? "Nothing to do here yet"
-                : crowned === nodeId(ref)
-                  ? "Crowned"
-                  : "Node met"}
+                : "Round done"}
           </Text>
           <Text className="mt-2 text-center text-sm text-muted-foreground">
             {crown >= CROWN_MAX
-              ? "This node is drilled to production. Nothing left to ask."
+              ? "There is nothing left to ask here. Review keeps asking these kanji."
               : total === 0
-                ? "There was nothing this pass could ask without the stroke order."
-                : `${session.cleared.length} of ${total} answered.`}
+                ? "What is left to ask here needs the stroke order, which is not on this device yet."
+                : `${session.cleared.length} of ${total} answered. These kanji are flashcards too, under Review.`}
           </Text>
           <Pressable
             onPress={goBack}
             className="mt-6 rounded-xl bg-primary px-5 py-3 active:opacity-80"
           >
             <Text className="text-base font-semibold text-primary-foreground">
-              Back to the path
+              Back to the course
             </Text>
           </Pressable>
         </Centred>

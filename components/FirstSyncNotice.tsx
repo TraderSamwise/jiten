@@ -20,7 +20,7 @@ export function FirstSyncNotice() {
   const segments = useSegments() as string[];
   // A start at "/" has expo-router put other tabs below the ones in use.
   const isOnScreen = useIsFocused();
-  const isUnderBanner = useIsUnderBanner();
+  const isUnderBanner = useIsUnderBanner(syncStatus === "error");
   // A try that the user sees has the banner.
   const isTrying = syncStatus === "syncing" && !isSilentSync;
   const isShown =
@@ -33,7 +33,8 @@ export function FirstSyncNotice() {
 
   // Once, and not each time that a page with it comes back.
   const [isTold, setIsTold] = useState(false);
-  if (isShown && !isTold) setIsTold(true);
+  const isNews = isFirstSyncLate && (isShown || isTold);
+  if (isTold !== isNews) setIsTold(isNews);
   useAnnouncement(isTold && SAYS);
 
   if (!isShown) return null;

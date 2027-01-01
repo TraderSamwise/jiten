@@ -59,6 +59,8 @@ export interface SyncOptions {
   /** At once, as the sync can still break off, and the next one has no cards to pull then. */
   onCardsPulled?: () => void | Promise<void>;
   onPullApplied?: (pulledRows: number) => void | Promise<void>;
+  /** All that the cloud has is here now but the texts of books, whatever becomes of the rest of the sync. */
+  onAllPulled?: () => Promise<void>;
 }
 
 type Row = Record<string, any>;
@@ -634,6 +636,43 @@ async function pullLargeColumns(
   return pulled;
 }
 
+/**
+ * How long a deleted book keeps its text. Until then a device that has not heard of the deletion
+ * can bring it back by an edit, and may not have the text itself.
+ */
+const TEXT_KEPT_DAYS = 30;
+
+/**
+ * Empty the texts of books deleted long ago, in the cloud first and then here. This column only,
+ * and not all of `LARGE_COLUMNS`: what goes here cannot be brought back.
+ */
+async function dropOldTexts(localDb: WrappedUserDb, turso: Client): Promise<void> {
+  // Only what to ask for goes by this device's clock. The cloud decides by its own.
+  const before = shifted(new Date().toISOString(), -TEXT_KEPT_DAYS * 86_400_000);
+  const isOld = `deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') - ${TEXT_KEPT_DAYS})`;
+  const old = await localDb.getAllAsync<{ id: string }>(
+    "SELECT id FROM books WHERE deleted_at < ? AND raw_content IS NOT NULL",
+    [before],
+  );
+  for (let i = 0; i < old.length; i += PUSH_SIZE) {
+    const args = old.slice(i, i + PUSH_SIZE).map(({ id }) => id);
+    const these = `id IN (${placeholdersFor(args)})`;
+    const drop = `UPDATE books SET raw_content = NULL WHERE ${these} AND ${isOld} AND raw_content IS NOT NULL`;
+    const readKept = `SELECT id FROM books WHERE ${these} AND (${isOld}) IS NOT TRUE`;
+    const [, { rows }] = await turso.batch(
+      [drop, readKept].map((sql) => ({ sql, args })),
+      "write",
+    );
+    const kept = new Set(rows.map((row) => String(row.id ?? row[0])));
+    const gone = args.filter((id) => !kept.has(id));
+    if (gone.length > 0)
+      await localDb.runAsync(
+        `UPDATE books SET raw_content = NULL WHERE deleted_at < ? AND id IN (${placeholdersFor(gone)})`,
+        [before, ...gone],
+      );
+  }
+}
+
 /** Send what is missing there. */
 async function pushLargeColumns(
   localDb: WrappedUserDb,
@@ -802,7 +841,7 @@ export async function sync(
   isLost = false,
 ): Promise<SyncResult> {
   const { userId, background = false, beforeClearing = false } = options;
-  const { onProgress, onLabel, onCardsPulled, onPullApplied } = options;
+  const { onProgress, onLabel, onCardsPulled, onPullApplied, onAllPulled } = options;
   try {
     await requireOwner(localDb, userId);
     onProgress?.(0);
@@ -883,6 +922,7 @@ export async function sync(
     push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
+    if (found) await onAllPulled?.();
     onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.
@@ -976,6 +1016,9 @@ export async function sync(
       onLabel?.("Uploading texts...");
       onProgress?.(0.85 + p * 0.15);
     });
+    await dropOldTexts(localDb, turso).catch((err) =>
+      console.warn("[Sync] The texts of deleted books are still there:", err),
+    );
     onProgress?.(1);
     onLabel?.("");
     if (newlyRefused(run) > MAX_REFUSED_ROWS)

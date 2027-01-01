@@ -17,6 +17,7 @@ import {
   type NovelSearch,
   type SyosetuNovel,
 } from "@/lib/syosetu-api";
+import { nothingFound, whyNothingFound } from "@/lib/nothing-found";
 import { useSidePadding } from "@/lib/use-container-width";
 
 interface Found extends NovelSearch {
@@ -87,7 +88,12 @@ export default function BrowseSyosetuScreen() {
     [router],
   );
 
-  useResultsAnnouncement(query, searching || !found ? null : found.total);
+  useResultsAnnouncement(
+    query,
+    searching || !found ? null : found.total,
+    undefined,
+    whyNothingFound(query),
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: SyosetuNovel }) => {
@@ -146,8 +152,8 @@ export default function BrowseSyosetuScreen() {
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 {found
-                  ? `Nothing was found for "${found.query}".`
-                  : "Search Syosetu (小説家になろう) for web novels."}
+                  ? nothingFound(found.query)
+                  : 'Search Syosetu (小説家になろう), where authors publish novels that are free to read.\nTry "猫" or "魔法"'}
               </Text>
             </View>
           ) : null

@@ -14,13 +14,17 @@ const h = vi.hoisted(() => ({
   stored: new Map<string, string>(),
   segments: ["(tabs)", "lists"],
   files: [] as { state: string }[],
+  bottom: 34,
+  announced: [] as string[],
 }));
 vi.mock("react-native", async () => {
   const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const web = await vi.importActual<any>("react-native-web");
   return { ...web, AppState, Platform: { ...web.Platform, OS: "ios" } };
 });
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ bottom: h.bottom }),
+}));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -30,6 +34,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
     removeItem: async (key: string) => void h.stored.delete(key),
   },
 }));
+vi.mock("@/lib/announce", () => ({ announce: (text: string) => h.announced.push(text) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/provider", () => ({
   useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: h.files }),
@@ -44,13 +49,17 @@ vi.mock("@/db/turso-client", () => ({
 vi.stubGlobal("React", React);
 
 import { FirstSyncNotice } from "@/components/FirstSyncNotice";
+import { setDataOwner } from "@/db/data-owner";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
 const lists = async (of: ReturnType<typeof createTestDb>) =>
   (await of.getAllAsync<{ name: string }>("SELECT name FROM lists")).map(({ name }) => name);
 const line = () => screen.queryByText(/are not here yet/);
-const Reason = () => <p>{useSync().lastError}</p>;
+const Reason = () => {
+  const { lastError, replaceWithCloud } = useSync();
+  return <p onClick={() => replaceWithCloud().catch(() => {})}>{lastError ?? "No error"}</p>;
+};
 const app = () => (
   <SyncProvider userId="ann" isAccountConfirmed getToken={async () => sessionTokenOf("ann")}>
     <FirstSyncNotice />
@@ -64,6 +73,18 @@ async function pass(seconds: number) {
 
 let db: ReturnType<typeof createTestDb>;
 let answer: () => Response;
+/** Whether the cloud cannot be reached for a statement. */
+let isLost: (sql: string) => Promise<boolean> | boolean;
+const losing = (cloud: object) =>
+  Object.fromEntries(
+    Object.entries(cloud).map(([name, send]) => [
+      name,
+      async (given: any) => {
+        for (const each of [given].flat()) if (await isLost(each.sql ?? each)) isOffline();
+        return send(given);
+      },
+    ]),
+  );
 const isReached = () => Response.json({ jwt: "token", url: "libsql://ann" });
 const isOffline = () => {
   throw new TypeError("Network request failed");
@@ -74,14 +95,15 @@ beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
   h.stored.clear();
-  Object.assign(h, { segments: ["(tabs)", "lists"], files: [] });
+  Object.assign(h, { segments: ["(tabs)", "lists"], files: [], bottom: 34, announced: [] });
   h.db = db = createTestDb();
   const cloudDb = createTestDb();
   await cloudDb.runAsync(
     "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'from the cloud', ?, ?)",
     ["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"],
   );
-  h.cloud = cloudFor(cloudDb);
+  h.cloud = losing(cloudFor(cloudDb));
+  isLost = () => false;
   answer = isOffline;
   vi.stubGlobal("fetch", async () => answer());
 });
@@ -121,7 +143,7 @@ it("reads nothing of it with an account that was made on this device and never s
   }
   answer = isReached;
   await pass(32);
-  expect(h.stored.has("account-with-nothing-elsewhere")).toBe(false);
+  expect(h.stored.has("nothing_elsewhere_ann")).toBe(false);
 });
 
 it("reads nothing of it once the server has said that there is nothing yet, nor at later starts", async () => {
@@ -177,7 +199,54 @@ it("reads nothing of it while the database of a new account is being made", asyn
   expect(line()).not.toBeNull();
 });
 
+it("reads nothing of it once all has come, though what is new here cannot be sent", async () => {
+  await setDataOwner(db, "ann");
+  const at = new Date().toISOString();
+  await db.runAsync("INSERT INTO lists (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)", [
+    ...["m", "mine", at, at],
+  ]);
+  isLost = (sql) => /INSERT[^(]* lists\b/i.test(sql);
+  answer = isReached;
+  for (let start = 0; start < 2; start++) {
+    cleanup();
+    render(app());
+    await pass(40);
+    expect((await lists(db)).sort()).toEqual(["from the cloud", "mine"]);
+    expect(line()).toBeNull();
+    answer = isOffline;
+  }
+});
+
+it("reads it after a hard sync that cleared the device and could not download", async () => {
+  answer = isReached;
+  render(app());
+  await pass(5);
+  expect([await lists(db), line()]).toEqual([["from the cloud"], null]);
+  isLost = async (sql) => sql !== "SELECT 1" && (await lists(db)).length === 0;
+  await act(async () => void fireEvent.click(screen.getByText("No error")));
+  await pass(20);
+  expect(await lists(db)).toEqual([]);
+  expect(line()).not.toBeNull();
+  isLost = () => false;
+  await pass(40);
+  expect([await lists(db), line()]).toEqual([["from the cloud"], null]);
+});
+
+it("is told once by a screen reader, and gives way to the banner that says why", async () => {
+  h.bottom = 0;
+  render(app());
+  await pass(2);
+  expect(h.announced).toEqual([expect.stringMatching(/are not here yet/)]);
+  await act(async () => void fireEvent.click(screen.getByText("Try again now")));
+  await pass(2);
+  expect(line()).toBeNull();
+  await pass(32);
+  expect(line()).not.toBeNull();
+  expect(h.announced).toHaveLength(1);
+});
+
 it("has the room of a page further in, and of the banner of a download", async () => {
+  h.bottom = 0;
   const { rerender } = render(app());
   await pass(2);
   h.segments = ["(tabs)", "lists", "study"];

@@ -36,8 +36,8 @@ locally. It covers both paths: with full-text search, as on phones, and without,
 A browser runs one statement after the other, and without full-text search an English word takes several slow
 ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
 statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
-mode and when the page is left. The statement that is running ends first, as nothing can interrupt it there. What a
-search finds is the same.
+mode and when the page is left. `searchNames` does the same, also after a tap on another group. The statement
+that is running ends first, as nothing can interrupt it there. What a search finds is the same.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 

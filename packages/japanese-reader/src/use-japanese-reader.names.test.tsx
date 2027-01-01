@@ -147,14 +147,17 @@ function databases() {
   const ext = new Database(":memory:");
   ext.exec(`
     CREATE TABLE names (
-      kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
+      id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT,
+      name_freq INTEGER
     );
     CREATE TABLE counter_readings (
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
     );
   `);
   for (const [kanji, kana, seen, type = "surname"] of NAMES)
-    ext.prepare("INSERT INTO names VALUES (?, ?, ?, '', 'person', ?)").run(kanji, kana, type, seen);
+    ext
+      .prepare("INSERT INTO names VALUES (NULL, ?, ?, ?, '', 'person', ?)")
+      .run(kanji, kana, type, seen);
   return { dictDb: wrap(dict), extendedDb: wrap(ext) };
 }
 
