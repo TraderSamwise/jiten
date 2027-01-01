@@ -1,0 +1,98 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * JTN-251: the reader hands the text around a tap and a drag to the lookup, and 関羽 is a person where the
+ * book has the name again and again.
+ */
+import Database from "better-sqlite3";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove() {} }) },
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
+}));
+
+import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import type { ReaderSqlDb } from "./backend";
+import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+
+const SETTINGS: JapaneseReaderSettings = {
+  pageAnimations: false,
+  sourceFuriganaEnabled: true,
+  readerCounterFurigana: false,
+  readerNameFurigana: false,
+  readerBookmarkHighlights: false,
+  furiganaRuleLevels: {} as JapaneseReaderSettings["furiganaRuleLevels"],
+};
+const SETTINGS_ACTIONS = {
+  setPageAnimations: () => {},
+  setSourceFuriganaEnabled: () => {},
+  setReaderCounterFurigana: () => {},
+  setReaderNameFurigana: () => {},
+  setReaderBookmarkHighlights: () => {},
+  setFuriganaRuleLevels: () => {},
+};
+
+const wrap = (db: Database.Database): ReaderSqlDb => ({
+  getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[],
+  getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
+    (db.prepare(sql).get(...params) as T) ?? null,
+});
+
+describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
+  const raw = hasBothDbs
+    ? [DICT_DB_PATH, EXT_DB_PATH].map((path) => new Database(path, { readonly: true }))
+    : [];
+  afterAll(() => raw.forEach((db) => db.close()));
+  afterEach(cleanup);
+
+  async function answer(rawContent: string, message: object): Promise<string> {
+    const source = rawContent.includes("<ruby>") ? ("aozora" as const) : ("import" as const);
+    const book = { id: "b", title: "t", source, rawContent, charOffset: 0, fontSize: 18 };
+    const bookSource = {
+      loadBook: async () => ({ ...book, totalChars: rawContent.length }),
+      saveProgress: async () => {},
+    };
+    const backend = { dictDb: wrap(raw[0]), extendedDb: wrap(raw[1]) };
+    const { result } = renderHook(() =>
+      useJapaneseReader({
+        bookId: "b",
+        bookSource,
+        backend,
+        settings: SETTINGS,
+        settingsActions: SETTINGS_ACTIONS,
+        isDark: true,
+        initialLookupMode: "auto",
+      }),
+    );
+    await waitFor(() => expect(result.current.readerViewProps).not.toBeNull());
+    await result.current.readerViewProps!.onMessage(JSON.stringify(message));
+    await waitFor(() => expect(result.current.lookupResults.length).toBeGreaterThan(0));
+    const [{ matchedText, nameMatches, lookupKind }] = result.current.lookupResults;
+    return lookupKind === "name" ? `${matchedText} ${nameMatches?.[0]?.kana}` : matchedText;
+  }
+
+  const LINE = "関羽は３人と馬に乗った。";
+  const TAP = { type: "tap", text: LINE, tapOffset: 1 };
+  const DRAG = { type: "selection", text: "関羽", prefix: "", suffix: "は３人と馬に乗った" };
+  const book = (between: string) =>
+    `関羽は3人と馬に乗った。\n${between}関羽が来た。\n関羽が笑った。`;
+
+  it.each([
+    ["a tap", TAP],
+    ["a drag", DRAG],
+  ])("is found by %s", async (_, message) => {
+    expect(await answer(book(""), message)).toBe("関羽 かんう");
+  });
+
+  it("is found in a book with readings of its own", async () => {
+    const withRuby = book("").replaceAll("関羽", "<ruby>関羽<rt>かんう</rt></ruby>");
+    expect(await answer(withRuby, TAP)).toBe("関羽 かんう");
+  });
+
+  it("is not where the book has the name again only far behind", async () => {
+    expect(await answer(book("山を見た。".repeat(400)), TAP)).toBe("羽");
+  });
+});

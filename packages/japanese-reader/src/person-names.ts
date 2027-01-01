@@ -56,7 +56,7 @@ export type TextNear = () => string;
 
 /** What `content`, as the book is stored, shows near `line`, the text that a tap sends. Nothing if it is not there. */
 export function textAround(content: string, line: string): string {
-  const shown = content.replace(/<rt\b[^>]*>[^<]*<\/rt>|<[^>]*>|《[^》]*》|[｜\s]/g, "");
+  const shown = content.replace(/<r[tp]\b[^>]*>[^<]*<\/r[tp]>|<[^>]*>|《[^》]*》|[｜\s]/g, "");
   // The page has its digits in full width.
   const pattern = line.replace(/\s/g, "").replace(/[０-９]/g, "0");
   const at = shown.replace(/[0-9０-９]/g, "0").indexOf(pattern);

@@ -1699,7 +1699,9 @@ export function useJapaneseReader({
   /** The text of the book around a tap in the loaded pages. Asked only where a name may be a person. */
   const textNearTap = useCallback((line: string): string => {
     const [model, slice] = [modelRef.current, sliceRef.current];
-    if (!model || !slice) return "";
+    if (!slice) return "";
+    // A book with ruby of its own is on the page whole.
+    if (!model) return textAround(slice.html, line);
     const from = Math.max(0, slice.startChar - NEAR);
     return textAround(sliceContent(model, from, slice.endChar + NEAR - from).text, line);
   }, []);
