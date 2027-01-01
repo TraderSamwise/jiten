@@ -50,8 +50,8 @@ export const HAS_SYNCED = `EXISTS (
   SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`;
 
 /**
- * Whether the cloud hears of it if a book is deleted. Only then does the text stay for a while, see
- * "The text of a deleted book" in docs/ARCHITECTURE.md.
+ * Whether this device tells the cloud of it if a book is deleted. Only then does the text stay here
+ * for a while, see "The text of a deleted book" in docs/ARCHITECTURE.md.
  */
 export const IS_DELETION_SENT = `(${SENT_BOOK} AND ${HAS_SYNCED})`;
 

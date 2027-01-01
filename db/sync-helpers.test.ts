@@ -221,6 +221,12 @@ describe("sync helper table contracts", () => {
   it.each([
     ["without an account, of every book", null, 0, { saved: null, taken: null, seen: null }],
     ["of a book that was only opened", "data_owner", 0, { saved: "s", taken: "t", seen: null }],
+    [
+      "before the owner is noted",
+      "remote_schema_version",
+      0,
+      { saved: "s", taken: "t", seen: null },
+    ],
     ["also if it was deleted before", "data_owner", 1, { saved: "s", taken: "t", seen: null }],
     ["also without an account", null, 1, { saved: null, taken: null, seen: null }],
   ])("empties the text at once where no cloud hears of it: %s", async (_, owner, before, left) => {
