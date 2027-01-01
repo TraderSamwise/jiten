@@ -33,16 +33,21 @@ vi.mock("react-native", () => {
     ),
     ActivityIndicator: () => <i>busy</i>,
     Platform: { OS: "web" },
-    SectionList: ({ sections, renderItem, ListHeaderComponent, ListEmptyComponent }: any) => (
-      <div>
-        {ListHeaderComponent}
-        {sections.length === 0
-          ? ListEmptyComponent
-          : sections.flatMap((s: any) =>
-              s.data.map((item: any) => <p key={item.id}>{renderItem({ item, section: s })}</p>),
-            )}
-      </div>
-    ),
+    SectionList: (props: any) => {
+      const { sections, renderItem, ListHeaderComponent, ListEmptyComponent, ref } = props;
+      const scrollTo = ({ y, animated }: any) => h.scrollToOffset({ offset: y, animated });
+      useImperativeHandle(ref, () => ({ getScrollResponder: () => ({ scrollTo }) }));
+      return (
+        <div>
+          {ListHeaderComponent}
+          {sections.length === 0
+            ? ListEmptyComponent
+            : sections.flatMap((s: any) =>
+                s.data.map((item: any) => <p key={item.id}>{renderItem({ item, section: s })}</p>),
+              )}
+        </div>
+      );
+    },
     useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
@@ -102,7 +107,14 @@ vi.mock("@/db/search", () => ({
   },
 }));
 vi.mock("@/db/name-search", () => ({
-  searchNames: async (_db: unknown, query: string, _limit: number, filter: string) => {
+  searchNames: async (
+    _db: unknown,
+    query: string,
+    _limit: number,
+    filter: string,
+    isWanted: () => boolean,
+  ) => {
+    h.isWanted = isWanted;
     await h.answer;
     return [{ id: `name ${query}${filter === "all" ? "" : ` (${filter})`}` }];
   },
@@ -245,11 +257,15 @@ describe.each([
 });
 
 it.each([
-  ["the next letter", () => store().setQuery("neko")],
-  ["another mode", () => store().setSearchMode("kanji")],
-  ["leaving the page", () => cleanup()],
-])("a search for a word can stop at %s", async (_what, go) => {
-  await open("normal");
+  ["a word", "normal", "the next letter", () => store().setQuery("neko")],
+  ["a word", "normal", "another mode", () => store().setSearchMode("kanji")],
+  ["a word", "normal", "leaving the page", () => cleanup()],
+  ["a name", "names", "the next letter", () => store().setQuery("neko")],
+  ["a name", "names", "a tap on another group", () => store().setNameFilter("place")],
+  ["a name", "names", "another mode", () => store().setSearchMode("kanji")],
+  ["a name", "names", "leaving the page", () => cleanup()],
+] as const)("a search for %s in %s mode can stop at %s", async (_what, mode, _when, go) => {
+  await open(mode);
   const answer = hold();
   await type("nek");
   expect(h.isWanted?.()).toBe(true);
@@ -400,12 +416,12 @@ describe("the names of one group", () => {
   });
 });
 
-it.each(["kanji", "names", "counter"] as const)(
+it.each(["normal", "kanji", "names", "counter"] as const)(
   "what is found in %s mode is read from the top, and not from a row of the last search",
   async (mode) => {
     const page = await open(mode);
     await type("neko");
-    expect(h.keepsRowInPlace).toBe(false);
+    if (mode !== "normal") expect(h.keepsRowInPlace).toBe(false);
     h.scrollToOffset.mockClear();
     const answer = hold();
     await type("inu");

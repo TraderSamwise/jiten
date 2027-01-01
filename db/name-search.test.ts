@@ -344,6 +344,42 @@ describe("letters as on signs and in passports", () => {
   });
 });
 
+describe("a search that does not end well", () => {
+  const PLACES: Name[] = [
+    ["大坂", "おおさか", "Osaka"],
+    ["大阪", "おおさか", "Ōsaka"],
+    ["新大阪", "しんおおさか", "Shin'oosaka"],
+  ];
+
+  test("says why, and does not pass for one that finds nothing", async () => {
+    open(PLACES);
+    const broken = { getAllAsync: () => Promise.reject(new Error("disk I/O error")) };
+    const searching = searchNames(broken as unknown as SQLiteDatabase, "osaka");
+    await expect(searching).rejects.toThrow("disk I/O error");
+  });
+
+  test("runs no further statement once nobody waits for it", async () => {
+    open(PLACES, { category: "place" });
+    let statements = 0;
+    const counted = {
+      getAllAsync: async (sql: string, params: unknown[] = []) => {
+        statements++;
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    let wanted = Infinity;
+    const find = () => searchNames(counted, "shinosaka", 30, "place", () => statements < wanted);
+    expect((await find()).map(({ kanji }) => kanji)).toEqual(["新大阪"]);
+    const all = statements;
+    expect(all).toBeGreaterThan(2);
+    for (wanted = 0; wanted < all; wanted++) {
+      statements = 0;
+      await expect(find()).rejects.toThrow("The search is outdated");
+      expect(statements).toBe(wanted);
+    }
+  });
+});
+
 test("an extended database from before the counts lists the names all the same", async () => {
   open([...RARE.slice(0, 2), ["鈴木田", "すずきだ", "Suzukida"]], { hasFreq: false });
   expect(await search("すずき")).toEqual(["鈴0", "鈴1", "鈴木田"]);
