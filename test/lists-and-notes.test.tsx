@@ -171,7 +171,9 @@ vi.mock("@/components/ui/card", () => ({
   CardDescription: h.span,
 }));
 vi.mock("@/components/CustomHeaderScreen", () => ({ CustomHeaderScreen: () => null }));
-vi.mock("@/components/ProgressBar", () => ({ StudyProgressBar: () => null }));
+vi.mock("@/components/ProgressBar", () => ({
+  StudyProgressBar: (p: any) => <i>{`${p.learned}+${p.learning} of ${p.total}`}</i>,
+}));
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/lib/seed-default-lists", async (original) => ({
   ...(await original<object>()),
@@ -257,7 +259,9 @@ import ListDetailScreen from "@/app/(tabs)/lists/[id]";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { useQuickBookmark, useQuickBookmarkKanji } from "@/hooks/useQuickBookmark";
+import { getUserDrizzle } from "@/db/drizzle";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
+import { answerInPlace, startOver } from "@/lib/study-place";
 import { useListSortMode } from "@/stores/list-sort";
 import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
@@ -803,6 +807,66 @@ describe("the page of all lists", () => {
     expect(nameField().readOnly).toBe(false);
     fireEvent.click(screen.getByText("Create"));
     await screen.findByText("N5");
+  });
+});
+
+describe("the bar of a list on the page that was left open", () => {
+  const bar = () => screen.queryByText(/ of 3$/)?.textContent;
+  const comeBack = async () => {
+    await act(async () => h.focus.forEach((effect) => effect()));
+    await settle();
+  };
+  const addCard = (word: number, columns: string, ...values: number[]) =>
+    h.userDb.runAsync(
+      `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+         scheduled_days, reps, lapses, created_at, updated_at, state, ${columns})
+       VALUES (?, ?, 'one', '', 1, 1, 1, 1, 1, 0, '', '', ?, ?)`,
+      [`c${word}`, word, ...values],
+    );
+  async function open(mode: string) {
+    for (const word of [1, 2, 3]) await addWord(word);
+    await h.userDb.runAsync("UPDATE lists SET configured = 1, flashcard_mode = ?", [mode]);
+    await show(<ListsIndexScreen />);
+    await screen.findByText("One");
+    expect(bar()).toBeUndefined();
+  }
+
+  it.each([
+    ["srs", 2, 0],
+    ["simple_srs", 0, 1],
+  ])("has what a session made of its cards (%s)", async (mode, state, stage) => {
+    await open(mode);
+    await addCard(1, "simple_stage", state, stage);
+    await comeBack();
+    expect(bar()).toBe("1+0 of 3");
+    await addCard(2, "simple_stage", 1, 0);
+    await comeBack();
+    expect(bar()).toBe("1+1 of 3");
+  });
+
+  it("has the place in a list studied in order, and all of one that was begun again", async () => {
+    await open("add_order");
+    const drizzle = getUserDrizzle(h.userDb);
+    await answerInPlace(drizzle, "one", "w1", true);
+    await comeBack();
+    expect(bar()).toBe("1+0 of 3");
+    for (const word of ["w2", "w3"]) await answerInPlace(drizzle, "one", word, true);
+    await startOver(drizzle, "one");
+    await answerInPlace(drizzle, "one", "w1", true);
+    await comeBack();
+    expect(bar()).toBe("3+0 of 3");
+  });
+
+  it("stays as it was if the cards cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await open("srs");
+    await addCard(1, "simple_stage", 2, 0);
+    await comeBack();
+    const read = h.userDb.getAllAsync;
+    h.userDb.getAllAsync = async () => Promise.reject(new Error("disk I/O error"));
+    await comeBack();
+    expect([bar(), warn.mock.calls.length]).toEqual(["1+0 of 3", 1]);
+    h.userDb.getAllAsync = read;
   });
 });
 

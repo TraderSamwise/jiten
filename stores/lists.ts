@@ -2,7 +2,13 @@ import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
-import { cardsIn, EVERY_LIST, isListShown, isNotOfCourse } from "@/lib/list-scope";
+import {
+  cardsIn,
+  isListShown,
+  isNotOfCourse,
+  LISTS_WITH_CARDS,
+  STUDY_PLACE,
+} from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import { isFeatureOn } from "@/stores/flags";
@@ -24,6 +30,8 @@ interface ListsState {
   lists: WordList[];
   listsLoaded: boolean;
   load: (userDb: WrappedUserDb) => Promise<void>;
+  /** Only how far each list is studied, for a page that comes back into view. */
+  loadProgress: (userDb: WrappedUserDb) => Promise<void>;
   setLists: (lists: WordList[]) => void;
   addList: (list: WordList) => void;
   removeList: (id: string) => void;
@@ -35,6 +43,49 @@ interface ListsState {
 }
 
 type SrsProgress = { list_id: string; learned: number; learning: number };
+
+interface StoredProgress {
+  cards: Map<string, SrsProgress>;
+  /** Lists studied in order that were finished and begun again. */
+  begunAgain: Set<string>;
+}
+
+async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
+  // A card holds the schedules of both SRS modes, so only that of the list's mode is
+  // counted. A lesson with no mode chosen yet is reviewed by the course, in FSRS.
+  const cards = await userDb.getAllAsync<SrsProgress>(
+    `SELECT c.list_id,
+       SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 1
+         ELSE c.state = 2 END) as learned,
+       SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 0
+         ELSE c.state IN (1, 3) END) as learning
+     FROM srs_cards c JOIN lists l ON l.id = c.list_id
+     WHERE ${cardsIn(LISTS_WITH_CARDS).clause} AND c.deleted_at IS NULL
+     GROUP BY c.list_id`,
+  );
+  const again = await userDb.getAllAsync<{ key: string }>(
+    `SELECT key FROM app_flags
+     WHERE key LIKE '${STUDY_PLACE}%' AND json_extract(value, '$.rounds') > 0`,
+  );
+  return {
+    cards: new Map(cards.map((row) => [row.list_id, row])),
+    begunAgain: new Set(again.map(({ key }) => key.slice(STUDY_PLACE.length))),
+  };
+}
+
+function progressOf(list: WordList, { cards, begunAgain }: StoredProgress) {
+  const total = list.entryCount ?? 0;
+  const inCards = cards.get(list.id);
+  if (inCards) {
+    const { learned, learning } = inCards;
+    return { learned, learning, unlearned: Math.max(0, total - learned - learning) };
+  }
+  if (!list.configured || list.flashcardMode !== "add_order") return undefined;
+  // Who begins a finished list again has learned its words all the same.
+  const learned = begunAgain.has(list.id) ? total : list.studyPosition;
+  if (learned === 0) return undefined;
+  return { learned, learning: 0, unlearned: Math.max(0, total - learned) };
+}
 
 export function parseListRow(row: any): WordList {
   const rawFront = row.frontFaces ?? row.front_faces;
@@ -97,48 +148,31 @@ export const useListsStore = create<ListsState>((set, get) => ({
          ${isFeatureOn("rtk") ? "" : `AND ${isNotOfCourse("l.id")}`}
        GROUP BY l.id ORDER BY l.created_at DESC`,
         );
-        // A card holds the schedules of both SRS modes, so only that of the list's mode is
-        // counted. A lesson with no mode chosen yet is reviewed by the course, in FSRS.
-        const srsRows = await userDb.getAllAsync<SrsProgress>(
-          `SELECT c.list_id,
-        SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 1
-          ELSE c.state = 2 END) as learned,
-        SUM(CASE WHEN l.flashcard_mode = 'simple_srs' THEN c.simple_stage IS 0
-          ELSE c.state IN (1, 3) END) as learning
-       FROM srs_cards c JOIN lists l ON l.id = c.list_id
-       WHERE ${cardsIn(EVERY_LIST).clause} AND c.deleted_at IS NULL AND (l.flashcard_mode != 'add_order' OR l.configured = 0)
-       GROUP BY c.list_id`,
-        );
-        return { rows, srsRows };
+        return { rows, progress: await readProgress(userDb) };
       },
-      ({ rows, srsRows }) => {
-        const srsMap = new Map<string, SrsProgress>(srsRows.map((r) => [r.list_id, r]));
+      ({ rows, progress }) => {
+        const lists = rows.map(parseListRow);
         set({
-          lists: rows.map((row) => {
-            const parsed = parseListRow(row);
-            const srs = srsMap.get(parsed.id);
-            if (srs) {
-              parsed.studyProgress = {
-                learned: srs.learned,
-                learning: srs.learning,
-                unlearned: Math.max(0, (parsed.entryCount ?? 0) - srs.learned - srs.learning),
-              };
-            } else if (
-              parsed.configured &&
-              parsed.flashcardMode === "add_order" &&
-              parsed.studyPosition > 0
-            ) {
-              parsed.studyProgress = {
-                learned: parsed.studyPosition,
-                learning: 0,
-                unlearned: Math.max(0, (parsed.entryCount ?? 0) - parsed.studyPosition),
-              };
-            }
-            return parsed;
-          }),
+          lists: lists.map((list) => ({ ...list, studyProgress: progressOf(list, progress) })),
           listsLoaded: true,
         });
       },
+    ),
+  loadProgress: (userDb) =>
+    readBetweenChanges(
+      () => readProgress(userDb),
+      (progress) =>
+        set(({ lists }) => ({
+          lists: lists.map((list) => {
+            const studyProgress = progressOf(list, progress);
+            const { learned, learning, unlearned } = list.studyProgress ?? {};
+            const isSame =
+              studyProgress?.learned === learned &&
+              studyProgress?.learning === learning &&
+              studyProgress?.unlearned === unlearned;
+            return isSame ? list : { ...list, studyProgress };
+          }),
+        })),
     ),
   setLists: (lists) => set({ lists, listsLoaded: true }),
   addList: (list) => {

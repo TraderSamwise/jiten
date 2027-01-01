@@ -14,6 +14,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { UserDrizzle } from "@/db/drizzle";
 import { startsEdit } from "@/db/web-lock";
+import { STUDY_PLACE } from "@/lib/list-scope";
 import { useListsStore } from "@/stores/lists";
 
 interface StudyPlace {
@@ -55,7 +56,7 @@ const placeOf = (entryId: string) =>
 
 const wordsOf = (listId: string) => sql`list_id = ${listId} AND deleted_at IS NULL`;
 
-export const noteKey = (listId: string) => `study_place:${listId}`;
+export const noteKey = (listId: string) => `${STUDY_PLACE}${listId}`;
 
 let lastChange: Promise<unknown> = Promise.resolve();
 
