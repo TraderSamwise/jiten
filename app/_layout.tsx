@@ -1,8 +1,8 @@
 import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Platform } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -11,8 +11,7 @@ import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
-import { FullScreenGate } from "@/components/FullScreenGate";
-import { Text } from "@/components/ui/text";
+import { OpeningJiten } from "@/components/FullScreenGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { UserDatabaseProvider } from "@/db/user-provider";
@@ -58,19 +57,25 @@ function LeaveAuthScreen() {
   return null;
 }
 
+/**
+ * For 5 seconds at most, as without a connection Clerk may never load. They begin once the
+ * dictionary is open: an answer that comes before then is in time for the first pages.
+ */
+function WaitForAccount({ onTimeout }: { onTimeout: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(onTimeout, 5000);
+    return () => clearTimeout(timer);
+  }, [onTimeout]);
+  return <OpeningJiten />;
+}
+
 function AppShell({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId, signOut, getToken } = useAuth();
   const isAccountConfirmed = useIsAccountConfirmed();
   const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
-
-  // Fall back to unsigned mode if Clerk fails to load within 5 seconds
-  useEffect(() => {
-    if (isLoaded) return;
-    const timer = setTimeout(() => setAuthTimedOut(true), 5000);
-    return () => clearTimeout(timer);
-  }, [isLoaded]);
+  const giveUpOnClerk = useCallback(() => setAuthTimedOut(true), []);
 
   // Keep recovery screen aware of auth state (it renders outside AuthProvider)
   useEffect(() => {
@@ -94,11 +99,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
   if (!isLoaded && !authTimedOut)
     return (
       <DatabaseProvider>
-        <DictDownloadGate>
-          <FullScreenGate>
-            <ActivityIndicator size="large" />
-            <Text className="mt-4 text-muted-foreground">Opening Jiten...</Text>
-          </FullScreenGate>
+        <DictDownloadGate arePagesReady={false}>
+          <WaitForAccount onTimeout={giveUpOnClerk} />
         </DictDownloadGate>
       </DatabaseProvider>
     );

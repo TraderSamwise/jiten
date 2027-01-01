@@ -1,5 +1,6 @@
 import React from "react";
-import { Platform, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
+import { Text } from "@/components/ui/text";
 
 /** On web, gate screens render inside the 960px container but need to
  *  break out to fill the full viewport (no navbar backdrop is mounted). */
@@ -23,5 +24,15 @@ export function FullScreenGate({ children }: { children: React.ReactNode }) {
     >
       {children}
     </View>
+  );
+}
+
+/** The same for each thing that a start waits for, so that they look like one. */
+export function OpeningJiten() {
+  return (
+    <FullScreenGate>
+      <ActivityIndicator size="large" />
+      <Text className="mt-4 text-muted-foreground">Opening Jiten...</Text>
+    </FullScreenGate>
   );
 }

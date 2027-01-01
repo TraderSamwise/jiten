@@ -39,6 +39,8 @@ const h = vi.hoisted(() => ({
   canSignOut: true,
   hasDictionary: true,
   gates: 0,
+  /** How often the pages were begun. */
+  libraries: 0,
   hydrate: async () => {},
   /** What was asked with an alert, and what answers each. */
   asked: [] as { title: string; answer: (yes: boolean) => void }[],
@@ -162,7 +164,8 @@ vi.mock("@/components/DictDownloadGate", () => ({
   DictDownloadGate: ({ children }: any) => {
     // It must stay the same one, or a download in it would begin again.
     const [number] = useState(() => ++h.gates);
-    return h.hasDictionary ? children : <p>Download the dictionary, gate {number}</p>;
+    const isOpen = useSyncExternalStore(h.subscribe, () => h.hasDictionary);
+    return isOpen ? children : <p>Download the dictionary, gate {number}</p>;
   },
 }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
@@ -199,6 +202,7 @@ vi.mock("react-native-reanimated", () => ({ ReducedMotionConfig: nothing, Reduce
 /** Stands for the screens: what they have, or that they wait for it. */
 function Library() {
   const db = useUserDb();
+  useEffect(() => void h.libraries++, []);
   const [titles, setTitles] = useState<string[]>();
   useEffect(() => {
     if (!db) return;
@@ -552,6 +556,21 @@ describe("when the app is opened on a phone whose data is the account's", () => 
     expect([...seen]).toEqual(["nothing"]);
     expect(await getSyncMeta(device, SYNCED_AT)).toBe(LONG_AGO);
   });
+
+  it("waits for Clerk as long as before if the dictionary takes a while", async () => {
+    h.hasDictionary = false;
+    await openAgain({ isLoaded: false });
+    h.libraries = 0;
+    await passed(1_500);
+    await act(async () => set({ hasDictionary: true }));
+    // 5.7 seconds after the start.
+    await passed(4_200);
+    expect(screen.getByText("Opening Jiten...")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await waitFor(() => expect(library()).toBe(OWN));
+    // Not first without the account, and then once more with it.
+    expect(h.libraries).toBe(1);
+  }, 20_000);
 
   it("says that it opens while it has the dictionary and not yet the account", async () => {
     await openAgain({ isLoaded: false });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
-import { FullScreenGate } from "@/components/FullScreenGate";
+import { FullScreenGate, OpeningJiten } from "@/components/FullScreenGate";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -72,7 +72,13 @@ function DownloadProgress({ progress }: { progress: number }) {
   );
 }
 
-export function DictDownloadGate({ children }: { children: React.ReactNode }) {
+interface DictDownloadGateProps {
+  /** False while `children` is only what stands in the place of the pages. */
+  arePagesReady?: boolean;
+  children: React.ReactNode;
+}
+
+export function DictDownloadGate({ arePagesReady = true, children }: DictDownloadGateProps) {
   const {
     dictDb,
     isReady,
@@ -89,8 +95,8 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
   );
 
   // On web, keep the gate overlay visible for one extra frame after the DB is ready
-  // so children (tabs) can mount underneath without a flash of empty black screen.
-  const ready = isReady && isDownloaded && !!dictDb;
+  // so the pages (tabs) can mount underneath without a flash of empty black screen.
+  const ready = isReady && isDownloaded && !!dictDb && arePagesReady;
   const [gateVisible, setGateVisible] = useState(true);
   useEffect(() => {
     if (!ready) {
@@ -104,25 +110,13 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
   if (elsewhere) return <OpenElsewhere onUseHere={takeDatabaseHere} />;
 
-  if (!isReady) {
-    return (
-      <FullScreenGate>
-        <ActivityIndicator size="large" />
-        <Text className="mt-4 text-muted-foreground">Loading dictionary...</Text>
-      </FullScreenGate>
-    );
-  }
+  if (!isReady) return <OpeningJiten />;
 
   if (isDownloaded && dictDb) {
     return (
       <>
         {children}
-        {Platform.OS === "web" && gateVisible && (
-          <FullScreenGate>
-            <ActivityIndicator size="large" />
-            <Text className="mt-4 text-muted-foreground">Preparing dictionary...</Text>
-          </FullScreenGate>
-        )}
+        {Platform.OS === "web" && gateVisible && <OpeningJiten />}
       </>
     );
   }
