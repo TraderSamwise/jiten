@@ -5819,7 +5819,7 @@ surname, still とほ.
 `sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
 the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
 novels, all 20 together 1 % and 5 % longer. A page opened first asks as many queries for as many words as before. One that is read after others
-asks the word dictionary for 2 to 9 % more words, the parts above, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
+sends the word dictionary 2 to 9 % more values, the parts above and the entries found for them, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
 
 ### A word spelled exactly as the page spells it keeps the page
 
