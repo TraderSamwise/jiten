@@ -1481,6 +1481,19 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("asks for few boxes at a turn, however long a paragraph is", async () => {
+    const rawContent = kanjiOf(COUNTED).slice(0, 2900);
+    const reader = await open({ rawContent, source: "import", totalChars: 0 });
+    const asked = vi.spyOn(Range.prototype, "getBoundingClientRect");
+    for (let turned = 0; turned < 50; turned++) {
+      reader.next();
+      await reader.settle();
+    }
+    // About 7,000 each if it went from letter to letter.
+    expect(asked.mock.calls.length / 50).toBeLessThan(100);
+    await reader.close();
+  });
+
   describe("lets go of pages that were read long ago", () => {
     /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
     async function read(

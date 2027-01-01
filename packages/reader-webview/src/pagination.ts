@@ -259,6 +259,27 @@ export function alignToTargetChar(targetLocalChar: number): void {
   reportScroll();
 }
 
+const isNowhere = ({ width, height }: DOMRect) => width < 1 && height < 1;
+const middleOf = ({ left, right }: DOMRect) => (left + right) / 2;
+
+/**
+ * How many characters of a text come before the first that `isPast` holds for, by the middle of its
+ * line. Each is at or to the left of the one before, so a few of them tell, however long the text is.
+ */
+function countBefore(text: Text, isPast: (middle: number) => boolean): number {
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const half = (low + high) >> 1;
+    let at = half;
+    let box = boxOf(text, at, at + 1);
+    while (isNowhere(box) && ++at < high) box = boxOf(text, at, at + 1);
+    if (at < high && !isPast(middleOf(box))) low = at + 1;
+    else high = half;
+  }
+  return low;
+}
+
 // Measure the last visible character on the current page.
 // Returns a 0-based char index within the WebView's current content,
 // or -1 if nothing is measurable.
@@ -283,7 +304,7 @@ export function measureLastVisibleChar(): number {
 
     // Skip non-rendered nodes (whitespace between elements)
     // Use < 1 threshold for subpixel values that round to 0
-    if (nodeRect.width < 1 && nodeRect.height < 1) {
+    if (isNowhere(nodeRect)) {
       charCount += len;
       continue;
     }
@@ -303,15 +324,10 @@ export function measureLastVisibleChar(): number {
       continue;
     }
 
-    // Node is at least partially visible — check each char
-    for (let i = 0; i < len; i++) {
-      const charRect = boxOf(node, i, i + 1);
-      if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
-      // Character is visible if its horizontal center is within the viewport
-      const cx = (charRect.left + charRect.right) / 2;
-      if (cx >= viewRect.left && cx <= viewRect.right) {
-        lastVisible = charCount + i;
-      }
+    // Node is at least partially visible. A character is if the middle of its line is.
+    const last = countBefore(node, (middle) => middle < viewRect.left) - 1;
+    if (last >= 0 && middleOf(boxOf(node, last, last + 1)) <= viewRect.right) {
+      lastVisible = charCount + last;
     }
 
     charCount += len;
@@ -344,7 +360,7 @@ export function measureFirstVisibleChar(): number {
     const nodeRect = boxOf(node);
 
     // Skip non-rendered nodes (whitespace between elements)
-    if (nodeRect.width < 1 && nodeRect.height < 1) {
+    if (isNowhere(nodeRect)) {
       charCount += len;
       continue;
     }
@@ -364,15 +380,14 @@ export function measureFirstVisibleChar(): number {
     }
 
     // Node is at least partially visible — find first visible char
-    for (let i = 0; i < len; i++) {
+    const earlier = countBefore(node, (middle) => middle <= viewRect.right);
+    for (let i = earlier; i < len; i++) {
       const charRect = boxOf(node, i, i + 1);
-      if (charRect.width < 1 && charRect.height < 1) continue; // skip non-rendered chars
-      const cx = (charRect.left + charRect.right) / 2;
-      if (cx >= viewRect.left && cx <= viewRect.right) {
-        return charCount + i;
-      }
-      if (cx > viewRect.right) afterEarlierText = charCount + i + 1;
+      if (isNowhere(charRect)) continue; // skip non-rendered chars
+      if (middleOf(charRect) >= viewRect.left) return charCount + i;
+      break;
     }
+    if (earlier > 0) afterEarlierText = charCount + earlier;
 
     charCount += len;
   }
