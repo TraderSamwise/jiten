@@ -72,6 +72,8 @@ function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
 
+/** Without it there is a page of its own. */
+const KANJI = "this kanji";
 /** The parts of the page whose data could be missing without a word. */
 const SIMILAR = "similar kanji";
 const COMPONENTS = "components";
@@ -274,7 +276,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [missing, setMissing] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
   const noteMissing = (part: string, isCurrent: () => boolean) => (err: unknown) => {
-    console.warn(`[KanjiDetail] could not load the ${part}`, err);
+    console.warn(`[KanjiDetail] could not load: ${part}`, err);
     if (isCurrent()) setMissing((parts) => [...parts.filter((each) => each !== part), part]);
   };
   const forget = (...read: string[]) =>
@@ -286,7 +288,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const retry = () => setAttempt((count) => count + 1);
 
   useEffect(() => {
-    forget(SIMILAR, COMPONENTS);
+    forget(KANJI, SIMILAR, COMPONENTS);
     if (!dictDb || !isReady || !literal) return;
     return loadLater((isCurrent) => {
       const ifCurrent =
@@ -301,10 +303,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             setAbsence(found ? null : NO_DETAILS);
           }),
         )
-        .catch((err) => {
-          console.warn("[KanjiDetail] could not load the kanji", err);
-          if (isCurrent()) setAbsence("This kanji could not be loaded.");
-        });
+        .catch(noteMissing(KANJI, isCurrent));
       getSimilarKanjiAsync(dictDb, literal)
         .then(
           ifCurrent((found) =>
@@ -316,7 +315,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         .then(ifCurrent(setSimilarMeaning))
         .catch(noteMissing(SIMILAR, isCurrent));
       getRadicalsForKanjiAsync(dictDb, literal)
-        .then(ifCurrent(setRadicals))
+        .then(
+          ifCurrent((found) => {
+            // The meanings of those before can have failed since.
+            forget(COMPONENTS);
+            setRadicals(found);
+          }),
+        )
         .catch(noteMissing(COMPONENTS, isCurrent));
     });
   }, [dictDb, isReady, literal, attempt]);
@@ -392,7 +397,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
-      .catch((err) => console.warn("[KanjiDetail] could not load the meanings below", err));
+      .catch(noteMissing(COMPONENTS, () => isCurrent));
     return () => {
       isCurrent = false;
     };
@@ -470,7 +475,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
   );
 
-  if (!kanji && absence) {
+  const isUnread = missing.includes(KANJI);
+  if (!kanji && (absence || isUnread)) {
     return (
       <ScrollView
         className="flex-1 bg-background"
@@ -480,7 +486,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <Text className="text-7xl text-foreground leading-tight" style={japaneseFontStyle(72)}>
             {literal}
           </Text>
-          <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
+          {absence && !isUnread && (
+            <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
+          )}
         </View>
         {missingNote}
         {wordList}
