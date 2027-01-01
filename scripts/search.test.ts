@@ -424,6 +424,22 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, query), "次第");
     });
 
+    test.each([
+      ["park", "公園"],
+      ["rice", "米"],
+      ["ring", "指輪"],
+      ["milk", "牛乳"],
+      ["angry", "怒る"],
+      ["wet", "濡れる"],
+    ])("'%s' → %s, which has a note or means to become so", async (query, word) => {
+      expectFirstKanji(await searchDictionary(db, query), word);
+    });
+
+    test("'little' does not begin with 何だか, '(a) little'", async () => {
+      const [first] = await searchDictionary(db, "little");
+      expect(first.kanjiTexts).not.toContain("何だか");
+    });
+
     test("'text' → テキスト, which means just that", async () => {
       expectFirstKana(await searchDictionary(db, "text"), "テキスト");
     });

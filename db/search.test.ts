@@ -1375,6 +1375,60 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
     });
 
     test.each([
+      [5, ["公園", "パーク"]],
+      [3, ["公園", "パーク"]],
+      [2, ["パーク", "公園"]],
+      [undefined, ["パーク", "公園"]],
+    ])(
+      "a (public) park of level %s stands with a rarer park of level 3 as %j",
+      async (level, words) => {
+        add(6100000, "パーク", 3, "n", "park");
+        add(6100001, "公園", level ?? 0, "n", "(public) park");
+        add(6100002, "遊園", 1, "n", "garden; park");
+        raw.prepare("UPDATE entries SET priority = 60 WHERE id = 6100000").run();
+        expect((await search("park")).filter((word) => word !== "遊園")).toEqual(words);
+      },
+    );
+
+    test("a harder word with a note stays just behind the first", async () => {
+      add(6100000, "パーク", 3, "n", "park");
+      add(6100001, "公園", 2, "n", "(public) park");
+      add(6100002, "遊園", 3, "n", "garden", "park");
+      expect(await search("park")).toEqual(["パーク", "公園", "遊園"]);
+    });
+
+    test.each([
+      ["not the same word", "little", "n", ["(a) little"]],
+      ["the opposite", "anything", "n", ["(not) anything"]],
+      ["in a later sense", "park", "n", ["garden", "(public) park"]],
+      ["not the whole meaning", "park", "n", ["(public) park bench"]],
+      ["for an adverb with と", "slowly", "adv adv-to", ["(dragging) slowly"]],
+    ])("a meaning with a note stays behind: %s", async (_, query, pos, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", 5, pos, ...senses);
+      expect(await search(query)).toEqual(["甲", "乙"]);
+    });
+
+    test.each(["get", "become", "grow", "feel"])("to %s angry is first for angry", async (verb) => {
+      add(6100000, "怒号", 1, "n", "angry");
+      add(6100001, "怒る", 4, "v5r", `to ${verb} angry; to be mad`);
+      expect(await search("angry")).toEqual(["怒る", "怒号"]);
+    });
+
+    test.each([
+      ["of the same level", "angry", 3, ["to get angry"]],
+      ["in a later sense", "angry", 5, ["to scold", "to get angry"]],
+      ["as a later meaning", "angry", 5, ["to scold; to get angry"]],
+      ["with more behind it", "angry", 5, ["to get angry at"]],
+      ["which is a direction", "off", 5, ["to get off"]],
+      ["which is a small word", "to", 5, ["to get to"]],
+    ])("a verb for becoming stays behind: %s", async (_, query, level, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", level, "v5r", ...senses);
+      expect((await search(query))[0]).toBe("甲");
+    });
+
+    test.each([
       ["a verb", "v5r", "to good"],
       ["an adjective", "adj-i", "good"],
       ["a noun that is also an adjective", "adj-na n", "good"],

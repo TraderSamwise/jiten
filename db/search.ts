@@ -67,6 +67,10 @@ interface ScoredEntry {
   isAdjective?: boolean;
   /** A noun whose very first meaning is a base form of the query. */
   isNounForOne?: boolean;
+  /** The score if the note that the first sense begins with did not count: "(public) park". */
+  scoreWithoutNote?: number;
+  /** The very first meaning is to become what is typed: "to get angry". */
+  isBecoming?: boolean;
   /** The JLPT level, 5 the easiest, or 0. */
   level?: number;
   isCommon?: boolean;
@@ -261,6 +265,13 @@ function unannotatedMeanings(gloss: string): string[] {
   return [withoutBrackets(gloss), ...(beforeNote ? [gloss.slice(0, note).trimEnd()] : [])];
 }
 
+/** A note that a meaning begins with, unless the meaning is another one without it. */
+const LEADING_NOTE = /^\((?!not\b|a\) (little|few)\b)/;
+
+const BECOMING = /^to (?:get|become|grow|feel) (.+)$/;
+/** "to get on" is no state, and has nothing to do with "on". */
+const DIRECTIONS = new Set(["on", "out", "off", "up", "in", "down"]);
+
 function computeGlossBonus(
   glosses: string,
   [query, ...forms]: string[],
@@ -273,6 +284,8 @@ function computeGlossBonus(
   isTyped: boolean;
   isBase: boolean;
   isFirstBase: boolean;
+  withoutNote: number;
+  isBecoming: boolean;
 } {
   const senseBonus = senseIndex === 0 ? 3000 : 1000;
   const exactBonus = isCommon ? 5000 : 0;
@@ -283,11 +296,21 @@ function computeGlossBonus(
     let isTyped = false;
     let isBase = false;
     let isFirstBase = false;
+    let withoutNote = 0;
+    let isBecoming = false;
     let gi = 0;
     for (const g of parsed) {
       if (g.lang !== "eng") continue;
       const gl = g.text.toLowerCase();
       const unannotated = unannotatedMeanings(gl);
+      if (senseIndex === 0 && LEADING_NOTE.test(gl)) {
+        const meaning = withoutBrackets(gl).trim();
+        if (meaning === query || meaning === "to " + query)
+          withoutNote = Math.max(withoutNote, senseBonus + exactBonus * (gi === 0 ? 1 : 0.5));
+      }
+      if (senseIndex === 0 && gi === 0)
+        isBecoming =
+          gl.match(BECOMING)?.[1] === query && !STOP_WORDS.has(query) && !DIRECTIONS.has(query);
       for (const q of [query, ...forms]) {
         const isExact = gl === q || gl === "to " + q;
         const isAnnotated = unannotated.includes(q) || unannotated.includes("to " + q);
@@ -346,9 +369,25 @@ function computeGlossBonus(
       }
       gi++;
     }
-    return { score: best, matchedGloss: bestGloss, isTyped, isBase, isFirstBase };
+    return {
+      score: best,
+      matchedGloss: bestGloss,
+      isTyped,
+      isBase,
+      isFirstBase,
+      withoutNote,
+      isBecoming,
+    };
   } catch {}
-  return { score: 0, matchedGloss: null, isTyped: false, isBase: false, isFirstBase: false };
+  return {
+    score: 0,
+    matchedGloss: null,
+    isTyped: false,
+    isBase: false,
+    isFirstBase: false,
+    withoutNote: 0,
+    isBecoming: false,
+  };
 }
 
 /** Find the first English gloss that contains the query (fallback for tier 3 / OR results). */
@@ -1213,6 +1252,8 @@ async function applyGlossBonus(
     let isBase = false;
     let isAdjective = false;
     let isNounForOne = false;
+    let withoutNote = 0;
+    let isBecoming = false;
     for (const [si, { glosses, part_of_speech }] of senses.get(r.entry_id)!.entries()) {
       const phrases = part_of_speech?.includes('"vs"') ? variants : asVerb;
       const result = computeGlossBonus(glosses, phrases, si, !!r.common, lowerSyns);
@@ -1224,6 +1265,9 @@ async function applyGlossBonus(
           result.isFirstBase &&
           /"n"/.test(part_of_speech ?? "") &&
           !/"adj-(i|na)"/.test(part_of_speech ?? "");
+        // ずるずる, "(dragging a large or heavy item) slowly", is not "slowly".
+        if (!part_of_speech?.includes('"adv-to"')) withoutNote = result.withoutNote;
+        isBecoming = result.isBecoming;
       }
       if (result.score > bonus) {
         bonus = result.score;
@@ -1239,6 +1283,9 @@ async function applyGlossBonus(
       isBase,
       isAdjective,
       isNounForOne,
+      scoreWithoutNote:
+        withoutNote > bonus ? 2000 + r.frequency + withoutNote + tierBonus : undefined,
+      isBecoming,
       level: r.jlpt_level ?? 0,
       isCommon: !!r.common,
     });
@@ -1292,6 +1339,27 @@ async function searchEnglish(
   }
 }
 
+const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
+
+/**
+ * 公園, "(public) park", counts as "park", and 怒る, "to get angry", comes first for "angry". No word
+ * comes before an easier one this way: with a note it stays just behind it, if not further down.
+ */
+function withNearMeanings(results: ScoredEntry[]): ScoredEntry[] {
+  if (results.length === 0) return results;
+  const top = results.reduce(better);
+  const noted = results.map((r) => {
+    if (!r.scoreWithoutNote || !r.level) return r;
+    const most = r.level >= top.level! ? Infinity : top.score - 1;
+    return { ...r, score: Math.max(r.score, Math.min(r.scoreWithoutNote, most)) };
+  });
+  const first = noted.reduce(better);
+  const becoming = noted.filter((r) => r.isBecoming && r !== first && r.level! > first.level!);
+  if (becoming.length === 0) return noted;
+  const best = becoming.reduce(better);
+  return noted.map((r) => (r === best ? { ...r, score: first.score + 1 } : r));
+}
+
 /** Easy words have at least this JLPT level. */
 const EASY = 4;
 
@@ -1302,7 +1370,6 @@ const EASY = 4;
 function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
   const word = query.toLowerCase();
   if (results.length === 0 || /[ ']/.test(word)) return results;
-  const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
   const top = results.reduce(better);
   const forPlural = results.filter((r) => r === top || (r.isTyped && !r.isBase));
   const easiest = Math.max(...forPlural.map((r) => r.level!));
@@ -1361,7 +1428,7 @@ async function collectMatches(
     searchRomaji(db, text, limit, list),
     searchEnglish(db, text, limit, extendedDb, list),
   ]);
-  const english = withEasyWordFirst(text, found);
+  const english = withEasyWordFirst(text, withNearMeanings(found));
   const meant = english.filter((match) => match.isWhole);
   const words = text.includes(" ") ? text.toLowerCase() : undefined;
   // Where a common word has the text as a whole, its letters are not read in another way. Nor are
