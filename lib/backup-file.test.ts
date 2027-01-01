@@ -280,6 +280,19 @@ describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) =>
   });
 });
 
+it("says of a backup that is all there already that nothing was added", async () => {
+  const db = createTestDb();
+  const text = fixture("january-2027-compact");
+  const { tables } = JSON.parse(text);
+  const rows = Object.values<unknown[]>(tables).reduce((sum, table) => sum + table.length, 0);
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: rows, keptRows: 0 });
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: 0, keptRows: rows });
+  await db.runAsync("DELETE FROM practice_events WHERE id IN ('event-1', 'event-4')");
+  await db.runAsync("DELETE FROM game_scores");
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: 3, keptRows: rows - 3 });
+  db.close();
+});
+
 it("takes a row once that the history of a damaged device has twice, far from each other", async () => {
   const db = createTestDb();
   const { tables } = JSON.parse(fixture("january-2027-compact"));
@@ -296,7 +309,8 @@ it("takes a row once that the history of a damaged device has twice, far from ea
     for await (const rows of historyOf(table)) batches += rows.length > 0 ? 1 : 0;
     expect(batches).toBeGreaterThan(1);
   }
-  expect(await importBackup(db, text)).toMatchObject({ failed: [], refusedRows: 0 });
+  const counts = { failed: [], refusedRows: 0, keptRows: 2 };
+  expect(await importBackup(db, text)).toMatchObject(counts);
   for (const [table, row] of Object.entries({ review_logs: log, practice_events: event })) {
     const columns = Object.keys(row);
     expect(await db.getAllAsync(`SELECT ${columns} FROM ${table} WHERE id = ?`, [row.id])).toEqual([
