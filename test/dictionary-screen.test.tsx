@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
-  /** Whether the screen still waits for its last search for a word. */
+  /** Whether the screen still waits for its last search for a word or a name. */
   isWanted: undefined as (() => boolean) | undefined,
 }));
 

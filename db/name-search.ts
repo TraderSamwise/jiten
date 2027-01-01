@@ -30,7 +30,8 @@ let fts5Available = true;
  * Japanese input → prefix match on kanji and kana columns (indexed).
  * English/romaji input → romaji→kana prefix match + FTS5 on translation (with LIKE fallback).
  * Results are merged, deduped, and ranked: whole names before those that only begin with the input.
- * See docs/dictionary-search-decisions.md. It is rejected once `isWanted` says no.
+ * It runs to its end, unless `isWanted` says no before one of its statements: then it is rejected.
+ * See docs/dictionary-search-decisions.md.
  */
 export async function searchNames(
   extDb: SQLiteDatabase,

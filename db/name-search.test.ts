@@ -349,6 +349,8 @@ describe("a search that does not end well", () => {
     ["大坂", "おおさか", "Osaka"],
     ["大阪", "おおさか", "Ōsaka"],
     ["新大阪", "しんおおさか", "Shin'oosaka"],
+    // Two of one sound, as only then the last statement asks which is the better known.
+    ["新大坂", "しんおおさか", "Shin'oosaka"],
   ];
 
   test("says why, and does not pass for one that finds nothing", async () => {
@@ -369,7 +371,7 @@ describe("a search that does not end well", () => {
     } as unknown as SQLiteDatabase;
     let wanted = Infinity;
     const find = () => searchNames(counted, "shinosaka", 30, "place", () => statements < wanted);
-    expect((await find()).map(({ kanji }) => kanji)).toEqual(["新大阪"]);
+    expect((await find()).map(({ kanji }) => kanji).sort()).toEqual(["新大坂", "新大阪"]);
     const all = statements;
     expect(all).toBeGreaterThan(2);
     for (wanted = 0; wanted < all; wanted++) {
