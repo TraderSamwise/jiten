@@ -36,12 +36,20 @@ describe("the rules for ん", () => {
     expect(verbs(surface)).toContain(verb);
   });
 
-  it.each(["嫁さん", "強いん", "変わってん", "言いなさん", "たくさん", "みかん", "くらん", "店ん"])(
-    "%s is of none",
-    (surface) => {
-      expect(verbs(surface)).toEqual([]);
-    },
-  );
+  it.each([
+    "嫁さん",
+    "強いん",
+    "変わってん",
+    "言いなさん",
+    "見なさん",
+    "空かん",
+    "たくさん",
+    "みかん",
+    "くらん",
+    "店ん",
+  ])("%s is of none", (surface) => {
+    expect(verbs(surface)).toEqual([]);
+  });
 });
 
 describe("where it is something else", () => {
@@ -61,6 +69,12 @@ describe("where it is something else", () => {
     ["教えて", "くれん", "か", false],
     ["何も", "せん", "。", false],
     ["東京の", "せん", "せい", true],
+    ["この", "せん", "で", true],
+    ["十", "せん", "の", true],
+    ["勉強", "せん", "と", false],
+    ["な", "おらん", "。", true],
+    ["誰も", "おらん", "だろう", false],
+    ["", "おらん", "とこ", true],
     ["もう", "できん", "。", false],
     ["", "言わん", "でいい", false],
   ])("%s[%s]%s: %s", (before, surface, after, isIt) => {
@@ -117,6 +131,7 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["手をつかんだ。", "つかんだ 掴む"],
     ["結果のいかんによらず。", "いかんによらず 如何によらず"],
     ["せんべいを食べる。", "せんべい 煎餅"],
+    ["結果いかんで決まる。", "いかんで 如何で"],
     ["死んだ。", "死んだ 死ぬ"],
   ])("in %s stays %s", async (text, answer) => {
     expect(await taps(text)).toContain(answer);

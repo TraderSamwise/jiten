@@ -28,11 +28,11 @@ const WORDS: Readonly<Record<string, readonly Meaning[]>> = {
     { meant: "何て", before: /[でにを、]$/, after: /^(?:言|い[うっいわ]|読|呼|書)/ },
     { meant: "" },
   ],
-  // "Must not", but 遺憾 in いかんながら and 如何 in 結果のいかんに.
+  // "Must not", but 遺憾 in いかんながら and 如何 in 結果いかんで and 結果のいかんに.
   いかん: [
     {
       meant: "行かん",
-      before: /(?:^|[^ぁ-ん]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら)$/,
+      before: /(?:^|[^ぁ-ん\p{Script=Han}]|[はがてでとばも]|きゃ|ちゃ|じゃ|なら|納得|合点)$/u,
       after: /^(?!せん|とも|なが|なく|に|を|が(?!な))/,
     },
   ],
