@@ -146,8 +146,9 @@ class JsonText {
       while (end - this.at < BATCH_LENGTH) {
         const comma = this.skipSpaces(end);
         if (this.text[comma] !== ",") break;
-        const next = this.findEnd(this.skipSpaces(comma + 1));
-        if (next < 0) break;
+        const begin = this.skipSpaces(comma + 1);
+        const next = this.findEnd(begin);
+        if (next <= begin) break;
         end = next;
       }
       yield this.parse(end, "[", "]") as unknown[];
@@ -190,6 +191,8 @@ class JsonText {
   private async endOfValue(): Promise<number> {
     for (;;) {
       const end = this.findEnd(this.at);
+      // A comma too many would otherwise pass for an empty value.
+      if (end === this.at) throw new UnreadableBackupError();
       if (end >= 0) return end;
       // A number or a word can also end with the file.
       if (!(await this.readMore())) throw new UnreadableBackupError();
@@ -322,8 +325,13 @@ export async function openBackup(file: FileToRead): Promise<Backup> {
     async *historyOf(table) {
       const found = places.get(table);
       if (!found) return;
-      for await (const values of new JsonText(file, found.place).values())
+      let left = counts[table];
+      for await (const values of new JsonText(file, found.place).values()) {
+        left -= values.length;
         yield asRows(values, found.columns);
+      }
+      // The file has changed since it was read to its end.
+      if (left !== 0) throw new UnreadableBackupError();
     },
   };
 }
