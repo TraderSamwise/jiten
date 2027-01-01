@@ -676,10 +676,14 @@ describe("a history cleared on another phone does not come back", () => {
     await practise(a, "old");
     await a.sync();
     await practise(b, "not sent");
-    for (let requests = 1; (await sessions(b)).length === 1; requests++)
-      await b.sync({ requests, mayFail: true });
-    const { value } = (await b.db.getFirstAsync<{ value: string }>(LAST_PUSHED)) ?? {};
-    expect(value).toBeUndefined();
+    network = async (statement, work) => {
+      if (statement.includes("INTO practice_sessions")) throw new Error("Network request failed");
+      return work();
+    };
+    await b.sync({ mayFail: true });
+    network = (_, work) => work();
+    expect(await sessions(b)).toEqual(["not sent", "old"]);
+    expect(await b.db.getFirstAsync(LAST_PUSHED)).toBeNull();
     await clear(a);
     await a.sync();
     await practise(b, "newer");
