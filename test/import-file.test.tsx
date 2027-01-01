@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   pick: vi.fn(),
   push: vi.fn(),
   alert: vi.fn(),
+  confirm: vi.fn(async (_title: string, _message: string) => true),
   sync: { triggerSync: vi.fn(), isDirty: false, syncStatus: "disabled" },
 }));
 
@@ -59,7 +60,7 @@ vi.mock("@/components/SwipeableRow", () => ({ SwipeableRow: () => null }));
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
-vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: async () => true }));
+vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
 vi.mock("@/lib/seed-default-lists", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   seedDefaultBookIfNeeded: async () => {},
@@ -68,6 +69,7 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
 import LibraryScreen from "@/app/(tabs)/reader/index";
+import { decodeText } from "@/lib/decode-text";
 
 const TEXT = "　吾輩は猫である。\r\n名前はまだ無い。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -157,6 +159,32 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.alert).toHaveBeenCalledWith("Import failed", expect.stringMatching(/\.txt files/));
     expect(await books()).toEqual([]);
     expect(h.push).not.toHaveBeenCalled();
+  });
+
+  describe("of letters that are unusual for Japanese", () => {
+    /** Маленькая станция, as Windows wrote it. */
+    const RUSSIAN = new Uint8Array(Buffer.from("cce0ebe5edfceae0ff20f1f2e0edf6e8ff", "hex"));
+
+    it("is shown before it is imported, and not imported if it is wrong", async () => {
+      h.confirm.mockResolvedValue(false);
+      h.file = RUSSIAN;
+      render(<LibraryScreen />);
+      fireEvent.click(screen.getByText("Import .txt"));
+      await waitFor(() => expect(h.confirm).toHaveBeenCalledOnce());
+      const [, question] = h.confirm.mock.lastCall!;
+      expect(question).toContain(decodeText(RUSSIAN));
+      expect(question).toMatch(/UTF-8/);
+      await waitFor(() => expect(screen.queryByText("busy")).toBeNull());
+      expect(await books()).toEqual([]);
+      expect(h.push).not.toHaveBeenCalled();
+      expect(h.alert).not.toHaveBeenCalled();
+    });
+
+    it("is imported if it is right", async () => {
+      h.confirm.mockResolvedValue(true);
+      await importFile(RUSSIAN);
+      expect(await books()).toHaveLength(1);
+    });
   });
 
   const AOZORA = `山の駅\r\n試験太郎\r\n\r\n${"-".repeat(55)}\r\n《》：ルビ\r\n${"-".repeat(55)}\r\n\r\n　駅《えき》。\r\n`;

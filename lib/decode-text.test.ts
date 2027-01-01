@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
-import { decodeText } from "./decode-text";
+import { decodeFile, decodeText } from "./decode-text";
 
 const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -167,6 +167,53 @@ describe("decodeText", () => {
       }
     }
     expect(read).toBeGreaterThan(7000);
+    expect(wrong).toEqual([]);
+  });
+});
+
+describe("whether a file says what it seems to", () => {
+  const isDoubtful = (bytes: Uint8Array) => decodeFile(bytes).isDoubtful;
+  const hex = (bytes: string) => new Uint8Array(Buffer.from(bytes, "hex"));
+
+  it.each([
+    ["Chinese, GB 18030", "c9bdc9cfd3d0d2bbb8f6d0a1b3b5d5bea1a3d4e7c9cfc1f9b5e3c3c5bfaac1cba1a3"],
+    ["Chinese, Big5", "a473a457a6b3a440add3a470a8aeafb8a143a6ada457a4bbc249aaf9b67da446a143"],
+    ["Korean, EUC-KR", "bbea20c0a7bfa120c0dbc0ba20bfaac0cc20c0d6b4d92e20b9aecc20bfadb8b0b4d92e"],
+    ["Russian, Windows", "cce0ebe5edfceae0ff20f1f2e0edf6e8ff20f1f2eee8f220e220e3eef0e0f52e"],
+    ["Russian, KOI8", "edc1ccc5ced8cbc1d120d3d4c1cec3c9d120d3d4cfc9d420d720c7cfd2c1c82e"],
+    ["French, Latin 1", "4c612067617265206573742073697475e965206cc0e02c206c27e974e92e"],
+  ])("is in doubt of %s", (_what, bytes) => {
+    expect(isDoubtful(hex(bytes))).toBe(true);
+  });
+
+  it("is in no doubt of a Japanese file in any encoding, or of what is surely Unicode", () => {
+    for (const to of ["SJIS", "EUCJP", "JIS"] as const) expect(isDoubtful(as(to))).toBe(false);
+    for (const text of [
+      "車",
+      "授業はひと通り済んだが",
+      "The word is 二時間前.",
+      "東京都\n新宿区\n",
+    ])
+      expect(isDoubtful(as("SJIS", text))).toBe(false);
+    for (const text of [
+      "山上有一个小车站。",
+      "산 위에 작은 역이 있다.",
+      "Здесь станция.",
+      "L’été",
+      "",
+    ])
+      expect(isDoubtful(utf8(text))).toBe(false);
+    expect(isDoubtful(new Uint8Array([0xff, 0xfe, ...as("UTF16LE", "车站开门了")]))).toBe(false);
+  });
+
+  it("is in no doubt of any part of a book, or of its words without kana", () => {
+    const book = readFileSync("test/corpus/bocchan.txt", "utf8").replace(/[\s\0-\x7f]+/g, "");
+    const words = [...new Set(book.match(/[\u4e00-\u9fff]{2,}/g))];
+    const wrong: string[] = [];
+    for (let at = 0; at + 40 <= book.length; at += 40)
+      if (isDoubtful(as("SJIS", book.slice(at, at + 40)))) wrong.push(book.slice(at, at + 40));
+    for (let at = 0; at + 20 <= words.length; at += 20)
+      if (isDoubtful(as("SJIS", words.slice(at, at + 20).join("\n")))) wrong.push(words[at]);
     expect(wrong).toEqual([]);
   });
 });

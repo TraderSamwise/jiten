@@ -1,4 +1,5 @@
 import Encoding from "encoding-japanese";
+import { SCHOOL_KANJI } from "./school-kanji";
 
 const ROW = 188;
 
@@ -71,9 +72,10 @@ function findUtf16(bytes: Uint8Array): "UTF16LE" | "UTF16BE" | undefined {
   });
 }
 
-function decode(bytes: Uint8Array): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return convert(bytes.subarray(2), "UTF16LE");
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return convert(bytes.subarray(2), "UTF16BE");
+/** The text, and whether that is a guess: nothing in Shift_JIS or EUC-JP says that it is that. */
+function decode(bytes: Uint8Array): [text: string, isGuess: boolean] {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return [convert(bytes.subarray(2), "UTF16LE"), false];
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return [convert(bytes.subarray(2), "UTF16BE"), false];
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
   // Some old devices fill a file up at its end.
@@ -81,18 +83,18 @@ function decode(bytes: Uint8Array): string {
   while (end > 0 && "\0\x1a\r\n".includes(utf8[end - 1])) end--;
   if (CONTROLS.test(utf8.slice(0, end))) {
     const utf16 = findUtf16(bytes);
-    if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
+    if (utf16) return [convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16), false];
   }
-  if (/\x1b\$[@B]/.test(utf8)) return convert(bytes, "JIS");
+  if (/\x1b\$[@B]/.test(utf8)) return [convert(bytes, "JIS"), false];
   const count = (chars: RegExp) => utf8.match(chars)?.length ?? 0;
   const bad = count(/\ufffd/g);
   // The character itself can be in good UTF-8, where text was damaged before.
-  if (bad === 0 || isUtf8(bytes)) return utf8;
+  if (bad === 0 || isUtf8(bytes)) return [utf8, false];
   // Otherwise a few bad bytes among good characters are damage. Shift_JIS and EUC-JP
   // are good UTF-8 in places, but as letters of other languages, and up to 7 for each bad.
   const good = count(/[^\0-\x7f\ufffd]/g);
   const japanese = count(/[\u2010-\u203b\u3000-\u9fff\uff00-\uffef]/g);
-  if (japanese > bad || good > bad * 8) return utf8;
+  if (japanese > bad || good > bad * 8) return [utf8, false];
 
   if (Encoding.detect(bytes, "EUCJP")) {
     // A word or two of Shift_JIS can be good EUC-JP: 車 is a half-width letter there,
@@ -100,10 +102,10 @@ function decode(bytes: Uint8Array): string {
     const eucJp = convert(bytes, "EUCJP");
     const canBeHalfWidth = bytes.every((byte) => byte < 0x80 || (byte > 0xa0 && byte < 0xe0));
     if ((canBeHalfWidth ? /[\u3041-\u30fa]/ : /[\u3041-\u30fa\u4e00-\u9fff]/).test(eucJp)) {
-      return eucJp;
+      return [eucJp, true];
     }
   }
-  return convert(withKnownCodes(bytes), "SJIS");
+  return [convert(withKnownCodes(bytes), "SJIS"), true];
 }
 
 function isUtf8(bytes: Uint8Array): boolean {
@@ -115,13 +117,34 @@ function isUtf8(bytes: Uint8Array): boolean {
   }
 }
 
+const USUAL = new Set(SCHOOL_KANJI);
+/** Signs that a text in any language can have, and the punctuation of Japanese. */
+const SIGN = /[\0-\xbf\xd7\xf7\u2000-\u27bf\u3000-\u303f]/;
+const KANA = /[\u3041-\u3096\u30a1-\u30fe\uff01-\uff5e]/;
+
+/**
+ * Whether the letters are unusual for Japanese, as of a text in another language that was read as
+ * Shift_JIS. Of 129 books each has over 80% kana and kanji of primary school, and of samples in
+ * eleven other languages none has over 40%.
+ */
+function isUnusual(text: string): boolean {
+  const letters = [...text.slice(0, 20_000)].filter((character) => !SIGN.test(character));
+  const usual = letters.filter((character) => KANA.test(character) || USUAL.has(character));
+  return usual.length < letters.length / 2;
+}
+
+/** The text of a file, and whether it can be another than the file has, so that one has to look. */
+export function decodeFile(bytes: Uint8Array): { text: string; isDoubtful: boolean } {
+  const [decoded, isGuess] = decode(bytes);
+  const text = decoded.replace(/\r(?!\n)/g, "\n");
+  return { text, isDoubtful: isGuess && isUnusual(text) };
+}
+
 /**
  * The text in a file or page, whichever encoding Japanese text comes in it has.
  * A line that ends in a lone CR ends in LF, since nothing past here splits at CR.
  */
-export function decodeText(bytes: Uint8Array): string {
-  return decode(bytes).replace(/\r(?!\n)/g, "\n");
-}
+export const decodeText = (bytes: Uint8Array): string => decodeFile(bytes).text;
 
 /**
  * Whether what came out is no text: a PDF or an RTF, or a file with a NUL near its start, as EPUB,
