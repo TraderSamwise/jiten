@@ -842,9 +842,8 @@ function opensWithoutTheNetwork(
       await act(() => vi.advanceTimersByTimeAsync(20_000));
       await screen.findByText(/^The dictionary server has too much to do just now/);
       expect(device.downloads).toEqual(Array(3).fill(FILES.mini));
-      fireEvent.click(screen.getByText("Retry"));
-      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-      await act(() => shown.current.startDownload());
+      // As "Retry" does. It was asked for already.
+      await act(() => shown.current.retryManifest());
       expect((await labels()).dict).toBe("new mini");
       await settle();
     });
@@ -883,7 +882,6 @@ function opensWithoutTheNetwork(
       device.whileDownloading = async () => {};
       vi.stubGlobal("fetch", real);
       fireEvent.click(screen.getByText("Retry"));
-      fireEvent.click(await screen.findByText(/^Download Dictionary/));
       await waitFor(() => expect(isShown()).toBe(true));
       await settle();
     });
@@ -2076,8 +2074,8 @@ describe("in a browser", () => {
     }
     vi.stubGlobal("fetch", real);
     fireEvent.click(screen.getByText("Retry"));
-    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    await act(() => shown.current.startDownload());
+    // It was asked for already.
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
     expect((await labels()).dict).toBe("new mini");
   });
 
@@ -2189,8 +2187,8 @@ describe("in a browser", () => {
 
       answers = {};
       fireEvent.click(screen.getByText("Retry"));
-      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-      await act(() => shown.current.startDownload());
+      // It was asked for already.
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
       expect((await labels()).dict).toBe("new mini");
       expect(device.downloads).toEqual([`${FILES.mini}.0`, second, ...allOf(FILES.mini).slice(1)]);
     });
@@ -2253,8 +2251,8 @@ describe("in a browser", () => {
       });
       device.downloads = [];
       fireEvent.click(screen.getByText("Retry"));
-      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-      await act(() => shown.current.startDownload());
+      // It was asked for already.
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
       expect((await labels()).dict).toBe("newer mini");
       expect(device.downloads).toEqual(allOf(newer));
     });
@@ -2601,6 +2599,8 @@ describe("in a browser", () => {
       };
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("127 MB");
       expect(sizeOfRest(update)).toBe("327 MB");
+      // Whose dictionary was too old has the other files, but the full one comes anew.
+      expect(sizeOfRest(update, true)).toBe("100 MB");
       Platform.OS = "ios";
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("327 MB");
       // Without a small one the first start takes the full one itself.

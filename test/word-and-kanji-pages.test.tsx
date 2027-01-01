@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
     course: null as { frames: Map<string, Frame>; db: unknown } | null,
     extendedDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   },
 }));
@@ -218,6 +219,7 @@ beforeEach(() => {
     course: null,
     extendedDb: adapter(extended),
     backgroundStatus: [],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   };
 });
@@ -463,6 +465,12 @@ describe("a kanji page", () => {
     expect(text()).toContain("Used as Component in · first 30 of 31");
     expect(text()).toContain("Words · first 30 of 42");
     expect(cards()).toHaveLength(30);
+    for (const button of screen.getAllByText(/^Show \d+ more$/)) fireEvent.click(button);
+    await settle();
+    expect(text()).toMatch(/Used as Component in(?! ·)/);
+    expect(text()).toMatch(/Words(?! ·)/);
+    expect(screen.queryByText(/^Show \d+ more$/)).toBeNull();
+    expect(cards()).toHaveLength(42);
   });
 
   it("does not count them if it shows them all", async () => {
@@ -654,7 +662,7 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(false);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available after the extended data downloads.");
+    expect(text()).toBe("This counter will be available once its data is downloaded.");
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
@@ -671,7 +679,9 @@ describe("a counter page", () => {
     h.databases = { ...h.databases, backgroundStatus: [{ key: "extended", state: "error" }] };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
-    expect(text()).toBe("This counter could not be loaded.");
+    expect(text()).toMatch(/^This counter is not available, because its data could not be loaded/);
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.databases.retryBackgroundDownloads).toHaveBeenCalledOnce();
 
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);

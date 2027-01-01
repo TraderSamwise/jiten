@@ -10,6 +10,7 @@ type Children = { children?: React.ReactNode };
 const h = vi.hoisted(() => ({
   segments: [] as string[],
   sync: { syncStatus: "disabled" } as object,
+  files: [] as { key: string; label: string; state: string; progress: number }[],
 }));
 
 vi.mock("react-native", () => ({
@@ -23,10 +24,33 @@ vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: Children) => <span>{children}</span>,
 }));
-vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: [] }) }));
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: h.files }) }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.files = [];
+});
+
+it("speaks of one download, however many files there are, and of the course by itself", () => {
+  const file = (key: string, state: string, progress = 0) => ({ key, label: key, state, progress });
+  const view = render(<BackgroundDownloadBanner />);
+  const told = (...files: typeof h.files) => {
+    h.files = files;
+    view.rerender(<BackgroundDownloadBanner />);
+    return view.container.textContent;
+  };
+  const course = file("course", "pending");
+  expect(told(course, file("full-dict", "downloading", 0.5), file("strokes", "pending"))).toBe(
+    "Downloading the rest of the dictionary... 25%",
+  );
+  expect(told(course, file("full-dict", "error"), file("strokes", "importing", 0.5))).toBe(
+    "Importing the rest of the dictionary... 75%",
+  );
+  expect(told(file("course", "downloading", 0.1), file("strokes", "pending"))).toBe(
+    "Downloading the course... 10%",
+  );
+});
 
 it("says why a sync failed until another one starts", () => {
   const show = (syncStatus: string) => {

@@ -182,8 +182,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
-            {/* Who had a dictionary has the other files as well. */}
-            {!isDictOutdated && <RestToCome size={sizeOfRest(downloadStatus.manifest)} />}
+            <RestToCome size={sizeOfRest(downloadStatus.manifest, isDictOutdated)} />
           </>
         )}
 
