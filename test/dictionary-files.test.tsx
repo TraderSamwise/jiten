@@ -2041,7 +2041,10 @@ describe("in a browser", () => {
     await AsyncStorage.removeItem("audio-db-version");
   });
 
-  it("does not begin a download again once another window has brought a dictionary", async () => {
+  it.each([
+    ["beside this one", false],
+    ["before the return to this one, where it does not open at first", true],
+  ])("begins no download again if another window brought a dictionary %s", async (_, returns) => {
     idb.values.clear();
     for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
     const installed = new Uint8Array(databaseBytes("brought"));
@@ -2055,11 +2058,14 @@ describe("in a browser", () => {
 
     idb.store("dictionary", installed);
     await setStored(INSTALLED);
-    vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
-    await returnToTab();
-    expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no memory" });
+    if (returns) {
+      vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
+      await returnToTab();
+      expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no memory" });
+    }
     await act(() => shown.current.retryManifest());
-    expect(shown.current.downloadStatus.state).toBe("needs-download");
+    expect(shown.current.downloadStatus.state).toBe(returns ? "needs-download" : "ready");
+    if (!returns) expect((await labels()).dict).toBe("brought");
     expect(device.downloads).toEqual([]);
   });
 

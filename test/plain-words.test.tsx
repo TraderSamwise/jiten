@@ -63,7 +63,7 @@ describe("the words of one meaning", () => {
     closePage();
 
     await openDatabases();
-    await openPage(<GlossGroupScreen />, { gloss: "to eat", ids: "2,1" });
+    await openPage(<GlossGroupScreen />, { gloss: "to eat", ids: "2,1,2" });
     expect(screen.getByText("to eat")).toBeTruthy();
     const words = entries.map(({ kanji }) => kanji[0].text);
     for (const word of words) expect(screen.getByText(word)).toBeTruthy();

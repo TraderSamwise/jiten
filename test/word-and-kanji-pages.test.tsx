@@ -541,9 +541,22 @@ describe("a kanji page", () => {
     expect(cards()).toHaveLength(42);
   });
 
+  it("says so of the kanji that it is a part of as well", async () => {
+    addKanji("木", "木");
+    for (const literal of someKanji(31)) addKanji(literal, "木");
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji_radicals RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: kanji with this component.");
+    expect(text()).toContain("More could not be loaded.");
+  });
+
   it("drops what answers late for the kanji before this one", async () => {
     addKanji("猫", "田");
     addKanji("犬", "大");
+    addKanji("描", "猫");
+    addKanji("状", "犬");
     addWord(1, ["猫"]);
     addWord(2, ["犬"]);
     let release = () => {};
@@ -558,7 +571,8 @@ describe("a kanji page", () => {
     await settle();
     expect(section("Components")).toEqual(["大"]);
     expect(cards()).toEqual(["犬よみ2"]);
-    expect(text()).not.toContain("猫");
+    expect(text()).toContain("状");
+    expect(text()).not.toMatch(/猫|描/);
   });
 
   it("does not count them if it shows them all", async () => {

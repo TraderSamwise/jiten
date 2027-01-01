@@ -377,13 +377,18 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
     if (!dictDb || radicals.length === 0) return;
+    let isCurrent = true;
     getKanjiBatchAsync(dictDb, radicals)
       .then((kanjiList) => {
+        if (!isCurrent) return;
         const map = new Map<string, KanjiCharacter>();
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
       .catch((err) => console.warn("[KanjiDetail] could not load the meanings below", err));
+    return () => {
+      isCurrent = false;
+    };
   }, [dictDb, radicals]);
 
   // Batch-load user keywords for component radicals (re-fetch on focus)
@@ -454,6 +459,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     </View>
   );
 
+  const missingNote = missing.length > 0 && (
+    <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
+  );
+
   if (!kanji && absence) {
     return (
       <ScrollView
@@ -466,6 +475,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           </Text>
           <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
         </View>
+        {missingNote}
         {wordList}
       </ScrollView>
     );
@@ -591,9 +601,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         )}
       </View>
 
-      {missing.length > 0 && (
-        <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
-      )}
+      {missingNote}
 
       {/* Stroke Order */}
       {strokePaths.length > 0 && (

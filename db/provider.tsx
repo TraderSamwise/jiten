@@ -1281,6 +1281,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       return runInit();
     }
     setDownloadStatus({ state: "checking" });
+    // Another window beside this one may have brought it, and this one was never told.
+    if (isFirstAskedFor.current && (await isDictReady().catch(() => false))) return runInit();
     // One that does not open may have to be downloaded anew.
     setIsDownloaded(false);
     const m = await offerFirstDownload();
