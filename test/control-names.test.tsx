@@ -303,7 +303,7 @@ it.each(["Enter", "Escape"])("%s closes the slider and goes back to the book", a
 
 it("the progress of a list is told", async () => {
   await openPage(<StudyProgressBar learned={12} learning={30} total={100} />);
-  expect(screen.getByRole("img", { name: "12 learned, 30 in learning, of 100" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "12 learned, 30 learning, 58 new" })).toBeTruthy();
 });
 
 it("a lookup without a result is told", async () => {

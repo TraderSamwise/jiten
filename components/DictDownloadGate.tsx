@@ -6,7 +6,7 @@ import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { sizeToFetch } from "@/db/dict-download";
+import { sizeOfRest, sizeToFetch } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import {
   EDIT_REFUSED_MESSAGE,
@@ -70,6 +70,18 @@ function DownloadProgress({ progress }: { progress: number }) {
         </AnnouncedText>
       )}
     </>
+  );
+}
+
+/** Said beforehand, as it is far more than what the button names. */
+function RestToCome({ size }: { size: string | null }) {
+  if (!size) return null;
+  return (
+    <Text className="mt-4 text-center text-xs text-muted-foreground">
+      {Platform.OS === "web"
+        ? `Another ${size} follows while you use Jiten.`
+        : `Another ${size} follows once you are on Wi-Fi.`}
+    </Text>
   );
 }
 
@@ -170,6 +182,8 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
+            {/* Who had a dictionary has the other files as well. */}
+            {!isDictOutdated && <RestToCome size={sizeOfRest(downloadStatus.manifest)} />}
           </>
         )}
 

@@ -148,7 +148,19 @@ describe("the Study button of a list in the simple mode", () => {
     expect(label()).toBe("Study (3 new)");
     closePage();
     await openPage(<DueCardsSection listId="l" flashcardMode="simple_srs" showHeader={false} />);
-    expect(document.body.textContent).toMatch(/^Today3Tomorrow/);
+    expect(document.body.textContent).toMatch(/^TodayTomorrow.*New in a session3$/);
+  });
+
+  it("has no limit for flagged words, as their session has none", async () => {
+    await db.runAsync(
+      `INSERT INTO lists (id, name, flashcard_mode, new_per_session, created_at, updated_at)
+       VALUES ('_marked_1', 'Marked', 'simple_srs', 3, '', '')`,
+    );
+    await db.runAsync("UPDATE list_entries SET list_id = '_marked_1'");
+    await openPage(
+      <DueCardsSection listId="_marked_1" flashcardMode="simple_srs" showHeader={false} />,
+    );
+    expect(document.body.textContent).toMatch(/New in a session4$/);
   });
 });
 
