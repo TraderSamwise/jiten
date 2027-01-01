@@ -1,5 +1,6 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import {
+  BASE_SETTINGS,
   COMPARED_AT_KEY,
   DATA_OWNER_KEY,
   KNOWN_VERSIONS,
@@ -188,7 +189,7 @@ const onlyHere = () => ({
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
   sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
-    OR key LIKE '${KNOWN_VERSIONS}%'`,
+    OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${BASE_SETTINGS}%'`,
 });
 
 /**

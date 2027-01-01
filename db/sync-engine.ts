@@ -18,6 +18,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  LISTS_VERSION_KEY,
   MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
@@ -736,6 +737,7 @@ async function isCompareDue(
   // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
     return true;
+  if ((await getSyncMeta(db, LISTS_VERSION_KEY)) !== compared) return true;
   if (await isClockSetBack(db)) return true;
   if (Number(compared) === version) return false;
   return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
@@ -871,6 +873,7 @@ export async function sync(
     await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
     if (seen !== null) {
       await setSyncMeta(localDb, COMPARED_VERSION_KEY, String(seen));
+      await setSyncMeta(localDb, LISTS_VERSION_KEY, String(seen));
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
