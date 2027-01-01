@@ -242,6 +242,8 @@ describe("in flight mode, for hours", () => {
   /** Clerk gives up on its server: with who was here before, or with nobody. */
   const STARTS = ["ann", "local", "ann", "local"];
 
+  const lists = () => raw.prepare("SELECT name FROM lists").pluck().all();
+
   it("has the library at once at every start if it is known whose it is", async () => {
     addList();
     await setDataOwner(createTestDb(raw), "ann");
@@ -268,6 +270,7 @@ describe("in flight mode, for hours", () => {
       cleanup();
     }
     expect(await getDataOwner(createTestDb(raw))).toBeNull();
+    expect(lists()).toContain("mine");
   });
 
   it("opens with Merge if the network went while the question was there, and else says why not", async () => {
