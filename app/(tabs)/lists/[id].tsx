@@ -75,7 +75,6 @@ const countRows = (rows: ListEntryRow[]) => ({
   kanjiCount: rows.filter((r) => r.kanji_literal != null).length,
 });
 
-/** Resolve a page of ListEntryRows into full ListItems */
 /** That a list has words of which its page shows nothing. Most come with the full dictionary. */
 function MissingWords({ count }: { count: number }) {
   const small = useSmallDictionary();
@@ -96,6 +95,7 @@ function MissingWords({ count }: { count: number }) {
   );
 }
 
+/** Resolve a page of ListEntryRows into full ListItems */
 async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<ListItem[]> {
   const wordEntryIds: number[] = [];
   const kanjiLiterals: string[] = [];
@@ -146,7 +146,8 @@ function ListDetailScreen() {
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
-  const [{ totalCount, kanjiCount }, setCounts] = useState(() => countRows([]));
+  const [counts, setCounts] = useState(() => countRows([]));
+  const { totalCount, kanjiCount } = counts;
   /** Of how many words the page shows nothing, as the dictionary lacks them. */
   const [missingCount, setMissingCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
@@ -335,7 +336,8 @@ function ListDetailScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [dictDb, totalCount, kanjiCount]);
+    // Of each new reading of the list, which can have other words and as many.
+  }, [dictDb, counts]);
 
   // Web only: restore scroll position from cache after hydration
   const hasItems = items.length > 0;

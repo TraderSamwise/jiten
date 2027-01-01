@@ -227,11 +227,13 @@ describe("the text of a web page that someone imports", () => {
         [`<p>｜${written}《えき》の戸</p>`, null],
         [`<p><ruby>${written}<rt>えき</rt></ruby>の戸</p>`, null],
         [`<p><ruby>駅<rt>${written}</rt></ruby>の戸</p>`, null],
+        [`<p>［＃${written}"onerror="window.hacked=true（fig.png）入る］の戸</p>`, null],
+        [`<p>${written}［＃「${written}」に傍点］の戸</p>`, null],
         [`<p>※［＃「${written}」、第3水準1-14-88］と［＃${written}（fig.png）入る］の戸</p>`, null],
       ] as const) {
         const { window, page, names } = open(body, asGiven);
         expect((window as unknown as { hacked?: boolean }).hacked).toBeUndefined();
-        for (const name of names) expect(["p", "ruby", "rt", "span"]).toContain(name);
+        for (const name of names) expect(["p", "ruby", "rt", "span", "em"]).toContain(name);
         for (const each of page.querySelectorAll("*"))
           for (const { name } of each.attributes) expect(name).not.toMatch(/^(on|src|href)/);
         expect(page.textContent).toContain("の戸");

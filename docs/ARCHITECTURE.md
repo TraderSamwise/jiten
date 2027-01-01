@@ -824,7 +824,7 @@ A list that is made already gets this order once (`orderUntouchedLists()`), if n
 
 - A field added to the format is optional, since older builds read newer files and the other way round. A new list setting has to be added here by hand.
 - People edit these files. `parseListImport()` says what is wrong with a file, and where a backup belongs. It refuses one with an entry it cannot read, and takes a word listed twice once.
-- Progress with a value that is none, such as a date that cannot be read, is left out word by word, and the import says of how many words. Reviews that cannot be read go without a word. A place beyond the list, or that is no number, becomes the end or the beginning.
+- Progress with a value that is none, such as a due date that cannot be read, is left out word by word, and the import says of how many words. What a schedule can do without gets what a new card has, and dates are stored as the app writes them, since queries compare them as text. Reviews that cannot be read go without a word. A place beyond the list, or that is no number, becomes the end or the beginning.
 - Words are stored by dictionary id. One that this device's dictionary lacks is imported, and shown once the full dictionary arrives. Until then the page of the list says how many it does not show (`countMissing()`), with the small dictionary also that more words are to come, as a search does.
 
 ## Kanji notes

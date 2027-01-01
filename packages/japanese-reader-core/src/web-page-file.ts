@@ -1,16 +1,158 @@
 import { replaceGaiji } from "./aozora-parser";
-import { webPageToText } from "./html-text";
+import { BREAKS_LINE, webPageToText } from "./html-text";
 
-/** Before it only what can go in one way, or a long text that is no page would take for ever. */
-const IS_PAGE = /^(?:\s|<\?xml[^>]*>|<!--(?:(?!-->)[^])*-->)*<(?:!doctype\s+html|html)\b/i;
+const NOT_TEXT = new Set(["script", "style", "template", "noscript", "title"]);
+
+/** More names of characters than every web page here needs, as a file can come from any program. */
+const CHARACTERS: Record<string, string> = {
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+  laquo: "«",
+  raquo: "»",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  middot: "·",
+  bull: "•",
+  times: "×",
+  deg: "°",
+  copy: "©",
+  ensp: " ",
+  emsp: " ",
+  szlig: "ß",
+  aelig: "æ",
+  oelig: "œ",
+  oslash: "ø",
+};
+const MARKS: Record<string, string> = {
+  acute: "\u0301",
+  grave: "\u0300",
+  circ: "\u0302",
+  uml: "\u0308",
+  tilde: "\u0303",
+  cedil: "\u0327",
+  ring: "\u030a",
+};
+
+const nameCharacters = (html: string) =>
+  html.replace(/&([a-z]+);/gi, (entity, name: string) => {
+    if (Object.hasOwn(CHARACTERS, name)) return CHARACTERS[name];
+    const mark = MARKS[name.slice(1)];
+    return mark ? (name[0] + mark).normalize("NFC") : entity;
+  });
+
+/**
+ * A page as `webPageToText()` can read it, whatever the file is: each tag whole and without
+ * attributes, no comment and nothing that is not shown, and a line break for each in a `<pre>`.
+ * Goes through the page once. The expressions there would start again at each tag that never ends.
+ */
+function simplify(html: string): string {
+  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const last = new Map<string, number>();
+  /** Where it is next, or -1. */
+  const find = (what: string, from: number) => {
+    if (!last.has(what)) last.set(what, lower.lastIndexOf(what));
+    return last.get(what)! < from ? -1 : lower.indexOf(what, from);
+  };
+  /** Behind the tag at `from`. A value can have a > in it, if its quotes end. */
+  const endOfTag = (from: number) => {
+    const end = lower.indexOf(">", from) + 1;
+    const marks = /=\s*(["'])|>/g;
+    marks.lastIndex = from;
+    for (let values = 0; values < 1000; values++) {
+      const mark = marks.exec(html);
+      if (!mark) return end;
+      if (!mark[1]) return marks.lastIndex;
+      const close = find(mark[1], marks.lastIndex);
+      if (close >= 0) marks.lastIndex = close + 1;
+    }
+    return end;
+  };
+
+  let out = "";
+  let pre = 0;
+  /** The `rt` or `rp` that is open. Many pages do not end them. */
+  let open = "";
+  const close = () => {
+    if (open) out += `</${open}>`;
+    open = "";
+  };
+
+  for (let at = 0; at < html.length; ) {
+    const next = find("<", at);
+    const text = nameCharacters(html.slice(at, next < 0 ? html.length : next));
+    out += pre > 0 ? text.replace(/\r\n?|\n/g, "<br>") : text;
+    if (next < 0) break;
+    if (html.startsWith("<!--", next)) {
+      const end = find("-->", next);
+      if (end < 0) break;
+      at = end + 3;
+      continue;
+    }
+    const [, slash, name] = /^<(\/?)([a-z][a-z0-9]*|[!?])/.exec(lower.slice(next, next + 20)) ?? [];
+    if (!name || find(">", next) < 0) {
+      out += "&lt;";
+      at = next + 1;
+      continue;
+    }
+    at = endOfTag(next);
+    if (NOT_TEXT.has(name) && !slash) {
+      const end = find(`</${name}`, at);
+      if (end < 0) break;
+      at = find(">", end) + 1 || html.length;
+    } else if (name === "img") {
+      // One that stands for a character. Any other is no tag for the text.
+      const shown = replaceGaiji(html.slice(next, at), (note) => `※${note}`);
+      if (!shown.startsWith("<")) out += shown;
+    } else if (name === "rt" || name === "rp") {
+      if (!slash) {
+        close();
+        open = name;
+        out += `<${name}>`;
+      } else if (name === open) close();
+    } else if (name === "ruby" || name === "rb") {
+      close();
+      // Without an end it would take all of the page for the word.
+      if (slash || find(`</${name}`, at) >= 0) out += `<${slash}${name}>`;
+    } else if (BREAKS_LINE.test(name)) {
+      if (name === "pre") pre = Math.max(0, pre + (slash ? -1 : 1));
+      out += `<${slash}${name}>`;
+    }
+  }
+  close();
+  return out;
+}
+
 /** In a page of Aozora's, the book without what is around it. */
-const AOZORA_BOOK =
-  /<div[^>]+class="main_text"[^>]*>([^]*?)<\/div>\s*<div[^>]+class="bibliographical_information"/;
+function aozoraBook(html: string): string | null {
+  const start = html.indexOf('class="main_text"');
+  if (start < 0) return null;
+  const after = ['class="bibliographical_information"', 'class="notation_notes"', 'id="card"']
+    .map((what) => html.indexOf(what, start))
+    .filter((at) => at >= 0);
+  const end = after.length > 0 ? html.lastIndexOf("<", Math.min(...after)) : html.length;
+  return html.slice(html.indexOf(">", start) + 1, end);
+}
+
+/** The page that a file is, from its first tag on, or null. */
+function pageIn(file: string): string | null {
+  let start = file.trimStart();
+  for (;;) {
+    const end = start.startsWith("<!--") ? "-->" : start.startsWith("<?xml") ? ">" : null;
+    if (!end) break;
+    const at = start.indexOf(end);
+    if (at < 0) return null;
+    start = start.slice(at + end.length).trimStart();
+  }
+  // A text that only begins with the word has no end of a tag.
+  const isPage = /^<(?:!doctype\s+html|html)[\s>]/i.test(start) && start.includes("</");
+  return isPage ? start : null;
+}
 
 /** The text of a file that is a web page, with its readings. Any other text as it is. */
 export function webPageFileToText(file: string): string {
-  if (!IS_PAGE.test(file)) return file;
-  const book = AOZORA_BOOK.exec(file)?.[1];
-  const page = book ?? file.replace(IS_PAGE, "<div").replace(/<head\b[^]*?<\/head\s*>/i, "");
-  return webPageToText(replaceGaiji(page, (note) => `※${note}`));
+  const page = pageIn(file);
+  return page === null ? file : webPageToText(simplify(aozoraBook(page) ?? page));
 }

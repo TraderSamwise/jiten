@@ -281,6 +281,54 @@ describe("progress in a file that was edited by hand", () => {
     expect(data.unreadableCards).toBe(2);
   });
 
+  test.each([
+    ["createdAt", [undefined, null, {}, "x"]],
+    ["updatedAt", [undefined]],
+    ["frontMode", [undefined, null, 5]],
+    ["backMode", [undefined, null, 5]],
+  ])("stores a card whose %s is missing or none", async (key, values) => {
+    for (const value of values) {
+      const data = parse({ studyPosition: 0, srsCards: [{ ...good, [key]: value }] });
+      expect(data.unreadableCards).toBe(0);
+      const db = createTestDb();
+      await importListToDb(db, data, true);
+      expect(await db.getAllAsync("SELECT front_mode, back_mode FROM srs_cards")).toEqual([
+        { front_mode: "kanji", back_mode: "english" },
+      ]);
+      db.close();
+    }
+  });
+
+  test("stores a date as the app writes it, or a session would not find the card", () => {
+    const log = { ...good, rating: 3, reviewedAt: "2026-05-01T09:00:00+09:00" };
+    const card = { ...good, due: "May 5, 2026 UTC", lastReview: "2026-05-01", reviewLogs: [log] };
+    const [read] = parse({ studyPosition: 0, srsCards: [card] }).studyHistory!.srsCards!;
+    expect(read.due).toBe("2026-05-05T00:00:00.000Z");
+    expect(read.lastReview).toBe("2026-05-01T00:00:00.000Z");
+    expect(read.reviewLogs[0].reviewedAt).toBe("2026-05-01T00:00:00.000Z");
+  });
+
+  test("takes days that a clock set back has made negative as none", () => {
+    const log = { ...good, rating: 3, reviewedAt: AT, elapsedDays: -2 };
+    const card = { ...good, elapsedDays: -1, reviewLogs: [log] };
+    const data = parse({ studyPosition: 0, srsCards: [card] });
+    expect(data.unreadableCards).toBe(0);
+    expect(data.studyHistory!.srsCards![0]).toMatchObject({
+      elapsedDays: 0,
+      reviewLogs: [{ elapsedDays: 0 }],
+    });
+  });
+
+  test("takes an empty kanji for none", () => {
+    const cards = [
+      { ...good, kanjiLiteral: "" },
+      { ...good, entryId: null, kanjiLiteral: "" },
+    ];
+    const data = parse({ studyPosition: 0, srsCards: cards });
+    expect(data.studyHistory!.srsCards).toEqual([good]);
+    expect(data.unreadableCards).toBe(1);
+  });
+
   test("keeps a card whose reviews cannot be read, without them", async () => {
     const log = { ...good, rating: 3, reviewedAt: AT };
     for (const [reviewLogs, kept] of [

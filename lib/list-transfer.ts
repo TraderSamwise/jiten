@@ -278,44 +278,90 @@ type FsrsCard = NonNullable<NonNullable<JitenExportFile["studyHistory"]>["srsCar
 type SimpleCard = NonNullable<JitenExportFile["simpleSrsData"]>["cards"][number];
 
 const isCount = (value: unknown) => Number.isFinite(value) && (value as number) >= 0;
-const isDate = (value: unknown) => typeof value === "string" && !Number.isNaN(Date.parse(value));
 const isOneOf = (values: unknown[], value: unknown) => values.includes(value);
-const hasWord = (card: any) =>
-  card?.kanjiLiteral ? typeof card.kanjiLiteral === "string" : Number.isSafeInteger(card?.entryId);
+
+/** As the app writes it, as queries compare dates as text. Null for what is none. */
+function readDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(value))
+    return Number.isNaN(Date.parse(value)) ? null : value;
+  // SQLite's own way to write a time, which is that of Greenwich.
+  const time = Date.parse(value.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, "$1T$2Z"));
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
+/** The word or kanji of a card, as its two fields, or null. */
+function readWord(card: any): { entryId: number; kanjiLiteral?: string } | null {
+  if (card?.kanjiLiteral && typeof card.kanjiLiteral === "string")
+    return {
+      entryId: Number.isSafeInteger(card.entryId) ? card.entryId : 0,
+      kanjiLiteral: card.kanjiLiteral,
+    };
+  return !card?.kanjiLiteral && Number.isSafeInteger(card?.entryId)
+    ? { entryId: card.entryId }
+    : null;
+}
 
 /** What a card and a review have in common. */
-const hasSchedule = (it: any) =>
-  isDate(it?.due) &&
-  isOneOf([0, 1, 2, 3], it.state) &&
-  [it.stability, it.difficulty, it.elapsedDays, it.scheduledDays].every(isCount);
+function readSchedule(it: any) {
+  const due = readDate(it?.due);
+  // A clock that was set back has made the days since the last review negative in older builds.
+  const elapsedDays = Number.isFinite(it?.elapsedDays) ? Math.max(0, it.elapsedDays) : null;
+  const isRead =
+    due !== null &&
+    elapsedDays !== null &&
+    isOneOf([0, 1, 2, 3], it.state) &&
+    [it.stability, it.difficulty, it.scheduledDays].every(isCount);
+  return isRead ? { due, elapsedDays } : null;
+}
 
-const isFsrsCard = (card: any): card is FsrsCard =>
-  hasWord(card) &&
-  hasSchedule(card) &&
-  [card.reps, card.lapses, card.learningSteps ?? 0].every(isCount) &&
-  (card.lastReview == null || isDate(card.lastReview));
+function readLog(log: any): FsrsCard["reviewLogs"][number] | null {
+  const [schedule, reviewedAt] = [readSchedule(log), readDate(log?.reviewedAt)];
+  return schedule && reviewedAt && isOneOf([1, 2, 3, 4], log.rating)
+    ? { ...log, ...schedule, reviewedAt }
+    : null;
+}
 
-const isSimpleCard = (card: any): card is SimpleCard =>
-  hasWord(card) &&
-  isOneOf([0, 1], card.stage) &&
-  [card.n, card.interval, card.relearning ?? 0, card.run ?? 0].every(isCount);
+/** Null if what it needs for its schedule cannot be read. The rest has what a new card has. */
+function readFsrsCard(card: any): FsrsCard | null {
+  const [word, schedule] = [readWord(card), readSchedule(card)];
+  const lastReview = readDate(card?.lastReview);
+  const hasCounts = [card?.reps, card?.lapses, card?.learningSteps ?? 0].every(isCount);
+  if (!word || !schedule || !hasCounts || (card.lastReview != null && !lastReview)) return null;
+  const { kanjiLiteral: _, ...rest } = card;
+  const now = new Date().toISOString();
+  return {
+    ...rest,
+    ...word,
+    ...schedule,
+    lastReview,
+    frontMode: typeof card.frontMode === "string" ? card.frontMode : "kanji",
+    backMode: typeof card.backMode === "string" ? card.backMode : "english",
+    createdAt: readDate(card.createdAt) ?? now,
+    updatedAt: readDate(card.updatedAt) ?? now,
+    reviewLogs: Array.isArray(card.reviewLogs)
+      ? card.reviewLogs.flatMap((log: unknown) => readLog(log) ?? [])
+      : [],
+  };
+}
 
-const withReadableLogs = (card: FsrsCard): FsrsCard => ({
-  ...card,
-  reviewLogs: Array.isArray(card.reviewLogs)
-    ? card.reviewLogs.filter(
-        (log) => hasSchedule(log) && isOneOf([1, 2, 3, 4], log.rating) && isDate(log.reviewedAt),
-      )
-    : [],
-});
+function readSimpleCard(card: any): SimpleCard | null {
+  const word = readWord(card);
+  const isRead =
+    isOneOf([0, 1], card?.stage) &&
+    [card.n, card.interval, card.relearning ?? 0, card.run ?? 0].every(isCount);
+  if (!word || !isRead) return null;
+  const { kanjiLiteral: _, ...rest } = card;
+  return { ...rest, ...word };
+}
 
 /** The cards that can be read, one for each word, and how many cannot. */
 function readCards<T extends FsrsCard | SimpleCard>(
   cards: unknown,
-  isCard: (card: unknown) => card is T,
+  read: (card: unknown) => T | null,
 ): [T[], number] {
   if (!Array.isArray(cards)) return [[], 0];
-  const readable = cards.filter(isCard);
+  const readable = cards.flatMap((card) => read(card) ?? []);
   return [oneCardPerWord(readable), cards.length - readable.length];
 }
 
@@ -362,12 +408,12 @@ export function parseListImport(json: string): JitenExportFile {
 
   const { studyHistory, simpleSrsData } = data;
   const studied = { studyPosition: readPlace(simpleSrsData ?? studyHistory) };
-  const [cards, unread] = readCards(studyHistory?.srsCards, isFsrsCard);
-  const [simpleCards, unreadSimple] = readCards(simpleSrsData?.cards, isSimpleCard);
+  const [cards, unread] = readCards(studyHistory?.srsCards, readFsrsCard);
+  const [simpleCards, unreadSimple] = readCards(simpleSrsData?.cards, readSimpleCard);
   return {
     ...data,
     entries: [...entries.values()],
-    studyHistory: studyHistory ? { ...studied, srsCards: cards.map(withReadableLogs) } : undefined,
+    studyHistory: studyHistory ? { ...studied, srsCards: cards } : undefined,
     simpleSrsData: simpleSrsData ? { ...studied, cards: simpleCards } : undefined,
     unreadableCards: unread + unreadSimple,
   };

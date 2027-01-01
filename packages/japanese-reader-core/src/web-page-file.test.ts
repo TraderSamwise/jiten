@@ -32,6 +32,54 @@ describe("webPageFileToText", () => {
   });
 
   it.each([
+    [
+      "<pre>山の駅\n太郎\n\n　朝の六時に\n戸が開く。</pre>",
+      "山の駅\n太郎\n\n　朝の六時に\n戸が開く。",
+    ],
+    ["<p>It&rsquo;s caf&eacute; &mdash; &Uuml;ber&hellip;</p>", "It’s café — Über…"],
+    ["<p title='a > b' class=\"c > d\">一</p>", "一"],
+    ['<p title="a>一</p><p>二</p>', "一\n\n二"],
+    ["<ruby>駅<rt>えき</ruby>と<ruby>雨<rp>(<rt>あめ<rp>)</ruby>", "｜駅《えき》と｜雨《あめ》"],
+    ["<ruby>駅と", "駅と"],
+    ["1 < 2 と <3", "1 < 2 と <3"],
+    ["一<!-- x > --><!-- y -->二<!-- z", "一二"],
+    ["<textarea>一</textarea><?php echo 1 ?>二", "一二"],
+  ])("reads %j as a browser does", (body, text) => {
+    expect(webPageFileToText(page(body))).toBe(text);
+  });
+
+  it("does not take the title into the text, wherever it is", () => {
+    expect(webPageFileToText("<html><title>駅</title><p>一</p></html>")).toBe("一");
+    expect(webPageFileToText("<html><head><title>駅</title><body><p>一</p></html>")).toBe("一");
+  });
+
+  it.each([
+    "<!-- ",
+    "<div ",
+    "<p ",
+    "<",
+    "<script> ",
+    "<ruby>",
+    "<rt>",
+    "<rp>",
+    "&",
+    '<a b="',
+    "</",
+    " \n",
+  ])("is quick with a page of %j again and again", (piece) => {
+    const start = performance.now();
+    webPageFileToText(`<html><body>${piece.repeat(200_000)}一</body></html>`);
+    webPageFileToText(`<html><div class="main_text">${"</div> ".repeat(200_000)}</html>`);
+    webPageFileToText(piece.repeat(200_000));
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("reads a text that begins with very much room", () => {
+    expect(webPageFileToText("\n".repeat(20_000_000)).length).toBe(20_000_000);
+  });
+
+  it.each([
+    "<html>というタグは、<body>の外に書く。",
     "　朝の六時に、駅の戸が開く。",
     "<html>というタグについて書く。".replace("<html>", "「<html>」"),
     "<p>一</p>",

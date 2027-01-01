@@ -237,6 +237,23 @@ describe("an import", () => {
     expect(alerts).toHaveBeenCalledWith(expect.stringContaining("This is not a list from Jiten"));
   });
 
+  it.each([
+    ["has no cards", []],
+    ["has no card that can be read", [{ entryId: 1, due: null }]],
+  ])("keeps the place in a list studied in order that %s", async (_what, srsCards) => {
+    const inOrder = {
+      ...file,
+      list: { ...file.list, flashcardMode: "add_order" },
+      studyHistory: { studyPosition: 1, srsCards },
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(inOrder)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(
+      await h.userDb.getAllAsync("SELECT study_position AS place FROM lists WHERE name = 'New'"),
+    ).toEqual([{ place: 1 }]);
+  });
+
   it("is not called failed if the account changed once it was stored", async () => {
     const comeBack = leaveAfterImport();
     fireEvent.click(screen.getByText("Import"));
