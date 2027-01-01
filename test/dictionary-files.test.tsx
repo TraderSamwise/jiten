@@ -127,6 +127,7 @@ import {
   setCourseVersion,
   sizeOfUpdate,
 } from "@/db/dict-download";
+import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { useFlagsStore } from "@/stores/flags";
 import { device, fileSystem, sqlite } from "./native-files";
@@ -1192,6 +1193,22 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       state: "error",
       message: expect.stringMatching(/^There is not enough room on this device for: Dictionary/),
     });
+  });
+
+  it.each([
+    ["the first download", null, true],
+    ["an update beside the app", DICT_VERSION, false],
+  ])("counts only %s as one that the app must not be started anew in", async (_, version, is) => {
+    if (version) await setStored({ "dict-db-version": version });
+    else await AsyncStorage.removeItem("dict-db-version");
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    expect(isFirstDownloadRunning()).toBe(false);
+    const during: boolean[] = [];
+    device.whileDownloading = async () => void during.push(isFirstDownloadRunning());
+    await act(() => shown.current.startDownload());
+    expect([during[0], isFirstDownloadRunning()]).toEqual([is, false]);
   });
 
   it("offers the dictionary again after an error page came in its place", async () => {
