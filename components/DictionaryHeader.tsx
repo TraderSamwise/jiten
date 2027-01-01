@@ -45,14 +45,6 @@ const MODE_CYCLE_NO_EXT: Record<SearchMode, SearchMode> = {
   counter: "normal",
 };
 
-const MODE_PLACEHOLDERS: Record<SearchMode, string> = {
-  normal: "Search Japanese or English...",
-  kanji: "Search kanji by meaning or reading...",
-  radical: "",
-  names: "Search names...",
-  counter: "Search counters...",
-};
-
 export function DictionaryHeader({ back, options, route }: NativeStackHeaderProps) {
   const insets = useSafeAreaInsets();
   const goBack = useSafeGoBack("/dictionary");
@@ -93,6 +85,8 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
   const cycleMode = () => {
     const cycle = extendedDb ? MODE_CYCLE : MODE_CYCLE_NO_EXT;
     setSearchMode(cycle[searchMode]);
+    // The page of a word or a kanji has nothing to search in.
+    if (!isIndex) popToRoot();
   };
 
   const showInput = searchMode !== "radical";
@@ -129,7 +123,7 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
           <Input
             ref={inputRef}
             className="flex-1"
-            placeholder={MODE_PLACEHOLDERS[searchMode]}
+            placeholder={`Search ${MODE_NAMES[searchMode]}`}
             accessibilityLabel="Search"
             value={query}
             onChangeText={setQuery}
@@ -142,10 +136,17 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
               enterKeyHint: "search" as any,
             })}
           />
-        ) : (
+        ) : isIndex ? (
           <View className="flex-1 h-11 justify-center rounded-lg border border-border px-3">
             <Text className="text-muted-foreground">Tap radicals to filter kanji</Text>
           </View>
+        ) : (
+          <Pressable
+            onPress={popToRoot}
+            className="flex-1 h-11 justify-center rounded-lg border border-border px-3 active:opacity-70"
+          >
+            <Text className="text-muted-foreground">Back to the radicals</Text>
+          </Pressable>
         )}
 
         <Pressable

@@ -47,6 +47,15 @@ it("counts a book that was never opened, but does not date it as an edit", async
   });
 });
 
+it("shows markup in a title as letters", async () => {
+  const title = "<img src=x onerror=alert(1)>&lt;b&gt;";
+  await userDb.runAsync("UPDATE books SET title = ?, author = ?", [title, title]);
+  await setUserDb(userDb);
+  await openPage(<BookScreen />, { bookId: "b" });
+  expect(screen.getByText(title)).toBeTruthy();
+  expect(document.querySelector("img")).toBeNull();
+});
+
 it("stays in the book while the database is away", async () => {
   await setUserDb(userDb);
   await openPage(<BookScreen />, { bookId: "b" });

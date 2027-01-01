@@ -208,7 +208,7 @@ describe.each([
     expect(text()).not.toContain(result);
   });
 
-  it("leaves nothing behind once the mode was changed", async () => {
+  it("searches in another mode for what was typed, and leaves no older answer there", async () => {
     await open(mode);
     const answer = hold();
     await type("neko");
@@ -216,13 +216,27 @@ describe.each([
     act(() => store().setSearchMode(next));
     await settle();
     await answer();
-    expect(text()).toContain(next === "radical" ? "Select radicals above" : "Search by English");
+    expect(text()).toContain(next === "radical" ? "Select radicals above" : "犬");
+    expect(text()).not.toContain("busy");
     act(() => store().setSearchMode(mode));
-    await settle();
-    expect(text()).toContain(hint);
+    expect(text()).toContain("busy");
+    expect(text()).not.toMatch(/No .* found/);
     expect(text()).not.toContain(result);
+    await settle();
+    expect(text()).toContain(result);
     expect(text()).not.toContain("busy");
   });
+});
+
+it("does not show words found before for what was typed in another mode since", async () => {
+  await open("normal");
+  await type("neko");
+  act(() => store().setSearchMode("kanji"));
+  await type("inu");
+  act(() => store().setSearchMode("normal"));
+  expect(text()).not.toContain("word neko");
+  await settle();
+  expect(text()).toContain("word inu");
 });
 
 it.each([
@@ -270,6 +284,18 @@ it("shows the name that a text begins with", async () => {
   );
 });
 
+it("has an example of each kind on the first page, until something is typed", async () => {
+  await open("normal");
+  const shown = () => ["water", "食べる", "arigatou"].filter((each) => screen.queryByText(each));
+  expect(shown()).toHaveLength(3);
+  fireEvent.click(screen.getByText("食べる"));
+  await settle();
+  expect(text()).toContain("word 食べる");
+  expect(store().query).toBe("食べる");
+  await type("neko");
+  expect(shown()).toEqual([]);
+});
+
 it("says for which word the results are if no entry is for the whole text", async () => {
   await open("normal");
   h.firstWord = "東京";
@@ -299,6 +325,18 @@ it("says for which word the results are if no entry is for the whole text", asyn
 
 describe("a search by radicals", () => {
   const radical = (name: string) => fireEvent.click(screen.getByText(name));
+
+  it("keeps what was typed before, for the next mode", async () => {
+    await open("normal");
+    await type("neko");
+    act(() => store().setSearchMode("radical"));
+    await settle();
+    expect(text()).toContain("Select radicals above");
+    expect(text()).not.toContain("busy");
+    act(() => store().setSearchMode("names"));
+    await settle();
+    expect(text()).toContain("name neko");
+  });
 
   it("shows nothing once the radical was taken back", async () => {
     await open("radical");
@@ -346,6 +384,15 @@ describe("a search for a single kanji", () => {
     await type("猫");
     expect(push.mock.calls).toEqual([[PAGE]]);
     expect(text()).toBe("猫");
+  });
+
+  it("is listed if it was typed in another mode, and opens no page", async () => {
+    await open("normal");
+    await type("猫");
+    act(() => store().setSearchMode("kanji"));
+    await settle();
+    expect(text()).toContain("猫");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("does not say that nothing was found while it is running", async () => {

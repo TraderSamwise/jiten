@@ -139,6 +139,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   it.each([
     ["an empty file", new Uint8Array()],
     ["a file of blank lines", utf8("\ufeff\r\n　\r\n")],
+    ["a web page without text", utf8("<!doctype html><html><body><img src='a.png'></body></html>")],
   ])("refuses %s", async (_name, file) => {
     await importFile(file);
     expect(h.alert).toHaveBeenCalledWith("Import failed", "There is no text in this file.");
@@ -157,6 +158,13 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.alert).toHaveBeenCalledWith("Import failed", expect.stringMatching(/\.txt files/));
     expect(await books()).toEqual([]);
     expect(h.push).not.toHaveBeenCalled();
+  });
+
+  it("takes the text out of a web page", async () => {
+    await importFile(
+      as("SJIS", "<html><head><title>x</title></head><body><p>駅の戸が開く。</p></body></html>"),
+    );
+    expect((await books())[0].raw_content).toBe("駅の戸が開く。");
   });
 
   const AOZORA = `山の駅\r\n試験太郎\r\n\r\n${"-".repeat(55)}\r\n《》：ルビ\r\n${"-".repeat(55)}\r\n\r\n　駅《えき》。\r\n`;
