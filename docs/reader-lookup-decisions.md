@@ -1270,7 +1270,8 @@ In 1,158 lines of Tatoeba and the books with such a count or 何 another reading
 **Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.
 
 **Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん. A tap on 三足 lists さんそく first, as the dictionary does. A compound that is not common is cut behind the number,
-五頭蓋骨, 二首飾り and 三巻貝, and so is a name in 一 to 三 without its particle, 健一足が速い, as in 健一本.
+五頭蓋骨, 二首輪 and 三羽目板, and so is a name in 一 to 三 without its particle, 健一足が速い, as in 健一本. Where a word in kana follows without a particle and looks like 足りる or 足す, the count is lost on the page,
+三足しっかり, 三足しまった and 三足らしい; 三巻ください and 三巻くれた have the verb 巻く, as before.
 
 ### A lone kanji is the word it is the usual spelling of
 
