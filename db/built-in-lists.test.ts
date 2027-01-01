@@ -769,6 +769,70 @@ it.each([false, true])(
   },
 );
 
+it("takes a list though there was no room yet for the note of whose the lists are", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  await visitLists(a);
+  const words = await study(a, N5, 3);
+  await a.sync();
+  let refused = 0;
+  const tight = withStatements(b.db, (own) => ({
+    runAsync: async (sql, params) => {
+      if (inCloud(N5) && params?.[0] === "built_in_lists_of" && refused < 1) {
+        refused++;
+        throw new Error("database or disk is full");
+      }
+      return own.runAsync(sql, params);
+    },
+  }));
+  const { sync } = await import("./sync-engine");
+  pass(1000);
+  expect(await sync(tight, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+  expect(refused).toBe(1);
+  await visitLists(b);
+  await b.sync();
+  expect(await passed(b, N5)).toEqual(words);
+});
+
+describe("with a column of a setting that could not be added to this device", () => {
+  async function without(column: string) {
+    const [a, b] = [await addDevice(OLD), await addDevice(NEW)];
+    await a.db.runAsync(`ALTER TABLE lists DROP COLUMN ${column}`);
+    for (const device of [a, b]) await visitLists(device);
+    return { a, b };
+  }
+
+  it.each(["new_per_session", "mnemonic_cloze"])("sends its place (%s)", async (column) => {
+    const { a, b } = await without(column);
+    const words = await study(a, N5, 3);
+    for (const { sync } of [a, b]) await sync();
+    expect(await passed(b, N5)).toEqual(words);
+  });
+
+  it("takes the place and the other settings, and leaves that one as it is elsewhere", async () => {
+    const { a, b } = await without("new_per_session");
+    await setNew(b, N5, 20);
+    await b.db.runAsync("UPDATE lists SET flashcard_mode = 'srs' WHERE id = ?", [N5]);
+    const words = await study(b, N5, 3);
+    for (const { sync } of [b, a]) await sync();
+    expect(await passed(a, N5)).toEqual(words);
+    const mode = () =>
+      a.db.getFirstAsync("SELECT flashcard_mode AS m FROM lists WHERE id = ?", [N5]);
+    expect(await mode()).toEqual({ m: "srs" });
+    // Each goes on without knowing of the other, and then one after the other.
+    const more = [...(await study(a, N5, 2)), ...(await study(b, N5, 1))];
+    for (const { sync } of [a, b, a]) await sync();
+    await study(a, N5, 1);
+    for (const { sync } of [a, b]) await sync();
+    expect(await read(b.db, N5)).toMatchObject({ perSession: 20 });
+    const fresh = await addDevice(OLD);
+    await visitLists(fresh);
+    await fresh.sync();
+    expect(await read(fresh.db, N5)).toMatchObject({ perSession: 20 });
+    expect(await passed(fresh, N5)).toEqual(expect.arrayContaining([...words, ...more]));
+  });
+});
+
 it("keeps the larger place after a hard sync if the cloud lost it to an older one", async () => {
   const a = await addDevice(OLD);
   const b = await addDevice(NEW);
