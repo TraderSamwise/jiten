@@ -579,6 +579,28 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(names().size).toBe(DATA.length + 1 + 1 + 2 + PACKS);
     });
 
+    it("keeps every part of a file, also if a request fails and one says that there is none", async () => {
+      const next = async (version: number) => {
+        fs.writeFileSync(at("assets", "dictionary-extended.db"), `v${version}`.padEnd(PART + 9));
+        manifest({ extended: { version, sizeBytes: PART + 9 } });
+        expect((await publish()).status).toBe(0);
+        return fs.readdirSync(at("website", "files")).filter((file) => file.includes("extended"));
+      };
+      const before = await next(5);
+      expect(before).toHaveLength(2);
+      const failures: Record<number, { status: number; body: string }> = {
+        0: { status: 0, body: "" },
+        2: { status: 404, body: "" },
+        // Of the part after the last one, of which the host says twice that there is none.
+        6: { status: 503, body: "" },
+      };
+      let request = 0;
+      websiteAnswers["dictionary-extended"] = () => failures[request++];
+      const after = await next(6);
+      expect(after).toHaveLength(4);
+      expect(after).toEqual(expect.arrayContaining(before));
+    });
+
     describe("after a run that ended when the website had the new version", () => {
       const extended = (text: string, version: number) => {
         fs.writeFileSync(at("assets", "dictionary-extended.db"), text);
@@ -617,6 +639,9 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
             .map((file) => fs.readFileSync(at("website", "files", file), "utf8"))
             .sort();
         extended("eight", 8);
+        // The list of what the last run kept cannot be had at once.
+        let request = 0;
+        websiteAnswers["kept.json"] = () => (request++ ? undefined : { status: 503, body: "" });
         expect((await publish()).status).toBe(0);
         expect(there()).toEqual(["eight", "five", "seven"]);
         extended("nine", 9);
