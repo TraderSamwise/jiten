@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { toHiragana } from "wanakana";
 import { parseCsvLine, type ListedWord } from "./jlpt";
 import { entriesMeantIn, piecesOf, type Piece } from "./tatoeba";
 
@@ -12,26 +13,33 @@ const rowsOf = (file: string) =>
 
 interface Tags {
   common: boolean;
-  /** In any sense, 易い of 食べやすい and 自身 of 彼自身. No verb: する has such a sense too. */
+  /** In some sense, 易い of 食べやすい and 自身 of 彼自身. Not たい and っ放し, which are never anything else. */
   isSuffix: boolean;
+  /** No suffix although する has such a sense too. */
   isVerb: boolean;
 }
 
+const SUFFIX = /^(n-)?suf$/;
+
 function tagsIn(dict: Database.Database): (id: number) => Tags {
-  const read = dict.prepare(
-    `SELECT e.common, GROUP_CONCAT(s.part_of_speech) AS tags FROM entries e
-     JOIN senses s ON s.entry_id = e.id WHERE e.id = ?`,
-  );
+  const commonOf = dict.prepare("SELECT common FROM entries WHERE id = ?").pluck();
+  const sensesOf = dict
+    .prepare("SELECT part_of_speech FROM senses WHERE entry_id = ? ORDER BY id")
+    .pluck();
   const known = new Map<number, Tags>();
   return (id) => {
     let tags = known.get(id);
     if (!tags) {
-      const row = read.get(id) as { common: number | null; tags: string | null };
-      const has = (tag: RegExp) => tag.test(row.tags ?? "");
-      const isVerb = has(/"v[15ks]/);
+      const senses = (sensesOf.all(id) as (string | null)[]).map(
+        (sense) => JSON.parse(sense ?? "[]") as string[],
+      );
+      const all = senses.flat();
+      const isVerb = all.some((tag) => /^v[15ks]/.test(tag));
+      const isNothingElse =
+        all.every((tag) => SUFFIX.test(tag)) || !!senses[0]?.some((tag) => /^aux/.test(tag));
       tags = {
-        common: !!row.common,
-        isSuffix: !isVerb && has(/"(n-)?suf"/),
+        common: !!commonOf.get(id),
+        isSuffix: !isVerb && !isNothingElse && all.some((tag) => SUFFIX.test(tag)),
         isVerb,
       };
       known.set(id, tags);
@@ -79,25 +87,59 @@ function usualSpellingIn(dict: Database.Database): (id: number, word: string) =>
   };
 }
 
+/** Whether the sentence has a form in kana that a word read so can have: いた of いる, and not of おる. */
+function isFormOf(form: string, reading: string): boolean {
+  const stem = reading.length > 1 ? reading.slice(0, -1) : reading;
+  return toHiragana(form).startsWith(toHiragana(stem));
+}
+
 /**
- * How often Tatoeba's index means each entry as a word by itself. One that is also a suffix does not
+ * Finds the entry that a piece of the index is. Of several words with the spelling it is the one that the
+ * sentence has in kana, then the common one, then the one usually spelled so, 歯 は and not よわい. What is
+ * left is the easiest word of the list, and of two alike the more frequent.
+ */
+export function entryFinder(
+  dict: Database.Database,
+  list: readonly ListedWord[],
+): (piece: Piece) => number | undefined {
+  const meant = entriesMeantIn(dict);
+  const tagsOf = tagsIn(dict);
+  const isUsual = usualSpellingIn(dict);
+  const readingsOf = dict.prepare("SELECT text FROM kana WHERE entry_id = ?").pluck();
+  const listed = new Map(list.map((word) => [word.id, word]));
+  const byUse = (a: number, b: number) => {
+    const [x, y] = [listed.get(a), listed.get(b)];
+    if (!x || !y) return Number(!x) - Number(!y);
+    return y.level - x.level || x.frequencyRank - y.frequencyRank || 0;
+  };
+  return (piece) => {
+    // The index has になる as one word.
+    const word = piece.word === "になる" ? "成る" : piece.word;
+    let ids = [...new Set(meant({ ...piece, word }))];
+    const keep = (fits: (id: number) => boolean) => {
+      const fitting = ids.length > 1 ? ids.filter(fits) : [];
+      if (fitting.length > 0) ids = fitting;
+    };
+    if (!piece.reading && !KANJI.test(piece.form) && KANJI.test(word))
+      keep((id) => (readingsOf.all(id) as string[]).some((text) => isFormOf(piece.form, text)));
+    keep((id) => tagsOf(id).common);
+    keep((id) => isUsual(id, word));
+    return ids.sort(byUse)[0];
+  };
+}
+
+/**
+ * How often Tatoeba's index means each entry as a word by itself. One that can also be a suffix does not
  * count right behind the stem of a verb: 易い is there 161 times, 146 of them as in 食べやすい, and 安い
- * 112 times. Verbs always count, as 始める of 食べ始める and する. A word that can be several entries
- * counts for the only common one, else for the only one of these that is usually spelled so, or for none.
+ * 112 times. Verbs always count, as 始める of 食べ始める and する.
  */
 export function countEntries(
   dict: Database.Database,
   sentences: readonly { index: string }[],
+  list: readonly ListedWord[],
 ): Map<number, number> {
-  const meant = entriesMeantIn(dict);
+  const entryOf = entryFinder(dict, list);
   const tagsOf = tagsIn(dict);
-  const isUsual = usualSpellingIn(dict);
-  const entryOf = (piece: Piece): number | undefined => {
-    let ids = [...new Set(meant(piece))];
-    if (ids.length > 1) ids = ids.filter((id) => tagsOf(id).common);
-    if (ids.length > 1) ids = ids.filter((id) => isUsual(id, piece.word));
-    return ids.length === 1 ? ids[0] : undefined;
-  };
   const counts = new Map<number, number>();
   for (const { index } of sentences) {
     let joins = false;

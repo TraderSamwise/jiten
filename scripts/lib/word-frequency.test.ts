@@ -1,7 +1,7 @@
 // @vitest-environment node
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readWordList } from "./jlpt";
+import { readWordList, type ListedWord } from "./jlpt";
 import {
   countEntries,
   isStemOf,
@@ -85,11 +85,14 @@ describe("countEntries", () => {
     addWord(DO, ["為る*"], "する", [["vs-i"], ["suf", "vs-i"]]);
     addWord(THING, ["事*"], "こと", [["n"], ["suf"]]);
   });
+  let list: ListedWord[];
+  beforeEach(() => (list = []));
   const count = (...indices: string[]) =>
     Object.fromEntries(
       countEntries(
         db,
         indices.map((index) => ({ index })),
+        list,
       ),
     );
 
@@ -108,6 +111,22 @@ describe("countEntries", () => {
       [EAT]: 3,
       [THING]: 3,
     });
+  });
+
+  it("counts たい and っ放し behind a stem, as they are never anything else", () => {
+    addWord(RED, [], "たい", [["aux-adj"], ["suf", "adj-i"]]);
+    addWord(AKA, ["っ放し*"], "っぱなし", [["suf"], ["suf"]]);
+    expect(count("食べる{食べ} たい", "食べる{食べ} っ放し")).toEqual({
+      [EAT]: 2,
+      [RED]: 1,
+      [AKA]: 1,
+    });
+  });
+
+  it("counts になる, one word in the index, as なる", () => {
+    addWord(RED, ["成る*"], "なる", [["v5r"]], { misc: "uk" });
+    addWord(AKA, [], "なる", [["suf", "adj-f"]], { common: 0 });
+    expect(count("先生 になる{になりました}")).toEqual({ [TEACHER]: 1, [RED]: 1 });
   });
 
   it("counts a verb behind a stem although it can be a suffix", () => {
@@ -133,11 +152,23 @@ describe("countEntries", () => {
       expect(count("の")).toEqual({ [RED]: 1 });
     });
 
-    it("counts none where it cannot tell: 居る is おる, and いる, which is mostly in kana", () => {
+    it("counts the one that the sentence has in kana, いた is いる and not おる", () => {
       addWord(RED, ["居る"], "いる", [["v1"]], { misc: "uk" });
       addWord(AKA, ["居る*"], "おる", [["v5r"]]);
-      expect(count("居る")).toEqual({});
+      expect(count("居る{いた}", "居る{います}", "居る{おります}")).toEqual({ [RED]: 2, [AKA]: 1 });
       expect(count("居る(おる)")).toEqual({ [AKA]: 1 });
+    });
+
+    it("counts the easiest where nothing else tells, then the more frequent", () => {
+      addWord(RED, ["博士*"], "はくし", [["n"]]);
+      addWord(AKA, ["博士*"], "はかせ", [["n"]]);
+      list = [
+        { id: RED, level: 1, frequencyRank: 10 },
+        { id: AKA, level: 3, frequencyRank: 20 },
+      ];
+      expect(count("博士")).toEqual({ [AKA]: 1 });
+      list = list.map((word) => ({ ...word, level: 3 }));
+      expect(count("博士")).toEqual({ [RED]: 1 });
     });
   });
 });
