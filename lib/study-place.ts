@@ -146,11 +146,10 @@ async function writeNote(db: UserDrizzle, listId: string, note: Note) {
  */
 async function dateOfChange(db: UserDrizzle, listId: string): Promise<string> {
   const now = new Date();
-  // A device that had no room to add the table has noted nothing.
   const isNoted = await firstValue(
     db,
     sql`SELECT 1 FROM built_in_lists WHERE id = ${listId} AND updated_at = ${now.toISOString()}`,
-  ).catch(() => false);
+  );
   return new Date(+now + (isNoted ? 1 : 0)).toISOString();
 }
 

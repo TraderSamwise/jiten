@@ -1816,14 +1816,6 @@ it("keeps the place while a step of an update waits for the next launch", async 
   expect(await passed(website, N5)).toEqual(words);
 });
 
-it("goes on in a list on a device that had no room to add the table for the cloud", async () => {
-  const phone = await addDevice(OLD);
-  await visitLists(phone);
-  await phone.db.runAsync("DROP TABLE built_in_lists");
-  const words = await study(phone, N5, 2);
-  expect(await passed(phone, N5)).toEqual(words);
-});
-
 it("leaves the cards of a study session where the order changes", async () => {
   const a = await addDevice(OLD);
   const b = await addDevice(NEW);
