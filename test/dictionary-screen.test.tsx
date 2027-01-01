@@ -88,7 +88,7 @@ vi.mock("@/db/name-search", () => ({
   },
 }));
 vi.mock("@/db/counter-search", () => ({
-  searchCounters: async (_db: unknown, query: string) => {
+  searchCounters: async (_extDb: unknown, _dictDb: unknown, query: string) => {
     await h.answer;
     return [{ counterId: `counter ${query}` }];
   },

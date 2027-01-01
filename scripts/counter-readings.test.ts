@@ -5,7 +5,9 @@ import * as path from "path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   insertCounterReadings,
+  mendDescription,
   readCounterCsv,
+  readCounterMeanings,
   replaceCounterReadings,
 } from "./lib/counter-readings";
 import { nextExtendedVersion, setExtendedVersion } from "./lib/extended-version";
@@ -17,7 +19,7 @@ let db: Database.Database;
 const at = (file: string) => path.join(dir, file);
 const csv = (...lines: string[]) => {
   writeFileSync(at("counters.csv"), [HEADER, ...lines, ""].join("\r\n"));
-  return readCounterCsv(at("counters.csv"));
+  return readCounterCsv(at("counters.csv"), new Map());
 };
 const HON = '1,本,ほん,"long, thin things",1,一,一本,いちほん,,generated,,いっぽん';
 const YEN = "2,円,えん,yen,1,一,一円,いちえん,,generated,,いちえん";
@@ -39,7 +41,27 @@ it("reads the verified readings, and leaves out what has none", () => {
     [1, "本", "ほん", "long, thin things", "1", "一", "一本", "いっぽん"],
   ]);
   expect(() => csv()).toThrow("no readings");
-  expect(() => readCounterCsv(at("none.csv"))).toThrow("jiten-data");
+  expect(() => readCounterCsv(at("none.csv"), new Map())).toThrow("jiten-data");
+});
+
+it("takes the descriptions from the dictionary, as far as the file goes", () => {
+  db.exec(`CREATE TABLE senses (id INTEGER, entry_id INTEGER, part_of_speech TEXT, glosses TEXT);
+    INSERT INTO senses VALUES
+      (1, 1, '["n"]', '[{"lang":"eng","text":"book"}]'),
+      (2, 1, '["n","ctr"]', '[{"lang":"eng","text":"long, thin things"},{"lang":"eng","text":"films, shows, etc."}]'),
+      (3, 1, '["ctr"]', '[{"lang":"eng","text":"wins"}]');`);
+  const meanings = readCounterMeanings(at("extended.db")).get(1)!;
+  expect(() => readCounterMeanings(at("none.db"))).toThrow("migrate:dict");
+  expect(meanings).toEqual(["long, thin things", "films, shows, etc.", "wins"]);
+  expect(mendDescription("long; thin things", meanings)).toBe("long, thin things");
+  const both = "long, thin things; films, shows, etc.";
+  expect(mendDescription("long; thin things;films; shows; etc.", meanings)).toBe(both);
+  expect(mendDescription("long; thin things;films; sh", meanings)).toBe(both); // cut off
+  // Those written by hand are right, and so is a file that was mended.
+  for (const right of ["hour; o'clock", both]) {
+    expect(mendDescription(right, meanings)).toBe(right);
+    expect(mendDescription(right)).toBe(right);
+  }
 });
 
 it("puts them in the place of those that are there, in the order of the file", () => {
