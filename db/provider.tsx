@@ -857,7 +857,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // Only here must the user wait for the network: there is nothing this version can open.
       if (action.type === "full-download") {
-        isOutdated.current = await wasDictOutdated();
+        // The note may be missing on a full device, and the version is there at the first start only.
+        isOutdated.current ||= installed != null || (await wasDictOutdated());
         setIsDictOutdated(isOutdated.current);
         await offerFirstDownload();
         return;
@@ -1155,6 +1156,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const isFirst = !dictDbRef.current && !isOutdated.current;
       await (isFirst ? asFirstDownload(download) : download);
       isStored = true;
+      isOutdated.current = false;
+      setIsDictOutdated(false);
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
       // Whoever came back meanwhile opens the new file, and says when it is ready.

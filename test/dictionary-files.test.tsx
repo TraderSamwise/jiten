@@ -686,6 +686,28 @@ function opensWithoutTheNetwork(
     expect(screen.queryByText(KEPT)).toBeNull();
   });
 
+  it("blames the old dictionary no more once the new one is there but does not open", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    startApp();
+    await screen.findByText(/needs a newer dictionary/);
+    failNextOpen();
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+    expect(screen.queryByText(/needs a newer dictionary/)).toBeNull();
+  });
+
+  it("says that all else is kept on a device too full to note it", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    const { setItem } = AsyncStorage;
+    vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+      if (key === "dict-db-outdated") throw new Error("database or disk is full");
+      return setItem(key, value);
+    });
+    startApp();
+    await screen.findByText(/Your lists, books and progress are kept\./);
+    await screen.findByText(/^Download Dictionary/);
+  });
+
   it("says that an update opens at the next start if it does not open now", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
