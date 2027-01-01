@@ -13,16 +13,18 @@ import { inTurn } from "@/lib/study-place";
 import { isStorageFullError } from "./db-errors";
 import {
   COMPARED_VERSION_KEY,
+  DATA_OWNER_KEY,
   EPOCH,
   getSyncMeta,
+  KNOWN_VERSIONS,
   LAST_PUSHED_AT_KEY,
   NotStoredError,
   placeholdersFor,
+  ROWS_OF,
   setSyncMeta,
   shifted,
   writeForSure,
 } from "./sync-local";
-import { DATA_OWNER_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** The columns of `lists` that are settings, each with what a new list has. */
@@ -88,13 +90,6 @@ const updateList = (db: WrappedUserDb, id: string, values: Values) =>
     [...Object.values(values), id],
   );
 
-/**
- * `sync_meta` key for the versions of a list in the cloud that what is here goes back to: first
- * the one that was last seen there, then those that this device wrote since, any of which can
- * have got there. Another one there is from a device that did not know of what was done here.
- */
-export const KNOWN_VERSIONS = "built_in_known:";
-
 async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
   const rows = await db.getAllAsync<{ key: string; value: string }>(
     `SELECT key, value FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`,
@@ -103,9 +98,6 @@ async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
 }
 const setKnown = (db: WrappedUserDb, id: string, versions: string[]) =>
   setSyncMeta(db, KNOWN_VERSIONS + id, JSON.stringify(versions));
-
-/** `sync_meta` key: the record of the owner that the rows in `built_in_lists` are of. */
-export const ROWS_OF = "built_in_lists_of";
 
 /** Whether they are of the owner of the data here, which nobody is without one. */
 async function areOfOwner(db: WrappedUserDb): Promise<boolean> {
