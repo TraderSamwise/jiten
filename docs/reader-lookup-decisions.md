@@ -5790,6 +5790,32 @@ The ~8,500-id version string the reader rebuilt on every toggle — sorted and
 joined, about 60KB — is now a 32-bit mix summed over the ids with the count in
 front, one walk and no array.
 
+### A word reads the same on every page
+
+2027-01-01. The reader asks for the furigana of all words of a page at once, without those it has from the pages before. In three places what it got
+for a word depended on the others in that question, so a word could change from page to page, and with the pages that were read before:
+
+- **The order of names.** Names are asked for 500 at a time, by kanji and by kana, and the first of equal readings is taken. With より in an earlier
+  part than 寄 the surname より came first, otherwise たかより. The same decided whether 手 or 早 is a surname, and so what stands over the word behind it.
+  Names now have the order of the dictionary.
+- **The level of a word.** A word of no JLPT level has the level of its part, 共に in と共に and 嫌 in 嫌に, which settings that show furigana for some
+  levels only go by. That part was looked up in what the page had asked for, and had a level only if it stood on the page by itself.
+- **A noun before する.** 脱出す is known for 脱出する without its る only if 脱出 was asked for.
+
+Each word of half of Bocchan, of 300 paragraphs of Chinese novels in translation, of 240 of other books and texts, and of 1,500 sentences of Tatoeba
+was read by itself and with its page, with names or counters or both on, 1,430,087 times. **3,137 answers were different: 794 words had another level,
+25 were a surname or not, 10 had another reading, and one was a noun before する or not.** In 989,778 answers of the new code for such a sample none is.
+
+With names and counters on, 13 of 5,219 lines read differently when the same lines were put on other pages, now none. **The readings that one of
+two pages had before, and no page has now:** 寄 より (たかより), 廷 てい (ただす), 施 し and す (えい), 鄒 そう (しゅう), 妖 よう (あや), 溜 ため (たまり), 慕 もと (しのぶ),
+欣 こん (きん), and 祝部 ほう (いわい), the one in brackets being the one that is left. Against the pages in their order that is 9 lines. **Several are
+worse, 廷 in 朝廷の and 寄 in 寄らば, and accepted here**: nobody was counted with these names, most pages had the reading in brackets already, and the
+first in the dictionary is no better a guess than chance was. Which reading of such a name is the likely one is a question of its own.
+
+`sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
+the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
+novels, all 20 together 1 % and 5 % longer, with as many queries.
+
 ### A word spelled exactly as the page spells it keeps the page
 
 後味が悪い is the set phrase and ごみ is a JMnedict surname nobody has been
