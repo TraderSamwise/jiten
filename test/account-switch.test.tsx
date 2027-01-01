@@ -27,6 +27,8 @@ import { takeBackConfusion } from "@/lib/practice-logger";
 import { setBookSaved } from "@/lib/saved-books";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { cloudFor } from "@/test/local-cloud";
+import { claimsOf } from "@/lib/token-claims";
+import { sessionTokenOf } from "@/test/session-token";
 import { answerOverHttp, createSyncServer } from "@/test/sync-server";
 import { likeOpSqlite } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
@@ -84,7 +86,7 @@ const h = vi.hoisted(() => ({
   /** Stands for the cloud's web address, for a test with the app's own client. */
   toCloud: null as ((request: Request, init?: RequestInit) => Promise<Response>) | null,
   /** The sign-in service's word for who this is. */
-  getToken: async (_options?: { skipCache?: boolean }): Promise<string | null> => "t",
+  getToken: async (_options?: { skipCache?: boolean }): Promise<string | null> => null,
   /** What the server answers a request for a token with. */
   tokenStatus: 200,
   /** The token it answers with, and how often it was asked. */
@@ -124,7 +126,8 @@ const reach = () => {
 };
 vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   if (typeof to !== "string") return h.toCloud!(to, init);
-  const { user } = h;
+  // As the server does: for whoever the session token is of.
+  const user = claimsOf(new Headers(init?.headers).get("authorization")!)?.sub;
   await new Promise((resolve) => setTimeout(resolve, 20));
   reach();
   h.tokensAsked += 1;
@@ -375,6 +378,8 @@ vi.mock("react-native-gesture-handler", () => ({ GestureHandlerRootView: passThr
 vi.mock("react-native-reanimated", () => ({ ReducedMotionConfig: () => null, ReduceMotion: {} }));
 
 const USERS = ["ann", "ben"];
+/** As Clerk does: that of whoever is signed in by then. */
+const currentToken = async () => (h.user ? sessionTokenOf(h.user) : null);
 let clock = 0;
 let random = Math.random;
 const opened: TestDb[] = [];
@@ -513,7 +518,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       slow: null,
       offline: false,
       refused: false,
-      getToken: async () => "t",
+      getToken: currentToken,
       tokenStatus: 200,
       token: "token",
       tokensAsked: 0,
@@ -1689,7 +1694,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           // Clerk's own copy of the session token stays good for a minute.
           h.getToken = async (options?: { skipCache?: boolean }) => {
             if (options?.skipCache) throw new Error("no such session");
-            return "t";
+            return sessionTokenOf("ann");
           };
         }
         return unclear("may or may not have been deleted");
@@ -1761,7 +1766,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           };
         },
         setActive: async () => {},
-        session: { getToken: async () => `a.${btoa(JSON.stringify({ fva: [minutes(), -1] }))}.c` },
+        session: { getToken: async () => sessionTokenOf("ann", { fva: [minutes(), -1] }) },
       };
       h.checkAccount = () => accountDeletion(clerk).check();
       h.deleteAccount = () => accountDeletion(clerk).run();
@@ -1882,12 +1887,12 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       setUser("ann");
       while (!requests[0]) await pass(1);
       await pass(1_000);
-      h.getToken = async () => "t";
+      h.getToken = currentToken;
       h.deleteAccount = () => unclear("may or may not have been deleted");
       fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
       await pass(5_000);
       expect(h.alerts).toHaveLength(1);
-      requests.forEach((answer) => answer("t"));
+      requests.forEach((answer) => answer(sessionTokenOf("ann")));
       await pass(1_000);
       h.getToken = async () => {
         throw new Error("no such session");
@@ -1906,7 +1911,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       setUser("ann");
       while (!requests[0]) await pass(1);
       await pass(1_000);
-      h.getToken = async () => "t";
+      h.getToken = currentToken;
       const { db, client } = h.clouds.ann;
       const before = await rows(h.device);
       const { migrate } = client;
@@ -1919,7 +1924,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(4_000);
       expect(seen()).toContain("Your account was not deleted");
       client.migrate = migrate;
-      requests.forEach((answer) => answer("t"));
+      requests.forEach((answer) => answer(sessionTokenOf("ann")));
       await pass(20_000);
       const arrival = arrive();
       await pass(1_000);
@@ -2058,7 +2063,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(11_000);
     expect(h.app.sync.lastError).toContain("connection");
     expect(h.app.sync.syncStatus).toBe("error");
-    h.getToken = async () => "t";
+    h.getToken = currentToken;
     await pass(40_000);
     expect(h.app.sync).toMatchObject({ syncStatus: "idle", lastError: null });
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
@@ -2072,8 +2077,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(1_000);
     const before = await rows(h.device);
     let after: string[] = [];
+    h.getToken = currentToken;
     await h.app.sync.withoutSync(async () => {
-      answer("t");
+      answer(sessionTokenOf("ann"));
       await pass(5_000);
       after = await rows(h.device);
     });
@@ -2089,7 +2095,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     setUser("ann");
     expect(await announced(120)).toBe(0);
     expect(h.app.sync.lastError).toBeNull();
-    h.getToken = async () => "t";
+    h.getToken = currentToken;
     await pass(40_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
@@ -3281,6 +3287,28 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await expectAllSynced([name], 1);
     });
 
+    it("leaves quietly if another account is signed in by the time a session token comes", async () => {
+      await open();
+      const before = await rows(h.clouds.ben.db);
+      expire();
+      const requests: (() => void)[] = [];
+      h.getToken = () => new Promise((resolve) => requests.push(() => resolve(currentToken())));
+      await edit("ann");
+      while (!requests[0]) await pass(1);
+      setUser(null);
+      await pass(3_000);
+      h.getToken = currentToken;
+      setUser("ben");
+      requests.forEach((answer) => answer());
+      failures += await announced(60);
+      expect([failures, h.alerts]).toEqual([0, []]);
+      const databaseOf = (user: string) => JSON.parse(h.storage.get(`turso_token_${user}`)!).url;
+      expect([databaseOf("ann"), databaseOf("ben")]).toEqual(["libsql://ann", "libsql://ben"]);
+      expect(await rows(h.clouds.ben.db)).toEqual(before);
+      expect(await rows(h.device)).toEqual(before);
+      expect(await foreign(h.clouds.ann.db, "ann")).toEqual([]);
+    });
+
     it("gets another each week while the app stays open", async () => {
       await open();
       const names: string[] = [];
@@ -3421,7 +3449,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     while (!requests[1]) await pass(1);
     let answer: unknown;
     void h.app.sync.triggerSync().then((result: unknown) => (answer = result));
-    requests[0](Promise.resolve("t"));
+    h.getToken = currentToken;
+    requests[0](Promise.resolve(sessionTokenOf("ann")));
     await pass(500);
     requests[1](Promise.reject(new Error("no such session")));
     await pass(8_000);
