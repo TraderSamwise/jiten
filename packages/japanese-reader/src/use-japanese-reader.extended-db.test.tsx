@@ -78,7 +78,8 @@ const FORWARD_BOOK = pad("杏子は帰った。", SLICE) + pad("杏子は泣い�
 
 /** Opened at the end, so the start of the book is the slice loaded backwards. */
 const BACK_OFFSET = BACK_WINDOW + 200;
-const BACK_BOOK = pad("杏子は泣いた。丸木は笑った。", BACK_OFFSET) + pad("杏子は帰った。", 60);
+const BACK_BOOK =
+  pad("杏子は泣いた。丸木は笑った。", 100) + pad("", BACK_OFFSET - 100) + pad("杏子は帰った。", 60);
 
 function wrap(db: Database.Database): ReaderSqlDb {
   return {
