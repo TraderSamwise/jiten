@@ -16,10 +16,12 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File               | Description                                          |
-| ------------------ | ---------------------------------------------------- |
-| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
-| `jlpt-audit-*.csv` | Audit override records with reasoning                |
+| File                 | Description                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`     | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv`   | Audit override records with reasoning                                                           |
+| `tatoeba-counts.csv` | How often each word stands in Tatoeba's Japanese index, for the order of the word lists         |
+| `word-sets.csv`      | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -174,8 +176,15 @@ The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild mo
 
 Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 29](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
 
+### The order of the word lists
+
+`tatoeba-counts.csv` is made by `yarn build:word-counts <folder>` from `jpn_indices.csv` and `jpn_sentences.tsv` of [Tatoeba](https://tatoeba.org/downloads), and the built dictionary. The index names the word behind each piece of a sentence. Where several words have the spelling, and the index gives no reading, the easiest one counts, then the most frequent. A sentence that is there twice counts once, and a word that is not in the file was not seen. The present one is of the download of 2026-12-29, the same as for `packages/japanese-reader/src/word-costs.ts`, which has the sums of the two files.
+
+How the order is made from it is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
+
 ## License
 
+- **Tatoeba counts**: counted in the sentences and the index of [Tatoeba](https://tatoeba.org), CC BY 2.0 FR
 - **JMdict data**: CC-BY-SA 4.0 (Electronic Dictionary Research and Development Group)
 - **Waller JLPT vocab**: via [mjuhanne/yomichan-jlpt-vocab](https://github.com/mjuhanne/yomichan-jlpt-vocab)
 - **JPDB frequency data**: from [jpdb.io](https://jpdb.io) via [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)

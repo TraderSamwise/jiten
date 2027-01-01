@@ -22,15 +22,15 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   const miniDb = new Database(miniDbPath);
   miniDb.pragma("journal_mode = WAL");
 
-  // Create identical schema to full DB (minus word_audio which is split out)
-  miniDb.exec(`
-    CREATE TABLE entries (
-      id INTEGER PRIMARY KEY,
-      common INTEGER NOT NULL DEFAULT 0,
-      priority INTEGER NOT NULL DEFAULT 0,
-      jlpt_level INTEGER
-    );
+  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
+  // Create identical schema to full DB (minus word_audio which is split out). Steps add columns to
+  // `entries`, which a full build does not have.
+  const entries = miniDb
+    .prepare("SELECT sql FROM source.sqlite_master WHERE type = 'table' AND name = 'entries'")
+    .get() as { sql: string };
+  miniDb.exec(entries.sql);
+  miniDb.exec(`
     CREATE TABLE kanji (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entry_id INTEGER NOT NULL REFERENCES entries(id),
@@ -65,9 +65,6 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
       pitch_number INTEGER NOT NULL
     );
   `);
-
-  // ATTACH the full DB and copy common entries + kanji tables
-  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
   // Copy common entries and their associated data, and お酒, which only has a level: the JLPT
   // lists of a new user are made from this file.

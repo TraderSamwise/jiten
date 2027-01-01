@@ -311,7 +311,7 @@ export async function deleteSelectedData(
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
       await tx.runAsync(
-        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
+        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'vocab_lists_by_rank', 'rtk_lessons_seeded')`,
       );
     }
   };

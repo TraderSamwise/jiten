@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { hasColumn } from "@/db/dictionary-columns";
 import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -10,6 +11,7 @@ import { RTK_LESSON_COUNT } from "./rtk-course";
 
 const FLAG_KEY = "default_lists_seeded_v3";
 const VOCAB_FLAG_KEY = "default_vocab_lists_seeded_v2";
+const WORD_ORDER_FLAG_KEY = "vocab_lists_by_rank";
 const BOOK_FLAG_KEY = "default_book_seeded";
 
 /**
@@ -235,6 +237,12 @@ async function seedDefaultLists(
     seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
+  const orderFlag = await userDb.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_flags WHERE key = ?",
+    [WORD_ORDER_FLAG_KEY],
+  );
+  if (!orderFlag && (await hasRanks(dictDb))) await orderUntouchedLists(userDb, dictDb);
+
   // Seed RTK lesson lists (separate flag)
   if (frames && (await seedRtkLessonsIfNeeded(userDb, frames, onMaking))) seeded = true;
 
@@ -255,16 +263,57 @@ async function readKanjiLists(dictDb: SQLite.SQLiteDatabase): Promise<ListConten
   );
 }
 
-const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
+/** Dictionaries before version 31 only know how short a word is. */
+const hasRanks = (dictDb: SQLite.SQLiteDatabase) => hasColumn(dictDb, "entries", "list_rank");
+
+async function readVocabLists(dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> {
+  const rank = (await hasRanks(dictDb)) ? "list_rank IS NULL, list_rank, " : "";
+  return Promise.all(
     VOCAB_LIST_DEFS.map(async ({ name, jlptLevel }) => ({
       name,
       rows: await dictDb.getAllAsync<{ id: number }>(
-        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY priority DESC`,
+        `SELECT id FROM entries WHERE jlpt_level = ? ORDER BY ${rank}priority DESC`,
         [jlptLevel],
       ),
     })),
   );
+}
+
+/**
+ * Word lists that nobody has begun or set up, with the words they were made with: in such a one
+ * every live word has a rank. The others keep their order, as the place is a number of words.
+ */
+const UNTOUCHED_WORD_LISTS = `SELECT id FROM lists
+  WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
+    AND study_position = 0 AND configured = 0 AND updated_at IN (created_at, '${UNTOUCHED_DATE}')
+    AND NOT EXISTS (SELECT 1 FROM srs_cards WHERE list_id = lists.id
+      AND (state != 0 OR simple_stage IS NOT NULL))
+    AND NOT EXISTS (SELECT 1 FROM list_entries LEFT JOIN ranked USING (entry_id)
+      WHERE list_id = lists.id AND (deleted_at IS NOT NULL OR place IS NULL))`;
+
+/** Once, brings the word lists that were made with an older dictionary into the order of this one. */
+async function orderUntouchedLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase) {
+  const ranked = await dictDb.getAllAsync<{ id: number }>(
+    "SELECT id FROM entries WHERE list_rank IS NOT NULL ORDER BY list_rank",
+  );
+  await writeForSure(userDb, async (tx) => {
+    await tx.runAsync(
+      `WITH ranked AS MATERIALIZED (SELECT CAST(value AS INTEGER) AS entry_id, key AS place FROM json_each(?)),
+       ordered AS (
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY list_id ORDER BY place) - 1 AS place
+         FROM list_entries JOIN ranked USING (entry_id) WHERE list_id IN (${UNTOUCHED_WORD_LISTS}))
+       UPDATE list_entries SET position = ordered.place FROM ordered
+       WHERE ordered.id = list_entries.id AND position IS NOT ordered.place`,
+      [
+        JSON.stringify(ranked.map(({ id }) => id)),
+        JSON.stringify(VOCAB_LIST_DEFS.map(({ name }) => makeDefaultListId(name))),
+      ],
+    );
+    await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [
+      WORD_ORDER_FLAG_KEY,
+    ]);
+  });
+}
 
 function rtkLists(frames: Frames): ListContents[] {
   const lessons = Array.from({ length: RTK_LESSON_COUNT }, (_, i) => ({
