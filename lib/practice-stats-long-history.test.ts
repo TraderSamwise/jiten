@@ -1,6 +1,7 @@
 /** The statistics go by an index, whatever the number of answers, and say the same as before. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb, withStatements } from "@/test/test-db";
+import { getUserDrizzle } from "@/db/drizzle";
 import type { WrappedUserDb } from "@/db/user-db";
 import { dayNumber, getDayShift, getLogicalToday, shiftDay } from "./day-boundary";
 import {
@@ -13,6 +14,7 @@ import {
   getRecentSessions,
   getTodaySummary,
 } from "./practice-stats";
+import { readOrderProgress } from "./study-place";
 
 const DAY = 86_400_000;
 const RESET = 4;
@@ -181,7 +183,10 @@ it("counts the answers of a session once, also if it has two summaries", async (
 
 describe("no question goes through all answers ever given", () => {
   /** How SQLite finds the answers for each statement of `work`. */
-  async function plansOf(work: (db: WrappedUserDb) => Promise<unknown>) {
+  async function plansOf(
+    work: (db: WrappedUserDb) => Promise<unknown>,
+    of = /practice_events|confusion_events/,
+  ) {
     const plans: string[] = [];
     const explain = async (sql: string, params: unknown[] = []) => {
       const steps = await db.getAllAsync<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params);
@@ -198,9 +203,32 @@ describe("no question goes through all answers ever given", () => {
       ),
     }));
     await work(watched);
-    return plans.filter((step) => /practice_events|confusion_events/.test(step));
+    return plans.filter((step) => of.test(step));
   }
   const today = () => getLogicalToday(RESET);
+
+  it("nor a look for the double of a word through all words", async () => {
+    await db.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'L', '', '')",
+    );
+    for (const [id, deleted] of [
+      ["gone", "2027-01-01"],
+      ["other", null],
+    ])
+      await db.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, added_at, position, updated_at, deleted_at)
+         VALUES (?, 'l', 7, '', 0, '', ?)`,
+        [id, deleted],
+      );
+    await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('study_place:l', ?)", [
+      JSON.stringify({ after: null, owed: ["gone"], count: 0, at: "" }),
+    ]);
+    const plans = await plansOf(
+      (watched) => readOrderProgress(getUserDrizzle(watched), "l"),
+      /other/,
+    );
+    expect(plans).toEqual([expect.stringMatching(/idx_list_entries_list_position \(list_id=\?\)/)]);
+  });
 
   it.each<[string, (db: WrappedUserDb) => Promise<unknown>]>([
     ["today", (db) => getTodaySummary(db, null, RESET)],
