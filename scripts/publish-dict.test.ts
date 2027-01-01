@@ -579,6 +579,26 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(names().size).toBe(DATA.length + 1 + 1 + 2 + PACKS);
     });
 
+    it("keeps every part of a file, also if a request fails and one says that there is none", async () => {
+      const next = async (version: number) => {
+        fs.writeFileSync(at("assets", "dictionary-extended.db"), `v${version}`.padEnd(PART + 9));
+        manifest({ extended: { version, sizeBytes: PART + 9 } });
+        expect((await publish()).status).toBe(0);
+        return fs.readdirSync(at("website", "files")).filter((file) => file.includes("extended"));
+      };
+      const before = await next(5);
+      expect(before).toHaveLength(2);
+      const failures: Record<number, { status: number; body: string }> = {
+        0: { status: 0, body: "" },
+        2: { status: 404, body: "" },
+      };
+      let request = 0;
+      websiteAnswers["dictionary-extended"] = () => failures[request++];
+      const after = await next(6);
+      expect(after).toHaveLength(4);
+      expect(after).toEqual(expect.arrayContaining(before));
+    });
+
     describe("after a run that ended when the website had the new version", () => {
       const extended = (text: string, version: number) => {
         fs.writeFileSync(at("assets", "dictionary-extended.db"), text);
