@@ -45,6 +45,7 @@ vi.stubGlobal("React", React);
 
 import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { SyncProvider, useSync } from "@/db/sync-provider";
+import { noteAccountMadeHere } from "@/lib/new-account";
 
 const lists = async (of: ReturnType<typeof createTestDb>) =>
   (await of.getAllAsync<{ name: string }>("SELECT name FROM lists")).map(({ name }) => name);
@@ -108,6 +109,26 @@ it("reads that it is still to come, until it has come by itself", async () => {
   render(app());
   await pass(60);
   expect(line()).toBeNull();
+});
+
+it("reads nothing of it with an account that was made on this device and never synced", async () => {
+  await noteAccountMadeHere("ann");
+  for (let start = 0; start < 2; start++) {
+    cleanup();
+    render(app());
+    await pass(60);
+    expect(line()).toBeNull();
+  }
+  answer = isReached;
+  await pass(32);
+  expect(h.stored.has("account-made-here")).toBe(false);
+});
+
+it("reads it though another account was made here", async () => {
+  await noteAccountMadeHere("ben");
+  render(app());
+  await pass(2);
+  expect(line()).not.toBeNull();
 });
 
 it("can have it tried at once, and reads why it does not work", async () => {

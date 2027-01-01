@@ -17,6 +17,7 @@ import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
+import { forgetAccountMadeHere, wasAccountMadeHere } from "@/lib/new-account";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
 import {
@@ -380,6 +381,7 @@ export function SyncProvider({
     (async () => {
       let dirtyRow: { value: string } | null = null;
       let lastSyncRow: { value: string } | null = null;
+      const isNew = await wasAccountMadeHere(userId);
       try {
         [dirtyRow, lastSyncRow, backoffRef.current] = await Promise.all([
           userDb.getFirstAsync<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [
@@ -398,7 +400,7 @@ export function SyncProvider({
         return;
       }
       if (cancelled) return;
-      hasSyncedRef.current = !!lastSyncRow;
+      hasSyncedRef.current = !!lastSyncRow || isNew;
       const wasDirty = !!dirtyRow;
       if (wasDirty) {
         dirtyRef.current = true;
@@ -420,7 +422,7 @@ export function SyncProvider({
     return () => {
       cancelled = true;
     };
-  }, [connect, isRealUser, reconciled, userDb]);
+  }, [connect, isRealUser, reconciled, userDb, userId]);
 
   // Check for account change before first sync
   useEffect(() => {
@@ -868,6 +870,7 @@ export function SyncProvider({
           setSyncStatus("idle");
           failureRef.current = null;
           hasSyncedRef.current = true;
+          void forgetAccountMadeHere();
           setIsFirstSyncLate(false);
           if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
           backoffRef.current = null;
