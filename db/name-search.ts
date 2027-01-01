@@ -236,7 +236,10 @@ async function searchEnglishRomaji(
     const [first, ...others] = spellings;
     const names = await searchByPrefix(extDb, first, limit, categoryClause, others);
     for (const name of names) {
-      if (seen.has(name.id)) continue;
+      const at = results.findIndex(({ id }) => id === name.id);
+      // It may be there as one that only begins with the text, or has it in its translation.
+      if (at >= 0 && (isWhole(results[at]) || !isWhole(name))) continue;
+      if (at >= 0) results.splice(at, 1);
       results.push(isWhole(name) ? { ...name, place: AS_ON_SIGNS } : name);
     }
   }

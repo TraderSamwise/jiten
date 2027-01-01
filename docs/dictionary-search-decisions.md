@@ -1036,8 +1036,8 @@ both ways before, and `withSyllabicN()` in `lib/syllabic-n.ts` is now the one ru
 "tch" for っち, and お for おお anywhere in a name: 東大阪 is "higashiosaka", and 中央 "chuo".
 
 **What is read as typed stays before all of that,** with its long vowels as above, and so does an English name: "shinosaka" gives 篠坂 and then
-新大阪, also under "Places", and "hiroka" 広香 and then 広岡. So no name lost the first place to one of these in 21,681 searches with
-7,227 texts under "All", "People" and "Places".
+新大阪, also under "Places", and "hiroka" 広香 and then 広岡. So no name lost the first place to one of these in 21,681 searches with 7,227 texts under "All", "People" and "Places", but for
+奥武蔵自然遊歩道, which the data has twice and which has changed places with itself.
 
 How many are found, before and after, with letters as on signs, and how many are the first after:
 
@@ -1049,9 +1049,9 @@ How many are found, before and after, with letters as on signs, and how many are
 | The same, ん before a vowel or y            | 45     | 2%           | 98%         | 91%         |
 | The same, おお inside the name              | 102    | 4%           | 100%        | 78%         |
 
-It is one more query for letters, 0.1 to 0.2 ms in Node, and only where there is another reading: one or two signs, such as "ka", which read the most names, take as long as before. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
+It is one more query for letters, 0.1 to 0.2 ms in Node, and only where there is another reading: a single sign, such as "ka", which reads the most names, takes as long as before. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
 
 - **Accepted:** whole names push the last of those that only begin with the text out of the thirty: in 96 of the 21,681 searches.
-- **Not found:** texts of more than 30 letters, a few long names that would have hundreds of spellings, and "zu" for づ, 新飯塚 "shiniizuka".
+- **Not found:** texts of more than 30 letters, a few long names that would have hundreds of spellings, more of them since う is also tried before お for 中央, and "zu" for づ, 新飯塚 "shiniizuka".
 - **Tried and rejected:** おお anywhere on the same level as what is typed. Nine whole names lost the first place under "All", such as
   瀬野 "seno" to 妹尾. The known places before what is read as typed, under "Places": 美濃 "mino" came after 箕面.

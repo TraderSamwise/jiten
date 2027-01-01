@@ -280,7 +280,9 @@ describe("letters as on signs and in passports", () => {
     ["junichi", ["純一", "純一郎"]],
     ["Homma", ["本間"]],
     ["hatchobori", ["八丁堀"]],
-    ["chuo", ["中央"]],
+    ["KENICHI", ["健一"]],
+    // The search finds 中央 by its translation too, and that alone would leave it behind 紂王.
+    ["chuo", ["中央", "紂王", "中央橋"]],
     // One ん of two that there could be.
     ["uzenyamabe", ["羽前山辺"]],
     // What is read as typed stays before it, however few people have that name.
@@ -297,7 +299,10 @@ describe("letters as on signs and in passports", () => {
       ["純一", "じゅんいち", "Jun'ichi", 80],
       ["純一郎", "じゅんいちろう", "Jun'ichirou", 99],
       ["八丁堀", "はっちょうぼり", "Hatchoubori"],
-      ["中央", "ちゅうおう", "Chuuou"],
+      ["健一", "けんいち", "Ken'ichi", 90],
+      ["中央", "ちゅうおう", "Chūō"],
+      ["中央橋", "ちゅおうばし", "Chuo Bridge"],
+      ["紂王", "ちゅうおう", "King Zhou of Shang"],
       ["羽前山辺", "うぜんやまべ", "Uzen'yamabe"],
       ["篠坂", "しのさか", "Shinosaka"],
       ["篠坂峠", "しのさかとうげ", "Shinosakatouge"],
