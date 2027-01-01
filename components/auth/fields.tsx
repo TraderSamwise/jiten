@@ -1,11 +1,22 @@
 import React from "react";
-import { Platform, TextInput, type TextInputProps } from "react-native";
+import {
+  Platform,
+  TextInput,
+  type TextInputKeyPressEvent,
+  type TextInputProps,
+} from "react-native";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { cn } from "@/lib/utils";
 
 interface FieldProps extends TextInputProps {
   label: string;
   ref?: React.Ref<TextInput>;
+}
+
+/** Else a browser submits as long as the key is down, and then the next step too. */
+function ignoreHeldEnter(event: TextInputKeyPressEvent) {
+  const { key, repeat } = event.nativeEvent as { key: string; repeat?: boolean };
+  if (key === "Enter" && repeat) event.preventDefault();
 }
 
 function Field({ label, className, ...props }: FieldProps) {
@@ -19,6 +30,7 @@ function Field({ label, className, ...props }: FieldProps) {
       accessibilityLabel={label}
       // On a phone the keyboard goes. In a browser only the focus would be lost.
       blurOnSubmit={Platform.OS !== "web"}
+      onKeyPress={ignoreHeldEnter}
       {...props}
     />
   );

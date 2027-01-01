@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle } from "./real-pages";
 
 const WRONG = { errors: [{ code: "form_password_incorrect", longMessage: "Wrong password." }] };
-const clerk = { refusal: null as unknown, refused: "", isLoaded: true, requests: [] as string[] };
+const clerk = {
+  refusal: null as unknown,
+  refused: "",
+  isLoaded: true,
+  requests: [] as string[],
+  answer: null as Promise<void> | null,
+};
 /** Clerk's `signIn` and `signUp` in one. Every answer makes their parts anew. */
 const resource: Record<string, unknown> = {
   status: "needs_second_factor",
@@ -22,6 +28,7 @@ for (const request of [
     clerk.requests.push(request);
     // So the page shows that it waits, and the button is disabled.
     await new Promise((done) => setTimeout(done, 5));
+    if (request === "prepareSecondFactor") await clerk.answer;
     if (clerk.refusal || request === clerk.refused) throw clerk.refusal ?? WRONG;
     return { ...resource, firstFactorVerification: {} };
   };
@@ -67,7 +74,7 @@ async function open(page: "sign-in" | "sign-up") {
 
 beforeEach(async () => {
   await openDatabases();
-  Object.assign(clerk, { refusal: null, refused: "", isLoaded: true, requests: [] });
+  Object.assign(clerk, { refusal: null, refused: "", isLoaded: true, requests: [], answer: null });
   told.mockClear();
 });
 afterEach(() => {
@@ -181,6 +188,37 @@ it("a second Enter sends nothing while the first is under way", async () => {
   clerk.refusal = WRONG;
   expect(await enterTwice("Verification code")).toEqual(["attemptSecondFactor"]);
   expect(await enterTwice("Verification code")).toEqual(["attemptSecondFactor"]);
+});
+
+it("a new password is sent once, also while the sign-in after it is under way", async () => {
+  await open("sign-in");
+  await press("Forgot password?");
+  fireEvent.change(field("Email"), { target: { value: "ann@example.test" } });
+  await enter("Email");
+  fireEvent.change(field("Verification code"), { target: { value: "123456" } });
+  await enter("Verification code");
+  let answer = () => {};
+  clerk.answer = new Promise((done) => (answer = done));
+  clerk.requests = [];
+  await enter("New password");
+  await enter("New password");
+  expect(clerk.requests).toEqual(["resetPassword", "prepareSecondFactor"]);
+  answer();
+  await settle(40);
+  expect(focused()).toBe("Verification code");
+});
+
+it("a held Enter submits once", async () => {
+  await open("sign-in");
+  await enter("Password");
+  const sent = [...clerk.requests];
+  // The key is still down as the next step comes up.
+  fireEvent.keyDown(field("Verification code"), { key: "Enter", repeat: true });
+  await settle(40);
+  expect(clerk.requests).toEqual(sent);
+  fireEvent.keyDown(field("Verification code"), { key: "Enter" });
+  await settle(40);
+  expect(clerk.requests).toEqual([...sent, "attemptSecondFactor"]);
 });
 
 it("the sign-up says at each step that Clerk has not loaded, and forgets it on the way back", async () => {

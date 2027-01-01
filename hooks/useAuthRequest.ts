@@ -19,7 +19,7 @@ export function useAuthRequest() {
 
   /** `fallback` is said of a failure that Clerk has no words for. */
   async function run(request: () => Promise<void>, fallback: string) {
-    // The buttons are disabled meanwhile, but a field takes Enter again, also from a key held down.
+    // The buttons are disabled meanwhile, but a field takes Enter again.
     if (isUnderWay.current) return;
     isUnderWay.current = true;
     if (Platform.OS === "web") sentFrom.current = document.activeElement;
