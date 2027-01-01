@@ -325,9 +325,11 @@ describe("the chosen one is told, not only coloured", () => {
     await openPage(<BookScreen />, { bookId: "b" });
     fireEvent.click(button("Reader settings"));
     await settle();
-    const wasShown = button("Kanji, N5").ariaPressed;
-    await pressKey(button("Kanji, N5"), " ");
-    expect(button("Kanji, N5").ariaPressed).not.toBe(wasShown);
+    const wasShown = button("By kanji, N5").ariaPressed;
+    await pressKey(button("By kanji, N5"), " ");
+    expect(button("By kanji, N5").ariaPressed).not.toBe(wasShown);
+    for (const rule of ["By word", "Special readings"]) button(`${rule}, N5`);
+    screen.getByText("A word gets furigana if one of these fits.");
     expect(screen.queryByRole("button", { name: "Mostly kunyomi, N5" })).toBeNull();
 
     expect(button("Animals").ariaPressed).toBe("true");
