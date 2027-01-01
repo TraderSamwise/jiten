@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DueCardsSection } from "@/components/DueCardsSection";
 import { useUserDb } from "@/db/user-provider";
-import { useListsStore } from "@/stores/lists";
+import { getUserDrizzle } from "@/db/drizzle";
 import { confirm } from "@/lib/confirm";
+import { resetPlace } from "@/lib/study-place";
 import { useSync } from "@/db/sync-provider";
 import type { FlashcardMode } from "@/db/types";
 
@@ -37,7 +38,6 @@ export function StudyStatisticsModal({
 }: StudyStatisticsModalProps) {
   const userDb = useUserDb();
   const { markDirty } = useSync();
-  const updateList = useListsStore((s) => s.updateList);
 
   async function handleClear() {
     const ok = await confirm("Reset Progress", describeReset(flashcardMode));
@@ -63,12 +63,7 @@ export function StudyStatisticsModal({
         [now, now, listId],
       );
     } else {
-      const now = new Date().toISOString();
-      await userDb.runAsync("UPDATE lists SET study_position = 0, updated_at = ? WHERE id = ?", [
-        now,
-        listId,
-      ]);
-      updateList(listId, { studyPosition: 0, updatedAt: now });
+      await resetPlace(getUserDrizzle(userDb), listId);
     }
 
     markDirty();
