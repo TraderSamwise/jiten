@@ -36,7 +36,8 @@ import { listFlaggedIn } from "@/lib/smart-review";
 import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 
-const NOW = new Date().toISOString();
+/** The clock stands still, so that "today" is one day for all of a test. */
+const NOW = "2026-12-01T12:00:00.000Z";
 let db: UserDb;
 const setFlag = (isOn: boolean) =>
   act(() => {
@@ -48,12 +49,14 @@ const text = () => document.body.textContent!;
 const COURSE_WORDS = /heisig|rtk|koohii|keyword|primitive|pussycat|flowers|kitty/i;
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(NOW) });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   db = await openDatabases();
 });
 afterEach(() => {
   cleanup();
   setFlag(false);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
