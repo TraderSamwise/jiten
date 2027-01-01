@@ -709,6 +709,14 @@ a meaning is a tenth of a point. In English "love" begins with 愛する, and �
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 
+**The new levels and the frequency together**, dictionary 33 against the one before with its migrations, on the same app. The search was
+asked for 26,475 readings and spellings of common words, and the right word is first for 98.4% in kana (96.8 before) and 99.6% in kanji
+(99.5). 227 and 12 are mended and six broken, all accepted: きり gives 切り before 霧, どく 退く before 毒, うちわ 団扇 before 内輪, したい no longer
+begins with 死体, 各 gives 各々 first and 許 許り. Of 33,700 taps in 2,000 sentences of Tatoeba 13 are mended, and すんで in すんでしまった is 住む
+and not 済む. In Bocchan 34 of 37,411 taps have another word: 8 are right now, as in 着物は[き]られまい and くぐり[た]くなった, 5 are wrong,
+ふんどしを[し]めている with 閉める, and 21 were and are. None of its readings changes. Of the 24,547 spellings in kanji of words with a level one
+is read differently, 擦る こする and no longer する, which is right for the eyes and wrong for a match.
+
 **Rejected:**
 
 - **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
