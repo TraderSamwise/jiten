@@ -58,6 +58,12 @@ interface ScoredEntry {
   matchedGloss?: string;
   /** The query, or a base form of it, is a whole meaning. */
   isWhole?: boolean;
+  /** A base form of the query is a whole meaning. */
+  isBase?: boolean;
+  /** An adjective whose first sense has the query as a whole meaning. */
+  isDescribed?: boolean;
+  /** The JLPT level, or what stands for it, and below 1 if the word has none. */
+  level?: number;
   /** Only found by writing the input another way. */
   respelled?: boolean;
 }
@@ -255,14 +261,15 @@ function computeGlossBonus(
   senseIndex: number,
   isCommon: boolean,
   synonyms?: string[],
-): { score: number; matchedGloss: string | null; isWhole: boolean } {
+): { score: number; matchedGloss: string | null; isTyped: boolean; isBase: boolean } {
   const senseBonus = senseIndex === 0 ? 3000 : 1000;
   const exactBonus = isCommon ? 5000 : 0;
   try {
     const parsed = JSON.parse(glosses) as { lang: string; text: string }[];
     let best = 0;
     let bestGloss: string | null = null;
-    let isWhole = false;
+    let isTyped = false;
+    let isBase = false;
     let gi = 0;
     for (const g of parsed) {
       if (g.lang !== "eng") continue;
@@ -272,7 +279,8 @@ function computeGlossBonus(
         const isExact = gl === q || gl === "to " + q;
         const isAnnotated = unannotated.includes(q) || unannotated.includes("to " + q);
         if (isExact || isAnnotated) {
-          isWhole = true;
+          if (q === query) isTyped = true;
+          else isBase = true;
           const posFactor = gi === 0 ? 1.0 : 0.5;
           // Stemmed variants get slightly less bonus than exact query
           const stemPenalty = q === query ? 1.0 : 0.9;
@@ -324,9 +332,9 @@ function computeGlossBonus(
       }
       gi++;
     }
-    return { score: best, matchedGloss: bestGloss, isWhole };
+    return { score: best, matchedGloss: bestGloss, isTyped, isBase };
   } catch {}
-  return { score: 0, matchedGloss: null, isWhole: false };
+  return { score: 0, matchedGloss: null, isTyped: false, isBase: false };
 }
 
 /** Find the first English gloss that contains the query (fallback for tier 3 / OR results). */
@@ -1097,11 +1105,15 @@ async function applyGlossBonus(
   for (const r of rows) {
     let bonus = 0;
     let matchedGloss: string | null = null;
-    let isWhole = false;
+    let isTyped = false;
+    let isBase = false;
+    let isDescribed = false;
     for (const [si, { glosses, part_of_speech }] of senses.get(r.entry_id)!.entries()) {
       const phrases = part_of_speech?.includes('"vs"') ? variants : asVerb;
       const result = computeGlossBonus(glosses, phrases, si, !!r.common, lowerSyns);
-      isWhole ||= result.isWhole;
+      isTyped ||= result.isTyped;
+      isBase ||= result.isBase;
+      isDescribed ||= si === 0 && result.isTyped && !!part_of_speech?.includes('"adj-');
       if (result.score > bonus) {
         bonus = result.score;
         matchedGloss = result.matchedGloss;
@@ -1111,7 +1123,10 @@ async function applyGlossBonus(
       entryId: r.entry_id,
       score: 2000 + r.frequency + bonus + tierBonus,
       matchedGloss: matchedGloss ?? undefined,
-      isWhole,
+      isWhole: isTyped || isBase,
+      isBase,
+      isDescribed,
+      level: Math.floor((r.frequency - COMMON) / LEVEL),
     });
   }
 
@@ -1163,6 +1178,28 @@ async function searchEnglish(
   }
 }
 
+/** Easy words have at least this JLPT level. */
+const EASY = 4;
+
+/**
+ * Words for the base form outweigh 賑やか, one of whose meanings is "crowded", and シューズ, "shoes",
+ * outweighs 靴, "shoe". An easy adjective, or the easier word for one of a plural, comes first.
+ */
+function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
+  const word = query.toLowerCase();
+  if (results.length === 0 || word.includes(" ") || baseForms(word).length === 0) return results;
+  const best = (of: ScoredEntry[]) => of.reduce((a, b) => (b.score > a.score ? b : a));
+  const top = best(results);
+  const easier = results.filter(
+    isFormOfVerb(word)
+      ? (r) => r.isDescribed && r.level! >= EASY
+      : (r) => r.isBase && r.level! > Math.max(top.level!, 0),
+  );
+  if (easier.length === 0) return results;
+  const first = best(easier);
+  return results.map((r) => (r === first ? { ...r, score: top.score + 1 } : r));
+}
+
 /**
  * 琴 means "koto" in English, but whoever types that mostly wants 事. So a word that is found by its
  * reading too gets nothing for such a meaning, unless it is the most common with that reading.
@@ -1204,10 +1241,11 @@ async function collectMatches(
     return { japanese: await findOverdone(db, text, limit), english: [], isJapanese: true };
   }
 
-  const [romaji, english] = await Promise.all([
+  const [romaji, found] = await Promise.all([
     searchRomaji(db, text, limit, list),
     searchEnglish(db, text, limit, extendedDb, list),
   ]);
+  const english = withEasyWordFirst(text, found);
   // Only where English found nothing, so an English search is never reordered
   // or pruned by a conjugation its letters happen to spell.
   const japanese =

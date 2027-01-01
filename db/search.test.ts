@@ -1053,6 +1053,50 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
     expect(await search(query)).toEqual(["見る", "一見"]);
   });
 
+  describe("with easy words", () => {
+    /** Each sense is given as its meanings with "; " between them. */
+    const add = (id: number, kanji: string, level: number, pos: string, ...senses: string[]) => {
+      const kana = { kana: `さ${id}`, romaji: `sa${id}` };
+      addWord(raw, id, { kanji, ...kana, pos: [pos], glosses: senses, level });
+      for (const sense of senses) {
+        const glosses = sense.split("; ").map((text) => ({ lang: "eng", text }));
+        raw
+          .prepare("UPDATE senses SET glosses = ? WHERE entry_id = ? AND glosses LIKE ?")
+          .run(JSON.stringify(glosses), id, `%${sense}%`);
+      }
+    };
+
+    test.each([
+      [5, "賑やか"],
+      [4, "賑やか"],
+      [3, "込む"],
+    ])("crowded as a meaning of an adjective of level %i has %s first", async (level, first) => {
+      add(6100000, "込む", 4, "v5m", "to crowd");
+      add(6100001, "賑やか", level, "adj-na", "bustling; busy; crowded");
+      const words = await search("crowded");
+      expect(words[0]).toBe(first);
+      expect(words.sort()).toEqual(["込む", "賑やか"].sort());
+    });
+
+    test.each([
+      ["a noun", "n", ["congestion; crush; crowded"]],
+      ["an adjective in its second sense", "adj-na", ["bustling", "busy; crowded"]],
+    ])("crowded as a later meaning of %s stays behind", async (_, pos, senses) => {
+      add(6100000, "込む", 4, "v5m", "to crowd");
+      add(6100001, "混雑", 5, pos, ...senses);
+      expect(await search("crowded")).toEqual(["込む", "混雑"]);
+    });
+
+    test.each([
+      [5, ["靴", "シューズ"]],
+      [3, ["シューズ", "靴"]],
+    ])("a shoe of level %i stands with shoes of level 3 as %j", async (level, words) => {
+      add(6100000, "シューズ", 3, "n", "shoes");
+      add(6100001, "靴", level, "n", "shoe");
+      expect(await search("shoes")).toEqual(words);
+    });
+  });
+
   test("studied is as much a noun that する makes a verb of", async () => {
     const scores = (await search("studied")).sort();
     expect(scores).toEqual(["勉強", "習う"].sort());
