@@ -189,7 +189,7 @@ export function MeetFrame({
   return (
     <StepPage>
       <View className="items-center">
-        <Text className="text-xs text-muted-foreground">Frame {frame.index}</Text>
+        <Text className="text-xs text-muted-foreground">Kanji {frame.index}</Text>
         <Text className="text-7xl text-foreground">{frame.literal}</Text>
         {keywordDraft === null ? (
           <Pressable
@@ -324,7 +324,7 @@ export function MeetFrame({
               without one it is still a button, not a line of small print. */}
           <View className="flex-row">
             <Action
-              label={savingKeyword ? "Saving..." : story ? "Next frame" : "Skip for now"}
+              label={savingKeyword ? "Saving..." : story ? "Next kanji" : "Skip for now"}
               primary={!!story}
               onPress={() => leave(story ? onKeep : onSkip)}
             />

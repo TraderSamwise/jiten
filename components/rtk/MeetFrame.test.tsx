@@ -153,7 +153,7 @@ describe("meeting a frame", () => {
     view(nothing, "a [tree] stands");
     expect(screen.getByText("SHOWN:a [tree] stands")).toBeTruthy();
     expect(screen.getByText("Edit it")).toBeTruthy();
-    expect(screen.getByText("Next frame")).toBeTruthy();
+    expect(screen.getByText("Next kanji")).toBeTruthy();
   });
 
   it("opens the editor on a generated story", () => {
@@ -508,11 +508,11 @@ describe("moving on", () => {
     return button as HTMLButtonElement;
   }
 
-  it("makes Next frame the weighted action once there is a story", () => {
+  it("makes Next kanji the weighted action once there is a story", () => {
     // It used to be a line of muted text under two real buttons — the action
     // taken on every single frame, dressed as a footnote.
     view(nothing, "a [tree] stands");
-    expect(control("Next frame").className).toContain("bg-primary");
+    expect(control("Next kanji").className).toContain("bg-primary");
     expect(control("Generate").className).not.toContain("bg-primary");
   });
 
@@ -629,18 +629,18 @@ describe("moving on with a keyword still in its field", () => {
 
   it("stays while it is refused", async () => {
     const { onKeep } = open(vi.fn().mockRejectedValueOnce(new Error("refused")));
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     await screen.findByText(/did not save/);
     expect(onKeep).not.toHaveBeenCalled();
     expect(field().value).toBe("folks");
-    await act(async () => void fireEvent.click(screen.getByText("Next frame")));
+    await act(async () => void fireEvent.click(screen.getByText("Next kanji")));
     expect(onKeep).toHaveBeenCalledOnce();
   });
 
   it("stays when the learner opens the editor before it is stored", async () => {
     const { onKeyword, store } = waiting();
     const { onKeep, onSave } = open(onKeyword);
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     fireEvent.click(screen.getByText("Edit it"));
     // Saving moves on by itself, so a second move would skip a frame.
     fireEvent.click(screen.getByText("Save"));
@@ -654,7 +654,7 @@ describe("moving on with a keyword still in its field", () => {
     const story = { literal: "親", story: "the needle", attempt: 1, loading: false, message: null };
     const asked = waiting();
     const first = open(asked.onKeyword);
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     fireEvent.click(screen.getByText("Generate"));
     await asked.store();
     expect(first.onKeep).not.toHaveBeenCalled();
@@ -662,7 +662,7 @@ describe("moving on with a keyword still in its field", () => {
 
     const arrived = waiting();
     const second = open(arrived.onKeyword);
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     second.generated(story);
     await arrived.store();
     expect(second.onKeep).not.toHaveBeenCalled();
@@ -672,7 +672,7 @@ describe("moving on with a keyword still in its field", () => {
   it("moves on once when the learner closes the editor and asks again", async () => {
     const { onKeyword, store } = waiting();
     const { onKeep } = open(onKeyword);
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     fireEvent.click(screen.getByText("Edit it"));
     fireEvent.click(screen.getByText("Cancel"));
     fireEvent.click(screen.getByText("Saving..."));
@@ -699,11 +699,11 @@ describe("moving on with a keyword still in its field", () => {
     const { rerender } = render(page(null));
     fireEvent.click(screen.getByText("parent"));
     fireEvent.change(field(), { target: { value: "folks" } });
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     // useKanjiMnemonic() shows it before it is stored, and still does if the read after it fails.
     rerender(page("folks"));
     await screen.findByText(/did not save/);
-    await act(async () => void fireEvent.click(screen.getByText("Next frame")));
+    await act(async () => void fireEvent.click(screen.getByText("Next kanji")));
     expect(onKeyword).toHaveBeenCalledTimes(2);
     expect(onKeep).not.toHaveBeenCalled();
     expect(field().value).toBe("folks");
@@ -740,7 +740,7 @@ describe("moving on with a keyword still in its field", () => {
   it("writes nothing for a keyword that was not changed", () => {
     const onKeyword = vi.fn().mockRejectedValue(new Error("refused"));
     const { onKeep } = open(onKeyword, "parent ");
-    fireEvent.click(screen.getByText("Next frame"));
+    fireEvent.click(screen.getByText("Next kanji"));
     expect(onKeep).toHaveBeenCalledOnce();
     expect(onKeyword).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("keyword")).toBeNull();

@@ -28,7 +28,8 @@ interface ClerkState {
 }
 
 const statusOf = (err: unknown) => (err as { status?: number } | null)?.status ?? 0;
-const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
+/** The server has no such session, as it ended elsewhere or its account is deleted. */
+export const isSessionGone = (err: unknown) => [401, 404].includes(statusOf(err));
 
 /** From Clerk's server, as its own copy stays good for a minute after the account is gone. */
 const askForToken = async ({ session }: ClerkState) =>

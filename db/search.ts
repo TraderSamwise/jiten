@@ -1,6 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
+import { withSyllabicN } from "@/lib/syllabic-n";
 import {
   autoLookupWithOffset,
   deinflect,
@@ -10,6 +11,7 @@ import {
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
 import { columnsOf } from "./dictionary-columns";
+import { whileWanted } from "./while-wanted";
 import { baseForms, comparedForms, isFormOfVerb } from "./english-forms";
 import type {
   DictEntry,
@@ -672,11 +674,7 @@ const MAX_LOOSE_LENGTH = 30;
  */
 function fullSpellings(romaji: string): string[] {
   if (romaji.length < 3 || romaji.length > MAX_LOOSE_LENGTH) return [];
-  const plain = romaji.replace(/m(?=[bmp])/g, "n");
-  // Every ん before a vowel for 全員一致, and one of them for 日本一, whose first n is a に.
-  const spellings = new Set([plain, plain.replace(/n(?=[yaiueo])/g, "n'")]);
-  for (const { index } of plain.matchAll(/(?<=[aiueo])n(?=[yaiueo])/g))
-    spellings.add(`${plain.slice(0, index)}n'${plain.slice(index + 1)}`);
+  const spellings = new Set(withSyllabicN(romaji));
   for (let round = 0; round < 2; round++) {
     for (const spelling of [...spellings]) {
       for (const { 0: vowel, index } of spelling.matchAll(
@@ -1649,28 +1647,9 @@ async function findFirstWord(
 
 // ─── Main search ───
 
-/** `db` for one search, which fails at its next statement once `isWanted` says no. */
-function whileWanted(db: SQLite.SQLiteDatabase, isWanted: () => boolean): SQLite.SQLiteDatabase {
-  const check = () => {
-    if (!isWanted()) throw new Error("The search is outdated");
-  };
-  const asked = {
-    getAllAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
-      check();
-      return db.getAllAsync<T>(source, params);
-    },
-    getFirstAsync: async <T>(source: string, params: SQLite.SQLiteBindParams = []) => {
-      check();
-      return db.getFirstAsync<T>(source, params);
-    },
-  };
-  return Object.assign(Object.create(db), asked);
-}
-
 /**
- * A browser runs one statement at a time, and a search there has several slow ones. So one that
- * nobody waits for any more makes the next one wait, unless it stops. What it gives then, mostly an
- * error, is not for showing.
+ * Runs to its end, unless `isWanted` says no before one of its statements. What it gives then,
+ * mostly an error, is not for showing.
  */
 export async function searchDictionary(
   dictDb: SQLite.SQLiteDatabase,

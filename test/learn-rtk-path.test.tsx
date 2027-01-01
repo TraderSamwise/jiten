@@ -40,7 +40,7 @@ vi.mock("@/lib/rtk-review", () => ({
   RTK_REVIEW_LIST_ID: "default-rtk-review",
   ensureRtkReviewList: async () => {},
   rtkReviewCounts: async () => h.counts,
-  nextCardLine: () => "Every crowned frame is scheduled.",
+  nextCardLine: () => "Every kanji from Learn is scheduled.",
 }));
 
 // Stable: a fresh object each render would re-run the Review pane's focus
@@ -204,44 +204,44 @@ describe("a node tile", () => {
   it("says its crown in a word, not only a shade", () => {
     render(<RtkScreen />);
     expect(screen.getByText("done")).toBeTruthy();
-    expect(screen.getByText("crown 1")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
     expect(screen.getAllByText("new")).toHaveLength(2);
   });
 
   it("tells a screen reader which frames and what state", () => {
     render(<RtkScreen />);
-    expect(screen.getByLabelText("Frames 16 to 20, done")).toBeTruthy();
-    expect(screen.getByLabelText(`Frames 21 to 25, crown 1 of ${CROWN_MAX}`)).toBeTruthy();
-    expect(screen.getByLabelText("Frames 26 to 30, not started")).toBeTruthy();
+    expect(screen.getByLabelText("Kanji 16 to 20, done")).toBeTruthy();
+    expect(screen.getByLabelText(`Kanji 21 to 25, 1 of ${CROWN_MAX} rounds done`)).toBeTruthy();
+    expect(screen.getByLabelText("Kanji 26 to 30, not started")).toBeTruthy();
   });
 
   it("opens its own node", () => {
     render(<RtkScreen />);
-    fireEvent.click(screen.getByLabelText("Frames 21 to 25, crown 1 of 3"));
+    fireEvent.click(screen.getByLabelText("Kanji 21 to 25, 1 of 3 rounds done"));
     expect(h.push).toHaveBeenCalledWith("/learn/node?unit=2&node=1");
   });
 
   it("opens one node however many times it is tapped", () => {
     // The spinner says a push is under way; a second tap used to push again.
     render(<RtkScreen />);
-    const tile = screen.getByLabelText("Frames 16 to 20, done");
+    const tile = screen.getByLabelText("Kanji 16 to 20, done");
     fireEvent.click(tile);
     fireEvent.click(tile);
-    fireEvent.click(screen.getByLabelText("Frames 26 to 30, not started"));
+    fireEvent.click(screen.getByLabelText("Kanji 26 to 30, not started"));
     expect(h.push).toHaveBeenCalledTimes(1);
   });
 
   it("marks the tile it is opening as busy", () => {
     render(<RtkScreen />);
-    fireEvent.click(screen.getByLabelText("Frames 16 to 20, done"));
-    expect(screen.getByLabelText("Frames 16 to 20, done").getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(screen.getByLabelText("Kanji 16 to 20, done"));
+    expect(screen.getByLabelText("Kanji 16 to 20, done").getAttribute("aria-busy")).toBe("true");
   });
 });
 
 describe("the lesson card", () => {
   it("states the lesson's own frames", () => {
     render(<RtkScreen />);
-    expect(screen.getByText("frames 16–34")).toBeTruthy();
+    expect(screen.getByText("kanji 16–34")).toBeTruthy();
   });
 
   it("says nothing about frames it cannot vouch for", () => {
@@ -253,9 +253,9 @@ describe("the lesson card", () => {
     const gapped: UnitRow = { ...LESSON_2, lastFrame: 40 };
     h.path = { summary: summaryOf([gapped]), unavailable: false };
     render(<RtkScreen />);
-    expect(screen.queryByText(/^frames /)).toBeNull();
-    expect(screen.getByText("node 1")).toBeTruthy();
-    expect(screen.getByLabelText("Node 1, done")).toBeTruthy();
+    expect(screen.queryByText(/^kanji /)).toBeNull();
+    expect(screen.getByText("group 1")).toBeTruthy();
+    expect(screen.getByLabelText("Group 1, done")).toBeTruthy();
   });
 });
 
@@ -274,14 +274,14 @@ describe("a lesson with more nodes than fit", () => {
 
   it("shows the first eight and offers the rest", () => {
     render(<RtkScreen />);
-    expect(screen.getAllByLabelText(/^Frames /)).toHaveLength(8);
+    expect(screen.getAllByLabelText(/^Kanji /)).toHaveLength(8);
     expect(screen.getByText("+21")).toBeTruthy();
   });
 
   it("shows them all once asked", () => {
     render(<RtkScreen />);
-    fireEvent.click(screen.getByLabelText("Show the remaining 21 nodes of lesson 23"));
-    expect(screen.getAllByLabelText(/^Frames /)).toHaveLength(29);
+    fireEvent.click(screen.getByLabelText("Show the remaining 21 groups of lesson 23"));
+    expect(screen.getAllByLabelText(/^Kanji /)).toHaveLength(29);
     expect(screen.queryByText("+21")).toBeNull();
   });
 
@@ -293,7 +293,7 @@ describe("a lesson with more nodes than fit", () => {
     render(<RtkScreen />);
     expect(h.extraData.at(-1)).toBeInstanceOf(Set);
     const before = h.extraData.at(-1);
-    fireEvent.click(screen.getByLabelText("Show the remaining 21 nodes of lesson 23"));
+    fireEvent.click(screen.getByLabelText("Show the remaining 21 groups of lesson 23"));
     expect(h.extraData.at(-1)).not.toBe(before);
     expect(h.extraData.at(-1)).toEqual(new Set([23]));
   });
@@ -301,9 +301,9 @@ describe("a lesson with more nodes than fit", () => {
   it("can be folded back up", () => {
     // An accidental tap used to leave a 556pt card open for the session.
     render(<RtkScreen />);
-    fireEvent.click(screen.getByLabelText("Show the remaining 21 nodes of lesson 23"));
-    fireEvent.click(screen.getByLabelText("Show fewer nodes of lesson 23"));
-    expect(screen.getAllByLabelText(/^Frames /)).toHaveLength(8);
+    fireEvent.click(screen.getByLabelText("Show the remaining 21 groups of lesson 23"));
+    fireEvent.click(screen.getByLabelText("Show fewer groups of lesson 23"));
+    expect(screen.getAllByLabelText(/^Kanji /)).toHaveLength(8);
   });
 
   it("labels a four-digit lesson without losing the range", () => {
@@ -319,6 +319,7 @@ describe("the quick way on", () => {
       unavailable: false,
     };
     render(<RtkScreen />);
+    expect(screen.getByText("Lesson 2 · kanji 26–30")).toBeTruthy();
     fireEvent.click(screen.getByText("Continue"));
     expect(h.push).toHaveBeenCalledWith("/learn/node?unit=2&node=2");
   });
@@ -360,13 +361,13 @@ describe("the quick way on", () => {
     const done = lesson(2, 19, 16, [3, 3, 3, 3]);
     h.path = { summary: summaryOf([done]), unavailable: false };
     render(<RtkScreen />);
-    expect(screen.getByText("Every frame is crowned")).toBeTruthy();
+    expect(screen.getByText("The course is done")).toBeTruthy();
     expect(screen.queryByText("Continue")).toBeNull();
   });
 
   it("counts the crowns and the lessons", () => {
     render(<RtkScreen />);
-    expect(screen.getByText(/4 of 12 crowns/)).toBeTruthy();
+    expect(screen.getByText(/4 of 12 rounds done/)).toBeTruthy();
   });
 
   it("says that the course is on its way rather than drawing an empty path", () => {

@@ -659,6 +659,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
+| `components/ResultList.tsx`       | List of what a search found                                                |
 
 ## Widths on a tablet
 
@@ -699,6 +700,10 @@ This is especially likely when:
 - Restoring a large number of items from cache (hundreds at once)
 - Programmatically scrolling to a deep offset (`scrollToOffset`)
 - `estimatedItemSize` is missing or inaccurate (forces more dynamic measurement)
+
+### Results of a search start at the top
+
+FlashList keeps the row in place that is on top of the screen when rows come in above it (`maintainVisibleContentPosition`, on by default), on phones and on the web. For the results of another search that is wrong: 大阪 came in above 大坂, unseen, and the list seemed to be the old one. So the lists of kanji, names and counters are a `ResultList`, which switches it off and starts at the top once other results are there. The list of words, a `SectionList`, does the same with `useStartAtTop()`.
 
 ### Rules for FlashList on web
 
@@ -1107,7 +1112,7 @@ On the website Clerk checks that whoever signs up is no bot. The sign-up page ha
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
-`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew. "Sign Out" in Settings goes through `endSession()` (`lib/end-session.ts`), which first asks the sign-in service for a token: without a connection Clerk ends the session on a phone in the app only, and the next start would bring it back. If the server has no such session any more, `signOut()` ends it here.
 
 **An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
 
@@ -1190,6 +1195,8 @@ The `sync()` function runs a full bidirectional sync cycle:
 5. **Blob column sync** — syncs large content columns (e.g. `books.raw_content`) separately. Pulls when local is missing it; pushes once when remote is missing it. Pulls also if the push failed because the server is full. Runs after the regular push so metadata rows exist on remote before content is attached. It asks the server which texts it has by their ids, and reads one here only to send it. The progress shown leaves room for the texts, as each is a request of its own. A text the app stored while the server's was on its way stays
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
+
+**The text of a deleted book.** It is kept for 30 days by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
 
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 

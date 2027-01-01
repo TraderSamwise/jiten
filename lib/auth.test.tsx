@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   clerk: { isLoaded: true, isSignedIn: true, userId: "ann" as string | null | undefined },
   signOut: async () => {},
+  setActive: async (_: object) => {},
   /** The session token of whoever is signed in at that moment. */
   token: null as string | null,
   env: { CLERK_PUBLISHABLE_KEY: "key" },
@@ -36,7 +37,7 @@ vi.mock("@clerk/clerk-expo/token-cache", () => ({
 vi.mock("@clerk/clerk-expo", () => ({
   ClerkProvider: (props: any) => ((h.sessions = props.tokenCache), null),
   useUser: () => ({ user: null }),
-  useClerk: () => ({}),
+  useClerk: () => ({ user: h.clerk.userId && { id: h.clerk.userId }, setActive: h.setActive }),
   useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => h.token }),
 }));
 
@@ -94,6 +95,23 @@ it("gives a session token only to the account that it is of", async () => {
     h.token = token;
     expect(await result.current.getToken()).toBe(given);
   }
+});
+
+it.each([
+  [401, true],
+  [404, true],
+  [500, false],
+])("ends the session here if the server has none any more (%i: %s)", async (status, isOver) => {
+  const setActive = vi.spyOn(h, "setActive");
+  h.signOut = async () => {
+    throw Object.assign(new Error("refused"), { status });
+  };
+  const { result } = renderHook(() => useAuth());
+  const leaving = result.current.signOut();
+  if (isOver) await leaving;
+  else await expect(leaving).rejects.toThrow("refused");
+  expect(setActive.mock.calls).toEqual(isOver ? [[{ session: null }]] : []);
+  setActive.mockRestore();
 });
 
 it("keeps it while the session is out of reach or ends by itself", async () => {
