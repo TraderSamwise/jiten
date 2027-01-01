@@ -3761,14 +3761,25 @@ The verb is the same, so they need no rule of their own.
 **In kana it is a list of nine verbs**, せん, できん, くれん, いらん, やらん, しらん, おらん, かまわん and もらわん, and only where the letters around them show it: そんなのいらん, and not おいらん; 教えてくれん, and not
 かくれんぼ; 何もせん, and not せんせい. A rule for all verbs in kana would meet ん at 36,000 places, せん, ません, たくさん, みんな and へん, and hardly 200 of them are this form.
 
-**いかん** is 行かん, "must not", behind は, が, て, と, ば and きゃ and at the start (`meant-in-kana.ts`), and not in いかんながら or 結果のいかんに. はいかん 配管, はせん 波線 and せんと 遷都 are two words.
+**いかん** is 行かん, "must not", behind は, が, て, と, ば and きゃ and at the start (`meant-in-kana.ts`), and not in いかんながら, 結果のいかんに or 結果いかんで. はいかん 配管, はせん 波線 and せんと 遷都 are two words.
 
-What it must not take, and how (`negative-n.ts`): 手を|つかんだ, a phrase before だ and で; 佐渡|さん and 嫁さん, さん but behind some 20 kanji or kana, 許さん and 逃がさん; 言い|なさんな; 強い|んです; 変わって|ん; 寝んね;
-暴れん坊; 押入れ|ん|中.
+What it must not take, and how (`negative-n.ts`): 手を|つかんだ, a phrase before だ and で; 佐渡|さん and 嫁さん, さん but behind some 20 kanji or kana, 許さん and 逃がさん; 言い|なさんな; 強い|んです; 来て|んだ; 寝んね;
+暴れん坊; 負けん気; 知らんふり; 空かん; 押入れ|ん|中; 心|配せん, or a saved 心配 loses its mark; 十せん and このせん; and んと欲する, or 欲 is ほり. 来 is こ before れん and られん, and き before てん.
 
-At every place that the rules and the lists can reach, 283 taps change in Tatoeba and 2,202 in 5.4 million letters of books. All of Tatoeba were read and none is worse. The books were read word by word.
+Measured at every place that the rules and the lists can reach:
 
-**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. ～ざる and ～なくちゃ.
+|                                                   | Tatoeba, 249,030 sentences | books, 5.4 million letters |
+| ------------------------------------------------- | -------------------------: | -------------------------: |
+| taps changed                                      |                 289 of 873 |             2,214 of 2,696 |
+| readings on the page changed                      |                         40 |                        336 |
+| forms marked for their saved word, before and now |                  17 and 73 |                187 and 485 |
+| drags over the form, changed                      |                 116 of 291 |                 822 of 965 |
+
+All taps of Tatoeba were read and none is worse. The books were read word by word, and every mark that goes in both. Five go, 腑に落ちん and 姿を見せん, which are marked as the phrase now, as 姿を見せない is.
+In Bocchan 39 taps change, all for the better, and 6 of 100 chunks of `yarn sweep:render`. A tap takes 7.1 ms for 7.0 in the books and 5.3 for 5.3 in Tatoeba, with as many queries, and a page as long as before.
+`yarn check:tap-consistency` stays at 98.9% in automatic mode, with 369 disagreeing pairs for 372.
+
+**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
 
 ### 思ふ is 思う, and 近き is 近い
 
