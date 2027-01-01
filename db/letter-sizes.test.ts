@@ -768,6 +768,43 @@ describe("a letter size", () => {
       await expectAll({ place: 0, size: 31 }, phone, tablet);
     });
 
+    it("as another window has gone to another one and back meanwhile", async () => {
+      await choose(phone, 30);
+      await syncAll(phone);
+      server = createSyncServer();
+      await choose(tablet, 53);
+      await syncAll(tablet);
+      server = createSyncServer();
+      expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await choose(tablet, 54);
+        await choose(tablet, 53);
+        await syncAll(tablet);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place: 0, size: 53 }, phone, tablet);
+    });
+
+    it("nor if a page was read there, and this one was unsure", async () => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await readTo(tablet, 5);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place: 5, size: 30 }, phone, tablet);
+    });
+
     it("nor if a page was read there, and this one waited for the size to go with it", async () => {
       await choose(phone, 30);
       await syncAll(phone);

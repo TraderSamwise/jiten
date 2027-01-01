@@ -112,7 +112,7 @@ interface Settling {
   toSend: string[];
   /** Whether another device may have sent something that this one has not seen. */
   hasNews: boolean;
-  /** Whether no sync has got through yet, or none since the cloud was lost. */
+  /** Whether no sync has got through yet, or none since a restore or since the cloud was lost. */
   isUnsent: boolean;
   /** The version that the cloud is known to have of a book. An answer with an older one is late. */
   versionThere: (id: string) => string | undefined;
@@ -189,10 +189,12 @@ export async function settleLetterSizes(
       // A try before this one may have asked a cloud that had no such book yet. Another device has
       // sent it since, with another size under the same date.
       else if (isUnsent || unsure.has(id)) {
-        // Not if another window has taken a later one meanwhile.
+        // Not if another window has taken a later one meanwhile. Of an unsure book the date says
+        // nothing about the size.
         const take = `UPDATE books SET font_size = ?
-          WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE}`;
-        if (!(await ifRoom(() => db.runAsync(take, [theirSize, id, size])))) sure.delete(id);
+          WHERE id = ? AND font_size IS ? AND (? OR updated_at = ?) AND NOT ${HAS_NEW_SIZE}`;
+        const args = [theirSize, id, size, unsure.has(id) ? 1 : 0, updatedAt];
+        if (!(await ifRoom(() => db.runAsync(take, args)))) sure.delete(id);
       }
     }
     if (newer.length > 0 && !(await ifRoom(() => pull(newer)))) continue;
