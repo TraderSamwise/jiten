@@ -35,7 +35,7 @@ const USAGE_TIMEOUT_MS = 1_500;
 
 /**
  * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. To
- * compare all of two years of data with the cloud reads up to 70,000, so that is about 700 times.
+ * compare all of two years of data with the cloud reads about 45,000, and 70,000 up to OTA 52: over 700 times.
  */
 const ROWS_READ_A_MONTH = 50_000_000;
 function rowsReadLimit(): number {
