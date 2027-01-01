@@ -2236,7 +2236,7 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
   nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
   on this device only, noted in `app_flags` (`extra_new_words`)
 - The list page and `DueCardsSection` count the new words a session would ask (`countNewWordsToday()`),
-  the latter under today only. Study stays on while a list has any new word left, or nobody could
+  the latter in a row apart from the due ones. Study stays on while a list has any new word left, or nobody could
   get to the offer of more
 - **No limit** for the review of the whole kanji course, nor for flagged words and Smart Review. A
   lesson opened as a list has one, and words begun in the review of the course count in it

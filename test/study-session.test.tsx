@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 /** Taps on the real study screen, against what they leave in the database. */
+import { screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIST,
@@ -2136,6 +2137,40 @@ describe("a screen left open into the next day", () => {
   });
 });
 
+describe("the numbers on a card", () => {
+  const BEGUN =
+    "UPDATE srs_cards SET reps = 1, stability = 3, difficulty = 5, due = '2026-01-01T00:00:00.000Z', ";
+  it.each([
+    ["srs", "state = 1, scheduled_days = 0", null],
+    ["srs", "state = 3, scheduled_days = 0, lapses = 1", "1 lapse"],
+    ["srs", "state = 2, scheduled_days = 4, lapses = 2", "4d \u00b7 2 lapses"],
+    ["simple_srs", "simple_stage = 0, simple_n = 0, simple_interval = 0.333", null],
+    ["simple_srs", "simple_stage = 1, simple_n = 0, simple_interval = 4", "4d"],
+    ["simple_srs", "simple_stage = 0, simple_n = 0, simple_interval = 4", "4d"], // of an old file
+    [
+      "simple_srs",
+      "simple_stage = 0, simple_n = 0, simple_interval = 4, simple_relearning = 1, lapses = 1",
+      "4d \u00b7 1 lapse",
+    ],
+  ] as const)("have no interval before there is one (%s, %s)", async (mode, card, stats) => {
+    const bench = await openBench({ mode, words: 1 });
+    await bench.db.runAsync(BEGUN + card);
+    await openStudy();
+    expect(shown()).toBe(1);
+    const texts = screen.queryAllByText(/^[\d.]+(h|d|mo|y)( |$)|^\d lapses?$/);
+    const inCorner = texts.filter((text) => text.closest('[data-testid="card"]'));
+    expect([...new Set(inCorner.map((text) => text.textContent))]).toEqual(stats ? [stats] : []);
+  });
+
+  it("have none after a mistake in the first steps of the simple mode", async () => {
+    await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await press(/^Pass/);
+    await press(/^Fail/);
+    expect([has("1 lapse"), has(/^8h/)]).toEqual([true, false]);
+  });
+});
+
 describe("a lookalike added to the review", () => {
   it.each([
     [2, ["card1:1", "card2:1", "card2:3", "card3:3"]], // the card in view
@@ -2160,6 +2195,7 @@ describe("a lookalike added to the review", () => {
     await bench.db.runAsync("UPDATE srs_cards SET reps = 5, lapses = 4 WHERE id = 'card1'");
     await openStudy();
     await press(/^Fail/);
+    expect(has(/"Add to review" rates the other word as failed/)).toBe(true);
     return bench;
   };
 
