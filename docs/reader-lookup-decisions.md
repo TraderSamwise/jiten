@@ -701,7 +701,7 @@ of 12,004 taps on words in kana change: 扇ぐ, four letters, is lost to 仰ぐ,
 is the same. What gains is the search, and text that has in kana what is usually in kanji.
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
-(結晶), 済む for すむ (住む), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
+(結晶), 済む for すむ (住む), 共産 for きょうさん (協賛), 注 for ちゅう on a tap (中), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
 second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
