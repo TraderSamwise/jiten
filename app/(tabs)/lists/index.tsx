@@ -239,7 +239,10 @@ export default function ListsIndexScreen() {
 
   async function handleImportList() {
     if (!userDb) {
-      alert("List not imported", "Your lists are not open. Please try again in a moment.");
+      alert(
+        "List not imported",
+        "Your lists are not open. Please try again in a moment, or close Jiten and open it again.",
+      );
       return;
     }
     try {

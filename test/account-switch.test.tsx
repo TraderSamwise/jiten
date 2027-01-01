@@ -313,8 +313,9 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError: (err: Error) => h.dbErrors.push(err.message),
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
+vi.mock("expo-file-system");
 vi.mock("@/components/DbRecoveryScreen", () => ({
-  setDeleteOnPhone() {},
+  setPhoneRecovery() {},
   DbRecoveryScreen: () => null,
   setRecoverySignedIn() {},
   setRecoveryDb() {},

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
+import { Paths } from "expo-file-system";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
 import { waitForLastAccount } from "./last-account";
@@ -10,12 +11,13 @@ import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
-import {
-  DATABASE_INIT,
-  DbRecoveryScreen,
-  setDeleteOnPhone,
-  setRecoveryDb,
-} from "@/components/DbRecoveryScreen";
+import { DATABASE_INIT, DbRecoveryScreen, setPhoneRecovery } from "@/components/DbRecoveryScreen";
+
+import { CoverApp } from "@/components/CoverApp";
+import { withLimit } from "@/lib/with-limit";
+import { isStorageFullError } from "./db-errors";
+import { keepNewestAside, putUserDbAside, USER_DB } from "./put-aside";
+import { STORAGE_FULL_MESSAGE } from "./storage-full";
 
 export { useUserDb } from "./user-db-context";
 
@@ -29,10 +31,43 @@ interface UserDbState {
 /** What is in its way may be gone by then, such as another connection that is still at work. */
 const RETRY_AFTER_MS = [250, 1000];
 
-setDeleteOnPhone(() => open({ name: "user.db" }).delete());
-
 /** Settles once the last account's connection is closed. */
 let lastClosed: Promise<void> = Promise.resolve();
+
+/** Connections that end before they let a reset wait too long. */
+const CLOSE_LIMIT_MS = 10_000;
+
+setPhoneRecovery({
+  // Of its own, as that of the app ends with the app's pages.
+  async open() {
+    await lastClosed;
+    const db = open({ name: USER_DB });
+    try {
+      const wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
+      const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
+      if (!table) throw new Error("There is nothing in it");
+      return { db: wrapped, close: () => wrapped.alone(async () => db.close()) };
+    } catch (err) {
+      db.close();
+      throw err;
+    }
+  },
+  async reset() {
+    await withLimit(lastClosed, CLOSE_LIMIT_MS);
+    putUserDbAside();
+  },
+});
+
+/** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
+const LITTLE_ROOM = 50 * 1024 * 1024;
+function lacksRoom(err: unknown) {
+  if (isStorageFullError(err)) return true;
+  try {
+    return Paths.availableDiskSpace < LITTLE_ROOM;
+  } catch {
+    return false;
+  }
+}
 
 export function UserDatabaseProvider({
   userId,
@@ -56,13 +91,14 @@ export function UserDatabaseProvider({
     let wrapped: WrappedUserDb | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
-    const live = { current: true };
+    /** An error before is for the end of this, which tries again, and not for the error screen. */
+    const live = { current: false };
 
     async function init() {
       await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
-      db = open({ name: "user.db" });
+      db = open({ name: USER_DB });
 
       wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });
       const upToDate = await migrateNative(wrapped);
@@ -96,11 +132,24 @@ export function UserDatabaseProvider({
       if (cancelled) return;
 
       console.log("[UserDB Native] Initialized successfully");
-      setRecoveryDb(wrapped);
+      try {
+        keepNewestAside();
+      } catch (err) {
+        console.warn("[UserDB Native] Could not rename what a reset put aside:", err);
+      }
+      live.current = true;
       setState({ userDb: wrapped, isReady: true });
     }
 
-    const opening = init().catch((err) => {
+    const close = async () => {
+      db?.close();
+      db = null;
+    };
+    const opening = init().catch(async (err) => {
+      if (cancelled) return;
+      // For the next try, and for the recovery screen, which has a connection of its own.
+      await (wrapped ? wrapped.alone(close) : close()).catch(() => {});
+      wrapped = null;
       if (cancelled) return;
       console.error("[UserDB Native] Init error:", err);
       if (attempt < RETRY_AFTER_MS.length) {
@@ -108,31 +157,31 @@ export function UserDatabaseProvider({
         return;
       }
       captureException(err, { tags: { type: "database", source: "native_init" } });
-      // Some of it can still be read if only a migration failed, so a backup may work.
-      setRecoveryDb(wrapped);
-      setState({ userDb: null, isReady: true, error: String(err) });
+      const error = lacksRoom(err) ? STORAGE_FULL_MESSAGE : String(err);
+      setState({ userDb: null, isReady: true, error });
     });
 
     return () => {
       cancelled = true;
       clearTimeout(retry);
       live.current = false;
-      setRecoveryDb(null);
-      const close = async () => db?.close();
       // Opening ends first, then a page of a sync, and then the saves that wait for it.
       lastClosed = opening.then(() => (wrapped ? wrapped.alone(close) : close())).catch(() => {});
     };
   }, [userId, attempt, tryAgain]);
 
-  if (state.error) {
-    return (
-      <DbRecoveryScreen
-        error={{ message: state.error, source: DATABASE_INIT }}
-        onRetry={tryAgain}
-        onDismiss={() => setState({ userDb: null, isReady: true })}
-      />
-    );
-  }
-
-  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
+  return (
+    <UserDbContext.Provider value={state.userDb}>
+      {children}
+      {state.error && (
+        <CoverApp>
+          <DbRecoveryScreen
+            error={{ message: state.error, source: DATABASE_INIT }}
+            onRetry={tryAgain}
+            onDismiss={() => setState({ userDb: null, isReady: true })}
+          />
+        </CoverApp>
+      )}
+    </UserDbContext.Provider>
+  );
 }

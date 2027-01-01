@@ -11,7 +11,9 @@ import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbR
 import { FullScreenGate } from "@/components/FullScreenGate";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { LockedByTab } from "@/components/LockedByTab";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CoverApp } from "@/components/CoverApp";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
@@ -379,29 +381,37 @@ export function UserDatabaseProvider({
     };
   }, [userId, runInit, cancelRetry]);
 
-  if (state.error === "opfs-lock-stays") {
-    return (
+  const dismiss = () => {
+    setState({ userDb: null, isReady: true });
+    if (!state.isDamaged || evenIfDamaged) return;
+    evenIfDamaged = true;
+    runInit(0, generation.current);
+  };
+  const cover =
+    state.error === "opfs-lock-stays" ? (
       <FullScreenGate>
         <Card className="w-full max-w-sm items-center p-6 mx-6">
           <LockedByTab />
+          <Button
+            className="mt-2"
+            variant="ghost"
+            label="Go on without my library"
+            onPress={dismiss}
+          />
         </Card>
       </FullScreenGate>
-    );
-  }
-
-  if (state.error && state.error !== "opfs-lock") {
-    return (
+    ) : state.error && state.error !== "opfs-lock" ? (
       <DbRecoveryScreen
         error={{ message: state.error, source: DATABASE_INIT }}
-        onDismiss={() => {
-          setState({ userDb: null, isReady: true });
-          if (!state.isDamaged || evenIfDamaged) return;
-          evenIfDamaged = true;
-          runInit(0, generation.current);
-        }}
+        onRetry={state.error === STORAGE_FULL_MESSAGE ? () => window.location.reload() : undefined}
+        onDismiss={dismiss}
       />
-    );
-  }
+    ) : null;
 
-  return <UserDbContext.Provider value={state.userDb}>{children}</UserDbContext.Provider>;
+  return (
+    <UserDbContext.Provider value={state.userDb}>
+      {children}
+      {cover && <CoverApp>{cover}</CoverApp>}
+    </UserDbContext.Provider>
+  );
 }

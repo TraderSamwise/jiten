@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
 import * as SQLite from "expo-sqlite";
 import { isDamageError } from "@/db/db-errors";
@@ -6,7 +6,8 @@ import { getDataOwner } from "@/db/data-owner";
 import { getSyncMeta } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
-import { alert } from "@/lib/confirm";
+import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
+import { alert, confirm } from "@/lib/confirm";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
@@ -30,8 +31,12 @@ interface DbRecoveryScreenProps {
 let recoveryDb: WrappedUserDb | null = null;
 // Module-level auth state — set by app layout after auth loads, and null until then
 let isUserSignedIn: boolean | null = null;
-// Set by the provider of phones, whose driver keeps the file where expo-sqlite does not look
-let deleteOnPhone: (() => void) | null = null;
+/** How phones do it, whose driver has a file of its own. Set by their provider. */
+interface PhoneRecovery {
+  open: () => Promise<{ db: WrappedUserDb; close: () => Promise<void> }>;
+  reset: () => Promise<void>;
+}
+let phone: PhoneRecovery | null = null;
 
 export function setRecoveryDb(db: WrappedUserDb | null) {
   recoveryDb = db;
@@ -41,8 +46,8 @@ export function getRecoveryDb(): WrappedUserDb | null {
   return recoveryDb;
 }
 
-export function setDeleteOnPhone(deleteUserDb: () => void) {
-  deleteOnPhone = deleteUserDb;
+export function setPhoneRecovery(recovery: PhoneRecovery) {
+  phone = recovery;
 }
 
 export function setRecoverySignedIn(signedIn: boolean) {
@@ -71,9 +76,10 @@ async function resetDatabase() {
     return;
   }
   try {
-    deleteOnPhone?.();
+    await phone?.reset();
   } catch (err) {
-    alert("Not reset", err instanceof Error ? err.message : String(err));
+    console.error("[Recovery] Reset failed:", err);
+    alert("Not reset", "Nothing was deleted. Please close Jiten, open it again and try once more.");
     return;
   }
   try {
@@ -99,16 +105,41 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   const [lastSync, setLastSync] = useState<string | null>();
   const [showStack, setShowStack] = useState(false);
 
+  const closeOnPhone = useRef(async () => {});
+
   useEffect(() => {
-    if (!recoveryDb) return;
-    // Alone, as a read that fails must not reload the page.
-    recoveryDb
-      .alone(async (db) =>
+    let isShown = true;
+    const readLastSync = async () => {
+      // Alone, as a read that fails must not reload the page.
+      const at = await recoveryDb!.alone(async (db) =>
         (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
-      )
-      .then((at) => setLastSync(at && formatTimeAgo(new Date(at))))
-      .catch(() => {});
+      );
+      if (isShown) setLastSync(at && formatTimeAgo(new Date(at)));
+    };
+    const openOnPhone = async () => {
+      const { db, close } = await phone!.open();
+      if (!isShown) return close();
+      closeOnPhone.current = close;
+      recoveryDb = db;
+      setBackupState("idle");
+    };
+    (async () => {
+      if (phone) await openOnPhone();
+      if (recoveryDb && isShown) await readLastSync();
+    })().catch((err) => console.warn("[Recovery] Could not read the database:", err));
+    return () => {
+      isShown = false;
+      if (!phone) return;
+      recoveryDb = null;
+      closeOnPhone.current().catch(() => {});
+    };
   }, []);
+
+  const askAndReset = async (title: string) => {
+    if (!(await confirm(title, describeLoss(isUserSignedIn, lastSync)))) return;
+    await closeOnPhone.current().catch(() => {});
+    await resetDatabase();
+  };
 
   const runBackup = async () => {
     if (!recoveryDb) return;
@@ -124,6 +155,8 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   };
 
   const canSyncBack = isUserSignedIn === true && lastSync !== null;
+  // The data is sound then, and a reset would lose it for nothing.
+  const isFull = error.message === STORAGE_FULL_MESSAGE;
 
   return (
     <ScrollView style={s.container} contentContainerStyle={s.content}>
@@ -146,29 +179,33 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       )}
 
       {/* Recovery instructions */}
-      <View style={s.section}>
-        <Text style={s.sectionTitle}>How to recover</Text>
-        <Text style={s.infoText}>
-          {describeCloudCopy(isUserSignedIn, lastSync)}
-          {"\n\n"}
-          <Text style={s.stepLabel}>Step 1:</Text> Download a local backup below.{" "}
-          {lastSync === null
-            ? "Your data is only on this device."
-            : "Changes made since the last sync, your review history and your game scores are only on this device."}
-          {"\n\n"}
-          <Text style={s.stepLabel}>Step 2:</Text>{" "}
-          {canSyncBack
-            ? 'Tap "Force Sync". This resets the local database and downloads your synced data again.'
-            : 'Tap "Reset Database" to clear the corruption. If you use cloud sync, then sign in to download your synced data again.'}
-          {"\n\n"}
-          <Text style={s.stepLabel}>Step 3:</Text> Import the backup in Settings.
-        </Text>
-        {!(canSyncBack && lastSync) && (
-          <Text style={s.warningText}>
-            Without a backup or cloud sync, resetting will permanently delete all local data.
+      {!isFull && (
+        <View style={s.section}>
+          <Text style={s.sectionTitle}>How to recover</Text>
+          <Text style={s.infoText}>
+            {onRetry &&
+              'First tap "Try Again": what was in the way may be gone by now. Only if that does not help, go on with these steps.\n\n'}
+            {describeCloudCopy(isUserSignedIn, lastSync)}
+            {"\n\n"}
+            <Text style={s.stepLabel}>Step 1:</Text> Download a local backup below.{" "}
+            {lastSync === null
+              ? "Your data is only on this device."
+              : "Changes made since the last sync, your review history and your game scores are only on this device."}
+            {"\n\n"}
+            <Text style={s.stepLabel}>Step 2:</Text>{" "}
+            {canSyncBack
+              ? 'Tap "Force Sync". This resets the local database and downloads your synced data again.'
+              : 'Tap "Reset Database" to clear the corruption. If you use cloud sync, then sign in to download your synced data again.'}
+            {"\n\n"}
+            <Text style={s.stepLabel}>Step 3:</Text> Import the backup in Settings.
           </Text>
-        )}
-      </View>
+          {!(canSyncBack && lastSync) && (
+            <Text style={s.warningText}>
+              Without a backup or cloud sync, resetting will permanently delete all local data.
+            </Text>
+          )}
+        </View>
+      )}
 
       {/* Backup section */}
       <View style={s.section}>
@@ -196,16 +233,34 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
 
       {/* Actions */}
 
-      {onRetry && (
+      {onRetry && backupState !== "running" && (
         <Pressable style={s.button} onPress={onRetry}>
           <Text style={s.buttonText}>Try Again</Text>
           <Text style={s.buttonSubtext}>Open it once more. Nothing is deleted</Text>
         </Pressable>
       )}
 
+      {/* In front of whatever takes the data away */}
+      {backupState === "idle" && (
+        <Pressable style={s.button} onPress={runBackup}>
+          <Text style={s.buttonText}>Back Up Data</Text>
+          <Text style={s.buttonSubtext}>Save lists, flashcards, and books as a JSON file</Text>
+        </Pressable>
+      )}
+
+      {backupState === "done" && backup && (
+        <Pressable style={s.button} onPress={() => saveBackup(backup)}>
+          <Text style={s.buttonText}>Download Backup</Text>
+          <Text style={s.buttonSubtext}>
+            {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""} backed up
+            {backup.failed.length > 0 ? `, ${backup.failed.length} failed` : ""}
+          </Text>
+        </Pressable>
+      )}
+
       {/* Force sync — primary action for signed-in users */}
-      {canSyncBack && (
-        <Pressable style={s.buttonSuccess} onPress={resetDatabase}>
+      {canSyncBack && !isFull && (
+        <Pressable style={s.buttonSuccess} onPress={() => askAndReset("Force Sync?")}>
           <Text style={s.buttonText}>Force Sync</Text>
           <Text style={s.buttonSubtext}>Reset local database and restore from cloud</Text>
         </Pressable>
@@ -231,31 +286,16 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
         </Pressable>
       )}
 
-      {backupState === "idle" && (
-        <Pressable style={s.button} onPress={runBackup}>
-          <Text style={s.buttonText}>Back Up Data</Text>
-          <Text style={s.buttonSubtext}>Save lists, flashcards, and books as a JSON file</Text>
-        </Pressable>
-      )}
-
-      {backupState === "done" && backup && (
-        <Pressable style={s.button} onPress={() => saveBackup(backup)}>
-          <Text style={s.buttonText}>Download Backup</Text>
+      {!isFull && (
+        <Pressable style={s.buttonDanger} onPress={() => askAndReset("Reset Database?")}>
+          <Text style={s.buttonText}>Reset Database</Text>
           <Text style={s.buttonSubtext}>
-            {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""} backed up
-            {backup.failed.length > 0 ? `, ${backup.failed.length} failed` : ""}
+            {canSyncBack
+              ? "Delete local data (synced data stays in the cloud)"
+              : "Delete all local data — cannot be undone"}
           </Text>
         </Pressable>
       )}
-
-      <Pressable style={s.buttonDanger} onPress={resetDatabase}>
-        <Text style={s.buttonText}>Reset Database</Text>
-        <Text style={s.buttonSubtext}>
-          {canSyncBack
-            ? "Delete local data (synced data stays in the cloud)"
-            : "Delete all local data — cannot be undone"}
-        </Text>
-      </Pressable>
 
       <Pressable style={s.buttonOutline} onPress={onDismiss}>
         <Text style={s.buttonOutlineText}>Dismiss</Text>
@@ -279,6 +319,17 @@ function describeCloudCopy(signedIn: boolean | null, lastSync: string | null | u
         ? `This device last synced ${lastSync}, and the cloud has your data as of then.`
         : "There is no cloud backup of the data on this device.";
   return `${account} ${synced}`;
+}
+
+/** For the question before a reset. */
+function describeLoss(signedIn: boolean | null, lastSync: string | null | undefined) {
+  const all = "Everything on this device is lost: your lists, cards, books and notes.";
+  if (lastSync === null) return `${all} There is no copy of it in the cloud.`;
+  if (lastSync === undefined)
+    return `${all} Only what is in the cloud comes back, and it is not known when this device last synced.`;
+  return signedIn
+    ? `What you did since the last sync, ${lastSync}, is lost, and so are your review history and your game scores. The rest comes back from the cloud.`
+    : `${all} What was synced ${lastSync} comes back once you sign in.`;
 }
 
 function formatTimeAgo(date: Date): string {
