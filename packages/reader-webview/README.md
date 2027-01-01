@@ -59,7 +59,7 @@ slice = sliceContent(model, startChar, budget)
 
 The slice may start earlier and end later, at `slice.charOffset` and `slice.endChar`: a cut inside an indent or a ruby group would make the page count other characters than the model. A cut inside a paragraph would show it as two, so a paragraph of up to 1,000 characters is taken in whole, and a longer one is cut between its sentences. Markup is cut only where a line of it ends, and nothing of the cut shows: text of a slice goes on in the same block. Those two are the positions given to the WebView.
 
-**Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left.
+**Forward prefetch**: When `pageRendered` reports a `lastCharOffset` at the end of loaded content, RN sends `setNextContent` which calls `replaceOffscreenContent()` — replacing already-read content to the right with new content to the left. Only one piece is rendered at a time, as a late second one would cut off what came since.
 
 **Backward prefetch**: When the user navigates to early pages, RN sends `setPrevContent` which calls `prependBackSlice()` — prepending earlier content to the right side of `#page` and adjusting the spacer/scroll to keep the current page stable. It names the place that the content goes before (`endChar`), and the page takes none that would leave a gap.
 

@@ -1481,6 +1481,43 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("is sent each piece once, though pages are turned faster than it is rendered", async () => {
+    let wait = 0;
+    const answer = async () => {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    // With readings, which the dictionary is asked for.
+    await act(async () => reader.repaint());
+    await reader.settle();
+    wait = 500;
+    const view = reader.hook.result.current.readerViewRef.current!;
+    const { postMessage } = view;
+    const starts: number[] = [];
+    view.postMessage = (raw: string) => {
+      const { type, replaceFromChar } = JSON.parse(raw);
+      // A late second one would cut off the pieces that came after the first.
+      if (type === "setNextContent") starts.push(replaceFromChar);
+      postMessage(raw);
+    };
+    for (let turned = 0; turned < 60; turned++) {
+      reader.next();
+      await reader.settle();
+      await reader.animate(300);
+      await reader.settle();
+    }
+    expect(starts.length).toBeGreaterThan(5);
+    expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
+    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
+    await reader.close();
+  });
+
   describe("lets go of pages that were read long ago", () => {
     /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
     async function read(

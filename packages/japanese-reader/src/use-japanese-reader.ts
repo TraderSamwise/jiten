@@ -231,6 +231,8 @@ interface PageSlice {
   hasFurigana: boolean;
   /** From asking for the content before this slice until the page has it. */
   backPrefetching: boolean;
+  /** While the content after this slice is rendered: a second one would cut off what came since. */
+  nextPrefetching: boolean;
 }
 
 /** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
@@ -1145,6 +1147,7 @@ export function useJapaneseReader({
       goneStarts: [],
       id: ++lastSliceIdRef.current,
       backPrefetching: false,
+      nextPrefetching: false,
     }),
     [],
   );
@@ -1874,7 +1877,9 @@ export function useJapaneseReader({
           const epoch = furiganaEpochRef.current;
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
           const pageEnd = msg.lastCharOffset + 1;
-          if (pageEnd < model.totalChars && pageEnd >= slice.endChar) {
+          const isNextDue = pageEnd < model.totalChars && pageEnd >= slice.endChar;
+          if (isNextDue && !slice.nextPrefetching) {
+            slice.nextPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||
               hasFuriganaActive(
@@ -1899,7 +1904,7 @@ export function useJapaneseReader({
               ruleLevels: furiganaRuleLevelsRef.current,
               includeCounters: readerCounterFuriganaRef.current,
               includeNames: readerNameFuriganaRef.current,
-            });
+            }).finally(() => (slice.nextPrefetching = false));
             if (outdated()) return;
             slice.endChar = newEnd;
             // The WebView deletes everything after this character before it
