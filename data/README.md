@@ -96,7 +96,7 @@ Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after W
 
 #### Greetings
 
-Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
+Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3 and 誠にありがとうございます at N2, as in notices and letters. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
 
 #### Everyday words that frequency had made too hard
 
