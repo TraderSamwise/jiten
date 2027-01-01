@@ -7,6 +7,9 @@ export default defineConfig({
     // Some tests load the whole app afresh, which a busy machine takes long over. Set here
     // rather than in the test, where it would override the command line.
     testTimeout: 60_000,
+    // A limit, which each process only reaches for if it needs it. With Node's own of 2 GB the
+    // longest files of the reader end their process, and the run fails without a failed test.
+    execArgv: ["--max-old-space-size=4096"],
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "json-summary"],
