@@ -25,6 +25,10 @@ export const ORU_ENDINGS = [
 export const ORU_STEM =
   /(?:\p{Script=Han}[ぁ-ん]*[えけげせぜねべめれいきぎじちにびみり]|[^\P{Script=Han}来見出寝着似煮得経居]て|[来見出寝着似煮得経居]|[ぁ-ん]{2}(?<![うだ](?=け))[えけげせぜねべめれ]|^(?:き|でき|おき|いき|おち|すて|あわて|たべ|みえ|かけ|つけ|ふれ|いれ|あけ|やめ|きめ|まけ|にげ|なげ|あげ|さげ|くれ))$/u;
 
+/** 話しとる, 勉強しとる and さがしとる. The same in kana before し, as in ぼうし|とって and すこし|とって, and 少し|とって. */
+export const ORU_STEM_BEFORE_SHI =
+  /(?:\p{Script=Han}(?<!少)[ぁ-ん]*|[ァ-ヶー]|[ぁ-ん]{3}(?<![うも]と))$|^(?:|だ|さ|どう|なに|なん|よう|ばか|かく|まわ|ころ|なお|おこ|だま|さが|かえ|はな|うつ|なが|のこ|おと|ため|いか|あか|なく|はた|いた|わた|こわ|たお|すま)$/u;
+
 interface Form {
   reasons: readonly string[];
   word?: string;
@@ -42,22 +46,22 @@ const AS_A_FORM = new RegExp(
   `^(${Object.keys(SPELLED_LIKE_IT).join("|")})と(?:${ORU_ENDINGS.join("|")})$`,
 );
 
-/** 従来|とった and 思い出|とって, but 日本来とる, 最近来とる and 手紙来とる. */
+/** 従来|とった, 思い出|とって, 上着|とって and わたし|とった, but 日本来とる, 熱出とる, 服着とる and 本をわたしとる. */
 const isEndOfNoun = (surface: string, before: string) =>
   (/^来と/.test(surface) && /(?:[従家将未元以古旧往由伝]|(?<!日)本|(?<!最)近)$/.test(before)) ||
-  (/^[出得]と/.test(surface) && /(?:\p{Script=Han}|思い|日の)$/u.test(before)) ||
-  (/^見と/.test(surface) && /[意会発]$/.test(before));
+  (/^出と/.test(surface) && /(?:[家外遠人]|思い|日の)$/.test(before)) ||
+  (/^得と/.test(surface) && /[所納説取習]$/.test(before)) ||
+  (/^着と/.test(surface) && /[上下水肌]$/.test(before)) ||
+  (/^わたしと/.test(surface) && !before.endsWith("を"));
 
-/** とって is 取って or the とっ of とっても, and って what somebody says: つめ|とって, お出かけ|とっても, もっと|って言う. */
+/** とって is 取って or the とっ of とっても, and って what somebody says: つめ|とって, 笑う|とっても, もっと|って言う. */
 function isOtherTotte(surface: string, before: string, after: string): boolean {
   if (/^もっと/.test(surface)) return !before.endsWith("を");
-  if (/^こんど/.test(surface)) return !/[れりみい]$/.test(before);
-  if (/[っんいう][とど]って$/.test(surface)) return false;
-  // 安いし|とっても and 親切だし|とっても.
-  if (surface.endsWith("しとって"))
-    return after.startsWith("も") && /[いだた]しとって$/.test(before + surface);
-  if (/^[ぁ-ん]+$/.test(surface)) return true;
-  return after.startsWith("も") && !/(?:[さら]れ|\p{Script=Han})とって$/u.test(surface);
+  if (/^こんど/.test(surface)) return !/(?:紛れ|入り|飛び)$/.test(before);
+  // Only 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
+  if (after.startsWith("も"))
+    return !/(?:[っん][とど]|\p{Script=Han}[いし]?と|[をに]しと)って$/u.test(before + surface);
+  return /^[ぁ-ん]+(?<![っんいうし])とって$/.test(surface);
 }
 
 /** Whether `surface` is not this form where it stands, or not the entry that is spelled like it. */
