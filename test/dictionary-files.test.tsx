@@ -38,8 +38,8 @@ vi.mock("react-native", async () => {
   };
 });
 
-vi.mock("expo-file-system/legacy", async () => (await import("./native-files")).fileSystem);
-vi.mock("expo-sqlite", async () => (await import("./native-files")).sqlite);
+vi.mock("expo-file-system/legacy");
+vi.mock("expo-sqlite");
 vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
 vi.mock("@/lib/confirm", () => ({
   confirm: async () => true,
@@ -121,6 +121,8 @@ import {
   deleteDownloadedData,
   downloadCourseDb,
   downloadDictionary,
+  downloadExtendedDb,
+  downloadStrokesDb,
   fetchManifest,
   getStoredDictVersion,
   hasInstalledCourseDb,
@@ -373,16 +375,10 @@ function followsTheFlag(device_: {
     await waitFor(() => expect(downloads()).toBe(1));
     // Signed out, and then another account that has the course.
     await setFlag(false);
-    // Answered once the run has ended, or two would load the same mock at once, which gives
-    // one of them the real module.
-    let answer = () => {};
-    device.askedForNetwork = new Promise((resolve) => (answer = resolve));
     await setFlag(true);
     await act(async () => release());
     await isHere();
     await runHasEnded();
-    await act(async () => answer());
-    await settle();
     expect([downloads(), await hasInstalledCourseDb()]).toEqual([1, true]);
   });
 
@@ -943,6 +939,17 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     await setStored(INSTALLED);
   });
 
+  it("downloads several files at the same moment", async () => {
+    const files = [FILES.course, FILES.strokes, FILES.extended];
+    await Promise.all([
+      downloadCourseDb(FILES.course, 1),
+      downloadStrokesDb(FILES.strokes, 1),
+      downloadExtendedDb(FILES.extended, 1),
+    ]);
+    for (const file of files)
+      expect(fs.readFileSync(path.join(sqliteDir(), file))).toEqual(device.served[file]);
+  });
+
   it("opens the installed files after a dictionary update on mobile data", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
@@ -1121,15 +1128,9 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         await askForIt();
         await waitFor(() => expect(device.downloads).toEqual([FILES.course]));
         device.onWifi = true;
-        // Answered once the course is there, or two would load the same mock at once, which
-        // gives one of them the real module.
-        let answer = () => {};
-        device.askedForNetwork = new Promise((resolve) => (answer = resolve));
         await comeBack();
         await act(async () => release());
         await waitFor(() => expect(shown.current.course).not.toBeNull());
-        await settle();
-        await act(async () => answer());
         await waitFor(() => expect(jobs().extended).toBe("ready"));
         expect(device.downloads.filter((file) => file === FILES.course)).toHaveLength(1);
         expect(device.downloads).toContain(FILES.audio);
@@ -1530,6 +1531,19 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(device.downloads).toEqual([]);
     });
 
+    it("says so once though it cannot even read whether it did", async () => {
+      const getItem = AsyncStorage.getItem;
+      vi.spyOn(AsyncStorage, "getItem").mockImplementation(async (key) => {
+        if (key === "downloads-no-room") throw new Error("read failed");
+        return getItem(key);
+      });
+      start();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(device.alerts).toHaveLength(1));
+      for (let i = 0; i < 2; i++) await comeBack();
+      expect(device.alerts).toHaveLength(1);
+    });
+
     it("says so again if the phone is full another time", async () => {
       start();
       act(() => shown.current.triggerBackgroundDownloads());
@@ -1578,6 +1592,152 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(left).toEqual(["dictionary.db", "user.db"]);
       expect(device.alerts).toEqual([expect.stringContaining("dictionary.db")]);
     });
+  });
+
+  describe("a run that cannot find out what is there", () => {
+    /** What cannot be read now, and for how many times. */
+    let refused: Record<string, number>;
+    beforeEach(async () => {
+      refused = {};
+      const getItem = AsyncStorage.getItem;
+      vi.spyOn(AsyncStorage, "getItem").mockImplementation(async (key) => {
+        if (refused[key]-- > 0) throw new Error("read failed");
+        return getItem(key);
+      });
+      useFlagsStore.setState({ account: ["rtk"] });
+    });
+    const begin = async () => {
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    };
+
+    it("tells of the full dictionary as of any other file, and takes the rest", async () => {
+      await AsyncStorage.removeItem("dict-db-full");
+      await begin();
+      refused["dict-db-full"] = Infinity;
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs()).toMatchObject({ course: "ready", extended: "ready" }));
+      await settle();
+      expect(jobs()["full-dict"]).toBe("error");
+      refused = {};
+      await comeBack();
+      await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+      expect(jobs()["full-dict"]).toBe("ready");
+    });
+
+    it.each(["course-db-version", "dict-db-full", "downloads-no-room"])(
+      "goes on with what is missing after a return though %s cannot be read in the end",
+      async (key) => {
+        Object.assign(manifest, { strokes: 2, extended: 2 });
+        const whole = device.served[FILES.strokes];
+        device.served[FILES.strokes] = whole.subarray(0, 5000);
+        let release = () => {};
+        const held = new Promise<void>((resolve) => (release = resolve));
+        device.whileDownloading = () =>
+          device.downloads.at(-1) === FILES.extended ? held : Promise.resolve();
+        await begin();
+        act(() => shown.current.triggerBackgroundDownloads());
+        await waitFor(() => expect(device.downloads).toContain(FILES.extended));
+        expect(jobs()).toMatchObject({ course: "ready", strokes: "error" });
+        device.served[FILES.strokes] = whole;
+        await comeBack();
+        refused[key] = 1;
+        await act(async () => release());
+        await waitFor(() => expect(jobs()).toMatchObject({ strokes: "ready", extended: "ready" }));
+        expect(refused[key]).toBeLessThan(1);
+      },
+    );
+
+    it("tells of it if that was asked for on mobile data", async () => {
+      await AsyncStorage.removeItem("dict-db-full");
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      device.whileDownloading = () => held;
+      device.onWifi = false;
+      await begin();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("deferred"));
+      // The course is on its way, so the run goes on.
+      await act(async () => shown.current.courseDownload!.startNow());
+      await waitFor(() => expect(device.downloads).toEqual([FILES.course]));
+      refused["dict-db-full"] = Infinity;
+      await act(async () => shown.current.fullDownload!.startNow());
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("error"));
+      refused = {};
+      await act(async () => release());
+      await comeBack();
+      await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    });
+  });
+
+  it("says in Settings that the recordings could not be downloaded, until they are there", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    await AsyncStorage.removeItem("audio-db-version");
+    const whole = device.served[FILES.audio];
+    device.served[FILES.audio] = whole.subarray(0, 5000);
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await screen.findByText("Could not be loaded: Audio.");
+    device.served[FILES.audio] = whole;
+    fireEvent.click(screen.getByText("Try again"));
+    await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+    expect(screen.queryByText(/Could not be loaded/)).toBeNull();
+  });
+
+  it("says nothing of it in Settings while an installed file is in use", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    manifest.strokes = 2;
+    device.served[FILES.strokes] = device.served[FILES.strokes].subarray(0, 5000);
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.strokesDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs()).toMatchObject({ strokes: "error", extended: "ready" }));
+    expect((await labels()).strokes).toBe("old strokes");
+    expect(screen.queryByText(/Could not be loaded/)).toBeNull();
+  });
+
+  it("leaves the course on its way if an older request for the list fails", async () => {
+    useFlagsStore.setState({ account: ["rtk"] });
+    await AsyncStorage.removeItem("dict-db-full");
+    const real = fetch;
+    let fail = () => {};
+    vi.stubGlobal("fetch", () => new Promise((_, reject) => (fail = () => reject(new Error("x")))));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    device.whileDownloading = () => held;
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    vi.stubGlobal("fetch", real);
+    await comeBack();
+    await waitFor(() => expect(device.downloads).toEqual([FILES.full]));
+    await act(async () => fail());
+    await settle();
+    expect(jobs()).toMatchObject({ "full-dict": "downloading", course: "pending" });
+    await act(async () => release());
+    await waitFor(() => expect(jobs()).toMatchObject({ "full-dict": "ready", course: "ready" }));
+  });
+
+  it("tells of what is missing if the list of the files does not come, and not of the rest", async () => {
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => Response.error());
+    await AsyncStorage.multiRemove(["dict-db-full", "ext-db-version"]);
+    start();
+    await waitFor(() => expect(shown.current.strokesDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    expect(jobs()).toEqual({
+      "full-dict": "error",
+      audio: "ready",
+      strokes: "ready",
+      extended: "error",
+    });
+    vi.stubGlobal("fetch", real);
+    await act(async () => shown.current.retryBackgroundDownloads());
+    await waitFor(async () =>
+      expect(await labels()).toMatchObject({ dict: "new full", extended: "new extended" }),
+    );
   });
 
   it("opens what it can if a look at one of the files fails", async () => {

@@ -178,6 +178,7 @@ export function createInitialState(
     entryQueue: entryIds,
     activeEntryIds: new Set(),
     startedAt: Date.now(),
+    turnAt: Date.now(),
     timeRemaining: mode === "timed" ? duration * 1000 : Infinity,
     entries: entryMap,
     fieldWidth,
@@ -266,6 +267,7 @@ export function resumeGame(state: GameState, now: number, reason?: PauseReason):
   if (state.pausedFor.size > 0) return false;
   const pauseDuration = now - state.pausedAt;
   state.startedAt += pauseDuration;
+  state.turnAt += pauseDuration;
   for (const bubble of state.bubbles) {
     if (!bubble.matched && !bubble.expired) bubble.spawnedAt += pauseDuration;
   }
@@ -276,21 +278,25 @@ export function resumeGame(state: GameState, now: number, reason?: PauseReason):
 
 export interface TickResult {
   expired: Bubble[];
+  /** The words that ran out, by entry id. */
+  missed: number[];
   needsNewWave: boolean;
   gameOver: boolean;
 }
 
 export function tick(state: GameState, now: number, deltaMs: number): TickResult {
-  if (state.pausedFor.size > 0) return { expired: [], needsNewWave: false, gameOver: false };
+  if (state.pausedFor.size > 0)
+    return { expired: [], missed: [], needsNewWave: false, gameOver: false };
 
   const deltaSec = deltaMs / 1000;
   const expired: Bubble[] = [];
+  const missed: number[] = [];
 
   // Update timed mode countdown
   if (state.mode === "timed") {
     state.timeRemaining = Math.max(0, state.timedDuration * 1000 - (now - state.startedAt));
     if (state.timeRemaining <= 0) {
-      return { expired: [], needsNewWave: false, gameOver: true };
+      return { expired: [], missed: [], needsNewWave: false, gameOver: true };
     }
   }
 
@@ -342,6 +348,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
       );
       if (remaining.length === 0) {
         // Full group expired = miss
+        missed.push(entryId);
         state.activeEntryIds.delete(entryId);
         if (state.mode === "zen") {
           // Zen mode: no miss penalty, no combo reset on expiry
@@ -349,7 +356,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
           if (state.mode === "survival") {
             state.lives--;
             if (state.lives <= 0) {
-              return { expired, needsNewWave: false, gameOver: true };
+              return { expired, missed, needsNewWave: false, gameOver: true };
             }
           }
           state.combo = 0;
@@ -363,7 +370,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
   const livingBubbles = state.bubbles.filter((b) => !b.matched && !b.expired);
   const needsNewWave = livingBubbles.length === 0;
 
-  return { expired, needsNewWave, gameOver: false };
+  return { expired, missed, needsNewWave, gameOver: false };
 }
 
 // ─── Match handling ───
