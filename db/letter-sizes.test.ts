@@ -420,6 +420,7 @@ describe("a letter size", () => {
       "letter_sizes_noted",
       "built_in_versions:l",
       "built_in_known:l",
+      "built_in_settings_had",
     ];
     const left = async (db: Db) => {
       const rows = await db.getAllAsync<{ key: string }>("SELECT key FROM sync_meta");
@@ -438,7 +439,11 @@ describe("a letter size", () => {
 
     it("goes with the book in a hard sync, which keeps those of the lists it keeps", async () => {
       await resetLocalUserData(tablet);
-      expect(await left(tablet)).toEqual(["built_in_versions:l", "built_in_known:l"]);
+      expect(await left(tablet)).toEqual([
+        "built_in_versions:l",
+        "built_in_known:l",
+        "built_in_settings_had",
+      ]);
     });
 
     it("goes with all others when the data is given to another account", async () => {

@@ -4,6 +4,7 @@ import {
   DATA_OWNER_KEY,
   KNOWN_VERSIONS,
   ROWS_OF,
+  SETTINGS_HAD_KEY,
   SIZES_NOTED_KEY,
   STORED_KEY,
   VERSIONS_KEPT,
@@ -192,7 +193,7 @@ const onlyHere = () => ({
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}', '${SETTINGS_HAD_KEY}')
     OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${VERSIONS_KEPT}%'`,
 });
 

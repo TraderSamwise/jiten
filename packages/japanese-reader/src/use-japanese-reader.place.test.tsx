@@ -775,6 +775,51 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test.each([0, 700, TEXT.length - PAGE])(
+  "a book with pictures has the words for each once, opened at %i and read both ways",
+  async (charOffset) => {
+    const note = (i: number) => `［＃${i}番の図（fig.png）入る］`;
+    // On lines of their own, before the text of a line and after it.
+    const rawContent = LINES.map((line, i) =>
+      i % 3 ? line : [`${line}\n${note(i)}`, `${note(i)}${line}`, `${line}${note(i)}`][(i / 3) % 3],
+    ).join("\n");
+    const all = LINES.flatMap((_, i) => (i % 3 ? [] : [`[picture: ${i}番の図]`]));
+    const reader = await open({ rawContent, charOffset });
+    const check = () => {
+      const shown = [...document.querySelectorAll<HTMLElement>("#page .picture")].map(
+        ({ dataset }) => dataset.words!,
+      );
+      const from = all.indexOf(shown[0]);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(all.slice(from, from + shown.length));
+    };
+    check();
+    for (const turn of [reader.next, reader.back]) {
+      for (let turned = 0; turned < 12; turned++) {
+        const before = placeOf(firstLine());
+        turn();
+        await reader.settle();
+        check();
+        expect(Math.abs(placeOf(firstLine()) - before) % LINE).toBe(0);
+      }
+    }
+    await reader.close();
+  },
+);
+test("a book that ends in a picture is finished and tells of its end", async () => {
+  const rawContent = `${MODEL_BOOK}\n［＃挿絵（fig.png）入る］`;
+  const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 3 });
+  for (let i = 0; i < 9 && !isNextOff(); i++) {
+    reader.next();
+    await reader.settle();
+  }
+  reader.next();
+  await reader.settle();
+  expect(document.querySelectorAll("#page .picture")).toHaveLength(1);
+  expect(reader.hook.result.current.timesPastEnd).toBeGreaterThan(0);
+  expect(await reader.close()).toMatchObject({ readComplete: true, totalChars: TEXT.length });
+});
+
 test("the button for the next page tells of the end wherever the book was opened", async () => {
   const button = () => document.querySelector<HTMLButtonElement>("#btn-next")!;
   for (let before = PAGE; before <= PAGE * 10; before += LINE) {
