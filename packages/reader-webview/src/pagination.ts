@@ -1,3 +1,4 @@
+import { isHighlighted, moveTextPositions } from "./highlight";
 import { state } from "./state";
 import { countPlaces, placeToChar, placeToNodeOffset, placeWalker, shownLength } from "./text";
 
@@ -475,6 +476,60 @@ function reportPageRendered(): void {
       localPage: state.currentPage,
     });
   }
+  setTimeout(letGoOfReadPages);
+}
+
+/** How many pages stay behind the reader, who is not to meet the edge by leafing back a little. */
+const PAGES_KEPT = 20;
+/** How many more there are before any go, so that it is not done at each turn. */
+const PAGES_TO_GO = 20;
+
+/**
+ * Takes away what was read long ago, or each page turned would be measured against all of it. What
+ * goes are whole pieces, as they begin with a line, so the lines that stay are where they were.
+ * Turning back to where they begin has RN send what is before, as for any place.
+ */
+function letGoOfReadPages(): void {
+  const isBusy =
+    animTimer !== null || layoutDue || state.shiftOffset !== 0 || state.dragMode !== "idle";
+  if (isBusy || isHighlighted() || !isDisplayed()) return;
+  const prevBeginPad = beginPadding();
+  const prevOffset = -state.pageEl!.scrollLeft - prevBeginPad;
+  const cW = state.columnWidth;
+  // Only by what has been measured: a page without a width has no pages behind it.
+  const isMuchBehind = cW > 0 && prevOffset >= (PAGES_KEPT + PAGES_TO_GO) * cW;
+  if (!isMuchBehind) return;
+
+  const pageRight = state.pageEl!.getBoundingClientRect().right;
+  const range = document.createRange();
+  const isFarBehind = (start: number) => {
+    const char = placeToChar(findRenderedChar(start - state.sliceCharOffset));
+    if (!char) return false;
+    range.setStart(char.node, char.offset);
+    range.setEnd(char.node, char.offset + 1);
+    return range.getBoundingClientRect().right - pageRight >= PAGES_KEPT * cW;
+  };
+  const start = state.pieceStarts.filter(isFarBehind).pop();
+  const first = start && placeToChar(start - state.sliceCharOffset);
+  if (!first || start <= state.sliceCharOffset) return;
+
+  const prevWidth = linesWidth() - prevBeginPad;
+  document.getElementById("begin-spacer")?.remove();
+  const { startContainer, startOffset } = rangeFromLineOf(first);
+  range.setStart(state.pageEl!, 0);
+  range.setEnd(startContainer, startOffset);
+  const gone = range.extractContents();
+  const offset = prevOffset - (prevWidth - linesWidth());
+  padBeginToGrid(offset);
+  state.pageEl!.scrollLeft = -(offset + beginPadding());
+
+  moveTextPositions(start - state.sliceCharOffset - shownLength(gone));
+  state.sliceCharOffset = start;
+  state.pieceStarts = state.pieceStarts.filter((each) => each >= start);
+  fitPagesToContent();
+  state.currentPage = Math.round(-state.pageEl!.scrollLeft / cW) + 1;
+  updatePageInfo();
+  postSliceReport({ type: "frontLetGo", startChar: start });
 }
 
 // Navigate to an explicit page number. Used for percent-jump and initial load.

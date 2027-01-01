@@ -989,6 +989,36 @@ describe("a novel in pieces, with readings of its own", () => {
   };
   const loaded = () => document.getElementById("page")!.textContent!.length;
 
+  /** A dictionary with WORD alone, which is saved. */
+  function withWordSaved(): JapaneseReaderBackend {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
+      CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER, tags TEXT);
+      CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
+      CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
+      CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
+      INSERT INTO entries VALUES (1, 1, 3);
+      INSERT INTO kanji VALUES (1, 1, '${WORD}', 1, NULL);
+      INSERT INTO kana VALUES (1, 1, 'やまいぬ');
+      INSERT INTO senses VALUES (1, 1, '["n"]', NULL);
+    `);
+    const dictDb: ReaderSqlDb = {
+      getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        db.prepare(sql).all(...params) as T[],
+      getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        (db.prepare(sql).get(...params) as T) ?? null,
+    };
+    return { dictDb, bookmarks: { version: "1", hasEntryId: (id) => id === 1 } };
+  }
+  /** That WORD is marked wherever it is on the page, and nothing else. */
+  function expectMarksOnWord() {
+    const page = document.getElementById("page")!;
+    const marked = [...page.querySelectorAll(".bookmarked-word")].map((each) => each.textContent);
+    expect(marked.length).toBeGreaterThan(3);
+    expect(marked).toEqual(Array(page.textContent!.split(WORD).length - 1).fill(WORD));
+  }
+
   test.each([7, 10, 16])(
     "has each line once, read to its end and back at size %i",
     async (size) => {
@@ -1043,28 +1073,7 @@ describe("a novel in pieces, with readings of its own", () => {
   });
 
   test("a tap, a drag and a mark are on the right characters, pieces further on", async () => {
-    const db = new Database(":memory:");
-    db.exec(`
-      CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
-      CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER, tags TEXT);
-      CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
-      CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
-      CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
-      INSERT INTO entries VALUES (1, 1, 3);
-      INSERT INTO kanji VALUES (1, 1, '${WORD}', 1, NULL);
-      INSERT INTO kana VALUES (1, 1, 'やまいぬ');
-      INSERT INTO senses VALUES (1, 1, '["n"]', NULL);
-    `);
-    const dictDb: ReaderSqlDb = {
-      getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
-        db.prepare(sql).all(...params) as T[],
-      getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
-        (db.prepare(sql).get(...params) as T) ?? null,
-    };
-    const reader = await openNovel({
-      dictDb,
-      bookmarks: { version: "1", hasEntryId: (id) => id === 1 },
-    });
+    const reader = await openNovel(withWordSaved());
     const first = loaded();
     for (let pieces = 1, before = first; pieces < 5; before = loaded()) {
       reader.next();
@@ -1119,10 +1128,127 @@ describe("a novel in pieces, with readings of its own", () => {
     }
     expect(Math.min(tried.taps, tried.drags)).toBeGreaterThan(2);
 
-    const marked = [...page.querySelectorAll(".bookmarked-word")].map((each) => each.textContent);
-    expect(marked.length).toBeGreaterThan(3);
-    expect(marked).toEqual(Array(page.textContent!.split(WORD).length - 1).fill(WORD));
+    expectMarksOnWord();
     await reader.close();
-    db.close();
+  });
+
+  describe("lets go of pages that were read long ago", () => {
+    /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
+    async function read(
+      reader: Awaited<ReturnType<typeof open>>,
+      turn: "next" | "back",
+      count = 1,
+    ) {
+      const pages = [];
+      for (let turned = 0; turned < count; turned++) {
+        reader[turn]();
+        await reader.settle();
+        const shown = shownText();
+        pages.push(kanjiOf(shown));
+        await reader.animate(1);
+        await reader.settle();
+        expect(shownText()).toBe(shown);
+      }
+      return pages;
+    }
+    const BOOKS_TO_READ = [
+      ["with readings of its own", NOVEL, "aozora"],
+      ["without", COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n"), "import"],
+      // Such a paragraph is cut between its sentences, and each part has lines of its own.
+      [
+        "with long paragraphs",
+        [...kanjiOf(COUNTED)]
+          .map(
+            (char, i) => char + (i % 29 === 9 || i % 31 === 0 ? "。" : "") + (i % 2200 ? "" : "\n"),
+          )
+          .join(""),
+        "import",
+      ],
+    ] as const;
+
+    test.each(BOOKS_TO_READ)(
+      "and has them again as one turns back: a book %s",
+      async (_, rawContent, source) => {
+        const reader = await open({ rawContent, source, totalChars: 0 });
+        const first = kanjiOf(shownText());
+        let most = 0;
+        const there = [first];
+        for (let turned = 0; turned < 90; turned++) {
+          there.push(...(await read(reader, "next")));
+          most = Math.max(most, loaded());
+        }
+        expect(there.join("")).toBe(
+          kanjiOf(rawContent.replace(/<rt>.*?<\/rt>|<[^>]*>/g, "")).slice(0, there.join("").length),
+        );
+        // 40 pages of up to 35 characters, and what is loaded ahead.
+        expect(most).toBeLessThan(40 * 35 + 400);
+        const back = await read(reader, "back", 90);
+        expect(back.reverse()).toEqual(there.slice(0, -1));
+        expect((await reader.close()).charOffset).toBe(0);
+      },
+    );
+
+    test("but not of the last twenty, which are there without being sent again", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      const behind = [];
+      for (let turned = 0; turned < 80; turned++) {
+        await read(reader, "next");
+        behind.push(-state.pageEl!.scrollLeft / state.columnWidth);
+      }
+      expect(Math.max(...behind)).toBeLessThan(41);
+      expect(Math.min(...behind.slice(20))).toBeGreaterThanOrEqual(20);
+      const before = loaded();
+      await read(reader, "back", 17);
+      expect(loaded()).toBe(before);
+      await reader.close();
+    });
+
+    test("and marks the words on those that come again, where a tap finds its place", async () => {
+      const reader = await openNovel(withWordSaved());
+      await read(reader, "next", 70);
+      expectMarksOnWord();
+      await read(reader, "back", 60);
+      expectMarksOnWord();
+      const { placeOfChar } = await import("../../reader-webview/src/text");
+      const page = document.getElementById("page")!.cloneNode(true) as HTMLElement;
+      page.querySelectorAll("rt, rp").forEach((each) => each.remove());
+      for (const [i, char] of [...page.textContent!].entries())
+        if (isThereOnce(char)) expect(placeOfChar(i)).toBe(COUNTED.indexOf(char));
+      await reader.close();
+    });
+
+    test("and not during a drag", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { state } = await import("../../reader-webview/src/state");
+      const at = loaded();
+      reader.next();
+      await reader.settle();
+      state.dragMode = "selecting";
+      await reader.animate(1);
+      expect(loaded()).toBeGreaterThanOrEqual(at);
+      state.dragMode = "idle";
+      await read(reader, "next");
+      expect(loaded()).toBeLessThan(at);
+      await reader.close();
+    });
+
+    test("and not while a word is highlighted", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { applyHighlight, clearHighlight } = await import("../../reader-webview/src/highlight");
+      const { state } = await import("../../reader-webview/src/state");
+      const at = loaded();
+      state.lastTapCharOffset = state.sliceCharOffset + 5;
+      applyHighlight(0, 2);
+      await read(reader, "next", 5);
+      expect(loaded()).toBeGreaterThanOrEqual(at);
+      expect(document.querySelector(".highlight")).not.toBeNull();
+      clearHighlight();
+      await read(reader, "next");
+      expect(loaded()).toBeLessThan(at);
+      await reader.close();
+    });
   });
 });

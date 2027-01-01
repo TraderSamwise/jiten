@@ -8,6 +8,7 @@ import {
   goToPage,
   replaceOffscreenContent,
   prependBackSlice,
+  postSliceReport,
   reportEndArrived,
   repeatTurns,
   expandPageForHighlight,
@@ -106,11 +107,19 @@ export function setupMessageListener(): void {
         clearHighlight();
       } else if (msg.type === "setNextContent") {
         replaceOffscreenContent(msg.replaceFromChar - state.sliceCharOffset, msg.html);
+        state.pieceStarts = state.pieceStarts.filter((start) => start < msg.replaceFromChar);
+        state.pieceStarts.push(msg.replaceFromChar);
         state.loadedEndChar = msg.loadedEndChar;
         reportEndArrived();
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
+        // What it goes before was let go of meanwhile, which RN is yet to hear.
+        if (msg.endChar !== state.sliceCharOffset) {
+          postSliceReport({ type: "backPrefetchDone" });
+          return;
+        }
         moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
+        state.pieceStarts.unshift(...msg.pieceStarts);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
         const held = holdPlace();
@@ -123,6 +132,7 @@ export function setupMessageListener(): void {
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
         state.sliceId = msg.sliceId;
         state.sliceCharOffset = msg.sliceCharOffset;
+        state.pieceStarts = [msg.sliceCharOffset];
         state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
