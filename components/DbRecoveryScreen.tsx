@@ -10,7 +10,7 @@ import { saveBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
 import { withLimit } from "@/lib/with-limit";
-import { attemptBackup, type BackupResult, describeUnread, nothingRead } from "@/lib/data-backup";
+import { type BackupResult, describeUnread, nothingRead, rescueBackup } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
 /** The `source` of an error for which the database does not open. */
@@ -158,7 +158,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
     if (!recoveryDb) return;
     setBackupState("running");
     try {
-      const result = await recoveryDb.alone(attemptBackup);
+      const result = await recoveryDb.alone(rescueBackup);
       setBackup(result);
     } catch (err) {
       console.error("[Recovery] Backup failed entirely:", err);

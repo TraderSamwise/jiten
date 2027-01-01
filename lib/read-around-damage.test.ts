@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
-import { attemptBackup, describeUnread } from "./data-backup";
+import { attemptBackup, describeUnread, rescueBackup } from "./data-backup";
 
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -217,7 +217,7 @@ it("has what is left of a file that was cut off, by the engine of the phones", a
   fs.writeFileSync(file, intact.subarray(0, intact.length - 4 * PAGE));
   const raw = new Libsql(file);
   const db = createNativeTestDb(raw);
-  const backup = await (db as WrappedUserDb).alone(attemptBackup);
+  const backup = await (db as WrappedUserDb).alone(rescueBackup);
   const { tables } = backup;
   expect(tables.practice_events).toHaveLength(ROWS);
   expect(tables.lists).toHaveLength(60);

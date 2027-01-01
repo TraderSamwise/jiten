@@ -468,28 +468,25 @@ const columnsOf = (query: string) =>
   query.slice("SELECT ".length, query.indexOf(" FROM ")).split(", ");
 
 /**
- * A file that was cut off is shorter than its first page says, and SQLite then reads nothing of it
- * unless this is on.
+ * The same from a file that was cut off, which is shorter than its first page says. SQLite reads
+ * nothing of it unless `writable_schema` is on. Only under `alone()`, as nothing else may write then.
  */
-async function withShortFile<T>(db: WrappedUserDb, work: () => Promise<T>): Promise<T> {
-  const schema = "SELECT name FROM sqlite_master";
-  if ((await readPart(db, schema, 1)).isWhole) return work();
+export async function rescueBackup(own: WrappedUserDb): Promise<BackupResult> {
+  if ((await readPart(own, "SELECT name FROM sqlite_master", 1)).isWhole) return attemptBackup(own);
   const set = (value: string) =>
-    db
+    own
       .runAsync(`PRAGMA writable_schema = ${value}`)
       .catch((err) => console.warn("[Recovery] The file stays unreadable:", String(err)));
   await set("ON");
   try {
-    return await work();
+    return await attemptBackup(own);
   } finally {
     await set("RESET"); // Off alone leaves the connection as if there were no tables.
   }
 }
 
-export const attemptBackup = (db: WrappedUserDb): Promise<BackupResult> =>
-  withShortFile(db, () => readAllTables(db));
-
-async function readAllTables(db: WrappedUserDb): Promise<BackupResult> {
+/** All that can be read of the user's tables. */
+export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
   const result: BackupResult = { tables: {}, succeeded: [], failed: [], unread: [] };
   for (const { name, query } of BACKUP_TABLES) {
     const what = NAMES[name];
