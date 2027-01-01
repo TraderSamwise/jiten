@@ -168,7 +168,8 @@ describe("data backup", () => {
       expect(result.failed).toEqual([{ table: "lists", error: "Error: lists import failed" }]);
       expect(result.succeeded).toContain("confusion_pairs");
       expect(result.totalRows).toBe(1);
-      expect(progress.at(0)).toEqual({ percent: 0, label: "Importing lists..." });
+      expect(progress.at(0)).toEqual({ percent: 0, label: "Reading the file..." });
+      expect(progress.at(1)).toEqual({ percent: 0, label: "Importing lists..." });
       expect(progress.at(-1)).toEqual({ percent: 100, label: "Done" });
 
       const importedPair = await targetDb.getFirstAsync<{ id: string }>(

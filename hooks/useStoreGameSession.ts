@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
@@ -9,11 +9,16 @@ interface Game {
   listId: string | undefined;
   practiceMode: PracticeMode;
   isDone: boolean;
-  /** Where it is not the time since the start. */
-  playedMs?: () => number;
+  /** Without the time that the game stood still. */
+  playedMs: () => number;
+  /** It goes on when its page is opened again. */
+  isKept?: boolean;
 }
 
-/** Stores the session of a game once: as it is done, or as its page is left before that. */
+/**
+ * Stores the session of a game once: as it is done, or as its page is left before that. Returns what
+ * does so for one that is given up.
+ */
 export function useStoreGameSession(sessionRef: RefObject<GameSession | null>, game: Game) {
   const userDb = useUserDb();
   const { markDirty } = useSync();
@@ -21,12 +26,13 @@ export function useStoreGameSession(sessionRef: RefObject<GameSession | null>, g
   useEffect(() => {
     store.current = () => {
       const session = sessionRef.current;
-      sessionRef.current = null;
       const { listId, practiceMode, playedMs } = game;
+      // Another window can have the database for a while, and then it has to wait.
       if (!session || !userDb || !listId) return;
+      sessionRef.current = null;
       storeGameSession(getUserDrizzle(userDb), session, {
         ...{ listId, practiceMode },
-        playedMs: playedMs?.(),
+        playedMs: playedMs(),
       })
         .then((isStored) => isStored && markDirty())
         .catch((err) => console.warn("could not store the session:", err));
@@ -35,6 +41,13 @@ export function useStoreGameSession(sessionRef: RefObject<GameSession | null>, g
 
   useEffect(() => {
     if (game.isDone) store.current();
-  }, [game.isDone]);
-  useEffect(() => () => store.current(), []);
+  }, [game.isDone, userDb]);
+  const { isKept = false } = game;
+  useEffect(
+    () => () => {
+      if (!isKept) store.current();
+    },
+    [isKept],
+  );
+  return useCallback(() => store.current(), []);
 }
