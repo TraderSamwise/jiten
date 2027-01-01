@@ -37,6 +37,9 @@ beforeEach(() => {
     CREATE TABLE counter_readings (counter_id INTEGER, counter_kanji TEXT, counter_reading TEXT,
       counter_gloss TEXT, number TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT)`);
   db.close();
+  const dictionary = new Database(at("jiten/assets/dictionary.db"));
+  dictionary.exec("CREATE TABLE senses (id INTEGER, entry_id INTEGER, part_of_speech, glosses)");
+  dictionary.close();
   setManifest(4);
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));

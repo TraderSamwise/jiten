@@ -354,6 +354,19 @@ describe("a word page", () => {
 });
 
 describe("a kanji page", () => {
+  it("lists as similar only what looks so, and nothing for a sign that is no kanji", async () => {
+    addKanji("未");
+    addKanji("々");
+    dict.exec(`INSERT INTO kanji_similarity VALUES
+      ('未', '末', 0.65, 1), ('未', '米', 0.54, 2), ('未', '辛', 0.48, 3), ('々', '宛', 0.53, 1)`);
+    const view = await open(<KanjiDetail literal="未" />);
+    expect(text()).toContain("Similar Visually末65%米54%");
+    expect(text()).not.toContain("辛");
+    view.rerender(<KanjiDetail literal="々" />);
+    await settle();
+    expect(text()).not.toContain("Similar Visually");
+  });
+
   it("shows the words of a kanji that the dictionary has no details on", async () => {
     addWord(1, ["国内", ["國內", "oK"]]);
     await open(<KanjiDetail literal="內" />);

@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 import { toHiragana, toKatakana } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
+import { baseForms } from "./english-forms";
 import { normalizeQuery } from "./search";
 import type { CounterEntry, CounterReading } from "./types";
 
@@ -49,11 +50,12 @@ function groupRows(rows: CounterRow[]): CounterEntry[] {
 /**
  * Search counters in the extended DB.
  * Japanese input → prefix match on counter_kanji and counter_reading.
- * English/romaji input → romaji→kana match + LIKE on counter_gloss.
+ * English/romaji input → romaji→kana match + words of counter_gloss + nouns that are counted so.
  * Returns full counter entries with all 11 readings each.
  */
 export async function searchCounters(
   extDb: SQLiteDatabase,
+  dictDb: SQLiteDatabase | null,
   query: string,
   limit: number = 20,
 ): Promise<CounterEntry[]> {
@@ -66,7 +68,7 @@ export async function searchCounters(
   try {
     const counterIds = hasJapanese(trimmed)
       ? await matchJapanese(extDb, trimmed, limit)
-      : await matchEnglishRomaji(extDb, trimmed, limit);
+      : await matchEnglishRomaji(extDb, dictDb, trimmed, limit);
 
     if (counterIds.length === 0) return [];
 
@@ -187,59 +189,77 @@ async function matchJapanese(
   return rows.map((r) => r.counter_id);
 }
 
-/** English/romaji input: try romaji→kana match, then LIKE on gloss. */
+/** English/romaji input: the kana it stands for, then what the counters count or are described as. */
 async function matchEnglishRomaji(
   extDb: SQLiteDatabase,
+  dictDb: SQLiteDatabase | null,
   input: string,
   limit: number,
 ): Promise<number[]> {
-  const seen = new Set<number>();
-  const result: number[] = [];
+  const typed = input.toLowerCase();
+  const hiragana = toHiragana(typed);
+  const byKana =
+    hiragana === typed
+      ? []
+      : await extDb.getAllAsync<{ counter_id: number }>(
+          `SELECT DISTINCT counter_id FROM counter_readings
+           WHERE counter_reading LIKE ?
+           ORDER BY CASE WHEN counter_reading = ? THEN 0 ELSE 1 END
+           LIMIT ?`,
+          [`${hiragana}%`, hiragana, limit],
+        );
+  const words = [typed, ...baseForms(typed)];
+  const described = await matchDescriptions(extDb, words);
+  const counting = dictDb ? await matchNouns(dictDb, words) : [];
+  const ids = [
+    ...byKana.map((row) => row.counter_id),
+    ...counting,
+    ...described.byWord,
+    ...described.byBeginning,
+  ];
+  return [...new Set(ids)].slice(0, limit);
+}
 
-  // 1. Romaji → kana prefix match
-  const hiragana = toHiragana(input.toLowerCase());
-  if (hiragana && hiragana !== input.toLowerCase()) {
-    const kanaRows = await extDb.getAllAsync<{ counter_id: number }>(
-      `SELECT DISTINCT counter_id FROM counter_readings
-       WHERE counter_reading LIKE ?
-       ORDER BY CASE
-         WHEN counter_reading = ? THEN 0
-         ELSE 1
-       END
-       LIMIT ?`,
-      [`${hiragana}%`, hiragana, limit],
+/** Counters described with one of the words, or with one that begins as the first: never inside one. */
+async function matchDescriptions(extDb: SQLiteDatabase, words: string[]) {
+  const rows = await extDb.getAllAsync<{ id: number; gloss: string }>(
+    `SELECT DISTINCT counter_id AS id, counter_gloss AS gloss FROM counter_readings
+     WHERE counter_gloss IS NOT NULL ORDER BY counter_id`,
+    [],
+  );
+  const escape = (word: string) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  const start = "(?<![\\p{L}\\p{N}])";
+  const beginning = new RegExp(start + escape(words[0]), "iu");
+  const any = words.map(escape).join("|");
+  const word = new RegExp(`${start}(?:${any})(?:e?s)?(?![\\p{L}\\p{N}])`, "iu");
+  const find = (pattern: RegExp) =>
+    rows
+      .map(({ id, gloss }) => ({ id, at: gloss.search(pattern) }))
+      .filter(({ at }) => at >= 0)
+      .sort((a, b) => Number(a.at > 0) - Number(b.at > 0))
+      .map(({ id }) => id);
+  return { byWord: find(word), byBeginning: find(beginning) };
+}
+
+/** The counters of the nouns that mean one of the words first of all: 匹 for "cat", by 猫. */
+async function matchNouns(dictDb: SQLiteDatabase, words: string[]): Promise<number[]> {
+  if (!(await hasNounCounters(dictDb))) return [];
+  const rows = await dictDb.getAllAsync<{ counter_id: number; glosses: string }>(
+    `SELECT nc.counter_id, s.glosses FROM noun_counters nc
+     JOIN entries e ON e.id = nc.entry_id
+     JOIN senses s ON s.id = (SELECT MIN(id) FROM senses WHERE entry_id = nc.entry_id)
+     WHERE ${words.map(() => "s.glosses LIKE ?").join(" OR ")}
+     ORDER BY nc.place, e.frequency DESC, e.id`,
+    words.map((word) => `%${word}%`),
+  );
+  const isMeant = ({ glosses }: { glosses: string }) =>
+    (JSON.parse(glosses) as { text: string }[]).some(({ text }) =>
+      words.includes(
+        text
+          .replace(/\([^)]*\)/g, "")
+          .trim()
+          .toLowerCase(),
+      ),
     );
-    for (const row of kanaRows) {
-      if (!seen.has(row.counter_id)) {
-        seen.add(row.counter_id);
-        result.push(row.counter_id);
-      }
-    }
-  }
-
-  // 2. English gloss LIKE match
-  const remaining = limit - result.length;
-  if (remaining > 0) {
-    const lower = input.toLowerCase();
-    const glossRows = await extDb.getAllAsync<{ counter_id: number }>(
-      `SELECT DISTINCT counter_id FROM counter_readings
-       WHERE counter_gloss LIKE ?
-       ORDER BY CASE
-         WHEN counter_gloss LIKE ? THEN 0
-         WHEN counter_gloss LIKE ? THEN 1
-         ELSE 2
-       END
-       LIMIT ?`,
-      [`%${lower}%`, `${lower}%`, `% ${lower}%`, remaining + seen.size],
-    );
-    for (const row of glossRows) {
-      if (!seen.has(row.counter_id)) {
-        seen.add(row.counter_id);
-        result.push(row.counter_id);
-        if (result.length >= limit) break;
-      }
-    }
-  }
-
-  return result;
+  return rows.filter(isMeant).map((row) => row.counter_id);
 }

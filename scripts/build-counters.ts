@@ -1,14 +1,20 @@
 /**
  * Puts the counters of jiten-data's counter-readings.csv into assets/dictionary-extended.db, and
  * raises its version there and in the manifest. If they are in it already, the manifest only
- * takes the version and the size of the file, as after a run that broke off.
+ * takes the version and the size of the file, as after a run that broke off. Their descriptions
+ * are mended by assets/dictionary.db, which has to be there.
  *
  * Usage: yarn build:counters
  */
 import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
-import { COUNTER_CSV_PATH, readCounterCsv, replaceCounterReadings } from "./lib/counter-readings";
+import {
+  COUNTER_CSV_PATH,
+  readCounterCsv,
+  readCounterMeanings,
+  replaceCounterReadings,
+} from "./lib/counter-readings";
 import { ASSETS_DIR } from "./lib/download";
 import { nextExtendedVersion, setExtendedVersion } from "./lib/extended-version";
 
@@ -16,7 +22,9 @@ const EXTENDED = path.join(ASSETS_DIR, "dictionary-extended.db");
 const MANIFEST = path.join(ASSETS_DIR, "dict-manifest.json");
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf-8"));
-const rows = readCounterCsv(COUNTER_CSV_PATH);
+const dictionary = new Database(path.join(ASSETS_DIR, "dictionary.db"), { readonly: true });
+const rows = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(dictionary));
+dictionary.close();
 const next = nextExtendedVersion(EXTENDED, manifest.extended?.version);
 const db = new Database(EXTENDED, { fileMustExist: true });
 const changes = db.transaction(() => {

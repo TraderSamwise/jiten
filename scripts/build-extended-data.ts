@@ -17,7 +17,12 @@ import Database from "better-sqlite3";
 import WordNet from "node-wordnet";
 import wordnetDb from "wordnet-db";
 import { downloadFile, CACHE_DIR, ASSETS_DIR } from "./lib/download";
-import { COUNTER_CSV_PATH, insertCounterReadings, readCounterCsv } from "./lib/counter-readings";
+import {
+  COUNTER_CSV_PATH,
+  insertCounterReadings,
+  readCounterCsv,
+  readCounterMeanings,
+} from "./lib/counter-readings";
 import { nextExtendedVersion, setExtendedVersion } from "./lib/extended-version";
 import { loadNameFrequencies } from "./lib/name-frequency";
 
@@ -335,7 +340,9 @@ async function main() {
     throw new Error(`dict-manifest.json not found at ${MANIFEST_PATH}`);
   }
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
-  const counters = readCounterCsv(COUNTER_CSV_PATH);
+  const dictionary = new Database(DICT_DB_PATH, { readonly: true });
+  const counters = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(dictionary));
+  dictionary.close();
   const version = nextExtendedVersion(EXT_DB_PATH, manifest.extended?.version);
 
   // Remove old files if they exist
