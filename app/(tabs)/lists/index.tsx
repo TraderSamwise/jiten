@@ -43,6 +43,9 @@ import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
 
+/** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
+const MOST_BYTES = 50_000_000;
+
 export default function ListsIndexScreen() {
   const side = useSidePadding("list");
   const rowSide = useSidePadding("list", "px-4");
@@ -253,6 +256,11 @@ export default function ListsIndexScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const asset = result.assets[0];
+      // More than a phone may have memory for, and no list has as much.
+      if ((asset.size ?? 0) > MOST_BYTES)
+        throw new Error(
+          "This file is too large for a list. If it is a backup, restore it in Settings, with Import Data.",
+        );
 
       const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
 

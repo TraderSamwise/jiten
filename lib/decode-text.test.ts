@@ -47,6 +47,15 @@ describe("decodeText", () => {
     if (!/^[築\d]+[円年]/.test(text)) expect(decodeText(as("EUCJP", text))).toBe(text);
   });
 
+  it.each([
+    ["it's\n\0", "utf8"],
+    ["10\nstation\n\0\0", "utf8"],
+    ["お茶、300ml\n\0", "SJIS"],
+    ["弁当300本\n弁当200本\n\x1a", "SJIS"],
+  ] as const)("does not take a text that was filled up at its end for UTF-16: %j", (text, to) => {
+    expect(decodeText(to === "utf8" ? utf8(text) : as(to, text))).toBe(text);
+  });
+
   it("drops a byte order mark", () => {
     expect(decodeText(utf8("\ufeff" + TEXT))).toBe(TEXT);
   });

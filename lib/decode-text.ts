@@ -76,7 +76,8 @@ function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return convert(bytes.subarray(2), "UTF16BE");
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
-  if (CONTROLS.test(utf8)) {
+  // Some old devices fill a file up at its end.
+  if (CONTROLS.test(utf8.replace(/[\0\x1a]+$/, ""))) {
     const utf16 = findUtf16(bytes);
     if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
   }
