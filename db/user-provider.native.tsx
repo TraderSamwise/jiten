@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
-import { getFreeDiskStorageAsync } from "expo-file-system/legacy";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
 import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import { waitForLastAccount } from "./last-account";
+import { hasLittleRoom } from "./little-room";
 import { migrateNative } from "./migrate-native";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
@@ -58,9 +58,6 @@ const makeReady = () => undoHalfReset(tryOnFiles(findHalfReset) ?? []);
 /** Of the recovery screen. A reset closes them, in whatever order they came. */
 const beside = new Set<() => Promise<void>>();
 
-/** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
-const LITTLE_ROOM = 50 * 1024 * 1024;
-
 recovery.phone = {
   async open() {
     await lastClosed;
@@ -99,10 +96,7 @@ recovery.phone = {
     putUserDbAside();
   },
   forget: deletePutAside,
-  async lacksRoom() {
-    const free = await getFreeDiskStorageAsync().catch(() => null);
-    return typeof free === "number" && free < LITTLE_ROOM;
-  },
+  lacksRoom: hasLittleRoom,
 };
 
 export function UserDatabaseProvider({

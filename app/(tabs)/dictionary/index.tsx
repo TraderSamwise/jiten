@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, SectionList, ActivityIndicator, ScrollView } from "react-native";
-import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { Button } from "@/components/ui/button";
@@ -8,11 +7,13 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
 import { useSmallDictionary } from "@/hooks/useSmallDictionary";
+import { useStartAtTop } from "@/hooks/useStartAtTop";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { KanjiCard } from "@/components/KanjiCard";
 import { NameCard } from "@/components/NameCard";
+import { ResultList } from "@/components/ResultList";
 import { CounterCard } from "@/components/CounterCard";
 import { DataNotReady } from "@/components/DataNotReady";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
@@ -37,8 +38,8 @@ import { useSidePadding } from "@/lib/use-container-width";
 
 interface Section {
   title: string;
-  type: "words" | "definitions";
-  data: (DictEntry | GlossGroup)[];
+  type: "words" | "definitions" | "names";
+  data: (DictEntry | GlossGroup | NameEntry)[];
 }
 
 const isSingleKanji = (input: string) => [...input].length === 1 && isKanji(input);
@@ -215,7 +216,8 @@ function RadicalSearchView() {
         </View>
       )}
 
-      <FlashList
+      <ResultList
+        search={selectedRadicals.join("")}
         data={kanjiResults}
         keyExtractor={(item) => item.literal}
         renderItem={({ item }) => <KanjiCard kanji={item} />}
@@ -264,6 +266,11 @@ export default function SearchScreen() {
   const { attempt, begin, fail, failed } = useSearchFailure();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
+  const lastNameQuery = useRef("");
+  const wordList = useRef<SectionList<Section["data"][number], Section>>(null);
+  useStartAtTop(query.trim(), results, () =>
+    wordList.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false }),
+  );
   /** For a search that the field, the mode or the dictionary has moved on from. */
   const dropSearch = useCallback(() => {
     searchGenRef.current++;
@@ -302,7 +309,8 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb);
+        const isWanted = () => gen === searchGenRef.current;
+        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb, isWanted);
         if (gen !== searchGenRef.current) return;
         setResults(searchResults);
       } catch (err) {
@@ -377,11 +385,15 @@ export default function SearchScreen() {
       return;
     }
 
+    // A tap on another group is not followed by more letters.
+    const delay = query === lastNameQuery.current ? 0 : 200;
+    lastNameQuery.current = query;
     const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchNames(extendedDb, trimmed, 30, nameFilter);
+        const isWanted = () => gen === searchGenRef.current;
+        const results = await searchNames(extendedDb, trimmed, 30, nameFilter, isWanted);
         if (gen !== searchGenRef.current) return;
         setNameResults(results);
       } catch (err) {
@@ -389,7 +401,7 @@ export default function SearchScreen() {
         fail(err);
         setNameResults([]);
       }
-    }, 200);
+    }, delay);
 
     return dropSearch;
   }, [extendedDb, isReady, query, searchMode, nameFilter, attempt, begin, fail]);
@@ -431,6 +443,8 @@ export default function SearchScreen() {
       s.push({ title: "Definitions", type: "definitions", data: groups });
     } else if (results.japanese.length > 0) {
       s.push({ title: "Words", type: "words", data: results.japanese });
+    } else if (results.firstName) {
+      s.push({ title: "Names", type: "names", data: [results.firstName] });
     }
     return s;
   }, [results, searchMode]);
@@ -461,10 +475,11 @@ export default function SearchScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {
+    ({ item, section }: { item: Section["data"][number]; section: Section }) => {
       if (section.type === "definitions") {
         return <GlossGroupCard group={item as GlossGroup} />;
       }
+      if (section.type === "names") return <NameCard name={item as NameEntry} />;
       return <EntryCard entry={item as DictEntry} />;
     },
     [],
@@ -510,7 +525,8 @@ export default function SearchScreen() {
           </View>
         )}
 
-        <FlashList
+        <ResultList
+          search={query.trim()}
           data={kanjiResults}
           keyExtractor={(item) => item.literal}
           renderItem={({ item }) => <KanjiCard kanji={item} />}
@@ -583,7 +599,8 @@ export default function SearchScreen() {
           ))}
         </View>
 
-        <FlashList
+        <ResultList
+          search={`${nameFilter} ${query.trim()}`}
           data={nameResults}
           keyExtractor={(item) => `${item.id}`}
           renderItem={({ item }) => <NameCard name={item} />}
@@ -627,7 +644,8 @@ export default function SearchScreen() {
           </View>
         )}
 
-        <FlashList
+        <ResultList
+          search={query.trim()}
           data={counterResults}
           keyExtractor={(item) => `${item.counterId}`}
           renderItem={({ item }) => <CounterCard counter={item} />}
@@ -664,13 +682,14 @@ export default function SearchScreen() {
       )}
 
       <SectionList
+        ref={wordList}
         sections={sections}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
         keyboardShouldPersistTaps="always"
         keyExtractor={(item, index) => {
           if ("gloss" in item) return `gloss-${item.gloss}-${index}`;
-          return `${(item as DictEntry).id}-${index}`;
+          return `${item.id}-${index}`;
         }}
         contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         stickySectionHeadersEnabled={false}

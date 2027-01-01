@@ -48,7 +48,7 @@ describe("what the page reports about its slice", () => {
       { type: "scroll", sliceId: 1, charOffset: 100, isLastPage: false, loadedEndChar: 110 },
     ]);
     expect(reports("pageRendered")).toEqual([
-      { type: "pageRendered", sliceId: 1, lastCharOffset: 109, localPage: 1 },
+      { type: "pageRendered", sliceId: 1, lastCharOffset: 109, localPage: 1, pagesAhead: 0 },
     ]);
   });
 

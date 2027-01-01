@@ -16,7 +16,7 @@ import {
   hasInstalledAudioDb,
   isDictFull,
   setDictFull,
-  clearDictFull,
+  noteSmallVersion,
   fetchManifest,
   downloadDictionary,
   downloadUpdate,
@@ -49,8 +49,9 @@ import {
   type PartManifest,
 } from "./dict-download";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
-import { runClientDictMigrations } from "./dict-client-migrations";
-import { classifyOpenError } from "./db-errors";
+import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
+import { classifyOpenError, isStorageFullError } from "./db-errors";
+import { hasLittleRoom } from "./little-room";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
 import { knowErrorsOf } from "./dictionary-errors";
@@ -84,7 +85,8 @@ import type { AudioPacks } from "@/lib/audio-packs";
 import { recordingsInFile, recordingsInPacks, type Recordings } from "@/lib/recordings";
 import { RefusedError } from "@/lib/ask-again";
 import { alert } from "@/lib/confirm";
-import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { captureException } from "@/lib/sentry";
+import { isOnWifi } from "@/lib/wifi";
 import { isFeatureOn, useFeature } from "@/stores/flags";
 
 function isOpfsLockError(err: unknown): boolean {
@@ -171,6 +173,21 @@ const OPEN_ENDED_POLL_MS = 50;
 const NOT_REACHED =
   "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
+const reportInit = (err: unknown) =>
+  captureException(err, { tags: { type: "database", source: "dictionary_init" } });
+
+/** For the start page of a phone. Retry offers the download if there is a connection. */
+async function doesNotOpen(cause: unknown): Promise<Error> {
+  const isFull = isStorageFullError(cause) || (await hasLittleRoom());
+  const advice = isFull
+    ? "There is no storage left on this device. Free up some space, then come back to Jiten."
+    : "Connect to the internet, then tap Retry to download it again.";
+  return new Error(
+    `The dictionary does not open. ${advice} Your lists and books are not affected.`,
+    { cause },
+  );
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface DictOpen {
@@ -188,24 +205,63 @@ export function useDictDb() {
 }
 
 /**
+ * The full dictionary is there, and did not open when it was last tried. It is fetched anew then,
+ * but stays until that one is there: it may well open at the next start.
+ */
+let didFullFail = false;
+const hasFull = async () => !didFullFail && (await isDictFull());
+
+const CANNOT_READ = /disk I\/O error|database or disk is full|unable to open database file/i;
+
+/**
+ * Opening alone reads nothing. A phone without any room fails at the first read, as SQLite then
+ * makes a file beside this one. Damage is told by whoever asks for what is damaged.
+ */
+async function openReadable(filename: string): Promise<SQLite.SQLiteDatabase> {
+  const db = await openDbFile(filename);
+  const read = () => db.getFirstAsync("SELECT 1 FROM sqlite_master LIMIT 1");
+  // Twice, as an error that passes must not cost anybody a good dictionary.
+  await read()
+    .catch(read)
+    .catch((err) => {
+      if (!CANNOT_READ.test(String(err))) return;
+      discard(db);
+      throw err;
+    });
+  return db;
+}
+
+/**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
  * file (dictionary-full.db) vs the mini (dictionary.db). `onlyFull` is for a full one that is
  * open already: the mini one in its place would have fewer words.
  */
 async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS !== "web") {
-    const full = await isDictFull();
-    if (full) {
+    let fullError: unknown;
+    if (await isDictFull()) {
       try {
-        return await openDbFile("dictionary-full.db");
+        const full = await openReadable("dictionary-full.db");
+        // The version on record can be that of the small one, if that was opened in its place.
+        await runClientDictMigrations(full, DICT_BASE_VERSION, DICT_VERSION);
+        didFullFail = false;
+        return full;
       } catch (err) {
         if (onlyFull) throw err;
-        // Full DB missing or corrupt — clear flag and fall back to mini
         console.warn("[DB] Full DB open failed, falling back to mini:", err);
-        await clearDictFull();
+        reportInit(err);
+        didFullFail = true;
+        fullError = err;
       }
     }
-    const mini = await openDbFile("dictionary.db");
+    const mini = await openReadable("dictionary.db").catch(async (err) => {
+      throw await doesNotOpen(err);
+    });
+    // The version on record is that of a full one that is there, so it does not tell of this one's.
+    if (((await readFileVersion(mini)) ?? DICT_BASE_VERSION) < DICT_BASE_VERSION) {
+      discard(mini);
+      throw await doesNotOpen(fullError);
+    }
     // What changed while a full one was in use, which has been lost since, passed it by.
     await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
     return mini;
@@ -218,6 +274,9 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
 
 /** What the dictionary on this device needs before this version can open it. */
 async function neededAtStart() {
+  await noteSmallVersion().catch((err) =>
+    console.warn("[DB] Could not ask the small dictionary for its version:", err),
+  );
   const installed = await getStoredDictVersion();
   const action = (await isDictReady())
     ? ({ type: "none" } as const)
@@ -258,8 +317,12 @@ const OPTIONAL_FILES: Record<
     isWanted: () => isFeatureOn("rtk"),
   },
   audio: { label: "Audio", isInstalled: hasInstalledAudioDb, open: openAudioDb },
-  strokes: { label: "Stroke data", isInstalled: hasInstalledStrokesDb, open: openStrokesDb },
-  extended: { label: "Extended data", isInstalled: hasInstalledExtendedDb, open: openExtendedDb },
+  strokes: { label: "Stroke order", isInstalled: hasInstalledStrokesDb, open: openStrokesDb },
+  extended: {
+    label: "Names and counters",
+    isInstalled: hasInstalledExtendedDb,
+    open: openExtendedDb,
+  },
 };
 
 /** The files with a version of their own in the manifest. */
@@ -272,19 +335,6 @@ const PARTS = {
     setVersion: setExtendedVersion,
   },
 };
-
-/** Or in a browser: large background downloads are not for mobile data. */
-async function isOnWifi(): Promise<boolean> {
-  if (Platform.OS === "web" || !isNativeModuleAvailable("ExpoNetwork")) return true;
-  try {
-    const Network = require("expo-network");
-    const state = await Network.getNetworkStateAsync();
-    return state.type === Network.NetworkStateType.WIFI;
-  } catch {
-    // Module check passed but call failed — assume WiFi
-    return true;
-  }
-}
 
 const PENDING_COURSE: BackgroundDownloadItem = {
   key: "course",
@@ -307,7 +357,7 @@ async function missingFiles(): Promise<BackgroundDownloadItem[]> {
       (there) => !there,
       () => false,
     );
-  const missing = (await isMissing(isDictFull())) ? [PENDING_FULL_DICT] : [];
+  const missing = (await isMissing(hasFull())) ? [PENDING_FULL_DICT] : [];
   for (const file of ["audio", "strokes", "extended"] as const) {
     // A page can have them in packs.
     if (file === "audio" && !(await isMissing(knownAudioPacks().then(Boolean)))) continue;
@@ -482,7 +532,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const plannedItems: BackgroundDownloadItem[] = [];
       // Full dict upgrade (highest priority — unlocks all entries)
       // If that cannot be known, `takeFull()` looks again, and tells of it.
-      const isFull = await isDictFull().catch(() => false);
+      const isFull = await hasFull().catch(() => false);
       if (!isFull && m?.url) plannedItems.push(PENDING_FULL_DICT);
       // Then existing items — audio, strokes, extended
       if (m?.audioUrl && !hasPacks) {
@@ -561,8 +611,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           let openedMini = dictOpenRef.current;
           try {
             // It can have come beside an earlier run since this one looked.
-            if (await isDictFull())
-              return updateBgItem("full-dict", { state: "ready", progress: 1 });
+            if (await hasFull()) return updateBgItem("full-dict", { state: "ready", progress: 1 });
             await fetchFile("full-dict", (onProgress) =>
               downloadFullDictionary(
                 m,
@@ -574,6 +623,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
             // Mark as full before opening so openDictDb() picks the right file
             await setDictFull();
+            didFullFail = false;
           } finally {
             isReplacingDict.current = false;
           }
@@ -613,7 +663,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       takeFullNow.current = async () => {
         // The run may have begun on another network.
         const onWifi = await isOnWifi();
-        if (isReplacingDict.current || (await isDictFull().catch(() => false))) return;
+        if (isReplacingDict.current || (await hasFull().catch(() => false))) return;
         if (!onWifi && !isFullAskedFor.current)
           return updateBgItem("full-dict", { state: "deferred", progress: 0 });
         await takeFull();
@@ -724,7 +774,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         isCourseWanted() &&
         !!m?.course &&
         !(await isCourseReady(m.course.version));
-      return failed || lacksCourse || (!!m?.url && !(await isDictFull()));
+      return failed || lacksCourse || (!!m?.url && !(await hasFull()));
     },
     [ensureOptionalDb, inCourseTurn, openClaimedDict, openedOldDict, updateBgItem],
   );
@@ -827,7 +877,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** What is published, or undefined if that is not to be had now: the next return asks again. */
   const askForManifest = useCallback(
     () =>
-      fetchManifest().catch(async (e) => {
+      fetchManifest().catch((e) => {
         // Silently, this would leave the app without its background tiers. Name the
         // usual dev cause loudly so this isn't rediscovered from scratch (see README
         // "Dev Server": web dev needs `yarn serve:dev` on :3001).
@@ -836,20 +886,23 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             "On web dev this usually means `yarn serve:dev` (localhost:3001) isn't running.",
           e,
         );
-        // Else the course would be on its way for ever, and nothing would say why the others are not.
-        const missing = await missingFiles();
-        // A later request has brought it, and its run says what becomes of each file.
-        if (manifestForBg.current) return undefined;
-        setBackgroundStatus((prev) => [
-          ...prev.map((item) =>
-            item === PENDING_COURSE ? { ...item, state: "error" as const } : item,
-          ),
-          ...missing.filter(({ key }) => !prev.some((item) => item.key === key)),
-        ]);
         return undefined;
       }),
     [],
   );
+
+  /** Else the course would be on its way for ever, and nothing would say why the others are not. */
+  const tellOfMissing = useCallback(async () => {
+    const missing = await missingFiles();
+    // A later request has brought the manifest, and its run says what becomes of each file.
+    if (manifestForBg.current) return;
+    setBackgroundStatus((prev) => [
+      ...prev.map((item) =>
+        item === PENDING_COURSE ? { ...item, state: "error" as const } : item,
+      ),
+      ...missing.filter(({ key }) => !prev.some((item) => item.key === key)),
+    ]);
+  }, []);
 
   /** Starts the background downloads, and offers an update beside the open dictionary. */
   const receiveManifest = useCallback(
@@ -944,7 +997,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // bounds". Re-applying the in-memory-safe migrations is milliseconds
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
-          if (Platform.OS !== "web") await setLocalVersion(finalVersion);
+          if (Platform.OS !== "web")
+            await setLocalVersion(finalVersion).catch((err) =>
+              // On a full phone. The dictionary is open, and the next start goes by the file itself.
+              console.warn("[DB] Could not note the version of the dictionary:", err),
+            );
           if (lostClaim()) return discard(db);
         }
 
@@ -962,6 +1019,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Deferred — SyncProvider calls triggerBackgroundDownloads() after sync
       const m = (await published) ?? manifestForBg.current;
       if (m) await receiveManifest(m);
+      // Only now, as the full dictionary can be there and not open.
+      else await tellOfMissing();
     } catch (err) {
       if (lostClaim() || err instanceof DatabaseElsewhereError) return;
       if (dictDbRef.current || (dictOpenRef.current && !opening)) {
@@ -993,12 +1052,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      console.error("[DB] Init error:", err);
+      console.error("[DB] Init error:", err, (err as Partial<Error> | null)?.cause ?? "");
+      // In a browser the others mean that another tab has it.
+      if (Platform.OS !== "web" || kind === "fatal") reportInit(err);
       setIsReady(true);
       setDownloadStatus({
         state: "error",
         message:
-          kind === "lock" || kind === "io"
+          Platform.OS === "web" && (kind === "lock" || kind === "io")
             ? "opfs-lock"
             : err instanceof Error
               ? err.message
@@ -1017,6 +1078,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     openClaimedDict,
     receiveManifest,
     releaseDictOpen,
+    tellOfMissing,
   ]);
 
   /** True if an edit was refused while another window had the databases. */
@@ -1061,8 +1123,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const askAgainForManifest = useCallback(async () => {
     if (manifestForBg.current || !(dictDbRef.current || isDictOpening())) return;
     const m = await askForManifest();
-    if (m) await receiveManifest(m);
-  }, [askForManifest, isDictOpening, receiveManifest]);
+    await (m ? receiveManifest(m) : tellOfMissing());
+  }, [askForManifest, isDictOpening, receiveManifest, tellOfMissing]);
 
   const retryDownloadsNow = useCallback(() => {
     askAgainForManifest();
@@ -1189,7 +1251,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         isReplacingDict.current = "update";
         // Who has one open does not wait for the small one, which would take its place.
         const isUpdate = dictDbRef.current !== null;
-        const coming = (isUpdate ? downloadUpdate : downloadDictionary)(
+        const fetchUpdate: typeof downloadUpdate = async (...args) => {
+          // One begun before the app was drawn anew may have brought it since it was offered.
+          if (await checkForUpdate(m)) await downloadUpdate(...args);
+          didFullFail = false;
+        };
+        const coming = (isUpdate ? fetchUpdate : downloadDictionary)(
           m,
           (progress) => setDownloadStatus({ state: "downloading", progress }),
           async (status) => {

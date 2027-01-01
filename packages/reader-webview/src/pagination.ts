@@ -43,6 +43,8 @@ function layOutIfDue(): void {
 
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
+  // Another width is another page, and no answer to the press.
+  state.turnAwaited = null;
   const turned = cancelPageAnimation();
   resetPageShift();
   if (state.canonicalCharOffset < 0) {
@@ -449,12 +451,13 @@ function updatePageInfo(): void {
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
   state.pageNumEl!.setAttribute("aria-label", pct + "%, go to another place");
-  // At the end of the book it can be pressed, and says so.
+  // At the end of the book it can be pressed, and says so. So it can where more text is to come, as a
+  // press asks for that again if it failed.
   const isEnd = isAtEndOfBook();
-  state.btnNext!.disabled = isAtLastOffset() && !isEnd;
+  state.btnNext!.disabled = !state.paginated && isAtLastOffset();
   if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
   else state.btnNext!.removeAttribute("aria-disabled");
-  state.btnPrev!.disabled = state.currentPage <= 1;
+  state.btnPrev!.disabled = state.currentPage <= 1 && state.sliceCharOffset <= 0;
 }
 
 function lastOffset(): number {
@@ -465,8 +468,8 @@ function isAtLastOffset(): boolean {
   return -state.pageEl!.scrollLeft >= lastOffset() - 1;
 }
 
-const isAtEndOfBook = () =>
-  state.paginated && isAtLastOffset() && state.loadedEndChar >= state.totalChars;
+const isBookLoaded = () => state.loadedEndChar >= state.totalChars;
+const isAtEndOfBook = () => state.paginated && isAtLastOffset() && isBookLoaded();
 
 /** Whether nothing of the content is still to come. The padding after it is not content. */
 function isEndShown(): boolean {
@@ -487,6 +490,8 @@ function reportPageRendered(): void {
         ? state.loadedEndChar - 1
         : Math.min(state.sliceCharOffset + lastChar, state.loadedEndChar - 1),
       localPage: state.currentPage,
+      pagesAhead: state.totalPages - state.currentPage,
+      turnAwaited: state.turnAwaited ?? undefined,
     });
   }
   setTimeout(letGoOfReadPages);
@@ -625,12 +630,51 @@ export function nextPage(): void {
   layOutIfDue();
   // No turn, so the place stays the one that is saved. A page that is moving has yet to get there.
   const isStill = animTimer === null && state.shiftOffset === 0;
+  const goal = animTimer === null ? -state.pageEl!.scrollLeft : animTargetScroll;
+  const isAtEdge =
+    state.paginated && state.shiftOffset === 0 && goal >= lastOffset() - 1 && !isBookLoaded();
   if (isStill && isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
+  else if (isAtEdge) awaitTurn("next");
   else turnForward();
+}
+
+/** The report has RN send the text behind the page, also if that failed before. */
+function awaitTurn(way: "next" | "previous"): void {
+  state.turnAwaited = way;
+  // At its end a turn that is under way reports.
+  if (animTimer === null) reportPageRendered();
+}
+
+/**
+ * Adds text that a press may have waited for. Then the page turns, once for any number of presses. Where
+ * it was not full it turns less far, to the text that is new, or some of that would be passed over unread.
+ */
+export function addBehindPage(way: "next" | "previous", add: () => void): void {
+  // A swipe that is under way turns the page itself.
+  const turns = state.turnAwaited === way && state.dragMode === "idle";
+  if (state.turnAwaited === way) state.turnAwaited = null;
+  if (turns) cancelPageAnimation();
+  const cW = state.columnWidth;
+  const textWidth = () => linesWidth() - beginPadding();
+  const pageStart = () => -state.pageEl!.scrollLeft - beginPadding();
+  const width = textWidth();
+  const blank = way === "next" ? pageStart() + cW - width : -pageStart();
+  const unused = blank < getLineW() ? 0 : blank;
+  add();
+  if (!turns) return;
+  const from = pageStart();
+  const to = Math.max(0, way === "next" ? from + cW - unused : from + unused - cW);
+  state.turnsSinceStart += way === "next" ? 1 : -1;
+  state.canonicalCharOffset = -1;
+  padBeginToGrid(to);
+  state.pageEl!.scrollLeft = -(from + beginPadding());
+  fitPagesToContent();
+  scrollToOffset(to + beginPadding());
 }
 
 function turnForward(): void {
   state.turnsSinceStart++;
+  state.turnAwaited = null;
   layOutIfDue();
   cancelPageAnimation();
   resetPageShift();
@@ -642,8 +686,13 @@ function turnForward(): void {
 }
 
 export function prevPage(): void {
-  state.turnsSinceStart--;
   layOutIfDue();
+  if (state.shiftOffset === 0 && state.currentPage <= 1 && state.sliceCharOffset > 0) {
+    awaitTurn("previous");
+    return;
+  }
+  state.turnsSinceStart--;
+  state.turnAwaited = null;
   cancelPageAnimation();
   resetPageShift();
   state.canonicalCharOffset = -1;
@@ -751,13 +800,13 @@ export function reportScroll(): void {
 }
 
 /**
- * Text can arrive on a page already turned to and not fill it, and no other turn would say that its
- * end is shown: that of the book, or one that more has to come after. A turn to come says so itself.
+ * Text has arrived behind the page. More may be wanted, which no other turn might say, nor that the end
+ * of the book is shown now. A turn to come says both itself.
  */
-export function reportEndArrived(): void {
-  if (animTimer !== null || layoutDue || !isEndShown()) return;
-  if (state.loadedEndChar < state.totalChars) reportPageRendered();
-  else reportScroll();
+export function reportArrival(): void {
+  if (animTimer !== null || layoutDue || !isDisplayed()) return;
+  if (!isBookLoaded()) reportPageRendered();
+  else if (isEndShown()) reportScroll();
 }
 
 // Prepend content for backward navigation.

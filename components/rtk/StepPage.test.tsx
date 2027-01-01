@@ -166,7 +166,7 @@ it("stays where it is after a right answer", async () => {
 it("scrolls the page of a new frame, but not by itself", async () => {
   render(meet);
   await grow();
-  for (const label of ["Edit it", "Generate", "Next frame"])
+  for (const label of ["Edit it", "Generate", "Next kanji"])
     expect(scroller(screen.getByText(label))).not.toBeNull();
   fireEvent.click(screen.getByText("Edit it"));
   await grow();

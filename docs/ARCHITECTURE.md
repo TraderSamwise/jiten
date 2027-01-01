@@ -659,6 +659,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
+| `components/ResultList.tsx`       | List of what a search found                                                |
 
 ## Widths on a tablet
 
@@ -699,6 +700,10 @@ This is especially likely when:
 - Restoring a large number of items from cache (hundreds at once)
 - Programmatically scrolling to a deep offset (`scrollToOffset`)
 - `estimatedItemSize` is missing or inaccurate (forces more dynamic measurement)
+
+### Results of a search start at the top
+
+FlashList keeps the row in place that is on top of the screen when rows come in above it (`maintainVisibleContentPosition`, on by default), on phones and on the web. For the results of another search that is wrong: 大阪 came in above 大坂, unseen, and the list seemed to be the old one. So the lists of kanji, names and counters are a `ResultList`, which switches it off and starts at the top once other results are there. The list of words, a `SectionList`, does the same with `useStartAtTop()`.
 
 ### Rules for FlashList on web
 
@@ -1107,7 +1112,7 @@ On the website Clerk checks that whoever signs up is no bot. The sign-up page ha
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
-`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew. "Sign Out" in Settings goes through `endSession()` (`lib/end-session.ts`), which first asks the sign-in service for a token: without a connection Clerk ends the session on a phone in the app only, and the next start would bring it back. If the server has no such session any more, `signOut()` ends it here.
 
 **An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
 
@@ -1143,7 +1148,8 @@ The server alone names the database: `user-` and the first 128 bits of the SHA-2
 - **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
 - **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
 - **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
-- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 500 or 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **No room at the host.** Its plan has a limit of databases, and of rows read and written in a month. If it refuses a database or a token, or does not answer, the answer is 503 with the code `sync_unavailable`, and [the app asks less and less](#a-cloud-without-room). Once a database was made the server counts them all. From 70 on it tells Sentry, and again at each ten more, and it does when a database is refused, each once a day and process (`server/lib/warn-lead.ts`). Whether that becomes an email is set in Sentry's alert rules. That needs `EXPO_PUBLIC_SENTRY_DSN` on the server too; without it only the log has it. That the month is used up is reported by the app, as an error that begins with `BLOCKED:`.
+- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
 - **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The request that makes a database writes its row only after it has asked Clerk again whether there is such a user. The token waits 0.3 seconds at most to read the row, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
 - **What remains.** An empty database, if the account is deleted while its database is made and the look-up or the delete after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. The row with its size limit, in both of these cases, if every try to delete the row itself fails, if it is written within seconds of the deletion, or if the server has no counters by then. On paid plans the host can restore a deleted database for up to five days.
 
@@ -1507,7 +1513,11 @@ If the server refuses the token in use and no new one can be had, the sync fails
 
 A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
-No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
+No external dependencies (NetInfo). Nothing remembers being offline: each tick finds out for itself.
+
+#### A cloud without room
+
+The server can have no database for an account (`sync_unavailable`), and the database can refuse reads or writes until the month is over (`BLOCKED`, the host's word). Either way the app goes on without the sync and keeps everything, and says "Syncing is not available at the moment" once, at a moment when the app is in view. Settings says it for as long as it lasts. It asks again after a minute, and then waits twice as long each time, up to 6 hours (`db/sync-backoff.ts`). That is kept in `sync_meta`, so that a start of the app or a return to it neither asks sooner nor says it again. Whoever asks for a sync gets a try at once, and the answer. The first sync that gets through sends all that waited, and ends it. `test/cloud-without-room.test.tsx` has a cloud that refuses.
 
 #### Account change detection
 
@@ -1567,6 +1577,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `remote_schema_version`   | Last remote migration confirmed on the server                                                    |
 | `columns_cache`           | Columns both sides have, by table (JSON)                                                         |
 | `sync_paused_until`       | No sync before that, after an account deletion began                                             |
+| `sync_unavailable`        | When to ask [a cloud without room](#a-cloud-without-room) again, and whether that was told       |
 | `refused_rows`            | Versions of rows one side would not take (JSON)                                                  |
 | `losing_pairs`            | Ids to delete with the next push (JSON)                                                          |
 | `data_owner`              | Whose the local data is: `<user id>@<host of Clerk>`                                             |
@@ -1592,6 +1603,9 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
+
+   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update, or the page for one that is too old. A full file that is there and does not open is not given up: the small one opens that time, if it is not too old, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
+
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
 
@@ -2484,7 +2498,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 24 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. That of 參 has two strokes stored twice, and the count of 耂 is that of 老. So do not take the count from the diagrams alone.
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. So do not take the count from the diagrams alone.
 
 #### JLPT levels
 
@@ -2640,7 +2654,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 - **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
   - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
   - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
-- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
+- **Words and kanji come from a named release** of jmdict-simplified, `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`, which the published dictionary is from too. [data/README.md](../data/README.md#regenerating) says how to raise it. The strokes come from a named release of KanjiVG, `KANJIVG_RELEASE` in `scripts/kanji/build-kanji-tables.ts`. It is newer than the one of strokes file 4: a build changes 參, 悠 and 縱 and adds 橅, so that file needs version 5 when it is published.
 
 #### Principle: always patch, never rebuild
 

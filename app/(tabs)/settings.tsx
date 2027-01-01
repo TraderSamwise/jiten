@@ -25,6 +25,8 @@ import {
 } from "@/stores/settings";
 import { getVersionString } from "@/lib/version";
 import { useAccountDeletion, useAuth, useUser } from "@/lib/auth";
+import { endSession } from "@/lib/end-session";
+import { reasonOf } from "@/lib/reason-of";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
 import { getAudioVersion } from "@/db/dict-download";
@@ -67,9 +69,16 @@ interface AccountCardProps {
 }
 
 function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
-  const { isSignedIn, signOut } = useAuth();
+  const { isSignedIn, signOut, getToken } = useAuth();
   const { user } = useUser();
   const router = useRouter();
+  const [isLeaving, setIsLeaving] = useState(false);
+
+  async function leave() {
+    setIsLeaving(true);
+    await endSession({ getToken, signOut }).catch((err) => alert("Not signed out", reasonOf(err)));
+    setIsLeaving(false);
+  }
 
   if (!isSignedIn) {
     return (
@@ -109,10 +118,10 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
       <Button
         variant="outline"
         size="sm"
-        label="Sign Out"
+        label={isLeaving ? "Signing out..." : "Sign Out"}
         // The restore would go on, but nobody would hear how it went.
-        disabled={isImporting}
-        onPress={() => signOut()}
+        disabled={isImporting || isLeaving}
+        onPress={leave}
       />
       {onDelete && (
         <Button
@@ -120,7 +129,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
           size="sm"
           label="Delete Account"
           // The export may be the copy that the user wants to keep.
-          disabled={isImporting || isExporting}
+          disabled={isImporting || isExporting || isLeaving}
           onPress={onDelete}
           className="mt-2"
         />
