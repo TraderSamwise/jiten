@@ -77,7 +77,9 @@ function decode(bytes: Uint8Array): string {
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
   // Some old devices fill a file up at its end.
-  if (CONTROLS.test(utf8.replace(/[\0\x1a]+$/, ""))) {
+  let end = utf8.length;
+  while (end > 0 && "\0\x1a\r\n".includes(utf8[end - 1])) end--;
+  if (CONTROLS.test(utf8.slice(0, end))) {
     const utf16 = findUtf16(bytes);
     if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
   }

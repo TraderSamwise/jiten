@@ -201,6 +201,10 @@ describe("parseListImport", () => {
       '{"version":1,"exportedAt":"2026","tables":{"lists":[]}}',
       '\uFEFF{\n  "version": 1,\n  "tables": {',
       '{"version":2,"exportedAt":"2027","data":{"lists":{"columns":[],"rows":[]}}}',
+      JSON.stringify({
+        version: 1,
+        tables: { books: [{ raw_content: '{"format":"jiten-list-v2"}' }] },
+      }),
     ])("says where a backup belongs, whole or not: %s", (backup) => {
       expect(() => parseListImport(backup)).toThrow(/backup.*Settings/);
     });

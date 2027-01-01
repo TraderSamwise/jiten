@@ -24,6 +24,9 @@ describe("aozoraTitle", () => {
     [["山の駅", "前編", "試験太郎"], "山の駅 前編", "試験太郎"],
     [["山の駅", "第二編", "試験太郎"], "山の駅 第二編", "試験太郎"],
     [["山の駅", "現代語訳", "試験太郎", "見本花子編"], "山の駅 現代語訳", "試験太郎"],
+    [["山の駅", "試験太郎", "見本花子現代語訳"], "山の駅", "試験太郎"],
+    [["山の駅", "完結編", "試験太郎"], "山の駅 完結編", "試験太郎"],
+    [["山の駅", "ある朝の話", "試験千絵"], "山の駅 ある朝の話", "試験千絵"],
     [["山の駅", "試験太郎", "見本花子訳注"], "山の駅", "試験太郎"],
     [["駅《えき》と※［＃「口＋它」、第3水準1-14-88］", "試験太郎"], "駅と咜", "試験太郎"],
   ])("reads the lines before the legend: %j", (lines, title, author) => {
@@ -40,6 +43,7 @@ describe("aozoraTitle", () => {
     ["has no such form", "山の駅\n試験太郎\n\n　戸が開く。\n"],
     ["has lines of dashes between its scenes", `山の駅\n太郎\n${RULE}\n朝\n${RULE}\n夜\n`],
     ["names no author", withLegend("山の駅")],
+    ["has a part and no author", withLegend("山の駅", "前編")],
     ["names only who translated it", withLegend("山の駅", "見本花子訳")],
     ["has a subtitle and no author", withLegend("山の駅", "――ある朝――")],
     ["has other lines of dashes", withLegend("山の駅", "試験太郎").replaceAll(RULE, `${RULE}-`)],
