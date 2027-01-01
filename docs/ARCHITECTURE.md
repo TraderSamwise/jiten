@@ -1511,6 +1511,8 @@ If the server refuses the token in use and no new one can be had, the sync fails
 
 A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
+Until a first sync has got through, somebody who has just signed in sees none of the account's data. So after a failure the first page of each tab says that it is still to come, with a button to try now (`components/FirstSyncNotice.tsx`, `isFirstSyncLate` of the sync provider). That covers a hard sync that cleared the device and could not download. The wait for a new account's database is left out as above.
+
 No external dependencies (NetInfo). Nothing remembers being offline: each tick finds out for itself.
 
 #### A cloud without room

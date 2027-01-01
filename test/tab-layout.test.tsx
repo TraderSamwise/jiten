@@ -25,6 +25,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("@react-navigation/bottom-tabs", () => ({ BottomTabBar: () => " tabs " }));
 vi.mock("@/components/LateLibraryNotice", () => ({ LateLibraryNotice: () => " late " }));
+vi.mock("@/components/FirstSyncNotice", () => ({ FirstSyncNotice: () => " first " }));
 vi.mock("@/components/SignedOutNotice", () => ({ SignedOutNotice: () => " notice " }));
 vi.mock("@/components/SyncButton", () => ({ SyncButton: () => null }));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: () => null }));
@@ -41,9 +42,9 @@ beforeEach(() => void vi.resetModules());
 afterEach(cleanup);
 
 it.each([
-  ["ios", "pages late notice tabs"],
-  ["android", "pages late notice tabs"],
-  ["web", "tabs pages late notice"],
+  ["ios", "pages late first notice tabs"],
+  ["android", "pages late first notice tabs"],
+  ["web", "tabs pages late first notice"],
 ])("is at the bottom, and above the tabs of a phone (%s)", async (OS, order) => {
   h.OS = OS;
   const { default: TabLayout } = await import("@/app/(tabs)/_layout");

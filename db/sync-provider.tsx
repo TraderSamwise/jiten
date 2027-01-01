@@ -95,6 +95,8 @@ interface SyncContextType {
   answering: "sign-out" | "prepare" | null;
   /** The screens have waited for the database longer than any sound one takes to open. */
   isLibraryLate: boolean;
+  /** A sync has failed, and none ever brought this account's data to this device. */
+  isFirstSyncLate: boolean;
 }
 
 interface ReplaceOptions {
@@ -191,6 +193,7 @@ const SyncContext = createContext<SyncContextType>({
   resolveFirstSyncChoice: () => {},
   answering: null,
   isLibraryLate: false,
+  isFirstSyncLate: false,
 });
 
 /**
@@ -305,6 +308,8 @@ export function SyncProvider({
   /** Since the cloud had nothing for the account, until a sync gets through. */
   const backoffRef = useRef<Backoff | null>(null);
   const lastSyncCompletedRef = useRef(0);
+  const hasSyncedRef = useRef(true);
+  const [isFirstSyncLate, setIsFirstSyncLate] = useState(false);
   const [isDirtyState, setIsDirtyState] = useState(false);
   const [isSilentSync, setIsSilentSync] = useState(false);
   // Len-1 sync queue: if a sync is requested while one is in progress, queue it.
@@ -393,6 +398,7 @@ export function SyncProvider({
         return;
       }
       if (cancelled) return;
+      hasSyncedRef.current = !!lastSyncRow;
       const wasDirty = !!dirtyRow;
       if (wasDirty) {
         dirtyRef.current = true;
@@ -624,6 +630,7 @@ export function SyncProvider({
               );
           });
           cleared = true;
+          hasSyncedRef.current = false;
           dirtyRef.current = false;
           setIsDirtyState(false);
           await hydrateUserStores(userDb);
@@ -711,6 +718,7 @@ export function SyncProvider({
         retryRef.current ??= { silent: true, compareNow };
         // Settings says so, and the downloads wait for how the first sync ends.
         setLastError(SYNC_UNAVAILABLE);
+        if (!hasSyncedRef.current) setIsFirstSyncLate(true);
         return { ok: false, error: SYNC_UNAVAILABLE, pulled: 0, pushed: 0 };
       }
 
@@ -772,6 +780,7 @@ export function SyncProvider({
         // Being offline is no news by itself, but it replaces an older reason.
         setLastError((last) => (asked || !offline || last ? error : null));
         setSyncStatus(tell ? "error" : "idle");
+        if (!hasSyncedRef.current && (offline || tell)) setIsFirstSyncLate(true);
         if (isStorageFullError(err)) reportStorageFull(err);
         // The next try takes the banner away, so it must not come at once.
         if (tell && mountedRef.current) resetInterval();
@@ -858,6 +867,8 @@ export function SyncProvider({
           await new Promise((r) => setTimeout(r, 500));
           setSyncStatus("idle");
           failureRef.current = null;
+          hasSyncedRef.current = true;
+          setIsFirstSyncLate(false);
           if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
           backoffRef.current = null;
           setLastError(null);
@@ -979,6 +990,7 @@ export function SyncProvider({
         resolveFirstSyncChoice,
         answering,
         isLibraryLate,
+        isFirstSyncLate,
       }}
     >
       {/* The screens start afresh after the wait, as they do after a sign-in. */}
