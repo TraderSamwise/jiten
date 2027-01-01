@@ -1,6 +1,6 @@
 import { verifyToken } from "@clerk/backend";
 import { TokenVerificationErrorReason } from "@clerk/backend/errors";
-import { decodeJwt } from "@clerk/backend/jwt";
+import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
 
 /** Clerk's reasons that say nothing about the token: its keys could not be loaded. */
 const NOT_THE_TOKEN: unknown[] = [
@@ -62,7 +62,8 @@ export async function verifyClerkToken(token: string): Promise<VerifiedApiUser> 
   const jwtKey = process.env.CLERK_JWT_KEY?.trim();
   if (jwtKey) {
     try {
-      return { userId: (await verifyToken(token, { jwtKey })).sub };
+      // Not `verifyToken()`, which notes the key for each key id that a token names, for good.
+      return { userId: (await verifyJwt(token, { key: jwtKey })).sub };
     } catch (err) {
       const { reason } = err as { reason?: unknown };
       if (!MAYBE_THE_KEY.includes(reason)) throw refusalOf(err, token);

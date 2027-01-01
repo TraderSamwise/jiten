@@ -345,19 +345,31 @@ describe("an account in its first three days", () => {
     );
   });
 
-  it("never has more than the others", async () => {
+  it("never has more than the others, and is not told of more to come then", async () => {
     vi.stubEnv("AI_DAILY_QUOTA", "10");
     clerk.madeAt.new5 = Date.now();
     expect(await left("new5")).toBe(9);
+    await many(9, () => ASK.ai("new5"));
+    expect(await (await ASK.ai("new5")).json()).toMatchObject({ quota: { isNewAccount: false } });
   });
 
-  it("is asked about once, and has the usual limit while Clerk does not answer", async () => {
+  it("is asked about once, also by requests that come together", async () => {
     clerk.lookUps = 0;
-    clerk.madeAt.new6 = Number.NaN;
-    expect(await left("new6")).toBe(99);
     clerk.madeAt.new6 = Date.now();
-    expect(await left("new6")).toBe(28);
     await many(5, () => ASK.ai("new6"));
+    expect(await left("new6")).toBe(24);
+    expect(clerk.lookUps).toBe(1);
+  });
+
+  it("has the usual limit while Clerk does not answer, which is asked again a minute later", async () => {
+    clerk.lookUps = 0;
+    clerk.madeAt.new7 = Number.NaN;
+    expect(await left("new7")).toBe(99);
+    clerk.madeAt.new7 = Date.now();
+    expect(await left("new7")).toBe(98);
+    expect(clerk.lookUps).toBe(1);
+    wait(60);
+    expect(await left("new7")).toBe(27);
     expect(clerk.lookUps).toBe(2);
   });
 });

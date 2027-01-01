@@ -111,6 +111,38 @@ describe("with Clerk's public key in the settings", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  /** Signed with the key of Clerk's list, or with none, and naming the key `kid`. */
+  const named = (kid: string, alg = "RS256", signer = privateKey) => {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = { sub: "user", iat: now - 60, nbf: now - 60, exp: now + 120 };
+    const signed = `${part({ alg, typ: "JWT", kid })}.${part(payload)}`;
+    return `${signed}.${sign("sha256", Buffer.from(signed), signer).toString("base64url")}`;
+  };
+
+  test("no key is noted for what a token says of it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("CLERK_JWT_KEY", pemOf(publicKey));
+    for (let i = 0; i < 5; i++)
+      expect(await check(named(`made-up-${i}`, "none"), noRequest)).toMatchObject({ status: 401 });
+    const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    expect(await check(named("last", "RS256", other), otherKeys)).toMatchObject({ status: 401 });
+    // Clerk names all the keys that it has noted when it does not find one.
+    expect(String(vi.mocked(console.error).mock.calls.at(-1)![1])).not.toContain("made-up");
+  });
+
+  test("a key that Clerk no longer lists is not accepted for long", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("CLERK_JWT_KEY", pemOf(publicKey));
+    const second = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const secondKey = { ...second.publicKey.export({ format: "jwk" }), kid: "second" };
+    const ofSecond = () => named("second", "RS256", second.privateKey);
+    const listed = async () => Response.json({ keys: [secondKey] });
+    expect(await check(ofSecond(), listed)).toBeNull();
+    expect(await check(named("another", "none"), listed)).toMatchObject({ status: 401 });
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(await check(ofSecond(), otherKeys)).toMatchObject({ status: 401 });
+  });
+
   test.each([
     ["is another", () => pemOf(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey)],
     ["is none", () => "not a key"],

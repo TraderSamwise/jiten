@@ -18,7 +18,13 @@ interface Site {
 }
 
 /** What `searchNovels()` in lib/syosetu-api.ts sends, each once. */
-const SEARCH = ["word", "out", "lim", "order", "of"];
+const SEARCH: Record<string, RegExp> = {
+  word: /./s,
+  out: /^json$/,
+  lim: /^\d\d$/,
+  order: /^hyoka$/,
+  of: /^[a-z]+(?:-[a-z]+)*$/,
+};
 
 const SITES: Record<string, Site> = {
   // The list of all books, and their pages (lib/aozora-api.ts).
@@ -32,11 +38,12 @@ const SITES: Record<string, Site> = {
   "syosetu-api": {
     origin: "https://api.syosetu.com",
     takes: (path, query) => {
-      const names = [...new URLSearchParams(query).keys()];
+      const asked = [...new URLSearchParams(query)];
       return (
         path === "/novelapi/api/" &&
-        names.length === new Set(names).size &&
-        names.every((name) => SEARCH.includes(name))
+        new Set(asked.map(([name]) => name)).size === asked.length &&
+        asked.some(([name]) => name === "word") &&
+        asked.every(([name, value]) => Object.hasOwn(SEARCH, name) && SEARCH[name].test(value))
       );
     },
   },

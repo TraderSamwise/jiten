@@ -60,7 +60,7 @@ export interface DailyQuotaResult {
   remaining: number;
   resetAt: number;
   cost: number;
-  /** Whether the limit is the one for a new account, which the app tells. */
+  /** Whether the limit is the lower one of a new account, which the app tells. */
   isNewAccount: boolean;
 }
 
@@ -276,7 +276,12 @@ export async function consumeDailyUserQuota(
   const usual = parseDailyLimit(bucket);
   const limit = isNewAccount ? Math.min(usual, NEW_ACCOUNT_DAILY_LIMIT) : usual;
   const cost = getEndpointCost(endpoint);
-  const quota = { limit, resetAt: getDailyResetEpochSeconds(day), cost, isNewAccount };
+  const quota = {
+    limit,
+    resetAt: getDailyResetEpochSeconds(day),
+    cost,
+    isNewAccount: limit < usual,
+  };
 
   if (!canCount(true)) return { ...quota, remaining: limit - cost };
   if (cost > limit) throw new QuotaExceededError({ ...quota, remaining: limit });
