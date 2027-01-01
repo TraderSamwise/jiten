@@ -66,6 +66,7 @@ import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
 import { alert, confirm } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
 import { tellNotSaved } from "@/lib/not-saved";
 import { useFeature } from "@/stores/flags";
 import { describeMissingText, setBookSaved } from "@/lib/saved-books";
@@ -758,6 +759,12 @@ export default function BookReaderScreen() {
     ],
   );
 
+  const tellPartFailed = useCallback((part: "next" | "previous", err: unknown) => {
+    const what = part === "next" ? "The next part of the book" : "The part before this page";
+    const failure = describeLoadFailure(err, what);
+    if (failure) alert("Page not turned", `${failure}\n\nTurn the page again to retry.`);
+  }, []);
+
   const reader = useJapaneseReader({
     bookId: bookId ?? "",
     bookSource,
@@ -765,6 +772,7 @@ export default function BookReaderScreen() {
     settings: readerSettings,
     settingsActions: readerSettingsActions,
     isDark,
+    onPartFailed: tellPartFailed,
   });
 
   const {

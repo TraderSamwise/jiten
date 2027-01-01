@@ -140,6 +140,11 @@ export interface UseJapaneseReaderOptions {
   isDark: boolean;
   initialLookupMode?: ReaderLookupMode;
   onMissingCapabilityWarning?: (message: string) => void;
+  /**
+   * The text after or before the page could not be rendered, so it does not turn. Each further press
+   * tries again, and is not told of until a part has been there in between.
+   */
+  onPartFailed?: (part: "next" | "previous", error: unknown) => void;
 }
 
 export interface UseJapaneseReaderResult {
@@ -393,6 +398,7 @@ export function useJapaneseReader({
   isDark,
   initialLookupMode = "auto",
   onMissingCapabilityWarning,
+  onPartFailed,
 }: UseJapaneseReaderOptions): UseJapaneseReaderResult {
   const { dictDb, extendedDb = null, bookmarks, furiganaPins } = backend;
   const {
@@ -1149,17 +1155,36 @@ export function useJapaneseReader({
     );
   }, [isDark]);
 
+  const isPartFailureToldRef = useRef(false);
+  const onPartFailedRef = useRef(onPartFailed);
+  useEffect(() => {
+    onPartFailedRef.current = onPartFailed;
+    return () => {
+      // Nobody waits for it in a book that is closed.
+      onPartFailedRef.current = undefined;
+    };
+  }, [onPartFailed]);
+  const tellPartFailed = useCallback((part: "next" | "previous", error: unknown) => {
+    console.error(`[reader] could not render the ${part} part of the book`, error);
+    if (isPartFailureToldRef.current) return;
+    isPartFailureToldRef.current = true;
+    onPartFailedRef.current?.(part, error);
+  }, []);
+
   const newSlice = useCallback(
     ({
       html,
       ...content
-    }: Pick<PageSlice, "startChar" | "endChar" | "hasFurigana"> & { html: string }): PageSlice => ({
-      ...content,
-      pieces: [{ startChar: content.startChar, html }],
-      id: ++lastSliceIdRef.current,
-      backPrefetching: false,
-      nextPrefetching: false,
-    }),
+    }: Pick<PageSlice, "startChar" | "endChar" | "hasFurigana"> & { html: string }): PageSlice => {
+      isPartFailureToldRef.current = false;
+      return {
+        ...content,
+        pieces: [{ startChar: content.startChar, html }],
+        id: ++lastSliceIdRef.current,
+        backPrefetching: false,
+        nextPrefetching: false,
+      };
+    },
     [],
   );
 
@@ -1926,8 +1951,14 @@ export function useJapaneseReader({
               ruleLevels: furiganaRuleLevelsRef.current,
               includeCounters: readerCounterFuriganaRef.current,
               includeNames: readerNameFuriganaRef.current,
-            }).finally(() => (slice.nextPrefetching = false));
+            })
+              .catch((error) => {
+                if (!outdated()) tellPartFailed("next", error);
+                throw error;
+              })
+              .finally(() => (slice.nextPrefetching = false));
             if (outdated()) return;
+            isPartFailureToldRef.current = false;
             slice.endChar = newEnd;
             // The WebView deletes everything after this character before it
             // appends, so the matcher's copy is cut at the same place. Left
@@ -1981,6 +2012,8 @@ export function useJapaneseReader({
               includeNames: readerNameFuriganaRef.current,
             }).catch((error) => {
               slice.backPrefetching = false;
+              // Before the first page that is loaded it is asked for anew with each turn.
+              if (!outdated() && localPage <= 1) tellPartFailed("previous", error);
               throw error;
             });
             // The page may have let go meanwhile of what this goes before.
@@ -1988,6 +2021,7 @@ export function useJapaneseReader({
               slice.backPrefetching = false;
               return;
             }
+            isPartFailureToldRef.current = false;
             slice.pieces.unshift({ startChar, html });
             slice.startChar = startChar;
             readerViewRef.current?.postMessage(

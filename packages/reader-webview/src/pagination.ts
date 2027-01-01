@@ -449,12 +449,13 @@ function updatePageInfo(): void {
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
   state.pageNumEl!.setAttribute("aria-label", pct + "%, go to another place");
-  // At the end of the book it can be pressed, and says so.
+  // At the end of the book it can be pressed, and says so. So it can where more text is to come, as a
+  // press asks for that again if it failed.
   const isEnd = isAtEndOfBook();
-  state.btnNext!.disabled = isAtLastOffset() && !isEnd;
+  state.btnNext!.disabled = !state.paginated && isAtLastOffset();
   if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
   else state.btnNext!.removeAttribute("aria-disabled");
-  state.btnPrev!.disabled = state.currentPage <= 1;
+  state.btnPrev!.disabled = state.currentPage <= 1 && state.sliceCharOffset <= 0;
 }
 
 function lastOffset(): number {

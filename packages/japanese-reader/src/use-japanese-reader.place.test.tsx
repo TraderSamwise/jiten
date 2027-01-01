@@ -27,7 +27,11 @@ import {
 } from "../../../test/vertical-layout";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord } from "./types";
-import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+import {
+  useJapaneseReader,
+  type JapaneseReaderSettings,
+  type UseJapaneseReaderOptions,
+} from "./use-japanese-reader";
 
 const rendering = vi.hoisted(() => ({ fails: false }));
 vi.mock("@tradersamwise/jiten-reader-core", async (importActual) => {
@@ -84,7 +88,12 @@ async function open(
   {
     pageAnimations = false,
     backend = BACKEND,
-  }: { pageAnimations?: boolean; backend?: JapaneseReaderBackend } = {},
+    onPartFailed,
+  }: {
+    pageAnimations?: boolean;
+    backend?: JapaneseReaderBackend;
+    onPartFailed?: UseJapaneseReaderOptions["onPartFailed"];
+  } = {},
 ) {
   const rawContent = row.rawContent ?? MODEL_BOOK;
   const book: ReaderBookRecord = {
@@ -128,6 +137,7 @@ async function open(
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
+        onPartFailed,
       }),
     { initialProps: props },
   );
@@ -1550,7 +1560,9 @@ describe("a novel in pieces, with readings of its own", () => {
     const { state } = await import("../../reader-webview/src/state");
     let arrive = () => {};
     held = new Promise((resolve) => (arrive = resolve));
-    while (!state.btnNext!.disabled) {
+    // Up to the last page that is loaded.
+    for (let last = ""; last !== shownText(); ) {
+      last = shownText();
       reader.next();
       await reader.settle();
     }
@@ -1558,43 +1570,97 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.settle();
     arrive();
     await reader.settle();
-    expect(state.btnNext!.disabled).toBe(false);
+    const filled = shownText();
+    reader.next();
+    await reader.settle();
+    expect(shownText()).not.toBe(filled);
     await reader.close();
   });
 
-  test("is asked for again by the next press, if the dictionary failed as it was rendered", async () => {
-    let isBroken = false;
-    const answer = async () => {
-      if (isBroken) throw new Error("disk I/O error");
-      return [];
-    };
-    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
-    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
-    const reader = await open(
-      { rawContent, source: "import", totalChars: 0 },
-      { backend: { dictDb } },
-    );
-    await act(async () => reader.repaint());
-    await reader.settle();
-    const { state } = await import("../../reader-webview/src/state");
-    const press = async () => {
-      reader.next();
+  describe("whose dictionary fails as a part of it is rendered", () => {
+    async function openWithReadings() {
+      const fault = { error: null as Error | null, held: undefined as Promise<void> | undefined };
+      const answer = async () => {
+        await fault.held;
+        if (fault.error) throw fault.error;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+      const onPartFailed = vi.fn<NonNullable<UseJapaneseReaderOptions["onPartFailed"]>>();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const reader = await open(
+        { rawContent, source: "import", totalChars: 0 },
+        { backend: { dictDb }, onPartFailed },
+      );
+      await act(async () => reader.repaint());
       await reader.settle();
-    };
-    const end = state.loadedEndChar;
-    isBroken = true;
-    for (let pressed = 0; pressed < 10; pressed++) await press();
-    expect(state.loadedEndChar).toBe(end);
-    const last = shownText();
-    isBroken = false;
-    await press();
-    expect(state.loadedEndChar).toBeGreaterThan(end);
-    // The page fills up, and the next one can be turned to.
-    expect(shownText().startsWith(last)).toBe(true);
-    await press();
-    expect(shownText().startsWith(last)).toBe(false);
-    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
-    await reader.close();
+      await reader.jump(50);
+      await reader.settle();
+      const { state } = await import("../../reader-webview/src/state");
+      const press = async (button: "btnNext" | "btnPrev", times = 1) => {
+        for (let pressed = 0; pressed < times; pressed++) {
+          state[button]!.click();
+          await reader.settle();
+        }
+      };
+      const isWhole = () =>
+        kanjiOf(rawContent).includes(kanjiOf(document.getElementById("page")!.textContent!));
+      return { reader, state, fault, onPartFailed, press, isWhole };
+    }
+
+    test("tells so once, and the next press brings what is after the page", async () => {
+      const { reader, state, fault, onPartFailed, press, isWhole } = await openWithReadings();
+      const end = state.loadedEndChar;
+      const error = (fault.error = new Error("disk I/O error"));
+      await press("btnNext", 12);
+      expect(state.loadedEndChar).toBe(end);
+      expect(onPartFailed.mock.calls).toEqual([["next", error]]);
+      const last = shownText();
+      fault.error = null;
+      await press("btnNext");
+      expect(state.loadedEndChar).toBeGreaterThan(end);
+      // The page fills up, and the next one can be turned to.
+      expect(shownText().startsWith(last)).toBe(true);
+      await press("btnNext");
+      expect(shownText().startsWith(last)).toBe(false);
+      expect(isWhole()).toBe(true);
+
+      fault.error = new Error("another");
+      await press("btnNext", 12);
+      expect(onPartFailed.mock.calls.slice(1)).toEqual([["next", fault.error]]);
+      await reader.close();
+    });
+
+    test("tells so once at the first page that is loaded, and the next press brings what is before", async () => {
+      const { reader, state, fault, onPartFailed, press, isWhole } = await openWithReadings();
+      const start = state.sliceCharOffset;
+      fault.error = new Error("disk I/O error");
+      // It has been asked for on the pages before too.
+      while (state.currentPage > 2) await press("btnPrev");
+      expect(onPartFailed).not.toHaveBeenCalled();
+      await press("btnPrev", 5);
+      expect(onPartFailed.mock.calls).toEqual([["previous", fault.error]]);
+      const first = shownText();
+      fault.error = null;
+      await press("btnPrev", 2);
+      expect(state.sliceCharOffset).toBeLessThan(start);
+      expect(shownText()).not.toBe(first);
+      expect(isWhole()).toBe(true);
+      await reader.close();
+    });
+
+    test("tells nobody who has closed the book", async () => {
+      const { reader, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      fault.error = new Error("disk I/O error");
+      await press("btnNext", 12);
+      await reader.close();
+      answer();
+      await reader.think();
+      expect(onPartFailed).not.toHaveBeenCalled();
+    });
   });
 
   describe("lets go of pages that were read long ago", () => {
