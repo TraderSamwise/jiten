@@ -1,16 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter, useSegments } from "expo-router";
-import { Pressable } from "@/components/ui/pressable";
+import { useSegments } from "expo-router";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
-import { useAuth } from "@/lib/auth";
-import { hasHadOwner } from "@/db/data-owner";
-import { useUserDb } from "@/db/user-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
+import { cn } from "@/lib/utils";
 
 const TAB_BAR_HEIGHT = 49;
 
@@ -24,7 +21,6 @@ const STATE_LABELS: Record<string, string> = {
 export function BackgroundDownloadBanner() {
   const { backgroundStatus } = useDatabase();
   const { syncStatus, syncProgress, syncLabel, lastError, isSilentSync } = useSync();
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const segments = useSegments();
 
@@ -45,37 +41,9 @@ export function BackgroundDownloadBanner() {
     return () => clearTimeout(timer);
   }, [syncStatus]);
 
-  // Show "signed out" notice for users whose session expired
-  const { isSignedIn, isLoaded } = useAuth();
-  const userDb = useUserDb();
-  const [showSignedOut, setShowSignedOut] = useState(false);
-  useEffect(() => {
-    if (!isLoaded || isSignedIn || !userDb) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    hasHadOwner(userDb)
-      .then((had) => {
-        if (cancelled || !had) return;
-        setShowSignedOut(true);
-        timer = setTimeout(() => setShowSignedOut(false), 30_000);
-      })
-      .catch((err) => {
-        if (!cancelled) console.warn("[Banner] Could not read the data's owner:", err);
-      });
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [isLoaded, isSignedIn, userDb]);
-  // Dismiss signed-out notice when user signs in or other activity starts
-  if (showSignedOut && (isSignedIn || isSyncing || !!activeItem)) {
-    setShowSignedOut(false);
-  }
-
-  const hasActivity =
-    isWaiting || (isSilentSync ? false : isSyncing) || showError || showSignedOut || !!activeItem;
+  const hasActivity = isWaiting || (isSilentSync ? false : isSyncing) || showError || !!activeItem;
   const targetPercent =
-    isWaiting || showError || showSignedOut
+    isWaiting || showError
       ? 100
       : isSyncing
         ? Math.round(syncProgress * 100)
@@ -138,14 +106,12 @@ export function BackgroundDownloadBanner() {
     ? "Your data opens once the work of the last account is saved. This can take a few seconds."
     : showError
       ? `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
-      : showSignedOut
-        ? "Signed out — Sign in to sync"
-        : isSyncing
-          ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
-          : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
+      : isSyncing
+        ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
+        : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${activeItem!.label}... ${Math.round(activeItem!.progress * 100)}%`;
 
-  const Label = !isWaiting && (showError || showSignedOut) ? AnnouncedText : Text;
-  const barColor = showError ? "bg-destructive" : showSignedOut ? "bg-blue-500" : "bg-primary";
+  const Label = !isWaiting && showError ? AnnouncedText : Text;
+  const barColor = showError ? "bg-destructive" : "bg-primary";
 
   return (
     <View
@@ -161,22 +127,17 @@ export function BackgroundDownloadBanner() {
         <View className={`h-full ${barColor}`} style={{ width: `${displayPercent}%` }} />
       </View>
       <View
-        className={isWeb ? "" : "bg-secondary"}
-        pointerEvents={isWeb && showSignedOut ? "auto" : "none"}
+        className={cn(
+          "flex-row items-start justify-center px-4 pt-1 pb-4",
+          !isWeb && "bg-secondary",
+        )}
+        pointerEvents="none"
       >
-        <Pressable
-          disabled={!(isWeb && showSignedOut)}
-          pressedBy={isWeb && showSignedOut ? undefined : "pointer"}
-          onPress={() => isWeb && showSignedOut && router.push("/sign-in")}
-          className="flex-row items-start justify-center px-4 pt-1 pb-4"
-          style={isWeb && showSignedOut ? { cursor: "pointer" } : undefined}
+        <Label
+          className={`text-xs ${showError ? "text-destructive" : "text-secondary-foreground"}`}
         >
-          <Label
-            className={`text-xs ${showError ? "text-destructive" : showSignedOut ? "text-link" : "text-secondary-foreground"}`}
-          >
-            {label}
-          </Label>
-        </Pressable>
+          {label}
+        </Label>
       </View>
     </View>
   );

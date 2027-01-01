@@ -1041,6 +1041,21 @@ describe("the same account with another cloud", () => {
     expect(await read(phone.db, LISTS[1])).toMatchObject({ place: 1 });
   });
 
+  it("keeps the larger place if a device that is behind was first to restore a lost cloud", async () => {
+    const { phone } = await inStep();
+    const other = await addDevice(NEW);
+    await visitLists(other);
+    await other.sync();
+    await study(phone, N5, 20);
+    await phone.sync();
+    newCloud();
+    // Dated later, and without having heard of the larger place.
+    await study(other, N5, 2);
+    for (const device of [other, phone, other]) await device.sync();
+    expect(inCloud(N5)).toMatchObject({ place: 25 });
+    for (const { db } of [phone, other]) expect(await read(db, N5)).toMatchObject({ place: 25 });
+  });
+
   it("has it again after a deletion of the account that only emptied the cloud", async () => {
     const { phone, words } = await inStep();
     server.exec("DELETE FROM built_in_lists");
