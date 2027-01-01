@@ -408,6 +408,7 @@ async function runOnce(run: Run): Promise<Problems> {
         await engine.deleteList(own, "own"); // It looks like a leftover.
         trace(`${name} deletes the recovered list`);
       }
+      await sync(devices[damaged], true); // also as the settings do
     }
     const device = devices[random(devices.length)];
     const { db } = device;
