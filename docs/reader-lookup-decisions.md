@@ -5583,6 +5583,37 @@ dictionary as 子供 is, so nothing tells the two apart.
 風邪をひいた for 弾く and とった in 年をとった for 撮る. The phrase says how its words are read, and not which they are. It is about 2% of the new marks in
 Tatoeba and 0.8% in the books. So are でない in でないと for 出る and おき in 2日おきに for 沖.
 
+### A word reads the same on every page
+
+2027-01-01. The reader asks for the furigana of all words of a page at once, without those it has from the pages before. In three places what it got
+for a word depended on the others in that question, so a word could change from page to page, and with the pages that were read before:
+
+- **The order of names.** Names are asked for 500 at a time, by kanji and by kana, and the first of equal readings is taken. With より in an earlier
+  part than 寄 the surname より came first, otherwise たかより. The same decided whether 手 or 早 is a surname, and so what stands over the word behind it.
+  Names now have the order of the dictionary, and 依 is やすし and 寄 たかより on every page.
+- **The level of a word.** A word of no JLPT level has the level of its part, 共に in と共に and 嫌 in 嫌に, which settings that show furigana for some
+  levels only go by. That part was looked up in what was asked for with the word. It always stands on the same page, but the reader does not ask again
+  for what it has from an earlier page, and then the word had no level.
+- **A noun before する.** 脱出す is known for 脱出する without its る only if 脱出 was asked for.
+
+Each word of half of Bocchan, of 300 paragraphs of Chinese novels in translation, of 240 of other books and texts, and of 1,500 sentences of Tatoeba
+was read by itself and with its page, with names or counters or both on, 1,430,087 times. **3,137 answers were different: 794 words had another level,
+25 were a surname or not, 10 had another reading, and one was a noun before する or not.** In 989,778 answers of the new code for such a sample none is.
+
+With names and counters on, 13 of 5,219 lines read differently when the same lines were put on other pages, now none. **The readings that one of
+two pages had before, and no page has now:** 寄 より (たかより), 廷 てい (ただす), 施 し and す (えい), 鄒 そう (しゅう), 妖 よう (あや), 溜 ため (たまり), 慕 もと (しのぶ),
+欣 こん (きん), and 祝部 ほう (いわい), the one in brackets being the one that is left. Against the pages in their order that is 9 lines. **Several are
+worse, 廷 in 宋朝廷の and 寄 in 寄らば, and accepted here** (朝廷の is ちょうてい on every page; of 宋朝廷の the page takes 宋朝, and 廷 is left over): nobody was counted with these names, most pages had the reading in brackets already, and the
+first in the dictionary is no better a guess than chance was. Which reading of such a name is the likely one is a question of its own.
+
+Of two names with the same kanji and kana the second is no longer dropped. Among the 15 such pairs that changes 杜甫 only, now a given name and no
+surname, still とほ.
+
+`sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
+the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
+novels, all 20 together 1 % and 5 % longer. A page opened first asks as many queries for as many words as before. One that is read after others
+sends the word dictionary 2 to 9 % more values, the parts above and the entries found for them, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
+
 ### A book's text is escaped where it becomes HTML, and nowhere else
 
 2026-12-28, JTN-38. The model counts a book's characters in its text and the
