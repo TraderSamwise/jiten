@@ -1494,6 +1494,109 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("is sent each piece once, though pages are turned faster than it is rendered", async () => {
+    let wait = 0;
+    const answer = async () => {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    // With readings, which the dictionary is asked for.
+    await act(async () => reader.repaint());
+    await reader.settle();
+    wait = 500;
+    const view = reader.hook.result.current.readerViewRef.current!;
+    const { postMessage } = view;
+    const starts: number[] = [];
+    view.postMessage = (raw: string) => {
+      const { type, replaceFromChar } = JSON.parse(raw);
+      // A late second one would cut off the pieces that came after the first.
+      if (type === "setNextContent") starts.push(replaceFromChar);
+      postMessage(raw);
+    };
+    for (let turned = 0; turned < 60; turned++) {
+      reader.next();
+      await reader.settle();
+      await reader.animate(300);
+      await reader.settle();
+    }
+    expect(starts.length).toBeGreaterThan(5);
+    expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
+    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
+    await reader.close();
+  });
+
+  test("fills the page, though smaller letters were chosen as the next piece was rendered", async () => {
+    let held = Promise.resolve();
+    const answer = async () => {
+      await held;
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    await act(async () => reader.repaint());
+    await reader.settle();
+    await reader.setFontSize(23);
+    await reader.settle();
+    const { state } = await import("../../reader-webview/src/state");
+    let arrive = () => {};
+    held = new Promise((resolve) => (arrive = resolve));
+    while (!state.btnNext!.disabled) {
+      reader.next();
+      await reader.settle();
+    }
+    await reader.setFontSize(6);
+    await reader.settle();
+    arrive();
+    await reader.settle();
+    expect(state.btnNext!.disabled).toBe(false);
+    await reader.close();
+  });
+
+  test("is asked for again by the next press, if the dictionary failed as it was rendered", async () => {
+    let isBroken = false;
+    const answer = async () => {
+      if (isBroken) throw new Error("disk I/O error");
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    await act(async () => reader.repaint());
+    await reader.settle();
+    const { state } = await import("../../reader-webview/src/state");
+    const press = async () => {
+      reader.next();
+      await reader.settle();
+    };
+    const end = state.loadedEndChar;
+    isBroken = true;
+    for (let pressed = 0; pressed < 10; pressed++) await press();
+    expect(state.loadedEndChar).toBe(end);
+    const last = shownText();
+    isBroken = false;
+    await press();
+    expect(state.loadedEndChar).toBeGreaterThan(end);
+    // The page fills up, and the next one can be turned to.
+    expect(shownText().startsWith(last)).toBe(true);
+    await press();
+    expect(shownText().startsWith(last)).toBe(false);
+    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
+    await reader.close();
+  });
+
   describe("lets go of pages that were read long ago", () => {
     /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
     async function read(
