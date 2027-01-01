@@ -157,6 +157,9 @@ export const SESSIONS_ADDED_HERE_KEY = "sessions_added_here";
 /** `sync_meta` key: summaries made here long after their sessions ended, until they are sent. */
 export const SESSIONS_MADE_HERE_KEY = "sessions_made_here";
 
+/** In `app_flags`: the date of the newest answer when `makeMissingSummaries()` was last done. */
+export const SUMMARIES_MADE_KEY = "summaries_made_until";
+
 /** On the server the date itself, and on a device the one it has last carried out. */
 export const SESSIONS_CLEARED_UNTIL_KEY = "sessions_cleared_until";
 
@@ -198,7 +201,8 @@ const onlyHere = () => ({
   lists: "id LIKE 'default-%' AND deleted_at IS NULL",
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
-  app_flags: `key = '${REPAIR_FLAG}'`,
+  // Without the latter all summaries would be made anew before the cloud's are here again.
+  app_flags: `key IN ('${REPAIR_FLAG}', '${SUMMARIES_MADE_KEY}')`,
   sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}', '${SETTINGS_HAD_KEY}')
     OR key LIKE '${KNOWN_VERSIONS}%' OR key LIKE '${VERSIONS_KEPT}%'`,
 });

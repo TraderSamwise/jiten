@@ -273,7 +273,8 @@ async function fetchColumns(
 ): Promise<void> {
   const { name, pk, timestampCol: at } = table;
   // Of a card that was only moved to another list, the pull takes just the list.
-  const same = isMutable(table) ? `IN (${at}, ${MOVED_VERSION})` : `= ${at}`;
+  // A session never changes, and its date is put together by each side for itself.
+  const same = isMutable(table) ? `IN (${at}, ${MOVED_VERSION})` : "IS NOT NULL";
   // In pages, because the server limits the size of an answer.
   let after = "";
   for (;;) {

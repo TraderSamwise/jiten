@@ -1,7 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
-import { SUMMARIES_MADE_KEY } from "@/db/missing-summaries";
+import { SUMMARIES_MADE_KEY } from "@/db/sync-helpers";
 import { dateNewSizes } from "@/db/letter-sizes";
 import { takeNothingAsSent } from "@/db/sync-helpers";
 import { NotStoredError, writeForSure } from "@/db/sync-local";

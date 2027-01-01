@@ -21,6 +21,7 @@ import {
   getStreakDaysElsewhere,
   IS_HELPED,
   isReplaced,
+  sumOfDays,
 } from "./session-days";
 import { measureStreakWithOld, type StreakInfo } from "./streak";
 
@@ -259,10 +260,10 @@ export async function getRecentSessions(
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
   const answers = answersOf(listId);
-  const sessions = await userDb.getAllAsync<SessionSummary>(
+  const sessions = await userDb.getAllAsync<SessionSummary & { days: string | null }>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
-            correct_count as correctCount
+            correct_count as correctCount, days
      FROM practice_sessions WHERE ${answers.clause} AND NOT ${isReplaced()}
      ORDER BY started_at DESC LIMIT ?`,
     [...answers.args, limit],
@@ -279,8 +280,18 @@ export async function getRecentSessions(
   );
   const answersIn = new Map(rows.map((row) => [row.sessionId, row]));
   const none = { reviews: 0, correct: 0, helped: 0 };
-  return sessions.map((session) => {
+  return sessions.map(({ days, ...session }) => {
     const { reviews, correct, helped } = answersIn.get(session.sessionId) ?? none;
+    // One that went on after its summary has another, whose own numbers are only of the rest.
+    const all = sumOfDays(days);
+    if (all) {
+      const counted = {
+        ...session,
+        totalItems: all.answers - all.helped,
+        correctCount: all.correct,
+      };
+      return { ...counted, durationMs: timeOf(counted, all.answers) };
+    }
     return {
       ...session,
       ...(helped > 0 && { totalItems: reviews - helped, correctCount: correct }),

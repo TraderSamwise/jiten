@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle } from "@/db/drizzle";
 import { makeMissingSummaries } from "@/db/missing-summaries";
-import { deleteSelectedData, UNSENT_QUEUED_KEY } from "@/db/sync-helpers";
+import { deleteSelectedData, resetLocalUserData, UNSENT_QUEUED_KEY } from "@/db/sync-helpers";
 import { hasUnsentChanges } from "@/db/unsent-changes";
 import type { WrappedUserDb } from "@/db/user-db";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
@@ -250,7 +250,14 @@ it("is made anew if the session went on, and the app was ended once more", async
   for (const list of [undefined, "l"])
     expect(await shown(b.db, list)).toEqual(await shown(a.db, list));
   expect((await shown(b.db)).calendar.map(({ reviews }) => reviews)).toEqual([2, 2, 1, 1]);
-  expect(await getRecentSessions(b.db, null, 5)).toHaveLength(2);
+  // With all answers of the session, and not only those since the summary before.
+  const numbers = (await getRecentSessions(b.db, null, 5)).map((session) => [
+    ...[session.sessionId, session.totalItems, session.correctCount],
+  ]);
+  expect(numbers.sort()).toEqual([
+    [cut, 3, 2],
+    [left, 3, 2],
+  ]);
   const all = await count(a, "practice_sessions");
   await a.db.runAsync("DELETE FROM app_flags");
   await makeMissingSummaries(a.db);
@@ -338,4 +345,86 @@ it("is not counted twice when a backup brings the answers afterwards", async () 
     expect(await shown(phone.db)).toEqual(before);
     expect(await count(phone, "practice_sessions")).toBe(2);
   }
+});
+
+it("has the sessions of after a start at which the clock was ahead", async () => {
+  const a = await addPhone();
+  await study(a, "r", { isCut: true });
+  const real = Date.now();
+  vi.setSystemTime(real + 30 * DAY);
+  await study(a, "r", { isCut: true });
+  await makeMissingSummaries(a.db);
+  vi.setSystemTime(real);
+  for (let day = 0; day < 40; day++) {
+    nextDay();
+    await study(a, "r", { isCut: true });
+    await makeMissingSummaries(a.db);
+  }
+  expect(await count(a, "practice_sessions")).toBe(42);
+});
+
+it("shows a day of the calendar also if the session went on for days", async () => {
+  const [a, b] = [await addPhone(), await addPhone()];
+  const first = new Date().toISOString().slice(0, 10);
+  await study(a, `r r 7200 r`, { isCut: true }); // five days later
+  await makeMissingSummaries(a.db);
+  await a.sync();
+  await b.sync();
+  const { calendar } = await shown(b.db);
+  expect(calendar.map(({ reviews }) => reviews)).toEqual([2, 1]);
+  const [session] = await getDaySessionsWithEvents(b.db, first, null, RESET);
+  expect(session).toMatchObject({ totalItems: 2, isElsewhere: true });
+});
+
+it("leaves out what it cannot read, and shows the rest", async () => {
+  const a = await addPhone();
+  const now = Math.floor(Date.now() / 1000);
+  const odd = [
+    ...["[", "[]", "null", "{}", "5", '["abc"]', '[["a","b","c"]]', "[[0,1e99,1e99,1,1,0,0]]"],
+    ...[`[[0,-5,${now},1,1,0,0]]`, `[["x",${now},${now},"y",null,{},[]]]`],
+  ];
+  const insert = (id: string, days: string | null) =>
+    a.db.runAsync(
+      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+         duration_ms, total_items, correct_count, days) VALUES (?, ?, 'l', 'flashcard', ?, 0, 1, 1, ?)`,
+      [id, id, new Date().toISOString(), days],
+    );
+  for (const [i, days] of odd.entries()) await insert(`${i}`, days);
+  await insert("good", JSON.stringify([[-540, now, now, 3, 2, 0, 1000]]));
+  const { streak, today } = await shown(a.db);
+  expect(streak).toEqual({ current: 1, longest: 1 });
+  // Of the broken JSON the numbers beside it count, as for a summary without days.
+  expect(today).toMatchObject({ reviews: 4, correct: 3 });
+  expect(await getRecentSessions(a.db, null, 20)).toHaveLength(odd.length + 1);
+  await study(a, "r", { isCut: true });
+  await a.db.runAsync("UPDATE practice_events SET session_id = '5'");
+  await makeMissingSummaries(a.db);
+  expect(await count(a, "practice_sessions WHERE id LIKE 'made:%'")).toBe(1);
+  expect((await shown(a.db)).today.reviews).toBe(5);
+});
+
+it("keeps the days of old answers, which have no clock, apart at the reset hour", async () => {
+  const [a, b] = [await addPhone(), await addPhone()];
+  nextDay(3);
+  await study(a, "r r 90 r", { isCut: true });
+  await a.db.runAsync("UPDATE practice_events SET day_shift = NULL");
+  await makeMissingSummaries(a.db);
+  await a.sync();
+  await b.sync();
+  expect(await shown(b.db)).toEqual(await shown(a.db));
+  expect((await shown(b.db)).calendar.map(({ reviews }) => reviews)).toEqual([2, 1]);
+});
+
+it("makes none anew after a hard sync that did not get through", async () => {
+  const a = await addPhone();
+  for (const isCut of [false, true, false]) await study(a, "r", { isCut });
+  await makeMissingSummaries(a.db);
+  await a.sync();
+  await resetLocalUserData(a.db);
+  expect(await count(a, "practice_sessions")).toBe(0);
+  await study(a, "r", { isCut: true });
+  await makeMissingSummaries(a.db);
+  await a.sync();
+  expect(server.prepare("SELECT COUNT(*) FROM practice_sessions").pluck().get()).toBe(4);
+  expect(await count(a, "practice_sessions")).toBe(4);
 });

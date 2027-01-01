@@ -2,18 +2,16 @@
  * Summaries of sessions that have none: the app was ended in the midst of one, or it was one of the
  * course's drills. Other devices have only the summary to know of it.
  */
-import { daysOfSession, ANSWER_MS, IS_HELPED, MADE } from "@/lib/session-days";
-import { SESSIONS_CLEARED_UNTIL_KEY, SESSIONS_MADE_HERE_KEY } from "./sync-helpers";
+import { daysOfSession, ANSWER_MS, IS_HELPED, lastKnownOf, MADE } from "@/lib/session-days";
+import {
+  SESSIONS_CLEARED_UNTIL_KEY,
+  SESSIONS_MADE_HERE_KEY,
+  SUMMARIES_MADE_KEY,
+} from "./sync-helpers";
 import { getSyncMeta, setSyncMeta, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
-/** In `app_flags`: the date of the newest answer when this was last done. */
-export const SUMMARIES_MADE_KEY = "summaries_made_until";
-
 const ISO = "'%Y-%m-%dT%H:%M:%fZ'";
-
-/** When the last answer was that a summary knows of, in seconds. */
-const LAST_KNOWN = "(SELECT MAX(json_extract(value, '$[2]')) FROM json_each(summary.days))";
 
 /**
  * At each start, when no session is going on. One can go on all the same, as in another window of
@@ -25,21 +23,24 @@ const LAST_KNOWN = "(SELECT MAX(json_extract(value, '$[2]')) FROM json_each(summ
  */
 export async function makeMissingSummaries(db: WrappedUserDb): Promise<void> {
   // An answer from a clock that was ahead has its turn when its date has come.
-  const { newest, since } = (await db.getFirstAsync<{ newest: string | null; since: string }>(
+  const now = new Date().toISOString();
+  const { newest, until } = (await db.getFirstAsync<{ newest: string | null; until: string }>(
     `SELECT (SELECT MAX(reviewed_at) FROM practice_events WHERE reviewed_at <= ?) AS newest,
-       COALESCE((SELECT value FROM app_flags WHERE key = ?), '') AS since`,
-    [new Date().toISOString(), SUMMARIES_MADE_KEY],
+       COALESCE((SELECT value FROM app_flags WHERE key = ?), '') AS until`,
+    [now, SUMMARIES_MADE_KEY],
   ))!;
+  // One in the future is from a clock that was ahead, and says nothing.
+  const since = until <= now ? until : "";
   if (!newest || newest <= since) return;
   const clearedUntil = (await getSyncMeta(db, SESSIONS_CLEARED_UNTIL_KEY)) ?? "";
   const lacking = await db.getAllAsync<{ id: string }>(
     // The "+" has SQLite go by date, as there are few answers since the last start.
     `SELECT id FROM (
        SELECT +session_id AS id, CAST(strftime('%s', MAX(reviewed_at)) AS INTEGER) AS last
-       FROM practice_events WHERE reviewed_at BETWEEN ? AND ? GROUP BY 1) given
+       FROM practice_events WHERE reviewed_at > ? AND reviewed_at <= ? GROUP BY 1) given
      WHERE id IS NOT NULL AND NOT EXISTS (
        SELECT 1 FROM practice_sessions summary
-       WHERE summary.session_id = given.id AND (summary.days IS NULL OR ${LAST_KNOWN} >= last))`,
+       WHERE summary.session_id = given.id AND (summary.days IS NULL OR ${lastKnownOf("summary")} >= last))`,
     [since, newest],
   );
   await writeForSure(db, async (tx) => {
