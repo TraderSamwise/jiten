@@ -22,9 +22,8 @@ const EXTENDED = path.join(ASSETS_DIR, "dictionary-extended.db");
 const MANIFEST = path.join(ASSETS_DIR, "dict-manifest.json");
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf-8"));
-const dictionary = new Database(path.join(ASSETS_DIR, "dictionary.db"), { readonly: true });
-const rows = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(dictionary));
-dictionary.close();
+const DICTIONARY = path.join(ASSETS_DIR, "dictionary.db");
+const rows = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(DICTIONARY));
 const next = nextExtendedVersion(EXTENDED, manifest.extended?.version);
 const db = new Database(EXTENDED, { fileMustExist: true });
 const changes = db.transaction(() => {

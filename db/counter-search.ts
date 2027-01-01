@@ -210,7 +210,12 @@ async function matchEnglishRomaji(
         );
   const words = [typed, ...baseForms(typed)];
   const described = await matchDescriptions(extDb, words);
-  const counting = dictDb ? await matchNouns(dictDb, words) : [];
+  const counting = dictDb
+    ? await matchNouns(dictDb, words).catch((err) => {
+        console.warn("could not look among the nouns:", err);
+        return [];
+      })
+    : [];
   const ids = [
     ...byKana.map((row) => row.counter_id),
     ...counting,

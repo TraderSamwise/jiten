@@ -23,6 +23,7 @@ const COUNTERS: Counter[] = [
   [10, "隻", "せき", "counter for ships", "さんせき"],
   [11, "艘", "そう", "counter for small boats", "さんそう"],
   [12, "時", "じ", "hour; o'clock", "さんじ"],
+  [13, "里", "り", "longer distance", "さんり"],
 ];
 
 beforeEach(() => {
@@ -81,6 +82,7 @@ test.each([
   ["(e.g.", [7]],
   ["film", [1]],
   ["pub", [8]],
+  ["long", [2, 13]], // the word before what only begins so
 ])("%s lists the whole counter first", async (query, ids) => {
   expect(await search(query)).toEqual(ids);
 });

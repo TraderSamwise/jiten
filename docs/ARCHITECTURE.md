@@ -2548,7 +2548,7 @@ The app downloads the mini DB first (blocking gate), then the full dictionary, t
 
 Which counters go with a noun is in the dictionary instead, in `noun_counters` from version 33 on: the word page shows them, the usual one first, and a counter page the nouns, if there are at least three. It is [noun-counters.csv](../data/README.md#counters-of-nouns-noun-counterscsv), put in by the step of that version, and a change there needs a new one. The names of the counters come from the extended data, so without it neither section is there. Nor is it with an older dictionary, for which there is no migration, or with the small one, which the full one soon replaces.
 
-The descriptions in that file have a semicolon for every comma, and end after 80 characters. `mendDescription()` takes them from `assets/dictionary.db` as the counters are put in, so that file has to be there for it.
+Most descriptions in that file have a semicolon for every comma, and end after 80 characters. `mendDescription()` takes those from `assets/dictionary.db` as the counters are put in, so that file has to be there for it.
 
 English in the counter search finds first the counters of the nouns that mean it (匹 for "cat", by 猫), and then those described with it, or with a word that begins so (頭, "cattle").
 

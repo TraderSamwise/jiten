@@ -70,8 +70,8 @@ function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
 
-/** Below it the list is mostly of kanji that look nothing like this one: 竈 and 出 at 山. */
-const LOOKS_SIMILAR = 0.5;
+/** In percent, as shown. Below it the list is mostly of kanji that look nothing like this one. */
+const LOOKS_SIMILAR = 50;
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
@@ -231,7 +231,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           setAbsence("This kanji could not be loaded.");
         });
       getSimilarKanjiAsync(dictDb, literal)
-        .then((found) => setSimilar(found.filter(({ score }) => score >= LOOKS_SIMILAR)))
+        .then((found) =>
+          setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+        )
         .catch(() => {});
       getSimilarByMeaningAsync(dictDb, literal)
         .then(setSimilarMeaning)

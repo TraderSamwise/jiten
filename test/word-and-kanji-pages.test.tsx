@@ -358,9 +358,9 @@ describe("a kanji page", () => {
     addKanji("未");
     addKanji("々");
     dict.exec(`INSERT INTO kanji_similarity VALUES
-      ('未', '末', 0.65, 1), ('未', '米', 0.54, 2), ('未', '辛', 0.48, 3), ('々', '宛', 0.53, 1)`);
+      ('未', '末', 0.65, 1), ('未', '米', 0.497, 2), ('未', '辛', 0.48, 3), ('々', '宛', 0.53, 1)`);
     const view = await open(<KanjiDetail literal="未" />);
-    expect(text()).toContain("Similar Visually末65%米54%");
+    expect(text()).toContain("Similar Visually末65%米50%");
     expect(text()).not.toContain("辛");
     view.rerender(<KanjiDetail literal="々" />);
     await settle();

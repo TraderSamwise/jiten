@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "..");
 const CSV = `counter_id,counter_kanji,counter_reading,counter_gloss,number,number_kanji,combined_kanji,generated_reading,jmdict_readings,source,notes,verified_reading
-2,円,えん,yen,1,一,一円,いちえん,,generated,,いちえん
+2,円,えん,yen; money;coins; et,1,一,一円,いちえん,,generated,,いちえん
 `;
 let dir: string;
 const at = (...parts: string[]) => path.join(dir, ...parts);
@@ -38,7 +38,9 @@ beforeEach(() => {
       counter_gloss TEXT, number TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT)`);
   db.close();
   const dictionary = new Database(at("jiten/assets/dictionary.db"));
-  dictionary.exec("CREATE TABLE senses (id INTEGER, entry_id INTEGER, part_of_speech, glosses)");
+  dictionary.exec(`CREATE TABLE senses (id INTEGER, entry_id INTEGER, part_of_speech, glosses);
+    INSERT INTO senses VALUES (1, 2, '["ctr"]',
+      '[{"lang":"eng","text":"yen, money"},{"lang":"eng","text":"coins, etc."}]')`);
   dictionary.close();
   setManifest(4);
 });
@@ -58,6 +60,10 @@ it("raises the version with the counters, and touches nothing without a change",
   build();
   const after = extended();
   expect(manifest()).toEqual({ version: 23, extended: { version: 5, sizeBytes: after.length } });
+  const db = new Database(at("jiten/assets/dictionary-extended.db"), { readonly: true });
+  const described = db.prepare("SELECT counter_gloss FROM counter_readings").pluck().all();
+  db.close();
+  expect(described).toEqual(["yen, money; coins, etc."]);
   build();
   expect(extended().equals(after)).toBe(true);
   expect(manifest().extended.version).toBe(5);

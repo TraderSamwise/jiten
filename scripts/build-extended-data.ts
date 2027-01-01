@@ -340,9 +340,7 @@ async function main() {
     throw new Error(`dict-manifest.json not found at ${MANIFEST_PATH}`);
   }
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf-8"));
-  const dictionary = new Database(DICT_DB_PATH, { readonly: true });
-  const counters = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(dictionary));
-  dictionary.close();
+  const counters = readCounterCsv(COUNTER_CSV_PATH, readCounterMeanings(DICT_DB_PATH));
   const version = nextExtendedVersion(EXT_DB_PATH, manifest.extended?.version);
 
   // Remove old files if they exist
