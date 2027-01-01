@@ -61,11 +61,20 @@ import { letterClass } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
 import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
+import {
+  countCard,
+  fsrsStepsLeft,
+  noteStepsLeft,
+  simpleStepsLeft,
+  sumUpSession,
+  type SessionCards,
+} from "@/lib/session-progress";
 import { spokenEntry, spokenKanji } from "@/lib/spoken-entry";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
+import { SessionCount } from "@/components/SessionCount";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { X, Settings, Info, Check, ChevronLeft, ChevronRight, Mic, Flag } from "@/lib/icons";
 import { useVoiceRecognition } from "@/lib/voice-recognition";
@@ -1251,7 +1260,6 @@ function StudyScreen() {
   const cardsRef = useRef<StudyCard[]>([]);
   cardsRef.current = cards;
   const [cursor, setCursor] = useState(0);
-  const [dueAtStart, setDueAtStart] = useState(0); // SRS: due reviews at session start (excludes new)
 
   // Derived state
   const currentCard = cards[cursor];
@@ -1309,9 +1317,8 @@ function StudyScreen() {
   const revealTimeRef = useRef(0);
   const sessionRef = useRef(newSession());
   const cursorCardRef = useRef<StudyCardViewHandle>(null);
-  // Simple SRS: track correct-in-a-row per card (need 3 to graduate)
-  // Simple SRS: track cards that completed this session (graduated or passed review)
-  const completedSrsIdsRef = useRef(new Set<string>());
+  /** SRS: what the top of the session counts, due and new. */
+  const countedRef = useRef<SessionCards>(new Map());
   /** The answer being stored, during which another tap is not a second answer. */
   const answeringRef = useRef<Promise<void> | null>(null);
   /** When the card in view came up. */
@@ -1320,8 +1327,6 @@ function StudyScreen() {
   // Dynamic deque: pools of cards to feed into the active deque (both simple SRS and FSRS)
   const duePoolRef = useRef<QueueItem[]>([]);
   const newPoolRef = useRef<QueueItem[]>([]);
-  // Track which card IDs were due at session start (for progress bar — excludes new cards)
-  const dueIdsRef = useRef<Set<string>>(new Set());
 
   // FSRS learning timers: cardId → { timer, dueDate }
   const pendingTimersRef = useRef(
@@ -1743,17 +1748,27 @@ function StudyScreen() {
     });
   }
 
-  /** Set resolved items into card state and reset cursor */
-  function setQueueCards(items: QueueItem[], dueCount: number) {
-    setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
-    setCursor(0);
-    setDueAtStart(dueCount);
-    completedSrsIdsRef.current.clear();
-    if (items.length === 0) {
-      setSessionPhase("done");
-    } else {
-      setSessionPhase("studying");
-    }
+  const getScheduler = () =>
+    getFsrsInstance(list?.learningSteps ?? undefined, list?.relearningSteps ?? undefined);
+  const stepsLeftOf = (card: SrsSnapshot | SrsCardRow) =>
+    sessionMode === "srs" ? fsrsStepsLeft(card, getScheduler()) : simpleStepsLeft(card);
+
+  /** Begins to count anew, by the cards that a load of the queue found. */
+  function countSession(dueItems: QueueItem[], newItems: QueueItem[]) {
+    countedRef.current = new Map();
+    // A flagged-card review is built fresh, so its cards only look as if they were new.
+    const isChosen = !!listId && isEphemeralListId(listId);
+    for (const [items, kind] of [
+      [dueItems, "due"],
+      [newItems, "new"],
+    ] as const)
+      for (const { srsCard } of items)
+        countCard(
+          countedRef.current,
+          srsCard!.id,
+          isChosen ? "chosen" : kind,
+          stepsLeftOf(srsCard!),
+        );
   }
 
   /**
@@ -2043,25 +2058,18 @@ function StudyScreen() {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
             newPoolRef.current = newItems;
-            // A flagged-card review is built fresh as all-new cards, so its
-            // progress counts every card rather than only the due ones.
-            const countedItems = isEphemeralListId(listId) ? [...dueItems, ...newItems] : dueItems;
-            dueIdsRef.current = new Set(countedItems.map((item) => item.srsCard!.id));
-
-            setDueAtStart(countedItems.length);
+            countSession(dueItems, newItems);
 
             // Seed the deque: refill from empty state pulls first ~10, out of the pools themselves
             const seeded = refillDeque([], 0);
             setCards(seeded);
             setCursor(0);
-            completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
           } else {
             duePoolRef.current = [];
             newPoolRef.current = [];
             setCards([]);
             setCursor(0);
-            setDueAtStart(0);
             setSessionPhase("done");
             setLoading(false);
             return;
@@ -2110,15 +2118,12 @@ function StudyScreen() {
           } else {
             setSessionPhase(awaited.length > 0 ? "waiting" : "done");
           }
-          const dueToday = [...dueItems, ...awaited].map((item) => item.srsCard!);
+          countSession([...dueItems, ...awaited], newItems);
           duePoolRef.current = dueItems;
           newPoolRef.current = newItems;
-          dueIdsRef.current = new Set(dueToday.map((card) => card.id));
-          completedSrsIdsRef.current.clear();
           cardsRef.current = refillDeque([], 0);
           setCards(cardsRef.current);
           setCursor(0);
-          setDueAtStart(dueToday.length);
           for (const { srsCard } of laterItems)
             scheduleCardReturn(srsCard!.id, new Date(srsCard!.due));
         }
@@ -2232,7 +2237,11 @@ function StudyScreen() {
     const card = await startsEdit(readLiveCard(userDb, held));
     // The word was removed from the list, so there is nothing to schedule.
     if (!card || card.id === held.id) return item;
-    if (dueIdsRef.current.delete(held.id)) dueIdsRef.current.add(card.id);
+    const counted = countedRef.current.get(held.id);
+    if (counted) {
+      countedRef.current.delete(held.id);
+      countedRef.current.set(card.id, counted);
+    }
     return { ...item, srsCard: card };
   }
 
@@ -2354,9 +2363,6 @@ function StudyScreen() {
       if (!rated.graduated) {
         shouldReQueue = true;
         reQueueItem = { ...item, srsCard: rated.card };
-      } else if (dueIdsRef.current.has(card.id)) {
-        // Only cards counted at session start advance progress
-        completedSrsIdsRef.current.add(card.id);
       }
     } else if (card) {
       const rating = isLongPress ? Rating.Easy : Rating.Good;
@@ -2365,9 +2371,6 @@ function StudyScreen() {
       // Schedule learning timer if card stays in learning/relearning
       if (result && (result.state === 1 || result.state === 3)) {
         scheduleCardReturn(card.id, result.due);
-      } else if (result && dueIdsRef.current.has(card.id)) {
-        // Card graduated to review — count as completed due card
-        completedSrsIdsRef.current.add(card.id);
       }
     }
 
@@ -2439,8 +2442,6 @@ function StudyScreen() {
       markId = result?.markId ?? null;
       if (result && (result.state === 1 || result.state === 3)) {
         scheduleCardReturn(card.id, result.due);
-      } else if (result && dueIdsRef.current.has(card.id)) {
-        completedSrsIdsRef.current.add(card.id);
       }
     }
 
@@ -2492,8 +2493,6 @@ function StudyScreen() {
       const result = await rateSrsCard(card, Rating.Easy, reviewLogId);
       if (result && (result.state === 1 || result.state === 3)) {
         scheduleCardReturn(card.id, result.due);
-      } else if (result && dueIdsRef.current.has(card.id)) {
-        completedSrsIdsRef.current.add(card.id);
       }
     }
 
@@ -2533,10 +2532,7 @@ function StudyScreen() {
   ): Promise<{ state: number; due: Date; markId: string | null } | undefined> {
     if (!userDb) return;
 
-    const fsrsInstance = getFsrsInstance(
-      list?.learningSteps ?? undefined,
-      list?.relearningSteps ?? undefined,
-    );
+    const fsrsInstance = getScheduler();
 
     const fsrsCard: FsrsCard = {
       due: new Date(card.due),
@@ -2592,6 +2588,11 @@ function StudyScreen() {
         learningSteps: updated.learning_steps,
       }),
     );
+    const { state, learning_steps: learningSteps } = updated;
+    const left = state === 2 ? 0 : stepsLeftOf({ ...card, state, learningSteps });
+    // FSRS asks no more after a wrong answer to a new word than after a right one. The bar waits.
+    const before = rating === Rating.Again ? (countedRef.current.get(card.id)?.left ?? 0) : 0;
+    noteStepsLeft(countedRef.current, card.id, Math.max(left, before));
 
     await userDb.runAsync(
       `INSERT OR IGNORE INTO review_logs (id, card_id, rating, state, due, stability, difficulty, elapsed_days, scheduled_days, reviewed_at)
@@ -2684,6 +2685,7 @@ function StudyScreen() {
       updatedAt: now,
     };
     answeredToRef.current.set(answerKey(card.id, scheduleOf(card)), scheduleOf(rated));
+    noteStepsLeft(countedRef.current, card.id, graduated ? 0 : stepsLeftOf(rated));
     // An unseen card's first answer is what spends the session's allowance.
     if (card.simpleStage == null) newAnsweredAtRef.current.set(card.id, Date.now());
 
@@ -2822,7 +2824,7 @@ function StudyScreen() {
         pendingTimersRef.current.has(cardId) || returningRef.current.has(cardId)
           ? new Date(cardRow.due)
           : null,
-      completed: completedSrsIdsRef.current.has(cardId),
+      completed: countedRef.current.get(cardId)?.left === 0,
     };
 
     // Fail it so it comes up soon
@@ -2852,9 +2854,6 @@ function StudyScreen() {
       null;
     duePoolRef.current = duePoolRef.current.filter((item) => !isSameCard(item));
     newPoolRef.current = newPoolRef.current.filter((item) => !isSameCard(item));
-
-    // Back in learning, so it is no longer one of the cards finished.
-    completedSrsIdsRef.current.delete(cardId);
 
     const added: StudyCard = {
       status: "pending",
@@ -2913,8 +2912,6 @@ function StudyScreen() {
         await userDb.runAsync("DELETE FROM review_logs WHERE id = ?", [reviewLogId]);
       }
       cancelCardReturn(card.id);
-      // Reset completed status on undo
-      completedSrsIdsRef.current.delete(card.id);
     } else if (sessionMode === "simple_srs") {
       // Restore simple SRS fields
       await userDb.runAsync(
@@ -2933,19 +2930,18 @@ function StudyScreen() {
           card.id,
         ],
       );
-      // The restored snapshot carries the correct-in-a-row count with it now.
-      completedSrsIdsRef.current.delete(card.id);
       // An undone answer is not an answer: refund the allowance it spent and
       // let the card be loaded again, or walking back five cards left the
       // session with no new cards while the database still called them unseen.
       if (snap.simpleStage == null) newAnsweredAtRef.current.delete(card.id);
     }
+    noteStepsLeft(countedRef.current, card.id, stepsLeftOf(snap));
   }
 
   async function undoAddedFailure(failure: AddedFailure) {
     const { card } = failure;
     await restoreCard(card, captureSnapshot(card), failure.reviewLogId);
-    if (failure.completed) completedSrsIdsRef.current.add(card.id);
+    if (failure.completed) noteStepsLeft(countedRef.current, card.id, 0);
     if (failure.returnDue) scheduleCardReturn(card.id, failure.returnDue);
   }
 
@@ -3464,15 +3460,12 @@ function StudyScreen() {
     );
   }
 
-  // SRS modes: count completed due cards (graduated out of learning), not just rated.
   // In order: every showing, so a failed card adds the one it comes back for to both numbers.
-  const completedCount = isSrsMode
-    ? completedSrsIdsRef.current.size
-    : cards.filter((c) => c.status === "rated").length;
-  const progressDenom = isSrsMode ? dueAtStart : cards.length;
-  const progress = progressDenom > 0 ? Math.min((completedCount / progressDenom) * 100, 100) : 0;
-  // SRS: green as soon as all due cards completed (session continues with new cards)
-  const allDueComplete = isSrsMode && progress >= 100 && dueAtStart > 0;
+  const ratedCount = cards.filter((c) => c.status === "rated").length;
+  const srsProgress = isSrsMode ? sumUpSession(countedRef.current) : null;
+  const progress = srsProgress?.percent ?? (ratedCount / Math.max(cards.length, 1)) * 100;
+  // Green as soon as all due cards are done, also while new ones are left.
+  const isDueDone = srsProgress?.isDueDone ?? false;
 
   const otherActions = {
     ...(hasPrev && { "Previous card": () => moveCursor(cursor - 1) }),
@@ -3496,20 +3489,20 @@ function StudyScreen() {
         >
           <X size={24} className="text-foreground" />
         </Pressable>
-        <Text
-          className={`text-sm ${allDueComplete ? "text-success font-medium" : "text-muted-foreground"}`}
-        >
-          {isBrowsingHistory
-            ? (() => {
-                // A flipped-but-unanswered card is the frontier too, not only a pending one.
-                const frontier = cards.findIndex((c) => c.status !== "rated");
-                const stepsBack = (frontier === -1 ? cards.length : frontier) - cursor;
-                return `\u2190 ${stepsBack} back`;
-              })()
-            : isSrsMode
-              ? `${completedCount} / ${dueAtStart}${storeList?.entryCount ? ` (${storeList.entryCount})` : ""}`
-              : `${completedCount + 1} / ${cards.length}`}
-        </Text>
+        {isBrowsingHistory || !srsProgress ? (
+          <Text className="text-sm text-muted-foreground">
+            {isBrowsingHistory
+              ? (() => {
+                  // A flipped-but-unanswered card is the frontier too, not only a pending one.
+                  const frontier = cards.findIndex((c) => c.status !== "rated");
+                  const stepsBack = (frontier === -1 ? cards.length : frontier) - cursor;
+                  return `\u2190 ${stepsBack} back`;
+                })()
+              : `${ratedCount + 1} / ${cards.length}`}
+          </Text>
+        ) : (
+          <SessionCount {...srsProgress} />
+        )}
         {scope.multi ? (
           <View className="p-2">
             <View style={{ width: 20 }} />
@@ -3524,7 +3517,7 @@ function StudyScreen() {
       {/* Progress bar */}
       <View className="h-1 bg-border mx-4 rounded-full overflow-hidden">
         <View
-          className={`h-full rounded-full ${allDueComplete ? "bg-green-500" : "bg-primary"}`}
+          className={`h-full rounded-full ${isDueDone ? "bg-green-500" : "bg-primary"}`}
           style={{ width: `${progress}%` }}
         />
       </View>
