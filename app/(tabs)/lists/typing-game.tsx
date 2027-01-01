@@ -30,6 +30,7 @@ import Animated, {
 import { Pressable } from "@/components/ui/pressable";
 import { SwitchRow } from "@/components/ui/switch-row";
 import { Text } from "@/components/ui/text";
+import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -45,22 +46,21 @@ import { countOf } from "@/lib/describe-count";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
 import { getEntries } from "@/db/search";
+import { readOtherReadings } from "@/db/same-spelling";
 import {
-  romajiToKana,
   confirmRomaji,
   getTargetReading,
+  toHira,
   getDisplayText,
   getEnglishGloss,
   getAcceptedReadings,
-  compareChars,
   getKanjiColor,
   type CharStatus,
 } from "@/lib/typing-utils";
 import {
   ANSWER_PAUSE_MS,
-  applyFlickPendingOverride,
   evaluateTypingInput,
-  followedReading,
+  type TypingInputEvaluation,
 } from "@/lib/typing-core";
 import { useAtom, useAtomValue } from "jotai";
 import {
@@ -105,6 +105,8 @@ interface WordState {
   completed: boolean;
   correct: boolean;
   assisted: boolean;
+  /** How other words with its spelling are read: neither right nor wrong. */
+  otherReadings: string[];
 }
 
 interface TypingGameSnapshot {
@@ -114,7 +116,6 @@ interface TypingGameSnapshot {
   words: WordState[];
   currentWordIndex: number;
   typedRomaji: string;
-  typedKana: string;
   startTime: number;
   endTime: number;
   completedTotal: number;
@@ -122,14 +123,24 @@ interface TypingGameSnapshot {
   correctCount: number;
   assistedCount: number;
   incorrectCount: number;
-  flickPendingState: boolean;
   shuffledQueue: number[];
   answers: string[];
-  isKanaInput: boolean;
   wordStartTime: number;
   sessionId: string;
   correctCountRef: number;
   sessionDirty: boolean;
+}
+
+const describeOther = (reading: string, entry: DictEntry) =>
+  `${getDisplayText(entry)} is also read ${reading}, but as another word. Type how this one is read.`;
+
+/** The reading of another word that the input has in front, unless it leads to this word's own. */
+function passedReading(converted: string, { entry, otherReadings }: WordState) {
+  const begins = (text: string, start: string) => toHira(text).startsWith(toHira(start));
+  return otherReadings.find(
+    (other) =>
+      begins(converted, other) && !getAcceptedReadings(entry).some((own) => begins(own, other)),
+  );
 }
 
 const activeTypingGames = new Map<string, TypingGameSnapshot>();
@@ -146,21 +157,20 @@ interface FloatingCoin {
 function WordBlock({
   word,
   isCurrent,
-  typedKana,
+  typed,
   furiganaMode,
   autoRevealed,
   pitchVisible,
-  flickPending,
   onLayout,
   onCoinSpawn,
 }: {
   word: WordState;
   isCurrent: boolean;
-  typedKana: string;
+  /** What was typed of it so far, if it is the one to type. */
+  typed: TypingInputEvaluation | null;
   furiganaMode: FuriganaMode;
   autoRevealed: boolean;
   pitchVisible: boolean;
-  flickPending?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
   onCoinSpawn?: (coin: FloatingCoin) => void;
 }) {
@@ -170,10 +180,7 @@ function WordBlock({
   const previousCompleted = useRef(completed);
   const displayText = getDisplayText(entry);
   // Another reading than the first is shown once the player types it
-  const targetReading =
-    isCurrent && !completed
-      ? followedReading(typedKana, getAcceptedReadings(entry), !!flickPending)
-      : getTargetReading(entry);
+  const targetReading = typed && !completed ? typed.reading : getTargetReading(entry);
 
   // Furigana always shows on completion; otherwise depends on mode
   const showFurigana =
@@ -198,12 +205,8 @@ function WordBlock({
     charStatuses = targetChars.map(() => "correct" as CharStatus);
   } else if (completed) {
     charStatuses = targetChars.map(() => "wrong" as CharStatus);
-  } else if (isCurrent) {
-    charStatuses = applyFlickPendingOverride(
-      compareChars(typedKana, targetReading),
-      typedKana,
-      !!flickPending,
-    );
+  } else if (typed) {
+    charStatuses = typed.statuses;
   } else {
     charStatuses = targetChars.map(() => "untyped" as CharStatus);
   }
@@ -401,7 +404,6 @@ function TypingGameScreen() {
     words[currentWordIndex + 1]?.entry.id,
   ]);
   const [typedRomaji, setTypedRomaji] = useState(() => initialSnapshot?.typedRomaji ?? "");
-  const [typedKana, setTypedKana] = useState(() => initialSnapshot?.typedKana ?? "");
   const [startTime, setStartTime] = useState(() => initialSnapshot?.startTime ?? 0);
   const [endTime, setEndTime] = useState(() => initialSnapshot?.endTime ?? 0);
   const [completedTotal, setCompletedTotal] = useState(() => initialSnapshot?.completedTotal ?? 0);
@@ -421,13 +423,12 @@ function TypingGameScreen() {
   const answers = useRef<string[]>(initialSnapshot?.answers ?? []);
   /** What each word of the page was mixed up with, for going back to it. */
   const confusions = useRef<Promise<RecordedConfusion | null>[][]>([]);
-  // Flick keyboard detection: true when user is typing kana directly (not romaji)
-  const isKanaInput = useRef(initialSnapshot?.isKanaInput ?? false);
-  const [flickPendingState, setFlickPendingState] = useState(
-    () => initialSnapshot?.flickPendingState ?? false,
-  );
   /** The input, while it is a whole reading that could still go on. */
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  /** The reading of another word that was typed last. */
+  const [otherTold, setOtherTold] = useState<string | null>(null);
+  /** Until then what is typed was meant for the next word. */
+  const deafUntil = useRef(0);
   const takenByPauseAt = useRef(0);
   /** Typed after a word was done, so it is the next one's. */
   const carriedOver = useRef("");
@@ -471,7 +472,6 @@ function TypingGameScreen() {
       words,
       currentWordIndex,
       typedRomaji,
-      typedKana,
       startTime,
       endTime,
       completedTotal,
@@ -479,10 +479,8 @@ function TypingGameScreen() {
       correctCount,
       assistedCount,
       incorrectCount,
-      flickPendingState,
       shuffledQueue: [...shuffledQueue.current],
       answers: [...answers.current],
-      isKanaInput: isKanaInput.current,
       wordStartTime: wordStartTime.current,
       sessionId: sessionIdRef.current,
       correctCountRef: correctCountRef.current,
@@ -497,7 +495,6 @@ function TypingGameScreen() {
     words,
     currentWordIndex,
     typedRomaji,
-    typedKana,
     startTime,
     endTime,
     completedTotal,
@@ -505,7 +502,6 @@ function TypingGameScreen() {
     correctCount,
     assistedCount,
     incorrectCount,
-    flickPendingState,
   ]);
 
   // ─── Dynamic batch size from screen dimensions ───
@@ -568,11 +564,20 @@ function TypingGameScreen() {
   async function loadBatch(ids: number[]): Promise<WordState[]> {
     if (!dictDb || ids.length === 0) return [];
     const entries = await getEntries(dictDb, ids);
+    const listIds = wordFilter.getFilteredEntryIds("all");
+    const others = await readOtherReadings(dictDb, entries, listIds).catch((err) => {
+      // The words can be asked without: another reading then counts as wrong.
+      console.warn("could not read the words that are spelled the same:", err);
+      return new Map<number, string[]>();
+    });
     const entryMap = new Map(entries.map((e) => [e.id, e]));
     return ids
       .map((id) => entryMap.get(id))
       .filter((e): e is DictEntry => e !== undefined)
-      .map((entry) => ({ entry, completed: false, correct: false, assisted: false }));
+      .map((entry) => ({
+        ...{ entry, completed: false, correct: false, assisted: false },
+        otherReadings: others.get(entry.id) ?? [],
+      }));
   }
 
   // Batches can come back short, or empty, when a list holds an id the
@@ -632,7 +637,6 @@ function TypingGameScreen() {
     setWords(batch);
     setCurrentWordIndex(0);
     setTypedRomaji("");
-    setTypedKana("");
     setStartTime(Date.now());
     // The first word keeps index 0, so the effect that times a word does not run.
     wordStartTime.current = Date.now();
@@ -657,7 +661,6 @@ function TypingGameScreen() {
     setWords(batch);
     setCurrentWordIndex(0);
     setTypedRomaji("");
-    setTypedKana("");
     setCompletedTotal(prevCompleted);
 
     setTimeout(() => inputRef.current?.focus(), 100);
@@ -754,7 +757,7 @@ function TypingGameScreen() {
 
     // Reset state before advancing so the next word doesn't flash
     setAutoFuriganaRevealed(false);
-    setFlickPendingState(false);
+    setOtherTold(null);
     setWaitingFor(null);
 
     // Play audio for the completed word
@@ -782,7 +785,6 @@ function TypingGameScreen() {
     }
 
     setTypedRomaji("");
-    setTypedKana("");
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
@@ -808,19 +810,33 @@ function TypingGameScreen() {
   // ─── Handle Typing ───
 
   function evaluate(raw: string) {
-    const currentEntry = words[currentWordIndex].entry;
+    const { entry, otherReadings } = words[currentWordIndex];
     return evaluateTypingInput({
       raw,
-      target: getTargetReading(currentEntry),
-      acceptedReadings: getAcceptedReadings(currentEntry),
-      isKanaInput: isKanaInput.current,
+      target: getTargetReading(entry),
+      acceptedReadings: getAcceptedReadings(entry),
+      // Kana come from a flick keyboard, where romaji would be under way as letters.
+      isKanaInput: /[\u3040-\u30ff]$/.test(raw),
+      twinReadings: otherReadings,
     });
   }
 
-  /** Takes a whole reading that could go on. False if there is none. */
+  /** Is no answer: the word goes on being asked, and nothing is stored. */
+  function tellOther(reading: string) {
+    setTypedRomaji("");
+    setWaitingFor(null);
+    setOtherTold(reading);
+    announce(describeOther(reading, words[currentWordIndex].entry));
+  }
+
+  /** Takes a whole reading, of the word or of another, that could go on. False if there is none. */
   function takeWaitingAnswer(waited = 0): boolean {
     if (phase !== "playing" || isAnswered) return false;
-    const { waiting, answer } = evaluate(typedRomaji);
+    const { waiting, answer, twin, converted } = evaluate(typedRomaji);
+    if (twin === "whole") {
+      tellOther(converted);
+      return true;
+    }
     if (!waiting || !answer) return false;
     if (waited > 0) takenByPauseAt.current = Date.now();
     advanceWord(answer.raw, true, answer.rest, waited);
@@ -839,21 +855,24 @@ function TypingGameScreen() {
   function handleInput(raw: string) {
     if (phase !== "playing" || isAnswered) return;
 
-    // Detect kana keyboard: if raw text ends with kana, user is on a kana/flick keyboard
-    if (raw.length > 0) {
-      const lastCode = raw.charCodeAt(raw.length - 1);
-      isKanaInput.current = lastCode >= 0x3040 && lastCode <= 0x30ff;
-    }
-
+    if (Date.now() < deafUntil.current) return;
     setTypedRomaji(raw);
 
     const currentEntry = words[currentWordIndex].entry;
-    const { converted, statuses, flickPending, isCorrect, waiting, answer, overrun } =
+    const { converted, statuses, flickPending, isCorrect, waiting, answer, overrun, twin } =
       evaluate(raw);
 
-    setTypedKana(converted);
-    setFlickPendingState(flickPending);
-    setWaitingFor(waiting ? raw : null);
+    setOtherTold(null);
+    setWaitingFor(waiting || twin === "whole" ? raw : null);
+
+    // Typed on behind a whole one, as if it had been taken.
+    const isLost = !twin && !isCorrect && !waiting && statuses.some((s) => s === "wrong");
+    const passed = isLost && passedReading(converted, words[currentWordIndex]);
+    if (passed) {
+      deafUntil.current = Date.now() + ANSWER_PAUSE_MS;
+      tellOther(passed);
+      return;
+    }
 
     // Auto-furigana: reveal on mistype (but not if flick-pending)
     if (furiganaMode === "auto" && !autoFuriganaRevealed) {
@@ -891,6 +910,11 @@ function TypingGameScreen() {
     if (e.nativeEvent.key !== "Backspace") return;
     if (typedRomaji !== "" || currentWordIndex === 0) return;
     if (phase !== "playing" || isAnswered) return;
+    // The field was emptied for the player, who may still be taking letters back.
+    if (otherTold) {
+      if (Date.now() >= deafUntil.current) setOtherTold(null);
+      return;
+    }
 
     const prevIndex = currentWordIndex - 1;
     const prevRomaji = answers.current[prevIndex] || "";
@@ -926,7 +950,6 @@ function TypingGameScreen() {
     setAutoFuriganaRevealed(false);
     setCurrentWordIndex(prevIndex);
     setTypedRomaji(prevRomaji);
-    setTypedKana(romajiToKana(prevRomaji));
   }
 
   // ─── Stats ───
@@ -1099,11 +1122,10 @@ function TypingGameScreen() {
                     key={word.entry.id}
                     word={word}
                     isCurrent={i === currentWordIndex}
-                    typedKana={i === currentWordIndex ? typedKana : ""}
+                    typed={i === currentWordIndex ? evaluate(typedRomaji) : null}
                     furiganaMode={furiganaMode}
                     autoRevealed={autoFuriganaRevealed}
                     pitchVisible={showPitchOpt}
-                    flickPending={i === currentWordIndex ? flickPendingState : false}
                     onCoinSpawn={spawnCoin}
                     onLayout={(e) => {
                       wordYPositions.current.set(i, e.nativeEvent.layout.y);
@@ -1119,6 +1141,11 @@ function TypingGameScreen() {
             className="border-t border-border bg-background px-4 py-3"
             style={{ paddingBottom: Math.max(insets.bottom, 12) }}
           >
+            {otherTold && (
+              <Text className="mb-2 text-center text-sm text-muted-foreground">
+                {describeOther(otherTold, words[currentWordIndex].entry)}
+              </Text>
+            )}
             <TextInput
               ref={inputRef}
               className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg placeholder:text-muted-foreground"
@@ -1131,6 +1158,9 @@ function TypingGameScreen() {
                 const isForLastWord =
                   typedRomaji === "" && Date.now() - takenByPauseAt.current < ANSWER_PAUSE_MS;
                 if (isForLastWord) return;
+                if (otherTold && typedRomaji === "") return setOtherTold(null);
+                const { twin, converted } = evaluate(typedRomaji);
+                if (twin === "either") return tellOther(converted);
                 if (autoFuriganaRevealed) {
                   advanceWord(typedRomaji, false);
                 } else {

@@ -4,6 +4,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  giveOtherReadings,
   has,
   holdDictionary,
   leaveStudy,
@@ -330,4 +331,68 @@ it("says how to type what romaji of a textbook does not, and takes it so", async
     const typed = { raw: romaji, target: word, acceptedReadings: [word], isKanaInput: false };
     expect(evaluateTypingInput(typed)).toMatchObject({ isCorrect: true, answer: { rest: "" } });
   }
+});
+
+describe("the reading of another word with the same spelling", () => {
+  const TOLD = "word1 is also read にんき, but as another word. Type how this one is read.";
+  async function startWithOther(words = 1) {
+    giveOtherReadings({ 1: ["にんき"] });
+    return start(words);
+  }
+
+  it("is neither right nor wrong, and the word goes on being asked", async () => {
+    const bench = await startWithOther();
+    for (const typed of ["n", "ni", "nin", "ninki"]) await type(typed);
+    expect(has(TOLD)).toBe(false);
+    await wait(500);
+    expect(has(TOLD)).toBe(true);
+    expect(input()).toHaveProperty("value", "");
+    expect(await events(bench)).toEqual([]);
+    await type("n");
+    expect(has(TOLD)).toBe(false);
+    await type(reading(1));
+    expect(has("Done!")).toBe(true);
+    const rows = await bench.db.getAllAsync("SELECT correct, assisted FROM practice_events");
+    expect(rows).toEqual([{ correct: 1, assisted: 0 }]);
+    expect(await bench.db.getAllAsync("SELECT * FROM confusion_events")).toEqual([]);
+  });
+
+  it("is told too when the player types on, as if it had been taken", async () => {
+    const bench = await startWithOther();
+    await type("ninki");
+    await type("ninkis");
+    await type("ninkish");
+    await type("ninkishi");
+    expect(has(TOLD)).toBe(true);
+    await type("j"); // on the way already
+    fireEvent.keyDown(input(), { key: "Backspace" });
+    await settle();
+    expect(input()).toHaveProperty("value", "");
+    expect(has(TOLD)).toBe(true);
+    expect(await events(bench)).toEqual([]);
+    await wait(500);
+    await type(reading(1));
+    expect(await events(bench)).toEqual(["1:1"]);
+  });
+
+  it("is told at once with Enter, and the next Enter is no hint", async () => {
+    const bench = await startWithOther();
+    await type("ninki");
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+    expect(has(TOLD)).toBe(true);
+    fireEvent.keyDown(input(), { key: "Enter" });
+    await settle();
+    expect(has(TOLD)).toBe(false);
+    await type(reading(1));
+    const rows = await bench.db.getAllAsync("SELECT correct, assisted FROM practice_events");
+    expect(rows).toEqual([{ correct: 1, assisted: 0 }]);
+  });
+
+  it("leaves a mistake a mistake", async () => {
+    const bench = await startWithOther();
+    await type("nigate");
+    expect(await events(bench)).toEqual(["1:0"]);
+    expect(has(TOLD)).toBe(false);
+  });
 });
