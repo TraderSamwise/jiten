@@ -1335,6 +1335,7 @@ function StudyScreen() {
   const returningRef = useRef(new Map<string, symbol>());
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
+  const isLoadingQueueRef = useRef(false);
   const [pendingTimerCount, setPendingTimerCount] = useState(0);
   const [nextTimerDue, setNextTimerDue] = useState<Date | null>(null);
   const [countdownText, setCountdownText] = useState("");
@@ -1634,6 +1635,7 @@ function StudyScreen() {
       .catch(() => {});
   }, [userDb, listId, dayResetHour, scope]);
 
+  const hasDictionary = dictDb !== null;
   useEffect(() => {
     if (!dictDb || !userDb || !list) return;
     // A different list or scope is a new session; "Continue Studying" is not,
@@ -1647,7 +1649,23 @@ function StudyScreen() {
     return () => {
       storeSummary();
     };
-  }, [dictDb, userDb, list?.id, scope]);
+  }, [hasDictionary, userDb, list?.id, scope]);
+
+  // The full dictionary takes the place of the small one in the first session of a new user, which
+  // goes on with the cards it has. What only the full one has comes as the queue is next loaded.
+  const dictDbRef = useRef(dictDb);
+  useEffect(() => {
+    const before = dictDbRef.current;
+    dictDbRef.current = dictDb;
+    if (!before || !dictDb || before === dictDb) return;
+    unresolvableIdsRef.current.clear();
+    setUnresolvableCount(0);
+    // In order the words it lacks are not counted.
+    const hadLacking = unresolvableCount > 0 || sessionMode === "add_order";
+    const isWaitingForWords = sessionPhase === "done" && reviewedCount === 0 && hadLacking;
+    if (isLoadingQueueRef.current) loadQueue();
+    else if (isWaitingForWords) continueStudying();
+  }, [dictDb]);
 
   // An effect, so that the queue is that of the mode and settings just saved
   // and not of the render whose button was tapped.
@@ -1716,7 +1734,8 @@ function StudyScreen() {
         if (e) items.push({ kind: "entry", entry: e, srsCard: card });
       }
     }
-    if (items.length < srsRows.length) {
+    // Not if another dictionary is there by now, which may have them.
+    if (items.length < srsRows.length && dictDb === dictDbRef.current) {
       const resolved = new Set(items.map((item) => item.srsCard!.id));
       for (const card of srsRows) {
         if (!resolved.has(card.id)) unresolvableIdsRef.current.add(card.id);
@@ -1978,6 +1997,7 @@ function StudyScreen() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
     const load = ++loadsRef.current;
+    isLoadingQueueRef.current = true;
     clearAllTimers();
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
@@ -2009,6 +2029,7 @@ function StudyScreen() {
           resolveWords,
           markDirty,
         );
+        if (load !== loadsRef.current) return;
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         if (items.length === 0) setSessionPhase("done");
@@ -2054,6 +2075,7 @@ function StudyScreen() {
 
           const dueItems = await resolveCards(dueRows);
           const newItems = await resolveCards(newRows);
+          if (load !== loadsRef.current) return;
           if (dueItems.length > 0 || newItems.length > 0) {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
@@ -2071,7 +2093,6 @@ function StudyScreen() {
             setCards([]);
             setCursor(0);
             setSessionPhase("done");
-            setLoading(false);
             return;
           }
         }
@@ -2129,9 +2150,14 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      console.error("loadQueue error:", err);
+      if (load === loadsRef.current) console.error("loadQueue error:", err);
+    } finally {
+      // Another one may have begun meanwhile, which then ends it.
+      if (load === loadsRef.current) {
+        isLoadingQueueRef.current = false;
+        setLoading(false);
+      }
     }
-    setLoading(false);
   }
 
   function flashRating(which: "fail" | "pass" | "easy" | "hard") {

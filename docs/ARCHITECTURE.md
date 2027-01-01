@@ -2239,6 +2239,8 @@ The mini DB contains:
 
 On first install, users download only the mini DB (~31MB; the compressed sizes in the manifest are not what is fetched). The full dictionary downloads as the first background task. Once the full DB is ready, the provider swaps it in atomically (open new → swap refs) and marks it via `dict-db-full` in AsyncStorage. If the download is interrupted (app close, network drop), it retries on next app foreground via the visibility handler.
 
+**What is under way goes on as the full dictionary comes.** A new user is often in their first session by then. So a study session keeps its cards, its numbers and the card that is turned over (`app/(tabs)/lists/study.tsx`), and only a queue that was still being loaded is loaded again. A word that only the full dictionary has comes as the queue is next loaded, or at once if the session had nothing to show without it. An effect that depends on `dictDb` runs again at that moment: on a page with something under way it must not begin anew.
+
 Words not in the mini DB show a placeholder message ("This entry will be available after the full dictionary downloads") in `WordDetail.tsx`. Where a search or a tap in the reader finds nothing, and in Settings, `SmallDictionaryNote` says that only the most common words are here, and what the full dictionary waits for. A tap can also find just a part of a word that is not here (合った of 受け合った), so below each word found in the reader `SmallDictionaryLine` says so in one sentence, until the user hides it for as long as the book is open.
 
 #### Two-tier versioning
