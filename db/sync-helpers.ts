@@ -1,8 +1,15 @@
 import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
-import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
+import {
+  COMPARED_AT_KEY,
+  DATA_OWNER_KEY,
+  KNOWN_VERSIONS,
+  ROWS_OF,
+  STORED_KEY,
+  writeForSure,
+} from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
-import { KNOWN_VERSIONS, noteDeletedLists } from "./built-in-lists";
+import { noteDeletedLists } from "./built-in-lists";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
@@ -132,9 +139,6 @@ export async function hasLocalData(db: WrappedUserDb): Promise<boolean> {
   return row.n > 0;
 }
 
-/** `sync_meta` key for whose data this is. Read and written by db/data-owner.ts. */
-export const DATA_OWNER_KEY = "data_owner";
-
 /** `sync_meta` key: `queueUnsentChanges` has made up for what earlier builds never sent. */
 export const UNSENT_QUEUED_KEY = "unsent_changes_queued";
 
@@ -175,16 +179,17 @@ async function clearTables(
  * words, whose order the user's place goes by.
  * What they lack is added once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
+ * Put together at its use, as the modules it takes from import this one.
  */
-const ONLY_HERE = {
+const onlyHere = () => ({
   books: `id = '${makeDefaultListId("yume-juuya")}' AND updated_at = '${UNTOUCHED_DATE}'`,
   lists: "id LIKE 'default-%' AND deleted_at IS NULL",
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
     OR key LIKE '${KNOWN_VERSIONS}%'`,
-};
+});
 
 /**
  * Have the next sync fetch everything again, but for what the cloud has no copy of. In one
@@ -206,7 +211,7 @@ export const resetLocalUserData = (
          SELECT ?, value FROM sync_meta WHERE key = 'last_pushed_at' AND value != ''`,
         [SENT_UNTIL_KEY],
       );
-      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], ONLY_HERE);
+      await clearTables(tx, [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES], onlyHere());
     },
     { anyParent: true },
   );

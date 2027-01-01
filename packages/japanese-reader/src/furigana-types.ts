@@ -56,6 +56,8 @@ export interface FuriganaEntry {
   asSuffix?: string;
   /** Whether a word of the dictionary stands by itself, 昨日 and 彼女. Not on names and counts. */
   frontKind?: FrontKind;
+  /** How people are called whose name is a place too, にしみや for 西宮. */
+  asPerson?: string;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
   endsCount?: boolean;
   /** A common word as it is written, which a phrase may not cut in two. */
