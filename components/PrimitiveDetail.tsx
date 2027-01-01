@@ -17,6 +17,7 @@ import {
   getKanjiBatchAsync,
 } from "@/db/kanji-search";
 import type { Primitive, KanjiCharacter } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface PrimitiveDetailProps {
   primitiveId: number;
@@ -33,6 +34,7 @@ const byHeisigThenFrequency = (frames: Frames) => (a: KanjiCharacter, b: KanjiCh
 };
 
 export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
+  const side = useSidePadding("list", "px-4");
   const { dictDb, course, isReady } = useDatabase();
   const tabRouter = useTabRouter();
   const [primitive, setPrimitive] = useState<Primitive | null>(null);
@@ -117,7 +119,10 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
+    <ScrollView
+      className="flex-1 bg-background pt-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
+    >
       {/* Hero: the primitive's shape (real glyph, or RTK-font substitute) over its keyword. */}
       <View className="mb-4 items-center">
         <PrimitiveGlyph

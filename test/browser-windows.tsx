@@ -31,12 +31,18 @@ import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
+import { noteUserDbError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteList } from "@/lib/delete-list";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { markForReview } from "@/lib/review-marks";
 
 window.app.setSignedIn = setRecoverySignedIn;
+window.app.failUserDb = (message) => {
+  const reason = new Error(message);
+  noteUserDbError(reason);
+  window.onunhandledrejection({ reason });
+};
 window.app.deleteList = (db) => deleteList(db, "x");
 window.app.chooseLetterSize = (db) =>
   createJitenReaderBookSource(db, () => {}).savePreferences({ bookId: "x", fontSize: 30 });
@@ -510,6 +516,11 @@ export class BrowserWindow {
   /** What the browser does with a rejection nobody handled. */
   reportUnhandled(reason: unknown) {
     (this.dom.window as any).onunhandledrejection?.({ reason });
+  }
+
+  /** The same for an error that the user's database gave. */
+  reportUserDbError(message: string) {
+    (this.dom.window as any).app.failUserDb(message);
   }
 
   freeze() {

@@ -37,6 +37,7 @@ vi.mock("react-native", () => ({
       : sections.map((section: any) =>
           section.data.map((item: any) => <div key={item.number}>{renderItem({ item })}</div>),
         ),
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@shopify/flash-list", () => ({
   FlashList: ({ data, renderItem, keyExtractor, ListHeaderComponent }: any) => (

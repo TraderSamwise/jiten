@@ -1,19 +1,28 @@
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, useWindowDimensions } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PageLinks } from "@/components/PageLinks";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { useSafeGoBack } from "@/lib/navigation";
+import { COLUMN_WIDTHS, useIsTablet } from "@/lib/use-container-width";
 
 const IS_IOS = Platform.OS === "ios";
 const MARGIN = 12;
+const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTHS.form, alignSelf: "center" } as const;
 
 /** In the middle of the room above the keyboard, and scrolls where that is too low for it. */
 export function AuthPage({ title, children }: { title: string; children: React.ReactNode }) {
   const goBack = useSafeGoBack("/dictionary");
   const insets = useSafeAreaInsets();
   const windowHeight = useWindowDimensions().height;
+  const isTablet = useIsTablet();
   const [height, setHeight] = useState(windowHeight);
   return (
     <KeyboardAvoidingView
@@ -33,12 +42,14 @@ export function AuthPage({ title, children }: { title: string; children: React.R
         keyboardShouldPersistTaps="handled"
         alwaysBounceVertical={false}
       >
-        <Text role="heading" className="text-3xl font-bold text-foreground text-center mb-8">
-          {title}
-        </Text>
-        {children}
-        <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
-        <PageLinks className="mt-6 justify-center" />
+        <View style={isTablet ? COLUMN : undefined}>
+          <Text role="heading" className="text-3xl font-bold text-foreground text-center mb-8">
+            {title}
+          </Text>
+          {children}
+          <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
+          <PageLinks className="mt-6 justify-center" />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );

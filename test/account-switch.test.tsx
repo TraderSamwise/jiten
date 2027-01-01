@@ -347,6 +347,7 @@ vi.mock("react-native", () => ({
   Switch: ({ value, onValueChange }: any) => (
     <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
   ),
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));

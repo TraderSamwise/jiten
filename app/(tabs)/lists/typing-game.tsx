@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { useSafeGoBack } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { useContainerWidth, useSidePadding } from "@/lib/use-container-width";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GameTally } from "@/components/GameTally";
 import {
@@ -381,6 +381,7 @@ function GlowOverlay() {
 // ─── Main Screen ───
 
 function TypingGameScreen() {
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   // The built-in lists have the same id for everyone, and a game is one account's.
   const { userId } = useAuth();
@@ -1238,7 +1239,7 @@ function TypingGameScreen() {
       ))}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">

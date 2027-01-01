@@ -1,7 +1,7 @@
 import type { DB, QueryResult } from "@op-engineering/op-sqlite";
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
-import { isClosedUserDbConnectionError } from "./db-errors";
+import { isClosedUserDbConnectionError, noteUserDbError } from "./db-errors";
 import { withTurns } from "./save-turns";
 
 /**
@@ -65,6 +65,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         // TODO: skip console.error for isClosedUserDbConnectionError (benign DB
         // reconnect race on userId change) — it spams dev LogBox with "Null connection".
         console.error("[UserDB] getAllAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
+        noteUserDbError(err);
         if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }
@@ -76,6 +77,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         return (result.rows[0] as T) ?? null;
       } catch (err) {
         console.error("[UserDB] getFirstAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
+        noteUserDbError(err);
         if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }
@@ -87,6 +89,7 @@ export function wrapUserDb(db: DB, options?: WrapUserDbOptions): WrappedUserDb {
         result = await db.execute(sql, params);
       } catch (err) {
         console.error("[UserDB] runAsync FAILED:", String(err), "\n  SQL:", sql.slice(0, 200));
+        noteUserDbError(err);
         if (shouldNotify(err)) notifyDbError(err, sql);
         throw err;
       }

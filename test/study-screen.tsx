@@ -99,7 +99,8 @@ vi.mock("react-native-reanimated", async () => {
   const RN = await import("react-native");
   const still = (value: unknown) => value;
   return {
-    default: { View: RN.View },
+    // Without classes, as on the website.
+    default: { View: ({ className: _, ...props }: any) => React.createElement(RN.View, props) },
     useSharedValue: (value: unknown) => React.useRef({ value }).current,
     useAnimatedStyle: (style: () => unknown) => style(),
     withTiming: still,
