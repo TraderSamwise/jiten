@@ -72,7 +72,13 @@ vi.mock("@/components/ErrorScreen", async () => {
   return {
     checkForUpdates() {},
     ErrorScreen: ({ title, primaryAction, secondaryAction }: Props) =>
-      React.createElement("div", null, title, button(primaryAction), button(secondaryAction)),
+      React.createElement(
+        "div",
+        null,
+        title,
+        button(primaryAction),
+        secondaryAction && button(secondaryAction),
+      ),
   };
 });
 vi.mock("@/components/DbRecoveryScreen", () => ({ DbRecoveryScreen: () => "Database Error" }));

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ErrorScreen, checkForUpdates } from "@/components/ErrorScreen";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { captureException } from "@/lib/sentry";
@@ -156,7 +156,8 @@ function DamagedDictionary({ onDismiss }: { onDismiss: () => void }) {
         label: isWaiting ? "Please wait..." : "Load the dictionary again",
         onPress: load,
       }}
-      secondaryAction={{ label: "Not now", onPress: onDismiss }}
+      // Not while it waits, as the files would then go from under the app.
+      secondaryAction={isWaiting ? undefined : { label: "Not now", onPress: onDismiss }}
     />
   );
 }
@@ -164,20 +165,18 @@ function DamagedDictionary({ onDismiss }: { onDismiss: () => void }) {
 export function GlobalErrorHandler({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<CaughtError | null>(null);
 
+  /** Until the next start: whoever goes on with it damaged should not be stopped by every search. */
+  const goesOnDamaged = useRef(false);
+
   useEffect(() => {
-    // Once per start: whoever goes on with it damaged should not be stopped by every search.
-    let isDamageTold = false;
     const show = (next: CaughtError) => {
-      if (next.database === "dictionary") {
-        if (isDamageTold) return;
-        isDamageTold = true;
-      }
+      if (next.database === "dictionary" && goesOnDamaged.current) return;
       setError((shown) => (shown && weight(shown) > weight(next) ? shown : next));
     };
     globalErrorSetter = show;
     setupGlobalHandlers();
     const stopHearing = onDictionaryDamage((err) => {
-      if (isDamageTold || isDatabaseElsewhere()) return;
+      if (goesOnDamaged.current || isDatabaseElsewhere()) return;
       captureException(err, { tags: { type: "database" } });
       show({ message: String(err), source: "Dictionary", database: "dictionary" });
     });
@@ -194,7 +193,11 @@ export function GlobalErrorHandler({ children }: { children: React.ReactNode }) 
       return <DbRecoveryScreen error={error} onDismiss={dismiss} />;
     }
     if (error.database === "dictionary") {
-      return <DamagedDictionary onDismiss={dismiss} />;
+      const goOn = () => {
+        goesOnDamaged.current = true;
+        dismiss();
+      };
+      return <DamagedDictionary onDismiss={goOn} />;
     }
 
     return (

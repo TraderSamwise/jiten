@@ -9,15 +9,30 @@ import { noteUserDbError } from "@/db/db-errors";
 import { knowErrorsOf } from "@/db/dictionary-errors";
 
 vi.mock("@/components/ErrorScreen", () => ({
-  ErrorScreen: ({ message, secondaryAction }: any) => (
+  ErrorScreen: ({ message, primaryAction, secondaryAction }: any) => (
     <p>
       {message}
-      <button onClick={secondaryAction?.onPress}>{secondaryAction?.label}</button>
+      {[primaryAction, secondaryAction].map(
+        (action, i) =>
+          action && (
+            <button key={i} onClick={action.onPress}>
+              {action.label}
+            </button>
+          ),
+      )}
     </p>
   ),
   checkForUpdates: () => {},
 }));
-vi.mock("@/components/DbRecoveryScreen", () => ({ DbRecoveryScreen: () => <p>recovery</p> }));
+vi.mock("@/components/DbRecoveryScreen", () => ({
+  DbRecoveryScreen: ({ onDismiss }: any) => (
+    <p>
+      recovery <button onClick={onDismiss}>Dismiss</button>
+    </p>
+  ),
+}));
+const resetDictionary = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/reset-dictionary", () => ({ resetDictionary }));
 
 afterEach(() => {
   cleanup();
@@ -46,7 +61,7 @@ it("offers recovery for an error of the user's database whose stack names no fun
   error.stack = "@https://jiten.test/entry.js:1:2";
   noteUserDbError(error);
   reject(error);
-  expect(screen.getByText("recovery")).toBeTruthy();
+  expect(screen.getByText(/recovery/)).toBeTruthy();
 });
 
 it.each([
@@ -55,7 +70,7 @@ it.each([
 ])("offers no reset of the user's database for an error of %s", (_, message) => {
   const reject = start();
   reject(new Error(message));
-  expect(screen.queryByText("recovery")).toBeNull();
+  expect(screen.queryByText(/recovery/)).toBeNull();
   expect(screen.getByText(message)).toBeTruthy();
 });
 
@@ -87,5 +102,29 @@ it("keeps the page that matters more if other errors follow", async () => {
   noteUserDbError(error);
   reject(error);
   reject(new Error("something else"));
-  expect(screen.getByText("recovery")).toBeTruthy();
+  expect(screen.getByText(/recovery/)).toBeTruthy();
+});
+
+it("offers no way back while the files may go at any moment, and does if they stay", async () => {
+  let end = () => {};
+  resetDictionary.mockReturnValue(new Promise<void>((resolve) => (end = resolve)));
+  start()(await damage());
+  fireEvent.click(screen.getByText("Load the dictionary again"));
+  expect(screen.queryByText("Not now")).toBeNull();
+  fireEvent.click(screen.getByText("Please wait..."));
+  expect(resetDictionary).toHaveBeenCalledOnce();
+  await act(async () => end());
+  expect(screen.getByText("Load the dictionary again")).toBeTruthy();
+  expect(screen.getByText("Not now")).toBeTruthy();
+});
+
+it("still tells of a damaged dictionary after the recovery screen stood in front of it", async () => {
+  const reject = start();
+  const error = new Error("no such table: lists");
+  noteUserDbError(error);
+  reject(error);
+  reject(await damage());
+  fireEvent.click(screen.getByText("Dismiss"));
+  reject(await damage());
+  expect(screen.getByText(/Your lists, cards and books/)).toBeTruthy();
 });
