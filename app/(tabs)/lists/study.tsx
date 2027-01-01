@@ -127,6 +127,7 @@ import {
   answerInPlace,
   undoInPlace,
   nextSequentialCards,
+  readOrderProgress,
   startOver,
   type SequentialRow,
   type PlacedAnswer,
@@ -1280,6 +1281,8 @@ function StudyScreen() {
   const [unresolvableCount, setUnresolvableCount] = useState(0);
   /** FSRS: how many new words beyond today's the end of the session offers. */
   const [moreNewWords, setMoreNewWords] = useState(0);
+  /** In order: whether any word was passed since the beginning of the list. */
+  const [canStartOver, setCanStartOver] = useState(false);
   /**
    * Unseen cards this session has answered, which spend its allowance. Ids, not
    * a count: re-rating a card re-applies the same answer, and the deque keeps
@@ -1662,6 +1665,8 @@ function StudyScreen() {
 
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
+    // A finished list may have been begun again there, or have got more words.
+    if (sessionMode === "add_order" && sessionPhase === "done") return reloadQueue();
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
@@ -1959,14 +1964,13 @@ function StudyScreen() {
   async function beginAgain() {
     if (!drizzleDb || !listId) return;
     try {
-      await startOver(drizzleDb, listId);
+      if (await startOver(drizzleDb, listId, resolveWords)) markDirty();
     } catch (err) {
       if (isElsewhereError(err)) return; // the user is told of that already
       console.error("could not begin the list again:", err);
       alert("List not started over", "The list could not be started over. Please try again.");
       return;
     }
-    markDirty();
     continueStudying();
   }
 
@@ -2017,6 +2021,10 @@ function StudyScreen() {
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setUnresolvableCount(items.length === 0 ? lacking : 0);
+        if (items.length === 0) {
+          const { isBegun } = await readOrderProgress(getUserDrizzle(userDb), listId);
+          setCanStartOver(isBegun);
+        }
         if (items.length === 0) setSessionPhase("done");
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
@@ -3475,7 +3483,7 @@ function StudyScreen() {
             />
           )}
           {isInOrder ? (
-            <Button className="mt-4" label="Start Over" onPress={beginAgain} />
+            canStartOver && <Button className="mt-4" label="Start Over" onPress={beginAgain} />
           ) : (
             <Button
               className={isOfferingMore ? "mt-2" : "mt-4"}

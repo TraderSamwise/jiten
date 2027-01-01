@@ -10,6 +10,8 @@ import {
   STUDY_PLACE,
 } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
+import { readOrderProgress } from "@/lib/study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import { isFeatureOn } from "@/stores/flags";
 import type { SortMode } from "@/stores/list-sort";
@@ -46,8 +48,8 @@ type SrsProgress = { list_id: string; learned: number; learning: number };
 
 interface StoredProgress {
   cards: Map<string, SrsProgress>;
-  /** Lists studied in order that were finished and begun again. */
-  begunAgain: Set<string>;
+  /** Words learned in the lists studied in order that were begun again. */
+  begunAgain: Map<string, number>;
 }
 
 async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
@@ -65,11 +67,17 @@ async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
   );
   const again = await userDb.getAllAsync<{ key: string }>(
     `SELECT key FROM app_flags
-     WHERE key LIKE '${STUDY_PLACE}%' AND json_extract(value, '$.rounds') > 0`,
+     WHERE key LIKE '${STUDY_PLACE}%' AND json_extract(value, '$.earlier.upTo') IS NOT NULL`,
   );
+  const begunAgain = new Map<string, number>();
+  for (const { key } of again) {
+    const listId = key.slice(STUDY_PLACE.length);
+    const { learned } = await readOrderProgress(getUserDrizzle(userDb), listId);
+    begunAgain.set(listId, learned);
+  }
   return {
     cards: new Map(cards.map((row) => [row.list_id, row])),
-    begunAgain: new Set(again.map(({ key }) => key.slice(STUDY_PLACE.length))),
+    begunAgain,
   };
 }
 
@@ -81,8 +89,7 @@ function progressOf(list: WordList, { cards, begunAgain }: StoredProgress) {
     return { learned, learning, unlearned: Math.max(0, total - learned - learning) };
   }
   if (!list.configured || list.flashcardMode !== "add_order") return undefined;
-  // Who begins a finished list again has learned its words all the same.
-  const learned = begunAgain.has(list.id) ? total : list.studyPosition;
+  const learned = begunAgain.get(list.id) ?? list.studyPosition;
   if (learned === 0) return undefined;
   return { learned, learning: 0, unlearned: Math.max(0, total - learned) };
 }

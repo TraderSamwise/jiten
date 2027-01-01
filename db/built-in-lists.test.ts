@@ -14,7 +14,9 @@ import {
   changeList,
   countStudied,
   nextSequentialCards,
+  readOrderProgress,
   type SequentialRow,
+  startOver,
 } from "@/lib/study-place";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
@@ -408,17 +410,37 @@ describe("a finished list", () => {
     expect(await passed(a, N5)).toEqual([...WORDS, ...more]);
   });
 
-  it("starts over on both once it does on one", async () => {
+  it("stays finished on both, until one starts it over and the other then does too", async () => {
     const a = await addDevice(OLD);
     const b = await addDevice(NEW);
     for (const device of [a, b]) await visitLists(device);
     await study(a, N5, 100);
     for (const device of [a, b]) await device.sync();
-    // Past the end the next session begins at the first word again.
-    const [first] = (await ask(b, N5, 1)).map(wordOf);
-    expect(first).toBe(1);
+    const progress = ({ db }: Device) => readOrderProgress(getUserDrizzle(db), N5);
+    const all = WORDS.length;
+    for (const device of [a, b]) {
+      expect(await ask(device, N5, 1)).toEqual([]);
+      expect(await progress(device)).toMatchObject({ left: 0, learned: all });
+    }
+
+    const startOverOn = ({ db }: Device) => startOver(getUserDrizzle(db), N5, async (rows) => rows);
+    expect(await startOverOn(b)).toBe(true);
     for (const device of [b, a]) await device.sync();
-    for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place: 0 });
+    for (const device of [a, b]) {
+      expect(await read(device.db, N5)).toMatchObject({ place: 0 });
+      expect((await ask(device, N5, 1)).map(wordOf)).toEqual([1]);
+    }
+    // Only the device where it was started over can tell that from a reset.
+    expect(await progress(b)).toMatchObject({ left: all, learned: all, timesFinished: 1 });
+    expect(await progress(a)).toMatchObject({ left: all, learned: 0, timesFinished: 0 });
+
+    // The page that was open on the first device still offers it, and has no effect any more.
+    expect(await startOverOn(a)).toBe(false);
+    expect(await study(a, N5, 2)).toEqual([1, 2]);
+    expect(await startOverOn(a)).toBe(false);
+    for (const device of [a, b]) await device.sync();
+    expect(await passed(b, N5)).toEqual([1, 2]);
+    expect(await progress(b)).toMatchObject({ left: all - 2, learned: all, timesFinished: 1 });
   });
 });
 

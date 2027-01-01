@@ -853,7 +853,7 @@ describe("the bar of a list on the page that was left open", () => {
     await comeBack();
     expect(bar()).toBe("1+0 of 3");
     for (const word of ["w2", "w3"]) await answerInPlace(drizzle, "one", word, true);
-    await startOver(drizzle, "one");
+    expect(await startOver(drizzle, "one", async (rows) => rows)).toBe(true);
     await answerInPlace(drizzle, "one", "w1", true);
     await comeBack();
     expect(bar()).toBe("3+0 of 3");

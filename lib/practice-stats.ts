@@ -261,12 +261,9 @@ export async function getCardStateDistribution(
   const total = totalEntries?.cnt ?? 0;
 
   if (flashcardMode === "add_order") {
-    const { left, rounds } = await readOrderProgress(getUserDrizzle(userDb), listId);
-    // Who begins a finished list again has learned its words all the same.
-    const newCount = rounds > 0 ? 0 : left;
-    const learned = total - newCount;
+    const { learned } = await readOrderProgress(getUserDrizzle(userDb), listId);
     return {
-      newCount,
+      newCount: total - learned,
       learning: 0,
       review: learned,
       relearning: 0,
