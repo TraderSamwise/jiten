@@ -12,7 +12,9 @@ const { open, notifyDbError } = vi.hoisted(() => ({ open: vi.fn(), notifyDbError
 vi.mock("@op-engineering/op-sqlite", () => ({ open }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError }));
 vi.mock("expo-file-system");
-vi.mock("@/components/DbRecoveryScreen", () => ({ setPhoneRecovery() {} }));
+vi.mock("@/components/CoverApp", () => ({ CoverApp: ({ children }: any) => children }));
+vi.mock("expo-file-system/legacy");
+vi.mock("@/components/DbRecoveryScreen", () => ({}));
 
 afterEach(() => {
   cleanup();

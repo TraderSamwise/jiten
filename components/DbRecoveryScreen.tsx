@@ -4,10 +4,12 @@ import * as SQLite from "expo-sqlite";
 import { isDamageError } from "@/db/db-errors";
 import { getDataOwner } from "@/db/data-owner";
 import { getSyncMeta } from "@/db/sync-local";
+import { recovery, type PhoneRecovery } from "@/db/phone-recovery";
 import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
+import { withLimit } from "@/lib/with-limit";
 import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
@@ -31,23 +33,12 @@ interface DbRecoveryScreenProps {
 let recoveryDb: WrappedUserDb | null = null;
 // Module-level auth state — set by app layout after auth loads, and null until then
 let isUserSignedIn: boolean | null = null;
-/** How phones do it, whose driver has a file of its own. Set by their provider. */
-interface PhoneRecovery {
-  open: () => Promise<{ db: WrappedUserDb; close: () => Promise<void> }>;
-  reset: () => Promise<void>;
-}
-let phone: PhoneRecovery | null = null;
-
 export function setRecoveryDb(db: WrappedUserDb | null) {
   recoveryDb = db;
 }
 
 export function getRecoveryDb(): WrappedUserDb | null {
   return recoveryDb;
-}
-
-export function setPhoneRecovery(recovery: PhoneRecovery) {
-  phone = recovery;
 }
 
 export function setRecoverySignedIn(signedIn: boolean) {
@@ -62,7 +53,8 @@ async function saveBackup(backup: BackupResult) {
   }
 }
 
-async function resetDatabase() {
+/** False if all is still as it was. */
+async function resetDatabase(): Promise<boolean> {
   if (Platform.OS === "web") {
     try {
       await SQLite.deleteDatabaseAsync("user.db");
@@ -73,14 +65,14 @@ async function resetDatabase() {
       } catch {}
     }
     window.location.reload();
-    return;
+    return true;
   }
   try {
-    await phone?.reset();
+    await recovery.phone?.reset();
   } catch (err) {
     console.error("[Recovery] Reset failed:", err);
     alert("Not reset", "Nothing was deleted. Please close Jiten, open it again and try once more.");
-    return;
+    return false;
   }
   try {
     const Updates = await import("expo-updates");
@@ -88,14 +80,19 @@ async function resetDatabase() {
   } catch {
     alert("Restart required", "Please close and reopen the app to complete the reset.");
   }
+  return true;
 }
+
+/** A connection of the app that is still at work can keep the one of this screen waiting. */
+const OPEN_LIMIT_MS = 10_000;
 
 export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreenProps) {
   const dark = Platform.OS === "web" ? document.documentElement.classList.contains("dark") : false;
   const s = dark ? darkStyles : styles;
 
-  const [backupState, setBackupState] = useState<"idle" | "running" | "done" | "no-db">(
-    recoveryDb ? "idle" : "no-db",
+  const { phone } = recovery;
+  const [backupState, setBackupState] = useState<"opening" | "idle" | "running" | "done" | "no-db">(
+    phone ? "opening" : recoveryDb ? "idle" : "no-db",
   );
   const [backup, setBackup] = useState<BackupResult | null>(null);
   /**
@@ -105,40 +102,56 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   const [lastSync, setLastSync] = useState<string | null>();
   const [showStack, setShowStack] = useState(false);
 
+  /** The data is sound then, and a reset would lose it for nothing. */
+  const [isFull, setIsFull] = useState(error.message === STORAGE_FULL_MESSAGE);
+  const isShown = useRef(true);
   const closeOnPhone = useRef(async () => {});
 
-  useEffect(() => {
-    let isShown = true;
-    const readLastSync = async () => {
-      // Alone, as a read that fails must not reload the page.
-      const at = await recoveryDb!.alone(async (db) =>
-        (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
-      );
-      if (isShown) setLastSync(at && formatTimeAgo(new Date(at)));
-    };
-    const openOnPhone = async () => {
-      const { db, close } = await phone!.open();
-      if (!isShown) return close();
+  const readLastSync = async () => {
+    // Alone, as a read that fails must not reload the page.
+    const at = await recoveryDb?.alone(async (db) =>
+      (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+    );
+    if (isShown.current) setLastSync(at && formatTimeAgo(new Date(at)));
+  };
+
+  /** What can be read is offered for a backup before anything that takes it away. */
+  const openOnPhone = async (from: PhoneRecovery) => {
+    setBackupState("opening");
+    if ((await from.lacksRoom()) && isShown.current) setIsFull(true);
+    const opening = from.open().then(async ({ db, close }) => {
+      if (!isShown.current) return close();
       closeOnPhone.current = close;
       recoveryDb = db;
       setBackupState("idle");
-    };
-    (async () => {
-      if (phone) await openOnPhone();
-      if (recoveryDb && isShown) await readLastSync();
-    })().catch((err) => console.warn("[Recovery] Could not read the database:", err));
+    });
+    // It may still open after that, and is offered then.
+    await withLimit(opening, OPEN_LIMIT_MS).catch((err) => {
+      console.warn("[Recovery] Could not open the database:", err);
+      setBackupState("no-db");
+    });
+  };
+
+  useEffect(() => {
+    isShown.current = true;
+    const start = phone ? openOnPhone(phone) : Promise.resolve();
+    start
+      .then(readLastSync)
+      .catch((err) => console.warn("[Recovery] Could not read the last sync:", err));
     return () => {
-      isShown = false;
+      isShown.current = false;
       if (!phone) return;
       recoveryDb = null;
       closeOnPhone.current().catch(() => {});
     };
   }, []);
 
+  const isBusy = backupState === "opening" || backupState === "running";
+
   const askAndReset = async (title: string) => {
     if (!(await confirm(title, describeLoss(isUserSignedIn, lastSync)))) return;
     await closeOnPhone.current().catch(() => {});
-    await resetDatabase();
+    if (!(await resetDatabase()) && phone) await openOnPhone(phone);
   };
 
   const runBackup = async () => {
@@ -155,8 +168,6 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   };
 
   const canSyncBack = isUserSignedIn === true && lastSync !== null;
-  // The data is sound then, and a reset would lose it for nothing.
-  const isFull = error.message === STORAGE_FULL_MESSAGE;
 
   return (
     <ScrollView style={s.container} contentContainerStyle={s.content}>
@@ -164,7 +175,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
 
       <View style={s.section}>
         <Text style={s.sectionTitle}>{error.source}</Text>
-        <Text style={s.errorMessage}>{error.message}</Text>
+        <Text style={s.errorMessage}>{isFull ? STORAGE_FULL_MESSAGE : error.message}</Text>
       </View>
 
       {error.stack && (
@@ -210,6 +221,9 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       {/* Backup section */}
       <View style={s.section}>
         <Text style={s.sectionTitle}>Local Backup</Text>
+        {backupState === "opening" && (
+          <Text style={s.infoText}>Looking for what can be backed up...</Text>
+        )}
         {backupState === "no-db" && (
           <Text style={s.infoText}>Database could not be opened. Backup is not available.</Text>
         )}
@@ -259,7 +273,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       )}
 
       {/* Force sync — primary action for signed-in users */}
-      {canSyncBack && !isFull && (
+      {canSyncBack && !isFull && !isBusy && (
         <Pressable style={s.buttonSuccess} onPress={() => askAndReset("Force Sync?")}>
           <Text style={s.buttonText}>Force Sync</Text>
           <Text style={s.buttonSubtext}>Reset local database and restore from cloud</Text>
@@ -286,7 +300,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
         </Pressable>
       )}
 
-      {!isFull && (
+      {!isFull && !isBusy && (
         <Pressable style={s.buttonDanger} onPress={() => askAndReset("Reset Database?")}>
           <Text style={s.buttonText}>Reset Database</Text>
           <Text style={s.buttonSubtext}>
@@ -328,7 +342,7 @@ function describeLoss(signedIn: boolean | null, lastSync: string | null | undefi
   if (lastSync === undefined)
     return `${all} Only what is in the cloud comes back, and it is not known when this device last synced.`;
   return signedIn
-    ? `What you did since the last sync, ${lastSync}, is lost, and so are your review history and your game scores. The rest comes back from the cloud.`
+    ? `What you did since the last sync, ${lastSync}, is lost, and so are your review history and your game scores. The rest comes back from the cloud, with the account that it was synced to.`
     : `${all} What was synced ${lastSync} comes back once you sign in.`;
 }
 

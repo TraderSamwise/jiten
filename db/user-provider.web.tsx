@@ -411,8 +411,7 @@ export function UserDatabaseProvider({
 
   return (
     <UserDbContext.Provider value={state.userDb}>
-      {children}
-      {cover && <CoverApp>{cover}</CoverApp>}
+      <CoverApp cover={cover}>{children}</CoverApp>
     </UserDbContext.Provider>
   );
 }

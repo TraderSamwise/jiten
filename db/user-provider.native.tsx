@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
-import { Paths } from "expo-file-system";
+import { getFreeDiskStorageAsync } from "expo-file-system/legacy";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
 import { waitForLastAccount } from "./last-account";
@@ -11,13 +11,17 @@ import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
 import { cleanupOrphanedSmartLists } from "@/lib/smart-review";
 import { captureException } from "@/lib/sentry";
-import { DATABASE_INIT, DbRecoveryScreen, setPhoneRecovery } from "@/components/DbRecoveryScreen";
-
+import { DATABASE_INIT, DbRecoveryScreen } from "@/components/DbRecoveryScreen";
 import { CoverApp } from "@/components/CoverApp";
 import { withLimit } from "@/lib/with-limit";
-import { isStorageFullError } from "./db-errors";
-import { keepNewestAside, putUserDbAside, USER_DB } from "./put-aside";
-import { STORAGE_FULL_MESSAGE } from "./storage-full";
+import { recovery } from "./phone-recovery";
+import {
+  deletePutAside,
+  keepNewestAside,
+  putUserDbAside,
+  undoHalfReset,
+  USER_DB,
+} from "./put-aside";
 
 export { useUserDb } from "./user-db-context";
 
@@ -37,8 +41,19 @@ let lastClosed: Promise<void> = Promise.resolve();
 /** Connections that end before they let a reset wait too long. */
 const CLOSE_LIMIT_MS = 10_000;
 
-setPhoneRecovery({
-  // Of its own, as that of the app ends with the app's pages.
+/** Nobody is kept out of the library by what a reset left behind. */
+function tryOnFiles(work: () => void) {
+  try {
+    work();
+  } catch (err) {
+    console.warn("[UserDB Native] Could not rename the files of a reset:", err);
+  }
+}
+
+/** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
+const LITTLE_ROOM = 50 * 1024 * 1024;
+
+recovery.phone = {
   async open() {
     await lastClosed;
     const db = open({ name: USER_DB });
@@ -56,18 +71,12 @@ setPhoneRecovery({
     await withLimit(lastClosed, CLOSE_LIMIT_MS);
     putUserDbAside();
   },
-});
-
-/** The driver drops SQLite's reason, so that a full phone can look like any other failure. */
-const LITTLE_ROOM = 50 * 1024 * 1024;
-function lacksRoom(err: unknown) {
-  if (isStorageFullError(err)) return true;
-  try {
-    return Paths.availableDiskSpace < LITTLE_ROOM;
-  } catch {
-    return false;
-  }
-}
+  forget: deletePutAside,
+  async lacksRoom() {
+    const free = await getFreeDiskStorageAsync().catch(() => null);
+    return typeof free === "number" && free < LITTLE_ROOM;
+  },
+};
 
 export function UserDatabaseProvider({
   userId,
@@ -98,6 +107,7 @@ export function UserDatabaseProvider({
       await waitForLastAccount(lastClosed);
       if (cancelled) return;
       console.log("[UserDB Native] Opening user.db...");
+      tryOnFiles(undoHalfReset);
       db = open({ name: USER_DB });
 
       wrapped = wrapUserDb(db, { shouldNotifyError: () => live.current });
@@ -132,11 +142,7 @@ export function UserDatabaseProvider({
       if (cancelled) return;
 
       console.log("[UserDB Native] Initialized successfully");
-      try {
-        keepNewestAside();
-      } catch (err) {
-        console.warn("[UserDB Native] Could not rename what a reset put aside:", err);
-      }
+      tryOnFiles(keepNewestAside);
       live.current = true;
       setState({ userDb: wrapped, isReady: true });
     }
@@ -157,8 +163,7 @@ export function UserDatabaseProvider({
         return;
       }
       captureException(err, { tags: { type: "database", source: "native_init" } });
-      const error = lacksRoom(err) ? STORAGE_FULL_MESSAGE : String(err);
-      setState({ userDb: null, isReady: true, error });
+      setState({ userDb: null, isReady: true, error: String(err) });
     });
 
     return () => {
@@ -170,18 +175,16 @@ export function UserDatabaseProvider({
     };
   }, [userId, attempt, tryAgain]);
 
+  const cover = state.error && (
+    <DbRecoveryScreen
+      error={{ message: state.error, source: DATABASE_INIT }}
+      onRetry={tryAgain}
+      onDismiss={() => setState({ userDb: null, isReady: true })}
+    />
+  );
   return (
     <UserDbContext.Provider value={state.userDb}>
-      {children}
-      {state.error && (
-        <CoverApp>
-          <DbRecoveryScreen
-            error={{ message: state.error, source: DATABASE_INIT }}
-            onRetry={tryAgain}
-            onDismiss={() => setState({ userDb: null, isReady: true })}
-          />
-        </CoverApp>
-      )}
+      <CoverApp cover={cover}>{children}</CoverApp>
     </UserDbContext.Provider>
   );
 }

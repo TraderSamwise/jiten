@@ -5,6 +5,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMigratedDb } from "./test-db";
+import { device } from "./native-files";
 import { likeOpSqlite } from "./native-user-db";
 
 const h = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const h = vi.hoisted(() => ({
   openInBrowser: vi.fn(),
   reload: vi.fn(async () => {}),
   alert: vi.fn(),
+  notifyDbError: vi.fn(),
   confirm: vi.fn(async (_title: string, _message: string) => true),
 }));
 vi.mock("react-native", async () => {
@@ -24,15 +26,17 @@ vi.mock("react-native", async () => {
 });
 vi.mock("@op-engineering/op-sqlite", () => ({ open: h.open, IOS_LIBRARY_PATH: "/Library" }));
 vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync: h.openInBrowser }));
 vi.mock("expo-updates", () => ({ reloadAsync: h.reload }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
 vi.mock("@/lib/backup-file", () => ({ saveBackupFile: async () => {} }));
-vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: h.notifyDbError }));
 vi.stubGlobal("React", React);
 
+import { recovery } from "@/db/phone-recovery";
 import { DbRecoveryScreen } from "@/components/DbRecoveryScreen";
-import { disk, File, files } from "../__mocks__/expo-file-system";
+import { File, files } from "../__mocks__/expo-file-system";
 import * as phone from "@/db/user-provider.native";
 import * as browser from "@/db/user-provider.web";
 
@@ -58,6 +62,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  vi.restoreAllMocks();
   await vi.advanceTimersByTimeAsync(100);
   vi.useRealTimers();
 });
@@ -75,7 +80,7 @@ describe("on a phone", () => {
   const names = () => [...files.keys()].map((uri) => uri.replace(at(""), "")).sort();
   beforeEach(() => {
     h.os = "ios";
-    disk.free = Infinity;
+    device.free = Infinity;
     files.clear();
     h.confirm.mockResolvedValue(true);
   });
@@ -99,11 +104,14 @@ describe("on a phone", () => {
   });
 
   it("can back up what is there if only an upgrade of it failed", async () => {
+    let connections = 0;
     h.open.mockImplementation(() => {
       const raw = createMigratedDb();
       raw.pragma("user_version = 3");
       const db = likeOpSqlite(raw);
       const { execute } = db;
+      connections++;
+      db.close = () => void connections--;
       db.execute = async (sql, params) => {
         if (/^\s*UPDATE lists/.test(sql)) throw new Error("the upgrade failed");
         return execute(sql, params);
@@ -114,6 +122,8 @@ describe("on a phone", () => {
     await after(3000);
     expect(screen.getByText(/the upgrade failed/)).toBeTruthy();
     expect(screen.getByText("Back Up Data")).toBeTruthy();
+    // Three tries that are closed, and the connection of this screen.
+    expect([h.open.mock.calls.length, connections]).toEqual([4, 1]);
   });
 
   const reset = async () => {
@@ -181,7 +191,7 @@ describe("on a phone", () => {
   });
 
   it("says that room is needed if there is none, and offers no reset", async () => {
-    disk.free = 1_000_000;
+    device.free = 1_000_000;
     h.open.mockImplementation(fail);
     show(phone);
     await after(3000);
@@ -207,6 +217,134 @@ describe("on a phone", () => {
     await after(1000);
     expect(screen.getByText(/^Backed up \d+ tables/)).toBeTruthy();
     raw.close();
+  });
+
+  const broken = () =>
+    render(
+      <DbRecoveryScreen error={{ message: "broken", source: "Error" }} onDismiss={() => {}} />,
+    );
+
+  it("offers no reset without room after an error while the app is in use either", async () => {
+    device.free = 1_000_000;
+    h.open.mockImplementation(sound);
+    broken();
+    await after(100);
+    expect(screen.getByText(/no storage left/)).toBeTruthy();
+    expect(screen.queryByText("Reset Database")).toBeNull();
+  });
+
+  it("holds the reset back while it is not known what can be backed up", async () => {
+    let finish = () => {};
+    const db = sound();
+    const { execute } = db;
+    db.execute = async (sql, params) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return execute(sql, params);
+    };
+    h.open.mockReturnValue(db);
+    broken();
+    await after(3000);
+    expect(screen.getByText(/^Looking for what can be backed up/)).toBeTruthy();
+    expect(screen.queryByText("Reset Database")).toBeNull();
+    for (let i = 0; i < 20; i++) {
+      finish();
+      await after(0);
+    }
+    expect(screen.getByText("Back Up Data")).toBeTruthy();
+    expect(screen.getByText("Reset Database")).toBeTruthy();
+  });
+
+  it("closes each connection before the files are renamed, and can still back up if that fails", async () => {
+    files.set(at("user.db"), "mine");
+    let connections = 0;
+    h.open.mockImplementation(() => {
+      const db = sound();
+      connections++;
+      db.close = () => void connections--;
+      return db;
+    });
+    broken();
+    await after(100);
+    expect(connections).toBe(1);
+    const open: number[] = [];
+    vi.spyOn(File.prototype, "rename").mockImplementation(() => {
+      open.push(connections);
+      throw new Error("no");
+    });
+    await reset();
+    await after(100);
+    expect(open).toEqual([0]);
+    fireEvent.click(screen.getByText("Back Up Data"));
+    await after(1000);
+    expect(screen.getByText(/^Backed up \d\d tables\. ?|^Backed up \d\d tables$/)).toBeTruthy();
+  });
+
+  it("opens without an error screen though a repair that can wait fails", async () => {
+    h.open.mockImplementation(() => {
+      const db = sound();
+      const { execute } = db;
+      db.execute = async (sql, params) => {
+        if (/FROM app_flags/.test(sql)) throw new Error("disk I/O error");
+        return execute(sql, params);
+      };
+      return db;
+    });
+    show(phone);
+    await after(1000);
+    expect(h.notifyDbError).not.toHaveBeenCalled();
+    expect(screen.getByText("the library")).toBeTruthy();
+  });
+
+  describe("an app that was killed while it put files aside", () => {
+    it("gives the database back the journals that were moved already", async () => {
+      files.set(at("user.db"), "mine");
+      files.set(at("user-newly-aside.db-journal"), "mine too");
+      let seen: string[] = [];
+      h.open.mockImplementation(() => {
+        seen = names();
+        return sound();
+      });
+      show(phone);
+      await after(1000);
+      expect(seen).toEqual(["user.db", "user.db-journal"]);
+    });
+
+    it.each([
+      [
+        "with the older copy still there",
+        { "user-aside.db": "older", "user-aside.db-wal": "older" },
+        "mine",
+      ],
+      ["with the journal of the newer one moved", { "user-aside.db-wal": "mine" }, undefined],
+    ])("goes on %s", async (_, aside, unmoved) => {
+      for (const [name, held] of Object.entries(aside)) files.set(at(name), held);
+      files.set(at("user-newly-aside.db"), "mine");
+      if (unmoved) files.set(at("user-newly-aside.db-wal"), unmoved);
+      h.open.mockImplementation(sound);
+      show(phone);
+      await after(1000);
+      expect([...files.entries()].sort()).toEqual([
+        [at("user-aside.db"), "mine"],
+        [at("user-aside.db-wal"), "mine"],
+      ]);
+    });
+  });
+
+  it("opens the database though the files of a reset cannot be looked at", async () => {
+    vi.spyOn(File.prototype, "exists", "get").mockImplementation(() => {
+      throw new Error("no");
+    });
+    h.open.mockImplementation(sound);
+    show(phone);
+    await after(1000);
+    expect(screen.getByText("the library")).toBeTruthy();
+  });
+
+  it("deletes what was put aside for whoever deletes all of it", () => {
+    for (const name of ["user.db", "user-aside.db", "user-aside.db-wal", "user-newly-aside.db"])
+      files.set(at(name), "mine");
+    recovery.phone!.forget();
+    expect(names()).toEqual(["user.db"]);
   });
 
   it("keeps the page behind it, which may hold an article that was shared", async () => {
@@ -239,4 +377,9 @@ it("says in a browser that another tab keeps it", async () => {
   await after(15_000);
   expect(screen.getByText("The database is locked by another tab.")).toBeTruthy();
   expect(screen.queryByText("Reset Database")).toBeNull();
+  expect(screen.getByText("Loading...").closest("[inert]")).not.toBeNull();
+  fireEvent.click(screen.getByText("Go on without my library"));
+  await after(0);
+  expect(screen.getByText("Loading...").closest("[inert]")).toBeNull();
+  expect(screen.queryByText("The database is locked by another tab.")).toBeNull();
 });

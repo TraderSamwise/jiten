@@ -179,8 +179,8 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
 vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
 vi.mock("@/components/DbRecoveryScreen", () => ({
-  setPhoneRecovery() {},
   setRecoverySignedIn() {},
   setRecoveryDb() {},
 }));

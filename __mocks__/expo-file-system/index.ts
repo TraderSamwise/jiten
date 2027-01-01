@@ -1,12 +1,5 @@
 /** The files of a phone by their address, each with what it holds. `rename()` is as strict as both platforms. */
 export const files = new Map<string, string>();
-export const disk = { free: Infinity };
-
-export const Paths = {
-  get availableDiskSpace() {
-    return disk.free;
-  },
-};
 
 export class File {
   constructor(public uri: string) {}
