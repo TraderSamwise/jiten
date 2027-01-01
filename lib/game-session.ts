@@ -4,7 +4,6 @@ import { logSessionSummary, type PracticeMode } from "./practice-logger";
 /** The answers of one game so far, for its line under the recent sessions. */
 export interface GameSession {
   id: string;
-  startedAt: number;
   correct: number;
   wrong: number;
   /** Right after help, which is practice but says nothing of what the player knows. */
@@ -13,7 +12,6 @@ export interface GameSession {
 
 export const beginGameSession = (): GameSession => ({
   id: Date.now().toString(36) + Math.random().toString(36).substring(2, 9),
-  startedAt: Date.now(),
   ...{ correct: 0, wrong: 0, helped: 0 },
 });
 
@@ -29,11 +27,8 @@ export function countAnswer(
 /** Stores a game that was ended or left, if it has an answer. Says whether it did. */
 export async function storeGameSession(
   db: UserDrizzle,
-  { id, startedAt, correct, wrong, helped }: GameSession,
-  {
-    playedMs = Date.now() - startedAt,
-    ...game
-  }: { listId: string; practiceMode: PracticeMode; playedMs?: number },
+  { id, correct, wrong, helped }: GameSession,
+  { playedMs, ...game }: { listId: string; practiceMode: PracticeMode; playedMs: number },
 ): Promise<boolean> {
   if (correct + wrong + helped === 0) return false;
   await logSessionSummary(db, {
