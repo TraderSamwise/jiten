@@ -682,10 +682,10 @@ show a first word, and the word meant leaves the first five for 12 of them, such
 looking for a verb or adjective that goes on in kana it was 262 and 21.
 
 Names, with dictionary 33: of 12,750 sentences of Tatoeba that begin with a kanji 81 show a name, and found nothing
-before. 80 begin with that name, and one with 明日: the reader takes 明日雪 as a name in 明日雪が降る. The person in full replaces a letter in 2 of 67,911 that begin with two kanji or
-more, 三島由紀夫 and 項羽, both rightly. No query of the sweep in Japanese shows a name, nor do 8,505 texts in
-kana. Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five
-for 跨がる such as 跨がた. Without the rule on what follows it was 402.
+before. 80 begin with that name, and one with 明日: the reader takes 明日雪 as a name in 明日雪が降る. The person in full
+replaces a letter in 2 of 67,911 that begin with two kanji or more, 三島由紀夫 and 項羽, both rightly. No query of the
+sweep in Japanese shows a name, nor do 8,505 texts in kana. Of 11,507 beginnings and wrong endings of common words
+in kanji 6 show one that is not meant: 追込って, and five for 跨がる such as 跨がた. Without the rule on what follows it was 402.
 
 ### Time
 
