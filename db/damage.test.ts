@@ -557,6 +557,13 @@ describe("the recovery screen", () => {
       const old = new Set(saved.filter((id: string) => id.startsWith("card-")));
       expect(old.size).toBeGreaterThan(CARDS / 2);
 
+      page.answer = false;
+      page.press("Reset Database");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(page.questions).toEqual([expect.stringMatching(/^Reset Database\?\s+Everything/)]);
+      expect(page.reloads).toBe(0);
+
+      page.answer = true;
       page.press("Reset Database");
       await vi.waitFor(() => expect(page.reloads).toBe(1));
       page.crash();
