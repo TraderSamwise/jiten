@@ -8,6 +8,7 @@ import type { BackgroundDownloadItem } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
+import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { cn } from "@/lib/utils";
 
 const TAB_BAR_HEIGHT = 49;
@@ -123,7 +124,9 @@ export function BackgroundDownloadBanner() {
   const label = isWaiting
     ? "Your data opens once the work of the last account is saved. This can take a few seconds."
     : showError
-      ? `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
+      ? lastError === SYNC_UNAVAILABLE
+        ? SYNC_UNAVAILABLE
+        : `Sync failed${errorDetail ? ` — ${errorDetail}` : ""}`
       : isSyncing
         ? `Syncing${syncLabel ? ` — ${syncLabel}` : "..."}`
         : `${STATE_LABELS[activeItem!.state] ?? "Preparing"} ${isCourse ? "the course" : "the rest of the dictionary"}... ${Math.round(share * 100)}%`;
