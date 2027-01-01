@@ -570,6 +570,7 @@ describe("a kanji page", () => {
     addKanji("犬", "大");
     addKanji("描", "猫");
     addKanji("状", "犬");
+    dict.exec("INSERT INTO kanji_similarity VALUES ('猫', '末', 0.65, 1), ('犬', '米', 0.6, 1)");
     addWord(1, ["猫"]);
     addWord(2, ["犬"]);
     let release = () => {};
@@ -585,7 +586,8 @@ describe("a kanji page", () => {
     expect(section("Components")).toEqual(["大"]);
     expect(cards()).toEqual(["犬よみ2"]);
     expect(text()).toContain("状");
-    expect(text()).not.toMatch(/猫|描/);
+    expect(text()).toContain("Similar Visually米");
+    expect(text()).not.toMatch(/猫|描|末/);
   });
 
   it("keeps the meanings of its components if those for the kanji before come late", async () => {
