@@ -1698,7 +1698,7 @@ export function useJapaneseReader({
     readerViewRef.current?.focus();
   }, [clearPendingTapTooltip]);
 
-  /** The text of the book around a tap in the loaded pages. Asked only where a name may be a person. */
+  /** The text of the book around a tap on the page. Asked only where a name may be a person. */
   const textNearTap = useCallback((line: string): string => {
     const [model, slice] = [modelRef.current, sliceRef.current];
     if (!slice) return "";
@@ -1708,8 +1708,9 @@ export function useJapaneseReader({
         wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
       return textAround(wholeTextRef.current.shown, line);
     }
-    const from = Math.max(0, slice.startChar - NEAR);
-    const { text } = sliceContent(model, from, slice.endChar + NEAR - from);
+    // The line is on the page that begins at this place, and no page has more than twice as much.
+    const from = Math.max(0, scrollPosRef.current - NEAR);
+    const { text } = sliceContent(model, from, 4 * NEAR);
     return textAround(shownText(bookTextToHtml(text, formatRef.current)), line);
   }, []);
 

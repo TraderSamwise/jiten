@@ -48,9 +48,9 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
   afterAll(() => raw.forEach((db) => db.close()));
   afterEach(cleanup);
 
-  async function answer(rawContent: string, message: object): Promise<string> {
+  async function answer(rawContent: string, message: object, charOffset = 0): Promise<string> {
     const source = rawContent.includes("<ruby>") ? ("aozora" as const) : ("import" as const);
-    const book = { id: "b", title: "t", source, rawContent, charOffset: 0, fontSize: 18 };
+    const book = { id: "b", title: "t", source, rawContent, charOffset, fontSize: 18 };
     const bookSource = {
       loadBook: async () => ({ ...book, totalChars: rawContent.length }),
       saveProgress: async () => {},
@@ -100,6 +100,12 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
   ])("is found in a line with %s", async (_, written, text) => {
     const message = { type: "tap", text, tapOffset: text.indexOf("羽") };
     expect(await answer(`${written}\n関羽が来た。\n関羽が笑った。`, message)).toBe("関羽 かんう");
+  });
+
+  it("is found on the page that is read, though the line stands alone far in front", async () => {
+    const front = `関羽は3人と馬に乗った。\n${"山を見た。".repeat(400)}\n`;
+    expect(await answer(front + book(""), TAP, 2012)).toBe("関羽 かんう");
+    expect(await answer(front + book(""), TAP, 0)).toBe("羽");
   });
 
   it("is not where the book has the name again only far behind", async () => {

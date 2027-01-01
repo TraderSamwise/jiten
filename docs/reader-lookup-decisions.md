@@ -3861,8 +3861,8 @@ in Chinese works where a name without a count would have answered, 370 were wron
 - **that entry is read on in both kanji**, かんう, with a shortened first and a voiced second, りょうぞう,
 - **it is no place**: 旭川, 高雄 and 清洲 are given names too, きょくせん, and a text speaks of the place,
 - **no kanji stands directly in front of it or behind it**, on a tap,
-- **the text has it three times within 1,500 characters to either side.** The reader makes that text as it makes the page, so notes, 《》 and ！ are in it as the page has them, and only such a name asks for it: 16 of 600 taps,
-  4 to 7 ms each. Without a text, and in word mode, all is as before.
+- **the text has it three times within 1,500 characters to either side.** The reader makes that text as it makes the page, so notes, 《》 and ！ are in it as the page has them, and only such a name asks for it: 13 of 600 taps,
+  a few milliseconds each. Without a text, and in word mode, all is as before.
 
 It was found on one set of books and counted on 26 others, 2.4 million characters with their notes, by the ruby of the same book:
 
@@ -3875,7 +3875,8 @@ In the Chinese works a tap had one in five of these right before. Of the 17 eigh
 without ruby were read: they are people but for one 郷人, the people of a village. The rest of the gain is in 伊沢蘭軒: 蘭軒, 柏軒, 抽斎. On 2,400 random kanji of the same books nothing changes but 47 taps on such people. In
 Bocchan and Tatoeba nothing changes.
 
-A reader who did not know which answer was which judged 113 changes, each name once for taps and once for drags: 109 were better after the change and four before, 正精, 香亭 twice and 之通 in 迄之通.
+A reader who did not know which answer was which judged 113 changes, each name once for taps and once for drags: 102 were better after the change. Nine letters did not fit the reason written beside them, and by the
+reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山.
 
 **A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 510 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
 
