@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
 import { createTestDb } from "@/test/test-db";
 import { saveBackupFile } from "./backup-file";
-import { UnreadableBackupError } from "./backup-reader";
+import { fileOfText, openBackup, UnreadableBackupError } from "./backup-reader";
 import { attemptBackup, importBackup } from "./data-backup";
 import {
   saveAndShareFile as saveOnPhone,
@@ -278,6 +278,33 @@ describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) =>
     expect(phone.open).toBe(0);
     db.close();
   });
+});
+
+it("takes a row once that the history of a damaged device has twice, far from each other", async () => {
+  const db = createTestDb();
+  const { tables } = JSON.parse(fixture("january-2027-compact"));
+  const [log] = tables.review_logs;
+  const [event] = tables.practice_events;
+  const many = (row: object, name: string) =>
+    Array.from({ length: 6000 }, (_, i) => ({ ...row, id: `${name}${i}` }));
+  tables.review_logs = [log, ...many(log, "l"), log];
+  tables.practice_events = [event, ...many(event, "e"), event];
+  const text = JSON.stringify({ version: 1, tables });
+  const { historyOf } = await openBackup(fileOfText(text));
+  for (const table of ["review_logs", "practice_events"]) {
+    let batches = 0;
+    for await (const rows of historyOf(table)) batches += rows.length > 0 ? 1 : 0;
+    expect(batches).toBeGreaterThan(1);
+  }
+  expect(await importBackup(db, text)).toMatchObject({ failed: [], refusedRows: 0 });
+  for (const [table, row] of Object.entries({ review_logs: log, practice_events: event })) {
+    const columns = Object.keys(row);
+    expect(await db.getAllAsync(`SELECT ${columns} FROM ${table} WHERE id = ?`, [row.id])).toEqual([
+      row,
+    ]);
+    expect(await db.getAllAsync(`SELECT id FROM ${table}`)).toHaveLength(6001);
+  }
+  db.close();
 });
 
 it("a restore is undone if the file can no longer be read in the midst of it", async () => {

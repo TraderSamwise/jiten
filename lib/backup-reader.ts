@@ -136,6 +136,11 @@ class JsonText {
       if (!(await this.hasNext(isFirst, "]"))) return;
       isFirst = false;
       await this.peek();
+      const some = this.guess();
+      if (some) {
+        yield some;
+        continue;
+      }
       // As many as are here already, or one.
       let end = await this.endOfValue();
       while (end - this.at < BATCH_LENGTH) {
@@ -146,6 +151,24 @@ class JsonText {
         end = next;
       }
       yield this.parse(end, "[", "]") as unknown[];
+    }
+  }
+
+  /**
+   * The next values, if the last bracket within reach that a comma follows ends one of them. If it
+   * is in a string or in the next table, the text up to there is no JSON. Without this the whole
+   * takes twice as long on a phone, as each quote and bracket is looked at.
+   */
+  private guess(): unknown[] | null {
+    const { text, at } = this;
+    const end = text.lastIndexOf(text[at] === "[" ? "]" : "}", at + BATCH_LENGTH) + 1;
+    if (end <= at || text[this.skipSpaces(end)] !== ",") return null;
+    try {
+      const values = JSON.parse(`[${text.slice(at, end)}]`);
+      this.at = end;
+      return values;
+    } catch {
+      return null;
     }
   }
 

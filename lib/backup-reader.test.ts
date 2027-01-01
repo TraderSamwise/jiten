@@ -7,7 +7,8 @@ const NOTES = [
 ];
 const ANSWERS = Array.from({ length: 2500 }, (_, i) => ({
   id: `a${i}`,
-  typed_answer: i % 3 ? "たべる\\" : null,
+  // Also what the end of a row looks like.
+  typed_answer: i % 3 ? "たべる\\" : i % 2 ? '"},{"],[' : null,
   correct: i % 2,
 }));
 const OLD = { version: 1, exportedAt: "x", tables: { practice_events: ANSWERS, notes: NOTES } };
