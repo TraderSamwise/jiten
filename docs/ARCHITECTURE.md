@@ -1627,6 +1627,8 @@ Nothing of it can be tapped, as it lies over the page or in the strip of the hom
 
 **A sign-in that has expired** is told by `components/SignedOutNotice.tsx`, for data that had an owner (`hasHadOwner()`), once Clerk's server has said so (`useIsSignedOut()`, as a phone without a connection takes nobody for signed in either): that lists and progress are kept on the device, with the way to the sign-in. It stays until it is closed, so it has a row of its own, above the tab bar on phones and at the bottom on the web, and is only on the first page of each tab. A book or a study session keeps its room. Once closed it does not come back while the app runs, or in the same browser tab, unless another sign-in expires.
 
+**What needs an account says so, with the way to one.** On the page of a word, `components/SignInButton.tsx` stands in the place of "Generate" once Clerk's server has said that nobody is signed in (`useIsSignedOut()`), and in a book it answers "Explain". It opens the sign-in over the page, which leads back to the same word or book. Anybody else reads the real reason of an error: no connection, or a limit that is used up. `test/first-day.test.tsx` covers both.
+
 Progress animates smoothly — moves 1% per 30ms tick toward the target, with snap-ahead logic if the target jumps more than 30%.
 
 ### Sync data reactivity

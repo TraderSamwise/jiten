@@ -37,10 +37,11 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
 import type { DictEntry } from "@/db/types";
 import { decomposeWord, type LookupResult } from "@tradersamwise/jiten-reader-react-native";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useIsSignedOut } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestWordExampleSentences, type WordExampleSentences } from "@/lib/word-examples";
 import { useSidePadding } from "@/lib/use-container-width";
+import { SignInButton } from "@/components/SignInButton";
 
 const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
 const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
@@ -75,6 +76,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const [examplesLoading, setExamplesLoading] = useState(false);
   const [examplesError, setExamplesError] = useState<string | null>(null);
   const examplesRequest = useRef(0);
+  const needsAccount = useIsSignedOut() && !examples;
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
@@ -323,15 +325,21 @@ export function WordDetail({ entryId }: WordDetailProps) {
         <View className="flex-row items-center justify-between gap-3 mb-2">
           <View className="flex-1">
             <Text className="text-sm font-semibold text-foreground">Example Sentences</Text>
-            <Text className="text-xs text-muted-foreground">Generated with AI</Text>
+            <Text className="text-xs text-muted-foreground">
+              {needsAccount ? "Generated with AI. Needs a free account." : "Generated with AI"}
+            </Text>
           </View>
-          <Button
-            variant={examples ? "outline" : "default"}
-            size="sm"
-            label={examplesLoading ? "Generating..." : examples ? "Regenerate" : "Generate"}
-            disabled={examplesLoading}
-            onPress={handleGenerateExamples}
-          />
+          {needsAccount ? (
+            <SignInButton />
+          ) : (
+            <Button
+              variant={examples ? "outline" : "default"}
+              size="sm"
+              label={examplesLoading ? "Generating..." : examples ? "Regenerate" : "Generate"}
+              disabled={examplesLoading}
+              onPress={handleGenerateExamples}
+            />
+          )}
         </View>
         {examplesLoading && (
           <View className="flex-row items-center gap-2 py-2">
@@ -339,7 +347,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
             <Text className="text-sm text-muted-foreground">Generating examples...</Text>
           </View>
         )}
-        {examplesError && (
+        {examplesError && !needsAccount && (
           <AnnouncedText className="text-sm text-destructive py-2">{examplesError}</AnnouncedText>
         )}
         {examples?.examples.map((example, i) => (
