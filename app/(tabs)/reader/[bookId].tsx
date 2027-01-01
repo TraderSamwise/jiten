@@ -498,6 +498,7 @@ export default function BookReaderScreen() {
     readerHighlightExcludedListIdsAtom,
   );
   const allLists = useListsStore((state) => state.lists);
+  const areListsLoaded = useListsStore((state) => state.listsLoaded);
   const highlightableLists = useMemo(
     () => allLists.filter((list) => !list.isDefault && !list.id.startsWith("_")),
     [allLists],
@@ -508,6 +509,12 @@ export default function BookReaderScreen() {
   const [pageAnimations, setPageAnimations] = useAtom(readerPageAnimationsAtom);
   const bookmarkedIds = useBookmarkStore((s) => s.bookmarkedIds);
   const listIdsByKey = useBookmarkStore((s) => s.listIdsByKey);
+
+  // Of the user's own lists alone, as the built-in ones are never marked.
+  const hasWordsToMark = useMemo(
+    () => [...bookmarkedIds].some((key) => key.startsWith("e:")),
+    [bookmarkedIds],
+  );
 
   const bookmarkMembership = useMemo<ReaderBookmarkMembership>(() => {
     const entryIds = readerHighlightEntryIds(
@@ -1214,7 +1221,15 @@ export default function BookReaderScreen() {
                       className="gap-3"
                       labelClassName="font-medium"
                     />
-                    {draftSettings.readerBookmarkHighlights && highlightableLists.length > 0 && (
+                    {draftSettings.readerBookmarkHighlights &&
+                      areListsLoaded &&
+                      !hasWordsToMark && (
+                        <Text className="mt-3 text-xs text-muted-foreground">
+                          No words to mark yet: only those in your own lists are marked, not those
+                          in the default lists.
+                        </Text>
+                      )}
+                    {draftSettings.readerBookmarkHighlights && hasWordsToMark && (
                       <View className="mt-3 gap-2">
                         <Text className="text-xs text-muted-foreground">
                           Every list at once marks about a third of a page. Tap a list to leave it
