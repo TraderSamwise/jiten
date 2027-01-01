@@ -2420,10 +2420,15 @@ const NUMBER_BEHIND = new RegExp(
   `^(?:[二三四五六七八九]十|[${DIGITS}][百千万]|[${DIGITS}]{2}〇|` +
     `(?:${NEIGHBOURS})[十百千万](?![${DIGITS}歳才代])|[${DIGITS}]丁目)`,
 );
-/** What begins in a numeral and is no number: 千葉 in 憲三千葉県. */
-const WORD_LIKE_NUMBER = /^(?:百[姓貨合]|千[葉鶴]|万引)/;
+/** What begins in a numeral and is no number: 千葉 in 憲三千葉県. But 国 stands before 二万一千. */
+const WORD_LIKE_NUMBER = new RegExp(
+  `^(?:十(?:[一二]?月|字[架路])|百[姓貨合科]|千(?:[葉鶴島鳥]|秋楽)|` +
+    `万(?:[引能全事国葉博華病物民屋]|里子|一(?![〇十百千万${DIGITS}])))`,
+);
 /** 一十 and 三一 in 憲三一行 are no words, as 二三 in 二三巻 is. */
 const NO_WORD_OF_DIGITS = new RegExp(`^(?:一十|(?!${NEIGHBOURS})[${DIGITS}]{2})`);
+/** 三とい in 憲三という人 would be read as a form of 三つ. */
+const PARTICLE_BEHIND = /^.\p{Script=Hiragana}/u;
 
 /**
  * Whether the numeral that a name ends in begins what stands behind: 井上|一郎, 鈴木|一行 and 国|二十二, but not in 鈴木一氏,
@@ -2442,7 +2447,7 @@ function endsInOthersNumeral(
   if (TITLE.test(next) || WORD_LIKE_NUMBER.test(next)) return false;
   const behind = line.slice(name.length - 1);
   if (NUMBER_BEHIND.test(behind)) return true;
-  if (NO_WORD_OF_DIGITS.test(behind)) return false;
+  if (NO_WORD_OF_DIGITS.test(behind) || PARTICLE_BEHIND.test(behind)) return false;
   if (name.length === 2 && front.readingPattern !== "mostly_onyomi") return false;
   if (name.length > 2 && !front.isSurname && !entry.reading.startsWith(front.reading)) return false;
   // 大事 does not cut 一大事, which is a word itself, but 大佐 cuts 三大 in 三大佐.
