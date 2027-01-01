@@ -80,7 +80,8 @@ const REAL_PAGES: Record<string, string> = {
   "@/lib/audio": `export const playEntryAudio = () => {};`,
   "@/lib/voice-recognition": `
     export const useVoiceRecognition = () => ({ isListening: false });
-    export const requestVoicePermissions = async () => true;`,
+    export const requestVoicePermissions = async () => true;
+    export const isVoiceRecognitionAvailable = () => true;`,
   "@/db/search": `
     const word = (id) => ({
       id, common: true, jlptLevel: null, pitchAccents: [],

@@ -508,7 +508,13 @@ export function FlashcardSettingsModal({
               "Voice is not allowed yet",
               "With Voice you say the answer, so Jiten needs the microphone and speech recognition. Allow what is off in the settings, then choose Voice again.\n\nOpen the settings now?",
             );
-            if (wantsSettings) await Linking.openSettings();
+            if (wantsSettings)
+              await Linking.openSettings().catch(() =>
+                alert(
+                  "The settings did not open",
+                  "Please open them yourself, and find Jiten there.",
+                ),
+              );
           }}
           className="flex-1"
         />
