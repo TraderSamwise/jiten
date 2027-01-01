@@ -17,6 +17,7 @@ import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from ".
 import { counterAtStart, cutsNumberedWord } from "./counts";
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
+import { goesPastNoun } from "./noun-before-particle";
 import { NUMERAL } from "./numerals";
 import { comparableReading } from "./old-kana";
 import {
@@ -547,6 +548,7 @@ export function segmentRun(
         if (takesFromZaruWoEnai(text, i, i + length)) continue;
         if (endsInsideChan(piece, text.slice(i + length))) continue;
         if (cutsNumberedWord(piece, text.slice(i + length))) continue;
+        if (goesPastNoun(piece, text.slice(i + length), () => text.slice(0, i))) continue;
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))

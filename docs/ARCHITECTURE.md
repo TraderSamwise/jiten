@@ -122,7 +122,7 @@ test("example", async () => {
 
 ### The bundles have to start
 
-`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. Three packages may throw, as they refuse to load without their native part. It does not see what only Android does, nor what loads later, such as the web workers.
+`yarn check:bundle-start` exports the bundles of the website and of the phones, as CI does in a job of its own, and opens each of their pages first, as an address does (`scripts/check-bundle-start.mjs`). It fails if anything throws while it loads, and if a module reads something of another one before that has a value. On phones three packages may throw, as they refuse to load without their native part. It checks the loading, not the drawing: a page that fails only as React draws it, or a promise that is rejected, is not seen. Nor is what only Android does, or what loads later, such as the web workers.
 
 - **How it comes about.** Modules that import each other run in the order in which the first of them is asked for. What one of them uses at once, such as a key in a template string at the top level, may not be there yet. Put it into a module that imports neither, or use it only in a function.
 - **Nothing else says so.** A browser throws "Cannot access … before initialization", and the website stays blank. Hermes gives `undefined` without a word, so on a phone a query has "undefined" in it. Vitest gives `undefined` too, and has another order than the bundle.
@@ -484,9 +484,9 @@ Its pages and the button to them need the [flag](#flags-libflagsts-storesflagsts
 
 #### Storing a download (`hooks/useDownloadedBooks.ts`, `lib/saved-books.ts`)
 
-Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the clean-up of recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
+Both sites' screens open and save books through `useDownloadedBooks()`. It looks in the database at each tap, since the limit on recent books and a sync change what the list shows. `addDownloaded()` keeps one copy per `source_id`, with the place that was reached in it.
 
-A sync brings the rows of books before their texts, and can be cut off between them. When such a book is opened or saved from the site's list, `addFromCloud()` first asks the cloud for that text, with the sync's `fetchText()`. The site's can differ by now, as a chapter is revised or a newer build reads the page differently, and each device would keep its own for good, while the place in the book is shared. The site is asked if the cloud has no text, fails or takes more than 10 seconds, and right away if there is no connection to an account. The text from the cloud is as old as the copy, so `created_at` stays and with it the "Revised" mark. For an old unsaved copy to last once it is opened, the clean-ups of unsaved books, by age and by number, go by `last_read_at` too. Two devices still end up with different texts if the first was cut off before it sent its own and the second sends one from the site first, or if the cloud does not answer the second in time. An unsaved copy then gets the date of the site's text, which can reach the other device too, and its older text loses the mark.
+A sync brings the rows of books before their texts, and can be cut off between them. When such a book is opened or saved from the site's list, `addFromCloud()` first asks the cloud for that text, with the sync's `fetchText()`. The site's can differ by now, as a chapter is revised or a newer build reads the page differently, and each device would keep its own for good, while the place in the book is shared. The site is asked if the cloud has no text, fails or takes more than 10 seconds, and right away if there is no connection to an account. The text from the cloud is as old as the copy, so `created_at` stays and with it the "Revised" mark. For an old unsaved copy to last once it is opened, the limit on unsaved books goes by `last_read_at` too. Two devices still end up with different texts if the first was cut off before it sent its own and the second sends one from the site first, or if the cloud does not answer the second in time. An unsaved copy then gets the date of the site's text, which can reach the other device too, and its older text loses the mark.
 
 A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. Not noticed: a chapter that was deleted, if the one now at its number has the same title. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text. The age of a copy is its `created_at`, also for a saved book that a sync brought without its text and that got it here, so a revision from before that is marked although the text has it. Noting the time on the device instead does not work: the sync can still write the older text into the row, and the mark would then be missing.
 
@@ -495,7 +495,7 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
 - `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
 - `importArticle()` opens the copy already here if the address and text are the same. It stores the whole address of the picture, which a page can give without the site
-- Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books. Only saved ones sync
+- Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books, however long ago that was. It runs as one is added. As the library opens, `capRemoved()` does the same for those that were taken out of a library, as a sync brings any number of them from other devices, and for no others: a preview is on this device alone. What `capRemoved()` drops stays on the other devices. Accepted: as a preview is added, one that was half read and is only here can go for books that other devices took out, if those were read later. It was not among the ten last used, which is what the page says, and a second order would need to note where each was taken out. Only saved ones sync
 - The library has its Books/Articles switch on iOS, where articles are shared, and on any other platform once a sync has brought one
 - The address of an article is kept, and opened with "Open", only if it is `http` or `https` (`webAddress()` in `lib/web-address.ts`). The same goes for its picture
 - On iOS, which has the share extension, an article is stored at once. On the website and on Android `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
@@ -751,7 +751,7 @@ Pages that ask at the same time take turns, and the later ones find the lists ma
 - **If both sides were changed** and neither knew of the other, the larger place stays, with its words, and the settings of the device that has chosen some. If both have, or neither, they are those that were changed last. That is so for the first exchange of two devices, for one that was offline, for a sync that broke off, and for an answer given during one. `sync_meta` has the versions in the cloud that a list here goes back to (`built_in_known:<id>`), and any other version there is from a device that did not know. If the other device did know, its row is taken as it is, also with a smaller place, as when a list starts over. Only if the cloud took a push and its answer was lost, and another device lowered the place before the next sync, the larger one comes back.
 - **Chosen** is what differs from the version that both go back to (`hasChosen()`), or from a new list if that is not known. The date does not say it, as studying moves it too, and the setup before the first session saves the settings as they are. So somebody who sets a list back to those of a new one, before the two devices have ever told each other of it, gets the other device's.
 - **The rows are of one account.** Builds that do not know the table leave it as it is when the data gets another owner, and an old tab of the website can do the same. So `sync_meta` says whose the rows are (`built_in_lists_of`), and without that, or if it is not the owner of the data, they are dropped before anything reads or sends them (`dropRowsOfOthers()`). The next compare brings back what the cloud has. **Any new table with data of an account needs such a note**: no older build clears it. The builds up to OTA 47 clear all other tables, and of `app_flags` and `sync_meta` all that is of an account.
-- **If the cloud loses its rows** while several devices are in use, a smaller place can win: the device that sends first may be one that has not heard of the larger one.
+- **If the cloud loses its rows** while several devices are in use, a smaller place can win: the device that sends first may be one that has not heard of the larger one. Not if [the whole database was lost](#a-cloud-that-was-lost), which every device on this build notices.
 - **A merged row** is dated after both, by 1 ms and one for each word up to the place. So it does not win over what a third device has changed since, and of two devices that merge the same row at once the one with the larger place has the later date.
 - **Delete Data** marks the rows deleted (`noteDeletedLists()`). The lists themselves are made anew at once, so nothing in `lists` would tell of it. On every device they stay, with the place at the beginning again and the settings that they have there; a new device has them with the settings of a new list. What is studied or restored from a backup after that is dated after the deletion, whatever the clock says.
 - **Only on the device** are the words to ask again, as for any [list studied in order](#sequential-lists-libstudy-placets).
@@ -1039,9 +1039,11 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
-Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
+Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users back to the page they came from, or to the dictionary if they opened the sign-in by its address, from beside the pages (`components/LeaveAuthScreen.tsx`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. On the way back only they are closed, as a start at `/` leaves a second set of tabs at the bottom of the stack, which nobody has seen. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
 Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form in the middle above the keyboard, and scrolls where a small phone or large text leaves too little room. Every step after the first starts in its field. `useAuthRequest()` runs the requests: it shows their errors, and gives a button the focus back that a browser takes from it while it is disabled.
+
+**What a start waits for** (`AppShell` in `app/_layout.tsx`): the fonts and the stored flags, which are on the device, before anything is drawn. Then the dictionary, whose first screen offers the download, and beside it Clerk, for 5 seconds at most once the dictionary is open: if they began earlier, somebody who is signed in could see the pages without the account for a moment. The dictionary is no account's. The user's database, the sync, the questions about the account and every page come only once both are there, since they need to know whose they are. Until then it says "Opening Jiten...".
 
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, is not told apart by the page: it says that a code was sent if there is such an account, and takes every code for a wrong one.
 
@@ -1149,6 +1151,22 @@ A date says when a row was edited, not when it reached the server, so no record 
 - **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on a build before `sessions_cleared_until` would return from another device. Only a hard sync sends them all, as it deletes them next. See [Cleared practice history](#cleared-practice-history).
 - **Older builds** use dates. They can still replace a newer row; a device that has it finds the difference and sends it again. One that syncs between two batches of a push misses the rest until it is updated, as it misses any row that arrives later than its date.
 
+#### A cloud that was lost
+
+The host can lose the database of an account, or somebody deletes it by hand. Then an empty one takes its place under the same name, or an older copy does. The devices still have everything, so each of them sends all of its data again (`db/lost-cloud.ts`, `db/lost-cloud.test.ts`).
+
+- **How a device knows.** It leaves a mark of its own in the server's `sync_meta`, `pushes_of:<random id>`, which counts the batches of it that changed something. No other device writes that mark, unless it has a copy of this one's database, as a phone that was set up from the backup of another: then both count in it, which can only hide a loss. It comes with the answer that has `push_version`, so it costs no request. If it is missing, or has counted less than the device knows, something that it sent was lost. So was something if `push_version` is lower than at its last compare, or if a table or a column is missing. Then `beginAnew()` takes nothing as sent, sets up the tables, and the same sync goes on with a compare. Error reports tell of it.
+- **No false alarm.** No clock is asked. A push whose answer never came only makes the cloud's count higher than the one known. Two tabs of a browser share the note of the mark, which has its count in it, so they never mix up two marks. The host may answer a read from a copy that lags behind, so before a device believes in a loss it asks again in a write transaction. By the [host's documentation](https://docs.turso.tech/sdk/ts/reference) those go to the primary also from a replica; that was not tried against the hosted service. Should it be wrong all the same, it sends everything once, and every device compares once. Of what the cloud has, that changes at most the place in a built-in list, as above. The version is raised only if the mark or the version says that something was lost, and not for a missing column alone.
+- **Why not one id for the database.** An older copy has the same id. And its version can be as high as before by the time a device comes back, if others have sent something since. That was tried: in random runs, practice sessions and edits stayed lost.
+- **The first time** a device has no mark there, which is so after the update that brought this, it leaves one and compares once, as the cloud may have been lost before. That does not raise the version, so it wakes no other device.
+- **Nothing is deleted for it.** A compare takes a missing row for one to send. What was marked as deleted goes back as deleted. A cleared practice history stays cleared, since the device takes the date of that to the new database. Of two places in a [built-in list](#built-in-lists) the larger one stays, so a list that was started over since an older copy, or since a device last synced, is back at the larger one. If the sync breaks off, the next one begins anew again: what tells of the loss is forgotten last.
+- **Older builds** know no marks. So that they compare too, `beginAnew()` raises the version by 1000, which none of them can have known. They cannot set up a database without tables, nor send a practice session again: for that an updated device has to come first, or the session to be on one. If an older copy has the very version that such a build knew, it sends what only it has with the next edit on any device, or once it is updated. Builds before the compare, up to Build 26 as it came, miss what they missed before.
+- **An older copy** brings back what was removed outright since, such as a practice history that no device on this build had cleared. What was deleted after the copy and is on no device any more is there again, as not deleted.
+- **Not noticed:** if the lost part came only from a device that is gone. Then another device that had it sends it with its next compare, but for practice sessions, if the version has already passed the one that it knew.
+- **A hard sync** asks first (`requireKnownCloud()`), as it deletes what is on the device. With a cloud that was lost, or that cannot say so, it clears nothing.
+- **Deleting the account** leaves the marks in place, so the other devices do not take the emptied cloud for a lost one.
+- **A device without room** for its own notes leaves no mark and still sends.
+
 #### Setting up the server
 
 The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
@@ -1229,7 +1247,7 @@ Default/seeded data, and what is meant to stay on the device, is excluded from p
 - `lists`: `is_default = 0` — default kanji/vocab lists are seeded locally, and what the user changes in them goes through [`built_in_lists`](#built-in-lists)
 - `list_entries`: `list_id NOT LIKE 'default-%'` — entries in default lists excluded
 - `lists`, `list_entries`, `srs_cards`: nothing in a `_smart_*` or `_marked_*` list, and no card without a list. Deleting a list sets its cards' `list_id` to NULL, so that is what a finished review session leaves
-- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync, and once it has pulled, `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The clean-ups of unsaved books skip a removal until it has been pushed
+- `books`: saved ones, default included, and those **removed** from the library. A previewed book has `saved = 0` too and stays local. A `removed_book:<id>` row in `sync_meta` tells them apart: `setBookSaved()` (`lib/saved-books.ts`) writes it, so always go through it, and before every sync, and once it has pulled, `noteRemovedBooks()` (`db/unsent-changes.ts`) writes it for any other unsaved book the server has, which another device removed. The limit on unsaved books skips a removal until it has been pushed
 
 The starter book is seeded with a 1970 `updated_at` (`UNTOUCHED_DATE`), so it loses to any copy in the cloud, and is not pushed until it is changed, as by turning a page. Its text does not sync, so the library fills it in each time it is shown.
 
@@ -1434,28 +1452,29 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                      | Purpose                                                      |
-| ------------------------ | ------------------------------------------------------------ |
-| `last_sync_completed_at` | ISO timestamp of last successful sync                        |
-| `compared_at_version`    | The server's version when this device last knew all it holds |
-| `compared_at`            | When it last compared                                        |
-| `last_pushed_at`         | Edits since then go with the next push                       |
-| `last_pulled_at`         | When this device last held all that the server had           |
-| `last_seen_push_version` | As older builds use it, for a rollback                       |
-| `remote_schema_version`  | Last remote migration confirmed on the server                |
-| `columns_cache`          | Columns both sides have, by table (JSON)                     |
-| `sync_paused_until`      | No sync before that, after an account deletion began         |
-| `refused_rows`           | Versions of rows one side would not take (JSON)              |
-| `losing_pairs`           | Ids to delete with the next push (JSON)                      |
-| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`         |
-| `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
-| `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
-| `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
-| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet            |
-| `last_change_stored`     | The mark of the last `writeForSure()`                        |
-| `sessions_cleared_until` | The server's date that this device last carried out          |
-| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent |
-| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when |
+| Key                      | Purpose                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `last_sync_completed_at` | ISO timestamp of last successful sync                                                            |
+| `compared_at_version`    | The server's version when this device last knew all it holds                                     |
+| `compared_at`            | When it last compared                                                                            |
+| `last_pushed_at`         | Edits since then go with the next push                                                           |
+| `last_pulled_at`         | When this device last held all that the server had                                               |
+| `last_seen_push_version` | As older builds use it, for a rollback                                                           |
+| `remote_schema_version`  | Last remote migration confirmed on the server                                                    |
+| `columns_cache`          | Columns both sides have, by table (JSON)                                                         |
+| `sync_paused_until`      | No sync before that, after an account deletion began                                             |
+| `refused_rows`           | Versions of rows one side would not take (JSON)                                                  |
+| `losing_pairs`           | Ids to delete with the next push (JSON)                                                          |
+| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`                                             |
+| `sync_dirty`             | `"1"` if unsaved changes exist since last sync                                                   |
+| `removed_book:<id>`      | Taken out of the library, here or elsewhere                                                      |
+| `unsent_changes_queued`  | `queueUnsentChanges()` has run                                                                   |
+| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet                                                |
+| `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
+| `last_change_stored`     | The mark of the last `writeForSure()`                                                            |
+| `sessions_cleared_until` | The server's date that this device last carried out                                              |
+| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent                                     |
+| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when                                     |
 
 ### Background downloads and sync ordering
 
@@ -1517,8 +1536,11 @@ A slim progress bar + label displayed above the tab bar (native) or below the na
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
 - **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
-- **Session expired**: blue "Signed out — Sign in to sync" banner, auto-dismisses after 30 seconds
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
+
+Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
+
+**A sign-in that has expired** is told by `components/SignedOutNotice.tsx`, for data that had an owner (`hasHadOwner()`), once Clerk's server has said so (`useIsSignedOut()`, as a phone without a connection takes nobody for signed in either): that lists and progress are kept on the device, with the way to the sign-in. It stays until it is closed, so it has a row of its own, above the tab bar on phones and at the bottom on the web, and is only on the first page of each tab. A book or a study session keeps its room. Once closed it does not come back while the app runs, or in the same browser tab, unless another sign-in expires.
 
 Progress animates smoothly — moves 1% per 30ms tick toward the target, with snap-ahead logic if the target jumps more than 30%.
 
@@ -1628,6 +1650,7 @@ A row that is marked deleted keeps its content, in the cloud too, as [restoring 
 | `db/sync-helpers.ts`                      | `softDelete()`, `resetLocalUserData()`, push filters, data categories       |
 | `server/lib/user-database.ts`             | Names, makes and deletes each user's database, and gives access to it       |
 | `components/BackgroundDownloadBanner.tsx` | Sync/download progress UI                                                   |
+| `components/SignedOutNotice.tsx`          | Notice of an expired sign-in                                                |
 | `components/DeleteDataModal.tsx`          | Selective data deletion with category toggles                               |
 | `components/DeleteAccountModal.tsx`       | Deletes the account with everything in the cloud and on the device          |
 | `components/HardSyncModal.tsx`            | Full wipe + re-pull from cloud                                              |

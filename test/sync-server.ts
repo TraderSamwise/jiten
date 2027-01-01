@@ -8,9 +8,9 @@
 import Database from "better-sqlite3";
 import { LibsqlBatchError, LibsqlError, type Client, type InStatement } from "@libsql/client/web";
 
-/** `clock` for a server beside devices whose own clocks are wrong. */
-export function createSyncServer(clock: () => number = Date.now): Database.Database {
-  const db = new Database(":memory:");
+/** `clock` for a server beside devices whose own clocks are wrong, `copy` for one that is restored. */
+export function createSyncServer(clock: () => number = Date.now, copy?: Buffer): Database.Database {
+  const db = new Database(copy ?? ":memory:");
   db.pragma("foreign_keys = ON");
   // SQLite's own clock would not follow the one of the test.
   db.function("julianday", (at) => {

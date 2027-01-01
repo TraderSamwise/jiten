@@ -10,16 +10,16 @@ interface FirstSyncQuestionProps {
   error: string | null;
 }
 
-/** The button that deletes lies about where the finger was for the one that leads to it. */
+/** The buttons of the second page lie about where the finger was for the one that leads to it. */
 const NO_SECOND_TAP_MS = 700;
 
 /** A new account's cloud is empty, so one wrong tap could take all there is: it asks twice. */
 export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
   const [isDeleting, setIsDeleting] = useState(false);
-  const [canDelete, setCanDelete] = useState(false);
+  const [isReady, setIsReady] = useState(false);
   useEffect(() => {
     if (!isDeleting) return;
-    const timer = setTimeout(() => setCanDelete(true), NO_SECOND_TAP_MS);
+    const timer = setTimeout(() => setIsReady(true), NO_SECOND_TAP_MS);
     const back = () => {
       setIsDeleting(false);
       return true;
@@ -28,7 +28,7 @@ export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
       Platform.OS === "android" ? BackHandler.addEventListener("hardwareBackPress", back) : null;
     return () => {
       clearTimeout(timer);
-      setCanDelete(false);
+      setIsReady(false);
       button?.remove();
     };
   }, [isDeleting]);
@@ -40,7 +40,12 @@ export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
     onChoice(choice);
   };
   const signOut = (
-    <Button label="Sign Out, Change Nothing" variant="ghost" onPress={answer("sign-out")} />
+    <Button
+      label="Sign Out, Change Nothing"
+      variant="ghost"
+      disabled={isDeleting && !isReady}
+      onPress={answer("sign-out")}
+    />
   );
 
   if (isDeleting)
@@ -51,13 +56,13 @@ export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
         description="All lists, cards, books and notes on this device are deleted, and only what is in your cloud account is left. If the account is new, that is nothing."
       >
         <View className="gap-2">
-          <Button label="Back" onPress={() => setIsDeleting(false)} />
+          <Button label="Back" disabled={!isReady} onPress={() => setIsDeleting(false)} />
           {signOut}
           <Button
             className="mt-4"
             label="Delete and Use Cloud Data"
             variant="destructive"
-            disabled={!canDelete}
+            disabled={!isReady}
             onPress={answer("use-cloud")}
           />
         </View>
