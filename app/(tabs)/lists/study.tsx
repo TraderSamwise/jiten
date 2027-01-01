@@ -1665,8 +1665,8 @@ function StudyScreen() {
     const before = servedByRef.current;
     servedByRef.current = dictDb;
     if (!before || !dictDb || before === dictDb) return;
-    // In order they are not noted here.
-    const hadLacking = unresolvableIdsRef.current.size > 0 || sessionMode === "add_order";
+    // In order they are only counted, and at the end.
+    const hadLacking = unresolvableIdsRef.current.size > 0 || unresolvableCount > 0;
     unresolvableIdsRef.current.clear();
     setUnresolvableCount(0);
     if (isLoadingQueueRef.current) loadQueue();

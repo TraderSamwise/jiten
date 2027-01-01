@@ -84,7 +84,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     const sessions = new Set((await answers()).map((row: any) => row.session_id));
     expect([(await answers()).length, sessions.size]).toEqual([4, 1]);
     expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toHaveLength(
-      mode === "add_order" && text().includes("Nothing to study") ? 1 : 0,
+      mode === "add_order" ? 1 : 0, // only that one is at its end
     );
   });
 
@@ -124,13 +124,12 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await open(mode);
     const isOver = () =>
       ["Learning in progress", "All done!"].some((title) => screen.queryByText(title));
-    // In order the list begins again at once, as it is now.
     for (let i = 0; i < 3 * 3 && !isOver(); i++) await press(/^(Pass|Good)/);
-    if (mode === "add_order") return;
     expect(isOver()).toBe(true);
     await openFullDictionary();
     expect(isOver()).toBe(false);
-    expect(text()).toContain(mode === "srs" ? "0 / 3 due · 0 / 1 new" : "0 / 1 new");
+    const top = { srs: "0 / 3 due · 0 / 1 new", simple_srs: "0 / 1 new", add_order: "1 / 1" };
+    expect(text()).toContain(top[mode]);
   });
 
   it("begins by itself where the small dictionary had no word to show", async () => {
