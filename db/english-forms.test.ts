@@ -17,6 +17,8 @@ test.each([
   ["added", "add"],
   ["purring", "purr"],
   ["overslept", "oversleep"],
+  ["relying", "rely"],
+  ["underlying", "underlie"],
   ["misunderstood", "misunderstand"],
   ["lying", "lie"],
   ["women", "woman"],

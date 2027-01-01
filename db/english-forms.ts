@@ -50,7 +50,7 @@ const NO_FORMS = new Set(["being", "earring", "herring"]);
 /** Of a verb with a word before it as well: "overslept" is oversleep. */
 function verbsOf(word: string): string[] | undefined {
   const [, before = "", form = ""] =
-    /^(fore|mis|out|over|re|under|un|up|with)(.{3,})$/.exec(word) ?? [];
+    /^(fore|mis|out|over|re(?!lying|lay$|lent$)|under|un|up|with)(.{3,})$/.exec(word) ?? [];
   return irregularVerbs.get(word) ?? irregularVerbs.get(form)?.map((verb) => before + verb);
 }
 
