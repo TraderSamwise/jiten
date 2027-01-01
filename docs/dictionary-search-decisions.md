@@ -29,6 +29,10 @@ locally. It covers both paths: with full-text search, as on phones, and without,
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
+**From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see
+[reader-lookup-decisions.md](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy).
+What follows holds for older dictionaries, and for everything that is not the level itself.
+
 `entries.priority` looked like frequency and is only length: 80 for a common word of one
 character, 65 for two, 60 for three. Common words of the same length all tied and came in the
 order of their JMdict number, so は gave 羽, on its side spelling は, before 歯 and the

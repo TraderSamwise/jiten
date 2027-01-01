@@ -10,6 +10,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
 import {
@@ -632,6 +633,9 @@ export default function SettingsScreen() {
 
       <View className="items-center pt-4 pb-8 border-t border-border mt-auto">
         <View className="mb-3 w-full items-center">
+          <View className="mb-4">
+            <SmallDictionaryNote />
+          </View>
           <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
           {downloadedDataDebugLines.map((line, index) => (
             <Text

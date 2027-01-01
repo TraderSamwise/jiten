@@ -50,6 +50,7 @@ import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
+import { asFirstDownload } from "./first-download";
 import { NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
@@ -93,6 +94,11 @@ function isOpfsLockError(err: unknown): boolean {
   );
 }
 
+interface DownloadNow {
+  sizeBytes: number;
+  startNow: () => void;
+}
+
 interface DatabaseContextType {
   dictDb: SQLite.SQLiteDatabase | null;
   audioDb: SQLite.SQLiteDatabase | null;
@@ -105,7 +111,9 @@ interface DatabaseContextType {
   /** Null without the flag for it, and until its file is there. */
   course: Course | null;
   /** For who does not want to wait for Wi-Fi. Null until it is known what is published. */
-  courseDownload: { sizeBytes: number; startNow: () => void } | null;
+  courseDownload: DownloadNow | null;
+  /** The same for the full dictionary. */
+  fullDownload: DownloadNow | null;
   optionalDataSource: {
     audio: "manifest" | "local" | null;
     strokes: "manifest" | "local" | null;
@@ -133,6 +141,7 @@ const DatabaseContext = createContext<DatabaseContextType>({
   extendedDb: null,
   course: null,
   courseDownload: null,
+  fullDownload: null,
   optionalDataSource: {
     audio: null,
     strokes: null,
@@ -326,8 +335,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, []);
   /** Of the run under way, once that has begun to download: the course need not wait for its end. */
   const takeCourseNow = useRef<(() => Promise<void>) | null>(null);
+  /** The same for the full dictionary. */
+  const takeFullNow = useRef<(() => Promise<void>) | null>(null);
   /** The user asked for it without Wi-Fi. Until it is there, so that a try that failed goes on. */
   const isCourseAskedFor = useRef(false);
+  const isFullAskedFor = useRef(false);
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
@@ -449,25 +461,29 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       }
 
       const onWifi = await isOnWifi();
-      const isCourseAlone = !onWifi && isCourseAskedFor.current && isFeatureOn("rtk");
+      const isAskedFor = ({ key }: BackgroundDownloadItem) =>
+        key === "course"
+          ? isCourseAskedFor.current && isFeatureOn("rtk")
+          : key === "full-dict" && isFullAskedFor.current;
+      const hasAskedFor = !onWifi && planned().some(isAskedFor);
       if (!onWifi) console.log("[DB] Not on WiFi, skipping background downloads");
       setBackgroundStatus(
         planned().map((item) =>
-          onWifi || (isCourseAlone && item === PENDING_COURSE)
-            ? item
-            : { ...item, state: "deferred" },
+          onWifi || isAskedFor(item) ? item : { ...item, state: "deferred" },
         ),
       );
-      if (!onWifi && !isCourseAlone) return failed;
+      if (!onWifi && !hasAskedFor) return failed;
 
-      const withoutRoom: string[] = [];
+      /** By key, what each of them is called. */
+      const withoutRoom = new Map<string, string>();
       const fetchFile = async (
         key: string,
         fetchIt: (onProgress: (progress: number) => void) => Promise<void>,
       ) => {
         const reason = Platform.OS === "web" && whyNotStored(key);
         if (reason) throw new Error(reason);
-        updateBgItem(key, { state: "downloading" });
+        withoutRoom.delete(key);
+        updateBgItem(key, { state: "downloading", reason: undefined });
         console.log(`[DB] Downloading ${key} in background...`);
         try {
           await fetchIt((progress) => updateBgItem(key, { state: "downloading", progress }));
@@ -478,39 +494,48 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               key === "full-dict" ? plannedItems[0] : OPTIONAL_FILES[key as OptionalFile];
             noteNotStored(key, label, err);
           }
-          if (err instanceof NoRoomError) withoutRoom.push(err.file);
+          if (err instanceof NoRoomError) withoutRoom.set(key, err.file);
           throw err;
         }
       };
 
       const tellOfNoRoom = async () => {
-        const lacksRoom = withoutRoom.length > 0;
+        const lacksRoom = withoutRoom.size > 0;
         const wasTold = toldOfNoRoom.current;
         toldOfNoRoom.current = lacksRoom;
         if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
           alert(
             "Not enough room",
-            `This device has no room for: ${withoutRoom.join(", ")}. Free up some space, and Jiten will download it when you come back.`,
+            `This device has no room for: ${[...withoutRoom.values()].join(", ")}. Free up some space, and Jiten will download it when you come back.`,
           );
         }
       };
 
       // Full dictionary upgrade (replaces mini DB)
-      if (onWifi && !isFull && m?.url && !isReplacingDict.current) {
+      const takeFull = async () => {
+        if (!m?.url || isReplacingDict.current) return;
         try {
           isReplacingDict.current = "full";
           let openedMini = dictOpenRef.current;
-          await fetchFile("full-dict", (onProgress) =>
-            downloadFullDictionary(
-              m,
-              onProgress,
-              async () => void (openedMini = await openedOldDict()),
-            ),
-          ).finally(() => (isReplacingDict.current = false));
-          if (Platform.OS !== "web") openedMini = await openedOldDict();
+          try {
+            // It can have come beside an earlier run since this one looked.
+            if (await isDictFull())
+              return updateBgItem("full-dict", { state: "ready", progress: 1 });
+            await fetchFile("full-dict", (onProgress) =>
+              downloadFullDictionary(
+                m,
+                onProgress,
+                async () => void (openedMini = await openedOldDict()),
+              ),
+            );
+            if (Platform.OS !== "web") openedMini = await openedOldDict();
 
-          // Mark as full before opening so openDictDb() picks the right file
-          await setDictFull();
+            // Mark as full before opening so openDictDb() picks the right file
+            await setDictFull();
+          } finally {
+            isReplacingDict.current = false;
+          }
+          isFullAskedFor.current = false;
           // It is the published one, so there is no other update to offer.
           if (await checkForUpdate(m)) {
             await setLocalVersion(m.version);
@@ -537,10 +562,21 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           console.log("[DB] Full dictionary ready");
         } catch (err) {
           console.warn("[DB] Full dict download failed (non-blocking):", err);
-          updateBgItem("full-dict", { state: "error", progress: 0 });
+          const reason = err instanceof NoRoomError ? err.message : undefined;
+          updateBgItem("full-dict", { state: "error", progress: 0, reason });
           failed = true;
         }
-      }
+      };
+      // Beside whatever is on its way by then, as the recordings can take long.
+      takeFullNow.current = async () => {
+        // The run may have begun on another network.
+        const onWifi = await isOnWifi();
+        if (isReplacingDict.current || (await isDictFull())) return;
+        if (!onWifi && !isFullAskedFor.current)
+          return updateBgItem("full-dict", { state: "deferred", progress: 0 });
+        await takeFull();
+        await tellOfNoRoom();
+      };
 
       /** False if it could not be had. */
       const takePart = async (file: keyof typeof PARTS, part: PartManifest | undefined) => {
@@ -596,10 +632,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         updateBgItem("course", { state: "pending", progress: 0 });
         await takeCourse();
       };
-      await takeCourse();
-      if (isCourseAlone) {
+      // Only now, as the course can be asked for while this is on its way.
+      if (!isFull && (onWifi || isFullAskedFor.current)) await takeFull();
+      if (onWifi || isCourseAskedFor.current) await takeCourse();
+      if (!onWifi) {
         // Without a word on the others, which had no turn.
-        if (withoutRoom.length > 0) await tellOfNoRoom();
+        if (withoutRoom.size > 0) await tellOfNoRoom();
         // The rest is still to come, if there was a return to the app meanwhile: perhaps on Wi-Fi.
         return true;
       }
@@ -703,6 +741,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // Reset so next visibility reacquire can re-trigger if needed
         bgInitStarted.current = false;
         takeCourseNow.current = null;
+        takeFullNow.current = null;
       })
       .then((isUnfinished) => {
         // A hand-over, a return or an update during this run may have asked for what it lacks.
@@ -966,8 +1005,20 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   const retryDownloadsNow = useCallback(() => {
     askAgainForManifest();
+    // Before the line below, whose new run would take it as well.
+    void takeFullNow.current?.();
     retryBackgroundDownloads();
   }, [askAgainForManifest, retryBackgroundDownloads]);
+
+  const fullSize = manifest?.url ? manifest.sizeBytes : undefined;
+  const fullDownload = useMemo(() => {
+    if (!fullSize) return null;
+    const startNow = () => {
+      isFullAskedFor.current = true;
+      retryDownloadsNow();
+    };
+    return { sizeBytes: fullSize, startNow };
+  }, [fullSize, retryDownloadsNow]);
 
   const courseSize = manifest?.course?.sizeBytes;
   const courseDownload = useMemo(() => {
@@ -1087,7 +1138,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       let openedOld = dictOpenRef.current;
       isReplacingDict.current = "update";
-      await downloadDictionary(
+      const download = downloadDictionary(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
         async (status) => {
@@ -1096,6 +1147,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
+      const isFirst = !dictDbRef.current && !isOutdated.current;
+      await (isFirst ? asFirstDownload(download) : download);
       isStored = true;
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
@@ -1179,6 +1232,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         extendedDb,
         course,
         courseDownload,
+        fullDownload,
         optionalDataSource,
         isReady,
         isDownloaded,

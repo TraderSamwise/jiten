@@ -2,7 +2,8 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DICT_DB_PATH, hasDictDb } from "../../test/dictionary-db";
 import { readWordList } from "./jlpt";
-import { orderLevel, readCounts, readGrammar, readSets, setListRanks } from "./word-order";
+import { readWordCounts } from "./word-frequency";
+import { orderLevel, readGrammar, readSets, setListRanks } from "./word-order";
 
 const words = (...ranks: number[]) =>
   ranks.map((frequencyRank, i) => ({ id: i + 1, level: 5, frequencyRank }));
@@ -90,7 +91,7 @@ describe("the data", () => {
   const levels = new Map(readWordList().map(({ id, level }) => [id, level]));
 
   it("counts only words of the list", () => {
-    expect([...readCounts().keys()].filter((id) => !levels.has(id))).toEqual([]);
+    expect([...readWordCounts().keys()].filter((id) => !levels.has(id))).toEqual([]);
   });
 
   it("has sets of words of one level, each word once", () => {
