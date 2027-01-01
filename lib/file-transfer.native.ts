@@ -3,16 +3,20 @@ import { File, Paths } from "expo-file-system";
 import { shareAsync } from "expo-sharing";
 import { Platform, Share } from "react-native";
 import type { FileToRead } from "./backup-reader";
+import type { MadeFile } from "./file-transfer";
 
-export async function saveAndShareFile(
+export async function makeFile(
   filename: string,
-  pieces: Iterable<string>,
+  pieces: Iterable<string> | AsyncIterable<string>,
   mimeType: string,
-): Promise<void> {
+): Promise<MadeFile> {
   const file = new File(Paths.cache, filename);
   if (file.exists) file.delete();
-  writeWhole(file, pieces);
+  await writeWhole(file, pieces);
+  return { share: () => share(file, mimeType) };
+}
 
+async function share(file: File, mimeType: string): Promise<void> {
   // Only the first says whether the user closed the share sheet without a choice.
   if (Platform.OS === "ios") {
     const { action } = await Share.share({ url: file.uri }).catch((err) => {
@@ -26,7 +30,7 @@ export async function saveAndShareFile(
 }
 
 /** The file has its name only once it is complete, as the app can be closed at any time. */
-function writeWhole(file: File, pieces: Iterable<string>) {
+async function writeWhole(file: File, pieces: Iterable<string> | AsyncIterable<string>) {
   const unfinished = new File(Paths.cache, "unfinished-export");
   unfinished.create({ overwrite: true });
   try {
@@ -34,7 +38,7 @@ function writeWhole(file: File, pieces: Iterable<string>) {
     const handle = unfinished.open();
     let length = 0;
     try {
-      for (const piece of pieces) {
+      for await (const piece of pieces) {
         const bytes = encoder.encode(piece);
         handle.writeBytes(bytes);
         length += bytes.length;

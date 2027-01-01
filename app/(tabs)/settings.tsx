@@ -36,13 +36,8 @@ import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { PageLinks } from "@/components/PageLinks";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
-import {
-  attemptBackup,
-  describeFailedImport,
-  importBackup,
-  type ImportResult,
-} from "@/lib/data-backup";
-import { saveBackupFile } from "@/lib/backup-file";
+import { describeFailedImport, importBackup, type ImportResult } from "@/lib/data-backup";
+import { makeBackupFile } from "@/lib/backup-file";
 import { withPickedFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -456,8 +451,8 @@ export default function SettingsScreen() {
               onPress={async () => {
                 setExportStatus("exporting");
                 try {
-                  const backup = await attemptBackup(userDb);
-                  await saveBackupFile(backup);
+                  const backup = await makeBackupFile(userDb);
+                  await backup.share();
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
                   if (backup.failed.length > 0) {

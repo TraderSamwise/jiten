@@ -24,8 +24,8 @@ const NEWEST_VERSION = 2;
 const PIECE_BYTES = 1_000_000;
 /** About how many characters of rows are given at once. */
 const BATCH_LENGTH = 500_000;
-/** The long ones. They are only counted at first, and read again as they are wanted. */
-const HISTORY = new Set(["review_logs", "practice_events"]);
+/** The long tables. They are only counted at first, and read again as they are wanted. */
+export const HISTORY = new Set(["review_logs", "practice_events"]);
 
 /** UTF-8 by what every engine does natively: on a phone `TextDecoder` is slow JavaScript. */
 function decode(bytes: Uint8Array): string {

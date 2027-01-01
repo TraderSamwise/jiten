@@ -2,7 +2,8 @@ import Database from "better-sqlite3";
 import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createTestDb } from "@/test/test-db";
-import { attemptBackup, importBackup } from "./data-backup";
+import { importBackup } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 import {
   seedDefaultBookIfNeeded,
   makeDefaultListId,

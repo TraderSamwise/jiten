@@ -7,7 +7,8 @@ import Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import type * as SQLite from "expo-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { attemptBackup } from "@/test/backup";
 import { makeDefaultListId, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import {
   answerInPlace,

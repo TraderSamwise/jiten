@@ -17,7 +17,7 @@ vi.mock("react-native", async () => ({
   ...(await vi.importActual<object>("react-native-web")),
 }));
 vi.mock("expo-sqlite", () => ({}));
-vi.mock("@/lib/backup-file", () => ({ saveBackupFile: async () => {} }));
+vi.mock("@/lib/backup-file", () => ({ makeBackupFile: async () => {} }));
 
 afterEach(() => {
   cleanup();

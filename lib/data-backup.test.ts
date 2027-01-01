@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
-  attemptBackup,
   importBackup,
   BACKUP_TABLES,
   TABLE_COLUMNS,
   IMPORT_ORDER,
   PRIMARY_KEYS,
 } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 
 describe("data backup", () => {
   it("saves reviews whose card is not here, and restores them once it is", async () => {
