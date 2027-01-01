@@ -41,6 +41,7 @@ import { useUserDb } from "@/db/user-provider";
 import {
   attemptBackup,
   describeFailedImport,
+  describeUnread,
   importBackup,
   type ImportResult,
 } from "@/lib/data-backup";
@@ -471,8 +472,8 @@ export default function SettingsScreen() {
                   await saveBackupFile(backup);
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
-                  if (backup.failed.length > 0) {
-                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  if (backup.unread.length > 0) {
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");
