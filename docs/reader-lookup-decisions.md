@@ -4065,9 +4065,9 @@ Of 192 lines of the texts with one of these 88 places change on the page. 87 are
 had not seen the code 130 were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
 
 **Accepted**, all of them rare verbs that are the noun now: 葉が戦いだ and 頬が熱って痛い without more; one with a word between it and its を, 花をこよなく愛で、, 龍を大きく象って and 汚名をきっと雪がなければ, or with に, うるはしさに愛で、;
-and 曲って behind a の that stands for が, 腰の曲って小さい老人. A second set of books has three such places among 18 that change, うるはしさに愛で、, 熱って痛いあたま and お互いに愛で戴いている.
+and 曲って behind a の that stands for が, 腰の曲って小さい老人, or right behind た, いい and な, 左に折れた曲って, 道がいい曲って and 急な骨折って疲れた, and 誰にも敵っていない. No text here has 聞いた曲って or いい曲って; these rest on written sentences. A second set of books has three such places among 18 that change, うるはしさに愛で、, 熱って痛いあたま and お互いに愛で戴いている.
 
-**Still so:** 愛でよかった and 世界を愛で満たす are めで. 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the
+**Still so:** 好きだった曲って and この曲って来る？ are まがって, and 愛でよかった and 世界を愛で満たす are めで. 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the
 noun is, and so are 雪がなきゃ and 熱がなきゃ.
 
 ### A person without a count is proved by the text, 関羽 and 曹操
