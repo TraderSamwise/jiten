@@ -47,6 +47,8 @@ describe("the rules for ん", () => {
 describe("where it is something else", () => {
   it.each([
     ["", "手をつかん", "だ", true],
+    ["", "恐がらん", "でも", false],
+    ["しっかり", "せん", "と", false],
     ["佐", "渡さん", "が", true],
     ["荷物を", "渡さん", "ぞ", false],
     ["", "寝ん", "ね", true],

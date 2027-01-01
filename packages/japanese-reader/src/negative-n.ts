@@ -12,7 +12,8 @@ export const N_STEM_OF_ICHIDAN =
 
 /** The verbs that speech has in kana so, where the letters around them say that it is one of them. */
 const IN_KANA = /^(?:せ|でき|くれ|いら|やら|しら|おら|かまわ|もらわ)ん(?:かった)?$/;
-const BEFORE_IN_KANA = /(?:^|[^ぁ-んー々]|[はがもをにのでとてなよね])$/;
+const BEFORE_IN_KANA =
+  /(?:^|[^ぁ-んー々]|[はがもをにのでとてなよね]|(?:しっか|はっき|うっか|すっき|きちん?)[りと])$/;
 const BEHIND_IN_KANA =
   /^(?:$|[^ぁ-んァ-ヶー一-龥]|で(?!ん)|の(?!う)|と(?!う)|から|けど|が|か(?!い)|ぞ|よ(?!う)|な(?!か)|わ(?!り)|し(?![ゃゅょん])|ばかり|ほうが|方が|も?ん|こと|奴|やつ)/;
 
@@ -28,7 +29,7 @@ export function isNoNegativeInN(surface: string, before: string, onPage: string)
     const isClear = /^(?:でき|かまわ)/.test(surface) || BEFORE_IN_KANA.test(before);
     return !isClear || !BEHIND_IN_KANA.test(after);
   }
-  if (/^[だで]/.test(after) && /[をがに][^をがに]+ん$/.test(surface)) return true;
+  if (/^[だで]/.test(after) && /[をに][^をに]+ん$/.test(surface)) return true;
   if (/^.さん/u.test(surface) && /[\p{Script=Han}ァ-ヺー]$/u.test(before)) return true;
   if (surface === "寝ん" && after.startsWith("ね")) return true;
   return /[えけげせぜねべめれきぎしじちにびみりてで寝]ん$/.test(surface) && /^[坊ぼ中]/.test(after);
