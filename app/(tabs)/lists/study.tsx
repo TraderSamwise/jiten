@@ -1340,6 +1340,9 @@ function StudyScreen() {
   const returningRef = useRef(new Map<string, symbol>());
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
+  const isLoadingQueueRef = useRef(false);
+  const dictDbRef = useRef(dictDb);
+  dictDbRef.current = dictDb;
   const [pendingTimerCount, setPendingTimerCount] = useState(0);
   const [nextTimerDue, setNextTimerDue] = useState<Date | null>(null);
   const [countdownText, setCountdownText] = useState("");
@@ -1639,6 +1642,7 @@ function StudyScreen() {
       .catch(() => {});
   }, [userDb, listId, dayResetHour, scope]);
 
+  const hasDictionary = dictDb !== null;
   useEffect(() => {
     if (!dictDb || !userDb || !list) return;
     // A different list or scope is a new session; "Continue Studying" is not,
@@ -1652,7 +1656,23 @@ function StudyScreen() {
     return () => {
       storeSummary();
     };
-  }, [dictDb, userDb, list?.id, scope]);
+  }, [hasDictionary, userDb, list?.id, scope]);
+
+  // The full dictionary takes the place of the small one in the first session of a new user, which
+  // goes on with the cards it has. At its end, or while it waits, the words it lacked come at once.
+  const servedByRef = useRef(dictDb);
+  useEffect(() => {
+    const before = servedByRef.current;
+    servedByRef.current = dictDb;
+    if (!before || !dictDb || before === dictDb) return;
+    // In order they are only counted, and at the end.
+    const hadLacking = unresolvableIdsRef.current.size > 0 || unresolvableCount > 0;
+    unresolvableIdsRef.current.clear();
+    setUnresolvableCount(0);
+    if (isLoadingQueueRef.current) loadQueue();
+    else if (hadLacking && sessionPhase === "waiting") loadQueue();
+    else if (hadLacking && sessionPhase === "done") continueStudying();
+  }, [dictDb]);
 
   // An effect, so that the queue is that of the mode and settings just saved
   // and not of the render whose button was tapped.
@@ -1723,7 +1743,8 @@ function StudyScreen() {
         if (e) items.push({ kind: "entry", entry: e, srsCard: card });
       }
     }
-    if (items.length < srsRows.length) {
+    // Not if another dictionary is there by now, which may have them.
+    if (items.length < srsRows.length && dictDb === dictDbRef.current) {
       const resolved = new Set(items.map((item) => item.srsCard!.id));
       for (const card of srsRows) {
         if (!resolved.has(card.id)) unresolvableIdsRef.current.add(card.id);
@@ -1998,6 +2019,9 @@ function StudyScreen() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
     const load = ++loadsRef.current;
+    // Overtaken by another load, or about to be, as another dictionary is there.
+    const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
+    isLoadingQueueRef.current = true;
     clearAllTimers();
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
@@ -2033,13 +2057,13 @@ function StudyScreen() {
             return shown;
           },
         );
+        const progress =
+          items.length === 0 ? await readOrderProgress(getUserDrizzle(userDb), listId) : null;
+        if (isStale()) return;
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setUnresolvableCount(items.length === 0 ? lacking : 0);
-        if (items.length === 0) {
-          const { isBegun } = await readOrderProgress(getUserDrizzle(userDb), listId);
-          setCanStartOver(isBegun);
-        }
+        if (progress) setCanStartOver(progress.isBegun);
         if (items.length === 0) setSessionPhase("done");
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
@@ -2083,6 +2107,7 @@ function StudyScreen() {
 
           const dueItems = await resolveCards(dueRows);
           const newItems = await resolveCards(newRows);
+          if (isStale()) return;
           if (dueItems.length > 0 || newItems.length > 0) {
             // Store in pools — refillDeque will pull from these
             duePoolRef.current = dueItems;
@@ -2100,7 +2125,6 @@ function StudyScreen() {
             setCards([]);
             setCursor(0);
             setSessionPhase("done");
-            setLoading(false);
             return;
           }
         }
@@ -2140,7 +2164,7 @@ function StudyScreen() {
           // Their step is not over yet. A timer brings them, and those of today are waited for.
           const laterItems = await resolveCards(learningRows.filter((row) => row.due > nowISO));
           const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
-          if (load !== loadsRef.current) return;
+          if (isStale()) return;
           setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
             setSessionPhase("studying");
@@ -2158,9 +2182,14 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      console.error("loadQueue error:", err);
+      if (!isStale()) console.error("loadQueue error:", err);
+    } finally {
+      // Another one may have begun meanwhile, which then ends it.
+      if (!isStale()) {
+        isLoadingQueueRef.current = false;
+        setLoading(false);
+      }
     }
-    setLoading(false);
   }
 
   function flashRating(which: "fail" | "pass" | "easy" | "hard") {
