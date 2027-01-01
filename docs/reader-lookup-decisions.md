@@ -1232,6 +1232,9 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
+**見すぎる, 来すぎる, 着すぎる, 似すぎる, 煮すぎる and 居すぎる** have a rule of their own (`VERB_OF_ONE_KANJI`), as 食べすぎる, 寝すぎる and 出すぎる are entries and these are not. 見すぎた was 見す めす and 来すぎた 来す きたす, and 来過ぎた らい. In the 3,400 lines of Tatoeba and two
+sets of books with すぎ 9 places change on the page and 13 taps, all to the verb. The rule is for kanji only: きすぎ in kana is mostly the end of 効きすぎ and はたらきすぎ, and with it six taps in these lines were 来る. 激しすぎる stays げき, three places.
+
 ### A counter behind a number is read as one, 三軒 けん
 
 With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the

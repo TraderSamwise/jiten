@@ -108,6 +108,8 @@ const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/
  */
 const TOO_STEM =
   /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑謎美全今小旧初懐紅朱緋丹]|(?<!可)愛|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
+/** Before すぎる, where 食べすぎる, 寝すぎる and 出すぎる are entries. Not 得すぎる, which is とく. */
+const VERB_OF_ONE_KANJI = /^[見着似煮居来]$/;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
@@ -584,6 +586,18 @@ const RULES: DeinflectRule[] = [
     stem: TOO_STEM,
     guess: true,
   },
+  // 見すぎた was 見す めす and ぎた, and 来すぎた 来す きたす.
+  ...["すぎる", "過ぎる", "すぎ", "過ぎ"].map(
+    (too): DeinflectRule => ({
+      from: too,
+      to: "る",
+      typeIn: too.endsWith("る") ? V1 : RAW,
+      typeOut: KURU_OR_V1,
+      reason: "excess",
+      stem: VERB_OF_ONE_KANJI,
+      guess: true,
+    }),
+  ),
   // ── Literary endings: 近き星, 望み高し, 美し過ぎる, 燃ゆる, 与うる, 流るる ──
   {
     from: "き",
@@ -1657,8 +1671,9 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
     deinflect(kana)
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
-  // The one form that the rules have in kanji only.
+  // The forms that the rules have in kanji only. In kana きすぎ is mostly of 効きすぎ and 働きすぎ.
   if (/^ん(?:かった)?$/.test(ending)) return "こ";
+  if (/^(?:すぎ|過ぎ)/.test(ending)) return "き";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {
