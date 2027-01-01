@@ -2042,32 +2042,51 @@ describe("in a browser", () => {
   });
 
   it.each([
-    ["beside this one", false],
-    ["before the return to this one, where it does not open at first", true],
-  ])("begins no download again if another window brought a dictionary %s", async (_, returns) => {
-    idb.values.clear();
-    for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
-    const installed = new Uint8Array(databaseBytes("brought"));
-    start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
-    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    const real = fetch;
-    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
-    await act(() => shown.current.startDownload());
-    expect(shown.current.downloadStatus.state).toBe("error");
-    vi.stubGlobal("fetch", real);
-
-    idb.store("dictionary", installed);
-    await setStored(INSTALLED);
-    if (returns) {
-      vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
-      await returnToTab();
-      expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no memory" });
-    }
-    await act(() => shown.current.retryManifest());
-    expect(shown.current.downloadStatus.state).toBe(returns ? "needs-download" : "ready");
-    if (!returns) expect((await labels()).dict).toBe("brought");
-    expect(device.downloads).toEqual([]);
-  });
+    ["of this version beside this one", DICT_VERSION, "beside"],
+    // As the one that is published, whose version stays when it is brought up to date.
+    ["of an older version beside this one", DICT_BASE_VERSION, "beside"],
+    ["while the list of files is on its way", DICT_BASE_VERSION, "meanwhile"],
+    ["that does not open on the return to this one", DICT_VERSION, "before"],
+  ])(
+    "begins no download again if another window brought a dictionary %s",
+    async (_, version, when) => {
+      // Or a newer one would be offered beside it.
+      manifest.version = version;
+      idb.values.clear();
+      for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
+      const installed = new Uint8Array(databaseBytes("brought"));
+      start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      const real = fetch;
+      vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus.state).toBe("error");
+      const bring = async () => {
+        idb.store("dictionary", installed);
+        await setStored({ ...INSTALLED, "dict-db-version": version });
+      };
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (when === "meanwhile") await bring();
+        return real(url);
+      });
+      if (when !== "meanwhile") await bring();
+      if (when === "before") {
+        vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
+        await returnToTab();
+        expect(shown.current.downloadStatus).toMatchObject({
+          state: "error",
+          message: "no memory",
+        });
+      }
+      await act(() => shown.current.retryManifest());
+      expect(shown.current.downloadStatus.state).toBe(
+        when === "before" ? "needs-download" : "ready",
+      );
+      if (when !== "before") expect((await labels()).dict).toBe("brought");
+      expect(device.downloads).toEqual([]);
+      expect(await AsyncStorage.getItem("dict-db-full")).toBe(INSTALLED["dict-db-full"]);
+    },
+  );
 
   describe("before the network", () => {
     beforeEach(async () => {

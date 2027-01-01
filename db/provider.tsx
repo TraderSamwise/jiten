@@ -216,6 +216,15 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
+/** What the dictionary on this device needs before this version can open it. */
+async function neededAtStart() {
+  const installed = await getStoredDictVersion();
+  const action = (await isDictReady())
+    ? ({ type: "none" } as const)
+    : determineUpdateAction(installed);
+  return { installed, action };
+}
+
 /** For a copy that nothing has used. Fails if a hand-over has closed it with everything else. */
 function discard(db: SQLite.SQLiteDatabase) {
   db.closeAsync().catch(() => {});
@@ -897,10 +906,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     // takes one message at a time, so a hand-over, sent after the open, closes that copy too.
     const lostClaim = () => !!opening && dictOpenRef.current !== opening;
     try {
-      const installed = await getStoredDictVersion();
-      const action = (await isDictReady())
-        ? ({ type: "none" } as const)
-        : determineUpdateAction(installed);
+      const { installed, action } = await neededAtStart();
 
       // Only here must the user wait for the network: there is nothing this version can open.
       if (action.type === "full-download") {
@@ -1281,13 +1287,21 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       return runInit();
     }
     setDownloadStatus({ state: "checking" });
-    // Another window beside this one may have brought it, and this one was never told.
-    if (isFirstAskedFor.current && (await isDictReady().catch(() => false))) return runInit();
+    // Another window beside this one may have brought one, and this one was never told. If that
+    // cannot be known, the start tells why.
+    const isBrought = () =>
+      neededAtStart().then(
+        ({ action }) => action.type !== "full-download",
+        () => true,
+      );
+    if (isFirstAskedFor.current && (await isBrought())) return runInit();
     // One that does not open may have to be downloaded anew.
     setIsDownloaded(false);
     const m = await offerFirstDownload();
     // Whoever had begun the download has pressed its button already.
-    if (m && isFirstAskedFor.current) await download(m);
+    if (!m || !isFirstAskedFor.current) return;
+    // Or while the list of the files was on its way.
+    await ((await isBrought()) ? runInit() : download(m));
   }, [isDictOpening, offerFirstDownload, runInit, download]);
 
   return (

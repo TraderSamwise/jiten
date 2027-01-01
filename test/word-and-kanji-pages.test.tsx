@@ -575,6 +575,46 @@ describe("a kanji page", () => {
     expect(text()).not.toMatch(/猫|描/);
   });
 
+  it("keeps the meanings of its components if those for the kanji before come late", async () => {
+    for (const [literal, part, meaning] of [
+      ["猫", "田", "field"],
+      ["犬", "大", "big"],
+    ]) {
+      addKanji(literal, part);
+      addKanji(part);
+      const meanings = JSON.stringify([meaning]);
+      dict
+        .prepare("UPDATE kanji_characters SET meanings = ? WHERE literal = ?")
+        .run(meanings, part);
+    }
+    const real = adapter(dict);
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const getAllAsync = async (sql: string, params: unknown[] = []) => {
+      if (/FROM kanji_characters WHERE literal IN/.test(sql) && params.includes("田")) await late;
+      return real.getAllAsync(sql, params);
+    };
+    h.databases = { ...h.databases, dictDb: { ...real, getAllAsync } };
+    const view = await open(<KanjiDetail literal="猫" />);
+    expect(section("Components")).toEqual(["田"]);
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+    release();
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+  });
+
+  it("names what cannot be loaded also where there are no details", async () => {
+    for (let id = 1; id <= 31; id++) addWord(id, [`內${id}`]);
+    await open(<KanjiDetail literal="內" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("The dictionary has no details on this kanji.");
+    expect(text()).toContain("Could not be loaded: words.");
+  });
+
   it("does not count them if it shows them all", async () => {
     addKanji("木", "木");
     for (const literal of someKanji(30)) addKanji(literal, "木");
