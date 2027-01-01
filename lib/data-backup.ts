@@ -505,6 +505,35 @@ async function syncState(db: WrappedUserDb, now: string) {
 }
 
 /**
+ * Brings the words of these built-in lists into the order of the file, which the place in its row
+ * is a number of. The dictionary here can have another. Words that the file lacks come last.
+ */
+async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: any[]) {
+  const inFile = new Map<unknown, any[]>([...listIds].map((id) => [id, []]));
+  for (const row of rows)
+    if (isRow(row) && row.deleted_at == null) inFile.get(row.list_id)?.push(row);
+  const words = [...inFile].flatMap(([listId, entries]) =>
+    entries
+      .sort(inListOrder)
+      .map((entry, i) => [listId, entry.entry_id, entry.kanji_literal ?? "", i]),
+  );
+  await db.runAsync(
+    `WITH file AS (
+       SELECT json_extract(value, '$[0]') AS list_id, json_extract(value, '$[1]') AS entry_id,
+         json_extract(value, '$[2]') AS literal, MIN(json_extract(value, '$[3]')) AS place
+       FROM json_each(?) GROUP BY 1, 2, 3),
+     ordered AS (
+       SELECT e.id, ROW_NUMBER() OVER (PARTITION BY e.list_id
+         ORDER BY place IS NULL, place, COALESCE(e.position, -1), e.added_at, e.id) - 1 AS place
+       FROM list_entries e LEFT JOIN file ON file.list_id = e.list_id
+         AND file.entry_id = e.entry_id AND file.literal = COALESCE(e.kanji_literal, '')
+       WHERE e.list_id IN (SELECT list_id FROM file))
+     UPDATE list_entries SET position = ordered.place FROM ordered WHERE ordered.id = list_entries.id`,
+    [JSON.stringify(words)],
+  );
+}
+
+/**
  * What to do with a backed-up row: the row to write, `revive` this device's own
  * deleted copy, or `keep` this device's as it is.
  *
@@ -624,13 +653,9 @@ function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]>
   for (const { id, study_position } of started) {
     const entries = inList.get(id)!;
     if (new Set(entries.map(wordOf)).size === entries.length) continue;
-    const order = (a: any, b: any) =>
-      (a.position ?? -1) - (b.position ?? -1) ||
-      compare(a.added_at, b.added_at) ||
-      compare(a.id, b.id);
     const answers = Array.isArray(practice_events) ? practice_events : [];
     const here = answers.filter((answer) => answer?.list_id === id);
-    places.set(id, countInWords(entries.sort(order), study_position, here));
+    places.set(id, countInWords(entries.sort(inListOrder), study_position, here));
   }
   const counted = (list: any) =>
     places.has(list?.id) ? { ...list, study_position: places.get(list.id) } : list;
@@ -647,6 +672,9 @@ function withOwnSessionIds(tables: Record<string, any[]>): Record<string, any[]>
 }
 
 const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
+
+const inListOrder = (a: any, b: any) =>
+  (a.position ?? -1) - (b.position ?? -1) || compare(a.added_at, b.added_at) || compare(a.id, b.id);
 
 const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
 
@@ -761,6 +789,8 @@ async function restoreTables(
     refusedRows: 0,
   };
   let processedRows = 0;
+  /** Built-in lists whose place is that of the file now. */
+  const placedByFile = new Set<unknown>();
   const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
@@ -843,6 +873,7 @@ async function restoreTables(
         const { columns, values } = asWritten(row);
         await db.runAsync(upsert(columns), values);
         written++;
+        if (tableName === "lists" && row.is_default) placedByFile.add(row[pk]);
       };
 
       const resolve = (row: any) => {
@@ -958,8 +989,10 @@ async function restoreTables(
           const values = together.flatMap((each) => each.values);
           await db.runAsync(upsert(together[0].columns, together.length), values);
           written += together.length;
-          for (const { word, own } of together)
+          for (const { row, word, own } of together) {
             if (word) builtIn?.words.set(word, { id: own.id, live: true });
+            if (tableName === "lists" && row.is_default) placedByFile.add(row[pk]);
+          }
         } catch (err) {
           if (endsRestore(err)) throw err;
           // A refused statement leaves none of them behind.
@@ -1008,6 +1041,8 @@ async function restoreTables(
         await attempt(() => add(row));
       }
       await writeWaiting();
+      if (tableName === "list_entries" && placedByFile.size > 0)
+        await takeOrderOfFile(db, placedByFile, rows);
 
       result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the

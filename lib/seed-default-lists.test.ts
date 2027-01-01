@@ -380,8 +380,8 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(lists).toHaveLength(0);
   });
 
-  test("cleans up old default lists before re-seeding", async () => {
-    // Simulate old default list that needs cleanup
+  test("drops a list with a random id, and leaves the words of one that is there", async () => {
+    // As after a refresh from the cloud, with a word that this dictionary lacks
     const now = new Date().toISOString();
     const oldListId = makeDefaultListId("JLPT N5 Kanji");
     await db.runAsync(
@@ -408,12 +408,6 @@ describe("seedDefaultListsIfNeeded", () => {
     );
     await seedDefaultListsIfNeeded(db, dictDb);
     expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: oldListId }]);
-    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([]);
-
-    // Old entries should be cleaned up
-    const entries = await db.getAllAsync("SELECT id FROM list_entries WHERE list_id = ?", [
-      oldListId,
-    ]);
-    expect(entries).toHaveLength(0);
+    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([{ id: "entry-1" }]);
   });
 });

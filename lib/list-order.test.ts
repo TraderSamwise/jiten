@@ -1,0 +1,242 @@
+/**
+ * The dictionary can bring the words of a built-in list in another order (JTN-307). The place in a
+ * list is a number of words, so where the words are there already they keep their order.
+ */
+import Database from "better-sqlite3";
+import type * as SQLite from "expo-sqlite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getUserDrizzle } from "@/db/drizzle";
+import { addMissingCards } from "@/db/missing-cards";
+import { unseenSql } from "@/db/simple-queue";
+import { deleteSelectedData, resetLocalUserData } from "@/db/sync-helpers";
+import { createTestDb } from "@/test/test-db";
+import { attemptBackup, importBackup } from "./data-backup";
+import { makeDefaultListId, seedDefaultListsIfNeeded } from "./seed-default-lists";
+import { addStudiedWords } from "./studied-words";
+import { answerInPlace, countStudied, nextSequentialCards } from "./study-place";
+
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
+
+type Device = ReturnType<typeof createTestDb>;
+type Mode = "add_order" | "srs" | "simple_srs";
+
+const N5 = makeDefaultListId("JLPT N5 Words");
+const WORDS = Array.from({ length: 190 }, (_, i) => i + 1);
+const REVERSED = WORDS.toReversed();
+const STUDIED = WORDS.slice(0, 100);
+
+/** One whose N5 words come in this order, by the app's own query. */
+function dictionary(order: number[]): SQLite.SQLiteDatabase {
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, priority INTEGER, jlpt_level INTEGER);
+    CREATE TABLE kanji_characters (literal TEXT, frequency_rank INTEGER, jlpt_level INTEGER, grade INTEGER);
+    INSERT INTO kanji_characters VALUES ('日', 1, 5, 1)`);
+  const add = db.prepare("INSERT INTO entries VALUES (?, ?, 5)");
+  order.forEach((id, i) => add.run(id, -i));
+  return {
+    getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
+    getFirstAsync: async (sql: string, params: unknown[] = []) =>
+      db.prepare(sql).get(...params) ?? null,
+  } as unknown as SQLite.SQLiteDatabase;
+}
+const before = dictionary(WORDS);
+const after = dictionary(REVERSED);
+
+/** As a page does that needs the lists. */
+async function visitLists(device: Device, dict: SQLite.SQLiteDatabase) {
+  await seedDefaultListsIfNeeded(device, dict);
+  await addStudiedWords(device, dict);
+}
+
+const wordsOf = async (device: Device, listId = N5) =>
+  (
+    await device.getAllAsync<{ entry_id: number }>(
+      `SELECT entry_id FROM list_entries WHERE list_id = ? AND deleted_at IS NULL
+       ORDER BY position, added_at, id`,
+      [listId],
+    )
+  ).map((row) => row.entry_id);
+
+const ask = async (device: Device, limit: number) =>
+  nextSequentialCards(getUserDrizzle(device), N5, limit, async (rows) => rows);
+
+async function study(device: Device, mode: Mode) {
+  if (mode === "add_order") {
+    for (const { id } of await ask(device, STUDIED.length))
+      await answerInPlace(getUserDrizzle(device), N5, id, true);
+    return;
+  }
+  const at = new Date().toISOString();
+  await device.runAsync(
+    "UPDATE lists SET flashcard_mode = ?, configured = 1, updated_at = ? WHERE id = ?",
+    [mode, at, N5],
+  );
+  await addMissingCards(device, N5);
+  const progress =
+    mode === "srs"
+      ? "state = 2, reps = 2, last_review = updated_at"
+      : "simple_stage = 1, simple_n = 5, simple_interval = 4";
+  await device.runAsync(
+    `UPDATE srs_cards SET updated_at = ?, ${progress}
+     WHERE list_id = ? AND entry_id IN (SELECT value FROM json_each(?))`,
+    [at, N5, JSON.stringify(STUDIED)],
+  );
+}
+
+/** The words a session brings next, of those never studied. */
+async function nextNew(device: Device, mode: Mode): Promise<number[]> {
+  if (mode === "add_order") return (await ask(device, 5)).map((row) => row.entry_id);
+  await addMissingCards(device, N5);
+  if (mode === "simple_srs") {
+    const unseen = await device.getAllAsync<{ entryId: number }>(unseenSql("list_id = ?"), [N5, 5]);
+    return unseen.map((card) => card.entryId);
+  }
+  const cards = await device.getAllAsync<{ entry_id: number }>(
+    `SELECT entry_id FROM srs_cards WHERE list_id = ? AND state = 0 AND deleted_at IS NULL
+     ORDER BY created_at ASC LIMIT 5`,
+    [N5],
+  );
+  return cards.map((card) => card.entry_id);
+}
+
+/** What of the studied words lies behind the place, and what before it was never studied. */
+async function lost(device: Device) {
+  const passed = (await wordsOf(device)).slice(0, await countStudied(getUserDrizzle(device), N5));
+  return {
+    again: STUDIED.filter((id) => !passed.includes(id)).length,
+    skipped: passed.filter((id) => !STUDIED.includes(id)).length,
+  };
+}
+
+const cardsWithProgress = (device: Device) =>
+  device.getAllAsync<Record<string, never>>(
+    "SELECT * FROM srs_cards WHERE state != 0 OR simple_stage IS NOT NULL",
+  );
+
+async function bringCards(device: Device, cards: Record<string, never>[]) {
+  for (const card of cards)
+    await device.runAsync(
+      `INSERT INTO srs_cards (${Object.keys(card).join(", ")}) VALUES (${Object.keys(card).map(() => "?")})`,
+      Object.values(card),
+    );
+}
+
+const backupOf = async (device: Device) =>
+  JSON.stringify({ version: 1, tables: (await attemptBackup(device)).tables });
+
+let device: Device;
+beforeEach(async () => {
+  device = createTestDb();
+  await visitLists(device, before);
+});
+
+describe.each<Mode>(["add_order", "srs", "simple_srs"])("words studied in %s", (mode) => {
+  const isAsLeft = async (now: Device) => {
+    if (mode === "add_order") expect(await lost(now)).toEqual({ again: 0, skipped: 0 });
+    expect(await wordsOf(now)).toEqual(WORDS);
+    expect(await nextNew(now, mode)).toEqual([101, 102, 103, 104, 105]);
+  };
+  beforeEach(() => study(device, mode));
+
+  it("stay where they are with a new dictionary", async () => {
+    await visitLists(device, after);
+    await isAsLeft(device);
+  });
+
+  it("stay where they are after a refresh from the cloud", async () => {
+    const cards = await cardsWithProgress(device);
+    await resetLocalUserData(device);
+    await visitLists(device, after);
+    await bringCards(device, cards);
+    await addStudiedWords(device, after);
+    await isAsLeft(device);
+  });
+
+  it.each([
+    ["before", false],
+    ["after", true],
+  ])("stay in the order of a backup restored %s the lists are made", async (_, areMade) => {
+    const file = await backupOf(device);
+    const other = createTestDb();
+    if (areMade) await visitLists(other, after);
+    await importBackup(other, file);
+    await visitLists(other, after);
+    await isAsLeft(other);
+  });
+});
+
+describe("a list made again", () => {
+  it("gets the words it lacks at the end, and keeps those that have another level now", async () => {
+    await study(device, "add_order");
+    await resetLocalUserData(device);
+    await visitLists(device, dictionary([300, ...REVERSED.slice(0, -10), 200]));
+    expect(await wordsOf(device)).toEqual([...WORDS, 300, 200]);
+    expect(await lost(device)).toEqual({ again: 0, skipped: 0 });
+  });
+
+  it("goes by the dictionary once it was deleted with all others", async () => {
+    await study(device, "add_order");
+    await deleteSelectedData(device, null, new Set(["lists"]));
+    await visitLists(device, after);
+    expect(await wordsOf(device)).toEqual(REVERSED);
+    expect(await countStudied(getUserDrizzle(device), N5)).toBe(0);
+  });
+
+  it("has a word studied elsewhere once, at the end, with the place as it was", async () => {
+    await study(device, "add_order");
+    const other = createTestDb();
+    await visitLists(other, dictionary([...WORDS, 500]));
+    await other.runAsync("UPDATE lists SET flashcard_mode = 'srs' WHERE id = ?", [N5]);
+    await addMissingCards(other, N5);
+    await other.runAsync("UPDATE srs_cards SET state = 2 WHERE entry_id = 500");
+    // The dictionary here has the word, at another level.
+    const wide = dictionary(REVERSED);
+    await resetLocalUserData(device);
+    await bringCards(device, await cardsWithProgress(other));
+    const known = {
+      ...wide,
+      getAllAsync: async (sql: string, params: unknown[] = []) =>
+        /json_each/.test(sql) && /FROM entries/.test(sql)
+          ? [{ id: 500 }]
+          : wide.getAllAsync(sql, params as never),
+    } as unknown as SQLite.SQLiteDatabase;
+    await visitLists(device, known);
+    await visitLists(device, known);
+    expect(await wordsOf(device)).toEqual([...WORDS, 500]);
+    expect(await lost(device)).toEqual({ again: 0, skipped: 0 });
+  });
+});
+
+describe("a restored backup", () => {
+  it("leaves the order here if the list was studied here since", async () => {
+    await study(device, "add_order");
+    const file = await backupOf(device);
+    const other = createTestDb();
+    await visitLists(other, after);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const [first] = await ask(other, 1);
+    await answerInPlace(getUserDrizzle(other), N5, first.id, true);
+    await importBackup(other, file);
+    expect(await wordsOf(other)).toEqual(REVERSED);
+    expect(await countStudied(getUserDrizzle(other), N5)).toBe(1);
+  });
+
+  it("leaves the order here if nobody had begun the list in it", async () => {
+    const file = await backupOf(device);
+    const other = createTestDb();
+    await visitLists(other, after);
+    await importBackup(other, file);
+    expect(await wordsOf(other)).toEqual(REVERSED);
+  });
+
+  it("puts the words that only this device has behind those of the file", async () => {
+    await study(device, "add_order");
+    const file = await backupOf(device);
+    const other = createTestDb();
+    await visitLists(other, dictionary([300, ...REVERSED, 200]));
+    await importBackup(other, file);
+    expect(await wordsOf(other)).toEqual([...WORDS, 300, 200]);
+    expect(await lost(other)).toEqual({ again: 0, skipped: 0 });
+  });
+});
