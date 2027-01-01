@@ -497,7 +497,7 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 #### File import
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
-- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused, and so is one that is no text, such as a PDF, an EPUB or a picture
+- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused, and so is one that is no text, such as a PDF, an RTF, an EPUB or a picture
 - Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
 
 #### Personal ebook OCR import

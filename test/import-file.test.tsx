@@ -147,6 +147,8 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
   it.each([
     ["a picture", new Uint8Array(readFileSync("assets/images/icon.png"))],
     ["a PDF", utf8("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")],
+    ["a PDF after an empty line", utf8("\n%PDF-1.7\n1 0 obj\n")],
+    ["an RTF", utf8("{\\rtf1\\ansi\\ansicpg932 \\'8c\\'e1}")],
     ["an EPUB or a Word file", utf8("PK\x03\x04\x14\0\0\0\0\0mimetypeapplication/epub+zip")],
   ])("refuses %s, and says what can be imported", async (_name, file) => {
     await importFile(file);
@@ -155,8 +157,8 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
-  it("takes a text with a damaged end", async () => {
-    await importFile(utf8(TEXT.repeat(50) + "\0\0"));
+  it("takes a text with NULs at its end, as some old devices fill a file up", async () => {
+    await importFile(utf8(TEXT + "\0\0"));
     expect(await books()).toHaveLength(1);
   });
 });
