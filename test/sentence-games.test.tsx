@@ -96,6 +96,14 @@ it("the context game takes every reading of the word", async () => {
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
 });
 
+it("the context game's card has its looks from a view that NativeWind knows", async () => {
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  // The stub of the list inside drops its classes, as the website does.
+  expect(screen.getByText(/shows な/).closest(".bg-card.rounded-2xl.border")).not.toBeNull();
+});
+
 it("the context game takes another reading after a pause as well", async () => {
   const { db } = await openBench({ mode: "srs", words: 4 });
   await openScreen(ContextGameScreen);

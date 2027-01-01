@@ -771,6 +771,7 @@ function ContextGameScreen() {
                     return (
                       <View
                         key={i}
+                        className="overflow-hidden rounded-2xl border border-border bg-card"
                         style={{
                           position: "absolute",
                           left: i * slideDistance,
@@ -786,7 +787,7 @@ function ContextGameScreen() {
                             the keyboard leaves. The pan fails on vertical movement,
                             so this still gets the gesture. */}
                         <GestureScrollView
-                          className="flex-1 rounded-2xl border border-border bg-card"
+                          style={{ flex: 1 }}
                           contentContainerStyle={{
                             flexGrow: 1,
                             justifyContent: "center",

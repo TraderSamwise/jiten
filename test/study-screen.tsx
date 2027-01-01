@@ -44,10 +44,10 @@ vi.mock("react-native", async () => {
   type Props = Record<string, any>;
   // The study row is moved by translateX and its cards placed by left, so the
   // two together say which card is in view.
-  const box = ({ children, style }: Props) => {
+  const box = ({ children, className, style }: Props) => {
     const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
     const x = flat.transform?.find?.((t: Props) => "translateX" in t)?.translateX;
-    return React.createElement("div", { "data-x": x, "data-left": flat.left }, children);
+    return React.createElement("div", { className, "data-x": x, "data-left": flat.left }, children);
   };
   const { AppState } = await vi.importActual<Props>("./__mocks__/react-native");
   return {
