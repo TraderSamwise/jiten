@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
     dictDb: null as unknown,
     course: null as { frames: Map<string, Frame>; db: unknown } | null,
     extendedDb: null as unknown,
+    strokesDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
     retryBackgroundDownloads: vi.fn(),
     isReady: true,
@@ -218,6 +219,7 @@ beforeEach(() => {
     dictDb: adapter(dict),
     course: null,
     extendedDb: adapter(extended),
+    strokesDb: null,
     backgroundStatus: [],
     retryBackgroundDownloads: vi.fn(),
     isReady: true,
@@ -370,6 +372,55 @@ describe("a kanji page", () => {
     expect(text()).toContain("This kanji could not be loaded.");
   });
 
+  describe("parts of it that cannot be loaded", () => {
+    const strokeFile = (db: Database.Database) => {
+      db.exec(`CREATE TABLE kanji_strokes (literal TEXT, stroke_paths TEXT);
+        INSERT INTO kanji_strokes VALUES ('猫', '[]')`);
+      return adapter(db);
+    };
+    const line = () => text()!.match(/Could not be loaded: [^.]*\./)?.[0];
+
+    it("are named, and loaded at another try", async () => {
+      addKanji("猫", "田");
+      addKanji("田");
+      addWord(1, ["猫"]);
+      dict.exec("ALTER TABLE kanji_radicals RENAME TO lost; ALTER TABLE kanji RENAME TO lost_too");
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toMatch(/components/);
+      expect(line()).toMatch(/words/);
+      expect(line()).not.toMatch(/similar|stroke/);
+      dict.exec("ALTER TABLE lost RENAME TO kanji_radicals; ALTER TABLE lost_too RENAME TO kanji");
+      fireEvent.click(screen.getByText("Try again"));
+      await settle();
+      expect(line()).toBeUndefined();
+      expect(section("Components")).toEqual(["田"]);
+      expect(cards()).toEqual(["猫よみ1"]);
+    });
+
+    it("are still named if they are of another file than the one that is opened anew", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+      const view = await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      // The full dictionary in the place of the small one.
+      h.databases = { ...h.databases, dictDb: adapter(dict) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBeUndefined();
+    });
+
+    it("are not named where there are none", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBeUndefined();
+    });
+  });
+
   it("shows the level that it is listed by, and before version 29 that by words", async () => {
     addKanji("机");
     dict.exec("UPDATE kanji_characters SET jlpt_level = 5");
@@ -471,6 +522,43 @@ describe("a kanji page", () => {
     expect(text()).toMatch(/Words(?! ·)/);
     expect(screen.queryByText(/^Show \d+ more$/)).toBeNull();
     expect(cards()).toHaveLength(42);
+  });
+
+  it("says so if more of them cannot be loaded, keeps those that are there, and tries again", async () => {
+    addKanji("木", "木");
+    for (let id = 1; id <= 42; id++) addWord(id, [`木${id}`]);
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 12 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: words.");
+    expect(text()).toContain("More could not be loaded.");
+    expect(cards()).toHaveLength(30);
+    dict.exec("ALTER TABLE lost RENAME TO kanji");
+    fireEvent.click(screen.getAllByText("Try again").at(-1)!);
+    await settle();
+    expect(text()).not.toContain("could not be loaded");
+    expect(cards()).toHaveLength(42);
+  });
+
+  it("drops what answers late for the kanji before this one", async () => {
+    addKanji("猫", "田");
+    addKanji("犬", "大");
+    addWord(1, ["猫"]);
+    addWord(2, ["犬"]);
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    const view = await open(<KanjiDetail literal="猫" />);
+    const first = release;
+    answer = Promise.resolve();
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    first();
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    expect(cards()).toEqual(["犬よみ2"]);
+    expect(text()).not.toContain("猫");
   });
 
   it("does not count them if it shows them all", async () => {

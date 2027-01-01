@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { LoadFailed } from "@/components/LoadFailed";
 import { Button } from "@/components/ui/button";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
 import { Bookmark, Pencil } from "@/lib/icons";
@@ -71,21 +72,53 @@ function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
 
+/** The parts of the page whose data could be missing without a word. */
+const SIMILAR = "similar kanji";
+const COMPONENTS = "components";
+const WORDS = "words";
+const USED_IN = "kanji with this component";
+/** Of files of their own, which can come later than the dictionary. */
+const STROKES = "stroke order";
+const PRIMITIVES = "primitive elements";
+
 /** How many words, and kanji with this one in them, are shown at first and added each time. */
 const PAGE = 30;
 
-/** Below a list that stops short. */
-function ShowMore({ shown, total, onPress }: { shown: number; total: number; onPress(): void }) {
-  if (shown >= total) return null;
+interface ShowMoreProps {
+  shown: number;
+  total: number;
+  hasFailed: boolean;
+  onPress(): void;
+  onRetry(): void;
+}
+
+/** Below a list that stops short, or whose next part could not be read. */
+function ShowMore({ shown, total, hasFailed, onPress, onRetry }: ShowMoreProps) {
+  if (shown === 0 || (shown >= total && !hasFailed)) return null;
   return (
-    <Button
-      className="mt-2 self-start"
-      variant="outline"
-      size="sm"
-      label={`Show ${Math.min(PAGE, total - shown)} more`}
-      onPress={onPress}
-    />
+    <View className="mt-2 items-start gap-2">
+      {hasFailed && (
+        // The top of the page names it too, and announces it.
+        <Text className="text-muted-foreground">More could not be loaded.</Text>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        label={hasFailed ? "Try again" : `Show ${Math.min(PAGE, total - shown)} more`}
+        onPress={hasFailed ? onRetry : onPress}
+      />
+    </View>
   );
+}
+
+/** Once the page has come in. What answers after the page went on to something else is dropped. */
+function loadLater(load: (isCurrent: () => boolean) => void): () => void {
+  let isCurrent = true;
+  const task = InteractionManager.runAfterInteractions(() => load(() => isCurrent));
+  return () => {
+    isCurrent = false;
+    task.cancel();
+  };
 }
 
 const NOT_SAVED = "That did not save. Try again.";
@@ -234,82 +267,100 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     }
   };
 
-  useEffect(() => {
-    if (!dictDb || !isReady || !literal) return;
-    const cancelled = false;
+  /** The parts of the page whose data could not be read, and would be missing without a word. */
+  const [missing, setMissing] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const noteMissing = (part: string, isCurrent: () => boolean) => (err: unknown) => {
+    console.warn(`[KanjiDetail] could not load the ${part}`, err);
+    if (isCurrent()) setMissing((parts) => [...parts.filter((each) => each !== part), part]);
+  };
+  const forget = (...read: string[]) =>
+    setMissing((parts) =>
+      parts.some((part) => read.includes(part))
+        ? parts.filter((part) => !read.includes(part))
+        : parts,
+    );
+  const retry = () => setAttempt((count) => count + 1);
 
-    const task = InteractionManager.runAfterInteractions(() => {
+  useEffect(() => {
+    forget(SIMILAR, COMPONENTS);
+    if (!dictDb || !isReady || !literal) return;
+    return loadLater((isCurrent) => {
+      const ifCurrent =
+        <T,>(show: (found: T) => void) =>
+        (found: T) => {
+          if (isCurrent()) show(found);
+        };
       getKanjiAsync(dictDb, literal)
-        .then((found) => {
-          setKanji(found);
-          setAbsence(found ? null : NO_DETAILS);
-        })
+        .then(
+          ifCurrent((found) => {
+            setKanji(found);
+            setAbsence(found ? null : NO_DETAILS);
+          }),
+        )
         .catch((err) => {
           console.warn("[KanjiDetail] could not load the kanji", err);
-          setAbsence("This kanji could not be loaded.");
+          if (isCurrent()) setAbsence("This kanji could not be loaded.");
         });
       getSimilarKanjiAsync(dictDb, literal)
-        .then(setSimilar)
-        .catch(() => {});
+        .then(ifCurrent(setSimilar))
+        .catch(noteMissing(SIMILAR, isCurrent));
       getSimilarByMeaningAsync(dictDb, literal)
-        .then(setSimilarMeaning)
-        .catch((e) => console.warn("similarMeaning query failed:", e));
+        .then(ifCurrent(setSimilarMeaning))
+        .catch(noteMissing(SIMILAR, isCurrent));
       getRadicalsForKanjiAsync(dictDb, literal)
-        .then(setRadicals)
-        .catch(() => {});
+        .then(ifCurrent(setRadicals))
+        .catch(noteMissing(COMPONENTS, isCurrent));
     });
-    return () => task.cancel();
-  }, [dictDb, isReady, literal]);
+  }, [dictDb, isReady, literal, attempt]);
 
   useEffect(() => {
+    forget(WORDS);
     if (!dictDb || !isReady || !literal) return;
-    let cancelled = false;
-    const task = InteractionManager.runAfterInteractions(() => {
+    return loadLater((isCurrent) => {
       getWordsForKanjiAsync(dictDb, literal, wordLimit)
         .then((found) => {
           // The small dictionary may answer after the full one.
-          if (cancelled) return;
+          if (!isCurrent()) return;
           setWords(found.words);
           setWordTotal(found.total);
           setSearchOnly(found.searchOnly);
         })
-        .catch(() => {});
+        .catch(noteMissing(WORDS, isCurrent));
     });
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [dictDb, isReady, literal, wordLimit]);
+  }, [dictDb, isReady, literal, wordLimit, attempt]);
 
   useEffect(() => {
+    forget(USED_IN);
     if (!dictDb || !isReady || !literal) return;
-    let cancelled = false;
-    const task = InteractionManager.runAfterInteractions(() => {
+    return loadLater((isCurrent) => {
       getKanjiUsingRadicalAsync(dictDb, literal, usedInLimit)
         .then((found) => {
-          if (cancelled) return;
+          if (!isCurrent()) return;
           setUsedIn(found.kanji);
           setUsedInTotal(found.total);
         })
-        .catch(() => {});
+        .catch(noteMissing(USED_IN, isCurrent));
     });
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [dictDb, isReady, literal, usedInLimit]);
+  }, [dictDb, isReady, literal, usedInLimit, attempt]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
   useEffect(() => {
+    forget(STROKES);
     if (!strokesDb || !literal) return;
+    let isCurrent = true;
     getStrokePathsAsync(strokesDb, literal)
-      .then(setStrokePaths)
-      .catch(() => {});
-  }, [strokesDb, literal]);
+      .then((found) => isCurrent && setStrokePaths(found))
+      .catch(noteMissing(STROKES, () => isCurrent));
+    return () => {
+      isCurrent = false;
+    };
+  }, [strokesDb, literal, attempt]);
 
   // The course's primitives, where there is a course
   const courseDb = course?.db;
   useEffect(() => {
+    forget(PRIMITIVES);
     if (!courseDb || !literal) {
       setPrimitives([]);
       return;
@@ -317,11 +368,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     let isCurrent = true;
     getPrimitivesForKanjiAsync(courseDb, literal)
       .then((found) => isCurrent && setPrimitives(found))
-      .catch(() => {});
+      .catch(noteMissing(PRIMITIVES, () => isCurrent));
     return () => {
       isCurrent = false;
     };
-  }, [courseDb, literal]);
+  }, [courseDb, literal, attempt]);
 
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
@@ -332,7 +383,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
-      .catch(() => {});
+      .catch((err) => console.warn("[KanjiDetail] could not load the meanings below", err));
   }, [dictDb, radicals]);
 
   // Batch-load user keywords for component radicals (re-fetch on focus)
@@ -396,6 +447,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       <ShowMore
         shown={words.length}
         total={wordTotal}
+        hasFailed={missing.includes(WORDS)}
+        onRetry={retry}
         onPress={() => setWordLimit((limit) => limit + PAGE)}
       />
     </View>
@@ -537,6 +590,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           </View>
         )}
       </View>
+
+      {missing.length > 0 && (
+        <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
+      )}
 
       {/* Stroke Order */}
       {strokePaths.length > 0 && (
@@ -805,6 +862,8 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
             <ShowMore
               shown={usedIn.length}
               total={usedInTotal}
+              hasFailed={missing.includes(USED_IN)}
+              onRetry={retry}
               onPress={() => setUsedInLimit((limit) => limit + PAGE)}
             />
           </CollapsibleSection>
