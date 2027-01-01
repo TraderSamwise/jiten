@@ -568,3 +568,23 @@ describe("Realistic Aozora text", () => {
     expect(html).toContain("<ruby>名前<rt>なまえ</rt></ruby>");
   });
 });
+
+describe("hasAozoraMarkup", () => {
+  test.each([
+    ["駅《えき》", true],
+    ["《》《", false],
+    ["《》》", false],
+    ["《\n》", true],
+    ["《》と《a》", true],
+    ["》《", false],
+    ["《《a", false],
+    ["［＃改ページ］", true],
+    ["［#", false],
+  ])("%j: %s", (text, has) => expect(hasAozoraMarkup(text)).toBe(has));
+
+  test("does not go through the text again for each 《 that never ends", () => {
+    const start = performance.now();
+    expect(hasAozoraMarkup("彼は《言った。\n".repeat(200_000))).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

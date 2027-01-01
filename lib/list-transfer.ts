@@ -73,6 +73,9 @@ export interface JitenExportFile {
     }[];
   };
 
+  /** Not in a file: of how many words the progress in it cannot be read. */
+  unreadableCards?: number;
+
   simpleSrsData?: {
     studyPosition: number;
     cards: {
@@ -256,7 +259,6 @@ function oneCardPerWord<T extends { entryId: number; kanjiLiteral?: string; reps
 ): T[] {
   const kept = new Map<string, T>();
   for (const card of cards) {
-    if (!card) continue;
     const other = kept.get(entryKey(card));
     if (!other || (card.reps ?? 0) >= (other.reps ?? 0)) kept.set(entryKey(card), card);
   }
@@ -271,6 +273,55 @@ function readEntry(raw: any, now: string): JitenExportEntry | null {
   }
   return Number.isSafeInteger(raw?.entryId) ? { entryId: raw.entryId, addedAt } : null;
 }
+
+type FsrsCard = NonNullable<NonNullable<JitenExportFile["studyHistory"]>["srsCards"]>[number];
+type SimpleCard = NonNullable<JitenExportFile["simpleSrsData"]>["cards"][number];
+
+const isCount = (value: unknown) => Number.isFinite(value) && (value as number) >= 0;
+const isDate = (value: unknown) => typeof value === "string" && !Number.isNaN(Date.parse(value));
+const isOneOf = (values: unknown[], value: unknown) => values.includes(value);
+const hasWord = (card: any) =>
+  card?.kanjiLiteral ? typeof card.kanjiLiteral === "string" : Number.isSafeInteger(card?.entryId);
+
+/** What a card and a review have in common. */
+const hasSchedule = (it: any) =>
+  isDate(it?.due) &&
+  isOneOf([0, 1, 2, 3], it.state) &&
+  [it.stability, it.difficulty, it.elapsedDays, it.scheduledDays].every(isCount);
+
+const isFsrsCard = (card: any): card is FsrsCard =>
+  hasWord(card) &&
+  hasSchedule(card) &&
+  [card.reps, card.lapses, card.learningSteps ?? 0].every(isCount) &&
+  (card.lastReview == null || isDate(card.lastReview));
+
+const isSimpleCard = (card: any): card is SimpleCard =>
+  hasWord(card) &&
+  isOneOf([0, 1], card.stage) &&
+  [card.n, card.interval, card.relearning ?? 0, card.run ?? 0].every(isCount);
+
+const withReadableLogs = (card: FsrsCard): FsrsCard => ({
+  ...card,
+  reviewLogs: Array.isArray(card.reviewLogs)
+    ? card.reviewLogs.filter(
+        (log) => hasSchedule(log) && isOneOf([1, 2, 3, 4], log.rating) && isDate(log.reviewedAt),
+      )
+    : [],
+});
+
+/** The cards that can be read, one for each word, and how many cannot. */
+function readCards<T extends FsrsCard | SimpleCard>(
+  cards: unknown,
+  isCard: (card: unknown) => card is T,
+): [T[], number] {
+  if (!Array.isArray(cards)) return [[], 0];
+  const readable = cards.filter(isCard);
+  return [oneCardPerWord(readable), cards.length - readable.length];
+}
+
+/** How many words of a list studied in order were passed. */
+const readPlace = (history?: { studyPosition?: unknown }) =>
+  Math.max(0, Math.trunc(Number(history?.studyPosition)) || 0);
 
 /**
  * The file as the import takes it. People edit these by hand: a word that cannot
@@ -307,15 +358,15 @@ export function parseListImport(json: string): JitenExportFile {
   });
 
   const { studyHistory, simpleSrsData } = data;
+  const studied = { studyPosition: readPlace(simpleSrsData ?? studyHistory) };
+  const [cards, unread] = readCards(studyHistory?.srsCards, isFsrsCard);
+  const [simpleCards, unreadSimple] = readCards(simpleSrsData?.cards, isSimpleCard);
   return {
     ...data,
     entries: [...entries.values()],
-    ...(Array.isArray(studyHistory?.srsCards) && {
-      studyHistory: { ...studyHistory, srsCards: oneCardPerWord(studyHistory.srsCards) },
-    }),
-    ...(Array.isArray(simpleSrsData?.cards) && {
-      simpleSrsData: { ...simpleSrsData, cards: oneCardPerWord(simpleSrsData.cards) },
-    }),
+    studyHistory: studyHistory ? { ...studied, srsCards: cards.map(withReadableLogs) } : undefined,
+    simpleSrsData: simpleSrsData ? { ...studied, cards: simpleCards } : undefined,
+    unreadableCards: unread + unreadSimple,
   };
 }
 
@@ -355,7 +406,10 @@ export async function importListToDb(
 
   const hasStudyData = importStudyHistory && (data.studyHistory || data.simpleSrsData);
   const studyPosition = hasStudyData
-    ? (data.simpleSrsData?.studyPosition ?? data.studyHistory?.studyPosition ?? 0)
+    ? Math.min(
+        data.entries.length,
+        data.simpleSrsData?.studyPosition ?? data.studyHistory?.studyPosition ?? 0,
+      )
     : 0;
   const configured = hasStudyData ? 1 : 0;
 

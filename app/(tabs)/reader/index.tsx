@@ -27,6 +27,7 @@ import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
+import { webPageFileToText } from "@tradersamwise/jiten-reader-core";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
@@ -165,7 +166,7 @@ export default function LibraryScreen() {
           bytes[i] = binary.charCodeAt(i);
         }
       }
-      const content = decodeText(bytes);
+      const content = webPageFileToText(decodeText(bytes));
       if (!content.trim()) throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(

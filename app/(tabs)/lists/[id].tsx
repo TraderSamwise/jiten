@@ -37,7 +37,7 @@ import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
-import { getEntries, searchListEntries } from "@/db/search";
+import { countMissing, getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFeature } from "@/stores/flags";
@@ -123,6 +123,8 @@ function ListDetailScreen() {
   dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
   const [{ totalCount, kanjiCount }, setCounts] = useState(() => countRows([]));
+  /** Of how many words the page shows nothing, as the dictionary lacks them. */
+  const [missingCount, setMissingCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
   const loadedCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -299,6 +301,17 @@ function ListDetailScreen() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [userDb, dictDb, id]),
   );
+
+  useEffect(() => {
+    if (!dictDb || totalCount === 0) return setMissingCount(0);
+    let isCurrent = true;
+    countMissing(dictDb, allRowsRef.current)
+      .then((count) => isCurrent && setMissingCount(count))
+      .catch((err) => console.warn("[ListDetail] could not count the missing words:", err));
+    return () => {
+      isCurrent = false;
+    };
+  }, [dictDb, totalCount, kanjiCount]);
 
   // Web only: restore scroll position from cache after hydration
   const hasItems = items.length > 0;
@@ -839,6 +852,13 @@ function ListDetailScreen() {
                 autoCorrect={false}
                 autoCapitalize="none"
               />
+              {missingCount > 0 && (
+                <Text className="mt-2 text-xs text-muted-foreground">
+                  {missingCount === 1
+                    ? "1 word of this list is not in the dictionary, and is not shown."
+                    : `${missingCount} words of this list are not in the dictionary, and are not shown.`}
+                </Text>
+              )}
               {JLPT_LIST_IDS.includes(id) && (
                 <Text className="mt-2 text-xs text-muted-foreground">
                   Levels are a guide and can change with the dictionary. Your list keeps its words.
@@ -855,7 +875,9 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : "This list is empty.\nSearch for words and add them here."}
+                  : missingCount > 0
+                    ? ""
+                    : "This list is empty.\nSearch for words and add them here."}
               </Text>
             </View>
           ) : null
