@@ -208,19 +208,21 @@ const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",
  */
 async function findWithoutText(
   db: WrappedUserDb,
-  titles: string[],
+  { titles, author }: { titles: string[]; author: string },
   rawContent: string,
   tried: string[],
 ) {
   const all = [...titles, ...titles.map(withoutNumber)];
   const found = await startsEdit(
-    db.getAllAsync<{ id: string; title: string; saved: 0 | 1; length: number }>(
-      `SELECT id, title, saved, total_chars AS length FROM books
+    db.getAllAsync<{ id: string; title: string; author: string; saved: 0 | 1; length: number }>(
+      `SELECT id, title, author, saved, total_chars AS length FROM books
        WHERE source = 'import' AND ${titleIn(all)} AND raw_content IS NULL AND deleted_at IS NULL`,
       all,
     ),
   );
-  const books = found.filter(({ id }) => !tried.includes(id));
+  const books = found.filter(
+    (book) => !tried.includes(book.id) && (!book.author || book.author === author),
+  );
   if (books.length === 0) return;
   const { totalChars } = parseStoredBook("import", rawContent);
   const offBy = ({ length }: { length: number }) => Math.abs(length - totalChars);
@@ -268,7 +270,7 @@ export async function addImported(
   // A Mac writes が as two characters.
   const name = ownName.normalize("NFC").trim() || "Imported Book";
   const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
-  const titles = [title, name, ownName];
+  const titles = [title, name, ownName, name.normalize("NFD")];
   const all = [...titles, ...titles.map(withoutNumber)];
   const known = await startsEdit(
     db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
@@ -283,7 +285,7 @@ export async function addImported(
     return known.id;
   }
 
-  const book = await findWithoutText(db, titles, rawContent, tried);
+  const book = await findWithoutText(db, { titles, author }, rawContent, tried);
   if (book) {
     const inCloud =
       textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));

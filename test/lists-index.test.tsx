@@ -184,7 +184,7 @@ describe("an import", () => {
   beforeEach(() => {
     push = vi.fn();
     h.push = push;
-    vi.stubGlobal("fetch", async () => ({ text: async () => JSON.stringify(file) }));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(file)));
   });
   afterEach(() => void vi.unstubAllGlobals());
 
@@ -206,6 +206,21 @@ describe("an import", () => {
     await settle();
     expect(push).toHaveBeenCalledOnce();
     expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("reads a file that an editor has saved in UTF-16", async () => {
+    const bytes = new Uint8Array(Buffer.from(`\ufeff${JSON.stringify(file)}`, "utf16le"));
+    vi.stubGlobal("fetch", async () => new Response(bytes));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("says in plain words that a file is no list", async () => {
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array([0x89, 0x50, 0xff, 0])));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(alerts).toHaveBeenCalledWith(expect.stringContaining("This is not a list from Jiten"));
   });
 
   it("is not called failed if the account changed once it was stored", async () => {

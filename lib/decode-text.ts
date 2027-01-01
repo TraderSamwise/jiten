@@ -51,22 +51,23 @@ function convert(bytes: Uint8Array, from: "SJIS" | "EUCJP" | "JIS" | "UTF16LE" |
   return Encoding.codeToString(Encoding.convert(bytes, { to: "UNICODE", from }));
 }
 
-const KANA = /[\u3041-\u30fa]/g;
-/** All that is no character of a text in Japanese or English. */
+const CONTROLS = /[\0-\x08\x0e-\x1a\x1c-\x1f]/;
+/** All that is no character of a text in Japanese or a European language. */
 const STRANGE =
-  /[^\t\n\r\x20-\x7e\xa0-\xff\u2000-\u33ff\u3400-\u9fff\ud800-\udfff\uf900-\ufaff\uff00-\uffef]/;
+  /[^\t\n\r\x20-\x7e\xa0-\u04ff\u2000-\u33ff\u3400-\u9fff\ud800-\udfff\uf900-\ufaff\ufe00-\ufe0f\uff00-\uffef]/;
 
 /**
- * UTF-16 without a mark at its start, told by its first characters. Read like that, a file in
- * another encoding has no kana: they would need the byte 0x30, which is only the digit 0 there.
+ * UTF-16 without a mark at its start, told by its first characters. Only for a file that has
+ * control characters in any other encoding, where UTF-16 has its line ends, spaces, 、 and 。:
+ * in Shift_JIS the digit of 100円 and half of its kanji would make a kana.
  */
 function findUtf16(bytes: Uint8Array): "UTF16LE" | "UTF16BE" | undefined {
   const start = bytes.subarray(0, Math.min(2000, bytes.length - (bytes.length % 2)));
   return (["UTF16LE", "UTF16BE"] as const).find((encoding) => {
     const text = convert(start, encoding);
-    if (STRANGE.test(text)) return false;
-    const isEnglish = /^[\t\n\r\x20-\x7e]+$/.test(text);
-    return isEnglish || (text.match(KANA)?.length ?? 0) > text.length / 10;
+    // With its bytes the other way round a text has neither.
+    const kana = text.match(/[\u3041-\u30fa]/g)?.length ?? 0;
+    return !STRANGE.test(text) && (kana > text.length / 10 || /[\n\r ]/.test(text));
   });
 }
 
@@ -75,7 +76,7 @@ function decode(bytes: Uint8Array): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return convert(bytes.subarray(2), "UTF16BE");
 
   const utf8 = new TextDecoder("utf-8").decode(bytes);
-  if (utf8.includes("\0") || utf8.includes("\ufffd")) {
+  if (CONTROLS.test(utf8)) {
     const utf16 = findUtf16(bytes);
     if (utf16) return convert(bytes.subarray(0, bytes.length - (bytes.length % 2)), utf16);
   }

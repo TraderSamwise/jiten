@@ -19,7 +19,8 @@ describe("aozoraTitle", () => {
       "ジョン・スミス",
     ],
     [["Station Tales", "試験太郎"], "Station Tales", "試験太郎"],
-    [["山の駅", "試験訳"], "山の駅", "試験訳"],
+    [["山の駅", "見本花子訳", "試験太郎"], "山の駅", "試験太郎"],
+    [["山の駅", "試験太郎", "見本花子訳注"], "山の駅", "試験太郎"],
     [["駅《えき》と※［＃「口＋它」、第3水準1-14-88］", "試験太郎"], "駅と咜", "試験太郎"],
   ])("reads the lines before the legend: %j", (lines, title, author) => {
     expect(aozoraTitle(withLegend(...lines))).toEqual({ title, author });
@@ -35,11 +36,22 @@ describe("aozoraTitle", () => {
     ["has no such form", "山の駅\n試験太郎\n\n　戸が開く。\n"],
     ["has lines of dashes between its scenes", `山の駅\n太郎\n${RULE}\n朝\n${RULE}\n夜\n`],
     ["names no author", withLegend("山の駅")],
+    ["names only who translated it", withLegend("山の駅", "見本花子訳")],
+    ["has a subtitle and no author", withLegend("山の駅", "――ある朝――")],
+    ["has other lines of dashes", withLegend("山の駅", "試験太郎").replaceAll(RULE, `${RULE}-`)],
+    ["begins with its story", `一\n　駅の戸が開く。まだ暗い。\n\n${END}`],
+    ["begins with what is said", `「早いね、」\n「もう六時です。」\n\n${END}`],
     ["names nothing", withLegend("")],
     ["has more than names before the legend", withLegend(..."一二三四五六七")],
     ["has a paragraph before the legend", withLegend("山の駅", "戸が開く。".repeat(30))],
     ["only says that it is from Aozora", `戸が開く。\n青空文庫作成ファイル：\n`],
   ])("is null for a text that %s", (_what, text) => {
     expect(aozoraTitle(text)).toBeNull();
+  });
+
+  it("is quick also with a very long run of spaces", () => {
+    const start = performance.now();
+    aozoraTitle(withLegend(`山の駅${" ".repeat(100_000)}x`, "試験太郎"));
+    expect(performance.now() - start).toBeLessThan(200);
   });
 });
