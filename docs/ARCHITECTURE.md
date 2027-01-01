@@ -1621,6 +1621,8 @@ A newer version of the app that is found at a start is loaded and opened at once
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
+**A file of the right size can be damaged inside.** A phone has SQLite read all of a download (`PRAGMA quick_check`) before it takes the place of the installed one. That finds what harms the structure of the file. It does not find all that is lost inside of a recording or a drawing: of 150 copies of the recordings with a page of zeros it let 71 pass, and SQLite reads those without an error. Only a checksum would find them. It takes 1.2 seconds for the full dictionary on a busy computer. A browser does not check, as it would hold the file in memory twice. Damage that SQLite notices when the file is opened or read later: a damaged dictionary is told to the user (below). Of the recordings, the strokes, the extended data and the course it is noted (`noteDamaged()`), and the next run of the background downloads fetches the file anew, on a phone on Wi-Fi as ever. Until then it stays in use, as most of it can be read. That is done once for each published version. A download that a phone refuses has two tries for each version (`db/damaged-downloads.ts`), however often the app starts; Settings then says why it is not downloaded again. "Try again" there allows more. On the website with the recordings in packs an old file with all of them is not fetched anew; it can be deleted in Settings.
+
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
 A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one. If the installed one is below `DICT_BASE_VERSION`, the gate says once it is drawn, whatever its state, that lists, books and progress are kept, also at later starts (`dict-db-outdated` in AsyncStorage), when nothing else tells this phone from a new one.
@@ -2548,6 +2550,8 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 ```bash
 yarn publish:dict
 ```
+
+First run `sqlite3 <file> 'PRAGMA quick_check'` for each: a phone refuses a file for which that does not say `ok`, and goes on asking for it.
 
 `scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
 
