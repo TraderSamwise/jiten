@@ -3885,7 +3885,7 @@ so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Witho
 - A verb in kana alone needs three letters before と, たおれとる, or is one of 22, たべとる. Else これ, それ, おれ, つめ, うえ and だけ would be 凝る, 逸れる, 折れる, 詰める, 植える and 抱く. Before し it needs three too or is one of 29, さがしとる, and ぼうし|とって,
   すこし|とって and むし|とる stay. Before い it is always one of a list, はたらいとる and うろついとる, as やさい, だいたい, さいてい and every adjective end so.
 - A verb of up to three letters in kana does not begin in the middle of a word: 花が|さいとる, 遊びに|きとる and もう|きとる, but けしき|とった, そのとき|とった, はがき|とった, やさい|とって and しあい|とった. Behind kana there must be a particle or a word like もう,
-  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 995 had a changed tap with とった, and now 300 do, half of them しとった 湿る that is 為る. Most others are
+  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る now. Most others are
   nouns from the verb itself, いじめ.
 - Behind a kanji the dictionary is asked whether the verb ends a common noun: 値上げ|とった, 雨降り|とる and 部屋着|とって, but 毎日食べとる and 今朝起きとる. So for taps and for marks. きとる does not stand right behind a kanji, 葉書き|とった.
 - とって before も is とっても, 笑う|とっても, お出かけ|とっても and 親切だし|とっても, but for 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
