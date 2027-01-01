@@ -27,10 +27,12 @@ import {
   beginsWithVagueNumber,
   concernsCount,
   countAt,
+  countsWithWhat,
   countLikeName,
   counterAtStart,
   counterBehindWhat,
   counterBehindNumber,
+  cutsNumberedWord,
   countOf,
   endsInsideCount,
   endsInsideDivision,
@@ -96,7 +98,7 @@ import {
   type Usage,
 } from "./usage";
 import {
-  beginsWithHourAndParticle,
+  asksTheHour,
   cutsFormOfEat,
   endsInsideChan,
   isGreeting,
@@ -1895,7 +1897,7 @@ export function applyFuriganaToHtml(
       const remaining = getVisibleCharsFrom(html, i, LONGEST_SURFACE + LONGEST_BEHIND_COUNT);
       const at = i;
       let textBefore: string | null = null;
-      if (/[後間]/.test(ch)) textBefore = visibleTextBefore(html, i);
+      if (/[後間頃]/.test(ch)) textBefore = visibleTextBefore(html, i);
       const tail =
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
         (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
@@ -1930,7 +1932,7 @@ export function applyFuriganaToHtml(
         )
           continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
-        if (endsInsideChan(surface, textBehind)) continue;
+        if (endsInsideChan(surface, textBehind) || cutsNumberedWord(surface, textBehind)) continue;
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
@@ -1974,7 +1976,9 @@ export function applyFuriganaToHtml(
         const front = surface.slice(0, 3);
         if (isGreeting(front) && isSeveralWordsHere(front, "", behind(3))) continue;
         // Of 何時から only the 何時, and no 何時か.
-        if (surface.length > 2 && beginsWithHourAndParticle(surface + textBehind)) continue;
+        if (surface.length > 2 && surface.startsWith("何時") && !surface.startsWith("何時間")) {
+          if (asksTheHour(surface + textBehind, textOfLineBefore(html, i))) continue;
+        }
         const mata = mataAndWord(surface);
         if (mata && isSeveralWordsHere(mata, "", textOfLineFrom(html, i).slice(mata.length)))
           continue;
@@ -2408,7 +2412,7 @@ function readingOfWhat(
   behind: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
-  if (POWER_OF_TEN.test(behind) || behind.startsWith("段階")) return "なん";
+  if (POWER_OF_TEN.test(behind) || countsWithWhat(behind)) return "なん";
   const counter = counterBehindWhat(behind);
   if (!counter) return null;
   if (!counterAtStart(behind) && beginsLongerWord(behind, furiganaMap)) return null;
