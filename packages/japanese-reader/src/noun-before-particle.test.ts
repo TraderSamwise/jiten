@@ -17,6 +17,12 @@ describe("the rule", () => {
     ["秋風に", "戦いで", "、", false],
     ["", "侍って", "強い", true],
     ["枕もとに", "侍って", "いる", false],
+    ["門の前に", "侍た", "ちが集まる", true],
+    ["城を", "侍た", "ちが囲む", true],
+    ["自由を", "戦いで", "勝ち取る", true],
+    ["顔が", "熱って", "来た", false],
+    ["この", "曲って", "行く道", false],
+    ["この", "曲って", "来週出るの", true],
     ["", "雪がない", "", true],
     ["", "熱がなかった", "", true],
     ["", "愛で", "す", true],
@@ -37,6 +43,9 @@ describe("the rule", () => {
     ["その", "曲って", "いる所", false],
     ["モーツァルトの", "曲って", "いいね", true],
     ["気に入る", "曲って", "ない", true],
+    ["昨日聞いた", "曲って", "何", true],
+    ["いい", "曲って", "何", true],
+    ["いったい", "曲って", "進む", false],
     ["", "急がない", "", false],
   ])("%s|%s|%s goes past a noun: %s", (before, span, behind, goesPast) => {
     expect(goesPastNoun(span, behind, () => before)).toBe(goesPast);

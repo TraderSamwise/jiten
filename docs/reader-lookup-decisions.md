@@ -4037,15 +4037,18 @@ the 90 places 86 are right, and none was. Without names it is 39 and 97: a name 
 **Found by trying all of them**: the 930 common nouns that share their kanji with a verb or an adjective, each before 55 particles and endings. 2,625 of these 51,150 pairs had another reading than the noun alone. Most are right,
 急|がない and 帰|って, and what was left was looked up in Tatoeba and the books.
 
-- **The noun anywhere** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
-- **曲, 点 and 骨折 before って only behind この, あんな, 好きな, モーツァルトの and 気に入る**, この曲って. In 28 places of the books 曲って is まがって.
-- **The verb stays** behind を, 花を愛で、, 龍を象って作る and 恥を雪がなければ, in 愛でる, 愛でながら and 愛でぬ, in 草が戦いでいる and 風に戦いで, in 枕もとに侍って, and where って goes on as a verb does, 顔が熱ってきた and 曲っている.
+- **The noun, whatever stands in front but for the next lines** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
+- **曲, 点 and 骨折 before って only behind この, あんな, 好きな, モーツァルトの, 気に入る, いい and 聞いた**, この曲って. In 28 places of the books 曲って is まがって.
+- **The verb stays** right behind を, 花を愛で、, 龍を象って作る and 恥を雪がなければ, but not in 自由を戦いで勝ち取る and 城を侍たちが囲む, in 愛でる, 愛でながら and 愛でぬ, in 草が戦いでいる and 風に戦いで, in 枕もとに侍って, and where って goes on as a verb does, 顔が熱って来た and 曲っている.
 
 Of 192 lines of the texts with one of these 88 places change on the page. 87 are the noun, and one is not, ゆらめき戦いで、. A tap had the noun in most of them before, and has it in all now. Of 150 sentences that a reader wrote who
 had not seen the code 130 were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
 
-**Accepted:** 葉が戦いだ and 頬が熱って without more, a rare verb, are the noun now. **Still so:** 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the noun is, and
-so are 雪がなきゃ and 熱がなきゃ.
+**Accepted**, all of them rare verbs that are the noun now: 葉が戦いだ and 頬が熱って痛い without more; one with a word between it and its を, 花をこよなく愛で、, 龍を大きく象って and 汚名をきっと雪がなければ, or with に, うるはしさに愛で、;
+and 曲って behind a の that stands for が, 腰の曲って小さい老人. A second set of books has three such places among 18 that change, うるはしさに愛で、, 熱って痛いあたま and お互いに愛で戴いている.
+
+**Still so:** 愛でよかった and 世界を愛で満たす are めで. 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the
+noun is, and so are 雪がなきゃ and 熱がなきゃ.
 
 ### A person without a count is proved by the text, 関羽 and 曹操
 
