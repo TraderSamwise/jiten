@@ -1397,15 +1397,14 @@ async function isNounWithSuru(
   return verbs.length > 0 && isRatherNoun(verb, verbs, noun, await lookupOnce(noun));
 }
 
-/** Whether とる is 取る behind a common noun whose end looks like a verb: 値上げ|とった and 部屋着|とって, but 毎日食べとる. */
+/** Whether とる is 取る behind a noun whose end looks like a verb: 値上げ|とった and 唐揚げ|とって, but 毎日食べとる. */
 async function isNounBeforeToru(
   before: string,
   onPage: string,
   lookupOnce: LookupWord,
 ): Promise<boolean> {
   for (const noun of nounsBeforeToru(before, onPage)) {
-    const entries = await lookupOnce(noun);
-    if (entries.some((entry) => entry.common || entry.jlptLevel !== null)) return true;
+    if ((await lookupOnce(noun)).length > 0) return true;
   }
   return false;
 }

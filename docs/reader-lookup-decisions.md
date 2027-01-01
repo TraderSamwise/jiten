@@ -3905,9 +3905,10 @@ so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Witho
 - A verb in kana alone needs three letters before と, たおれとる, or is one of 22, たべとる. Else これ, それ, おれ, つめ, うえ and だけ would be 凝る, 逸れる, 折れる, 詰める, 植える and 抱く. Before し it needs three too or is one of 29, さがしとる, and ぼうし|とって,
   すこし|とって and むし|とる stay. Before い it is always one of a list, はたらいとる and うろついとる, as やさい, だいたい, さいてい and every adjective end so.
 - A verb of up to three letters in kana does not begin in the middle of a word: 花が|さいとる, 遊びに|きとる and もう|きとる, but けしき|とった, そのとき|とった, はがき|とった, やさい|とって and しあい|とった. Behind kana there must be a particle or a word like もう,
-  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る now. Most others are
-  nouns from the verb itself, いじめ.
-- Behind a kanji the dictionary is asked whether the verb ends a common noun: 値上げ|とった, 雨降り|とる and 部屋着|とって, but 毎日食べとる and 今朝起きとる. So for taps and for marks. きとる does not stand right behind a kanji, 葉書き|とった.
+  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る
+  now. Most others are nouns from the verb itself, いじめ.
+- Behind a kanji the dictionary is asked whether the verb ends a noun: 値上げ|とった, 唐揚げ|とって, 一切れ|とった and 部屋着|とって, but 毎日食べとる. So for taps and for marks. Any noun counts: with common ones alone 唐揚げとって was 揚げる. The price is
+  今朝起きとる, 口開けとる and 鍵掛けとる, as 朝起き, 口開け and 鍵掛け are nouns; と there is 取る, as before. きとる does not stand right behind a kanji, 葉書き|とった.
 - とって before も is とっても, 笑う|とっても, お出かけ|とっても and 親切だし|とっても, but for 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
 - とって in kana alone is 取って, but for さがしとって and what has っ, ん, い or う before it, わかっとって. もっとって is もっと|って but behind を, and こんどって is 今度 and って but behind 紛れ, 入り and 飛び.
 - 従来|とった, 本来|とる, 思い出|とって, 所得|とった, 上着|とって, わたし|とった and 意見|とって, but 日本来とる, 手紙来とる, 熱出とる, 服着とる and 本をわたしとる.
@@ -3931,11 +3932,10 @@ no sense, or this form is the better of the two, 来とる 来る for 来てる 
 
 **Lost, by name:**
 
-- In the texts two places, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に, both as with ～てる. A saved 夫婦喧嘩 has no mark in 夫婦喧嘩しとる, nor a saved 馬鹿 in
-  馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
+- In the texts two places, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に, both as with ～てる. A saved 夫婦喧嘩 has no mark in 夫婦喧嘩しとる, nor a saved 馬鹿 in 馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
 - 看取る is 見る in 母の最期を見とった, and 乗っ取る and 寝取る are 乗る and 寝る where を stands further off, 会社をまんまと乗っとった.
-- はなしとって and はたけとる with 取る, 話 and 畑, are 話す and 叩く. 汚れとって, 疲れとって, 引き出しとって, 揚げとって, いじめとった, はじめとった and the other nouns that are also the stem of a verb can be either, and are the verb. A saved 引き出し has no mark there.
-  やっとって感じ is 遣る, as in 仕事やっとって. お話しとっても楽しい has お話し.
+- はなしとって with 取る, 話, is 話す. 後片付けとった and 時間切れとった are 片付ける and 間切る, as only a verb with one kanji is asked about, and 雨着とって is 着る. A saved 支出, 到着 or 新居 has no mark in 支出とった, though the tap is right. 汚れとって, 疲れとって,
+  引き出しとって, 揚げとって, いじめとった, はじめとった and the other nouns that are also the stem of a verb can be either, and are the verb. A saved 引き出し has no mark there. やっとって感じ is 遣る, as in 仕事やっとって. お話しとっても楽しい has お話し.
 - 扱いとった, 戦いとった and 行いとった are 扱く, 戦く and 行く, and 押し入れとって 押し入る. Behind nouns in し the noun and とって are one word, 梅干しとって, and its reading is too long by a letter: うめぼし over 梅干. So for 日差し, 物差し and 物干し. In kana the same
   for しゅうかんしとった.
 - しんどって言うな has 死ぬ, as しんど and って are two words.
