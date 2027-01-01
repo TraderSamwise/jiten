@@ -1138,10 +1138,7 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
   });
 
   describe.skipIf(mode === "FTS5")("A word with many synonyms", () => {
-    test.each([
-      ["walk", 1],
-      ["umbrella", 2],
-    ])("%s: the common words first, in %i statements", async (query, statements) => {
+    async function askedFirstForCommon(query: string) {
       const asked: { sql: string; params: string[]; rows: unknown[] }[] = [];
       const noted = {
         getAllAsync: async (sql: string, params: string[] = []) => {
@@ -1152,13 +1149,24 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
         getFirstAsync: (sql: string, params: string[] = []) => db.getFirstAsync(sql, params),
       } as unknown as SQLiteDatabase;
       await search(noted, query, 50, extDb);
+      return asked;
+    }
 
+    test.each([
+      ["walk", 1],
+      ["umbrella", 2],
+    ])("%s: the common words first, in %i statements", async (query, statements) => {
+      const asked = await askedFirstForCommon(query);
       expect(asked).toHaveLength(statements);
       const [{ sql, params }] = asked;
       expect(sql).toContain(">= 100 ORDER BY frequency DESC, e.id");
       const all = await db.getAllAsync(sql.replace(">= 100", ">= 0"), params);
       expect(all).toHaveLength(200);
       expect(asked.flatMap(({ rows }) => rows)).toEqual(all);
+    });
+
+    test("a phrase is asked for in all words at once", async () => {
+      expect(await askedFirstForCommon("go home")).toEqual([]);
     });
 
     test("only common words have a priority, so the others are in the order of their ids", async () => {

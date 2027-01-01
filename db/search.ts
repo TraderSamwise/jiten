@@ -1070,7 +1070,7 @@ function glossColumn(text: string): string {
   return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
 }
 
-/** With so many texts, asking for the common words first is faster than going through all senses. */
+/** One word with so many texts is found faster by asking for the common words first. */
 const MANY_TEXTS = 5;
 
 /** Entries that have, for each of `groups`, a sense with one of its texts, by frequency. */
@@ -1080,7 +1080,8 @@ function matchGlosses(
   limit: number,
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
-  const commonFirst = groups.some((texts) => texts.length >= MANY_TEXTS);
+  // Few words match a phrase, so the second statement would have to go through all of them.
+  const commonFirst = groups.length === 1 && groups[0].length >= MANY_TEXTS;
   const conditions = groups.map((texts) => {
     const isInGlosses = texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ");
     return commonFirst

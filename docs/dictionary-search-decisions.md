@@ -47,11 +47,14 @@ only for the common words, a tenth of all. If these are fewer than 200, a second
 order of their ids and stops at the 200th: words that are not common all have the frequency 0, so that is their order.
 
 What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
-entry for entry, before and after. 371 and 252 synonym statements asked for the common words first; 209 and 150 of them
-needed the second statement.
+entry for entry, before and after.
 
+- **Only for one word.** Few words match a phrase, so the second statement has to go through all of them: "go home" took
+  four times as long that way, and "half past" five times. Phrases keep the one statement.
 - **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster where the word is
   rare and nothing stops the second statement early.
+- **Some rare words take longer:** 3 of 79 words with five texts or more, by 30 to 90 ms of processor time in Node
+  (hypnosis, estrogen, inborn). The median of the 79 takes a quarter of the time it took.
 - **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
   that have 13 texts or more. 200 words in all are there for 129 of them.
 
