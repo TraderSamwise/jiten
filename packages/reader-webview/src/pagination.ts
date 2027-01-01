@@ -434,7 +434,8 @@ function updatePageInfo(): void {
   // At the end of the book it can be pressed, and says so.
   const isEnd = isAtEndOfBook();
   state.btnNext!.disabled = isAtLastOffset() && !isEnd;
-  state.btnNext!.setAttribute("aria-disabled", String(isEnd));
+  if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
+  else state.btnNext!.removeAttribute("aria-disabled");
   state.btnPrev!.disabled = state.currentPage <= 1;
 }
 
@@ -538,8 +539,10 @@ export function cancelPageAnimation(): boolean {
 }
 
 export function nextPage(): void {
+  layOutIfDue();
+  // No turn, so the place stays the one that is saved.
   if (isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
-  turnForward();
+  else turnForward();
 }
 
 function turnForward(): void {

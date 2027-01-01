@@ -554,6 +554,7 @@ const FOOT = { height: 44, arrow: 48, percentage: 64 };
 
 /** To where the book was read before the slider was moved. */
 function WayBack({ percent, onPress }: { percent: string; onPress: () => void }) {
+  useEffect(() => announce(`A button at the foot of the page goes back to ${percent}%`), [percent]);
   return (
     <View
       pointerEvents="box-none"
@@ -570,7 +571,6 @@ function WayBack({ percent, onPress }: { percent: string; onPress: () => void })
     >
       <Pressable
         onPress={onPress}
-        hitSlop={8}
         accessibilityLabel={`Back to ${percent}%`}
         className="h-full flex-row items-center justify-center gap-1 px-2"
       >
@@ -594,14 +594,14 @@ function EndOfBook({ times }: { times: number }) {
     const timer = setTimeout(() => setTimesGone(times), END_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [times]);
-  if (times === timesGone) return null;
+  if (times === 0 || times === timesGone) return null;
   return (
     <View
       pointerEvents="none"
       aria-hidden
       style={{ position: "absolute", bottom: FOOT.height, left: 0, right: 0, alignItems: "center" }}
     >
-      <View className="rounded-full bg-muted px-4 py-2">
+      <View className="rounded-full border border-border bg-muted px-4 py-2">
         <Text className="text-sm text-foreground">End of the book</Text>
       </View>
     </View>

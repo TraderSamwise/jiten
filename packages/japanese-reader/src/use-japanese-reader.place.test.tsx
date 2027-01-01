@@ -19,6 +19,16 @@ import type { ReaderBookSource } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
+const rendering = vi.hoisted(() => ({ fails: false }));
+vi.mock("@tradersamwise/jiten-reader-core", async (importActual) => {
+  const core = await importActual<typeof import("@tradersamwise/jiten-reader-core")>();
+  const bookTextToHtml: typeof core.bookTextToHtml = (...args) => {
+    if (rendering.fails) throw new Error("no room");
+    return core.bookTextToHtml(...args);
+  };
+  return { ...core, bookTextToHtml };
+});
+
 const NO_LEVELS = { n5: false, n4: false, n3: false, n2: false, n1: false, nonJouyou: false };
 const SETTINGS: JapaneseReaderSettings = {
   pageAnimations: false,
@@ -333,6 +343,30 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
       expect(result.current.wayBack).toBe(turned < 3 ? percent : null);
     }
     await reader.close();
+  });
+
+  test("the word at the end goes as soon as the page is another", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE });
+    const { result } = reader.hook;
+    const place = reader.saves.at(-1)?.charOffset;
+    reader.next();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBeGreaterThan(0);
+    expect(reader.saves.at(-1)?.charOffset).toBe(place);
+    reader.back();
+    await reader.settle();
+    expect(result.current.timesPastEnd).toBe(0);
+  });
+
+  test("a finished book is finished again on the way back from a jump", async () => {
+    // Finished on a larger screen, where the end was on this page.
+    const charOffset = TEXT.length - PAGE * 2;
+    const reader = await open({ rawContent, charOffset, readComplete: true });
+    await act(() => reader.hook.result.current.jumpToPercent(30));
+    await reader.settle();
+    await act(() => reader.hook.result.current.goWayBack());
+    await reader.settle();
+    expect(await reader.close()).toMatchObject({ charOffset, readComplete: true });
   });
 
   test("the first page is the first one, however it was reached", async () => {
@@ -723,6 +757,34 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
       expect(placeOf(firstLine())).toBe(700 + PAGE);
     },
   );
+});
+
+test("a jump that fails changes nothing about the way back", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  const turn = async () => {
+    reader.next();
+    await reader.settle();
+  };
+  const go = async (jump: () => Promise<void>, fails = false) => {
+    rendering.fails = fails;
+    await act(() => (fails ? expect(jump()).rejects.toThrow("no room") : jump()));
+    rendering.fails = false;
+    await reader.settle();
+  };
+  await go(() => result.current.jumpToPercent(20), true);
+  expect(result.current.wayBack).toBeNull();
+  await turn();
+  await turn();
+  await go(() => result.current.jumpToPercent(20));
+  const wayBack = result.current.wayBack;
+  expect(wayBack).toBe(((770 / TEXT.length) * 100).toFixed(1));
+  await go(() => result.current.goWayBack(), true);
+  expect(result.current.wayBack).toBe(wayBack);
+  await go(() => result.current.goWayBack());
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
 });
 
 test("a download that ends in blank lines ends on the page with its last text", async () => {
