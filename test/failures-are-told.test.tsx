@@ -24,10 +24,11 @@ import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
 let userDb: UserDb;
 let mend: () => void;
-function breakDictionary() {
+function breakDictionary(afterMs = 0) {
   const { dictDb } = databases();
   const { getAllAsync, getFirstAsync } = dictDb;
   const fail = async () => {
+    await new Promise((resolve) => setTimeout(resolve, afterMs));
     throw new Error("disk I/O error");
   };
   Object.assign(dictDb, { getAllAsync: fail, getFirstAsync: fail });
@@ -52,6 +53,8 @@ afterEach(() => {
 it("says that a game could not be started", async () => {
   await openPage(<TypingGameScreen />, { listId: "l" });
   breakDictionary();
+  // Before the screen is drawn again.
+  fireEvent.click(screen.getByText("Start"));
   await tap("Start");
   expect(alert).toHaveBeenCalledExactlyOnceWith("Game not started", expect.any(String));
 });
@@ -68,6 +71,16 @@ it("says that a look-up in a book failed, and finds the word at the next tap", a
   await settle(100);
   expect(screen.queryByText(/The look-up failed/)).toBeNull();
   expect(screen.getAllByText("猫").length).toBeGreaterThan(0);
+});
+
+it("says so if the readings for a long press cannot be looked up, also after a tap", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  breakDictionary(200);
+  await tellFromBook({ type: "tap", text: "猫である", tapOffset: 0, place: 0 });
+  await tellFromBook({ type: "furiganaPin", run: "猫", currentReading: "ねこ" });
+  await settle(1500);
+  expect(screen.queryByText("Reading for this book")).toBeNull();
+  expect(screen.getAllByText(/could not be loaded|look-up failed/).length).toBeGreaterThan(0);
 });
 
 it("says that a reading was not pinned, and not removed", async () => {

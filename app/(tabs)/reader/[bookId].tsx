@@ -802,8 +802,9 @@ export default function BookReaderScreen() {
       const run = furiganaPinTarget?.run;
       closeFuriganaPinSheet();
       if (!run) return;
+      const since = Date.now();
       setFuriganaPin(run, reading).catch((err) =>
-        tellNotSaved("Reading not saved", "Nothing was changed. Please try again.", err),
+        tellNotSaved("Reading not saved", "Nothing was changed. Please try again.", err, since),
       );
     },
     [closeFuriganaPinSheet, furiganaPinTarget?.run, setFuriganaPin],
@@ -819,10 +820,11 @@ export default function BookReaderScreen() {
       "Every reading you pinned in this book goes back to the dictionary's.",
     );
     if (!ok) return;
+    const since = Date.now();
     try {
       await clearAllFuriganaPins();
     } catch (err) {
-      tellNotSaved("Readings not cleared", "Nothing was changed. Please try again.", err);
+      tellNotSaved("Readings not cleared", "Nothing was changed. Please try again.", err, since);
     }
   }, [clearAllFuriganaPins]);
 
@@ -830,8 +832,9 @@ export default function BookReaderScreen() {
     const run = furiganaPinTarget?.run;
     closeFuriganaPinSheet();
     if (!run) return;
+    const since = Date.now();
     clearFuriganaPin(run).catch((err) =>
-      tellNotSaved("Reading not removed", "Nothing was changed. Please try again.", err),
+      tellNotSaved("Reading not removed", "Nothing was changed. Please try again.", err, since),
     );
   }, [clearFuriganaPin, closeFuriganaPinSheet, furiganaPinTarget?.run]);
 

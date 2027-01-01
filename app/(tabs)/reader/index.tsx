@@ -184,10 +184,11 @@ export default function LibraryScreen() {
     if (!userDb) return;
     const ok = await confirm("Delete book", "Are you sure?");
     if (!ok) return;
+    const since = Date.now();
     try {
       await softDelete(userDb, "books", "id = ?", [bookId]);
     } catch (err) {
-      return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err);
+      return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err, since);
     }
     setBooks((prev) => prev.filter((b) => b.id !== bookId));
     triggerSync();
@@ -195,10 +196,11 @@ export default function LibraryScreen() {
 
   async function handleSave(bookId: string) {
     if (!userDb) return;
+    const since = Date.now();
     try {
       await setBookSaved(userDb, bookId, 1);
     } catch (err) {
-      return tellNotSaved("Book not saved", "Nothing was changed. Please try again.", err);
+      return tellNotSaved("Book not saved", "Nothing was changed. Please try again.", err, since);
     }
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 1 } : b)));
     triggerSync();

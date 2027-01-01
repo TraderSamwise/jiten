@@ -2,7 +2,8 @@ import React from "react";
 import { View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import { isClosedUserDbConnectionError, isUserDbError } from "@/db/db-errors";
+import { useSingleRun } from "@/hooks/useSingleRun";
 import { alert } from "@/lib/confirm";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { WordFilterMode } from "@/hooks/useWordFilter";
@@ -43,16 +44,16 @@ export function GameSelectScreen({
 
   const notEnough = filteredCount < minEntries;
 
-  const start = async () => {
+  const start = useSingleRun(async () => {
     try {
       await onStart();
     } catch (err) {
       console.error("could not start the game:", err);
-      // Another window has the database, or its account has left: the user is told of that already.
-      if (isClosedUserDbConnectionError(err)) return;
+      // Another window has the database, or its account has left, or it is broken: that is told already.
+      if (isClosedUserDbConnectionError(err) || isUserDbError(err)) return;
       alert("Game not started", "The words could not be loaded. Please try again.");
     }
-  };
+  });
 
   return (
     <View className="flex-1 justify-center px-6">
