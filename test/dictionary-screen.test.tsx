@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
+  /** Whether the screen still waits for its last search for a word. */
+  isWanted: undefined as (() => boolean) | undefined,
 }));
 
 vi.mock("react-native", () => {
@@ -76,7 +78,14 @@ vi.mock("@/components/DictUpdateOffer", () => ({ DictUpdateOffer: () => null }))
 vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => h.small }));
 vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/db/search", () => ({
-  searchDictionary: async (_db: unknown, query: string) => {
+  searchDictionary: async (
+    _db: unknown,
+    query: string,
+    _limit: number,
+    _extDb: unknown,
+    isWanted: () => boolean,
+  ) => {
+    h.isWanted = isWanted;
     await h.answer;
     return { japanese: [{ id: `word ${query}` }], english: [], firstWord: h.firstWord };
   },
@@ -222,6 +231,21 @@ describe.each([
     expect(text()).toContain(result);
     expect(text()).not.toContain("busy");
   });
+});
+
+it.each([
+  ["the next letter", () => store().setQuery("neko")],
+  ["another mode", () => store().setSearchMode("kanji")],
+  ["leaving the page", () => cleanup()],
+])("a search for a word can stop at %s", async (_what, go) => {
+  await open("normal");
+  const answer = hold();
+  await type("nek");
+  expect(h.isWanted?.()).toBe(true);
+  const { isWanted } = h;
+  act(go);
+  expect(isWanted?.()).toBe(false);
+  await answer();
 });
 
 it("does not show words found before for what was typed in another mode since", async () => {

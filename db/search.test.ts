@@ -1124,6 +1124,32 @@ describe("searchDictionary without full-text search, as on web", () => {
     expect(await searchPage("hurry")).toEqual(["急ぐ", "急ぎ"]);
   });
 
+  test("a search that nobody waits for any more runs no further statement", async () => {
+    await load();
+    const web = await import("./search");
+    let statements = 0;
+    let wanted = Infinity;
+    const counted = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
+        statements++;
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    const search = () =>
+      web.searchDictionary(counted, "rob banks", 50, counted, () => statements < wanted);
+    const { englishMatches } = await search();
+    expect(englishMatches?.map((match) => headword(match.entry))).toContain("強盗");
+    const all = statements;
+    expect(all).toBeGreaterThan(8);
+    for (wanted = 0; wanted < all; wanted++) {
+      statements = 0;
+      await expect(search()).rejects.toThrow("The search is outdated");
+      // Romaji and English are asked for side by side.
+      expect(statements).toBeLessThanOrEqual(wanted + 1);
+    }
+  });
+
   test("the signs and names of the stored JSON do not match every entry", async () => {
     for (const query of ["[", ",", ":", '"', "\\", "}, {"]) expect(await search(query)).toEqual([]);
     expect(await search("lang")).toEqual([]);
