@@ -62,8 +62,10 @@ interface ScoredEntry {
   /** A base form of the query is a whole meaning. */
   isBase?: boolean;
   /** An adjective whose first sense has the query as a whole meaning. */
-  isDescribed?: boolean;
-  /** The JLPT level, or what stands for it, and below 1 if the word has none. */
+  isAdjective?: boolean;
+  /** A noun whose first sense has a base form of the query as a whole meaning. */
+  isNounForOne?: boolean;
+  /** The JLPT level, 5 the easiest, or 0. */
   level?: number;
   /** Only found by writing the input another way. */
   respelled?: boolean;
@@ -720,6 +722,7 @@ async function queryEntryRows(
 interface GlossMatch {
   entry_id: number;
   common: number;
+  jlpt_level: number | null;
   frequency: number;
 }
 
@@ -734,7 +737,9 @@ async function matchByFrequency(
   limit: number,
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
-  const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${await frequencyOf(db)} AS frequency
+  const level = (await columnsOfEntries(db)).has("jlpt_level") ? "e.jlpt_level" : "NULL";
+  const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${level} AS jlpt_level,
+                         ${await frequencyOf(db)} AS frequency
                   FROM ${from}`;
   const order = "ORDER BY frequency DESC, e.id";
   const rows = await db.getAllAsync<GlossMatch>(`${select} ${order} LIMIT ?`, [...args, limit]);
@@ -1108,13 +1113,20 @@ async function applyGlossBonus(
     let matchedGloss: string | null = null;
     let isTyped = false;
     let isBase = false;
-    let isDescribed = false;
+    let isAdjective = false;
+    let isNounForOne = false;
     for (const [si, { glosses, part_of_speech }] of senses.get(r.entry_id)!.entries()) {
       const phrases = part_of_speech?.includes('"vs"') ? variants : asVerb;
       const result = computeGlossBonus(glosses, phrases, si, !!r.common, lowerSyns);
       isTyped ||= result.isTyped;
       isBase ||= result.isBase;
-      isDescribed ||= si === 0 && result.isTyped && !!part_of_speech?.includes('"adj-');
+      if (si === 0) {
+        isAdjective = result.isTyped && /"adj-/.test(part_of_speech ?? "");
+        isNounForOne =
+          result.isBase &&
+          /"n"/.test(part_of_speech ?? "") &&
+          !/"adj-(i|na)"/.test(part_of_speech ?? "");
+      }
       if (result.score > bonus) {
         bonus = result.score;
         matchedGloss = result.matchedGloss;
@@ -1126,8 +1138,9 @@ async function applyGlossBonus(
       matchedGloss: matchedGloss ?? undefined,
       isWhole: isTyped || isBase,
       isBase,
-      isDescribed,
-      level: Math.floor((r.frequency - COMMON) / LEVEL),
+      isAdjective,
+      isNounForOne,
+      level: r.jlpt_level ?? 0,
     });
   }
 
@@ -1183,22 +1196,21 @@ async function searchEnglish(
 const EASY = 4;
 
 /**
- * Words for the base form outweigh 賑やか, one of whose meanings is "crowded", and シューズ, "shoes",
- * outweighs 靴, "shoe". An easy adjective, or the easier word for one of a plural, comes first.
+ * Verbs for the base form outweigh 賑やか, "crowded", and シューズ, "shoes", outweighs 靴, "shoe": an
+ * easy adjective comes first, and so does the noun for one if easier than that for just the plural.
  */
 function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
   const word = query.toLowerCase();
-  if (results.length === 0 || word.includes(" ") || baseForms(word).length === 0) return results;
-  const best = (of: ScoredEntry[]) => of.reduce((a, b) => (b.score > a.score ? b : a));
-  const top = best(results);
-  const easier = results.filter(
-    isFormOfVerb(word)
-      ? (r) => r.isDescribed && r.level! >= EASY
-      : (r) => r.isBase && r.level! > Math.max(top.level!, 0),
-  );
-  if (easier.length === 0) return results;
-  const first = best(easier);
-  return results.map((r) => (r === first ? { ...r, score: top.score + 1 } : r));
+  if (word.includes(" ") || baseForms(word).length === 0) return results;
+  const bestOf = (words: ScoredEntry[]): ScoredEntry | undefined =>
+    words.reduce((a, b) => (b.score > a.score ? b : a), words[0]);
+  const top = bestOf(results);
+  if (!top) return results;
+  const easy = isFormOfVerb(word)
+    ? bestOf(results.filter((r) => r.isAdjective && r.level! >= EASY))
+    : bestOf(results.filter((r) => r.isNounForOne && !top.isBase));
+  if (!easy || (!easy.isAdjective && easy.level! <= top.level!)) return results;
+  return results.map((r) => (r === easy ? { ...r, score: top.score + 1 } : r));
 }
 
 /**

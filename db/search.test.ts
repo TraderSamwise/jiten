@@ -1135,12 +1135,12 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
     /** Each sense is given as its meanings with "; " between them. */
     const add = (id: number, kanji: string, level: number, pos: string, ...senses: string[]) => {
       const kana = { kana: `さ${id}`, romaji: `sa${id}` };
-      addWord(raw, id, { kanji, ...kana, pos: [pos], glosses: senses, level });
+      addWord(raw, id, { kanji, ...kana, pos: pos.split(" "), glosses: senses, level });
       for (const sense of senses) {
         const glosses = sense.split("; ").map((text) => ({ lang: "eng", text }));
         raw
           .prepare("UPDATE senses SET glosses = ? WHERE entry_id = ? AND glosses LIKE ?")
-          .run(JSON.stringify(glosses), id, `%${sense}%`);
+          .run(JSON.stringify(glosses), id, `%"${sense}"%`);
       }
     };
 
@@ -1172,6 +1172,28 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       add(6100000, "シューズ", 3, "n", "shoes");
       add(6100001, "靴", level, "n", "shoe");
       expect(await search("shoes")).toEqual(words);
+    });
+
+    test("no easier noun passes one that is first for its own singular", async () => {
+      add(6100000, "犬", 3, "n", "dog");
+      add(6100001, "ペット", 5, "n", "pet; dog");
+      expect(await search("dogs")).toEqual(["犬", "ペット"]);
+    });
+
+    test("no easier noun passes one that also means one of them", async () => {
+      add(6100000, "シューズ", 3, "n", "shoes", "shoe");
+      add(6100001, "靴", 5, "n", "shoe");
+      expect(await search("shoes")).toEqual(["シューズ", "靴"]);
+    });
+
+    test.each([
+      ["a verb", "v5r", "to good"],
+      ["an adjective", "adj-i", "good"],
+      ["a noun that is also an adjective", "adj-na n", "good"],
+    ])("%s is not the word for one of the goods", async (_, pos, sense) => {
+      add(6100000, "物資", 3, "n", "goods");
+      add(6100001, "良い", 5, pos, sense);
+      expect(await search("goods")).toEqual(["物資", "良い"]);
     });
   });
 
