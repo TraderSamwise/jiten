@@ -103,8 +103,7 @@ p.o-midashi ruby rt {
 
 /* Nothing may make a line wider than the others, or the lines after it are off the page grid. */
 #page sub,
-#page sup,
-#page .picture::after {
+#page sup {
   line-height: 0;
 }
 
@@ -127,10 +126,11 @@ p.o-midashi ruby rt {
   outline-offset: -1px;
 }
 
-/* In place of a picture. Drawn, as it is no text of the book. */
+/* In place of a picture. Drawn, as it is no text of the book, and no wider than a line of it. */
 .picture::after {
   content: attr(data-words);
   font-size: 0.8em;
+  line-height: 0;
   opacity: 0.65;
 }
 
