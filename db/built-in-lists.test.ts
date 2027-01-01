@@ -1682,6 +1682,23 @@ describe("a setting changed on each of two devices", () => {
     await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
   });
 
+  it("does not come back though a phone with the same mark changed it since", async () => {
+    const raw = createMigratedDb();
+    const a = await addDevice(OLD, raw);
+    await visitLists(a);
+    await set(a, { new_per_session: 7, flashcard_mode: "srs", configured: 1 });
+    await a.sync();
+    const b = await addDevice(OLD, new Database(raw.serialize()));
+    for (const { sync } of [a, b]) await sync();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    await set(b, { new_per_session: 30 });
+    await b.sync();
+    await set(a, { auto_play_audio: 1 });
+    await expectBoth([a, b], { mode: "srs", perSession: 30, audio: 1 });
+  });
+
   it("starts over with the list on another device, though the answer was lost", async () => {
     const [a, b] = await inStep();
     await study(a, N5, 100);

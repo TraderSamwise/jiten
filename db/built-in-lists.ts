@@ -517,9 +517,10 @@ export const versionOf = ({ key, at }: Sent) => `${key} ${at}`;
 export async function noteSentLists(db: WrappedUserDb, sent: Sent[]): Promise<void> {
   if (sent.length === 0) return;
   const known = await readKnown(db);
-  for (const { key, at } of sent) {
-    const place = known.get(key)?.indexOf(at) ?? -1;
-    if (place > 0) await setKnown(db, key, known.get(key)!.slice(place));
+  for (const [key, versions] of known) {
+    const taken = new Set(sent.filter((row) => row.key === key).map(({ at }) => at));
+    const last = versions.findLastIndex((at) => taken.has(at));
+    if (last > 0) await setKnown(db, key, versions.slice(last));
   }
 }
 
