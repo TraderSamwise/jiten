@@ -4,9 +4,8 @@
 import React from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
+import { databases, closePage, openDatabases, openPage, settle, type UserDb } from "./real-pages";
 import { getUserDrizzle } from "@/db/drizzle";
-import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { addEntryToList, addKanjiToList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
@@ -36,7 +35,7 @@ async function openLists() {
 beforeEach(async () => {
   userDb = await openDatabases();
   await userDb.runAsync("DELETE FROM lists");
-  const { dictDb } = useDatabase() as any;
+  const { dictDb } = databases();
   const { getAllAsync } = dictDb;
   dictDb.getAllAsync = async (sql: string, params?: unknown[]) => {
     if (/SELECT literal FROM kanji_characters/.test(sql)) return [{ literal: "猫" }];
