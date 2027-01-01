@@ -54,6 +54,8 @@ import { app } from "./app";
 const databases = new Map<string, string | undefined>();
 /** What was asked of the host, in order. */
 const asked: string[] = [];
+/** Until then the host is at work on a new one. */
+let making: Promise<void> | null = null;
 /** The status the host answers a request with instead, if it matches. */
 let trouble: { request: RegExp; status: number } | null = null;
 
@@ -77,8 +79,11 @@ const host = async (address: string, { method, body }: { method: string; body?: 
     expect(wanted.group).toBe("group");
     if (databases.has(wanted.name)) return new Response("exists", { status: 409 });
     databases.set(wanted.name, wanted.size_limit);
+    await making;
     return Response.json({ database: { Name: wanted.name } });
   }
+  // A name is taken before there is anything to get to.
+  if (making && method === "POST") return new Response("not found", { status: 404 });
   if (!databases.has(name)) return new Response("not found", { status: 404 });
   if (method === "DELETE") {
     databases.delete(name);
@@ -101,7 +106,7 @@ beforeEach(() => {
   h.users.add("ann").add("ben");
   h.onLookUp = null;
   asked.length = events.length = 0;
-  trouble = null;
+  trouble = making = null;
   h.notes = new Database(":memory:");
   h.notesTrouble = null;
   resetQuotaState();
@@ -153,6 +158,23 @@ describe("asking for access", () => {
     expect(databases.size).toBe(2);
   });
 
+  it("makes none for an app that has nothing to send, and asks Clerk nothing", async () => {
+    h.onLookUp = () => expect.unreachable();
+    const look = () =>
+      app.request("/api/turso-token?existing=1", {
+        method: "POST",
+        headers: { Authorization: "Bearer ann" },
+      });
+    const answer = await look();
+    expect([answer.status, (await answer.json()).code]).toEqual([404, "no_database"]);
+    expect(databases.size).toBe(0);
+    h.onLookUp = null;
+    // Another device of the account has something, or an app from before.
+    const { url } = await (await access("ann")).json();
+    expect(await (await look()).json()).toMatchObject({ url });
+    expect(databases.size).toBe(1);
+  });
+
   it("asks nothing but for the token once there is a database", async () => {
     await access("ann");
     asked.length = 0;
@@ -165,6 +187,34 @@ describe("asking for access", () => {
     const answers = await Promise.all(Array.from({ length: 5 }, () => access("ann")));
     expect(answers.map(({ status }) => status)).toEqual([200, 200, 200, 200, 200]);
     expect(databases.size).toBe(1);
+    expect(asked.filter((request) => request.startsWith("DELETE"))).toEqual([]);
+  });
+
+  it("makes one for two devices that ask two servers, also while it is being made", async () => {
+    vi.resetModules();
+    const { app: another } = await import("./app");
+    let end!: () => void;
+    making = new Promise((resolve) => {
+      end = () => {
+        making = null;
+        resolve();
+      };
+    });
+    const answers = [app, another].map(async (server) =>
+      server.request("/api/turso-token", {
+        method: "POST",
+        headers: { Authorization: "Bearer ann" },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    end();
+    const statuses = (await Promise.all(answers)).map(({ status }) => status).sort();
+    // Who comes second may be told to ask again, and gets it then.
+    expect(statuses[0]).toBe(200);
+    expect([200, 503]).toContain(statuses[1]);
+    const urls = [];
+    for (let i = 0; i < 2; i++) urls.push((await (await access("ann")).json()).url);
+    expect([urls[0] === urls[1], databases.size]).toEqual([true, 1]);
     expect(asked.filter((request) => request.startsWith("DELETE"))).toEqual([]);
   });
 
@@ -272,7 +322,7 @@ describe("asking for access", () => {
 });
 
 describe("the size limit of a database", () => {
-  const LIMIT = "500mb";
+  const LIMIT = "200mb";
   const told = () => asked.filter((request) => request.startsWith("PATCH"));
   /** As another process of the server, which knows only what is noted. */
   const restart = async () => {
@@ -381,15 +431,23 @@ describe("what the sign-in service says", () => {
   const created = () => send("user.created", { id: "ann" });
   const deleted = () => send("user.deleted", { id: "ann", object: "user", deleted: true });
 
-  it("makes the database that the app then gets, once", async () => {
+  it("makes no database at a sign-up, but at the app's first request", async () => {
     expect([await created(), await created()]).toEqual([200, 200]);
-    const [name] = databases.keys();
-    expect((await (await access("ann")).json()).url).toContain(name);
+    expect([asked, databases.size]).toEqual([[], 0]);
+    expect((await access("ann")).status).toBe(200);
     expect(databases.size).toBe(1);
   });
 
-  it("deletes it with the account, and nobody else's", async () => {
+  it("is content with the end of an account that never synced", async () => {
     await created();
+    h.users.delete("ann");
+    expect([await deleted(), await deleted()]).toEqual([200, 200]);
+    expect((await access("ann")).status).toBe(401);
+    expect([databases.size, noted()]).toEqual([0, []]);
+  });
+
+  it("deletes it with the account, and nobody else's", async () => {
+    await access("ann");
     await access("ben");
     h.users.delete("ann");
     const [name] = databases.keys();
@@ -417,12 +475,12 @@ describe("what the sign-in service says", () => {
       h.users.delete("ann");
       expect(await deleted()).toBe(200);
     };
-    expect(await created()).toBe(200);
-    expect(databases.size).toBe(0);
+    expect((await access("ann")).status).toBe(401);
+    expect([databases.size, noted()]).toEqual([0, []]);
   });
 
   it("wants to hear it again if the host fails, and is done then", async () => {
-    await created();
+    await access("ann");
     h.users.delete("ann");
     for (const status of [401, 429, 500]) {
       trouble = { request: /^DELETE/, status };
@@ -437,7 +495,7 @@ describe("what the sign-in service says", () => {
   it.each(["refuses", "hangs"] as const)(
     "wants to hear it again if the notes' database %s, and leaves no note then",
     async (how) => {
-      await created();
+      await access("ann");
       const [name] = databases.keys();
       h.users.delete("ann");
       h.notesTrouble = how;
@@ -459,10 +517,10 @@ describe("what the sign-in service says", () => {
       h.users.delete("ann");
       h.notesTrouble = "refuses";
     };
-    expect(await created()).toBe(503);
+    expect((await access("ann")).status).toBe(503);
     h.notesTrouble = null;
-    // Clerk says it again, and no longer knows the user.
-    expect(await created()).toBe(200);
+    expect(await deleted()).toBe(200);
+    expect((await access("ann")).status).toBe(401);
     expect([[...databases.keys()], noted()]).toEqual([[ben], [ben]]);
   });
 
@@ -472,7 +530,7 @@ describe("what the sign-in service says", () => {
   });
 
   it("deletes nothing because the sign-in service does not know a user", async () => {
-    await created();
+    await access("ann");
     h.users.delete("ann");
     expect(await created()).toBe(200);
     expect((await access("ann")).status).toBe(200);
@@ -482,13 +540,13 @@ describe("what the sign-in service says", () => {
   it("does not mind a line break at the end of a setting", async () => {
     for (const name of ["TURSO_ORG", "TURSO_GROUP", "TURSO_API_TOKEN", "CLERK_WEBHOOK_SECRET"])
       vi.stubEnv(name, `${process.env[name]}\n`);
-    expect(await created()).toBe(200);
     const { url } = await (await access("ann")).json();
+    expect(await deleted()).toBe(200);
     expect(url).toMatch(/^libsql:\/\/user-[0-9a-f]{32}-org\.turso\.io$/);
   });
 
   it("does nothing that is not signed, names nobody or is about something else", async () => {
-    await created();
+    await access("ann");
     asked.length = 0;
     const other = `whsec_${Buffer.from("the secret of another").toString("base64")}`;
     expect(await send("user.deleted", { id: "ann" }, other)).toBe(401);

@@ -16,6 +16,7 @@ import { requireKnownCloud } from "./lost-cloud";
 import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
+import { NoDatabaseYetError } from "@/lib/no-database";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { withLimit } from "@/lib/with-limit";
 import { sync, isNetworkError, noteClockSetBack, type SyncResult } from "./sync-engine";
@@ -42,6 +43,7 @@ import {
   thisMoment,
   hasRefusedChanges,
   hasUnsentChanges,
+  needsCloud,
   noteRemovedBooks,
   queueUnsentChanges,
 } from "./unsent-changes";
@@ -324,7 +326,7 @@ export function SyncProvider({
   const lacksTokenRef = useRef(false);
   /** Also asked for during a sync, if the server refuses the token in use. */
   const requestAccess = useCallback(
-    async (refused?: string): Promise<CloudAccess> => {
+    async (refused?: string, mustExist = false): Promise<CloudAccess> => {
       lacksTokenRef.current = true;
       // A token that comes too late is stored, and the next sync finds it.
       const access = await withLimit(
@@ -333,6 +335,7 @@ export function SyncProvider({
           (options) => getTokenRef.current(options),
           env.API_BASE_URL!,
           refused,
+          mustExist,
         ),
         CONNECT_LIMIT_MS,
       );
@@ -342,17 +345,24 @@ export function SyncProvider({
     [userId],
   );
 
-  /** The account's database in the cloud. Each sync asks for a token until it has one. */
-  const connect = useCallback(async (): Promise<Client> => {
-    if (tursoRef.current) return tursoRef.current;
-    const clearings = clearingsRef.current;
-    const client = createTursoClient(await requestAccess(), requestAccess);
-    // Asked for before the pause, it could sync during it, or outlive the account.
-    if (clearings !== clearingsRef.current) throw new SyncPausedError();
-    tursoRef.current = client;
-    setTursoClient(client);
-    return client;
-  }, [requestAccess]);
+  /**
+   * The account's database in the cloud. Each sync asks for a token until it has one. Without a
+   * database one is made, or `NoDatabaseYetError` thrown if it `mustExist`.
+   */
+  const connect = useCallback(
+    async (mustExist = false): Promise<Client> => {
+      if (tursoRef.current) return tursoRef.current;
+      const clearings = clearingsRef.current;
+      const access = await requestAccess(undefined, mustExist);
+      const client = createTursoClient(access, (refused) => requestAccess(refused));
+      // Asked for before the pause, it could sync during it, or outlive the account.
+      if (clearings !== clearingsRef.current) throw new SyncPausedError();
+      tursoRef.current = client;
+      setTursoClient(client);
+      return client;
+    },
+    [requestAccess],
+  );
 
   /** Throws unless the cloud does this for the account now. For before anything is cleared. */
   const requireCloud = useCallback(
@@ -404,7 +414,7 @@ export function SyncProvider({
         if (isRecent(elapsed)) {
           // Deleting data needs the client before the next sync does.
           requireNoSyncPause(userDb)
-            .then(connect)
+            .then(() => connect())
             .catch(() => (retryRef.current ??= { silent: true }));
           return;
         }
@@ -647,18 +657,22 @@ export function SyncProvider({
     if (!isRealUser) throw new Error("This app does not sync, so it cannot clear the cloud.");
     if (!userDb || !reconciled)
       throw new Error("The data on this device is not ready for this account yet.");
-    await requireCloud();
+    const turso = await withLimit(connect(true), CONNECT_LIMIT_MS).catch((err) => {
+      if (err instanceof NoDatabaseYetError) return null;
+      throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
+    });
+    if (turso) await requireCloud();
+    // First, or the device would go on as if the cloud had it all, should the app end now.
+    const noteCleared = () =>
+      writeForSure(userDb, async (tx) => {
+        await takeNothingAsSent(tx);
+        await pauseSync(tx);
+        clearingsRef.current += 1;
+        // The cloud lacks everything from now on, whether or not something is changed here.
+        retryRef.current ??= { silent: true };
+      });
     try {
-      await emptyCloud(await connect(), () =>
-        // First, or the device would go on as if the cloud had it all, should the app end now.
-        writeForSure(userDb, async (tx) => {
-          await takeNothingAsSent(tx);
-          await pauseSync(tx);
-          clearingsRef.current += 1;
-          // The cloud lacks everything from now on, whether or not something is changed here.
-          retryRef.current ??= { silent: true };
-        }),
-      );
+      await (turso ? emptyCloud(turso, noteCleared) : noteCleared());
     } catch (err) {
       throw new Error(reasonOf(err), { cause: err });
     }
@@ -780,8 +794,29 @@ export function SyncProvider({
         return failed;
       };
 
+      const clearDirty = (changesBefore: number) => {
+        // A change made since the sync began may have come too late for it
+        if (changesRef.current === changesBefore) {
+          dirtyRef.current = false;
+          setIsDirtyState(false);
+          userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
+        }
+      };
+      const noteSuccess = () => {
+        setSyncStatus("idle");
+        failureRef.current = null;
+        if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
+        backoffRef.current = null;
+        setLastError(null);
+        setLastSyncAt(new Date().toISOString());
+        lastSyncCompletedRef.current = Date.now();
+        // Reset the periodic interval so 1min countdown starts fresh
+        if (mountedRef.current) resetInterval();
+      };
+
       retryRef.current = null;
       connectingRef.current = true;
+      const changesBeforeConnecting = changesRef.current;
       let turso: Client;
       try {
         // Now, as there may be no connection for as long as the clock is behind.
@@ -793,11 +828,17 @@ export function SyncProvider({
           runQueuedSync();
           return noopResult;
         }
-        turso = await connect();
+        turso = await connect(!(await needsCloud(userDb)));
       } catch (err) {
         connectingRef.current = false;
         setIsSilentSync(false);
-        const failed = fail(err);
+        // No device has sent anything, and this one has nothing to send: all is in sync.
+        const isNothingYet = err instanceof NoDatabaseYetError;
+        if (isNothingYet && mountedRef.current) {
+          clearDirty(changesBeforeConnecting);
+          noteSuccess();
+        }
+        const failed = isNothingYet ? noopResult : fail(err);
         if (!syncingRef.current) runQueuedSync();
         return failed;
       }
@@ -848,23 +889,10 @@ export function SyncProvider({
         if (!result.ok || result.pulled > pulledRowsAppliedDuringSync)
           setLastPullAt(new Date().toISOString());
         if (result.ok) {
-          // A change made since the sync began may have come too late for it
-          if (changesRef.current === changesBefore) {
-            dirtyRef.current = false;
-            setIsDirtyState(false);
-            userDb.runAsync("DELETE FROM sync_meta WHERE key = ?", ["sync_dirty"]).catch(() => {});
-          }
+          clearDirty(changesBefore);
           // Let the progress bar fill to 100% before hiding
           await new Promise((r) => setTimeout(r, 500));
-          setSyncStatus("idle");
-          failureRef.current = null;
-          if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
-          backoffRef.current = null;
-          setLastError(null);
-          setLastSyncAt(new Date().toISOString());
-          lastSyncCompletedRef.current = Date.now();
-          // Reset the periodic interval so 1min countdown starts fresh
-          if (mountedRef.current) resetInterval();
+          noteSuccess();
           // Blob pulls happen later in the sync cycle, so do one final reload only if
           // more rows were pulled after the initial download-phase refresh.
           if (result.pulled > pulledRowsAppliedDuringSync) {
