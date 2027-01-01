@@ -1128,14 +1128,16 @@ and own the kanji. What stands around it does, and it takes both sides (`hou-or-
 Of the 778 places 383 were won and 16 lost. By reading, most of the 16 are ほう and the index is wrong, 審判の方を睨む. On the pages of Tatoeba and the books 736 and 2,137 places are ほう now, and 593 and 1,240 stay かた.
 Read one by one, 4 of those in Tatoeba are wrong. In 1,000 lines without 方 nothing changed but the １ of one, which depends on how the run is split.
 
-Two readers who did not know the answers judged it as well. Of 70 changed places in modern books no rule was made on, 68 were right and one was a person. Of 200 sentences written for it, 60 of them
-notices, web pages and mails, 193 were right, where かた alone is right in 94.
+Two readers who did not know the answers judged it as well. Of 100 places in modern books no rule was made on, 68 are ほう now and all are right; of the 32 that stay かた 7 are
+ほう, 殺した方は, and 3 can be either. Of 200 sentences written for it, 60 of them
+notices, web pages and mails, 193 were right before the last cases were added, where かた alone is right in 94.
 
 **What the first rules got wrong:** they took ほう behind every の but a few named persons, and read 16 of the 45 かた in those notices as ほう. The 778 places did not show it, since the index marks few
 of them, and neither Tatoeba nor the books have such text. Count on the kind of text a rule can break, not only on the kind it mends.
 
 **Accepted, by name:** it stays かた behind a plain verb before は, で and です, where either can be meant, 死ぬ方は and 役に立つ方です, and in 若い方です, 整った方で and 大勢の方が楽しい.
-最初の方でした, 私を遣わされた方が and こちらの方が、今度来る三浦先生です, persons, are ほう. 彼は彼女の方に歩み寄った is ほう now.
+最初の方でした, 私を遣わされた方が and こちらの方が、今度来る三浦先生です, persons, are ほう, and so are persons behind た and ている before が, 本を書いた方が話した, 足の悪い方に and 受付の方に.
+かた stays in 赤い方を押す, 実家の方へ, こっちの方ですか, 好きな方にする and 食べる方が多い. 彼は彼女の方に歩み寄った is ほう now.
 
 Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
 
