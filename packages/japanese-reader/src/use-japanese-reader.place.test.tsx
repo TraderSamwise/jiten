@@ -20,8 +20,8 @@ import {
   caretFromPoint,
   firstLine,
   installLayout,
-  layout,
   layOut,
+  layout,
   pointOn,
   shownText,
 } from "../../../test/vertical-layout";
@@ -1054,6 +1054,75 @@ test("a download that ends in blank lines ends on the page with its last text", 
   expect(shownText()).toContain(TEXT.at(-1));
 });
 
+describe("a download that begins with a blank line, as Aozora's do", () => {
+  const book = { rawContent: `<br />\n${RUBY_BOOK}`, source: "aozora" as const, totalChars: 0 };
+  const isBackOff = () => document.querySelector<HTMLButtonElement>("#btn-prev")!.disabled;
+  const turn = async (reader: Awaited<ReturnType<typeof open>>, way: "next" | "back") => {
+    reader[way]();
+    await reader.settle();
+  };
+
+  test("has no empty page before its first, opened again after a page on and back", async () => {
+    const reader = await open(book);
+    await turn(reader, "next");
+    await turn(reader, "back");
+    const { charOffset, totalChars } = await reader.close();
+    // The line break has a place too. People have this one saved.
+    expect(charOffset).toBe(1);
+    cleanup();
+    vi.useRealTimers();
+    const again = await open({ ...book, charOffset, totalChars });
+    const first = shownText();
+    expect(first[0]).toBe(TEXT[0]);
+    expect(isBackOff()).toBe(true);
+    await turn(again, "back");
+    expect(shownText()).toBe(first);
+    await turn(again, "next");
+    expect(shownText()[0]).toBe(TEXT[first.length]);
+    expect(isBackOff()).toBe(false);
+    await turn(again, "back");
+    expect(shownText()).toBe(first);
+    await again.close();
+  });
+
+  test.each([1, 2, 3, 4, 5])("nor for who leafs back to it from line %i on", async (line) => {
+    const reader = await open({ ...book, charOffset: PAGE * 20 + LINE * line });
+    let pages = "";
+    for (let turned = 0; turned < 40 && !isBackOff(); turned++) {
+      await turn(reader, "back");
+      expect(shownText()).not.toBe("");
+      pages = shownText() + pages;
+    }
+    expect(isBackOff()).toBe(true);
+    expect(pages.startsWith(TEXT.slice(0, PAGE))).toBe(true);
+    await reader.close();
+  });
+
+  test("but has the page with a picture that stands before its text", async () => {
+    const img = '<img class="illustration" src="fig.png" alt="表紙" />';
+    const reader = await open({
+      ...book,
+      rawContent: `<br />\n${img}${book.rawContent}`,
+      charOffset: 2,
+    });
+    const { state } = await import("../../reader-webview/src/state");
+    const shown = shownText();
+    // Its words begin on the first line of what is loaded, and go on over the page.
+    const wordsOn = (lines: number) =>
+      new DOMRect(layout.contentWidth - state.pageEl!.scrollLeft - 20 * lines, 0, 20 * lines, 70);
+    const picture = state.pageEl!.querySelector(".picture")!;
+    picture.getClientRects = () => [wordsOn(1)] as unknown as DOMRectList;
+    picture.getBoundingClientRect = () => wordsOn(20);
+    reader.resize();
+    await reader.settle();
+    expect(isBackOff()).toBe(false);
+    await turn(reader, "back");
+    expect(shownText()).not.toBe(shown);
+    expect(isBackOff()).toBe(true);
+    await reader.close();
+  });
+});
+
 describe("a book source that is still to come", () => {
   const openWith = (source: ReaderBookSource | null) =>
     renderHook(
@@ -1264,6 +1333,65 @@ describe("9: earlier pages arriving", () => {
     const shown = shownText();
     await reader.settle();
     expect(shownText()).toBe(shown);
+  });
+});
+
+describe("a selection that text arrives in front of meanwhile", () => {
+  const pointer = {
+    mouse: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) =>
+      new MouseEvent(`mouse${type}`, { clientX: x, clientY: y, buttons: type === "up" ? 0 : 1 }),
+    finger: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) => {
+      const event = new Event({ down: "touchstart", move: "touchmove", up: "touchend" }[type]);
+      const touches = [{ clientX: x, clientY: y }];
+      return Object.assign(event, {
+        touches: type === "up" ? [] : touches,
+        changedTouches: touches,
+      });
+    },
+  };
+
+  test.each(["mouse", "finger"] as const)("is what was selected, by %s", async (by) => {
+    document.caretRangeFromPoint = caretFromPoint;
+    document.elementFromPoint = () => document.getElementById("page");
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    const reader = await open({ charOffset: PAGE * 32 });
+    const { state } = await import("../../reader-webview/src/state");
+    while (state.currentPage > 6) {
+      reader.back();
+      await reader.settle();
+    }
+    const start = state.sliceCharOffset;
+    // The page has told of this turn, and the hook has yet to hear it.
+    reader.back();
+    const shown = shownText();
+    const from = TEXT.indexOf(shown[8]);
+    const send = (type: "down" | "move" | "up", place: number) => {
+      for (const [node, lines] of layOut().lines)
+        for (const i of lines.keys())
+          if (node.textContent![i] === TEXT[place])
+            state.contentEl!.dispatchEvent(pointer[by](type, pointOn(node, i, 0.2)));
+    };
+    const said: Record<string, unknown>[] = [];
+    const { ReactNativeWebView: hears } = window as unknown as {
+      ReactNativeWebView: { postMessage: (raw: string) => void };
+    };
+    const { postMessage } = hears;
+    hears.postMessage = (raw) => {
+      said.push(JSON.parse(raw));
+      postMessage(raw);
+    };
+    send("down", from);
+    send("move", from + 3);
+    await reader.settle();
+    expect(state.sliceCharOffset).toBeLessThan(start);
+    expect(shownText()).toBe(shown);
+    send("move", from + 5);
+    send("up", from + 5);
+    expect(said.find(({ type }) => type === "selection")).toMatchObject({
+      text: TEXT.slice(from, from + 5),
+      place: from,
+    });
+    await reader.close();
   });
 });
 
