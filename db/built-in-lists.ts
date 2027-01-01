@@ -172,6 +172,14 @@ async function mergeList(
   return updated_at;
 }
 
+/** A list as it is here, and whether `built_in_lists` has it. */
+interface Here {
+  id: string;
+  place: number;
+  updated_at: string;
+  has_row: number;
+}
+
 /**
  * Before each sync, for the lists that were changed here since the cloud was last seen to have
  * them: looks what it has now, brings the two together, and writes the result for the push.
@@ -180,17 +188,20 @@ async function mergeList(
 export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promise<number> {
   const readChanged = async (from: WrappedUserDb) => {
     const known = await readKnown(from);
-    const lists = await from.getAllAsync<{ id: string; place: number; updated_at: string }>(
-      `SELECT id, study_position AS place, updated_at FROM lists WHERE ${IS_CHANGED_BUILT_IN}`,
+    const lists = await from.getAllAsync<Here>(
+      `SELECT id, study_position AS place, updated_at,
+         id IN (SELECT id FROM built_in_lists) AS has_row
+       FROM lists WHERE ${IS_CHANGED_BUILT_IN}`,
     );
-    const changed = lists.filter((list) => known.get(list.id)?.[0] !== list.updated_at);
+    // After a hard sync there is no row, and the cloud can have lost its own.
+    const changed = lists.filter(
+      (list) => !list.has_row || known.get(list.id)?.[0] !== list.updated_at,
+    );
     return { known, changed: new Map(changed.map((list) => [list.id, list])) };
   };
   const ids = [...(await readChanged(db)).changed.keys()];
   // A device without any room can still send the rest.
   if (ids.length === 0) return 0;
-  // Else the place would count words twice, which another device has once.
-  await dropDoubledWords(db);
   const { rows } = await turso.execute({
     sql: `SELECT id, place, words, settings, updated_at, deleted_at FROM built_in_lists
       WHERE id IN (${placeholdersFor(ids)})`,
@@ -212,6 +223,8 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         await setKnown(tx, id, [ours.updated_at]);
         continue;
       }
+      // Not changed here since it was seen there, so what the cloud has now comes with the pull.
+      if (theirs && versions[0] === ours.updated_at) continue;
       let version: string | null = ours.updated_at;
       if (theirs && !versions.includes(theirs.updated_at)) {
         version = await mergeList(tx, ours, theirs);
@@ -241,6 +254,8 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     }
   };
   try {
+    // Else the place would count words twice, which another device has once.
+    await dropDoubledWords(db);
     await inTurn(() => writeForSure(db, merge));
   } catch (err) {
     // Without room it waits for a later sync. A pull takes nothing from a list changed here.

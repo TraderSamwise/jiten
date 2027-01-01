@@ -16,12 +16,11 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File                 | Description                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `jlpt-words.csv`     | Final combined JLPT classifications (22,590 entries)                                            |
-| `jlpt-audit-*.csv`   | Audit override records with reasoning                                                           |
-| `tatoeba-counts.csv` | How often each word stands in Tatoeba's Japanese index, for the order of the word lists         |
-| `word-sets.csv`      | Words that the word lists keep together, in this order, where they stand at the latest, and why |
+| File               | Description                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv` | Audit override records with reasoning                                                           |
+| `word-sets.csv`    | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -182,9 +181,9 @@ Changed levels reach a dictionary that is already built, and the ones on phones,
 
 ### The order of the word lists
 
-`tatoeba-counts.csv` is made by `yarn build:word-counts <folder>` from `jpn_indices.csv` and `jpn_sentences.tsv` of [Tatoeba](https://tatoeba.org/downloads), and the built dictionary. The index names the word behind each piece of a sentence. Where several words have the spelling, and the index gives no reading, the easiest one counts, then the most frequent. A sentence that is there twice counts once, and a word that is not in the file was not seen. The present one is of the download of 2026-12-29, the same as for `packages/japanese-reader/src/word-costs.ts`, which has the sums of the two files.
+It goes by the ranking above and by how often Tatoeba has a word, which is in the column `tatoeba` of [`word-frequency.csv`](#word-frequency-word-frequencycsv).
 
-How the order is made from it is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
+How the order is made from them is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
 
 ## License
 
@@ -229,16 +228,17 @@ Each is wrong in its own way. Tatoeba has 弾く 218 times and 引く 83, novels
 the level is for learners. Tatoeba alone, or only the first two, break more first answers than all
 three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
 
-- **A suffix does not count as the word.** 易い is in the index 161 times, 146 of them as in 食べやすい,
+- **A suffix does not count as the word.** 易い is in the index 161 times, 148 of them as in 食べやすい,
   which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
   verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
-  食べ始める.
-- **A spelling of several words** counts for the only common one, else for the only one of these that is
-  usually spelled so, or for none. 歯 is は and not よわい, which is 齢. 居る without a reading is left out.
+  食べ始める, but not 得る うる of なり得る, which inflects as verbs did of old. What is never anything else
+  counts everywhere, as たい, にくい and っ放し.
+- **Of several words with one spelling** the one counts that the sentence has in kana: 居る is いる where it
+  says いた, and 先 is さっき where it says that. Without that it is the common one, then the one usually spelled so, 歯 は and not よわい, which
+  is 齢, then the easiest, then the more frequent in the ranking. 博士 counts for はかせ.
 - **Words without a level have no frequency**, and stay behind all that have one.
-- **These are not the counts of `tatoeba-counts.csv`**, by which the word lists are ordered. Those count suffixes too, and give
-  a spelling of several words to the easiest. 128 of the 22,590 words differ.
-- The counts say little where they are small. 6,321 of the 22,590 words have none and go by the other
+- **The word lists go by the same counts**, see [the order of the word lists](#the-order-of-the-word-lists).
+- The counts say little where they are small. 6,319 of the 22,590 words have none and go by the other
   two.
 
 ## Regenerating
@@ -303,6 +303,51 @@ these before. From then on patch it: `yarn build:course-primitives` puts
 `rtk-primitives.json` into it anew, and `yarn build:keyword-synonyms` the synonyms. After
 either, the file **and** `dict-manifest.json` (`course.version` + `sizeBytes`) must be
 published together.
+
+---
+
+# Counters of nouns (`noun-counters.csv`)
+
+Which counters (助数詞) a noun is counted with: 犬 with 匹, ビール with 杯 and 本. 861 pairs for 742 nouns. Built into the
+table `noun_counters` of the dictionary, for the word pages and the counter pages.
+
+| Column       | Description                                                                   |
+| ------------ | ----------------------------------------------------------------------------- |
+| `jmdict_id`  | JMdict entry sequence ID of the noun                                          |
+| `noun`       | One of its spellings, for people                                              |
+| `counter_id` | `counter_id` in `counter_readings` of the extended data                       |
+| `counter`    | The counter as it is written there: 丁 is also 挺, and 編 is 篇               |
+| `place`      | 1 for the usual counter of the noun, 3 at most                                |
+| `source`     | Where the pair is found, `+` between several, or `by hand` if in none of them |
+
+## How it is made
+
+No source is good enough by itself, so they only gave the candidates, and every pair was read:
+
+| Source       | What was taken                                                                                                        | Pairs here |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `wikipedia`  | the list in the article [助数詞](https://ja.wikipedia.org/wiki/%E5%8A%A9%E6%95%B0%E8%A9%9E) of the Japanese Wikipedia | 65         |
+| `wiktionary` | the mark `count=` of the nouns in the English [Wiktionary](https://en.wiktionary.org/)                                | 143        |
+| `tatoeba`    | the noun beside a number with the counter, 本を三冊 or 三冊の本, in the sentences of [Tatoeba](https://tatoeba.org/)  | 242        |
+| `aozora`     | the same in 100 books of [Aozora Bunko](https://www.aozora.gr.jp/)                                                    | 106        |
+| `by hand`    | everyday nouns, five in six of them N5 to N3, for which none of these has the counter                                 | 442        |
+
+- **The sources err.** Of 174 pairs of Wiktionary six were wrong, such as コッペパン with 斤. Counting alone is worse:
+  a number stands beside many nouns that it does not count, as in 仕事は三人で.
+- **Only what a learner can copy.** Correct but rare pairs are left out, 駕籠 with 挺 and 魚 with 喉. 兎 with 羽 is in, behind
+  匹, since every learner is taught it.
+- **Two readers.** The second saw only the nouns, their meanings and the counters. Eight pairs on which the two differed
+  are out, such as 電車 with 両, which counts its cars, and six nouns have the order of the second. Both readers were
+  language models. **No native speaker has read the list.**
+- **つ is not in it**, and so neither is 部屋, for which no other counter here is usual.
+
+It reaches the app with a published dictionary only, by version 33.
+
+## License
+
+- **Wikipedia and Wiktionary**: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), by their contributors
+- **Tatoeba**: [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/), sentences by the contributors of [tatoeba.org](https://tatoeba.org)
+- **This list**: CC-BY-SA 4.0
 
 ---
 

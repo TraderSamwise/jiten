@@ -1,8 +1,8 @@
 import React from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { useAnnouncement } from "@/hooks/useAnnouncement";
 
 interface AccountPageProps {
   title: string;
@@ -13,6 +13,8 @@ interface AccountPageProps {
 /** Over the whole app, which has no data to show until the account's question is answered. */
 export function AccountPage({ title, description, children }: AccountPageProps) {
   const insets = useSafeAreaInsets();
+  // With the description, which says what is at stake. As one, or the second would take its place.
+  useAnnouncement(`${title}${/[?.]$/.test(title) ? "" : "."} ${description}`);
   return (
     // On web the app is only as wide as its column, and the bar behind the tabs is as the window.
     <View
@@ -29,9 +31,9 @@ export function AccountPage({ title, description, children }: AccountPageProps) 
         }}
       >
         <View className="w-full max-w-[500px] self-center">
-          <AnnouncedText role="heading" className="text-xl font-semibold text-foreground">
+          <Text role="heading" className="text-xl font-semibold text-foreground">
             {title}
-          </AnnouncedText>
+          </Text>
           <Text className="mb-6 mt-2 text-base text-muted-foreground">{description}</Text>
           {children}
         </View>

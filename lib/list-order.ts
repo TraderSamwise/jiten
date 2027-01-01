@@ -52,7 +52,7 @@ export async function putWordsFirst(db: WrappedUserDb, listId: string, words: Wo
       typeof word === "string" ? [listId, 0, word, i] : [listId, word, "", i],
   );
   await db.runAsync(
-    `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, added_at)
+    `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, added_at)
      SELECT lower(hex(randomblob(12))), ?, json_extract(value, '$[1]'),
        NULLIF(json_extract(value, '$[2]'), ''), ?
      FROM json_each(?)
