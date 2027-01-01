@@ -49,8 +49,8 @@ describe("the text around a tap", () => {
 
   it("goes 1,500 characters to either side, and is nothing without the line", () => {
     const far = "あ".repeat(4000);
-    expect(textAround(`${far}関羽${far}`, "関羽").length).toBe(3000);
-    expect(textAround("張飛は笑った。", "関羽は")).toBe("");
+    expect(textAround(`${far}関羽${far}`, "関羽", 4000).length).toBe(3000);
+    expect(textAround("張飛は笑った。", "関羽は", 0)).toBe("");
   });
 });
 
@@ -99,6 +99,8 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
     ["seen today", "|秀実が笑った。", "秀実", 5, "秀実 ひでみ"],
     ["a number", "|六二が笑った。", "六二", 5, "六 (ろく)"],
     ["with a kanji behind", "|曹操軍が来た。", "曹操", 5, "曹 (そう)"],
+    ["with a rare kanji behind", "|関羽𠀀が来た。", "関羽", 5, "関 (かん)"],
+    ["with a rare kanji in front", "𠀀|関羽が来た。", "関羽", 5, "関 (かん)"],
     ["with a noun in front", "父|冠山が笑った。", "冠山", 5, "冠 (かんむり)"],
     ["cut out of another", "大|関羽黒山が勝った。", "関羽", 5, "大関 (おおぜき)"],
     ["part of a longer word", "荷物を|背負って歩く。", "背負", 5, "背負って (せおう)"],
@@ -138,6 +140,6 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
   });
 
   it("a tap leaves a woman's name too", async () => {
-    expect(await tap("|静葉が笑った。", "静葉", 5)).toBe("静 (せい)");
+    expect(await tap("|静葉が笑った。", "静葉", 5)).toBe("静 (しず)");
   });
 });

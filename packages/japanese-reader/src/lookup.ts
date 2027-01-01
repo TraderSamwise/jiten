@@ -2,6 +2,7 @@ import {
   classifyReaderReadingPattern,
   inNewForms,
   wordInNewForms,
+  isKanjiAt,
 } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
@@ -3891,9 +3892,9 @@ async function autoTapOnce(
     !!topName?.nameMatches?.[0]?.isPlace &&
     isKanjiChar(front.slice(-1)) &&
     (await frontOnPage(front, topName.matchedText[0], dictDb)) !== "adverb";
-  const behind = text[front.length + (topName?.matchedText.length ?? 0)];
+  const behind = front.length + (topName?.matchedText.length ?? 0);
   const person =
-    !isKanjiChar(front.slice(-1)) && !isKanjiChar(behind)
+    !isKanjiAt(text, front.length - 1) && !isKanjiAt(text, behind)
       ? await withPersonFirst(topName, textNear, dictDb)
       : null;
   const asScored = chooseAutoLookupResults(
