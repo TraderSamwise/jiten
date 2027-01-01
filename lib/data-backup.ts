@@ -46,6 +46,8 @@ export interface ImportResult {
   keptRows: number;
   /** Things that could not be restored as rows, those of the tables in `failed` included. */
   refusedRows: number;
+  /** The names given to lists of which the file had only the words. */
+  recoveredLists: string[];
 }
 
 /** What `failed` says when only a part of a table could be read. */
@@ -877,9 +879,47 @@ interface Waiting {
   values: any[];
 }
 
+const RECOVERED = "Recovered list";
+
+/**
+ * Lists for the words that name one which neither the file nor this device has, as the backup of a
+ * damaged database can lack the row of a list. Under the same id, and older than any list, so that
+ * the real one takes its place as soon as the cloud or another file brings it. Built-in lists and
+ * those of the course are made anyway, and temporary ones are not missed.
+ */
+async function findLostLists(db: WrappedUserDb, tables: Record<string, any[]>): Promise<any[]> {
+  const rowsOf = (table: string) =>
+    (Array.isArray(tables[table]) ? tables[table] : []).filter(isRow) as Record<string, any>[];
+  const here = await db.getAllAsync<{ id: string; name: string }>("SELECT id, name FROM lists");
+  const known = new Set([...here, ...rowsOf("lists")].map(({ id }) => id));
+  const names = new Set([...here, ...rowsOf("lists")].map(({ name }) => name));
+  const since = new Map<string, string>();
+  for (const { list_id: id, added_at, deleted_at } of rowsOf("list_entries")) {
+    if (typeof id !== "string" || deleted_at != null || known.has(id)) continue;
+    if (/^(default-|_smart_|_marked_)/.test(id) || isCourseList(id)) continue;
+    const first = since.get(id);
+    if (first === undefined || added_at < first) since.set(id, String(added_at ?? ""));
+  }
+  // How it was studied, or its cards would not be asked.
+  const modes = new Map<string, string>();
+  for (const { list_id: id, simple_stage, reps } of since.size > 0 ? rowsOf("srs_cards") : [])
+    if (simple_stage != null) modes.set(id, "simple_srs");
+    else if (reps > 0 && !modes.has(id)) modes.set(id, "srs");
+  let n = 1;
+  return [...since]
+    .sort(([, a], [, b]) => compare(a, b))
+    .map(([id, created_at]) => {
+      let name = RECOVERED;
+      while (names.has(name)) name = `${RECOVERED} ${++n}`;
+      names.add(name);
+      const mode = modes.has(id) ? { flashcard_mode: modes.get(id), configured: 1 } : {};
+      return { id, name, is_default: 0, ...mode, created_at, updated_at: UNTOUCHED_DATE };
+    });
+}
+
 async function restoreTables(
   db: WrappedUserDb,
-  { tables, history, historyOf }: Backup,
+  { tables: fromFile, history, historyOf }: Backup,
   totalRowCount: number,
   onProgress?: (percent: number, label: string) => void,
 ): Promise<ImportResult> {
@@ -890,7 +930,12 @@ async function restoreTables(
     totalRows: 0,
     keptRows: 0,
     refusedRows: 0,
+    recoveredLists: [],
   };
+  const lost = await findLostLists(db, fromFile);
+  result.recoveredLists = lost.map(({ name }) => name);
+  const tables =
+    lost.length > 0 ? { ...fromFile, lists: [...(fromFile.lists ?? []), ...lost] } : fromFile;
   let processedRows = 0;
   /** Built-in lists whose place is that of the file now. */
   const placedByFile = new Set<unknown>();
