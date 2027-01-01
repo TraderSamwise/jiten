@@ -729,7 +729,7 @@ describe("the top of a kanji page", () => {
     cleanup();
     dict.exec("UPDATE kanji_characters SET nanori = '[\"うるし\"]'");
     await open(<KanjiDetail literal="桼" />);
-    expect(text()).toContain("ReadingsNanoriうるし");
+    expect(text()).toContain("ReadingsIn namesうるし");
   });
 });
 

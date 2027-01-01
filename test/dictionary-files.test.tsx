@@ -2488,7 +2488,7 @@ describe("in a browser", () => {
     await waitFor(() => expect(jobs().extended).toBe("ready"));
     expect(idb.values).toEqual(installed);
     expect((await labels()).strokes).toBe("old dictionary-strokes");
-    expect(device.alerts).toEqual([expect.stringContaining("Stroke data")]);
+    expect(device.alerts).toEqual([expect.stringContaining("Stroke order")]);
   });
 
   describe("when the browser fails to store a file though there is room", () => {

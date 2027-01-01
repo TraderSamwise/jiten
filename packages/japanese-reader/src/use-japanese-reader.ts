@@ -63,16 +63,10 @@ import type {
 type ReaderLoadStage = "preparing" | "parsing" | "generatingPages" | "generatingFurigana";
 
 const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: string }> = {
-  preparing: { title: "Preparing reader", detail: "Loading book data" },
-  parsing: { title: "Parsing book", detail: "Reading and normalizing content" },
-  generatingPages: {
-    title: "Generating pages",
-    detail: "Building the current reading slice",
-  },
-  generatingFurigana: {
-    title: "Generating furigana",
-    detail: "Applying reading annotations",
-  },
+  preparing: { title: "Opening the book", detail: "Getting it from your library" },
+  parsing: { title: "Opening the book", detail: "Reading the text" },
+  generatingPages: { title: "Opening the book", detail: "Laying out the pages" },
+  generatingFurigana: { title: "Adding furigana", detail: "Finding how the kanji are read" },
 };
 
 const READER_LOAD_STEP_DURATION_MS = 1000;
