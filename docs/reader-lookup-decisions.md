@@ -669,10 +669,10 @@ a word that the list files under another, as 治る under 直る, and numerals, 
 | ------------------------- | -----------: | ----------: | -----: | -----: | -----------------------------: |
 | search in kana            |       77.69% |      79.16% |    237 |    101 |                       188 : 52 |
 | a tap on the word in kana |       75.85% |      77.10% |    237 |     94 |                       184 : 48 |
-| search in English         |              |             |    791 |    264 |                      572 : 131 |
+| search in English         |              |             |    790 |    265 |                      572 : 132 |
 
 "Right" is by occurrences, and no fixed order can be right always: かん is many words. Of the 50 most frequent changes 44 are better in the
-search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,388 begin with another word: "to do" with
+search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,386 begin with another word: "to do" with
 為る and not 遣る, "thing" with 事.
 
 **The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of,
@@ -690,7 +690,7 @@ The second row breaks less for less, the third the other way round. The level st
 
 **Six words that were wrong in the plan, without a list by hand:**
 
-- **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 146 of them are the ending of 食べやすい, which no longer counts.
+- **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 148 of them are the ending of 食べやすい, which no longer counts.
   In BCCWJ 易い by itself is there 4 times, and 安い 3,766.
 - **かた** 方 and **いがい** 以外 are right, and **つく** is as before, 着く in the search and 付く on a tap.
 - **うち** is 家 as before, in the search and on a tap. 内 is second, and has "one's home" and "I, me" too.
@@ -703,7 +703,9 @@ is the same. What gains is the search, and text that has in kana what is usually
 
 **Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
 (結晶), 済む for すむ (住む), 共産 for きょうさん (協賛), 注 for ちゅう on a tap (中), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
-second. かみ is 神 and no longer 紙, which is a third as frequent. "love" begins with 愛する, and 愛 is second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
+second. かみ is 神 in the search, three times as frequent as 紙, which has more weight here by a hair and stays first on a tap: 神 has more meanings, and
+a meaning is a tenth of a point. In English "love" begins with 愛する, and 愛 is second, "address" with 話しかける and not 住所, "wave" with 振る and not
+波, and "right" with 正しい and not 右. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 
@@ -1250,8 +1252,6 @@ entry read so, and as before says すう for 数 in 数足りない and 一足 i
 
 **Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
 何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
-
-**Still wrong:** 4大会 is よんだい and かい, 2部屋 にぶ and や, and 何時ごろ いつごろ.
 
 ### A lone kanji is the word it is the usual spelling of
 
@@ -3412,13 +3412,18 @@ is as before in both modes, and `yarn sweep:render` changes in 5 of 100 chunks, 
 dictionary has no なんじまで. In Tatoeba's index 何時から is なんじから in 13 of 15 places and 何時まで なんじまで in 6, いつまで in 1 and not told in 3. いつ stays
 in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. 何時まで続くの, 何時まで寝てるんだ and
 何時から好きだったの are なんじ too, and wrong. So are two places in the books, 何時から江戸へ and 何時までお芝居を.
-Left as they are:
+**何時ごろ and 何時頃 ask the hour too** (`asksTheHour`), in all 19 places of Tatoeba and the books but one, where the book prints いつごろ over it. いつごろ stays in 何時頃からか, 何時頃建てられた and 何時頃の作品,
+写真 and もの. Others that ask for a year are なんじ now and wrong, 何時頃から日本に伝わった and 結婚したのは何時頃, as the verb that tells them from 何時頃から雨が降る is not asked. **何時か** is なんじか where something
+behind it says so, 何時か分かりますか, 何時か教えてください, 何時かな。 and 何時か？, or 今 in front, 今何時かなって and 今が何時かも分からない, and else いつか, 何時か行きたい, 何時か分かる日 and 何時か忘れた夢. With them 31
+places changed. Accepted: 何時か知りました is なんじ in any sense.
 
-| phrase   | places | なんじ in Tatoeba            | in the books             |
-| -------- | -----: | ---------------------------- | ------------------------ |
-| 何時か   |     16 | 8 of 9, 今何時か分かりますか | 2 of 7, mostly いつか    |
-| 何時ごろ |     13 | the index has 3, all read so | all 3                    |
-| 何時頃   |      6 | the index has 1 of each      | one has いつごろ over it |
+**頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃, 三ヶ月頃, 1980年代頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139. Behind a name for a time, 正月頃 and 夕方頃, it is
+still ころ, and a tap on 頃 alone answers ころ.
+
+**A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
+三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
+number: 九大学院 and 三分野辺 are two such. On the page 一部屋 and 二部屋 are ひと and ふた, 4 and 7 before such a word よん and なな, 数 すう and 何 なん, but なに in 何大学 and 何大陸; a tap on the number
+lists its readings as before. Accepted: 二種目の薬, the second kind, is に + しゅもく, and 九大学内 and 一部隊長 are cut behind the number.
 
 **Rejected:**
 
@@ -4045,6 +4050,39 @@ random kanji of the texts 212 change, nearly all of them names of people, and a 
 **Accepted:** 栄町 えいまち and 東町 あずまちょう on the page stay as they were. 下浦 is しもうら, and したうら in Miura. 大洗いをする has 大洗 on its 大. A drag over a counted name has the commoner person first, 福生 ふくお.
 
 **Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
+
+### A place that is a rare word or a few people too, 上野 and 西宮
+
+2027-01-01, JTN-294. The rule above leaves out a name that anyone was seen with, and a word of the dictionary wins over every name. So 上野 had こうずけ on the page and on a tap, the old province, 上田 じょうでん, 河内 ハノイ and
+岩国 いわこく, with names and without, and 西宮 had にしみや with names on. 渋谷, 品川, 千葉, 福島, 長野, 秋田 and 目黒 were right. Of the 865 names that a city, a ward or a prefecture proves, 112 were read otherwise
+with names on. What the texts say was looked up for each of the 112.
+
+- **23 places go before the word in their kanji** (`PLACE_OVER_WORD`), on the page, a tap and a drag, with names and without. They are those that the texts hardly ever have as the word, and stations like 三宮, 鶯谷 and
+  水道橋. Some only before certain words (`ONLY_BEFORE`): 上野国 is still こうずけ, 宮城前 きゅうじょう and 春日の候 しゅんじつ, and 大分 and 三重 are the place in 大分に行く, 大分で生まれた and 三重に住む, and not in
+  大分からかわれた, 三重ではない and 三重に行われた. The texts have one such place for 大分 and none for 三重, so these two rest on written sentences.
+- **A city proves its name where at most 16 people were seen with it** (`SELDOM_A_PERSON`), 尼崎, 米子, 福生 and 吹田. A station does not, and neither does 区, as 上地区 is 上 and 地区. 亀岡, 小浜 and 国分, which more people have,
+  and five wards are read by hand.
+- **Before a title it is the person**, if people are clearly called so: 西宮さん にしみや, 国分さん こくぶん, and 亀岡さん かめおか, 21 to 16.
+
+| places alone in Xに行った。 | n     | right, names on | now   | right, names off | now   |
+| --------------------------- | ----- | --------------- | ----- | ---------------- | ----- |
+| cities, wards, prefectures  | 865   | 753             | 815   | 322              | 341   |
+| only stations               | 5,578 | 5,000           | 5,008 | 1,687            | 1,715 |
+
+None was lost. In the texts 299 places change, mostly 河内, 上野, 安土, 上田, 烏丸 and 厚木, and nearly all are better. Worse are 春日 in a month of spring, 大洲観音 おおす, which was たいしゅう, 鞍馬 the gymnasts' horse, 宮城等を周覧,
+and 向日 and 湖西 in Chinese verse. Of 12,000 other lines 13 change, all to the place.
+
+170 sentences that a reader wrote who had not seen the code, 90 with a place, 30 with a person, 30 with a word and 20 with more kanji beside the place: 57 were right on the page with names on and 157 are now, and 43 and 141 on a tap. Of
+the 90 places 86 are right, and none was. Without names it is 39 and 97: a name that is no word is not shown there.
+
+**Accepted:** 武生 as a given name and 米子 as a woman are the cities, and so is a surname without a title, 担当の松阪. 茅野さん is ちの, as 12 and 13 people say. 都城 as a capital of China is みやこのじょう, 宮城の一部 in a book of the war みやぎ,
+ローマの水道橋 すいどうばし, and a field is no more じょうでん or げでん. 三重にある and 三重では without a comma stay
+さんじゅう, and 大分の, 大分は, 大分が and 大分と だいぶ. 三重から通した糸 and 大分ではしゃいだ are the places.
+
+**Left as they are**, as the texts mean the word or the person: 高山, 平野, 川口, 青梅, 国立, 取手, 中原, 南国, 北上, 日向, 上京, 御所, 中間, 出水 and 三次; 古河, as 古河財閥 and most people are ふるかわ; 熊谷, 三田, 竹田, 麻生, 角田, 長田, 柏原, 八代 and 新城; 豊島, which is mostly a person,
+とよしま, and 秦野, as 秦野屋 はたのや is a merchant in 89 of 92.
+
+**Rejected: every uncommon word gives way to a name that many people have.** 洋行, 山上, 正子 and 和人 are the words in the texts.
 
 ### A person without a count is proved by the text, 関羽 and 曹操
 

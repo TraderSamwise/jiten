@@ -36,6 +36,7 @@ import { singleList } from "@/lib/list-scope";
 import { getUserDrizzle } from "@/db/drizzle";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
 import { getLogicalToday } from "@/lib/day-boundary";
+import { dateToSrsEpochDays } from "@/stores/simple-srs";
 import { lessonListId } from "@/lib/rtk-graduate";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import {
@@ -1020,6 +1021,35 @@ describe("a rating changed at a bad moment", () => {
     for (let i = 0; i < 3; i++) await press(/^Pass/);
     expect(await logs(bench)).toEqual(["card1:3", "card2:3", "card3:3"]);
     expect(await sessions(bench)).toMatchObject([{ total_items: 3, correct_count: 3 }]);
+  });
+});
+
+describe.each(["srs", "simple_srs"] as const)("the number of due cards (%s)", (mode) => {
+  const open = async (words: number) => {
+    const bench = await openBench({ mode, words });
+    await bench.db.runAsync(
+      `UPDATE srs_cards SET state = 2, reps = 9, stability = 4, difficulty = 5, scheduled_days = 4,
+         last_review = '2026-02-06T10:00:00.000Z', due = '2026-02-10T10:00:00.000Z'`,
+    );
+    if (mode === "simple_srs")
+      await bench.db.runAsync(
+        "UPDATE srs_cards SET simple_stage = 1, simple_interval = 4, simple_n = ?",
+        [dateToSrsEpochDays(new Date("2026-02-10T10:00:00Z"))],
+      );
+    await openStudy();
+  };
+
+  it("is that of all, also those which wait behind the first ten", async () => {
+    await open(12);
+    expect(has(/^0 \/ 12/)).toBe(true);
+  });
+
+  it("is reached with the last of them", async () => {
+    await open(3);
+    for (let done = 0; done < 3; done++) {
+      expect(has(new RegExp(`^${done} / 3`))).toBe(true);
+      await press(mode === "srs" ? /^Good/ : /^Pass/);
+    }
   });
 });
 

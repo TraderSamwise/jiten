@@ -161,7 +161,7 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(first.kanjiTexts[0] ?? first.kanaTexts[0]).toBe(word);
     });
 
-    test.each(["かみ", "kami"])("'%s' → 神 first by frequency, 紙 by level", async (query) => {
+    test.each(["かみ", "kami"])("'%s' → 神 first with a frequency, 紙 by level", async (query) => {
       const word = (await hasColumn(db, "entries", "frequency")) ? "神" : "紙";
       expectFirstKanji(await searchDictionary(db, query), word);
     });
