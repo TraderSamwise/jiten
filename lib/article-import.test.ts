@@ -92,6 +92,16 @@ describe("importArticle", () => {
   });
 });
 
+test.each(["javascript:alert(1)", "data:text/html,x", "jiten://lists", "example.com", ""])(
+  "keeps no address that is not of the web: %s",
+  async (url) => {
+    const id = await importArticle(db, makeArticle({ url }));
+    expect(await db.getFirstAsync("SELECT source_url FROM books WHERE id = ?", [id])).toEqual({
+      source_url: "",
+    });
+  },
+);
+
 describe("the picture of an article", () => {
   test.each([
     ["/img/ogp.png", "https://example.com/img/ogp.png"],
@@ -99,6 +109,8 @@ describe("the picture of an article", () => {
     ["ogp.png?w=1&h=2", "https://example.com/news/ogp.png?w=1&h=2"],
     ["https://cdn.example.com/ogp.png", "https://cdn.example.com/ogp.png"],
     ["https://", null],
+    ["data:image/png;base64,AA", null],
+    ["file:///ogp.png", null],
     ["", null],
   ])("%s has the address %s", async (imageUrl, address) => {
     const url = "https://example.com/news/1?page=2";

@@ -302,8 +302,7 @@ it("saves the place in an open study session after a refresh from the cloud", as
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await rows()).toHaveLength(4);
-  expect(await rows()).not.toEqual(before);
+  expect(await rows()).toEqual(before);
 });
 
 it("draws an open page anew once the lists were deleted, and not if that failed", async () => {
@@ -331,30 +330,37 @@ it("draws an open page anew once the lists were deleted, and not if that failed"
   expect(text()).toContain("Answers: 0");
 });
 
-it("still opens a list that is there if they could not be made anew", async () => {
+it.each([
+  ["a word that it lacks", "list_entries", 3],
+  // Nothing is missing, but it is still written that the lists are made.
+  ["the note that they are made", "app_flags", 4],
+])("still opens a list that is there if there is no room for %s", async (_, table, count) => {
   await openPage(<ListsScreen />);
   await settle(100);
   closePage();
   const place = () =>
     userDb.getFirstAsync("SELECT study_position FROM lists WHERE id = ?", [BUILT_IN]);
-  await userDb.runAsync("UPDATE lists SET study_position = 3");
+  await userDb.runAsync("UPDATE lists SET study_position = 2");
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
   const told = vi.spyOn(window, "alert").mockImplementation(() => {});
-  // The old words are out by the time the new ones find no room.
+  // It is told again only some minutes later.
+  const clock = Date.now;
+  vi.spyOn(Date, "now").mockImplementation(() => clock() + count * 600_000);
+  if (count === 3) await userDb.runAsync("DELETE FROM list_entries WHERE position = 3");
   await userDb.runAsync(
-    `CREATE TRIGGER full BEFORE INSERT ON list_entries
+    `CREATE TRIGGER full BEFORE INSERT ON ${table}
      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
   );
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await countWords()).toBe(4);
+  expect(await countWords()).toBe(count);
   expect(told).toHaveBeenCalledWith(expect.stringContaining("Storage full"));
   closePage();
   await openPage(<StudyScreen />, { listId: BUILT_IN });
   await settle(200);
-  expect(await place()).toEqual({ study_position: 3 });
+  expect(await place()).toEqual({ study_position: 2 });
   closePage();
   await openPage(<ListsScreen />);
   await settle(100);

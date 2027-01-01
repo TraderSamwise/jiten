@@ -5,13 +5,16 @@ vi.hoisted(() => ((globalThis as any).__DEV__ = false));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
 import { app } from "@/server/app";
+import { allowNovels } from "./proxy";
 
 const MB = 1024 * 1024;
+const BOOK = "/proxy/aozora/cards/1/files/1_2.html";
 const upstream = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 const CHUNKED = { headers: { "transfer-encoding": "chunked" } };
 const cacheOf = (answer: Response) => answer.headers.get("cache-control");
 
 beforeEach(() => {
+  allowNovels();
   vi.useFakeTimers();
   // The one timer that the fake clock leaves alone.
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
@@ -54,7 +57,7 @@ function site(parts: number, every = 0) {
 }
 
 /** What came of a request once `ms` have passed. */
-async function after(ms: number, address = "/proxy/aozora/a.html") {
+async function after(ms: number, address = BOOK) {
   const answer = Promise.resolve(app.request(address));
   const size = answer.then((response) =>
     response.arrayBuffer().then(
@@ -103,7 +106,7 @@ it("ends before the function does, whatever the site does", async () => {
 });
 
 it.each([
-  ["/proxy/aozora/a.html", 86_400],
+  [BOOK, 86_400],
   ["/proxy/syosetu-api/novelapi/api/?word=a", 300],
 ])("lets a whole answer of %s be kept for %i seconds", async (address, seconds) => {
   site(2);
@@ -139,7 +142,7 @@ it("lets nothing else be kept", async () => {
 
 it("passes on what there is after 3 seconds, and at once if it may not be kept", async () => {
   for (const [address, ms] of [
-    ["/proxy/aozora/a.html", 3100],
+    [BOOK, 3100],
     ["/proxy/syosetu/n1/1/", 100],
   ] as const) {
     site(5, 2000);
