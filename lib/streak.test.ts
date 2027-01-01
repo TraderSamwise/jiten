@@ -25,7 +25,8 @@ const drizzle = getUserDrizzle(db);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  raw.exec("DELETE FROM practice_events; DELETE FROM confusion_events");
+  for (const table of ["practice_events", "practice_sessions", "confusion_events"])
+    raw.exec(`DELETE FROM ${table}`);
 });
 afterEach(() => {
   vi.useRealTimers();

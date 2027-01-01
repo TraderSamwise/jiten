@@ -10,6 +10,7 @@ import {
   CLOUD_APPEND_TABLES,
   SESSIONS_ADDED_HERE_KEY,
   SESSIONS_CLEARED_HERE_KEY,
+  SESSIONS_CLEARED_UNTIL_KEY,
 } from "./sync-helpers";
 import {
   COMPARED_AT_KEY,
@@ -24,8 +25,6 @@ import {
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
-/** On the server the date itself, and on a device the one it has last carried out. */
-export const SESSIONS_CLEARED_UNTIL_KEY = "sessions_cleared_until";
 /** On the server: when a device last brought in sessions from elsewhere. */
 const SESSIONS_ADDED_AT_KEY = "sessions_added_at";
 

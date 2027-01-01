@@ -1,6 +1,6 @@
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
-import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
+import { MUTABLE_TABLES, CLOUD_APPEND_TABLES, SESSIONS_MADE_HERE_KEY } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import {
   dropRowsOfOthers,
@@ -903,8 +903,10 @@ export async function sync(
     // Sessions have no deleted state. Were all of them sent each time that the server lacks,
     // a history cleared on an older build would come back from another device.
     const areAllDue = beforeClearing || lastPushedAt <= EPOCH;
+    const madeHere = await getSyncMeta(localDb, SESSIONS_MADE_HERE_KEY);
+    const made: string[] = JSON.parse(madeHere ?? "[]");
     for (const table of CLOUD_APPEND_TABLES) {
-      const lacking = areAllDue && found ? (push.get(table.name) ?? []) : [];
+      const lacking = [...(areAllDue && found ? (push.get(table.name) ?? []) : []), ...made];
       // The earlier one, as the clock can have been set back since the compare.
       const sessionsSince = areAllDue
         ? [found?.at ?? EPOCH, pushStartedAt].sort()[0]
@@ -943,6 +945,10 @@ export async function sync(
       if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
+    await localDb.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
+      SESSIONS_MADE_HERE_KEY,
+      madeHere,
+    ]);
     await saveRefused(run, found !== null);
     const late = lateBy(pushStartedAt);
     for (const [row, at] of run.known) if (at < late) run.known.delete(row);
