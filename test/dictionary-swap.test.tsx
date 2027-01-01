@@ -6,6 +6,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closePage,
+  databases,
   openDatabases,
   openFullDictionary,
   openPage,
@@ -23,6 +24,7 @@ vi.mock("@/components/BuiltInLists", () => ({ withBuiltInLists: (Page: unknown) 
 import BookScreen from "@/app/(tabs)/reader/[bookId]";
 import ConnectGameScreen from "@/app/(tabs)/lists/connect-game";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
+import ListDetailScreen from "@/app/(tabs)/lists/[id]";
 import StudyScreen from "@/app/(tabs)/lists/study";
 import * as search from "@/db/search";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
@@ -322,4 +324,29 @@ it("keeps the cards that it waits for if the queue could not be read", async () 
   expect(text()).toContain("3 cards waiting");
   await press(/^Review Now/);
   expect(screen.getAllByRole("button", { name: /^(Pass|Good)/ }).length).toBeGreaterThan(0);
+});
+
+it("says on the page of a list how many of its words are not shown, and why", async () => {
+  openSmallDictionary(1, 2);
+  databases().backgroundStatus = [{ key: "full-dict", state: "downloading", progress: 0 }];
+  await openPage(<ListDetailScreen />, { id: "l" });
+  expect(text()).toContain(
+    "2 words of this list are not shown yet. Only the most common words are here so far. The full dictionary is being downloaded.",
+  );
+  expect(text()).not.toContain("not in the dictionary");
+  await openFullDictionary(1);
+  expect(text()).toContain("1 word of this list is not in the dictionary, and is not shown.");
+  expect(text()).not.toMatch(/yet|so far/);
+  await openFullDictionary();
+  expect(text()).not.toMatch(/not in the dictionary|not shown/);
+});
+
+it("offers the full dictionary there if it waits for Wi-Fi", async () => {
+  openSmallDictionary(1);
+  const startNow = vi.fn();
+  databases().backgroundStatus = [{ key: "full-dict", state: "deferred", progress: 0 }];
+  databases().fullDownload = { sizeBytes: 119894016, startNow };
+  await openPage(<ListDetailScreen />, { id: "l" });
+  await press(/^Download now/);
+  expect(startNow).toHaveBeenCalledOnce();
 });
