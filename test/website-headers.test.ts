@@ -41,7 +41,8 @@ it.each(["/", PAGE, "/sign-in", WORKER, "/api/health", "/proxy/aozora/cards/1/fi
     expect(headersOf(path)).toMatchObject({
       "x-content-type-options": "nosniff",
       "x-frame-options": "DENY",
-      "referrer-policy": "strict-origin-when-cross-origin",
+      // Without the path, which can have the words of a search.
+      "referrer-policy": "strict-origin",
     });
   },
 );
