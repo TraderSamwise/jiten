@@ -1138,7 +1138,7 @@ type CardStatus = "pending" | "revealed" | "rated";
 interface Ahead {
   /** Whether another load would find a card, as on the next day, or of many failed cards. */
   isMore: boolean;
-  /** How many new cards the learner may add, beyond the limit. */
+  /** How many new cards the button brings that lifts the limit, with those still within it. */
   moreNew: number;
   isUnknown?: boolean;
 }
@@ -2211,7 +2211,6 @@ function StudyScreen() {
       const unseen = await countCards(user, cardsIn(scope), "simple_stage IS NULL", lacking);
       return {
         isMore: dueRows.length + newRows.length > 0,
-        // The button begins the allowance anew, so it brings those left of this one too.
         moreNew: unseen > newRows.length ? Math.min(newCap, unseen) : 0,
       };
     }
@@ -2222,7 +2221,7 @@ function StudyScreen() {
     const { left, perDay } = await readNewLeft(user, id);
     return {
       isMore: isDue || Math.min(unseen, left) > 0,
-      moreNew: Math.min(perDay, Math.max(0, unseen - left)),
+      moreNew: unseen > left ? Math.min(perDay, unseen) : 0,
     };
   }
 
@@ -3735,7 +3734,7 @@ function StudyScreen() {
                 {isListFinished
                   ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
                   : hasAnswered
-                    ? `You studied ${describeAnswers(givenRef.current)}.`
+                    ? `You studied ${describeAnswers(givenRef.current)}.${isUnknown ? " What is left could not be counted." : ""}`
                     : isEmptyList
                       ? "This list has no words yet."
                       : isInOrder

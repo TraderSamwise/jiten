@@ -1363,10 +1363,28 @@ describe("the end of a session", () => {
       await openStudy();
       await finish();
       expect(has(/more new card/)).toBe(false);
-      await remove(bench, 4, null);
+      // Their cards are not there yet, as when the adding was cut off.
+      await bench.db.runAsync("UPDATE list_entries SET deleted_at = NULL");
       await comeBack();
       await press("Study 2 more new cards");
       expect([4, 5]).toContain(shown());
+    });
+
+    it("says how many the button brings if some are still within the limit", async () => {
+      const bench = await openBench({ mode, words: 4, list });
+      await remove(bench, 2, new Date().toISOString());
+      await openStudy();
+      await finish();
+      await remove(bench, 2, null);
+      await comeBack();
+      expect(has("Continue Studying")).toBe(true); // brings two
+      await press("Study 3 more new cards");
+      const asked = new Set<number | null>();
+      for (let i = 0; i < 9 && shown() != null; i++) {
+        asked.add(shown());
+        await press(/^Pass/);
+      }
+      expect([...asked].sort()).toEqual([2, 3, 4]);
     });
 
     it("no longer offers the words that are gone meanwhile", async () => {
@@ -1390,6 +1408,7 @@ describe("the end of a session", () => {
       fail(new Error("disk I/O error"));
       await settle();
       expect(has("Continue Studying")).toBe(true);
+      expect(has(/^You studied .* What is left could not be counted\.$/)).toBe(true);
       expect(errors).toHaveBeenCalled();
       await press("Continue Studying");
       expect(has("No cards are due and no new cards remain.")).toBe(true);
