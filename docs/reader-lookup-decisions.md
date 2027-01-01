@@ -2018,7 +2018,7 @@ reached 余儀る through the suru-noun rule, three rules deep. Rules that emit
 `ANY` now emit `ANY_OUTPUT`, which is `ANY & ~RAW`. Latent today (余儀る and
 程る are not words) and found by sweeping 827,842 dictionary forms.
 
-**Not shipped here, deliberately:** ～ん (読まん), ～ざる (行かざる) and ～なくちゃ
+**Not shipped here, deliberately:** ～ん (読まん), which came with JTN-297, ～ざる (行かざる) and ～なくちゃ
 resolve to nothing at all. ～ん needs its own collision sweep before it goes
 near the table — it collides with sentence-final ん, with のだ→んだ and with
 every noun ending in ん, which is the over-broad shape that produced
@@ -3656,6 +3656,26 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
 
+### 知らん is 知らない
+
+2027-01-01, JTN-297. Speech says ～ん for ～ない: 知らん, 読まん, 見えん, 行かんかった. Only what is an entry by itself was found, 行かん, 分からん, すまん, つまらん and ならん. A tap on 知らん gave 知 ち and
+欄 らん, 言わん 言 and 湾, 許さん 許 and さん, and いかん was 遺憾, "regrettable". Behind 食べ and 待て the verb was right, and ん was left over.
+
+**With a kanji it is a rule** in the table of `deinflect`, for each row of verbs and for ichidan, with ～んかった. Older prose has the same form for a will, 和議を結ばん and 敵を払わんと, and speech for ～る, 忘れんな.
+The verb is the same, so they need no rule of their own.
+
+**In kana it is a list of nine verbs**, せん, できん, くれん, いらん, やらん, しらん, おらん, かまわん and もらわん, and only where the letters around them show it: そんなのいらん, and not おいらん; 教えてくれん, and not
+かくれんぼ; 何もせん, and not せんせい. A rule for all verbs in kana would meet ん at 36,000 places, せん, ません, たくさん, みんな and へん, and hardly 200 of them are this form.
+
+**いかん** is 行かん, "must not", behind は, が, て, と, ば and きゃ and at the start (`meant-in-kana.ts`), and not in いかんながら or 結果のいかんに. はいかん 配管, はせん 波線 and せんと 遷都 are two words.
+
+What it must not take, and how (`negative-n.ts`): 手を|つかんだ, a phrase before だ and で; 佐渡|さん and 嫁さん, さん but behind some 20 kanji or kana, 許さん and 逃がさん; 言い|なさんな; 強い|んです; 変わって|ん; 寝んね;
+暴れん坊; 押入れ|ん|中.
+
+At every place that the rules and the lists can reach, 283 taps change in Tatoeba and 2,202 in 5.4 million letters of books. All of Tatoeba were read and none is worse. The books were read word by word.
+
+**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. ～ざる and ～なくちゃ.
+
 ### 思ふ is 思う, and 近き is 近い
 
 2026-12-31, JTN-293. Books in the spelling from before 1946 write 思ふ, 迎へる and 言はない, and older prose of any time 近き星, 望み高し and 燃ゆる火. A tap on them
@@ -3703,7 +3723,7 @@ name that was not meant, and no right one goes.
 noun of one kanji, 厭 いや, against a verb that a rule had to find and that is not common, 厭う, and takes the noun; written 厭う, it is the word as it stands and wins. The page
 takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ, 報ふ, 係ふ and 生ふ, and a tap on the ふ gives the verb. Two more differ, 悲しゅう and 顔が見ゆる. 向ふ is むこう, as 向う is. 行はない is the verb, though 行 can be a line.
 
-**Left out:** ～ん, 結ばん and 迎へん, which has to be told from today's 行かん first. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
+**Left out:** ～ん, until the section above. つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
 
 **Rejected:**
 
@@ -6912,7 +6932,7 @@ character: 12 of 5,314 taps change and none loses its own entry.
 the ones on そう get worse: そうもない, そうにない and そうだ are entries, and 切れそう +
 もない leaves も answering 喪. A tap on the verb already reaches it.
 
-**Left out, still:** ～なくちゃ, ～ん and ～ざる, for the reason given under the
+**Left out, still:** ～なくちゃ, ～ん (until JTN-297) and ～ざる, for the reason given under the
 ～ぬ rules. ～すぎる, ～やすい, ～にくい, ～つつ, ～たがる, ～始める, ～ないで, ～てしまう
 and ～てみる are second words with entries of their own, and both halves resolve.
 ～まして and ～ましたら work on godan verbs only; Bocchan has them on no other class.
