@@ -18,11 +18,11 @@ import {
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import { truncateHtmlAtVisibleChars } from "./html-slice";
 import {
-  type BookmarkAnalysis,
   type BookmarkPlacements,
-  analyseHtmlForBookmarks,
+  type PageAnalysis,
+  analysePage,
   bookmarksInsideSpan,
-  matchAnalysedBookmarks,
+  matchPage,
 } from "./bookmarks";
 import {
   applyFuriganaToHtml,
@@ -513,13 +513,13 @@ export function useJapaneseReader({
   const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
   /**
    * The matcher's reading of the page it last read, so that saving a word
-   * repaints instead of re-reading. Only the HTML can invalidate it: the
-   * analysis does not know what is bookmarked.
+   * repaints instead of re-reading, and text that arrives is read alone. Only
+   * the HTML can invalidate it: it does not know what is bookmarked.
    */
   const bookmarkAnalysisRef = useRef<{
     html: string;
     dictDb: ReaderSqlDb;
-    analysis: BookmarkAnalysis;
+    analysis: PageAnalysis;
   } | null>(null);
   /** Readings this book has been told to use, keyed on the run the page spells. */
   const furiganaPinsRef = useRef<ReadonlyMap<string, string>>(new Map());
@@ -835,14 +835,15 @@ export function useJapaneseReader({
       }
 
       const cached = bookmarkAnalysisRef.current;
+      const earlier = cached?.dictDb === dictDb ? cached : null;
       const analysis =
-        cached && cached.html === contentHtml && cached.dictDb === dictDb
-          ? cached.analysis
-          : await analyseHtmlForBookmarks(dictDb, contentHtml);
+        earlier?.html === contentHtml
+          ? earlier.analysis
+          : await analysePage(dictDb, contentHtml, earlier?.analysis);
       if (bookmarkHighlightRequestRef.current !== token) return;
       bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
 
-      const { placements } = matchAnalysedBookmarks(analysis, membership);
+      const placements = matchPage(analysis, membership);
       const runs = placements.map(({ run, spans }) => ({ run, spans }));
       bookmarkPlacementsRef.current = placements;
       readerViewRef.current?.postMessage(
