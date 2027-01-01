@@ -45,7 +45,7 @@ vi.stubGlobal("React", React);
 
 import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { SyncProvider, useSync } from "@/db/sync-provider";
-import { noteAccountMadeHere } from "@/lib/new-account";
+import { noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
 const lists = async (of: ReturnType<typeof createTestDb>) =>
   (await of.getAllAsync<{ name: string }>("SELECT name FROM lists")).map(({ name }) => name);
@@ -112,7 +112,7 @@ it("reads that it is still to come, until it has come by itself", async () => {
 });
 
 it("reads nothing of it with an account that was made on this device and never synced", async () => {
-  await noteAccountMadeHere("ann");
+  await noteNothingElsewhere("ann");
   for (let start = 0; start < 2; start++) {
     cleanup();
     render(app());
@@ -121,11 +121,34 @@ it("reads nothing of it with an account that was made on this device and never s
   }
   answer = isReached;
   await pass(32);
-  expect(h.stored.has("account-made-here")).toBe(false);
+  expect(h.stored.has("account-with-nothing-elsewhere")).toBe(false);
+});
+
+it("reads nothing of it once the server has said that there is nothing yet, nor at later starts", async () => {
+  answer = () => Response.json({ error: "none", code: "no_database" }, { status: 404 });
+  render(app());
+  await pass(5);
+  expect(line()).toBeNull();
+  for (let start = 0; start < 2; start++) {
+    cleanup();
+    answer = isOffline;
+    render(app());
+    await pass(60);
+    expect(line()).toBeNull();
+  }
+});
+
+it("no longer reads it once there is a connection and nothing in the cloud", async () => {
+  render(app());
+  await pass(2);
+  expect(line()).not.toBeNull();
+  answer = () => Response.json({ error: "none", code: "no_database" }, { status: 404 });
+  await pass(32);
+  expect(line()).toBeNull();
 });
 
 it("reads it though another account was made here", async () => {
-  await noteAccountMadeHere("ben");
+  await noteNothingElsewhere("ben");
   render(app());
   await pass(2);
   expect(line()).not.toBeNull();

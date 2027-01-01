@@ -13,6 +13,7 @@ import { endSyncPause, pauseSync } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
 import { useAiAllowed } from "@/hooks/useAiAllowed";
 import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
+import { forgetNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { reasonOf } from "@/lib/reason-of";
 
 interface DeleteAccountModalProps {
@@ -50,6 +51,7 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
         isDeleted = true;
         // The device keeps this by the id of the account, which would stay behind.
         if (isAiAllowed) setAiAllowed(false);
+        await forgetNothingElsewhere();
       });
       recovery.phone?.forget();
     } catch (err) {

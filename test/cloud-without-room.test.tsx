@@ -40,6 +40,7 @@ vi.mock("@/db/turso-client", () => ({
 vi.stubGlobal("React", React);
 
 import { setDataOwner } from "@/db/data-owner";
+import { sync as syncOnce } from "@/db/sync-engine";
 import { getSyncMeta } from "@/db/sync-local";
 import { SyncProvider, useSync } from "@/db/sync-provider";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
@@ -49,7 +50,11 @@ const HOUR = 60 * MINUTE;
 let db: ReturnType<typeof createTestDb>;
 let cloudDb: ReturnType<typeof createTestDb>;
 /** What is refused now. */
-let refuses: "database" | "writes" | "all" | null;
+let refuses: "database" | "writes" | "all" | "growth" | null;
+/** Whether the account has a database in the cloud. */
+let isMade: boolean;
+/** How the server was asked for access. */
+let asked: string[];
 /** How often the server or the cloud was asked and refused. */
 let refusals: number;
 /** What the banner said. */
@@ -99,8 +104,11 @@ function refusing(cloud: Client): Client {
   const isWrite = (statement: string | { sql: string }) =>
     !/^\s*(SELECT|PRAGMA)/i.test(typeof statement === "string" ? statement : statement.sql);
   const check = (statements: (string | { sql: string })[]) => {
-    if (refuses !== "all" && !(refuses === "writes" && statements.some(isWrite))) return;
+    const refusesWrites = refuses === "writes" || refuses === "growth";
+    if (refuses !== "all" && !(refusesWrites && statements.some(isWrite))) return;
     refusals++;
+    if (refuses === "growth")
+      throw new LibsqlError("SQLite error: database or disk is full", "SQLITE_FULL");
     throw new LibsqlError("Operation was blocked", "BLOCKED");
   };
   return {
@@ -122,7 +130,13 @@ beforeEach(async () => {
   refuses = null;
   refusals = 0;
   told = [];
-  vi.stubGlobal("fetch", async () => {
+  isMade = true;
+  asked = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url.replace("https://api/api/turso-token", ""));
+    if (url.endsWith("?existing=1") && !isMade)
+      return Response.json({ error: "none", code: "no_database" }, { status: 404 });
+    isMade ||= !refuses;
     if (refuses !== "database") return Response.json({ jwt: "token", url: "libsql://ann" });
     refusals++;
     const answer = { error: SYNC_UNAVAILABLE, code: "sync_unavailable" };
@@ -227,4 +241,132 @@ it("does not count what it says as the app is left", async () => {
   app.currentState = "active";
   await pass(2 * MINUTE);
   expect(await isTold()).toBe(true);
+});
+
+it("tells who has used up their space, keeps what is here, and still brings what others sent", async () => {
+  await startApp();
+  await addList("before");
+  await pass(MINUTE);
+  refuses = "growth";
+  await addList("mine");
+  await pass(HOUR);
+  expect(new Set(told)).toEqual(
+    new Set([expect.stringMatching(/^Your space in the cloud is full/)]),
+  );
+  expect(sync().lastError).toMatch(/Please write to us/);
+  const at = new Date().toISOString();
+  await cloudDb.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('other', 'other', ?, ?)",
+    [at, at],
+  );
+  await cloudDb.runAsync(
+    "UPDATE sync_meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'push_version'",
+  );
+  await startApp();
+  await pass(HOUR);
+  expect((await lists(db)).sort()).toEqual(["before", "mine", "other"]);
+  expect((await lists(cloudDb)).sort()).toEqual(["before", "other"]);
+  // Once there is room, or the limit is raised.
+  refuses = null;
+  await pass(MINUTE);
+  expect((await lists(cloudDb)).sort()).toEqual(["before", "mine", "other"]);
+  expect(sync().lastError).toBeNull();
+});
+
+describe("an account that has no database in the cloud yet", () => {
+  beforeEach(() => void (isMade = false));
+
+  it("gets none while there is nothing to send, and all seems in sync", async () => {
+    await startApp();
+    await pass(HOUR);
+    expect(isMade).toBe(false);
+    expect([sync().syncStatus, sync().lastError, sync().isDirty]).toEqual(["idle", null, false]);
+    expect(sync().lastSyncAt).not.toBeNull();
+    expect(h.triggerDownloads).toHaveBeenCalled();
+    expect(told).toEqual([]);
+    // No cloud that has it all is noted, or its data would count as sent.
+    expect(await getSyncMeta(db, "last_sync_completed_at")).toBeNull();
+    expect(new Set(asked)).toEqual(new Set(["?existing=1"]));
+    expect(asked.length).toBeLessThanOrEqual(14);
+  });
+
+  it("gets one within a minute of the first list, which is then there", async () => {
+    await startApp();
+    await addList("mine");
+    await pass(MINUTE);
+    expect([isMade, await lists(cloudDb)]).toEqual([true, ["mine"]]);
+  });
+
+  it("gets one for a list that is made while the server is asked", async () => {
+    await startApp();
+    const ask = fetch;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const response = await ask(url);
+      await held;
+      return response;
+    });
+    await act(async () => void sync().triggerSync(true));
+    await pass(5_000);
+    await addList("mine");
+    answer();
+    await pass(1_000);
+    expect([isMade, sync().isDirty]).toEqual([false, true]);
+    await pass(MINUTE);
+    expect([await lists(cloudDb), sync().isDirty]).toEqual([["mine"], false]);
+  });
+
+  it("gets one for what was here before, at the first sync", async () => {
+    // Of a build that gave it no date.
+    await db.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('old', 'old', '1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z')",
+    );
+    await startApp();
+    await pass(5_000);
+    expect([isMade, await lists(cloudDb)]).toEqual([true, ["old"]]);
+  });
+
+  it("brings another device's data as soon as there is some", async () => {
+    await startApp();
+    await pass(10 * MINUTE);
+    isMade = true;
+    const others = createTestDb();
+    await setDataOwner(others, "ann");
+    const at = new Date().toISOString();
+    await others.runAsync(
+      "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('a', 'of the other', ?, ?)",
+      [at, at],
+    );
+    await syncOnce(others, h.cloud as Client, { userId: "ann" });
+    await comeBack();
+    await pass(5_000);
+    expect(await lists(db)).toEqual(["of the other"]);
+    others.close();
+  });
+
+  it("is made anew for a device that has synced, if it is gone, and filled again", async () => {
+    isMade = true;
+    await startApp();
+    await addList("mine");
+    await pass(MINUTE);
+    isMade = false;
+    h.stored.clear();
+    h.cloud = refusing(cloudFor((cloudDb = createTestDb())));
+    await startApp();
+    await pass(11 * MINUTE);
+    expect([isMade, await lists(cloudDb), await lists(db)]).toEqual([true, ["mine"], ["mine"]]);
+  });
+
+  it("can be deleted, also if the cloud has no room", async () => {
+    await startApp();
+    refuses = "database";
+    await act(() => sync().withoutSync(() => sync().clearCloud()));
+    expect([isMade, refusals]).toEqual([false, 0]);
+    // What a deletion leaves waits, as the account may be gone at any moment.
+    asked = [];
+    await addList("after");
+    await pass(2 * MINUTE);
+    expect(asked).toEqual([]);
+  });
 });

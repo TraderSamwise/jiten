@@ -51,7 +51,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
-import { wasAccountMadeHere } from "@/lib/new-account";
+import { isNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { startClerk, type Refusal } from "./clerk-server";
 
 const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
@@ -510,7 +510,7 @@ it("takes an address and a code with a space behind it, as a phone's keyboard le
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
   // Nothing of a new account can be elsewhere, which a sync without a connection has to know.
-  expect(await wasAccountMadeHere("ann")).toBe(true);
+  expect(await isNothingElsewhere("ann")).toBe(true);
 });
 
 it("has one way back from the mailed code, to the password", async () => {

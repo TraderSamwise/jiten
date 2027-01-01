@@ -9,6 +9,7 @@ import {
   noteSizeLimit,
   readSizeLimit,
 } from "../../api/_shared/rate-limit";
+import { NO_DATABASE_CODE } from "../../lib/no-database";
 import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "../../lib/sync-unavailable";
 import { withLimit } from "../../lib/with-limit";
 import { warnLead } from "./warn-lead";
@@ -20,7 +21,7 @@ const TOKEN_LIFETIME = "1d";
  * What a user's database may hold. 50,000 cards, their words, 300 books and 50 imported novels are 114 MB. Every
  * database gets a new value here the next time its user's app asks for a token.
  */
-const SIZE_LIMIT = "500mb";
+const SIZE_LIMIT = "200mb";
 /** A token waits no longer than this for the host to take the size limit, which it does once. */
 const SIZE_LIMIT_TIMEOUT_MS = 3_000;
 /** And no longer than this for the note whether it did. What is not known by then is left to the next token. */
@@ -154,7 +155,7 @@ export async function deleteDatabase(userId: string): Promise<void> {
 }
 
 /** Makes the user's database, if there is none. False, and no database, if there is no such user. */
-export async function createDatabase(userId: string): Promise<boolean> {
+async function createDatabase(userId: string): Promise<boolean> {
   if (!(await isUser(userId))) return false;
   const name = nameOf(userId);
   const wanted = { name, group: setting("TURSO_GROUP"), size_limit: SIZE_LIMIT };
@@ -172,13 +173,17 @@ export async function createDatabase(userId: string): Promise<boolean> {
   return true;
 }
 
-/** Full access to the user's own database, which is made if it is missing. */
-export async function accessTo(userId: string): Promise<{ jwt: string; url: string }> {
+/** Full access to the user's own database. If it is missing it is made, or refused if it `mustExist`. */
+export async function accessTo(
+  userId: string,
+  mustExist = false,
+): Promise<{ jwt: string; url: string }> {
   const name = nameOf(userId);
   const path = `/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
   const noted = isLimited(name);
   let response = await askHost("POST", path, [404]);
   if (response.status === 404) {
+    if (mustExist) throw new ApiError(404, "There is no database yet.", NO_DATABASE_CODE);
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {

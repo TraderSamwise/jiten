@@ -1085,9 +1085,8 @@ The app syncs user data (lists, flashcards, books, corrected readings, summaries
 
 ```
 User signs up (Clerk)
-  → Clerk fires user.created webhook
-  → Server creates the user's own database (server/lib/user-database.ts)
-  → App asks the server for access: a token, and which database it is for
+  → Once there is something to send, the app asks the server for access: a token, and which database it is for
+  → Server creates the user's own database, if there is none yet (server/lib/user-database.ts)
   → Client connects to that database via libsql
   → Sync engine pushes/pulls changes bidirectionally
 ```
@@ -1145,11 +1144,10 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
 - **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is one request to the host.
-- **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
-- **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
-- **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
+- **A database that is missing** is made there and then, which is how every one begins. A sign-up alone makes none, nor does an app that has nothing to send: it asks with `?existing=1`, and the answer is 404 with the code `no_database`. Builds before that ask without it, and get theirs at once. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
+- **`user.deleted`** (Clerk's webhook, `/api/provision-db`) deletes it at the host. One that is not there counts as deleted, as of an account that never synced. What else Clerk says, `user.created` too, is answered and ignored. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
 - **No room at the host.** Its plan has a limit of databases, and of rows read and written in a month. If it refuses a database or a token, or does not answer, the answer is 503 with the code `sync_unavailable`, and [the app asks less and less](#a-cloud-without-room). Once a database was made the server counts them all. From 70 on it tells Sentry, and again at each ten more, and it does when a database is refused, each once a day and process (`server/lib/warn-lead.ts`). Whether that becomes an email is set in Sentry's alert rules. That needs `EXPO_PUBLIC_SENTRY_DSN` on the server too; without it only the log has it. That the month is used up is reported by the app, as an error that begins with `BLOCKED:`.
-- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 503, and Clerk sends it again: 8 times in about 28 hours. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
 - **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The request that makes a database writes its row only after it has asked Clerk again whether there is such a user. The token waits 0.3 seconds at most to read the row, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
 - **What remains.** An empty database, if the account is deleted while its database is made and the look-up or the delete after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. The row with its size limit, in both of these cases, if every try to delete the row itself fails, if it is written within seconds of the deletion, or if the server has no counters by then. On paid plans the host can restore a deleted database for up to five days.
 
@@ -1511,9 +1509,13 @@ If the server refuses the token in use and no new one can be had, the sync fails
 
 A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
 
-Until a first sync has got through, somebody who has just signed in sees none of the account's data. So after a failure the first page of each tab says that it is still to come, with a button to try now (`components/FirstSyncNotice.tsx`, `isFirstSyncLate` of the sync provider). That covers a hard sync that cleared the device and could not download. The wait for a new account's database is left out as above, and so is an account that was made on this device (`lib/new-account.ts`): until its first sync nothing of it is elsewhere.
+Until a first sync has got through, somebody who has just signed in sees none of the account's data. So after a failure the first page of each tab says that it is still to come, with a button to try now (`components/FirstSyncNotice.tsx`, `isFirstSyncLate` of the sync provider). That covers a hard sync that cleared the device and could not download. The wait for a new account's database is left out as above, and so is an account that has nothing elsewhere (`lib/nothing-elsewhere.ts`): one that was made on this device, or for which the server has said `no_database`. That is kept for the next start, until a sync has found a database.
 
 No external dependencies (NetInfo). Nothing remembers being offline: each tick finds out for itself.
+
+#### An account without a database
+
+Before a sync connects it asks `needsCloud()` (`db/unsent-changes.ts`): whether this device has a row that a first compare would send, whatever its date, may hold something else unsent, or has ever synced. If not, no database is made for the account, and without one the sync ends as if it had found nothing new. It looks again like any other sync, so what another device sends arrives as always. `last_sync_completed_at` is not stored then, as there is no cloud that has anything. A device that has synced always gets a database, since it may be all that can fill a new one if the old one is gone. Deleting such an account makes none either.
 
 #### A cloud without room
 
@@ -1874,10 +1876,10 @@ shared budget.
 
 `countRequest()` counts these in `request_counts` too, in windows that begin at fixed times:
 
-| Route              | Limit in 10 minutes                    | Why this many                                                                                              |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a day, and every 30 seconds for as long as it gets none                                 |
-| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
+| Route              | Limit in 10 minutes                    | Why this many                                                                                                 |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/api/turso-token` | 60 for a user                          | A device asks once a day, every 5 minutes and at a return without a database, every 30 seconds after an error |
+| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten    |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
   to the function, so it is not counted. No address is stored, only a keyed hash that changes

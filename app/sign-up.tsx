@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import { answered, NOT_ENOUGH, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
-import { noteAccountMadeHere } from "@/lib/new-account";
+import { noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
 function SignUpScreen() {
   const { signUp, setActive, isLoaded } = useSignUp();
@@ -45,7 +45,7 @@ function SignUpScreen() {
       );
       if (result.status !== "complete") throw new SignInError(NOT_ENOUGH, { cause: result.status });
       // First, as the sync begins with the session.
-      if (result.createdUserId) await noteAccountMadeHere(result.createdUserId);
+      if (result.createdUserId) await noteNothingElsewhere(result.createdUserId);
       await setActive({ session: result.createdSessionId });
     }, "Verification failed");
 
