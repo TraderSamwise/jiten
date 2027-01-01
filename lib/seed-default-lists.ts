@@ -96,13 +96,15 @@ const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";
  * Make room for these lists. One that is there stays, with its settings, its cards, the user's
  * place and its words, as the place is a number of them. One the user deleted is made anew,
  * without the place, and dated so that a backup's wins. One with an id from before they were
- * fixed goes.
+ * fixed goes. A lesson not begun here is filled anew: the course can have put some kanji in it
+ * before the others, and its order never changes.
  */
 async function clearDefaultLists(userDb: WrappedUserDb, names: string): Promise<void> {
   await userDb.runAsync(
     `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})
        AND (deleted_at IS NOT NULL OR list_id IN (
-         SELECT id FROM lists WHERE deleted_at IS NOT NULL OR NOT ${HAS_FIXED_ID}))`,
+         SELECT id FROM lists WHERE deleted_at IS NOT NULL OR NOT ${HAS_FIXED_ID}
+           OR (study_position = 0 AND name LIKE 'RTK Lesson %')))`,
     [names],
   );
   await userDb.runAsync(

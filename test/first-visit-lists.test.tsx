@@ -302,8 +302,7 @@ it("saves the place in an open study session after a refresh from the cloud", as
   await openPage(<ListScreen />, { id: BUILT_IN });
   await settle(200);
   expect(text()).toMatch(/Study \(/);
-  expect(await rows()).toHaveLength(4);
-  expect(await rows()).not.toEqual(before);
+  expect(await rows()).toEqual(before);
 });
 
 it("draws an open page anew once the lists were deleted, and not if that failed", async () => {
@@ -341,9 +340,9 @@ it("still opens a list that is there if they could not be made anew", async () =
   await userDb.runAsync("DELETE FROM app_flags");
   forgetBuiltInLists({ areGone: false });
   const told = vi.spyOn(window, "alert").mockImplementation(() => {});
-  // The old words are out by the time the new ones find no room.
+  // No word is missing, so what finds no room is the note that the lists are made.
   await userDb.runAsync(
-    `CREATE TRIGGER full BEFORE INSERT ON list_entries
+    `CREATE TRIGGER full BEFORE INSERT ON app_flags WHEN NEW.key LIKE 'default%'
      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
   );
   await openPage(<ListScreen />, { id: BUILT_IN });

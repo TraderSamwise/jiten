@@ -399,6 +399,30 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await seedDefaultListsIfNeeded(db, dictDb, course(2))).toBe(false);
   });
 
+  test.each([
+    ["in the order of the course if it was not begun", 0, ["c2", "c3"]],
+    ["at the end if it was", 1, ["c3", "c2"]],
+  ])("fills a lesson that Learn has put a kanji in, %s", async (_, place, kanji) => {
+    const id = makeDefaultListId("RTK Lesson 2");
+    await db.runAsync(
+      `INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at)
+       VALUES (?, 'RTK Lesson 2', 1, ?, 'a', 'a')`,
+      [id, place],
+    );
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       VALUES ('rtk-entry:2:c3', ?, 0, 'c3', 4, 'a')`,
+      [id],
+    );
+    await seedDefaultListsIfNeeded(db, dictDb, course(2));
+    expect(
+      await db.getAllAsync(
+        "SELECT kanji_literal FROM list_entries WHERE list_id = ? ORDER BY position",
+        [id],
+      ),
+    ).toEqual(kanji.map((kanji_literal) => ({ kanji_literal })));
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(

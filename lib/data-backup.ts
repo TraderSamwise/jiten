@@ -507,6 +507,8 @@ async function syncState(db: WrappedUserDb, now: string) {
 /**
  * Brings the words of these built-in lists into the order of the file, which the place in its row
  * is a number of. The dictionary here can have another. Words that the file lacks come last.
+ * Cards without progress that were made here are in the old order, and the next session makes them
+ * anew. Without the casts SQLite looks through the whole file for each word: 36 s for 20,000.
  */
 async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: any[]) {
   const inFile = new Map<unknown, any[]>([...listIds].map((id) => [id, []]));
@@ -519,7 +521,8 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
   );
   await db.runAsync(
     `WITH file AS (
-       SELECT json_extract(value, '$[0]') AS list_id, json_extract(value, '$[1]') AS entry_id,
+       SELECT CAST(json_extract(value, '$[0]') AS TEXT) AS list_id,
+         CAST(json_extract(value, '$[1]') AS INTEGER) AS entry_id,
          json_extract(value, '$[2]') AS literal, MIN(json_extract(value, '$[3]')) AS place
        FROM json_each(?) GROUP BY 1, 2, 3),
      ordered AS (
@@ -530,6 +533,11 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
        WHERE e.list_id IN (SELECT list_id FROM file))
      UPDATE list_entries SET position = ordered.place FROM ordered WHERE ordered.id = list_entries.id`,
     [JSON.stringify(words)],
+  );
+  await db.runAsync(
+    `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?))
+       AND updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`,
+    [JSON.stringify([...listIds])],
   );
 }
 
@@ -640,6 +648,24 @@ function withListsOfCards(tables: Record<string, any[]>): Record<string, any[]> 
   return added.length > 0 ? { ...tables, lists: [...lists, ...added] } : tables;
 }
 
+/** Files from before July 2026 do not say where a word stands: it was by date, then as in the file. */
+function withPositions(tables: Record<string, any[]>): Record<string, any[]> {
+  if (!Array.isArray(tables.list_entries)) return tables;
+  const lacking = tables.list_entries.filter(
+    (entry) => isRow(entry) && entry.position == null && builtInListName(entry.list_id),
+  );
+  const words = new Map<unknown, number>();
+  const places = new Map<unknown, number>();
+  for (const entry of lacking.sort((a, b) => compare(a.added_at, b.added_at))) {
+    const place = words.get(entry.list_id) ?? 0;
+    words.set(entry.list_id, place + 1);
+    places.set(entry, place);
+  }
+  const placed = (entry: any) =>
+    places.has(entry) ? { ...entry, position: places.get(entry) } : entry;
+  return { ...tables, list_entries: tables.list_entries.map(placed) };
+}
+
 /** The places in built-in lists that a file from a doubled device holds, counted in words. */
 function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
   const { lists, list_entries, practice_events } = tables;
@@ -681,15 +707,26 @@ const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]
 /** The built-in lists here and the entry of each of their words, a live one if there is one. */
 async function readBuiltInWords(db: WrappedUserDb) {
   const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists WHERE is_default = 1");
-  const entries = await db.getAllAsync<{ id: string; live: number }>(
-    `SELECT id, list_id, entry_id, kanji_literal, deleted_at IS NULL AS live FROM list_entries
+  const entries = await db.getAllAsync<{
+    id: string;
+    list_id: string;
+    position: number | null;
+    live: number;
+  }>(
+    `SELECT id, list_id, entry_id, kanji_literal, position, deleted_at IS NULL AS live
+     FROM list_entries
      WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1) ORDER BY live`,
   );
+  /** The first place behind the words of each list. */
+  const ends = new Map<unknown, number>();
+  for (const { list_id, position } of entries)
+    ends.set(list_id, Math.max(ends.get(list_id) ?? 0, (position ?? -1) + 1));
   return {
     lists: new Set<unknown>(lists.map((list) => list.id)),
     words: new Map(
       entries.map((entry) => [wordInList(entry), { id: entry.id, live: !!entry.live }]),
     ),
+    ends,
   };
 }
 
@@ -709,7 +746,7 @@ export async function importBackup(
   }
 
   const tables = withOwnSessionIds(
-    withPlacesInWords(withListsOfCards(withFixedListIds(data.tables))),
+    withPlacesInWords(withPositions(withListsOfCards(withFixedListIds(data.tables)))),
   );
 
   // Count total rows across all tables for progress tracking
@@ -919,8 +956,11 @@ async function restoreTables(
       const underOwnId = (row: any, words: Map<string, { id: string; live: boolean }>) => {
         const here = words.get(wordInList(row));
         if (row.deleted_at != null || here?.live) return "keep";
+        // Where the place is not that of the file, a word in the midst of the list would shift it.
+        const end = placedByFile.has(row.list_id) ? 0 : (builtIn?.ends.get(row.list_id) ?? 0);
+        const position = end + (Number(row.position) || 0);
         // Not the file's id: a sync can have brought that word already, under the list's old id.
-        return { ...row, id: here?.id ?? generateId() };
+        return { ...row, id: here?.id ?? generateId(), position };
       };
       const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
         const own = underOwnId(row, words);

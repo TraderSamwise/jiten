@@ -25,6 +25,7 @@ const N5 = makeDefaultListId("JLPT N5 Words");
 const WORDS = Array.from({ length: 190 }, (_, i) => i + 1);
 const REVERSED = WORDS.toReversed();
 const STUDIED = WORDS.slice(0, 100);
+const MADE = "2026-01-01T00:00:00.000Z";
 
 /** One whose N5 words come in this order, by the app's own query. */
 function dictionary(order: number[]): SQLite.SQLiteDatabase {
@@ -129,6 +130,8 @@ let device: Device;
 beforeEach(async () => {
   device = createTestDb();
   await visitLists(device, before);
+  // A list changed in the millisecond in which it was made passes for one that nobody has touched.
+  await device.runAsync("UPDATE lists SET created_at = ?, updated_at = ?", [MADE, MADE]);
 });
 
 describe.each<Mode>(["add_order", "srs", "simple_srs"])("words studied in %s", (mode) => {
@@ -221,6 +224,68 @@ describe("a restored backup", () => {
     expect(await wordsOf(other)).toEqual(REVERSED);
     expect(await countStudied(getUserDrizzle(other), N5)).toBe(1);
   });
+
+  it("puts the words that only the file has at the end if the place here is the newer one", async () => {
+    await resetLocalUserData(device);
+    await visitLists(device, before);
+    await device.runAsync("UPDATE list_entries SET position = position + 10");
+    await device.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, position, added_at)
+       SELECT 'more' || entry_id, list_id, entry_id + 500, entry_id, added_at
+       FROM list_entries WHERE entry_id BETWEEN 1 AND 9`,
+    );
+    const file = await backupOf(device);
+    const other = createTestDb();
+    await visitLists(other, before);
+    await study(other, "add_order");
+    await importBackup(other, file);
+    expect(await wordsOf(other)).toEqual([...WORDS, ...WORDS.slice(0, 9).map((id) => id + 500)]);
+    expect(await lost(other)).toEqual({ again: 0, skipped: 0 });
+  });
+
+  it("goes by the order of the rows in a file that does not say where a word stands", async () => {
+    await study(device, "add_order");
+    const { version, tables } = JSON.parse(await backupOf(device));
+    const list_entries = tables.list_entries.map(({ position: _, ...entry }: any) => entry);
+    const file = JSON.stringify({ version, tables: { ...tables, list_entries } });
+    for (const areMade of [false, true]) {
+      const other = createTestDb();
+      if (areMade) await visitLists(other, after);
+      await importBackup(other, file);
+      await visitLists(other, after);
+      expect(await wordsOf(other)).toEqual(WORDS);
+      expect(await lost(other)).toEqual({ again: 0, skipped: 0 });
+    }
+  });
+
+  it.each<Mode>(["srs", "simple_srs"])(
+    "brings new words in its order in %s, also if a session was opened here before",
+    async (mode) => {
+      await study(device, mode);
+      const file = await backupOf(device);
+      const other = createTestDb();
+      await visitLists(other, after);
+      await addMissingCards(other, N5);
+      await importBackup(other, file);
+      await visitLists(other, after);
+      expect(await nextNew(other, mode)).toEqual([101, 102, 103, 104, 105]);
+    },
+  );
+
+  it("takes no longer for a long list than for a short one, word by word", async () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => i + 1);
+    const full = createTestDb();
+    await visitLists(full, dictionary(many));
+    await full.runAsync(
+      "UPDATE lists SET study_position = 5, updated_at = '2026-02-01' WHERE id = ?",
+      [N5],
+    );
+    const other = createTestDb();
+    await visitLists(other, dictionary(many.toReversed()));
+    // Without an index on the words of the file it takes half a minute.
+    await importBackup(other, await backupOf(full));
+    expect((await wordsOf(other)).slice(0, 3)).toEqual([1, 2, 3]);
+  }, 15_000);
 
   it("leaves the order here if nobody had begun the list in it", async () => {
     const file = await backupOf(device);
