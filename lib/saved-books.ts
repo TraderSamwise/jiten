@@ -1,5 +1,11 @@
 import { decodeHtmlEntities } from "@tradersamwise/jiten-reader-core";
-import { REMOVED_BOOK, REMOVED_BOOK_KEY, UNSENT_REMOVAL } from "@/db/sync-helpers";
+import {
+  REMOVED_BOOK,
+  REMOVED_BOOK_KEY,
+  SENT_BOOK,
+  softDelete,
+  UNSENT_REMOVAL,
+} from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -99,6 +105,10 @@ async function takeStored(
   await setBookSaved(db, copy.id, saved);
   return { ...copy, saved };
 }
+
+/** Whether an account has ever had the books here. */
+const HAS_SYNCED = `EXISTS (
+  SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`;
 
 /** How long a tap waits for the cloud before the site is asked. */
 const CLOUD_LIMIT_MS = 10_000;
@@ -229,6 +239,18 @@ export async function addImported(
   return id;
 }
 
+/**
+ * Delete a book. Its text goes at once if no other device can know the book, which was only
+ * previewed or is on a device that never synced. Otherwise a later sync drops it.
+ */
+export async function deleteBook(db: WrappedUserDb, bookId: string) {
+  await softDelete(db, "books", "id = ?", [bookId]);
+  await db.runAsync(
+    `UPDATE books SET raw_content = NULL WHERE id = ? AND NOT (${SENT_BOOK} AND ${HAS_SYNCED})`,
+    [bookId],
+  );
+}
+
 /** Put a book in the library, or take it out and leave it among the recent ones. */
 export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 | 1) {
   if (!saved) {
@@ -236,7 +258,7 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
     await db.runAsync(
       `INSERT OR IGNORE INTO sync_meta (key, value)
        SELECT ? || id, '1' FROM books WHERE id = ? AND saved = 1
-         AND EXISTS (SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`,
+         AND ${HAS_SYNCED}`,
       [REMOVED_BOOK_KEY, bookId],
     );
   }

@@ -20,7 +20,7 @@ import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { importArticle } from "@/lib/article-import";
-import { addDownloaded, setBookSaved } from "@/lib/saved-books";
+import { addDownloaded, deleteBook, setBookSaved } from "@/lib/saved-books";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
@@ -2213,6 +2213,109 @@ describe("the texts of many books", () => {
       expect(labels.at(-2)).toBe(device === a ? "Uploading texts..." : "Downloading texts...");
       expect(labels.at(-1)).toBe("");
     }
+  });
+});
+
+describe("the text of a deleted book", () => {
+  const DAY = 86_400_000;
+  const TEXT = "SELECT raw_content AS text, deleted_at IS NOT NULL AS deleted FROM books";
+  const held = async () => [
+    ...(await Promise.all(devices.map(({ db }) => db.getAllAsync<Row>(TEXT)))).flat(),
+    ...onServer(TEXT),
+  ];
+  const addBook = async ({ db }: Device, saved = 1) => {
+    await db.runAsync(
+      `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+       VALUES ('b', 'B', 'text', ?, ?, ?)`,
+      [saved, now(), now()],
+    );
+    pass(1000);
+  };
+
+  it("goes from the cloud and every device 30 days after", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await settle();
+    await deleteBook(a.db, "b");
+    await settle();
+    pass(29 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 1 }));
+    const updated = onServer("SELECT updated_at FROM books");
+    pass(2 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
+    expect(onServer("SELECT updated_at FROM books")).toEqual(updated);
+  });
+
+  it("comes back with the book, if a device that had not heard of it read on", async () => {
+    const [a, b] = devices;
+    await addBook(a);
+    await settle();
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    await syncOn(a);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    expect(onServer(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    await b.db.runAsync("UPDATE books SET char_offset = 1, updated_at = ?", [now()]);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 0 }));
+  });
+
+  it("stays if the book came back in the cloud as this device was to drop it", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    const turso = connect(server);
+    const batch = turso.batch.bind(turso);
+    turso.batch = ((statements: any, mode: any) => {
+      if (JSON.stringify(statements).includes("raw_content = NULL"))
+        server.exec("UPDATE books SET deleted_at = NULL");
+      return batch(statements, mode);
+    }) as Client["batch"];
+    expect(await a.sync(a.db, turso)).toMatchObject({ ok: true });
+    expect(onServer(TEXT)).toEqual([{ text: "text", deleted: 0 }]);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+  });
+
+  it("does not hold up the sync if the cloud cannot drop it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    const turso = connect(server);
+    const batch = turso.batch.bind(turso);
+    turso.batch = (async (statements: any, mode: any) => {
+      if (JSON.stringify(statements).includes("raw_content = NULL")) throw new Error("full");
+      return batch(statements, mode);
+    }) as Client["batch"];
+    expect(await a.sync(a.db, turso)).toMatchObject({ ok: true });
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+  });
+
+  it("goes at once if no other device can know the book", async () => {
+    const [a, b] = devices;
+    await addBook(a, 0);
+    await deleteBook(a.db, "b");
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    // One that has no account.
+    await b.db.runAsync("DELETE FROM sync_meta");
+    await addBook(b);
+    await deleteBook(b.db, "b");
+    expect(await b.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+  });
+
+  it("is no edit of the user's when it goes", () => {
+    expect(isEdit("UPDATE books SET raw_content = NULL WHERE deleted_at < ? AND id IN (?)")).toBe(
+      false,
+    );
   });
 });
 

@@ -20,8 +20,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
-import { softDelete } from "@/db/sync-helpers";
-import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
+import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -186,7 +185,7 @@ export default function LibraryScreen() {
     if (!userDb) return;
     const ok = await confirm("Delete book", "Are you sure?");
     if (!ok) return;
-    await softDelete(userDb, "books", "id = ?", [bookId]);
+    await deleteBook(userDb, bookId);
     setBooks((prev) => prev.filter((b) => b.id !== bookId));
     triggerSync();
   }

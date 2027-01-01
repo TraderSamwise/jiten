@@ -630,6 +630,45 @@ async function pullLargeColumns(
   return pulled;
 }
 
+/**
+ * How long a deleted row keeps its text. Until then a device that has not heard of the deletion
+ * can bring it back by an edit, and may not have the text itself.
+ */
+const TEXT_KEPT_MS = 30 * 86_400_000;
+
+/** Empty the large columns of rows deleted long ago, in the cloud first and then here. */
+async function dropOldTexts(localDb: WrappedUserDb, turso: Client): Promise<void> {
+  const before = new Date(Date.now() - TEXT_KEPT_MS).toISOString();
+  for (const { name, pk, col } of LARGE_COLUMNS) {
+    const old = await localDb.getAllAsync<Record<string, any>>(
+      `SELECT ${pk} FROM ${name} WHERE deleted_at < ? AND ${col} IS NOT NULL`,
+      [before],
+    );
+    for (let i = 0; i < old.length; i += PUSH_SIZE) {
+      const ids = old.slice(i, i + PUSH_SIZE).map((row) => String(row[pk]));
+      const these = `${pk} IN (${placeholdersFor(ids)})`;
+      const drop = {
+        sql: `UPDATE ${name} SET ${col} = NULL WHERE ${these} AND deleted_at < ? AND ${col} IS NOT NULL`,
+        args: [...ids, before],
+      };
+      const [, { rows: back }] = await turso.batch(
+        [
+          drop,
+          { sql: `SELECT ${pk} FROM ${name} WHERE ${these} AND deleted_at IS NULL`, args: ids },
+        ],
+        "write",
+      );
+      const isBack = new Set(back.map((row) => String(row[pk] ?? row[0])));
+      const gone = ids.filter((id) => !isBack.has(id));
+      if (gone.length > 0)
+        await localDb.runAsync(
+          `UPDATE ${name} SET ${col} = NULL WHERE deleted_at < ? AND ${pk} IN (${placeholdersFor(gone)})`,
+          [before, ...gone],
+        );
+    }
+  }
+}
+
 /** Send what is missing there. */
 async function pushLargeColumns(
   localDb: WrappedUserDb,
@@ -966,6 +1005,9 @@ export async function sync(
       onLabel?.("Uploading texts...");
       onProgress?.(0.85 + p * 0.15);
     });
+    await dropOldTexts(localDb, turso).catch((err) =>
+      console.warn("[Sync] The texts of deleted books are still there:", err),
+    );
     onProgress?.(1);
     onLabel?.("");
     if (newlyRefused(run) > MAX_REFUSED_ROWS)
