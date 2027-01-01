@@ -34,6 +34,7 @@
     "pretypecheck": "yarn build:webviews",
     "serve:dev": "npx tsx --env-file-if-exists=.env server/dev.ts",
     "publish:dict": "node scripts/publish-dict.mjs",
+    "check:jmdict": "tsx scripts/check-jmdict-release.ts",
     "check:dict": "./scripts/check-dict-version.sh",
     "test": "yarn build:webviews && node scripts/captest.mjs vitest run",
     "test:coverage": "yarn build:webviews && node scripts/captest.mjs vitest run --coverage",

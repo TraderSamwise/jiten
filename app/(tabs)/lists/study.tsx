@@ -1146,6 +1146,8 @@ interface Ahead {
 const NOTHING_AHEAD: Ahead = { isMore: false, moreNew: 0 };
 /** If it cannot be counted, another load can tell, or say why not. */
 const UNKNOWN_AHEAD: Ahead = { isMore: true, moreNew: 0, isUnknown: true };
+/** The end of a session has no buttons until it is counted, so a slow count is taken for a failed one. */
+const LONGEST_COUNT_MS = 2000;
 
 /** A card in a learning step, which comes back as the step ends. */
 interface CardReturn {
@@ -2124,14 +2126,22 @@ function StudyScreen() {
     if (!userDb || !listId) return setAhead(NOTHING_AHEAD);
     if (loading) return; // which may end here again, with other words
     let isCurrent = true;
+    const timer = setTimeout(() => {
+      isCurrent = false; // or its buttons would still come under a finger
+      setAhead((shown) => shown ?? UNKNOWN_AHEAD);
+    }, LONGEST_COUNT_MS);
     lookAhead(userDb, listId)
       .catch((err) => {
         console.error("could not look for more cards:", err);
         return UNKNOWN_AHEAD;
       })
-      .then((found) => isCurrent && setAhead(found));
+      .then((found) => {
+        clearTimeout(timer);
+        if (isCurrent) setAhead(found);
+      });
     return () => {
       isCurrent = false;
+      clearTimeout(timer);
     };
   }, [sessionPhase, sessionMode, userDb, listId, loading, recount, returns, lastSyncAt]);
 
@@ -3725,12 +3735,12 @@ function StudyScreen() {
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     const isEmptyList = !scope.multi && list?.entryCount === 0;
-    const isStillCounting = !isInOrder && !ahead && !hasAnswered;
+    const isStillCounting = !isInOrder && !ahead;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
-          {!isStillCounting && (
+          {(!isStillCounting || hasAnswered) && (
             <>
               <Text className="text-4xl mb-4">
                 {isListFinished
@@ -3790,15 +3800,18 @@ function StudyScreen() {
                   onPress={continueStudying}
                 />
               )}
-          <Button
-            className="mt-2"
-            label="Return to List"
-            variant="outline"
-            onPress={() => {
-              setNavigating(true);
-              setTimeout(() => navigateBack(), 100);
-            }}
-          />
+          {/* All at once, or a tap meant for this one would land on one that comes above it. */}
+          {!isStillCounting && (
+            <Button
+              className="mt-2"
+              label="Return to List"
+              variant="outline"
+              onPress={() => {
+                setNavigating(true);
+                setTimeout(() => navigateBack(), 100);
+              }}
+            />
+          )}
         </View>
       </CustomHeaderScreen>
     );

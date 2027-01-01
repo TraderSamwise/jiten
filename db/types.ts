@@ -63,6 +63,8 @@ export interface SearchResults {
   englishMatches?: EnglishMatchEntry[];
   /** Where no entry is for the whole text: the word it begins with, whose entries come first. */
   firstWord?: string;
+  /** What `firstWord` is if the dictionary has only a name for it. */
+  firstName?: NameEntry;
 }
 
 export interface CounterReading {

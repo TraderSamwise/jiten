@@ -64,6 +64,14 @@ export function parseKanjiVG(zipPath: string): Map<string, StrokePath[]> {
   return result;
 }
 
+/** Fails if a diagram draws a stroke twice, as that of 參 did in the release of August 2025. */
+export function checkStrokes(diagrams: Map<string, StrokePath[]>): void {
+  const wrong = [...diagrams]
+    .filter(([, strokes]) => new Set(strokes.map(({ d }) => d)).size < strokes.length)
+    .map(([literal]) => literal);
+  if (wrong.length > 0) throw new Error(`KanjiVG draws a stroke twice in ${wrong.join(" ")}`);
+}
+
 /**
  * Extract stroke paths from a KanjiVG SVG string.
  * Looks for <path> elements with d attributes.
