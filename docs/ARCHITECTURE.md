@@ -1984,9 +1984,10 @@ implementation.
   before only once the line is gone. Read in Context has none: there the sentence decides.
 - **A word said aloud** counts in kana and in any of its spellings (`lib/heard-word.ts`), however a long
   vowel or a number is written. Speech recognition picks the spelling, which may be that of another word: 橋
-  for a 箸 that was said rightly. So if none fits, the transcript is looked up as it stands
-  (`db/same-sound.ts`), and counts if it is a word with a common reading that the card's word has too. Of
-  the 22,575 words with a JLPT level 4,653 have such a homophone.
+  for a 箸 that was said rightly. So if none fits, the transcript is looked up (`db/same-sound.ts`), without
+  its punctuation and with its numbers in kanji, but without deinflection. It counts if it is a word with a
+  common reading that the card's word has too. Of the 22,575 words with a JLPT level 4,653 have such a
+  homophone.
   - It cannot hear the pitch accent, so 橋 said for 箸 is let through.
   - 665 words have a homophone that is commonly read in another way as well: 市場 counts for 至上
     (しじょう), though いちば may have been said. By rare readings too it would be 1,660, as 生 for 木 (き).

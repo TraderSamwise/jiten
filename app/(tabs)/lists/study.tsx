@@ -2224,7 +2224,7 @@ function StudyScreen() {
     const { left, perDay } = await readNewLeft(user, id);
     return {
       isMore: isDue || Math.min(unseen, left) > 0,
-      moreNew: unseen > left ? Math.min(perDay, unseen) : 0,
+      moreNew: unseen > left ? Math.min(Math.max(perDay, left), unseen) : 0,
     };
   }
 
