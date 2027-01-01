@@ -1360,8 +1360,8 @@ function StudyScreen() {
   const returningRef = useRef(new Map<string, symbol>());
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
-  /** How the cards on the page are studied. Those of another mode cannot be rated. */
-  const cardsModeRef = useRef<FlashcardMode | null>(null);
+  /** Whether the cards on the page have a schedule. In a mode of the other kind they cannot be rated. */
+  const areScheduledRef = useRef<boolean | null>(null);
   const isLoadingQueueRef = useRef(false);
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
@@ -2110,7 +2110,7 @@ function StudyScreen() {
     // If it fails, the page goes on with the cards that it has, and with those that it waits for.
     const replaceCards = () => {
       haveWordsComeRef.current = false;
-      cardsModeRef.current = sessionMode;
+      areScheduledRef.current = sessionMode !== "add_order";
       clearAllTimers();
       setUnresolvableCount(unresolvableIdsRef.current.size);
       translateX.value = 0; // A card that came back during the load has moved it.
@@ -2287,7 +2287,7 @@ function StudyScreen() {
       console.error("loadQueue error:", err);
       const message = describeLoadFailure(err);
       const isGoingOn =
-        cardsModeRef.current === sessionMode &&
+        areScheduledRef.current === (sessionMode !== "add_order") &&
         (sessionPhase !== "studying" || cardsRef.current.some((card) => card.status !== "rated"));
       if (!isGoingOn) setLoadFailure(message);
       else if (message) alert("Cards not loaded", message);

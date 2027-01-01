@@ -57,13 +57,13 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(alerts).not.toHaveBeenCalled();
   });
 
-  it("shows no card of the mode before if those of another cannot be loaded", async () => {
+  it("shows no card that the new mode cannot rate if its own cannot be loaded", async () => {
     await openBench({ mode, words: 3 });
     await openStudy();
     const failure = failDictionary();
     await press("Settings");
     await press("Options");
-    await press(mode === "srs" ? "Simple SRS" : "FSRS");
+    await press(mode === "add_order" ? "FSRS" : "Sequential");
     await press("Save");
     expect(has("The list could not be loaded: disk I/O error")).toBe(true);
     expect(hasRating()).toBe(false);
