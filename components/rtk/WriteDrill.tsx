@@ -15,6 +15,7 @@ import {
   type WriteGrade,
 } from "@/lib/rtk-write";
 import { strokeCountLabel } from "@/lib/stroke-count";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface Props {
   frame: CourseFrame;
@@ -83,9 +84,10 @@ export function WriteDrill({ frame, keyword, strokes, onAnswer, onDone }: Props)
   );
 
   const shown = keyword ?? frame.keyword;
+  const sidePadding = useSidePadding("list");
 
   return (
-    <View className="flex-1 p-4">
+    <View className="flex-1 py-4" style={{ paddingHorizontal: sidePadding }}>
       <Text className="text-center text-xs text-muted-foreground">Write it</Text>
       <Text className="mt-1 text-center text-2xl font-semibold text-foreground">{shown}</Text>
 

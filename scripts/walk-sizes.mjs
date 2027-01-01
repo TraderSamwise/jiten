@@ -1,7 +1,8 @@
 /**
- * Opens the pages of the app at the sizes of an iPad, of a split screen and of a low window, and
- * fails if something is wider than its column, sticks out of its box or cannot be reached. The tests cannot see
- * that, as jsdom lays nothing out. Nothing is asked of a live service.
+ * Opens the pages of the app at the sizes of an iPad and of a split screen, and fails if the texts
+ * and fields of one are together wider than its column, or one sticks out of its box, or if a
+ * button cannot be reached in a low window. The tests cannot see that, as jsdom lays nothing out.
+ * Nothing is asked of a live service.
  *
  *   EXPO_NO_DOTENV=1 EXPO_PUBLIC_DICT_MANIFEST_URL=http://localhost:8790/dict/dict-manifest.json \
  *     yarn expo export -p web --no-minify --output-dir /tmp/site
@@ -130,8 +131,9 @@ function measure(within) {
     right = Math.max(right, box.right);
     let frame = el.parentElement;
     while (frame && getComputedStyle(frame).borderRightWidth === "0px") frame = frame.parentElement;
-    const edge = Math.min(innerWidth, frame?.getBoundingClientRect().right ?? Infinity);
-    if (box.right > edge + 1 || box.left < -1) outside.add(el.textContent.slice(0, 30));
+    const edges = frame?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+    const [first, last] = [Math.max(0, edges.left), Math.min(innerWidth, edges.right)];
+    if (box.right > last + 1 || box.left < first - 1) outside.add(el.textContent.slice(0, 30));
   }
   return { width: Math.round(right - left), outside: [...outside] };
 }
