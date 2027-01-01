@@ -2067,6 +2067,24 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+`bump-ota` sees only the runtime version, which is the build number. What tells native changes
+is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
+with the last commit that released the build ("chore: release Build N"), and refuses with the name of each
+difference:
+
+- the version of every linked native package, also of those only another package asks for, and
+  native modules in the app's own folders
+- the app config as Expo reads it, with its icons, except `extra`, `experiments` and the parts
+  for Android and the website
+- the files in `plugins/`, the native files in `patches/`, the settings of pods in
+  `package.json`, and the iOS settings in `eas.json` of the profile the update is for
+
+It says nothing about a native package that is gone, as an update does without it, nor about the
+share extension, whose script an update leaves as it is on the phone. Look yourself at what Jiten
+does not use so far: `locales` in the app config, `react-native.config.js`, `cng-patches/`, a
+patch of Expo's own build tools, and variables or hooks for a build. Native code in `packages/`
+would be refused each time, as a workspace is not in `yarn.lock`.
+
 The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignored, and
 the app and the page have to match. An OTA bundles this checkout, so both update
 commands rebuild it first. A native build is bundled on the EAS machine, where
