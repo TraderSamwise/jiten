@@ -29,7 +29,7 @@ const press = async (name: string) => {
   await act(async () => void fireEvent.click(button(name)!));
   await settle();
 };
-const NO_CONNECTION = ["Not signed out", expect.stringContaining("Check your connection")];
+const NO_CONNECTION = ["Not signed out", expect.stringContaining("you are still signed in")];
 
 it("says that it is at work, and takes no second tap", async () => {
   let isGone = () => {};
@@ -59,6 +59,29 @@ it.each(["the question before it", "the sign-out"])(
     expect(said.alert.mock.calls).toEqual([NO_CONNECTION]);
   },
 );
+
+it("does not call one a failure that gets through late", async () => {
+  vi.useFakeTimers();
+  let isGone = () => {};
+  signOut.mockImplementation(() => new Promise((resolve) => (isGone = resolve)));
+  await act(async () => void fireEvent.click(button("Sign Out")!));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+  expect(signOut).toHaveBeenCalledOnce();
+  expect(button("Signing out...")).not.toBeNull();
+  await act(async () => isGone());
+  expect(said.alert).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
+it("waits no longer than ten seconds for the first answer", async () => {
+  vi.useFakeTimers();
+  getToken.mockImplementation(() => new Promise(() => {}));
+  await act(async () => void fireEvent.click(button("Sign Out")!));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+  expect(said.alert.mock.calls).toEqual([NO_CONNECTION]);
+  expect(signOut).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
 
 it("goes on if the session has ended elsewhere", async () => {
   getToken.mockRejectedValue(Object.assign(new Error("gone"), { status: 401 }));
