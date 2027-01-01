@@ -2641,7 +2641,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 - **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
   - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
   - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
-- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
+- **Words and kanji come from a named release** of jmdict-simplified, `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`, which the published dictionary is from too. [data/README.md](../data/README.md#regenerating) says how to raise it. The strokes come from the newest release of KanjiVG, unless `.cache/` has one.
 
 #### Principle: always patch, never rebuild
 
