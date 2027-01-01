@@ -136,8 +136,8 @@ function ImportArticle({ params }: { params: LinkParams }) {
       );
     };
 
-    // From the share extension on a phone. On the website the user is asked first.
-    if (Platform.OS !== "web") {
+    // Only iOS has the share extension. Anywhere else the user is asked first.
+    if (Platform.OS === "ios") {
       store().catch(fail);
       return;
     }
@@ -165,7 +165,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
       <ActivityIndicator size="large" />
       <Text className="mt-4 text-muted-foreground">
-        {Platform.OS === "web" ? "Opening article…" : "Importing article…"}
+        {Platform.OS === "ios" ? "Importing article…" : "Opening article…"}
       </Text>
     </View>
   );

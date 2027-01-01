@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** On the website an article that comes by a link is shown first, and stored once the user agrees. */
+/** Without the share extension, an article that comes by a link is shown first, and stored once the user agrees. */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => ({
   db: null as any,
+  platform: { OS: "web" },
   params: {} as Record<string, string>,
   replace: vi.fn(),
   dispatch: vi.fn(),
@@ -17,7 +18,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("react-native", () => {
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-  return { View: Box, ScrollView: Box, ActivityIndicator: () => null, Platform: { OS: "web" } };
+  return { View: Box, ScrollView: Box, ActivityIndicator: () => null, Platform: h.platform };
 });
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children, role }: { children?: React.ReactNode; role?: string }) => (
@@ -72,6 +73,7 @@ async function follow(params: Record<string, string>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.platform.OS = "web";
   h.db = createNativeTestDb();
 });
 afterEach(() => {
@@ -79,13 +81,17 @@ afterEach(() => {
   h.db.close();
 });
 
-it("shows the title and the site, and stores nothing by itself", async () => {
-  await follow(LINK);
-  expect(screen.getByText("猫の話")).toBeTruthy();
-  expect(screen.getByText("example.com")).toBeTruthy();
-  expect(await titles()).toEqual([]);
-  expect(h.dispatch).not.toHaveBeenCalled();
-});
+it.each(["web", "android"])(
+  "shows title and site on %s, and stores nothing by itself",
+  async (os) => {
+    h.platform.OS = os;
+    await follow(LINK);
+    expect(screen.getByText("猫の話")).toBeTruthy();
+    expect(screen.getByText("example.com")).toBeTruthy();
+    expect(await titles()).toEqual([]);
+    expect(h.dispatch).not.toHaveBeenCalled();
+  },
+);
 
 it("stores and opens it once the user imports it", async () => {
   await follow(LINK);

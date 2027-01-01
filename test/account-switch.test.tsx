@@ -1768,8 +1768,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         setActive: async () => {},
         session: { getToken: async () => sessionTokenOf("ann", { fva: [minutes(), -1] }) },
       };
-      h.checkAccount = () => accountDeletion(clerk).check();
-      h.deleteAccount = () => accountDeletion(clerk).run();
+      h.checkAccount = () => accountDeletion(clerk, "ann").check();
+      h.deleteAccount = () => accountDeletion(clerk, "ann").run();
       await signIn();
       await pass(12 * 60_000);
       const removal = vi.spyOn(h.clouds.ann.client, "migrate");

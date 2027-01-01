@@ -39,6 +39,7 @@ async function requireSession(
   userId: string,
   endedMessage: string,
 ): Promise<string> {
+  if (clerk.user && clerk.user.id !== userId) throw new UnclearAccountError(endedMessage);
   let token: string | null;
   try {
     token = await askForToken(clerk);
@@ -86,14 +87,15 @@ async function isGone(clerk: ClerkState, userId: string): Promise<boolean> {
   return askForToken(clerk).then(() => false, isSessionGone);
 }
 
-export function accountDeletion(clerk: ClerkState): AccountDeletion {
+/** Of this account only, whoever is signed in by the time it goes on. */
+export function accountDeletion(clerk: ClerkState, userId: string): AccountDeletion {
   return {
     async check() {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
       // The server refuses then, but only once the cloud is empty.
       const token = await requireSession(
         clerk,
-        clerk.user.id,
+        userId,
         "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
       );
       if (isSignInOld(token)) throw signInFirst();
@@ -106,7 +108,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       // Or a session that has ended already would look like a deleted account.
       await requireSession(
         clerk,
-        user.id,
+        userId,
         "You are no longer signed in to this account, so it was not deleted now. Your data is no longer in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded again. If that is not possible, the account is gone.",
       );
       let hasFailed = false;
@@ -119,7 +121,7 @@ export function accountDeletion(clerk: ClerkState): AccountDeletion {
       }
       // Without an error it can have failed too: on a phone, or in a browser that is offline,
       // Clerk says nothing of a request that did not get through.
-      if (!hasFailed && (await isGone(clerk, user.id)) && signOutsSoFar() === signOuts) {
+      if (!hasFailed && (await isGone(clerk, userId)) && signOutsSoFar() === signOuts) {
         // Clerk need not have noticed, and the app would go on showing the account.
         if (clerk.user)
           await withLimit(clerk.setActive({ session: null }), SESSION_LIMIT_MS).catch((err) =>

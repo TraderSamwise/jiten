@@ -27,7 +27,7 @@ export function ArticleOffer({ title, url, pushedOut, onImport, onCancel }: Arti
         <Text className="mt-4 text-lg text-foreground" numberOfLines={4}>
           {title || "Untitled Article"}
         </Text>
-        <Text className="mt-1 text-sm text-muted-foreground" numberOfLines={1}>
+        <Text className="mt-1 text-sm text-muted-foreground">
           {siteOf(url) ?? "The link names no website."}
         </Text>
         {pushedOut.length > 0 && (
