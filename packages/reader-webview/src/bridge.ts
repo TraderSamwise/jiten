@@ -1,4 +1,5 @@
 import { state } from "./state";
+import { endDrag } from "./drag";
 import { applyHighlight, clearHighlight, moveTextPositions } from "./highlight";
 import { absoluteToChar, getAbsRangeBounds } from "./text";
 import {
@@ -141,6 +142,8 @@ export function setupMessageListener(): void {
         const temp = document.createElement("div");
         temp.innerHTML = msg.html;
         while (temp.firstChild) state.pageEl!.appendChild(temp.firstChild);
+        // What is between two starts is not counted as a selection is, which leaves out brackets.
+        if (msg.sliceCharOffset !== state.sliceCharOffset) endDrag();
         state.sliceId = msg.sliceId;
         state.sliceCharOffset = msg.sliceCharOffset;
         state.pieceStarts = [msg.sliceCharOffset];

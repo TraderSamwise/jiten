@@ -15,10 +15,6 @@ import {
   resetPageShift,
 } from "./pagination";
 
-declare const window: Window & {
-  ReactNativeWebView: { postMessage(msg: string): void };
-};
-
 export function setupTouchHandlers(): void {
   let touchStartX = 0;
   let touchStartY = 0;

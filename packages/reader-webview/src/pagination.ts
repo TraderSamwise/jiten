@@ -471,7 +471,9 @@ function isStartOfBook(offset: number): boolean {
     !isNowhere(box) &&
     state.pageEl!.getBoundingClientRect().right - middleOf(box) < offset + state.pageEl!.scrollLeft;
   const picture = state.pageEl!.querySelector(".picture");
-  if (picture && isBefore(picture.getBoundingClientRect())) return false;
+  // By its first line, as its words can take several.
+  const box = picture && (picture.getClientRects()[0] ?? picture.getBoundingClientRect());
+  if (box && isBefore(box)) return false;
   const walker = placeWalker();
   while (walker.nextNode()) {
     const text = walker.currentNode;
@@ -684,8 +686,7 @@ export function addBehindPage(way: "next" | "previous", add: () => void): void {
   add();
   if (!turns) return;
   const from = pageStart();
-  const back = isStartOfBook(-state.pageEl!.scrollLeft) ? from : from + unused - cW;
-  const to = Math.max(0, way === "next" ? from + cW - unused : back);
+  const to = Math.max(0, way === "next" ? from + cW - unused : from + unused - cW);
   state.turnsSinceStart += way === "next" ? 1 : -1;
   state.canonicalCharOffset = -1;
   padBeginToGrid(to);
