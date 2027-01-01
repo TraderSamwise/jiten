@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   /** Has each open screen told that it is in view again. */
   focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
+  /** Whether what was heard is another word that sounds like the one asked. */
+  look: async (_heard: string): Promise<boolean> => false,
   /** Takes a transcript while the screen listens. */
   hear: null as ((heard: string) => void) | null,
   dictDb: {} as object | null,
@@ -197,6 +199,7 @@ vi.mock("@/db/search", () => ({
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
 }));
+vi.mock("@/db/same-sound", () => ({ isSaidLike: (_db: unknown, heard: string) => h.look(heard) }));
 vi.mock("@/db/known-ids", () => ({
   keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
 }));
@@ -272,6 +275,11 @@ export function spellWords(spelling: Record<number, string>) {
 /** Words that the dictionary calls usually written in kana. */
 export function writeInKana(...ids: number[]) {
   h.inKana = ids;
+}
+
+/** Has the dictionary asked for other words that sound like the one on the card. */
+export function lookUpSound(look: (heard: string) => Promise<boolean>) {
+  h.look = look;
 }
 
 /** What speech recognition made of the learner's words. */
@@ -501,6 +509,7 @@ export async function leaveStudy() {
   h.similar = {};
   h.missing = [];
   h.inKana = [];
+  h.look = async () => false;
   h.twins = {};
   h.otherReadings = {};
   h.twinLooks = [];
