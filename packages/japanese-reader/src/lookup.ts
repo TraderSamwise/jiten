@@ -67,7 +67,12 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
 import { personInText, type TextNear } from "./person-names";
-import { SPELLED_LIKE_PLACE } from "./place-names";
+import {
+  isOtherwiseAPerson,
+  isPersonBefore,
+  placeOverWord,
+  SPELLED_LIKE_PLACE,
+} from "./place-names";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
@@ -348,6 +353,16 @@ function asNoPlace(result: LookupResult): LookupResult {
   };
 }
 
+/** `result` with the commonest name of people before that of a place, if they are called otherwise: 西宮さん is にしみや. */
+function asPersonFirst(result: LookupResult): LookupResult {
+  const [place, ...others] = result.nameMatches ?? [];
+  if (!place?.isPlace) return result;
+  const person = others.reduce((a, b) => ((b.freq ?? 0) > (a.freq ?? 0) ? b : a), place);
+  if (!isOtherwiseAPerson(person.freq ?? 0, place.freq ?? 0)) return result;
+  const rest = [place, ...others].filter((name) => name !== person);
+  return asNoPlace({ ...result, nameMatches: [person, ...rest] });
+}
+
 function normalizeDigitsToKanji(text: string): string {
   return text.replace(/[0-9\uff10-\uff19]/g, (ch) => DIGIT_TO_KANJI[ch] ?? ch);
 }
@@ -494,7 +509,9 @@ function sortEntriesForMatchedSurface(
   );
   if (!hasKanji(matchedText)) return meantFirst(sorted, word, before, after);
   const asSuffix =
-    readingBehindNoun(matchedText, () => before, after) ?? readingOfHou(matchedText, before, after);
+    readingBehindNoun(matchedText, () => before, after) ??
+    readingOfHou(matchedText, before, after) ??
+    placeOverWord(matchedText, after);
   const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
@@ -1875,6 +1892,7 @@ function chooseAutoLookupVariants(
   wordResult: LookupResult,
   nameResults: LookupResult[],
   nameCutsAWord = false,
+  behind = "",
 ): LookupResult[] {
   const taggedWord = asWordLookupResult(wordResult);
   if (nameResults.length === 0) return [taggedWord];
@@ -1890,6 +1908,12 @@ function chooseAutoLookupVariants(
       ? [bestName, taggedWord]
       : [taggedWord];
   }
+  const place =
+    bestName.matchedText === taggedWord.matchedText && placeOverWord(bestName.matchedText, behind);
+  if (place && bestName.nameMatches?.[0]?.kana === place)
+    return taggedWord.entries[0]?.kana[0]?.text === place
+      ? [taggedWord, bestName]
+      : [bestName, taggedWord];
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -2032,6 +2056,8 @@ export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
   nameCutsAWord = false,
+  /** What stands behind the name. */
+  behind = "",
 ): LookupResult[] {
   const taggedWordResults = wordResults.map(asWordLookupResult);
   const taggedNameResults = nameResults.map(asNameLookupResult);
@@ -2039,7 +2065,12 @@ export function chooseAutoLookupResults(
   if (taggedWordResults.length === 0) return taggedNameResults;
   if (taggedNameResults.length === 0) return taggedWordResults;
 
-  const variants = chooseAutoLookupVariants(taggedWordResults[0], taggedNameResults, nameCutsAWord);
+  const variants = chooseAutoLookupVariants(
+    taggedWordResults[0],
+    taggedNameResults,
+    nameCutsAWord,
+    behind,
+  );
   if (variants.length <= 1) {
     return variants[0]?.lookupKind === "name" ? taggedNameResults : taggedWordResults;
   }
@@ -3901,8 +3932,15 @@ async function autoTapOnce(
       : null;
   const asScored = chooseAutoLookupResults(
     wordResults,
-    person ? [person] : isCutFromNoun ? nameResults.map(asNoPlace) : nameResults,
+    person
+      ? [person]
+      : isPersonBefore(text.slice(behind))
+        ? nameResults.map(asPersonFirst)
+        : isCutFromNoun
+          ? nameResults.map(asNoPlace)
+          : nameResults,
     cutsAWord,
+    text.slice(behind),
   );
   const givesWay =
     asScored[0]?.lookupKind === "name" &&
