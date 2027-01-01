@@ -880,3 +880,7 @@ letters, kana and kanji. Under "Places" the rows that were there keep their orde
 
 **Accepted:** the counts are of people, so under "Places" too a place whose name more people have comes first. "osaka" gives 大坂
 and 逢坂 before 大阪, which is fifth, and "sakai" gives 酒井 before 堺. Nothing in the data says how well known a place is.
+
+**Tried and rejected:** under "Places", names whose English text is exactly what was typed first. None of the 76 becomes
+the first, and 大阪 falls from the fifth place to the ninth, as the data writes it "Ōsaka" and 大坂 "Osaka". 堺, 酒井 and
+坂井 are all "Sakai".
