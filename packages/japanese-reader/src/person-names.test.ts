@@ -1,11 +1,12 @@
 /** JTN-251: a name that nobody of today has, 関羽, is a person where the text has it again and again. */
+import { bookTextToHtml } from "@tradersamwise/jiten-reader-core";
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
 import { autoLookupInText, autoLookupWithOffset, autoSelectionLookup } from "./lookup";
-import { isReadOn, textAround } from "./person-names";
+import { isReadOn, shownText, textAround } from "./person-names";
 import type { LookupResult } from "./types";
 
 describe("a name read on", () => {
@@ -23,18 +24,31 @@ describe("a name read on", () => {
 });
 
 describe("the text around a tap", () => {
-  it("is what the book shows, without readings and tags, as far as 1,500 characters", () => {
-    expect(textAround("張飛《ちょうひ》は｜関羽《かんう》と\n行く。", "関羽と行く")).toBe(
-      "張飛は関羽と行く。",
-    );
-    expect(textAround("<p><ruby>関羽<rt>かんう</rt></ruby>は3人</p>", "関羽は３人")).toBe(
-      "関羽は3人",
-    );
-    const far = "あ".repeat(4000);
-    expect(textAround(`${far}関羽${far}`, "関羽").length).toBe(3000);
+  it.each([
+    ["its readings", "張飛《ちょうひ》は｜関羽《かんう》と\n行く。", "張飛は関羽と行く。"],
+    ["a note", "関羽は馬［＃「馬」に傍点］に乗る", "関羽は馬に乗る"],
+    [
+      "a heading and a gaiji",
+      "一［＃「一」は中見出し］\n関羽と※［＃「土へん＋（崩－山）」、U+57C4］",
+      "一関羽と埄",
+    ],
+    ["half width", "「関羽!」と3人", "「関羽！」と３人"],
+  ])("is without %s", (_, text, shown) => {
+    expect(shownText(bookTextToHtml(text, "aozora"))).toBe(shown);
   });
 
-  it("is nothing where the line is not in it", () => {
+  it("has 《》 where a book does not mark its readings so", () => {
+    expect(shownText(bookTextToHtml("関羽は《青龍刀》を", "plain"))).toBe("関羽は《青龍刀》を");
+  });
+
+  it("is without tags and entities where a book has ruby of its own", () => {
+    const html = "<p><ruby>関羽<rp>（</rp><rt>かんう</rt><rp>）</rp></ruby>はＡ&amp;Ｂ</p>";
+    expect(shownText(html)).toBe("関羽はＡ&Ｂ");
+  });
+
+  it("goes 1,500 characters to either side, and is nothing without the line", () => {
+    const far = "あ".repeat(4000);
+    expect(textAround(`${far}関羽${far}`, "関羽").length).toBe(3000);
     expect(textAround("張飛は笑った。", "関羽は")).toBe("");
   });
 });
@@ -76,14 +90,18 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
   });
 
   it.each([
-    // Only twice.
-    ["|関羽は馬に乗った。", "関羽", 1, "関 (かん)"],
-    // A place, a surname that is read kun, and part of a longer word.
-    ["|清洲へ行く。", "背負", 5, "清洲 きよす"],
-    ["荷物を|背負って歩く。", "背負", 5, "背負って (せおう)"],
-    ["|其日は雨だった。", "其日", 5, "其 (それ)"],
-    ["大|関羽黒山が勝った。", "関羽", 5, "大関 (おおぜき)"],
-  ])("a tap in %s with %s %i times besides", async (marked, name, besides, expected) => {
+    ["only twice", "|関羽は馬に乗った。", "関羽", 1, "関 (かん)"],
+    ["a place by its station", "|旭川は寒かった。", "旭川", 5, "旭川 あさひかわ"],
+    ["a place of old", "|清洲は寒かった。", "清洲", 5, "清洲 きよす"],
+    ["not read on", "|義矢は笑った。", "義矢", 5, "義 (ぎ)"],
+    ["read on as a surname", "|椀久は笑った。", "椀久", 5, "椀 (わん)"],
+    ["seen today", "|秀実が笑った。", "秀実", 5, "秀実 ひでみ"],
+    ["a number", "|六二が笑った。", "六二", 5, "六 (ろく)"],
+    ["with a kanji behind", "|曹操軍が来た。", "曹操", 5, "曹 (そう)"],
+    ["with a noun in front", "父|冠山が笑った。", "冠山", 5, "冠 (かんむり)"],
+    ["cut out of another", "大|関羽黒山が勝った。", "関羽", 5, "大関 (おおぜき)"],
+    ["part of a longer word", "荷物を|背負って歩く。", "背負", 5, "背負って (せおう)"],
+  ])("no person, %s: %s", async (_, marked, name, besides, expected) => {
     expect(await tap(marked, name, besides)).toBe(expected);
   });
 

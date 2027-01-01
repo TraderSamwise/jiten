@@ -47,7 +47,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
-import { NEAR, textAround } from "./person-names";
+import { NEAR, shownText, textAround } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
@@ -422,6 +422,8 @@ export function useJapaneseReader({
   const lastSliceIdRef = useRef(0);
   /** The slice last sent. Reports about any other are ignored; all are while this is null. */
   const sliceRef = useRef<PageSlice | null>(null);
+  /** What a book that is on the page whole shows, made once a name asks for it. */
+  const wholeTextRef = useRef<{ html: string; shown: string } | null>(null);
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
@@ -1701,9 +1703,14 @@ export function useJapaneseReader({
     const [model, slice] = [modelRef.current, sliceRef.current];
     if (!slice) return "";
     // A book with ruby of its own is on the page whole.
-    if (!model) return textAround(slice.html, line);
+    if (!model) {
+      if (wholeTextRef.current?.html !== slice.html)
+        wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
+      return textAround(wholeTextRef.current.shown, line);
+    }
     const from = Math.max(0, slice.startChar - NEAR);
-    return textAround(sliceContent(model, from, slice.endChar + NEAR - from).text, line);
+    const { text } = sliceContent(model, from, slice.endChar + NEAR - from);
+    return textAround(shownText(bookTextToHtml(text, formatRef.current)), line);
   }, []);
 
   const handleMessage = useCallback(

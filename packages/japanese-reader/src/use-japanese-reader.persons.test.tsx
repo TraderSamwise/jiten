@@ -89,7 +89,17 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
 
   it("is found in a book with readings of its own", async () => {
     const withRuby = book("").replaceAll("関羽", "<ruby>関羽<rt>かんう</rt></ruby>");
-    expect(await answer(withRuby, TAP)).toBe("関羽 かんう");
+    // Such a page leaves the digits as they are.
+    const message = { ...TAP, text: "関羽は3人と馬に乗った。" };
+    expect(await answer(withRuby, message)).toBe("関羽 かんう");
+  });
+
+  it.each([
+    ["a note", "関羽は馬［＃「馬」に傍点］に乗った。", "関羽は馬に乗った。"],
+    ["half-width marks", "「関羽!」と言った。", "「関羽！」と言った。"],
+  ])("is found in a line with %s", async (_, written, text) => {
+    const message = { type: "tap", text, tapOffset: text.indexOf("羽") };
+    expect(await answer(`${written}\n関羽が来た。\n関羽が笑った。`, message)).toBe("関羽 かんう");
   });
 
   it("is not where the book has the name again only far behind", async () => {

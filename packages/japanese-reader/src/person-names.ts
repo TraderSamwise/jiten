@@ -4,11 +4,10 @@
  * read on, かんう, where a surname or a given name of the same kanji is mostly not; the data has that reading as a person;
  * and the text has the name again and again. See reader-lookup-decisions.md.
  */
-import { inNewForms } from "@tradersamwise/jiten-reader-core";
+import { decodeHtmlEntities, inNewForms } from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
-import { isKanjiNumeralRun } from "./numerals";
 import { getKanjiAsync } from "./lookup-db";
 import type { ReaderNameEntry } from "./types";
 
@@ -49,17 +48,21 @@ export function isReadOn(
 }
 
 const isPerson = ({ nameType }: ReaderNameEntry) =>
-  /given|masc|person|unclass/.test(nameType ?? "") && !/place|surname|station/.test(nameType ?? "");
+  /given|masc|person|unclass/.test(nameType ?? "") && !/surname/.test(nameType ?? "");
 
 /** The text around a tap, asked only where a name may be a person. */
 export type TextNear = () => string;
 
-/** What `content`, as the book is stored, shows near `line`, the text that a tap sends. Nothing if it is not there. */
-export function textAround(content: string, line: string): string {
-  const shown = content.replace(/<r[tp]\b[^>]*>[^<]*<\/r[tp]>|<[^>]*>|《[^》]*》|[｜\s]/g, "");
-  // The page has its digits in full width.
-  const pattern = line.replace(/\s/g, "").replace(/[０-９]/g, "0");
-  const at = shown.replace(/[0-9０-９]/g, "0").indexOf(pattern);
+/** What the page shows of `html`, without its readings, in one line. */
+export const shownText = (html: string): string =>
+  decodeHtmlEntities(html.replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>/g, "")).replace(
+    /\s/g,
+    "",
+  );
+
+/** Of what the page shows, the part near `line`, the text that a tap sends. Nothing if it is not there. */
+export function textAround(shown: string, line: string): string {
+  const at = shown.indexOf(line.replace(/\s/g, ""));
   return at < 0 ? "" : shown.slice(Math.max(0, at - NEAR), at + NEAR);
 }
 
@@ -70,9 +73,11 @@ export async function personInText(
   dictDb: ReaderSqlDb,
 ): Promise<ReaderNameEntry | null> {
   const name = names[0]?.kanji ?? "";
-  if (!/^\p{Script=Han}{2}$/u.test(name) || isKanjiNumeralRun(name)) return null;
+  if (!/^\p{Script=Han}{2}$/u.test(name)) return null;
   const people = names.filter((entry) => entry.kanji === name && isPerson(entry));
   if (people.length === 0 || names.some(({ freq }) => (freq ?? 0) > 0)) return null;
+  // 旭川 is きょくせん too, but where the data has a place, a text speaks of that.
+  if (names.some(({ nameType }) => /place|station/.test(nameType ?? ""))) return null;
   const text = textNear();
   const times = (written: string) => written.split(name).length - 1;
   // 關羽 on the page is 関羽 in the data.
