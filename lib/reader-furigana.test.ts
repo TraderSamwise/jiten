@@ -861,7 +861,7 @@ describe.skipIf(!hasBothDbs)("resolveFuriganaBatch compound resolution", () => {
     const readings = await resolveFuriganaBatch(surfaces, dictDb, extDb);
     const fMap = new Map<string, FuriganaEntry>(Object.entries(readings));
     const result = applyFuriganaToHtml(html, fMap, allKanji, alwaysShowInjectedFurigana);
-    expect(result).toContain("<ruby>三軒<rt>さんけん</rt></ruby>");
+    expect(result).toContain("<ruby>三軒<rt>さんげん</rt></ruby>");
     expect(result).not.toContain("<ruby>軒<rt>のき</rt></ruby>");
   });
 

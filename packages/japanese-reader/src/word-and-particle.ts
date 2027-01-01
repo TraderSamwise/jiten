@@ -80,7 +80,7 @@ const WHAT_HOUR_IS_IT = new RegExp(
 const IS_ASKED = /^何時か(?:$|[。、」』]|を|が(?!来)|と(?:聞|訊|尋|き))/;
 const NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)(?:は|って)?、?$/;
 const IS_ASKED_OF_NOW =
-  /^何時か(?:な(?!い|く|っ(?!て[思言見聞]))|しら|も?(?:分か|わか|判|知)|気にな|確認|調べ)/;
+  /^何時か(?:な(?!い|く|っ(?!て[思言見聞]))|しら|も?(?:分か|わか|判|知)|気にな|確認|調べ|教えて(?![あや]))/;
 const RIGHT_NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)が?$/;
 
 /** Whether `text` asks the hour with 何時 and some kana that the dictionary has as いつごろ and いつか. */
