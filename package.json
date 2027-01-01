@@ -68,6 +68,7 @@
     "build:word-freq": "tsx scripts/build-word-frequency.ts",
     "sweep:furigana": "tsx scripts/furigana-sweep.ts",
     "sweep:render": "tsx scripts/render-sweep.ts",
+    "sweep:search": "tsx scripts/search-sweep.ts",
     "sweep:tatoeba": "tsx scripts/tatoeba-sweep.ts",
     "probe:names": "tsx scripts/probe-name-furigana.ts",
     "check:reading-order": "tsx scripts/reading-order-check.ts",

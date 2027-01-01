@@ -430,6 +430,25 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, "cat"), "猫");
     });
 
+    test.each([
+      ["ate", "食べる"],
+      ["bought", "買う"],
+      ["died", "死ぬ"],
+      ["women", "女"],
+      ["went home", "帰る"],
+      ["cheaper", "安い"],
+    ])("'%s' → %s, by its base form", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test.each([
+      ["left", "左"],
+      ["letter", "手紙"],
+      ["worst", "最悪"],
+    ])("'%s' → %s, a word of its own", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
     test("'mountain' → 山", async () => {
       expectFirstKanji(await searchDictionary(db, "mountain"), "山");
     });

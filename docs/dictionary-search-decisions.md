@@ -24,6 +24,10 @@ thousands of words. An English query has several good answers and only one of th
 the English figures are useful for comparison and too low taken alone. The queries from the
 JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
 
+`yarn sweep:search` does this for the queries of `test/search-queries.txt`, where the right words are
+written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
+`--diff` lists each query with another first word. Queries of a new kind belong in that file.
+
 The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
 locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
 
@@ -117,8 +121,9 @@ find the same words: the web finds text inside a word too, and stems differently
 differed before this order as well.
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
-87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
-9 ms on a desktop; without it, 140 to 470 ms, there is no difference beyond the noise of 2%.
+87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search; without
+it, 140 to 470 ms, there is no difference beyond the noise of 2%. How long an English search takes is
+[below](#time).
 
 ### Search inside a list
 
@@ -425,3 +430,67 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   - Also above common whole matches, for verbs usually written in kana: した gives する, and by use
     kana reaches 82.8. But 11 plain kana queries are lost, among them いぬ 犬, いない 以内, として and
     によって, and while typing いた gives いる before 板.
+
+## An English word is also a form of another (2027-01-01)
+
+Full-text search takes "cat" and "cats" for the same, but not "ate" and "eat", and only "cats" itself
+was a whole meaning. So "ate" began with 当て, read ate, "went" with いらした, and "cats" with no cat.
+
+`baseForms()` in `db/english-forms.ts` gives what a word is a form of: a plural, a past, an -ing form or
+a possessive by rule, and some 150 words with irregular forms by a table. They are looked for right after the word as typed,
+and count nine tenths of it where they are a whole meaning. So a word of its own stays first, such as
+"left" 左, "saw" 鋸 and "thinking" 考え, unless its entry is rare or that is one of its later meanings.
+
+Words in -er and -est, and "more", "better", "worst" and the like, count as a form only if no entry has the
+word itself as a whole meaning. "cheaper" gives 安い, "letter" and "more" stay as they are.
+
+In a phrase the first word is taken by its base form, as before, now also by the table: "went home" 帰る.
+
+### Results
+
+Right word first, and within the first five, in %, with `yarn sweep:search`:
+
+| Queries                      |    n | 23 before  | 23 after   | 33 before  | 33 after   |
+| ---------------------------- | ---: | ---------- | ---------- | ---------- | ---------- |
+| Inflected verb               |   62 | 8.1, 16.1  | 72.6, 91.9 | 9.7, 21.0  | 85.5, 95.2 |
+| Plural or compared           |   32 | 34.4, 40.6 | 71.9, 93.8 | 34.4, 40.6 | 71.9, 93.8 |
+| More than one word           |   85 | 70.6, 88.2 | 70.6, 88.2 | 71.8, 88.2 | 71.8, 88.2 |
+| Usual verbs                  |   80 | 81.3, 96.3 | 81.3, 96.3 | 87.5, 96.3 | 87.5, 96.3 |
+| Usual nouns                  |   93 | 83.9, 95.7 | 83.9, 95.7 | 90.3, 95.7 | 90.3, 95.7 |
+| Usual adjectives             |   56 | 76.8, 87.5 | 76.8, 89.3 | 78.6, 89.3 | 78.6, 91.1 |
+| N5, one word                 |  490 | 99.4, 99.6 | 99.4, 99.6 | 99.4, 99.6 | 99.4, 99.6 |
+| N4, one word                 |  513 | 94.9, 97.9 | 94.9, 97.9 | 96.9, 97.9 | 96.9, 97.9 |
+| N3, one word                 | 2057 | 93.5, 98.3 | 93.5, 98.1 | 92.0, 97.5 | 92.0, 97.3 |
+| N5 to N3, two or three words | 1367 | no change  | no change  | no change  | no change  |
+
+Queries in Japanese and romaji do not change.
+
+### Time
+
+Processor time of a whole search in English on a desktop, which was busy with other work, so only the
+comparison is exact. In the middle 30 to 34 ms before and 19 to 20 ms after, with either dictionary. The step
+for the base forms is more work, but the meanings of all matches now come with one query instead of one
+for each entry. One search in twenty takes over 80 ms, before 150, and the longest 0.8 s: "i" and "one's
+heart's content", which begin or hold words that stand in very many meanings. "go" took 50 to 260 ms, before 90 to 390. In Japanese and romaji most take 1 to 10 ms. Nothing was measured on a phone.
+
+### Accepted losses
+
+- **N3 words that are the plural itself,** in both dictionaries: "trees" no longer has 木々 among the first five but
+  木 first, "mountains" has 山 and not 山々, and "tens" has 十 and not 何十. "appearing" has 現れる and not 様.
+  These four are the whole loss at N3.
+- **"looked"** begins with the nouns of "look", 一見 and 一覧. 見る was third and is twentieth.
+- **"words"** with dictionary 23 has 言, 語 and 単語 before 言葉.
+- **"timing"** with dictionary 23 begins with 時間, before it was 来る. タイミング is still cut off.
+
+### Not mended
+
+- "called", "talking" and "looked" find the noun first, as "call", "talk" and "look" do.
+- "leaves" gives 出る, from "leave", before 葉. Which one is meant cannot be seen from the word.
+
+### Tried and rejected
+
+- **Less than nine tenths for a base form.** With 0.65 "mountains" begins with 山岳 and "words" with 言葉, and 木々 is fourth, but
+  12 of the 62 inflected verbs lose their first place, among them "ate", "ran", "lost" and "paid". With 0.8
+  only "trees" changes: 木々 comes back among the first five.
+- **"more" as a form of "many" and "much",** without looking whether it is a meaning itself: もっと fell from
+  second to eleventh.
