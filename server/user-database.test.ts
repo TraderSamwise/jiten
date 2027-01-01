@@ -13,13 +13,14 @@ const h = vi.hoisted(() => ({
   /** What the server notes, in the database of the counters. */
   notes: null as null | Database.Database,
   /** What is asked of it, if it does not answer. */
-  notesTrouble: null as null | "refuses" | "hangs",
+  notesTrouble: null as null | "refuses" | "hangs" | "is slow",
 }));
 vi.mock("@libsql/client/web", () => ({
   createClient: () => {
     const run = async (work: () => unknown) => {
       if (h.notesTrouble === "hangs") return new Promise(() => {});
       if (h.notesTrouble === "refuses") throw new Error("no connection");
+      if (h.notesTrouble === "is slow") await new Promise((resolve) => setTimeout(resolve, 60));
       return work();
     };
     return {
@@ -269,8 +270,19 @@ describe("the size limit of a database", () => {
       // That is how long the count of the requests waits.
       expect(Date.now() - from).toBeLessThan(1_500);
       expect(told()).toEqual([]);
+      if (how === "hangs") expect(log.join()).toMatch(/Not known in time whether user-/);
     },
   );
+
+  it("comes also if the note takes longer to read than the host takes for a token", async () => {
+    await access("ann");
+    h.notes!.exec("DELETE FROM database_size_limits");
+    const ask = await restart();
+    h.notesTrouble = "is slow";
+    asked.length = 0;
+    expect((await ask("ann")).status).toBe(200);
+    expect(told()).toHaveLength(1);
+  });
 
   it("is forgotten with the database", async () => {
     await access("ann");

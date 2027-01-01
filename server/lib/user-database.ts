@@ -21,6 +21,8 @@ const TOKEN_LIFETIME = "1d";
 const SIZE_LIMIT = "500mb";
 /** A token waits no longer than this for the host to take the size limit, which it does once. */
 const SIZE_LIMIT_TIMEOUT_MS = 3_000;
+/** And no longer than this for the note whether it did. What is not known by then is left to the next token. */
+const NOTE_TIMEOUT_MS = 300;
 
 /**
  * The only place that names it. The host takes lowercase letters, digits and dashes, and
@@ -147,10 +149,10 @@ export async function accessTo(userId: string): Promise<{ jwt: string; url: stri
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {
-    // What is not known by now is left to the next token, as this one does not wait for it.
-    const isKnown = await Promise.race([noted, null]);
+    const isKnown = await withLimit(noted, NOTE_TIMEOUT_MS).catch(() => null);
     if (isKnown) limited.add(name);
-    if (isKnown === false) await limitSize(name);
+    else if (isKnown === false) await limitSize(name);
+    else console.warn(`[user-database] Not known in time whether ${name} has the size limit`);
   }
   const { jwt } = (await response.json()) as { jwt?: string };
   if (!jwt) {

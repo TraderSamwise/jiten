@@ -27,10 +27,12 @@ const SERVER_FULL_MESSAGE =
 
 /** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
 export const isServerFullError = (err: unknown) =>
-  isStorageFullError(err) && err instanceof Error && err.name.startsWith("Libsql");
+  err instanceof Error &&
+  err.name.startsWith("Libsql") &&
+  (isStorageFullError(err) || (err as { code?: unknown }).code === "SQLITE_FULL");
 
 const SERVER_BLOCKED_MESSAGE =
-  "The cloud does not take your data at the moment. If this lasts, please write to us: the address is on the support page.";
+  "The cloud accepts no changes at the moment. If this lasts, please write to us: the address is on the support page.";
 
 /** What the user is told if the cloud takes nothing new from them, or null for any other error. */
 export function serverRefusalMessage(err: unknown): string | null {
