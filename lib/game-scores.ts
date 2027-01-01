@@ -1,4 +1,4 @@
-import { and, desc, eq, max } from "drizzle-orm";
+import { and, desc, eq, gt, max } from "drizzle-orm";
 import { gameScores } from "@/db/schema";
 import { generateId } from "@/db/helpers";
 import type { UserDrizzle } from "@/db/drizzle";
@@ -36,6 +36,7 @@ export async function saveGameScore(db: UserDrizzle, record: GameScoreRecord): P
     .onConflictDoNothing();
 }
 
+/** Null without a game that had points. */
 export async function getHighScore(
   db: UserDrizzle,
   listId: string,
@@ -52,6 +53,7 @@ export async function getHighScore(
         eq(gameScores.gameType, gameType),
         eq(gameScores.gameMode, gameMode),
         eq(gameScores.speedPreset, speedPreset),
+        gt(gameScores.score, 0),
       ),
     );
   return result[0]?.maxScore ?? null;

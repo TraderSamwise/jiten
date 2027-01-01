@@ -80,7 +80,6 @@ export interface GameState {
   matchesMade: number;
   pairsMade: number;
   triplesMade: number;
-  totalSwipes: number;
   invalidSwipes: number;
   bubbles: Bubble[];
   /** Queue of entry IDs to spawn from */
