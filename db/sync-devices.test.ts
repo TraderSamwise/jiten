@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import type { Client } from "@libsql/client/web";
+import type { Client, InStatement } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { oldSync } from "@/test/old-app";
@@ -2276,5 +2276,125 @@ describe.each([
     expect(result).toMatchObject({ ok: true, pulled: 1 });
     await syncOn(b);
     expect(await textOn(b)).toEqual(["today"]);
+  });
+});
+
+describe("session summaries that came from the cloud", () => {
+  /** The sessions that a device sends from now on, and a way to have a request of it fail. */
+  function watch(device: Device, fails: (sql: string) => boolean = () => false) {
+    const sent: string[] = [];
+    const client = connect(server);
+    device.turso = new Proxy(client, {
+      get: (target, key) => {
+        const own = Reflect.get(target, key);
+        if (typeof own !== "function") return own;
+        return async (asked: InStatement | InStatement[]) => {
+          const statements = [asked].flat() as { sql: string; args?: unknown[] }[];
+          if (statements.some((one) => fails(one.sql ?? String(one))))
+            throw new TypeError("Network request failed");
+          for (const { sql, args } of statements)
+            if (/INTO practice_sessions/.test(sql)) sent.push(String(args![0]));
+          return own.call(target, asked);
+        };
+      },
+    }) as Client;
+    return sent;
+  }
+  async function study({ db }: Device, ...ids: string[]) {
+    for (const id of ids) {
+      await db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+           total_items, correct_count) VALUES (?, ?, 'srs', ?, 1000, 1, 1)`,
+        [id, id, now()],
+      );
+      pass(86_400_000);
+    }
+  }
+  const sessionsOn = async ({ db }: Device) =>
+    (await db.getAllAsync<{ id: string }>("SELECT id FROM practice_sessions ORDER BY id")).map(
+      ({ id }) => id,
+    );
+
+  it("are not sent back by a new device", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    await syncOn(a);
+    const fresh = await addDevice();
+    const sent = watch(fresh);
+    expect(await syncOn(fresh)).toMatchObject({ ok: true });
+    expect(await sessionsOn(fresh)).toEqual(["1", "2", "3"]);
+    expect(sent).toEqual([]);
+  });
+
+  it("nor after its first sync broke off, which goes on", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    await saveNote(a, "水", "x");
+    await syncOn(a);
+    const fresh = await addDevice();
+    await saveNote(fresh, "火", "y");
+    await study(fresh, "own");
+    watch(fresh, (sql) => /INSERT/.test(sql) && /INTO user_kanji_notes/.test(sql));
+    expect(await syncOn(fresh)).toMatchObject({ ok: false });
+    expect(await sessionsOn(fresh)).toEqual(["1", "2", "3", "own"]);
+    // As the app does that is opened again: nothing is left in memory.
+    vi.resetModules();
+    const { sync } = await import("./sync-engine");
+    fresh.sync = (db, turso, options) => sync(db, turso, { userId: "me", ...options });
+    const sent = watch(fresh);
+    expect(await syncOn(fresh)).toMatchObject({ ok: true });
+    expect(sent).toEqual(["own"]);
+    expect(onServer("SELECT id FROM practice_sessions ORDER BY id")).toHaveLength(4);
+  });
+
+  it("nor by one that was away, which still sends its own", async () => {
+    const [a, b] = devices;
+    await settle();
+    await study(a, "1", "2");
+    await syncOn(a);
+    await study(b, "own");
+    const sent = watch(b);
+    expect(await syncOn(b)).toMatchObject({ ok: true });
+    expect(await sessionsOn(b)).toEqual(["1", "2", "own"]);
+    expect(sent).toEqual(["own"]);
+  });
+
+  it("are all sent of a device that the cloud knows nothing of", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    const sent = watch(a);
+    await syncOn(a);
+    expect(sent).toEqual(["1", "2", "3"]);
+  });
+
+  it("are sent before a hard sync as far as the cloud lacks them", async () => {
+    const [a, b] = devices;
+    await study(a, "1", "2");
+    await settle();
+    server.exec("DELETE FROM practice_sessions WHERE id = '1'");
+    const sent = watch(b);
+    pass(1000);
+    expect(
+      await b.sync(b.db, b.turso!, { beforeClearing: true } as Parameters<Device["sync"]>[2]),
+    ).toMatchObject({ ok: true });
+    expect(sent).toEqual(["1"]);
+  });
+
+  it("are sent before a hard sync also if the clock is set back meanwhile", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "x");
+    await settle();
+    await saveNote(a, "水", "y");
+    await syncOn(a);
+    const ended = Date.now() - 3_600_000;
+    await b.sync(b.db, connect(server), {
+      beforeClearing: true,
+      onPullApplied: async () => {
+        vi.setSystemTime(ended);
+        await study(b, "own");
+        vi.setSystemTime(ended + 5000);
+      },
+    } as Parameters<Device["sync"]>[2]);
+    expect(onServer("SELECT id FROM practice_sessions")).toEqual([{ id: "own" }]);
   });
 });
