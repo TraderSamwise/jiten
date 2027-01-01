@@ -17,6 +17,7 @@ import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from ".
 import { counterAtStart, cutsNumberedWord } from "./counts";
 import { readingOfForm } from "./furigana";
 import { getKanjiBatchAsync } from "./furigana-db";
+import { goesPastNoun } from "./noun-before-particle";
 import { NUMERAL } from "./numerals";
 import { comparableReading } from "./old-kana";
 import {
@@ -28,6 +29,7 @@ import {
   withoutShortRivals,
 } from "./short-okurigana";
 import { isNoFormHere } from "./form-in-place";
+import { nounsBeforeToru, TE_ORU_REASON } from "./te-oru";
 import { mayBeSuffixAndMore } from "./suffix-behind-noun";
 import { makeWordBoundaries } from "./word-boundaries";
 import type { ReaderBookmarkMembership } from "./types";
@@ -546,6 +548,7 @@ export function segmentRun(
         if (takesFromZaruWoEnai(text, i, i + length)) continue;
         if (endsInsideChan(piece, text.slice(i + length))) continue;
         if (cutsNumberedWord(piece, text.slice(i + length))) continue;
+        if (goesPastNoun(piece, text.slice(i + length), () => text.slice(0, i))) continue;
       }
       let score: number;
       if (isWord(piece, run[i - 1] ?? "", text.slice(i + length, i + length + 4)))
@@ -1117,6 +1120,7 @@ export async function analyseHtmlForBookmarks(
     return possible.some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (isNoFormHere(candidate, surface, before, surface + after)) return false;
+      if (isBehindNoun(candidate, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
       // 開始 and って, not 始って.
       const onPage = surface + after;
@@ -1127,11 +1131,21 @@ export async function analyseHtmlForBookmarks(
     });
   };
 
+  /** 値上げ|とった, which is no form of 上げる. */
+  const isBehindNoun = (
+    { reasons }: { reasons: readonly string[] },
+    before: string,
+    onPage: string,
+  ) =>
+    reasons[0] === TE_ORU_REASON &&
+    nounsBeforeToru(before, onPage).some((noun) => isWord(noun, "", ""));
+
   const nounsInsteadOf = (surface: string, before: string, onPage: string) =>
     (surfaceCandidates.get(surface) ?? [])
       .filter(
         (candidate) =>
           isNoFormHere(candidate, surface, before, onPage) ||
+          isBehindNoun(candidate, before, onPage) ||
           isNounWithSuru(candidate.word, onPage) ||
           (fullSpelling(candidate.word) !== null &&
             (isNounInstead(candidate, before, onPage) ||

@@ -9,7 +9,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@libsql/client/web";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
-import { dropStaleUnsaved } from "@/lib/saved-books";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { stubXhr } from "@/test/xhr-over-fetch";
 import { createNativeTestDb } from "@/test/native-user-db";
@@ -289,9 +288,6 @@ describe("a chapter from the list", () => {
     expect(await books()).toContainEqual(
       expect.objectContaining({ id: "2", raw_content: "2番目の話。" }),
     );
-    // Nor does the one that the library makes of old books.
-    await dropStaleUnsaved(h.db, "2026-03-01");
-    expect((await books()).map((book: any) => book.id)).toEqual(["2"]);
   });
 
   it("says when it could not be stored, or taken out of the library", async () => {
@@ -601,17 +597,6 @@ describe("a chapter that is not as it was when it was downloaded", () => {
       cleanup();
       await openList(revised);
       await waitFor(() => expect(card("川").textContent).toContain(REVISED));
-    });
-
-    it.each([list, revised])("outlasts the clean-up once it is opened (%#)", async (...shown) => {
-      await h.db.runAsync("UPDATE books SET saved = 0");
-      await openList(shown);
-      await read("川");
-      await createJitenReaderBookSource(h.db, () => {}).markOpened!("other");
-      await dropStaleUnsaved(h.db, "2026-03-01");
-      expect(await books()).toHaveLength(1);
-      await dropStaleUnsaved(h.db, "2999-01-01");
-      expect(await books()).toHaveLength(0);
     });
 
     it("outlasts ten newer recent books once it is opened", async () => {

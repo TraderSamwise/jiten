@@ -63,6 +63,7 @@ import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import { goesPastNoun } from "./noun-before-particle";
 import { personsReadOn } from "./person-names";
 import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
@@ -1971,6 +1972,7 @@ export function applyFuriganaToHtml(
           continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
         if (endsInsideChan(surface, textBehind) || cutsNumberedWord(surface, textBehind)) continue;
+        if (goesPastNoun(surface, textBehind, () => textOfLineBefore(html, at))) continue;
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
