@@ -1,5 +1,11 @@
 import { aozoraTitle, decodeHtmlEntities, parseStoredBook } from "@tradersamwise/jiten-reader-core";
-import { REMOVED_BOOK, REMOVED_BOOK_KEY, SENT_BOOK, UNSENT_REMOVAL } from "@/db/sync-helpers";
+import {
+  HAS_SYNCED,
+  IS_DELETION_SENT,
+  REMOVED_BOOK,
+  REMOVED_BOOK_KEY,
+  UNSENT_REMOVAL,
+} from "@/db/sync-helpers";
 import { generateId } from "@/db/helpers";
 import { startsEdit } from "@/db/web-lock";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -99,10 +105,6 @@ async function takeStored(
   await setBookSaved(db, copy.id, saved);
   return { ...copy, saved };
 }
-
-/** Whether an account has ever had the books here. */
-const HAS_SYNCED = `EXISTS (
-  SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`;
 
 /** How long a tap waits for the cloud before the site is asked. */
 const CLOUD_LIMIT_MS = 10_000;
@@ -331,7 +333,7 @@ export async function deleteBook(db: WrappedUserDb, bookId: string) {
   const now = new Date().toISOString();
   await db.runAsync(
     `UPDATE books SET deleted_at = ?, updated_at = ?,
-       raw_content = CASE WHEN ${SENT_BOOK} AND ${HAS_SYNCED} THEN raw_content END
+       raw_content = CASE WHEN ${IS_DELETION_SENT} THEN raw_content END
      WHERE id = ?`,
     [now, now, bookId],
   );

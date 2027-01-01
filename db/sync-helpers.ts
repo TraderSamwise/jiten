@@ -45,6 +45,16 @@ export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM s
 /** What is sent of `books`: not one that was only previewed. */
 export const SENT_BOOK = `(saved = 1 OR ${REMOVED_BOOK})`;
 
+/** Whether an account has ever had the books here. */
+export const HAS_SYNCED = `EXISTS (
+  SELECT 1 FROM sync_meta WHERE key IN ('data_owner', 'remote_schema_version'))`;
+
+/**
+ * Whether the cloud hears of it if a book is deleted. Only then does the text stay for a while, see
+ * "The text of a deleted book" in docs/ARCHITECTURE.md.
+ */
+export const IS_DELETION_SENT = `(${SENT_BOOK} AND ${HAS_SYNCED})`;
+
 /** A removal the cloud has not heard of yet. Dropping the row would lose it. */
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
   COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`;
@@ -326,6 +336,12 @@ export async function deleteSelectedData(
           [now, now],
         );
       }
+      // Also what earlier builds left of books that were deleted before.
+      if (cat.mutable.includes("books"))
+        await tx.runAsync(
+          `UPDATE books SET raw_content = NULL
+           WHERE deleted_at IS NOT NULL AND raw_content IS NOT NULL AND NOT ${IS_DELETION_SENT}`,
+        );
 
       // First, so that nothing is deleted here only
       if (cat.append.includes("practice_sessions")) await noteHistoryCleared(tx, now);
