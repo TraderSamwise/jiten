@@ -88,7 +88,7 @@ module.exports = {
       url: "https://u.expo.dev/cfa88854-7b95-457e-a330-fd7a1ea55da1",
       enabled: true,
       checkAutomatically: "ON_LOAD",
-      fallbackToCacheTimeout: 30000,
+      fallbackToCacheTimeout: 5000,
     },
     plugins: [
       "expo-router",
