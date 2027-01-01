@@ -669,6 +669,52 @@ describe("a list changed on two devices that do not know of each other yet", () 
   });
 });
 
+it.each([false, true])(
+  "lets a device without any room send the rest (a list is doubled: %s)",
+  async (isDoubled) => {
+    const a = await addDevice(OLD);
+    await visitLists(a);
+    await a.sync();
+    await study(a, N5, 3);
+    if (isDoubled)
+      await a.db.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, position, added_at)
+         SELECT 'twice' || id, list_id, entry_id, position, added_at FROM list_entries WHERE list_id = ?`,
+        [N5],
+      );
+    await a.db.runAsync(
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'x', ?)",
+      [now()],
+    );
+    const full = withStatements(a.db, () => ({
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+    }));
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    await sync(full, connect(server), { userId: "me" });
+    expect(countInCloud("user_kanji_notes")).toBe(1);
+    expect(countInCloud("built_in_lists")).toBe(0);
+    await a.sync();
+    expect(inCloud(N5).words).toBe("[1,2,3]");
+  },
+);
+
+it("sends a list again after a hard sync if the cloud has lost it", async () => {
+  const a = await addDevice(OLD);
+  await visitLists(a);
+  const words = await study(a, N5, 3);
+  await a.sync();
+  server.exec("DELETE FROM built_in_lists");
+  await resetLocalUserData(a.db);
+  await a.sync();
+  const b = await addDevice(NEW);
+  await visitLists(b);
+  await b.sync();
+  expect(await passed(b, N5)).toEqual(words);
+});
+
 describe("with a clock that was ahead", () => {
   it.each(["another device", "this device"])(
     "sends what is studied after the lists were deleted on %s",

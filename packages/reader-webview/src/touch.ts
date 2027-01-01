@@ -228,6 +228,7 @@ export function setupTouchHandlers(): void {
               JSON.stringify({
                 type: "selection",
                 ...selected,
+                place: state.sliceCharOffset + lo,
                 startX: touchStartX,
                 startY: touchStartY,
                 selectionX: bounds?.centerX,

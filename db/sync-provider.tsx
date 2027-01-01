@@ -47,6 +47,8 @@ import type { Client } from "@libsql/client/web";
 
 /** What becomes of this device's data when the cloud has some too. */
 export type SyncChoice = "merge" | "use-cloud";
+/** To the same question after the first sign-in, which can also be left without an answer. */
+export type FirstSyncAnswer = SyncChoice | "sign-out";
 
 interface SyncContextType {
   syncStatus: "disabled" | "idle" | "syncing" | "error";
@@ -84,7 +86,7 @@ interface SyncContextType {
   switchError: string | null;
   resolveReconciliation: (proceed: boolean) => void;
   needsFirstSyncChoice: boolean;
-  resolveFirstSyncChoice: (choice: SyncChoice) => void;
+  resolveFirstSyncChoice: (answer: FirstSyncAnswer) => void;
   /** What an answer to either question sets off, while the screens still have no database. */
   answering: "sign-out" | "prepare" | null;
 }
@@ -452,8 +454,11 @@ export function SyncProvider({
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
         const reason = err instanceof Error ? err.message : String(err);
+        const noAnswer = "there was no answer. Check your connection.";
         setSwitchError(
-          proceed ? `The data could not be cleared: ${reason}` : `Could not sign out: ${reason}`,
+          proceed
+            ? `The data could not be cleared: ${reason}`
+            : `Could not sign out: ${isNetworkError(err) ? noAnswer : reason}`,
         );
         setAccountChecks((n) => n + 1);
       }
@@ -462,9 +467,10 @@ export function SyncProvider({
   );
 
   const resolveFirstSyncChoice = useCallback(
-    async (choice: SyncChoice) => {
+    async (choice: FirstSyncAnswer) => {
       if (!userDb) return;
       setNeedsFirstSyncChoice(false);
+      if (choice === "sign-out") return resolveReconciliation(false);
       setAnswering("prepare");
       try {
         if (choice === "use-cloud") await requireCloud();
@@ -480,13 +486,21 @@ export function SyncProvider({
         if (!mountedRef.current) return;
         if (!isNetworkError((err as Error).cause))
           captureException(err, { tags: { type: "first_sync_choice" } });
+        // What failed came after the answer was carried out, so it must not be asked again.
+        if ((await getDataOwner(userDb).catch(() => null)) === userId) {
+          if (!mountedRef.current) return;
+          setSettledDb(userDb);
+          setAnswering(null);
+          return;
+        }
+        if (!mountedRef.current) return;
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
         setAnswering(null);
       }
     },
-    [userId, userDb, requireCloud],
+    [userId, userDb, requireCloud, resolveReconciliation],
   );
 
   const noteClock = useCallback(() => {

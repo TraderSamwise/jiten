@@ -3,6 +3,7 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GameTally } from "@/components/GameTally";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -416,10 +417,7 @@ function FillBlankScreen() {
               <Text className="text-2xl font-semibold text-success">{correctCount}</Text>
               <Text className="text-2xl font-semibold text-muted-foreground">/{total}</Text>
             </View>
-            <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-success">{correctCount} correct</Text>
-              <Text className="text-sm text-destructive">{incorrectCount} wrong</Text>
-            </View>
+            <GameTally correct={correctCount} wrong={incorrectCount} />
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
             {questions.error && (
               <Text className="text-sm text-warning text-center mt-2">

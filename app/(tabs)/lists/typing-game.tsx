@@ -14,6 +14,7 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { useSafeGoBack } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GameTally } from "@/components/GameTally";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -36,7 +37,7 @@ import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { measureInViewport } from "@/lib/viewport-position";
 import { FloatingLabel } from "@/components/FloatingLabel";
-import { PENDING_LETTER } from "@/components/typing-colors";
+import { letterClass } from "@/components/typing-colors";
 import { X, Settings } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
@@ -205,7 +206,7 @@ function WordBlock({
     charStatuses = targetChars.map(() => "untyped" as CharStatus);
   }
 
-  const completedColor = correct ? "text-success" : "text-destructive";
+  const completedColor = letterClass(correct ? "correct" : "wrong");
 
   // Build mora → char offset mapping for pitch+furigana integration
   const morae = pitch ? splitMorae(targetReading) : [];
@@ -226,18 +227,7 @@ function WordBlock({
         {[...mora].map((char, ci) => {
           const charIdx = start + ci;
           return (
-            <Text
-              key={ci}
-              className={`text-sm ${
-                charStatuses[charIdx] === "correct"
-                  ? "text-success"
-                  : charStatuses[charIdx] === "wrong"
-                    ? "text-destructive"
-                    : charStatuses[charIdx] === "pending"
-                      ? PENDING_LETTER
-                      : "text-muted-foreground"
-              }`}
-            >
+            <Text key={ci} className={`text-sm ${letterClass(charStatuses[charIdx])}`}>
               {char}
             </Text>
           );
@@ -299,18 +289,7 @@ function WordBlock({
       ) : showFurigana ? (
         <View className="flex-row">
           {targetChars.map((char, i) => (
-            <Text
-              key={i}
-              className={`text-base ${
-                charStatuses[i] === "correct"
-                  ? "text-success"
-                  : charStatuses[i] === "wrong"
-                    ? "text-destructive"
-                    : charStatuses[i] === "pending"
-                      ? PENDING_LETTER
-                      : "text-muted-foreground"
-              }`}
-            >
+            <Text key={i} className={`text-base ${letterClass(charStatuses[i])}`}>
               {char}
             </Text>
           ))}
@@ -330,14 +309,7 @@ function WordBlock({
           <View className="flex-row">
             {displayChars.map((char, i) => {
               const color = getKanjiColor(displayChars, charStatuses, targetChars.length, i);
-              const colorClass =
-                color === "green"
-                  ? "text-success"
-                  : color === "red"
-                    ? "text-destructive"
-                    : color === "pending"
-                      ? PENDING_LETTER
-                      : "text-foreground";
+              const colorClass = letterClass(color, "text-foreground");
               return (
                 <Text key={i} className={`text-2xl font-bold ${colorClass}`}>
                   {char}
@@ -1200,13 +1172,7 @@ function TypingGameScreen() {
                 /{completedTotal}
               </Text>
             </View>
-            <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-success">{correctCount} correct</Text>
-              {assistedCount > 0 && (
-                <Text className="text-sm text-warning">{assistedCount} assisted</Text>
-              )}
-              <Text className="text-sm text-destructive">{incorrectCount} wrong</Text>
-            </View>
+            <GameTally correct={correctCount} assisted={assistedCount} wrong={incorrectCount} />
             <Text className="text-2xl font-semibold text-primary">{wordsPerMinute} words/min</Text>
           </View>
 

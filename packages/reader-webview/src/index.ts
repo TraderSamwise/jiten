@@ -143,6 +143,8 @@ declare const window: Window & {
         type: "tap",
         text: text,
         tapOffset: tapOffset,
+        // Where in the book the character is.
+        place: state.lastTapCharOffset,
         run: run ? run.run : null,
         runOffset: run ? run.offset : null,
         x: e.clientX,
