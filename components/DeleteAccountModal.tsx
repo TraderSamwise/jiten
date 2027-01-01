@@ -71,6 +71,10 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
     try {
       await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
       onClose();
+      alert(
+        "Account deleted",
+        "Your account is deleted, with all its data in the cloud and on this device.",
+      );
     } catch (err) {
       alert("Delete Error", reasonOf(err));
     } finally {
