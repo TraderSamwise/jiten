@@ -52,6 +52,22 @@ describe("what the page reports about its slice", () => {
     ]);
   });
 
+  it("keeps a word highlighted as text with brackets that do not show is put in front", () => {
+    state.lastTapCharOffset = 103;
+    applyHighlight(0, 2);
+    expect(painted()).toBe("四五");
+    const html = "<p><ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>と</p>";
+    receive({ type: "setPrevContent", html, charCount: 4 });
+    receive({
+      type: "setBookmarkHighlights",
+      version: "1",
+      runs: [{ run: "犬と", spans: [[0, 1]] }],
+    });
+    expect(painted()).toBe("四五");
+    receive({ type: "highlight", start: 0, length: 3 });
+    expect(painted()).toBe("四五六");
+  });
+
   it("names the new slice from the moment a reload replaces the old one", () => {
     const frames: (() => void)[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));

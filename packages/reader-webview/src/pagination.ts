@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { countPlaces, placeToChar, placeToNodeOffset, placeWalker } from "./text";
+import { countPlaces, placeToChar, placeToNodeOffset, placeWalker, shownLength } from "./text";
 
 declare const window: Window & {
   __READER_CONFIG__: {
@@ -390,21 +390,37 @@ export function measureFirstVisibleChar(): number {
   return afterEarlierText;
 }
 
+const BLOCK = /^(?:BLOCKQUOTE|DIV|DL|H\d|OL|P|TABLE|UL)$/;
+
+/**
+ * Starts at the character, or behind the first line that ends between it and the one before. What
+ * stands there has no place, such as a picture or a blank line, and comes with the text after it.
+ */
+function rangeFromLineOf(char: { node: Node; offset: number }): Range {
+  const range = document.createRange();
+  range.setStart(char.node, char.offset);
+  const walker = placeWalker();
+  walker.currentNode = char.node;
+  let at = char.offset === 0 ? walker.previousNode() : null;
+  while (at && at.textContent === "") at = walker.previousNode();
+  while (at && at !== state.pageEl) {
+    const next: Node | null = at.nextSibling;
+    at = next ?? at.parentNode!;
+    const isBlock = BLOCK.test(at.nodeName);
+    if (next && isBlock) range.setStartBefore(at);
+    else if (isBlock || at.nodeName === "BR") range.setStartAfter(at);
+    if (isBlock || at.nodeName === "BR" || (next && at.contains(char.node))) break;
+  }
+  return range;
+}
+
 // Replace content after localCharIndex with new HTML.
 // localCharIndex is 0-based within the current WebView content.
 export function replaceOffscreenContent(localCharIndex: number, newHtml: string): void {
-  // Delete everything from this character to end of #page. From the end of the one
-  // before it, that would take the reading of a word that ends there.
+  // Delete everything from this character to end of #page, with what begins its line.
   const next = placeToChar(localCharIndex);
   if (next) {
-    const range = document.createRange();
-    range.setStart(next.node, next.offset);
-    // With the block that it begins, or an empty frame would be left.
-    let first = next.node;
-    while (next.offset === 0 && first.parentNode !== state.pageEl && !first.previousSibling) {
-      first = first.parentNode!;
-      range.setStartBefore(first);
-    }
+    const range = rangeFromLineOf(next);
     range.setEndAfter(state.pageEl!.lastChild!);
     range.deleteContents();
   }
@@ -453,7 +469,9 @@ function reportPageRendered(): void {
   if (lastChar >= 0) {
     postSliceReport({
       type: "pageRendered",
-      lastCharOffset: state.sliceCharOffset + lastChar,
+      // At the end by what is laid out, should a browser make fewer characters of markup than were
+      // counted. The reader would wait for the others, and load no more.
+      lastCharOffset: isEndShown() ? state.loadedEndChar - 1 : state.sliceCharOffset + lastChar,
       localPage: state.currentPage,
     });
   }
@@ -660,7 +678,8 @@ export function reportEndArrived(): void {
 
 // Prepend content for backward navigation.
 // Adjusts scrollLeft by the exact prepend width to keep content stable.
-export function prependBackSlice(html: string, charCount?: number): void {
+// Gives how many characters it put there that show.
+export function prependBackSlice(html: string, charCount?: number): number {
   // The rest of a turn would scroll to where its page was before the prepend.
   const turned = cancelPageAnimation();
   // So would letting go of a selection that has shifted the page.
@@ -675,6 +694,7 @@ export function prependBackSlice(html: string, charCount?: number): void {
   // Prepend HTML to #page
   const temp = document.createElement("div");
   temp.innerHTML = html;
+  const shown = shownLength(temp);
   const frag = document.createDocumentFragment();
   while (temp.firstChild) frag.appendChild(temp.firstChild);
   state.pageEl!.insertBefore(frag, state.pageEl!.firstChild);
@@ -699,4 +719,5 @@ export function prependBackSlice(html: string, charCount?: number): void {
   reportPageRendered();
 
   postSliceReport({ type: "backPrefetchDone" });
+  return shown;
 }

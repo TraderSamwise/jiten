@@ -5,6 +5,7 @@
  * shipping code; layout, frames and the bridge between them are stood in for.
  */
 import { act, cleanup, renderHook } from "@testing-library/react";
+import Database from "better-sqlite3";
 import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -14,8 +15,17 @@ vi.mock("react-native", async () => ({
   Dimensions: { get: () => ({ width: 132, height: 152 }) },
 }));
 
-import { firstLine, installLayout, layout, shownText } from "../../../test/vertical-layout";
-import type { ReaderBookSource } from "./backend";
+import { parseStoredBook } from "@tradersamwise/jiten-reader-core";
+import {
+  caretFromPoint,
+  firstLine,
+  installLayout,
+  layout,
+  layOut,
+  pointOn,
+  shownText,
+} from "../../../test/vertical-layout";
+import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
@@ -43,7 +53,7 @@ const SETTINGS_ACTIONS = {
   setReaderBookmarkHighlights: () => {},
   setFuriganaRuleLevels: () => {},
 };
-const BACKEND = { dictDb: null };
+const BACKEND: JapaneseReaderBackend = { dictDb: null };
 
 const LINE = 7;
 const PAGE = LINE * 5;
@@ -59,7 +69,13 @@ const app = AppState as unknown as { _simulateChange: (to: string) => void; _res
 
 const undo: (() => void)[] = [];
 
-async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = false } = {}) {
+async function open(
+  row: Partial<ReaderBookRecord> = {},
+  {
+    pageAnimations = false,
+    backend = BACKEND,
+  }: { pageAnimations?: boolean; backend?: JapaneseReaderBackend } = {},
+) {
   const rawContent = row.rawContent ?? MODEL_BOOK;
   const book: ReaderBookRecord = {
     id: "b1",
@@ -88,13 +104,17 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       if (progress.isDerived) await recounts.held;
     },
   };
-  let props = { settings: { ...SETTINGS, pageAnimations }, source: bookSource };
+  const readerBookmarkHighlights = !!backend.bookmarks;
+  let props = {
+    settings: { ...SETTINGS, pageAnimations, readerBookmarkHighlights },
+    source: bookSource,
+  };
   const hook = renderHook(
     ({ settings, source }: typeof props) =>
       useJapaneseReader({
         bookId: "b1",
         bookSource: source,
-        backend: BACKEND,
+        backend,
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
@@ -928,5 +948,181 @@ describe("9: earlier pages arriving", () => {
     const shown = shownText();
     await reader.settle();
     expect(shownText()).toBe(shown);
+  });
+});
+
+describe("a novel in pieces, with readings of its own", () => {
+  const WORD = "山犬";
+  /** As Aozora has one: readings, indents, headings, blank lines. But for WORD no kanji is there twice. */
+  const NOVEL = (() => {
+    let code = 0x4e00;
+    const kanji = (length: number) => {
+      let text = "";
+      for (; text.length < length; code++)
+        if (!WORD.includes(String.fromCharCode(code))) text += String.fromCharCode(code);
+      return text;
+    };
+    const ruby = () => `<ruby><rb>${kanji(2)}</rb><rp>（</rp><rt>よみ</rt><rp>）</rp></ruby>`;
+    const line = (text: string) => `${text}<br />\n`;
+    return Array.from({ length: 200 }, (_, i) => {
+      if (i % 40 === 7)
+        return line(`<div class="jisage_3"><h3 class="o-midashi">${kanji(4)}</h3></div>\n`);
+      if (i % 40 === 12)
+        return `<div class="jisage_2">\n${[9, 15, 30].map((n) => line(kanji(n))).join("")}</div>\n`;
+      if (i % 5 === 4) return line(`　${kanji(i % 13)}で${WORD}が${ruby()}いた。`);
+      if (i % 17 === 3) return line("") + line(`　${kanji(60 + (i % 5) * 20)}${ruby()}`);
+      return line(`　${kanji(3 + (i % 23))}${ruby()}${kanji(i % 6)}`);
+    }).join("");
+  })();
+  const { totalChars } = parseStoredBook("aozora", NOVEL);
+  /** What a place counts. */
+  const COUNTED = NOVEL.replace(/<rt>.*?<\/rt>|<[^>]*>/g, "");
+  const isThereOnce = (char: string) => /\p{Script=Han}/u.test(char) && !WORD.includes(char);
+  const kanjiOf = (text: string) => [...text].filter(isThereOnce).join("");
+  const ALL = kanjiOf(COUNTED);
+
+  const openNovel = (backend?: JapaneseReaderBackend) =>
+    open({ rawContent: NOVEL, source: "aozora", totalChars }, { backend });
+  const isOff = (button: string) => {
+    const { disabled, ariaDisabled } = document.querySelector<HTMLButtonElement>(button)!;
+    return disabled || ariaDisabled === "true";
+  };
+  const loaded = () => document.getElementById("page")!.textContent!.length;
+
+  test.each([7, 10, 16])(
+    "has each line once, read to its end and back at size %i",
+    async (size) => {
+      const reader = await openNovel();
+      await reader.setFontSize(size);
+      await reader.settle();
+      const there = [kanjiOf(shownText())];
+      while (!isOff("#btn-next")) {
+        reader.next();
+        await reader.settle();
+        there.push(kanjiOf(shownText()));
+      }
+      expect(there.join("")).toBe(ALL);
+      expect(there.length).toBeGreaterThan(40);
+      const back = there.slice(-1);
+      while (!isOff("#btn-prev")) {
+        reader.back();
+        await reader.settle();
+        back.unshift(kanjiOf(shownText()));
+      }
+      expect(back.join("")).toBe(ALL);
+      await reader.close();
+    },
+  );
+
+  test("goes on in both directions after a jump to 95 percent", async () => {
+    const reader = await openNovel();
+    await reader.jump(95);
+    await reader.settle();
+    const landed = kanjiOf(shownText());
+    const atFirst = loaded();
+    let read = landed;
+    while (!isOff("#btn-next")) {
+      reader.next();
+      await reader.settle();
+      read += kanjiOf(shownText());
+    }
+    expect(ALL.endsWith(read)).toBe(true);
+
+    await reader.jump(95);
+    await reader.settle();
+    expect(kanjiOf(shownText())).toBe(landed);
+    read = landed;
+    for (let turned = 0; turned < 45; turned++) {
+      reader.back();
+      await reader.settle();
+      read = kanjiOf(shownText()) + read;
+    }
+    expect(loaded()).toBeGreaterThan(atFirst * 2);
+    expect(ALL).toContain(read);
+    await reader.close();
+  });
+
+  test("a tap, a drag and a mark are on the right characters, pieces further on", async () => {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER, jlpt_level INTEGER);
+      CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER, tags TEXT);
+      CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
+      CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
+      CREATE TABLE kanji_characters (literal TEXT, readings_on TEXT, readings_kun TEXT, nanori TEXT);
+      INSERT INTO entries VALUES (1, 1, 3);
+      INSERT INTO kanji VALUES (1, 1, '${WORD}', 1, NULL);
+      INSERT INTO kana VALUES (1, 1, 'やまいぬ');
+      INSERT INTO senses VALUES (1, 1, '["n"]', NULL);
+    `);
+    const dictDb: ReaderSqlDb = {
+      getAllAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        db.prepare(sql).all(...params) as T[],
+      getFirstAsync: async <T,>(sql: string, params: unknown[] = []) =>
+        (db.prepare(sql).get(...params) as T) ?? null,
+    };
+    const reader = await openNovel({
+      dictDb,
+      bookmarks: { version: "1", hasEntryId: (id) => id === 1 },
+    });
+    const first = loaded();
+    for (let pieces = 1, before = first; pieces < 5; before = loaded()) {
+      reader.next();
+      await reader.settle();
+      if (loaded() > before) pieces++;
+    }
+
+    const page = document.getElementById("page")!;
+    const sent: { type: string; text: string; tapOffset: number; place: number }[] = [];
+    vi.stubGlobal("ReactNativeWebView", {
+      postMessage: (raw: string) => sent.push(JSON.parse(raw)),
+    });
+    const said = (type: string) => sent.splice(0).find((message) => message.type === type)!;
+    document.caretRangeFromPoint = caretFromPoint;
+    document.elementFromPoint = () => page;
+    Range.prototype.getClientRects = function () {
+      return [this.getBoundingClientRect()] as unknown as DOMRectList;
+    };
+    const mouse = (type: string, { x, y }: { x: number; y: number }) =>
+      document
+        .getElementById("content")!
+        .dispatchEvent(new MouseEvent(type, { bubbles: true, buttons: 1, clientX: x, clientY: y }));
+    const shown = [...layOut().lines]
+      .flatMap(([node, lines]) =>
+        lines.map((line, i) => ({ char: node.textContent![i], node, i, line })),
+      )
+      .filter(({ line }) => line >= 0)
+      .map((each) => ({ ...each, point: pointOn(each.node, each.i, 0.25) }))
+      .filter(({ point }) => point.x > 0 && point.x < page.getBoundingClientRect().width);
+    const tried = { taps: 0, drags: 0 };
+    for (const [i, { char, line, point }] of shown.entries()) {
+      if (!isThereOnce(char)) continue;
+      const place = COUNTED.indexOf(char);
+      expect(place).toBeGreaterThan(first);
+      mouse("click", point);
+      const tap = said("tap");
+      expect([tap.text[tap.tapOffset], tap.place]).toEqual([char, place]);
+      tried.taps++;
+      const end = shown[i + 3];
+      if (end?.line !== line) continue;
+      for (const [type, at] of [
+        ["mousedown", point],
+        ["mousemove", end.point],
+        ["mouseup", end.point],
+      ] as const)
+        mouse(type, at);
+      await reader.animate(60);
+      const drag = said("selection");
+      const dragged = shown.slice(i, i + 3).map((each) => each.char);
+      expect([drag.text, drag.place]).toEqual([dragged.join(""), place]);
+      tried.drags++;
+    }
+    expect(Math.min(tried.taps, tried.drags)).toBeGreaterThan(2);
+
+    const marked = [...page.querySelectorAll(".bookmarked-word")].map((each) => each.textContent);
+    expect(marked.length).toBeGreaterThan(3);
+    expect(marked).toEqual(Array(page.textContent!.split(WORD).length - 1).fill(WORD));
+    await reader.close();
+    db.close();
   });
 });

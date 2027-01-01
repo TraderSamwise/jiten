@@ -262,6 +262,14 @@ export function textWalker(root: Node): TreeWalker {
   return walkerSkipping(root, NOT_TEXT);
 }
 
+/** How many characters of a part the reader sees. */
+export function shownLength(part: Node): number {
+  const walker = textWalker(part);
+  let length = 0;
+  while (walker.nextNode()) length += walker.currentNode.textContent!.length;
+  return length;
+}
+
 /**
  * The characters a place in the book counts. `<rp>` is among them, because
  * every place saved so far counted it.

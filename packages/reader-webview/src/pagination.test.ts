@@ -105,10 +105,24 @@ describe("replaceOffscreenContent", () => {
     expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
   });
 
-  it("leaves nothing of a block or a word that begins at the place", () => {
-    show(`${DOG}<div class="keigakomi"><ruby><rb>鳥</rb><rt>とり</rt></ruby>だ</div>`);
+  const PICTURE = '<span class="picture"></span>';
+  it.each([
+    ["a block that begins at the place", `${DOG}<div class="keigakomi">鳥</div>`, DOG],
+    ["a word that begins there", `${DOG}<p><ruby><rb>鳥</rb><rt>とり</rt></ruby></p>`, DOG],
+    ["a picture that begins its line", `${DOG}<p>${PICTURE}鳥</p>`, DOG],
+    ["pictures and blank lines before it", `と犬<br>${PICTURE}<br><br>${PICTURE}鳥`, "と犬<br>"],
+    ["a picture after a heading", `<h3>と犬</h3>${PICTURE}鳥`, "<h3>と犬</h3>"],
+    ["a picture between two paragraphs", `${DOG}<p>${PICTURE}</p><p>鳥</p>`, DOG],
+  ])("leaves nothing of %s", (_, html, before) => {
+    show(html);
     replaceOffscreenContent(2, "<p>猫</p>");
-    expect(state.pageEl!.innerHTML).toMatch(new RegExp(`^${DOG}<p>猫</p><div id="end-spacer"`));
+    expect(state.pageEl!.innerHTML).toMatch(new RegExp(`^${before}<p>猫</p><div id="end-spacer"`));
+  });
+
+  it("leaves a picture that stands in the line before the place", () => {
+    show(`<p>と犬${PICTURE}鳥</p>`);
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toContain(`<p>と犬${PICTURE}</p><p>猫</p>`);
   });
 
   it("still replaces what is after the place", () => {

@@ -1,5 +1,5 @@
 import { state } from "./state";
-import { clearHighlight, applyHighlight } from "./highlight";
+import { applyHighlight, clearHighlight, moveTextPositions } from "./highlight";
 import { absoluteToChar, getAbsRangeBounds } from "./text";
 import {
   holdPlace,
@@ -110,7 +110,7 @@ export function setupMessageListener(): void {
         reportEndArrived();
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {
-        prependBackSlice(msg.html, msg.charCount);
+        moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
         const held = holdPlace();

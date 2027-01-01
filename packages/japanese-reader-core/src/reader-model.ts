@@ -91,26 +91,29 @@ function markupLines(html: string): { lines: TextModel["lines"]; totalChars: num
   const open: string[] = [];
   let totalChars = 0;
   let brackets = 0;
-  let isShown = false;
+  let last = "";
+  const isLastShown = () => /\S/.test(decodeHtmlEntities(last));
   readMarkup(
     html,
     (index, end) => {
       totalChars++;
-      isShown = brackets === 0 && /\S/.test(decodeHtmlEntities(html.slice(index, end)));
+      last = brackets === 0 ? html.slice(index, end) : "";
     },
     (tag, index) => {
       const name = nameOf(tag);
       const isEnd = tag.startsWith("</");
       if (name === "rp") brackets = isEnd ? Math.max(0, brackets - 1) : brackets + 1;
-      if (!VOID_TAGS.has(name) && !tag.endsWith("/>")) {
+      if (!VOID_TAGS.has(name)) {
         const at = open.map(nameOf).lastIndexOf(name);
         // A paragraph ends where the next one starts.
         if (at >= 0 && (isEnd || name === "p")) open.splice(at, 1);
         if (!isEnd) open.push(tag);
+        // It ends nothing, and no line.
+        else if (at < 0) return;
       }
-      if (!ENDS_LINE.test(tag) || !isShown || !open.every(canBeCut)) return;
-      // Of several with the same place the last, whether a slice ends or starts there.
-      if (lines[lines.length - 1]?.place === totalChars) lines.pop();
+      if (!ENDS_LINE.test(tag) || !isLastShown() || !open.every(canBeCut)) return;
+      // Of several with the same place the first, as where the page takes the text away.
+      if (lines[lines.length - 1]?.place === totalChars) return;
       lines.push({ index, place: totalChars, open: [...open] });
     },
   );

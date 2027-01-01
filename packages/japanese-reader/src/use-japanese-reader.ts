@@ -423,7 +423,6 @@ export function useJapaneseReader({
   const lastSliceIdRef = useRef(0);
   /** The slice last sent. Reports about any other are ignored; all are while this is null. */
   const sliceRef = useRef<PageSlice | null>(null);
-  /** What a book that is on the page whole shows, made once a name asks for it. */
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
@@ -1643,11 +1642,10 @@ export function useJapaneseReader({
     // Twice as far, as a place also counts what is no text, such as line breaks in markup.
     const reach = line.length + 2 * NEAR;
     const from = Math.max(0, place - reach);
-    const { text, charOffset, endChar } = sliceContent(model, from, place + reach - from);
+    const { text, charOffset } = sliceContent(model, from, place + reach - from);
     const format = formatRef.current;
     const shown = shownText(format === "html" ? text : bookTextToHtml(text, format));
-    const share = (place - charOffset) / Math.max(1, endChar - charOffset);
-    return textAround(shown, line, share * shown.length);
+    return textAround(shown, line, place - charOffset);
   }, []);
 
   const handleMessage = useCallback(

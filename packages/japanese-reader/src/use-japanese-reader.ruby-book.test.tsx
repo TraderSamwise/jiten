@@ -12,7 +12,7 @@ vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
 }));
 
-import type { ReaderBookSource } from "./backend";
+import type { ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
@@ -87,7 +87,12 @@ afterEach(cleanup);
 /** One row of the library, and the reader opened on it as often as asked. */
 function library(
   row: Partial<ReaderBookRecord> = {},
-  { settings = SETTINGS, pins = new Map<string, string>() } = {},
+  {
+    settings = SETTINGS,
+    pins = new Map<string, string>(),
+    dictDb = null as ReaderSqlDb | null,
+    onWarning = (_: string) => {},
+  } = {},
 ) {
   const book: ReaderBookRecord = {
     id: "b1",
@@ -110,6 +115,7 @@ function library(
     },
   };
   const backend = {
+    dictDb,
     furiganaPins: {
       list: async () => pins,
       set: async () => {},
@@ -128,6 +134,7 @@ function library(
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
+        onMissingCapabilityWarning: onWarning,
       }),
     );
     const posted: Posted[] = [];
@@ -402,6 +409,40 @@ describe("a book that ships its own ruby, with all furigana off", () => {
     expect(readings).toEqual(new Set(["おやゆずり"]));
     expect(pageText(html, { hidden: false })).toContain("無闇");
     expectStartOf(rawContent, html, { hidden: true });
+  });
+});
+
+describe("the dictionary is asked for no reading in a book that ships its own", () => {
+  const asked = vi.fn(async () => []);
+  const dictDb = { getAllAsync: asked, getFirstAsync: async () => null } as ReaderSqlDb;
+  const everyReading = {
+    ...SETTINGS,
+    readerCounterFurigana: true,
+    readerNameFurigana: true,
+    furiganaRuleLevels: {
+      ...SETTINGS.furiganaRuleLevels,
+      matchAnyKanji: { ...NO_LEVELS, n1: true },
+    },
+  };
+
+  test("on opening it, or as the settings change", async () => {
+    const settings = { ...everyReading };
+    const reader = await library({}, { dictDb, settings }).open();
+    settings.readerCounterFurigana = false;
+    await act(async () => reader.hook.rerender());
+    expect(reader.reloads()).toHaveLength(1);
+    expect(asked).not.toHaveBeenCalled();
+    // The control: it is asked for a book without.
+    const rawContent = "親譲りの無鉄砲で";
+    const other = library({ source: "import", rawContent }, { dictDb, settings: everyReading });
+    await other.open();
+    expect(asked).toHaveBeenCalled();
+  });
+
+  test("so nobody is told that it is missing", async () => {
+    const onWarning = vi.fn();
+    await library({}, { settings: everyReading, onWarning }).open();
+    expect(onWarning).not.toHaveBeenCalled();
   });
 });
 

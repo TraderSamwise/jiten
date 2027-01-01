@@ -357,6 +357,13 @@ describe("a place that an earlier version saved", () => {
     expect(now(text, 0, 0, 0, source)).toBe(0);
   });
 
+  test("in the middle of a line, in a text whose tags were taken for markup then", () => {
+    const text = "<ruby>犬<rt>いぬ</rt></ruby>が来た。<br />それから帰った。<br />猫";
+    const then = { charOffset: "犬が来た。それから".length, totalChars: visibleTextLength(text) };
+    const model = parseStoredBook("import", text);
+    expect(placeNow(model, "import", text, then, 5)).toBe(text.indexOf("帰"));
+  });
+
   test("at a line of only a name in brackets, which the slice of then began with", () => {
     // It counted nothing in the second line, and the page showed it.
     const text = "本文。\n《名》\n終わり。\n".repeat(20);
@@ -549,6 +556,17 @@ describe("markup is cut where the page shows nothing of it", () => {
     // A page knows by the last character that shows that it has come to the end.
     expect(cutsOf(`一<br />\n<br />\n二${ruby}<br />\n三`)).toEqual(["\n<br"]);
     expect(cutsOf("一　<br />二&nbsp;<br />三")).toEqual([]);
+    // What has no place, such as a blank line, comes with the text after it.
+    expect(cutsOf("<h3>一</h3><br /><br />二")).toEqual(["<br "]);
+  });
+
+  test("whatever a badly written page leaves open or closes twice", () => {
+    expect(cutsOf("<p>一<br />\n二<p>三<br />\n四")).toEqual(["\n二<p", "\n四"]);
+    expect(piecesOf("<p>一<br />\n二<p>三<br />\n四", 4)[1].text).toBe("<p>\n四");
+    expect(cutsOf("一</h4>続く<br />二")).toEqual(["二"]);
+    expect(piecesOf("<div />一<br />二", 1)[1].text).toBe("<div />二");
+    // Nothing is behind it, so it is no piece.
+    expect(cutsOf("一<br />二<br /><br />")).toEqual(["二<br"]);
   });
 
   test("and never within a line, however long it is", () => {
