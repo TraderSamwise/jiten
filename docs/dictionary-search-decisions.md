@@ -631,6 +631,16 @@ being typed or misspelled, so it depends on what was found for the whole text:
   goes on in kana: 動か is the beginning of 動かす, and not 動 and a particle.
 - **Only longer entries, in kana alone:** no first word.
 
+If the text begins with a name that is no word, the page shows that name with its reading, as a search in the mode
+"names" does, below the same line: "No entry for the whole text. Results for 田中:". `findFirstWord()` had that
+name from the reader and dropped it, as it has no entries, so 田中さんが来た。 and 井上一郎は東京へ行った。 found
+nothing at all. Two rules go with it:
+
+- **What follows must allow a name.** That is a title, a particle or です, or for names of two letters or more
+  anything but hiragana. 追込た and 押て are verbs gone wrong, though 追込 and 押 are names.
+- **A person whom the names have in full comes before a first word of one letter,** as 曹操 before 曹 and 三島由紀夫
+  before 三. But not a name that ends in a number: 床一 is somebody, but not in 床一面に.
+
 If the reader reads the whole text as one word, as 行きはじめる for 行き始める, its entries are shown without
 that line. With the small dictionary the page also says that only common words are there, as it does below
 "No results found": 鰯雲 is not in it, and then shows 鰯.
@@ -671,6 +681,12 @@ Typing the 2,169 beginnings of words with a level that have kanji and end in kan
 show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
 looking for a verb or adjective that goes on in kana it was 262 and 21.
 
+Names, with dictionary 33: of 12,750 sentences of Tatoeba that begin with a kanji 81 show a name, and found nothing
+before. 80 begin with that name, and one with 明日: the reader takes 明日雪 as a name in 明日雪が降る. The person in full replaces a letter in 2 of 67,911 that begin with two kanji or
+more, 三島由紀夫 and 項羽, both rightly. No query of the sweep in Japanese shows a name, nor do 8,505 texts in
+kana. Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five
+for 跨がる such as 跨がた. Without the rule on what follows it was 402.
+
 ### Time
 
 Only a text without an entry of its own takes longer, by the one lookup: on a busy desktop 5 to 100 ms, and up
@@ -679,7 +695,10 @@ to 190 for a whole sentence. Nothing was measured on a phone.
 ### Not mended
 
 - **A sentence shows its first word alone.** 私は毎日日本語を勉強します gives 私.
-- **Names.** 田中さんは学生です finds nothing, as the names are searched in their own mode.
+- **A name alone,** as 田中, 織田信長 or 曹操: what is typed may be the beginning of a word, and the names have a
+  mode of their own. So 曹操 alone shows 曹.
+- **A name that the reader takes for a word:** たなかさんは shows 棚, ジョンは 煎 and トムが 富む.
+- **Names before the larger file with them is there:** without it the page stays empty as before.
 - **A list number before the text,** as in "1. 猫が好き".
 - **A particle that is also okurigana:** 手が shows only 手がかり, 手がける and the like, 花は only 花恥ずかしい and a
   proverb. Of 28,670 texts of a word of N5 to N3 and a particle 94 lose the word by it, among them 目が, 人が and 雨も.

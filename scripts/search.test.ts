@@ -1002,6 +1002,35 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
 
   describe("A text with no entry of its own", () => {
     test.each([
+      ["田中さんが来た。", "田中", "たなか"],
+      ["田中一人が来た。", "田中", "たなか"],
+      ["井上一郎は東京へ行った。", "井上", "いのうえ"],
+      ["鈴木や佐藤が来た", "鈴木", "すずき"],
+      ["健は学生だ", "健", "けん"],
+      ["マイケルです", "マイケル", "マイケル"],
+      // The reader takes 曹 and 三 as words.
+      ["曹操三人が来た。", "曹操", "そうそう"],
+      ["三島由紀夫の本", "三島由紀夫", "みしまゆきお"],
+    ])("%s finds the name it begins with", async (query, firstWord, kana) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results).toMatchObject({ firstWord, firstName: { kana }, japanese: [] });
+    });
+
+    // A word, a name alone, and verbs that are not finished or misspelled.
+    test.each([
+      "森さんは医者だ",
+      "床一面に水が流れていた",
+      "田中",
+      "曹操",
+      "追込た",
+      "押て",
+      "押って",
+      "殖や",
+    ])("%s finds no name", async (query) => {
+      expect((await search(db, query, 50, extDb)).firstName).toBeUndefined();
+    });
+
+    test.each([
       ["東京に行く", "東京", "東京"],
       ["「昨日、雨が降った」", "昨日", "昨日"],
       ["静かな", "静か", "静か"],
