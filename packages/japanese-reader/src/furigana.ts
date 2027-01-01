@@ -55,6 +55,7 @@ import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import { readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { isNoOlderForm, isOlderForm } from "./old-okurigana";
@@ -315,6 +316,8 @@ export interface NameMatch {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq: number | null;
+  /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
+  isPlace?: boolean;
 }
 
 export interface ResolveFuriganaBatchOptions {
@@ -716,6 +719,14 @@ async function batchLookupNames(
     }
   }
 
+  const spelledSo = [...result].map(([surface, matches]) => {
+    const own = matches.filter(({ kanjiForm }) => kanjiForm === surface);
+    return [surface, own.map((match) => ({ ...match, kana: match.kanaForm }))] as const;
+  });
+  for (const [surface, reading] of await readingsOfPlaces(extDb, new Map(spelledSo)))
+    for (const match of result.get(surface) ?? [])
+      if (match.kanjiForm === surface && match.kanaForm === reading) match.isPlace = true;
+
   return result;
 }
 
@@ -830,6 +841,8 @@ export function isExactRareForm(
  * between different spellings is left to the score exactly as before.
  */
 export function pickBestNameMatch(surface: string, matches: NameMatch[]): NameMatch | null {
+  const place = matches.find(({ isPlace }) => isPlace);
+  if (place) return place;
   let best: NameMatch | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const match of matches) {

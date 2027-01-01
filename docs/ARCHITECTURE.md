@@ -483,6 +483,8 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `importArticle()` opens the copy already here if the address and text are the same. It stores the whole address of the picture, which a page can give without the site
 - Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books. Only saved ones sync
 - The library has its Books/Articles switch on iOS, where articles are shared, and on any other platform once a sync has brought one
+- The address of an article is kept, and opened with "Open", only if it is `http` or `https` (`webAddress()` in `lib/web-address.ts`). The same goes for its picture
+- On iOS, which has the share extension, an article is stored at once. On the website and on Android `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
 - `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text. Of 58 other pages it asked about one, a dictionary's page saying that it has no such entry; but only 12 of the 58 were that short, so how often it asks about a short article is not known. Three of the 4 missed pages do say what they are in `<title>`: two of them share another title (`og:title`), and one is in French. Those two, and the password field that all 4 have, are visible only to the script in the page, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
 - expo-router keeps `import-article` open and only changes its parameters if another article is shared meanwhile, so the screen starts afresh for each link. One that still waits for an answer or a write finishes without navigating
 
@@ -590,7 +592,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
 
-**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry.
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -916,7 +918,7 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
 
-- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use. The referrer is the origin alone, also for our own server, since the address of a page can have [the words of a search](#how-its-solved).
 - Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
 
 What the content policy allows, and for what:
@@ -976,7 +978,7 @@ The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA`
 
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, corrected readings, summaries of practice sessions, mixed-up words, course progress, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 
@@ -993,7 +995,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 ### Authentication (`lib/auth.tsx`)
 
-Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
+Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
@@ -1049,17 +1051,18 @@ The server alone names the database: `user-` and the first 128 bits of the SHA-2
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                      |
-| ---------------------- | ------------------------------------------------------------ |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
-| `TURSO_ORG`            | Turso organization slug                                      |
-| `TURSO_GROUP`          | Database group name (cluster)                                |
-| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
+| Variable               | Purpose                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                    |
+| `TURSO_ORG`            | Turso organization slug                                                                                                                                                                                                                                         |
+| `TURSO_GROUP`          | Database group name (cluster)                                                                                                                                                                                                                                   |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                    |
+| `CLERK_JWT_KEY`        | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                     |
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. The token lasts a day. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. Clerk gives the session token of whoever is signed in at that moment, so its `sub` has to be the account that the access is for, before the request and once more before the answer is stored. `getToken()` of `useAuth()` gives no token of another account either, and `accountDeletion()` does not go on with one. The token lasts a day. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
 `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
@@ -1625,10 +1628,13 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
 | Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 100/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
 
-A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
+A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
+each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
@@ -1830,13 +1836,15 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
 | `localhost:3001/proxy/aozora/*`      | `https://www.aozora.gr.jp/*`  |
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
+
+Each site has a rule for the addresses that the app asks for (`SITES` in `server/routes/proxy.ts`): the list of all books and their pages, the search with its own parameters, and, in development alone, novels and chapters. Any other is asked of nobody and gets a 404, or a 403 for a novel in production, and a redirect is followed only to an address that has such a rule. An address that the app begins to use needs a rule there.
 
 In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
 

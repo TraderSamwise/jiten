@@ -65,6 +65,7 @@ import { readingOfHou } from "./hou-or-kata";
 import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
+import { SPELLED_LIKE_PLACE } from "./place-names";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
@@ -322,6 +323,13 @@ function asWordLookupResult(result: LookupResult): LookupResult {
 
 function asNameLookupResult(result: LookupResult): LookupResult {
   return { ...result, lookupKind: "name" };
+}
+
+function asNoPlace(result: LookupResult): LookupResult {
+  return {
+    ...result,
+    nameMatches: result.nameMatches?.map((name) => ({ ...name, isPlace: false })),
+  };
 }
 
 function normalizeDigitsToKanji(text: string): string {
@@ -1907,7 +1915,11 @@ function chooseAutoLookupVariants(
     (nameConfidence >= nameOnlyConfidence ||
       (!cutsAWord &&
         nameSpellingIsSurface(bestName) &&
-        nameMayOverrideShorterWord(bestName.matchedText, bestName.nameMatches?.[0]?.freq)))
+        nameMayOverrideShorterWord(
+          bestName.matchedText,
+          bestName.nameMatches?.[0]?.freq,
+          bestName.nameMatches?.[0]?.isPlace,
+        )))
   ) {
     return taggedNames;
   }
@@ -3836,7 +3848,17 @@ async function autoTapOnce(
     (await spanCutsAWord(text, topName.matchStart, topName.matchedText.length, (words) =>
       lookupExactJapaneseMany(dictDb, words),
     ));
-  const asScored = chooseAutoLookupResults(wordResults, nameResults, cutsAWord);
+  // 薬院 is a station, and no place in 施薬院. But 昨日 and 来月 stand alone in front of 新宿.
+  const front = text.slice(0, topName?.matchStart ?? 0);
+  const isCutFromNoun =
+    !!topName?.nameMatches?.[0]?.isPlace &&
+    isKanjiChar(front.slice(-1)) &&
+    (await frontOnPage(front, topName.matchedText[0], dictDb)) !== "adverb";
+  const asScored = chooseAutoLookupResults(
+    wordResults,
+    isCutFromNoun ? nameResults.map(asNoPlace) : nameResults,
+    cutsAWord,
+  );
   const givesWay =
     asScored[0]?.lookupKind === "name" &&
     wordResults.length > 0 &&
@@ -3890,6 +3912,22 @@ export async function autoSelectionLookup(
 
   if (!extDb) {
     return wordResults.map(asWordLookupResult);
+  }
+
+  // A drag over exactly 新宿 or 諸葛亮 says where the name ends, if no word is so long or goes on in kana, 明日|来る.
+  const dragged = text.trim();
+  const isOfWords = wordResults.some(
+    ({ matchedText }) =>
+      matchedText.length >= dragged.length ||
+      (/[ぁ-ゖ]$/.test(matchedText) && !dragged.includes(matchedText)),
+  );
+  if (SPELLED_LIKE_PLACE.test(dragged) && !isOfWords) {
+    const [name] = await nameLookup(dragged, extDb);
+    const listed = name?.matchedText === dragged ? name.nameMatches?.[0] : undefined;
+    // 家の前 is a name too, and 自由が丘 a place.
+    const mayBeName = listed?.isPlace || !/[のが]/.test(dragged);
+    if (listed && mayBeName && nameMayOverrideShorterWord(dragged, listed.freq, listed.isPlace))
+      return [name, ...wordResults.map(asWordLookupResult)];
   }
 
   const uniqueTexts = [...new Set(wordResults.map((result) => result.matchedText))];

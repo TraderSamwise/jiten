@@ -17,6 +17,7 @@ import { wrapUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
 import { cloudFor } from "./local-cloud";
 import { likeOpSqlite } from "./native-user-db";
+import { sessionTokenOf } from "./session-token";
 import { createMigratedDb, createTestDb } from "./test-db";
 
 /** For how long the sheet of an auth page is still on its way out. */
@@ -68,7 +69,13 @@ vi.mock("@clerk/clerk-expo", () => {
       };
       const isLoaded = useSyncExternalStore(h.subscribe, () => h.isLoaded);
       const known = isLoaded ? userId : undefined;
-      return { isLoaded, isSignedIn: !!known, userId: known, signOut, getToken: async () => "t" };
+      return {
+        isLoaded,
+        isSignedIn: !!known,
+        userId: known,
+        signOut,
+        getToken: async () => h.user && sessionTokenOf(h.user),
+      };
     },
     useUser: () => ({ user: null }),
     useClerk: () => ({ client: { id: "client" }, addListener: () => () => {} }),
