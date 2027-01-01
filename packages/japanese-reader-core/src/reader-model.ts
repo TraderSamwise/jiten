@@ -259,7 +259,14 @@ function lastLine({ lines }: TextModel, isBefore: (line: TextModel["lines"][0]) 
 }
 
 /** The line of a book that was read last. A cut looks at one several times, and it can be the book. */
-const lastRead = new WeakMap<TextModel, { index: number; pieces: Piece[] }>();
+const lastRead = new WeakMap<TextModel, LineRead>();
+
+interface LineRead {
+  index: number;
+  pieces: Piece[];
+  /** Where it is cut into parts of up to `longest`. */
+  cuts?: { longest: number; places: number[] };
+}
 
 function readLineAt(model: TextModel, index: number): Piece[] {
   const known = lastRead.get(model);
@@ -329,8 +336,8 @@ function afterNotes(pieces: Piece[], i: number): number {
   return pieces[i]?.start ?? pieces[pieces.length - 1].end;
 }
 
-/** A longer paragraph is loaded in parts, of whole sentences if none is longer still. */
-const LONGEST_WHOLE = 1000;
+/** A longer paragraph is loaded in parts of up to this length. */
+const LONGEST_WHOLE = 3000;
 
 /** Where a sentence may end, with the brackets that close there. */
 const STOPS = /[。！？!?」』）)】〉》”〟]+/g;
@@ -340,34 +347,70 @@ function endsSentence(stop: string, next: string | undefined): boolean {
   return /[。！？!?]$/.test(stop) || (/[」』]$/.test(stop) && (next === "「" || next === "『"));
 }
 
-/**
- * The paragraph or else the sentence that a cut at `at` would break. The page gives each
- * side a line of its own, and looks up readings and words in each on its own.
- */
-function textBrokenByCut(
-  line: string,
-  pieces: Piece[],
-  at: number,
-  longest: number,
-): [number, number] | null {
-  if (at <= 0 || at >= line.length) return null;
-  if (shownBetween(pieces, 0, line.length) <= longest) return [0, line.length];
-  let from = 0;
-  let to = line.length;
-  search: for (const [i, piece] of pieces.entries()) {
-    if (piece.word) continue;
-    for (const { 0: stop, index } of piece.text.matchAll(STOPS)) {
-      const stopEnd = piece.start + index + stop.length;
-      if (!endsSentence(stop, line[stopEnd])) continue;
-      const end = stopEnd === piece.end ? afterNotes(pieces, i + 1) : stopEnd;
-      if (end >= at) {
-        to = end;
-        break search;
+/** How much of a line is shown up to the end of each of its sentences. */
+function sentenceEnds(line: string, pieces: Piece[]): number[] {
+  const ends: number[] = [];
+  let before = 0;
+  for (const { start, text, word } of pieces) {
+    if (!word)
+      for (const { 0: stop, index } of text.matchAll(STOPS)) {
+        const end = index + stop.length;
+        if (endsSentence(stop, line[start + end])) ends.push(before + end);
       }
-      from = end;
-    }
+    before += text.length;
   }
-  return at < to && shownBetween(pieces, from, to) <= longest ? [from, to] : null;
+  return ends;
+}
+
+/** The place nearest to `at` where no word with a reading and no character is cut in two. */
+function besideWord(pieces: Piece[], shown: string, at: number, after: number): number {
+  let before = 0;
+  for (const { start, end, text } of pieces) {
+    const next = before + text.length;
+    if (at < next) {
+      if (text.length !== end - start && before < at) return before > after ? before : next;
+      break;
+    }
+    before = next;
+  }
+  if (!isInsidePair(shown, at)) return at;
+  return at - 1 > after ? at - 1 : at + 1;
+}
+
+/**
+ * Where the parts of a paragraph start and end, by how much of it is shown before. The page gives each
+ * part a line of its own, and looks up readings and words in each on its own. So they are as long as
+ * can be, and the same wherever a book is opened: counted from the start of the paragraph.
+ */
+function partsOf(line: string, pieces: Piece[], longest: number): number[] {
+  const shown = textOf(pieces);
+  const cuts = [0];
+  if (shown.length <= longest) return [...cuts, shown.length];
+  // A blank part would be left out of the page.
+  const textEnd = shown.trimEnd().length;
+  const text = /\S/g;
+  const ends = sentenceEnds(line, pieces);
+  let i = 0;
+  for (let from = 0; shown.length - from > longest; from = cuts[cuts.length - 1]) {
+    text.lastIndex = from;
+    const first = text.exec(shown)?.index ?? shown.length;
+    let to = 0;
+    for (; i < ends.length && ends[i] <= from + longest; i++)
+      if (ends[i] > first && ends[i] < textEnd) to = ends[i];
+    // A sentence that is longer still.
+    if (to === 0) to = besideWord(pieces, shown, Math.max(from + longest, first + 1), first);
+    if (to >= textEnd) break;
+    cuts.push(to);
+  }
+  return [...cuts, shown.length];
+}
+
+function cutsAt(model: TextModel, index: number, line: string, longest: number): number[] {
+  const pieces = readLineAt(model, index);
+  const read = lastRead.get(model)!;
+  if (read.cuts?.longest !== longest)
+    read.cuts = { longest, places: partsOf(line, pieces, longest) };
+  return read.cuts.places;
 }
 
 /**
@@ -423,17 +466,38 @@ function cutAt(
   }
   // A blank line is left out of the page, so neither side of a cut may be one.
   const isBlank = (part: string) => part !== "" && part.trim() === "";
-  const broken =
-    isBlank(line.slice(0, at)) || isBlank(line.slice(at))
-      ? [0, line.length]
-      : textBrokenByCut(line, pieces, at, longest);
-  if (broken) {
-    const from = place - shownBetween(pieces, broken[0], at);
-    const to = place + shownBetween(pieces, at, broken[1]);
-    if (edge === "end" ? to > place : from < place) return moveTo(from, to);
-    return { index: lineStart + broken[edge === "end" ? 1 : 0], place };
-  }
+  const before = shownBetween(pieces, 0, at);
+  let cuts = [0, before, shownBetween(pieces, 0, line.length)];
+  if (longest > 0) cuts = cutsAt(model, lineStart, line, longest);
+  else if (isBlank(line.slice(0, at)) || isBlank(line.slice(at))) cuts = [0, cuts[2]];
+  const next = cuts.findIndex((cut) => cut >= before);
+  if (cuts[next] > before)
+    return moveTo(place - before + cuts[next - 1], place - before + cuts[next]);
   return { index: lineStart + at, place };
+}
+
+/**
+ * The text between two cuts. Each part of a long paragraph is a line of its own, as it is where the
+ * parts are loaded one by one.
+ */
+function textBetween(
+  model: TextModel,
+  start: TextModel["lines"][0],
+  end: TextModel["lines"][0],
+  longest: number,
+): string {
+  const { rawText, format } = model;
+  if (format === "html" || longest === 0) return rawText.slice(start.index, end.index);
+  let text = "";
+  for (let from = start; from.index < end.index; ) {
+    const next = cutAt(model, from.place + 1, "end", longest);
+    const to = next.place < end.place ? next : end;
+    text += rawText.slice(from.index, to.index);
+    const isInLine = to !== end && !text.endsWith("\n") && rawText[to.index] !== "\n";
+    if (isInLine) text += "\n";
+    from = to;
+  }
+  return text;
 }
 
 /** A block that goes on. Only its first line was indented by itself. */
@@ -460,7 +524,7 @@ export function sliceContent(
   const start = cutAt(model, startVisibleChar, "start", longest);
   const end = cutAt(model, startVisibleChar + charBudget, "end", longest);
   return {
-    text: opened(start.open) + model.rawText.slice(start.index, end.index) + closed(end.open),
+    text: opened(start.open) + textBetween(model, start, end, longest) + closed(end.open),
     charOffset: start.place,
     endChar: end.place,
   };

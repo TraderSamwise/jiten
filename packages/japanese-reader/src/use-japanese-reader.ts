@@ -226,8 +226,6 @@ interface PageSlice {
   endChar: number;
   /** Each as it was rendered, by where it starts in the book. */
   pieces: { startChar: number; html: string }[];
-  /** Where those began that the page has let go of. */
-  goneStarts: number[];
   hasFurigana: boolean;
   /** From asking for the content before this slice until the page has it. */
   backPrefetching: boolean;
@@ -1158,7 +1156,6 @@ export function useJapaneseReader({
     }: Pick<PageSlice, "startChar" | "endChar" | "hasFurigana"> & { html: string }): PageSlice => ({
       ...content,
       pieces: [{ startChar: content.startChar, html }],
-      goneStarts: [],
       id: ++lastSliceIdRef.current,
       backPrefetching: false,
       nextPrefetching: false,
@@ -1971,51 +1968,34 @@ export function useJapaneseReader({
             const cpp = calcCharsPerPage(screen.width, screen.height, fontSizeRef.current, hasFuri);
             const from = Math.max(0, slice.startChar - cpp * 10);
             const end = slice.startChar;
-            // The pieces that were there before, or a long paragraph would be broken in other
-            // places, and the pages that come again would not be those that were read.
-            const { goneStarts } = slice;
-            const isFarEnough = goneStarts.filter((start) => start <= from).length;
-            const kept = Math.max(0, isFarEnough - 1);
-            const starts =
-              goneStarts.length > 0
-                ? goneStarts.slice(kept)
-                : [sliceContent(model, from, end - from).charOffset];
-            const pieces: PageSlice["pieces"] = [];
-            try {
-              for (const [i, startChar] of starts.entries()) {
-                const { text } = sliceContent(model, startChar, (starts[i + 1] ?? end) - startChar);
-                const html = await renderSliceHtml({
-                  sliceText: text,
-                  startChar,
-                  charCount: text.length,
-                  format: formatRef.current,
-                  hasFuri,
-                  sourceDefault: sourceFuriganaEnabledRef.current,
-                  ruleLevels: furiganaRuleLevelsRef.current,
-                  includeCounters: readerCounterFuriganaRef.current,
-                  includeNames: readerNameFuriganaRef.current,
-                });
-                pieces.push({ startChar, html });
-              }
-            } catch (error) {
+            const { text, charOffset: startChar } = sliceContent(model, from, end - from);
+            const html = await renderSliceHtml({
+              sliceText: text,
+              startChar,
+              charCount: text.length,
+              format: formatRef.current,
+              hasFuri,
+              sourceDefault: sourceFuriganaEnabledRef.current,
+              ruleLevels: furiganaRuleLevelsRef.current,
+              includeCounters: readerCounterFuriganaRef.current,
+              includeNames: readerNameFuriganaRef.current,
+            }).catch((error) => {
               slice.backPrefetching = false;
               throw error;
-            }
+            });
             // The page may have let go meanwhile of what this goes before.
-            if (outdated() || slice.startChar !== end || starts[0] >= end) {
+            if (outdated() || slice.startChar !== end || startChar >= end) {
               slice.backPrefetching = false;
               return;
             }
-            slice.goneStarts = goneStarts.slice(0, kept);
-            slice.pieces = [...pieces, ...slice.pieces];
-            slice.startChar = starts[0];
+            slice.pieces.unshift({ startChar, html });
+            slice.startChar = startChar;
             readerViewRef.current?.postMessage(
               JSON.stringify({
                 type: "setPrevContent",
-                html: pieces.map(({ html }) => html).join(""),
-                charCount: end - starts[0],
+                html,
+                charCount: end - startChar,
                 endChar: end,
-                pieceStarts: starts,
               }),
             );
             void syncBookmarkHighlights();
@@ -2026,10 +2006,7 @@ export function useJapaneseReader({
         } else if (msg.type === "frontLetGo") {
           const slice = sliceRef.current;
           if (!slice || msg.sliceId !== slice.id) return;
-          const isGone = ({ startChar }: { startChar: number }) => startChar < msg.startChar;
-          const gone = slice.pieces.filter(isGone).map(({ startChar }) => startChar);
-          slice.goneStarts = [...slice.goneStarts, ...gone];
-          slice.pieces = slice.pieces.filter((piece) => !isGone(piece));
+          slice.pieces = slice.pieces.filter(({ startChar }) => startChar >= msg.startChar);
           slice.startChar = msg.startChar;
         } else if (msg.type === "pastEnd") {
           if (msg.sliceId !== sliceRef.current?.id || reloadRef.current?.jumpTo != null) return;

@@ -20,7 +20,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
 import { tellNotSaved } from "@/lib/not-saved";
-import { decodeText, isNoText } from "@/lib/decode-text";
+import { decodeFile, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
@@ -157,12 +157,21 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      const content = webPageFileToText(decodeText(await readPickedFile(asset.uri)));
+      const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
+      const content = webPageFileToText(text);
       if (!content.trim()) throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
+
+      if (isGuess && isUnusual(content, unreadable)) {
+        const isRight = await confirm(
+          "Can you read this?",
+          `The file has this text:\n\n${unusualPart(content, unreadable)}\n\nIf these are the wrong letters, cancel, save the file as UTF-8 and import it again.`,
+        );
+        if (!isRight) return;
+      }
 
       const id = await addImported(
         userDb,

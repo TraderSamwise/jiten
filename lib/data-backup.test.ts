@@ -315,7 +315,8 @@ describe("backup across a schema change", () => {
     } as never);
     expect(failed).not.toContain("books");
     expect(tables.books).toEqual([{ id: "b", title: "Botchan", raw_content: "親譲り" }]);
-    expect(queries.filter((sql) => /raw_content/.test(sql))).toEqual([]);
+    const ofTexts = queries.filter((sql) => /raw_content/.test(sql));
+    expect(ofTexts).toEqual([expect.stringContaining("WHERE id = ?")]);
   });
 });
 
