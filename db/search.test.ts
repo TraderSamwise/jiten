@@ -496,6 +496,7 @@ describe("searchDictionary on conjugated words", () => {
       ["kuki", "空気", "くうき"],
       ["shimbun", "新聞", "しんぶん"],
       ["honya", "本屋", "ほんや"],
+      ["renai", "恋愛", "れんあい"],
       ["byoin", "病院", "びょういん"],
       ["tuzuki", "続き", "つづき"],
       ["onna no ko", "女の子", "おんなのこ"],
@@ -568,9 +569,31 @@ describe("searchDictionary on conjugated words", () => {
     test("a loanword does not come before a rare word with just that reading", async () => {
       add(word("清水", "しみず", "spring water"), word("シミーズ", "シミーズ", "chemise"));
       rare("清水");
-      expect(await first("shimizu")).toBe("清水");
+      expect((await searchDictionary(db, "shimizu")).japanese.map(headword)).toEqual([
+        "清水",
+        "シミーズ",
+      ]);
       raw.prepare("DELETE FROM kana WHERE text = 'しみず'").run();
       expect(await first("shimizu")).toBe("シミーズ");
+    });
+
+    test("a loanword does not come before a verb in the form that is typed", async () => {
+      add(word("買う", "かう", "to buy", "v5u"), word("カッター", "カッター", "cutter"));
+      expect(await first("katta")).toBe("買う");
+      rare("買う");
+      expect(await first("katta")).toBe("カッター");
+    });
+
+    test("the particle e is read as it is written, へ", async () => {
+      add(word("外へ出る", "そとへでる", "to go out", "v1"));
+      expect(await first("soto e deru")).toBe("外へ出る");
+    });
+
+    test("several words are read as one from 7 letters on", async () => {
+      const example = word("例", "れい", "both ki no ko and aki no ki");
+      add(example, word("茸", "きのこ", "x"), word("秋の木", "あきのき", "x"));
+      expect(await first("ki no ko")).toBe("例");
+      expect(await first("aki no ki")).toBe("秋の木");
     });
 
     test.each([true, false])(

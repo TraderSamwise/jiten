@@ -1009,6 +1009,9 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["onna no ko", "女の子"],
       ["ki o tsukete", "気を付けて"],
       ["moshi moshi", "もしもし"],
+      ["renai", "恋愛"],
+      ["katta", "買う"],
+      ["deta", "出る"],
       ["nonde", "飲む"],
       ["ikimasho", "行く"],
     ])("'%s' → %s first", async (query, word) => {

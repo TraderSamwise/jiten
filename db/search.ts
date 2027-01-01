@@ -626,13 +626,13 @@ const LONG_VOWELS: Record<string, string[]> = {
 const MAX_LOOSE_LENGTH = 30;
 
 /**
- * What okii, gakko, shimbun and honya stand for: ookii, gakkou, shinbun and hon'ya. Up to two long
+ * What okii, gakko, shimbun and renai stand for: ookii, gakkou, shinbun and ren'ai. Up to two long
  * vowels, as in toukyou, which is enough for 1,689 of the 1,694 words of N5 to N3 that have any.
  */
 function fullSpellings(romaji: string): string[] {
   if (romaji.length < 3 || romaji.length > MAX_LOOSE_LENGTH) return [];
   const plain = romaji.replace(/m(?=[bmp])/g, "n");
-  const spellings = new Set([plain, plain.replace(/n(?=y)/g, "n'")]);
+  const spellings = new Set([plain, plain.replace(/n(?=[yaiueo])/g, "n'")]);
   for (let round = 0; round < 2; round++) {
     for (const spelling of [...spellings]) {
       for (const { 0: vowel, index } of spelling.matchAll(
@@ -669,15 +669,13 @@ const canBeRomaji = (text: string) =>
 
 /**
  * Common words whose reading is `romaji` as learners write it. Rare ones only as they are spelled.
- * No シミーズ for "shimizu" if `isRead`, which says that some word, 清水, is read just so.
  */
 async function searchLooseRomaji(
   db: SQLite.SQLiteDatabase,
   romaji: string,
   isEnglish: boolean,
-  isRead: boolean,
   list?: Set<number>,
-): Promise<ScoredEntry[]> {
+): Promise<(ScoredEntry & { isLoanword: boolean })[]> {
   const joined = toRomaji(toHiragana(withoutSpaces(romaji)));
   const rows = await db.getAllAsync<{
     entry_id: number;
@@ -692,9 +690,12 @@ async function searchLooseRomaji(
   );
   return rows
     .filter((r) => r.frequency >= COMMON || (r.romaji === joined && !isEnglish))
-    .filter((r) => !isRead || r.romaji === joined || !r.text.includes("ー"))
     .filter((r) => !list || list.has(r.entry_id))
-    .map((r) => ({ entryId: r.entry_id, score: ROMAJI_SCORES[0] + r.frequency }));
+    .map((r) => ({
+      entryId: r.entry_id,
+      score: ROMAJI_SCORES[0] + r.frequency,
+      isLoanword: r.romaji !== joined && r.text.includes("ー"),
+    }));
 }
 
 /** Lifts common dictionary forms above the beginnings, and leaves them below the whole matches. */
@@ -1372,17 +1373,24 @@ async function collectMatches(
   // "a kimono" stands in meanings. Of "ki o tsukete" only "ki" does, which makes no English of it.
   const isEnglish = english.some((match) => match.matchedGloss !== undefined);
   const isLoose = !isFound && (english.length === 0 || canBeRomaji(text));
-  const isRead = romaji.some((match) => match.score >= ROMAJI_SCORES[0]);
-  const respelled = isLoose ? await searchLooseRomaji(db, text, isEnglish, isRead, list) : [];
-  const readAsJapanese =
+  const respelled = isLoose ? await searchLooseRomaji(db, text, isEnglish, list) : [];
+  const beginnings = ROMAJI_SCORES[english.length > 0 ? 1 : 2];
+  const forms =
     !isLoose && english.length > 0
       ? []
-      : await addDictionaryForms(
-          db,
-          kanaOfRomaji(withoutSpaces(text)),
-          respelled,
-          ROMAJI_SCORES[english.length > 0 ? 1 : 2],
-        );
+      : await addDictionaryForms(db, kanaOfRomaji(withoutSpaces(text)), [], beginnings);
+  // シミーズ comes behind 清水 for "shimizu", and カッター behind 買う for "katta". Rare verbs do not
+  // count: エッセイ is before 謁す for "esse".
+  const asTyped = Math.max(
+    ...romaji.filter((match) => match.score >= ROMAJI_SCORES[0]).map((match) => match.score),
+    ...forms.map((match) => match.score).filter((s) => s >= beginnings + DICTIONARY_FORM_LIFT / 2),
+  );
+  const readAsJapanese = [
+    ...respelled.map(({ isLoanword, ...match }) =>
+      isLoanword && asTyped > 0 ? { ...match, score: Math.min(match.score, asTyped - 1) } : match,
+    ),
+    ...forms,
+  ];
   // An English word keeps its place, however rare: soda before そうだ.
   const above = Math.max(...readAsJapanese.map((match) => match.score));
   const shift = Math.max(0, above + 1 - Math.min(...meant.map((match) => match.score)));

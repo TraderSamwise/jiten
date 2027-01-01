@@ -710,7 +710,8 @@ in English.
 - **Without its spaces,** with the particles "wa", "o" and "e" as they are written: "ki o tsukete" きをつけて.
 - **With long vowels,** up to two of them: "okii" おおきい, "kyodai" きょうだい. That is enough for 1,689 of the 1,694
   words of N5 to N3 that have any.
-- **With n for m** before b, m and p, and with ん before y: "shimbun" しんぶん, "honya" ほんや.
+- **With n for m** before b, m and p, and with ん before y and vowels: "shimbun" しんぶん, "honya" ほんや,
+  "renai" れんあい.
 - **"sho" at the end of a form** as しょう: "ikimasho" 行く.
 
 What works stays as it is, by these rules:
@@ -723,7 +724,9 @@ What works stays as it is, by these rules:
   "lai", and that 愛.
 - Another spelling finds common words alone. A rare one is found only if nothing but the spaces differ, and
   only if no English meaning contains the text: "a kimono" is not 秋物.
-- A loanword is not found by another spelling if some word is read just as typed: "shimizu" is 清水 and not シミーズ.
+- A loanword found by another spelling comes behind a word that is read just as typed, and behind a common verb or
+  adjective in the form that is typed: "shimizu" is 清水 before シミーズ, "katta" 買う before カッター. A rare verb
+  does not count: "esse" is エッセイ before 謁す.
 - An English word comes first, however rare it is.
 
 ### Results
@@ -740,9 +743,20 @@ give the same:
 26 queries find their word, or find it earlier, none loses a place, and no query of another kind changes. 24 of them
 now have it first, which 20 did not find before: 女の子, 病院, もしもし, 気を付けて.
 
-Three lists show what else moves, with dictionary 33. The first word changes for
+Four lists are made from the dictionary, here 33: words of N5 to N3 with a long vowel or with ん before a vowel
+or y, common loanwords, all written without the long vowels and the apostrophe, and forms of verbs and adjectives.
+The word is first, and within the first five, for so many of them:
 
-- 224 of 12,726 English words in the meanings that can be read as kana. Most are Japanese words written without
+| List            | Queries | First, before | First, after | Five, before | Five, after |
+| --------------- | ------- | ------------- | ------------ | ------------ | ----------- |
+| Long vowels     | 1,716   | 296           | 1,233        | 518          | 1,429       |
+| ん before those | 92      | 0             | 70           | 0            | 79          |
+| Loanwords       | 2,152   | 607           | 1,745        | 689          | 1,936       |
+| Forms           | 5,114   | 4,422         | 4,478        | 4,975        | 5,077       |
+
+Three more lists show what else moves, with dictionary 33. The first word changes for
+
+- 225 of 12,726 English words in the meanings that can be read as kana. Most are Japanese words written without
   their long vowels, as they stand in the meanings: "sangyo" was 産近甲龍 and is 産業.
 - 62 of 2,618 beginnings of romaji words: "kankyo" was 官許 and is 環境.
 - 1 of 3,817 English phrases: "or image", now 折り曲げる.
@@ -757,12 +771,15 @@ differ by. Nothing was measured on a phone.
 | All     | 14.7, 74.6 | 12.6, 63.9 | 14.3, 75.0 | 12.7, 62.7 |
 | Romaji  | 1.9, 16.0  | 1.8, 13.8  | 2.0, 14.3  | 2.1, 17.3  |
 
+For 1,134 queries of the four lists the median is 1.0 ms before and after, and the 95th percentile 5 ms.
+
 "ki o tsukete" takes 0.1 s, before as now, nearly all of it in the English search.
 
 ### Accepted losses
 
 - **A rare word behind a common one** that is read with a long vowel: "roka" is 廊下 before 濾過, "sansho" 参照 before
-  山椒, "yusen" 優先 before 湯煎. The rare one stays on the page.
+  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page.
+- **A loanword behind a common verb:** "deta" is 出る before データ, "nizu" 似る before ニーズ.
 - **A name that is also a form of a verb:** "matsushita" begins with 待つ, where companies of that name stood, and
   "nagase" with 流す.
 - **The beginning of a word,** if it is a word or a form itself: "monda" is 揉む until the i of "mondai" is typed.
@@ -774,6 +791,7 @@ differ by. Nothing was measured on a phone.
 - "chotto matte" has no entry of its own.
 - "matte" has 待つ only after twenty words that have "matte" in a meaning.
 - "domo" begins with ども, which is common, so どうも is not looked for.
+- "moshi-moshi" with a hyphen, and "tabete kudasai", a form with a word behind it.
 - "okasan" has お母さん third, and "ikitai" 行く second.
 
 ### Tried and rejected
