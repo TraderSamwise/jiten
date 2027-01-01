@@ -66,12 +66,18 @@ describe("the levels of the corrected list", () => {
       DETACH built;`);
       await migration.migrate(db);
       const words = levels("entries");
-      expect(words).toEqual(readWordLevels());
+      const list = readWordLevels();
+      // Not the two as a whole: to print how they differ would take minutes.
+      const differ = (a: Map<unknown, number>, b: Map<unknown, number>) =>
+        [...a].filter(([key, level]) => b.get(key) !== level);
+      expect([differ(words, list), differ(list, words)]).toEqual([[], []]);
       const sizes = [5, 4, 3, 2, 1].map((n) => [...words.values()].filter((l) => l === n).length);
       expect(sizes).toEqual([733, 966, 4495, 6087, 10309]);
       const kanji = levels("kanji_characters");
       await step22.migrate(db);
-      expect([levels("entries"), levels("kanji_characters")]).toEqual([words, kanji]);
+      const by22 = [levels("entries"), levels("kanji_characters")];
+      expect([by22[0].size, by22[1].size]).toEqual([words.size, kanji.size]);
+      expect([differ(words, by22[0]), differ(kanji, by22[1])]).toEqual([[], []]);
     },
   );
 });

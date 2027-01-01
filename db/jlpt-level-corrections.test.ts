@@ -146,6 +146,7 @@ describe.skipIf(!hasDictDb)("the JLPT levels of the built dictionary", () => {
     const isRight = (id: number) =>
       hasList ? words.get(id) === LISTED.get(id) : isAsListed(id, words.get(id));
     expect([...LISTED.keys()].filter((id) => !isRight(id))).toEqual([]);
+    if (hasList) expect([...words.keys()].filter((id) => !LISTED.has(id))).toEqual([]);
 
     const easiest = new Map<string, number>();
     const spellings = db

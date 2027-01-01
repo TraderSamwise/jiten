@@ -74,6 +74,8 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   miniDb.exec(
     `INSERT INTO entries SELECT * FROM source.entries WHERE common = 1 OR jlpt_level IS NOT NULL`,
   );
+  // Apps take a file with any uncommon word for the full dictionary, `hasAllEntries()`.
+  miniDb.exec("UPDATE entries SET common = 1 WHERE common = 0");
   miniDb.exec(
     `INSERT INTO kanji SELECT * FROM source.kanji WHERE entry_id IN (SELECT id FROM entries)`,
   );

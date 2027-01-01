@@ -1522,7 +1522,7 @@ export async function searchListEntries(
   return [...best.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
 
-/** The small dictionary has common entries only. */
+/** The small dictionary has common entries only: `build-mini.ts` marks all of its words so. */
 export async function hasAllEntries(db: SQLite.SQLiteDatabase): Promise<boolean> {
   const row = await db.getFirstAsync<{ found: number }>(
     "SELECT EXISTS (SELECT 1 FROM entries WHERE common = 0) AS found",

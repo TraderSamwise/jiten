@@ -635,7 +635,7 @@ wrong word to another. By the frequency of the words in Tatoeba, 362 readings ar
 - The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
   and now 空, けん 券, after 兼 and now 剣.
 - 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
-  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, so this belongs into the next dictionary.
+  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, and version 30 of the dictionary has them right, so this can go once phones have that.
 
 **Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日 share a level.
 奇怪 has the level of 機械 and is second for きかい, after 機会. 神 is third for かみ, after 紙 and 髪.

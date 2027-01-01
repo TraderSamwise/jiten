@@ -2230,7 +2230,7 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 #### JLPT levels
 
-`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
+`entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`, and again in version 30, for a dictionary already built only: phones and the website get those levels with the next published one.
 
 **A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
@@ -2250,11 +2250,12 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 | up to version 29 | 800 | 1500 | 3700 | 6000 | 10575 |
 | from version 30  | 733 |  966 | 4495 | 6087 | 10309 |
 
+- **The 15 are not common**, so the small dictionary, which has them for the lists of a new user, marks them so. Apps would take it for the full one otherwise, and say of a word that is still to come that there is none.
 - **They come with the published dictionary only.** There is no migration for a phone, and `db/jlpt-level-corrections.ts` stays as phones got it. Steps that order words by their level come after it.
 - **A list that is made already keeps its words** and its count on the Lists page. The new levels are for lists that are made from then on. What a list that is there gets, and when, is under [Built-in lists](#built-in-lists).
 - **`RARER_THAN_LISTED`** in `packages/japanese-reader/src/usage.ts` can go once phones have that dictionary.
 
-**It also changes the levels of kanji.** Up to 29 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
+**It also changes the levels of kanji.** Up to 29 every spelling of a common word counted, rare ones too: 吉い made 吉 N5, and 邦 (くに) 邦. With スペイン語 (西班牙語) at N5 now, 牙 would be too. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
 
 | Kanji                             |  N5 |  N4 |  N3 |  N2 |   N1 |
 | --------------------------------- | --: | --: | --: | --: | ---: |
