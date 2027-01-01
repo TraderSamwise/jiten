@@ -406,12 +406,16 @@ export default function SearchScreen() {
   const isSearchable =
     isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
   const small = useSmallDictionary();
+  const firstWord = searchMode === "normal" ? results.firstWord : undefined;
+  const noEntry = "No entry for the whole text.";
+  const resultsFor = `Results for ${firstWord}:`;
   useResultsAnnouncement(
     query,
     !isSearchable || isSearching || failed ? null : shownCount,
     TOLD,
     // The small dictionary lacks no kanji.
     searchMode === "normal" ? small?.text : undefined,
+    firstWord && [noEntry, small?.text, resultsFor].filter(Boolean).join(" "),
   );
 
   const renderItem = useCallback(
@@ -630,6 +634,14 @@ export default function SearchScreen() {
         stickySectionHeadersEnabled={false}
         initialNumToRender={15}
         windowSize={5}
+        ListHeaderComponent={
+          firstWord ? (
+            <View className="pb-2">
+              <Text className="px-1 text-muted-foreground">{`${noEntry} ${resultsFor}`}</Text>
+              <SmallDictionaryNote />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           failed ? (
             failed
