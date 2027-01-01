@@ -37,6 +37,7 @@ vi.mock("react-native", async () => ({
 vi.mock("@/db/provider", () => ({ useDatabase: () => ({ dictDb: null, strokesDb: null }) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
 vi.mock("react-native-svg", () => ({ default: () => null, Path: () => null }));
+vi.mock("@/lib/icons", () => ({ Check: () => null, X: () => null }));
 vi.mock("@/components/MnemonicText", () => ({
   MnemonicText: ({ mnemonic }: { mnemonic: string }) => mnemonic,
 }));
