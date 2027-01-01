@@ -131,7 +131,7 @@ describe("the percentage below a book", () => {
     expect(press.defaultPrevented).toBe(true);
     const byKey = told.splice(0);
     window.document.getElementById(other)!.click();
-    expect(byKey).toEqual(told);
+    expect(byKey).toEqual([{ type: "key", key }, ...told]);
     for (const rest of [" ", "Enter"]) {
       const own = new window.KeyboardEvent("keydown", {
         key: rest,
@@ -142,6 +142,20 @@ describe("the percentage below a book", () => {
       expect(own.defaultPrevented).toBe(false);
     }
   });
+});
+
+it("tells the app of Escape, and leaves an arrow with Alt, Ctrl or Command to the browser", () => {
+  const { window, told } = load(pageOf({}));
+  const before = told.length;
+  const press = (init: KeyboardEventInit) => {
+    const event = new window.KeyboardEvent("keydown", { ...init, cancelable: true });
+    window.document.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(press({ key: "Escape" })).toBe(true);
+  for (const modifier of ["altKey", "ctrlKey", "metaKey"])
+    expect(press({ key: "ArrowLeft", [modifier]: true })).toBe(false);
+  expect(told.slice(before)).toEqual([{ type: "key", key: "Escape" }]);
 });
 
 describe("the website's content policy", () => {
