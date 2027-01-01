@@ -2038,6 +2038,10 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 - **No time below zero.** If the clock is set back while a card is open, the answer is stored without a time and a session lasts 0 at least. Rows stored below zero before that count as 0 when they are read
 - **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
 
+### Due cards on the Lists page (`db/due-counts.ts`)
+
+`countDueByList()` counts for all lists in one query, each in its own mode, and gives the number that the session of the list would show at its top. Only cards whose word the installed dictionary lacks are counted too, here and on the Study button, and the session leaves them out. `useDueCounts()` asks it at each visit to the page, after a sync and as a study day begins. A list studied in order has no due cards, and neither has a lesson of the course with no mode chosen yet: its cards are due in the Review of the course.
+
 ### Simple SRS (`stores/simple-srs.ts`)
 
 Simple spaced repetition with a day-based epoch and fixed interval multipliers.
