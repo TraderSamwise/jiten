@@ -121,6 +121,61 @@ describe("searchNames", () => {
   });
 });
 
+describe("whole names come first in letters", () => {
+  const TOKYO: Name[] = [
+    [null, "テプコ", "Tokyo Electric Power Company; TEPCO"],
+    ["東京", "とうきょう", "Tokyo", 1],
+    ["東京ガス", "とうきょうガス", "Tokyo Gas"],
+  ];
+
+  test.each([
+    // The short vowel stands for the long one, and the commoner name comes first.
+    ["tokyo", ["東京", "東京ガス", "テプコ"]],
+    ["ota", ["太田", "小田", "織田作"]],
+    ["sato", ["佐藤", "里", "里美"]],
+    // Typed long, it is only that.
+    ["satou", ["佐藤"]],
+    ["oota", ["太田"]],
+    // 広岡 is Hirooka.
+    ["hiroka", ["広香"]],
+    // A translation that is the text, also one of several or with a country, before a longer one.
+    ["London", ["ロンドン", "ロンドーニョ"]],
+    ["Paris", ["パリ", "パリーゼ"]],
+    ["Korea", ["コリア", "これあや"]],
+  ])("%s", async (query, names) => {
+    open([
+      ...TOKYO,
+      ["織田作", "おたさく", "Otasaku", 900],
+      ["小田", "おた", "Ota", 1],
+      ["太田", "おおた", "Oota", 371],
+      ["里美", "さとみ", "Satomi", 2000],
+      ["里", "さと", "Sato", 18],
+      ["佐藤", "さとう", "Satō", 1582],
+      ["広岡", "ひろおか", "Hirooka", 30],
+      ["広香", "ひろか", "Hiroka"],
+      [null, "ロンドーニョ", "Londono; London Bridge"],
+      [null, "ロンドン", "Greater London; London"],
+      [null, "パリーゼ", "Parise"],
+      [null, "パリ", "Paris (France)"],
+      [null, "これあや", "Koreaya"],
+      [null, "コリア", "Korea; Corea"],
+    ]);
+    expect(await search(query)).toEqual(names);
+    // As on the web, which has no full-text search.
+    vi.resetModules();
+    const web = await import("./name-search");
+    const withoutFts = {
+      getAllAsync: async (sql: string, params: unknown[] = []) => {
+        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    const found = (await web.searchNames(withoutFts, query)).map((name) => name.kanji ?? name.kana);
+    expect(found).toEqual(expect.arrayContaining(names));
+    expect(found[0]).toBe(names[0]);
+  });
+});
+
 test("an extended database from before the counts lists the names all the same", async () => {
   open([...RARE.slice(0, 2), ["鈴木田", "すずきだ", "Suzukida"]], { hasFreq: false });
   expect(await search("すずき")).toEqual(["鈴0", "鈴1", "鈴木田"]);

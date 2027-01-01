@@ -74,6 +74,28 @@ function useFailure(what: string, onRetry?: () => void) {
 const useSearchFailure = () =>
   useFailure("The search failed", () => useSearchStore.getState().setIsSearching(true));
 
+/** One of each kind that the field takes. */
+const EXAMPLES = ["water", "食べる", "arigatou"];
+
+function Examples() {
+  const setQuery = useSearchStore((s) => s.setQuery);
+  return (
+    <View className="mt-4 flex-row flex-wrap items-center justify-center gap-2">
+      <Text className="text-sm text-muted-foreground">Try</Text>
+      {EXAMPLES.map((example) => (
+        <Pressable
+          key={example}
+          onPress={() => setQuery(example)}
+          hitSlop={6}
+          className="rounded-full bg-secondary px-3 py-1 active:opacity-70"
+        >
+          <Text className="text-sm text-secondary-foreground">{example}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 // ─── Radical Mode View ───
 
 function RadicalSearchView() {
@@ -676,6 +698,7 @@ export default function SearchScreen() {
               <View className="items-center pt-10">
                 <Text className="text-2xl">辞典</Text>
                 <Text className="mt-2 text-muted-foreground">Type to search the dictionary</Text>
+                <Examples />
               </View>
             </View>
           ) : null
