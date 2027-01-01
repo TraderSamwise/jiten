@@ -150,7 +150,10 @@ vi.mock("@/lib/confirm", () => ({
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
 }));
-vi.mock("@op-engineering/op-sqlite", () => ({ open: () => ({ ...h.driver, close() {} }) }));
+vi.mock("@op-engineering/op-sqlite", () => ({
+  IOS_LIBRARY_PATH: "/Library",
+  open: () => ({ ...h.driver, close() {} }),
+}));
 vi.mock("@/db/user-provider", async () => await import("@/db/user-provider.native"));
 vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
