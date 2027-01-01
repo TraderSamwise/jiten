@@ -6,6 +6,7 @@ import {
   deinflect,
   entryAdmitsInflection,
   lookupExactJapaneseMany,
+  nameLookup,
   posTagsToTypeMask,
 } from "@tradersamwise/jiten-reader-react-native";
 import { columnsOf } from "./dictionary-columns";
@@ -16,6 +17,7 @@ import type {
   DictKana,
   DictSense,
   Gloss,
+  NameEntry,
   PitchAccent,
   SearchResults,
   EnglishMatchEntry,
@@ -1575,9 +1577,34 @@ const isStemOf = (text: string, { kanji, senses }: DictEntry) =>
     ({ partOfSpeech }) => !partOfSpeech.includes("exp") && posTagsToTypeMask(partOfSpeech) !== 0,
   );
 
+const TITLE = /^(?:さん|くん|ちゃん|さま|[君様氏])/;
+const BEHIND_LONG_NAME =
+  /^(?:たち|しか|かも|こそ|さえ|など|なの|みたい|らしい|ほど|ばかり|っぽい|ったら|あたり|や|[^ぁ-ん])/;
+
+/** Whether `name` is one before `rest`: 追込た and 押って are verbs, エリザ is half a name in エリザベス. */
+const isNameBefore = (name: string, rest: string) => {
+  if (/[ァ-ヺー]$/.test(name) && /^[ァ-ヺー]/.test(rest)) return false;
+  if (TITLE.test(rest)) return true;
+  return name.length > 1
+    ? BEHIND_KANA.test(rest) || BEHIND_LONG_NAME.test(rest)
+    : BEHIND_KANA.test(rest) && !rest.startsWith("って");
+};
+
+/** 曹操, a person the names have in full, where the reader takes the one letter 曹 as a word. */
+async function findPersonNotLetter(text: string, word: string, extendedDb: SQLite.SQLiteDatabase) {
+  const letters = /^\p{Script=Han}{2,}/u.exec(text)?.[0];
+  if (word.length !== 1 || !letters) return undefined;
+  const [person] = await nameLookup(letters, extendedDb);
+  const name = person?.matchedText ?? "";
+  // 床一 is a person too, but not in 床一面.
+  if (name.length < 2 || /[一二三四五六七八九十百千万]$/.test(name)) return undefined;
+  if (!isNameBefore(name, text.slice(name.length))) return undefined;
+  return person.nameMatches?.[0].nameType?.includes("person") ? person : undefined;
+}
+
 /**
- * The word that `text` begins with, as the reader finds it, where `found` has nothing for the
- * whole text. Beginnings of an entry count as something unless only a particle is left: 猫が.
+ * The word, or else the name, that `text` begins with, as the reader finds it, where `found` has
+ * nothing for the whole text. Longer entries are something unless only a particle is left: 猫が.
  * `word` is left out if that is the whole text, in a spelling no entry has.
  */
 async function findFirstWord(
@@ -1585,7 +1612,7 @@ async function findFirstWord(
   text: string,
   found: DictEntry[],
   extendedDb?: SQLite.SQLiteDatabase | null,
-): Promise<{ word?: string; entryIds: number[] } | undefined> {
+): Promise<{ word?: string; entryIds: number[]; name?: NameEntry } | undefined> {
   const isLonger = (entry: DictEntry) => {
     const spellings = [...entry.kanji, ...entry.kana].map((spelling) => spelling.text);
     return !spellings.includes(text) && spellings.some((spelling) => spelling.includes(text));
@@ -1596,17 +1623,28 @@ async function findFirstWord(
     return undefined;
 
   const start = toFullWidth(text.slice(0, LENGTH_FROM_TAP));
-  const [result] = await autoLookupWithOffset(start, 0, db, extendedDb);
-  if (!result?.entries.length || result.matchStart) return undefined;
+  const [tapped] = await autoLookupWithOffset(start, 0, db, extendedDb);
+  if (!tapped || tapped.matchStart) return undefined;
+  const person = extendedDb && (await findPersonNotLetter(start, tapped.matchedText, extendedDb));
+  const result = person || tapped;
   const word = text.slice(0, result.matchedText.length);
   const rest = text.slice(word.length);
   if (!hasJapanese(word)) return undefined;
   const entryIds = result.entries.map((entry) => entry.id);
   if (found.length > 0 && !PARTICLE.test(rest)) return undefined;
   // 行きはじめる is in no entry, but the reader reads it as 行き始める.
-  if (!rest) return { entryIds };
-  if (isInKana && (word.length < 2 || !BEHIND_KANA.test(rest))) return undefined;
-  return { word, entryIds };
+  if (!rest) return entryIds.length > 0 ? { entryIds } : undefined;
+  if (isInKana && word.length < 2) return undefined;
+  if (entryIds.length > 0)
+    return isInKana && !BEHIND_KANA.test(rest) ? undefined : { word, entryIds };
+  const name = result.nameMatches?.[0];
+  if (!name || found.length > 0 || !isNameBefore(word, rest)) return undefined;
+  // マイケル has no kanji, and たなか may be any of the names read like that.
+  return {
+    word,
+    entryIds,
+    name: { ...name, kanji: /\p{Script=Han}/u.test(word) ? name.kanji : null },
+  };
 }
 
 // ─── Main search ───
@@ -1628,6 +1666,7 @@ export async function searchDictionary(
     ...results,
     japanese: [...entries, ...others].slice(0, limit),
     firstWord: first.word,
+    firstName: first.name,
   };
 }
 

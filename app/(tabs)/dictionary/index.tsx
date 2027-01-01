@@ -37,8 +37,8 @@ import { useSidePadding } from "@/lib/use-container-width";
 
 interface Section {
   title: string;
-  type: "words" | "definitions";
-  data: (DictEntry | GlossGroup)[];
+  type: "words" | "definitions" | "names";
+  data: (DictEntry | GlossGroup | NameEntry)[];
 }
 
 const isSingleKanji = (input: string) => [...input].length === 1 && isKanji(input);
@@ -431,6 +431,8 @@ export default function SearchScreen() {
       s.push({ title: "Definitions", type: "definitions", data: groups });
     } else if (results.japanese.length > 0) {
       s.push({ title: "Words", type: "words", data: results.japanese });
+    } else if (results.firstName) {
+      s.push({ title: "Names", type: "names", data: [results.firstName] });
     }
     return s;
   }, [results, searchMode]);
@@ -461,10 +463,11 @@ export default function SearchScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {
+    ({ item, section }: { item: Section["data"][number]; section: Section }) => {
       if (section.type === "definitions") {
         return <GlossGroupCard group={item as GlossGroup} />;
       }
+      if (section.type === "names") return <NameCard name={item as NameEntry} />;
       return <EntryCard entry={item as DictEntry} />;
     },
     [],
@@ -670,7 +673,7 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="always"
         keyExtractor={(item, index) => {
           if ("gloss" in item) return `gloss-${item.gloss}-${index}`;
-          return `${(item as DictEntry).id}-${index}`;
+          return `${item.id}-${index}`;
         }}
         contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         stickySectionHeadersEnabled={false}
