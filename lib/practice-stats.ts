@@ -442,6 +442,13 @@ interface StudyDay {
   last: string;
 }
 
+/** Every clock that answers were given by, from one to the next, and last NULL for those without. */
+const CLOCKS = `clocks(shift) AS (
+       SELECT MIN(day_shift) FROM practice_events
+       UNION ALL
+       SELECT (SELECT MIN(day_shift) FROM practice_events WHERE day_shift > shift)
+       FROM clocks WHERE shift IS NOT NULL)`;
+
 /**
  * The days with an answer in any list, before a time. For each clock that the learner had, it goes
  * from the first answer of a day to the first after that day, which `idx_practice_events_clock`
@@ -457,15 +464,9 @@ function readStudyDays(userDb: WrappedUserDb, before: string, resetHour: number)
     END, ''))`;
   const answersFrom = "FROM practice_events WHERE day_shift IS shift AND reviewed_at >=";
   return userDb.getAllAsync<StudyDay>(
-    `WITH RECURSIVE clocks(n, shift) AS (
-       SELECT 0, NULL
-       UNION ALL
-       SELECT n + 1, (SELECT MIN(day_shift) FROM practice_events
-                      WHERE day_shift > COALESCE(shift, -1000000))
-       FROM clocks WHERE n = 0 OR shift IS NOT NULL),
+    `WITH RECURSIVE ${CLOCKS},
      days(shift, first) AS (
-       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} '')
-       FROM clocks WHERE n = 0 OR shift IS NOT NULL
+       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} '') FROM clocks
        UNION ALL
        SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} ${endOfDay})
        FROM days WHERE first < ?)
@@ -499,7 +500,7 @@ export async function getCurrentStreak(
   // Of every list: a clock that the learner had is one for all their answers.
   const clocks = days.some(({ shift }) => shift == null)
     ? await userDb.getAllAsync<{ shift: number }>(
-        "SELECT DISTINCT day_shift as shift FROM practice_events WHERE day_shift IS NOT NULL",
+        `WITH RECURSIVE ${CLOCKS} SELECT shift FROM clocks WHERE shift IS NOT NULL`,
       )
     : [];
   const clockHere = (time: number) => getDayShift(new Date(time), resetHour);

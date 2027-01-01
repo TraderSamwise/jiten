@@ -305,6 +305,7 @@ describe("no question goes through all answers ever given", () => {
   ])("for %s", async (_, work) => {
     const at = new Date(Date.now() - 60_000).toISOString();
     await answer({ at, session: "s", shift: -720 });
+    await answer({ at, session: "old", shift: null });
     await db.runAsync(
       `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
          total_items, correct_count) VALUES ('s', 's', 'flashcard', ?, 60000, 1, 1)`,
