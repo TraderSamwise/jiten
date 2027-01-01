@@ -108,6 +108,25 @@ describe("searchNames", () => {
     expect(await search("ジョン", "place")).toEqual([]);
   });
 
+  test("a place that is also a surname is found as both, and in its place", async () => {
+    raw.close();
+    open([]);
+    const add = raw.prepare(
+      `INSERT INTO names (kanji, kana, name_type, translation, category, name_freq)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    add.run("東京", "とうきょう", "place,surname", "Tokyo", "person", 1);
+    add.run("東京駅", "とうきょうえき", "station", "Tokyo Station", "place", null);
+    add.run("東郷", "とうきょう", "surname", "Toukyou", "person", 30);
+    raw.exec("INSERT INTO names_fts (names_fts) VALUES ('rebuild')");
+    for (const query of ["tokyo", "とうきょう"]) {
+      expect(await search(query, "place")).toEqual(["東京", "東京駅"]);
+      expect(await search(query, "person")).toEqual(["東郷", "東京"]);
+      expect(await search(query)).toEqual(["東郷", "東京", "東京駅"]);
+    }
+    expect(await search("東京", "place")).toEqual(["東京", "東京駅"]);
+  });
+
   test("a filter does not read all the names of its category", async () => {
     raw.exec(`CREATE INDEX by_kanji ON names(kanji); CREATE INDEX by_kana ON names(kana);
       CREATE INDEX by_category ON names(category);`);

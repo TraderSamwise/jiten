@@ -859,3 +859,24 @@ while the first place went from 89.9% to 97.5% with short vowels and from 99.1% 
 
 - **"o" for おお anywhere in a name:** no more of the common names come first (99.1%), and "hiroka" gives 広岡,
   which is written Hirooka.
+
+## A place that is also a surname is among both (2027-01-02)
+
+The data has one `category` for a name, and "person" goes first: of its 227,309 places 17,086 are also
+surnames or given names, and were only found under "People". Under "Places", "tokyo" gave 東京医大, and of 76 prefectures,
+cities and sights only six were found in letters. Now "Places" takes every name that is one. "People" and "All" are as they were,
+and "All" still has one row for such a name, with both kinds on it.
+
+Under "Places", for those 76:
+
+| Queries    | First, before | First, after | Found, before | Found, after |
+| ---------- | ------------- | ------------ | ------------- | ------------ |
+| In letters | 6             | 61           | 6             | 76           |
+| In kana    | 6 of 75       | 61 of 75     | 7 of 75       | 75 of 75     |
+| In kanji   | 21            | 76           | 21            | 76           |
+
+Under "People" and "All", each list is the same as before for these and for the 1,000 commonest names of people, in
+letters, kana and kanji. Under "Places" the rows that were there keep their order, and the time is the same.
+
+**Accepted:** the counts are of people, so under "Places" too a place whose name more people have comes first. "osaka" gives 大坂
+and 逢坂 before 大阪, which is fifth, and "sakai" gives 酒井 before 堺. Nothing in the data says how well known a place is.
