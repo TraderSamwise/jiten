@@ -25,6 +25,7 @@ import type { ReaderSqlDb } from "./backend";
 import {
   beginsInsideNumber,
   countAt,
+  isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
   endsInsideNumber,
@@ -2960,7 +2961,7 @@ async function particleBeforeWord(
 async function countUnderTap(params: {
   text: string;
   tapOffset: number;
-  answer: { start: number; length: number } | null;
+  answer: { start: number; length: number; result: LookupResult } | null;
   extDb: ReaderSqlDb | null | undefined;
   lookupOnce: LookupWord;
   lookupCuttable: (words: string[]) => Promise<Map<string, ReaderDictEntry[]>>;
@@ -2970,7 +2971,6 @@ async function countUnderTap(params: {
   if (!count) return null;
   const { start, end, counter, counterReading, isRestOfRange: isRest } = count;
   if (answer && answer.start < start) return null;
-  if (answer?.start === start && answer.length >= end - start) return null;
   const answerWith = (
     entries: ReaderDictEntry[],
     word: string,
@@ -2984,6 +2984,18 @@ async function countUnderTap(params: {
       matchStart: start,
       countReading,
     });
+  if (answer?.start === start && answer.length >= end - start) {
+    // ８頭 is no 八頭 やつがしら, and ８巻 no はちまち. In kanji they may be.
+    const mayBeOther = isAlsoAWord(counter) && /[0-9０-９]/.test(text.slice(start, end));
+    if (!mayBeOther || answer.length > end - start) return null;
+    const counted = await readCount(count, extDb, lookupOnce);
+    const readings = answer.result.entries.flatMap(({ kana }) => kana.map(({ text }) => text));
+    if (!counted || readings.includes(counted)) return null;
+    const entries = (await lookupOnce(counter)).filter(({ kana }) =>
+      kana.some(({ text }) => text === counterReading),
+    );
+    return entries.length > 0 ? answerWith(entries, counter, end, counted) : null;
+  }
   const wordTo = async (to: number): Promise<LookupResult | null> => {
     const written = text.slice(start, to);
     for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
