@@ -198,32 +198,41 @@ export async function addDownloaded(
 }
 
 /** 本 for 本 (1), as a browser names a file that it has downloaded before. */
-const withoutNumber = (name: string) => name.replace(/ ?\(\d+\)$/, "");
+const withoutNumber = (title: string) => title.replace(/ ?\(\d+\)$/, "");
 const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",")})`;
 
 /**
  * The imported book that came here without its text, as from a backup or a sync, and that this is
  * most likely the text of. Builds have counted a text differently, so its length need only be
- * about the same. None if two are as likely.
+ * about the same, but not for 本 (2), which can be another volume. None if two are as likely.
  */
-async function findWithoutText(db: WrappedUserDb, titles: string[], rawContent: string) {
-  const books = await startsEdit(
-    db.getAllAsync<{ id: string; saved: 0 | 1; length: number }>(
-      `SELECT id, saved, total_chars AS length FROM books
-       WHERE source = 'import' AND ${titleIn(titles)} AND raw_content IS NULL
-         AND deleted_at IS NULL`,
-      titles,
+async function findWithoutText(
+  db: WrappedUserDb,
+  titles: string[],
+  rawContent: string,
+  tried: string[],
+) {
+  const all = [...titles, ...titles.map(withoutNumber)];
+  const found = await startsEdit(
+    db.getAllAsync<{ id: string; title: string; saved: 0 | 1; length: number }>(
+      `SELECT id, title, saved, total_chars AS length FROM books
+       WHERE source = 'import' AND ${titleIn(all)} AND raw_content IS NULL AND deleted_at IS NULL`,
+      all,
     ),
   );
+  const books = found.filter(({ id }) => !tried.includes(id));
   if (books.length === 0) return;
   const { totalChars } = parseStoredBook("import", rawContent);
   const offBy = ({ length }: { length: number }) => Math.abs(length - totalChars);
-  const alike = books.filter((book) => book.length > 0 && offBy(book) <= totalChars / 10);
+  const named = books.filter((book) => titles.includes(book.title));
+  const alike = named.filter((book) => book.length > 0 && offBy(book) <= totalChars / 10);
   const [book, next] =
-    alike.length > 0
-      ? alike.sort((a, b) => offBy(a) - offBy(b))
-      : // Never opened, or not since places were counted.
-        books.filter(({ length }) => length === 0);
+    named.length === 0
+      ? books.filter((book) => offBy(book) === 0)
+      : alike.length > 0
+        ? alike.sort((a, b) => offBy(a) - offBy(b))
+        : // Never opened, or not since places were counted.
+          named.filter(({ length }) => length === 0);
   if (!book || (next && offBy(next) === offBy(book))) return;
   return { ...book, isSameLength: offBy(book) === 0 };
 }
@@ -252,18 +261,21 @@ export async function addImported(
   fileName: string,
   rawContent: string,
   textOf?: (id: string) => Promise<string | null>,
+  /** Books that could not be given the text. */
+  tried: string[] = [],
 ): Promise<string> {
   const ownName = fileName.replace(/\.txt$/i, "");
   // A Mac writes が as two characters.
   const name = ownName.normalize("NFC").trim() || "Imported Book";
   const { title, author } = aozoraTitle(rawContent) ?? { title: name, author: "" };
   const titles = [title, name, ownName];
+  const all = [...titles, ...titles.map(withoutNumber)];
   const known = await startsEdit(
     db.getFirstAsync<{ id: string; saved: 0 | 1 }>(
       `SELECT id, saved FROM books
-       WHERE source = 'import' AND ${titleIn(titles)} AND raw_content = ? AND deleted_at IS NULL
+       WHERE source = 'import' AND ${titleIn(all)} AND raw_content = ? AND deleted_at IS NULL
        ORDER BY saved DESC, last_read_at DESC LIMIT 1`,
-      [...titles, rawContent],
+      [...all, rawContent],
     ),
   );
   if (known) {
@@ -271,7 +283,7 @@ export async function addImported(
     return known.id;
   }
 
-  const book = await findWithoutText(db, [...titles, withoutNumber(name)], rawContent);
+  const book = await findWithoutText(db, titles, rawContent, tried);
   if (book) {
     const inCloud =
       textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));
@@ -284,7 +296,7 @@ export async function addImported(
         return book.id;
       }
       // It has another text by now, or is deleted.
-      return addImported(db, fileName, rawContent, textOf);
+      return addImported(db, fileName, rawContent, textOf, [...tried, book.id]);
     }
   }
 
@@ -313,8 +325,6 @@ export async function describeMissingText(
   );
   if (!book) return null;
   const missing = `The text of “${book.title}” is not on this device.`;
-  if (book.source === "import" && book.hasTwin)
-    return `${missing} Your library has another book of that name, with its text.`;
   const again = {
     import: "import its file again.",
     article: "open the page again and share it to Jiten.",
@@ -322,6 +332,8 @@ export async function describeMissingText(
     syosetu: hasSyosetu && "download it again.",
   }[book.source];
   const sync = canSync ? " The next sync brings it if another device has sent it." : "";
+  if (book.source === "import" && book.hasTwin)
+    return `${missing}${sync} Your library has another book of that name. If that is not the same, import the file again.`;
   if (!again) return missing + sync;
   return canSync
     ? `${missing}${sync} Otherwise, ${again}`

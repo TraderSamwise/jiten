@@ -80,7 +80,7 @@ describe("a book whose text is not here", () => {
     await userDb.runAsync("UPDATE books SET raw_content = NULL, source = 'import' WHERE id = 'b'");
     await openPage(<BookScreen />, { bookId: "b" });
     await setUserDb(userDb);
-    expect(alerts.mock.lastCall![0]).toMatch(/another book of that name, with its text/);
+    expect(alerts.mock.lastCall![0]).toMatch(/another book of that name/);
   });
 
   it("does not send to a site that the app does not show", async () => {
