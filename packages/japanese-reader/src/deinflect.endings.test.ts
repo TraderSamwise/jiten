@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
+import { matchBookmarksInHtml } from "./bookmarks";
 import { deinflect } from "./deinflect";
 import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
 import { defaultReaderFuriganaSettings } from "./furigana-types";
@@ -33,6 +34,9 @@ describe("the rules", () => {
     ["来すぎ", "来い"],
     ["光ちゃ", "光る"],
     ["めっちゃ", "める"],
+    ["面倒すぎる", "面倒い"],
+    ["夏すぎた", "夏い"],
+    ["少なからざる", "かる"],
   ])("do not undo %s to %s", (form, word) => {
     expect(words(form)).not.toContain(word);
   });
@@ -63,6 +67,10 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "もう行[い]っちゃった。",
     "触[さわ]っちゃだめ。",
     "早[はや]く来[き]ちゃだめ。",
+    "面倒[めんどう]すぎる。",
+    "最悪[さいあく]過[す]ぎる。",
+    "昨日[きのう]暑[あつ]すぎて",
+    "辛[から]いちゃんぽん",
   ])("the page reads %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
     const found = await resolveFuriganaBatch(
@@ -89,8 +97,16 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["みな笑わ|ざるを得ない。", "ざるを得ない", "ざるをえない"],
     ["みな笑わざるを|得ない。", "ざるを得ない", "ざるをえない"],
     ["断念|せざるを得ない。", "せざるを得ない", "せざるをえない"],
+    ["計画を|断念せざるを得ない。", "断念", "だんねん"],
     ["もう|行っちゃった。", "行っちゃった", "いく"],
     ["もう|来ちゃった。", "来ちゃった", "くる"],
+    ["不|安すぎて眠れない。", "不安", "ふあん"],
+    ["不安|すぎて眠れない。", "すぎて", "すぎる"],
+    ["慎|重過ぎる人。", "慎重", "しんちょう"],
+    ["意味|深すぎる。", "意味深", "いみしん"],
+    ["昨日|暑すぎて寝た。", "暑すぎて", "あつい"],
+    ["来|ざるを得ない。", "ざるを得ない", "ざるをえない"],
+    ["答え|ちゃんと書いた。", "ちゃんと", "ちゃんと"],
   ])("a tap at %s", async (marked, matched, kana) => {
     const [found] = await autoLookupWithOffset(
       marked.replace("|", ""),
@@ -100,5 +116,25 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     );
     expect(found.matchedText).toBe(matched);
     expect(found.entries[0].kana[0].text).toBe(kana);
+  });
+
+  it.each([
+    ["最悪すぎる。", "最悪", ["最悪"]],
+    ["最悪すぎる。", "悪い", []],
+    ["最悪過ぎる。", "悪い", []],
+    ["部屋が狭すぎる。", "狭い", ["狭すぎる"]],
+    ["笑わざるを得ない。", "ざるを得ない", ["ざるを得ない"]],
+    ["美来ちゃんだ。", "来る", []],
+    ["行っちゃった。", "行く", ["行っちゃった"]],
+  ])("in %s the saved %s marks %j", async (text, saved, marked) => {
+    const ids = dict!.prepare("SELECT entry_id FROM kanji WHERE text = ?").pluck().all(saved);
+    const { placements } = await matchBookmarksInHtml(wrap(dict!), `<p>${text}</p>`, {
+      version: "1",
+      hasEntryId: (id: number) => ids.includes(id),
+    } as Parameters<typeof matchBookmarksInHtml>[2]);
+    const marks = placements.flatMap(({ run, spans }) =>
+      spans.map(([start, length]) => run.slice(start, start + length)),
+    );
+    expect(marks).toEqual(marked);
   });
 });

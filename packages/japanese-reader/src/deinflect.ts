@@ -101,8 +101,12 @@ const LITERARY_KI_STEM = /(?:[^\P{Script=Han}好難小]|\p{Script=Han}し)$/u;
 const LITERARY_SHI_STEM = /[近遠高低長短多深浅強弱早遅広狭暗寒古軽濃薄堅易]$/u;
 /** 美し and 難し, and not 愛し of 愛す, 正し of 正す, 激し of 激す or 清々した. */
 const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/u;
-/** 狭 and 柔らか before すぎる, and neither 難し nor a word in kana: いすぎる is not いい. 高価 and 来 are no 高い and 来い. */
-const TOO_STEM = /\p{Script=Han}[ぁ-ん]*$(?<!し|来|高価)/u;
+/**
+ * 狭 and 柔らか before すぎる, and neither 難し nor a word in kana: いすぎる is not いい. The rest are words of their own with
+ * a rare adjective beside them, 面倒い めんどい and 夏い, or are mostly of another, 難い にくい.
+ */
+const TOO_STEM =
+  /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑愛謎美全今小旧初懐紅朱緋丹]|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
@@ -173,13 +177,13 @@ const CONTRACTED_TE: DeinflectRule[] = [
   ...contractedTe(["う", "った", "って", "え", "えば", "えよ", "おう"], (te) => te, RAW),
   // The なさい rules type their output V5, which NOT_MASU_STEM refuses.
   ...contractedTe(["いなさい"], (te) => te, NOT_MASU_STEM),
-  ...contractedTe(["う", "った", "って", "え"], (te) => te.replace("ゃ", "ま"), RAW),
+  ...contractedTe(["う", "った", "って", "え", "おう"], (te) => te.replace("ゃ", "ま"), RAW),
   // 言っちゃいけない and 来ちゃだめ, and neither 光ちゃん nor the kana めっちゃ.
   ...contractedTe([""], (te) => te, RAW).map((rule) => ({
     ...rule,
     stem:
       rule.typeOut & V1
-        ? /(?:[^\P{Script=Han}来][ぁ-ん]{1,2}|[来見出寝着似煮得経]|^き)$/u
+        ? /(?:[^\P{Script=Han}来][ぁ-ん]{1,2}|[来見出寝着似煮得経居]|^き)$/u
         : /\p{Script=Han}[ぁ-ん]{0,2}$/u,
   })),
 ];
@@ -623,7 +627,8 @@ const RULES: DeinflectRule[] = [
       typeOut: verb,
       reason: "negative",
       minStem: stem ? undefined : 1,
-      stem: stem ? undefined : V1_STEM,
+      // 少なからざる and べからざる are of no か.
+      stem: stem === "ら" ? /(?<!^か|[なしべ]か)$/ : stem ? undefined : V1_STEM,
       guess: true,
     }),
   ),

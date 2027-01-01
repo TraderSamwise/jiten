@@ -97,6 +97,7 @@ import {
 import {
   beginsWithHourAndParticle,
   cutsFormOfEat,
+  endsInsideChan,
   isGreeting,
   isSeveralWordsHere,
   mataAndWord,
@@ -1928,6 +1929,7 @@ export function applyFuriganaToHtml(
         )
           continue;
         const textBehind = remaining.slice(surfaceChars.length).join("");
+        if (endsInsideChan(surface, textBehind)) continue;
         // Looked up only where it matters, as most of a page is no count.
         const isConcerned = concernsCount(surface);
         const before = isConcerned ? (textBefore ??= visibleTextBefore(html, at)) : "";
