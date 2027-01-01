@@ -13,7 +13,7 @@ const rowsOf = (file: string) =>
 
 interface Tags {
   common: boolean;
-  /** In some sense, 易い of 食べやすい and 自身 of 彼自身. Not たい and っ放し, which are never anything else. */
+  /** In some sense, 易い of 食べやすい and 自身 of 彼自身. Not たい, 難い にくい and っ放し, which are never anything else. */
   isSuffix: boolean;
   /** No suffix although する has such a sense too. */
   isVerb: boolean;
@@ -36,7 +36,8 @@ function tagsIn(dict: Database.Database): (id: number) => Tags {
       const all = senses.flat();
       const isVerb = all.some((tag) => /^v[15ks]/.test(tag));
       const isNothingElse =
-        all.every((tag) => SUFFIX.test(tag)) || !!senses[0]?.some((tag) => /^aux/.test(tag));
+        senses.every((tags) => tags.some((tag) => SUFFIX.test(tag)) && !tags.includes("n")) ||
+        !!senses[0]?.some((tag) => /^aux/.test(tag));
       tags = {
         common: !!commonOf.get(id),
         isSuffix: !isVerb && !isNothingElse && all.some((tag) => SUFFIX.test(tag)),
@@ -120,8 +121,13 @@ export function entryFinder(
       const fitting = ids.length > 1 ? ids.filter(fits) : [];
       if (fitting.length > 0) ids = fitting;
     };
-    if (!piece.reading && !KANJI.test(piece.form) && KANJI.test(word))
-      keep((id) => (readingsOf.all(id) as string[]).some((text) => isFormOf(piece.form, text)));
+    if (!piece.reading && !KANJI.test(piece.form) && KANJI.test(word)) {
+      const reads = (fits: (reading: string) => boolean) =>
+        keep((id) => (readingsOf.all(id) as string[]).some(fits));
+      // さっき is a word of its own, and no form of さき.
+      reads((reading) => toHiragana(reading) === toHiragana(piece.form));
+      reads((reading) => isFormOf(piece.form, reading));
+    }
     keep((id) => tagsOf(id).common);
     keep((id) => isUsual(id, word));
     return ids.sort(byUse)[0];
@@ -131,7 +137,7 @@ export function entryFinder(
 /**
  * How often Tatoeba's index means each entry as a word by itself. One that can also be a suffix does not
  * count right behind the stem of a verb: 易い is there 161 times, 148 of them as in 食べやすい, and 安い
- * 112 times. Verbs always count, as 始める of 食べ始める and する.
+ * 112 times. Verbs always count, as 始める of 食べ始める and する, but not 得る うる of なり得る, a form of old.
  */
 export function countEntries(
   dict: Database.Database,

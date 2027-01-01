@@ -27,7 +27,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const [EASY, CHEAP, EAT, TEACHER, TANAKA, RED, AKA, DO, THING] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const [EASY, CHEAP, EAT, TEACHER, TANAKA, RED, AKA, DO, THING, HARD] = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+];
 
 /** The common spellings have a star. */
 function addWord(
@@ -113,14 +115,21 @@ describe("countEntries", () => {
     });
   });
 
-  it("counts たい and っ放し behind a stem, as they are never anything else", () => {
+  it("counts たい, にくい and っ放し behind a stem, as they are never anything else", () => {
     addWord(RED, [], "たい", [["aux-adj"], ["suf", "adj-i"]]);
     addWord(AKA, ["っ放し*"], "っぱなし", [["suf"], ["suf"]]);
-    expect(count("食べる{食べ} たい", "食べる{食べ} っ放し")).toEqual({
-      [EAT]: 2,
+    addWord(HARD, ["難い*"], "にくい", [["suf", "adj-i"]]);
+    expect(count("食べる{食べ} たい", "食べる{食べ} っ放し", "食べる{食べ} 難い{にくい}")).toEqual({
+      [EAT]: 3,
       [RED]: 1,
       [AKA]: 1,
+      [HARD]: 1,
     });
+  });
+
+  it("leaves out a noun behind a stem whose every sense can be a suffix, 過ぎ", () => {
+    addWord(RED, ["過ぎ*"], "すぎ", [["n", "n-suf"]]);
+    expect(count("食べる{食べ} 過ぎ", "過ぎ")).toEqual({ [EAT]: 1, [RED]: 1 });
   });
 
   it("counts になる, one word in the index, as なる", () => {
@@ -135,9 +144,11 @@ describe("countEntries", () => {
 
   describe("of several words with one spelling", () => {
     it("counts the only common one", () => {
+      addWord(AKA, ["赤*"], "せき", [["n"]], { common: 0 });
       addWord(RED, ["赤*"], "あか", [["n"]]);
-      addWord(AKA, ["赤"], "せき", [["n"]], { common: 0 });
       expect(count("赤")).toEqual({ [RED]: 1 });
+      // Also where the sentence has it in kana that none of them is read as.
+      expect(count("赤{レッド}")).toEqual({ [RED]: 1 });
     });
 
     it("counts the one that is usually spelled so, 歯 and not よわい", () => {
@@ -159,6 +170,18 @@ describe("countEntries", () => {
       expect(count("居る(おる)")).toEqual({ [AKA]: 1 });
     });
 
+    it("goes by the kana of the sentence before it asks what is common", () => {
+      addWord(RED, ["居る*"], "おる", [["v5r"]]);
+      addWord(AKA, ["居る*"], "いる", [["v1"]], { common: 0 });
+      expect(count("居る{いた}")).toEqual({ [AKA]: 1 });
+    });
+
+    it("takes the whole reading before the beginning of one, さっき and not さき", () => {
+      addWord(RED, ["先*"], "さき", [["n"]]);
+      addWord(AKA, ["先*"], "さっき", [["n"]]);
+      expect(count("先{さっき}", "先{サッキ}", "先{さき}")).toEqual({ [AKA]: 2, [RED]: 1 });
+    });
+
     it("counts the easiest where nothing else tells, then the more frequent", () => {
       addWord(RED, ["博士*"], "はくし", [["n"]]);
       addWord(AKA, ["博士*"], "はかせ", [["n"]]);
@@ -167,8 +190,11 @@ describe("countEntries", () => {
         { id: AKA, level: 3, frequencyRank: 20 },
       ];
       expect(count("博士")).toEqual({ [AKA]: 1 });
-      list = list.map((word) => ({ ...word, level: 3 }));
-      expect(count("博士")).toEqual({ [RED]: 1 });
+      list = [
+        { id: RED, level: 3, frequencyRank: 30 },
+        { id: AKA, level: 3, frequencyRank: 20 },
+      ];
+      expect(count("博士")).toEqual({ [AKA]: 1 });
     });
   });
 });

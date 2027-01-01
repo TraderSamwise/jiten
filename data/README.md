@@ -231,9 +231,10 @@ three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
 - **A suffix does not count as the word.** 易い is in the index 161 times, 148 of them as in 食べやすい,
   which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
   verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
-  食べ始める. So does what is never anything else, as たい and っ放し.
+  食べ始める, but not 得る うる of なり得る, which inflects as verbs did of old. What is never anything else
+  counts everywhere, as たい, にくい and っ放し.
 - **Of several words with one spelling** the one counts that the sentence has in kana: 居る is いる where it
-  says いた. Without that it is the common one, then the one usually spelled so, 歯 は and not よわい, which
+  says いた, and 先 is さっき where it says that. Without that it is the common one, then the one usually spelled so, 歯 は and not よわい, which
   is 齢, then the easiest, then the more frequent in the ranking. 博士 counts for はかせ.
 - **Words without a level have no frequency**, and stay behind all that have one.
 - **The word lists go by the same counts**, see [the order of the word lists](#the-order-of-the-word-lists).
