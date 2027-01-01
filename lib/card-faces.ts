@@ -187,3 +187,47 @@ export function getKanjiFaceText(kanji: KanjiCharacter, face: CardFace): string 
       return "";
   }
 }
+
+/** Of the text on the back of a flashcard. */
+export const BACK_FONT_SIZES: Record<CardFace, number> = {
+  kanji: 28,
+  kana: 22,
+  english: 18,
+  mnemonic: 28,
+  keyword: 22,
+};
+export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
+
+/** The padding of the back, and the line between what was asked and the answer. */
+const BACK_MARGINS = 32 + 41;
+/** Between two faces on the same side of that line. */
+const FACE_GAP = 4;
+
+interface MeaningRoom {
+  /** All that the back shows, on both sides of its line. */
+  faces: CardFace[];
+  /** Of the card. */
+  height: number;
+  /** Than a card is where it has room. */
+  isLower: boolean;
+  fontScale: number;
+  isTablet: boolean;
+}
+
+/** The most lines that a meaning can have on the back, by the side it is on, or the rest is cut off. */
+export function linesOfMeaning({ faces, height, isLower, fontScale, isTablet }: MeaningRoom) {
+  let room = height - BACK_MARGINS;
+  for (const face of faces) {
+    if (face === "english") continue;
+    const lines = face === "keyword" ? 2 : 1;
+    room -= lines * backLineHeight(face) * fontScale + FACE_GAP;
+  }
+  const fitting = Math.max(1, Math.floor(room / (backLineHeight("english") * fontScale)));
+  // Nobody knows how long a story is.
+  const hasStory = faces.includes("mnemonic");
+  const most = isTablet && !hasStory ? fitting : 4;
+  return {
+    inAnswer: isLower ? Math.min(most, fitting) : most,
+    inQuestion: hasStory ? undefined : fitting,
+  };
+}

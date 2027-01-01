@@ -7,8 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { DictEntry, KanjiCharacter } from "@/db/types";
+import type { CardFace, DictEntry, KanjiCharacter } from "@/db/types";
 import {
+  linesOfMeaning,
   accentOf,
   CARD_FACES,
   shownFaces,
@@ -306,5 +307,42 @@ describe("what a card can actually show", () => {
       "kana",
       "english",
     ]);
+  });
+});
+
+describe("linesOfMeaning", () => {
+  const onPhone = { height: 400, isLower: false, fontScale: 1, isTablet: false };
+  const onTablet = { ...onPhone, isTablet: true };
+  const plain = { faces: ["kanji", "english"] as CardFace[] };
+
+  it("is four in the answer on a phone, whatever the size of the text and the other faces", () => {
+    const faces: CardFace[] = ["kanji", "kana", "keyword", "english"];
+    for (const fontScale of [1, 1.5, 3])
+      expect(linesOfMeaning({ ...onPhone, faces, fontScale }).inAnswer).toBe(4);
+  });
+
+  it("is as many as fit on a tablet, and fewer of larger text", () => {
+    expect(linesOfMeaning({ ...onTablet, ...plain }).inAnswer).toBe(12);
+    expect(linesOfMeaning({ ...onTablet, ...plain, fontScale: 1.35 }).inAnswer).toBe(8);
+    const faces: CardFace[] = ["kanji", "kana", "keyword", "english"];
+    expect(linesOfMeaning({ ...onTablet, faces }).inAnswer).toBe(8);
+  });
+
+  it("is as many as fit in a card that is lower, but never more than before on a phone", () => {
+    const at = (height: number, isTablet = false) =>
+      linesOfMeaning({ ...onPhone, ...plain, height, isLower: true, isTablet }).inAnswer;
+    expect([390, 190, 100].map((height) => at(height))).toEqual([4, 3, 1]);
+    expect(at(223, true)).toBe(4);
+  });
+
+  it("leaves the answer its room below a meaning that was asked", () => {
+    const faces: CardFace[] = ["english", "kanji", "kana"];
+    expect(linesOfMeaning({ ...onPhone, faces }).inQuestion).toBe(11);
+    expect(linesOfMeaning({ ...onPhone, faces, height: 223, isLower: true }).inQuestion).toBe(3);
+  });
+
+  it("does not count on a room that a story may need", () => {
+    const faces: CardFace[] = ["kanji", "english", "mnemonic"];
+    expect(linesOfMeaning({ ...onTablet, faces })).toEqual({ inAnswer: 4, inQuestion: undefined });
   });
 });

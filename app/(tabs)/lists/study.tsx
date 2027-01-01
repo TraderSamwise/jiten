@@ -29,6 +29,9 @@ import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  BACK_FONT_SIZES,
+  backLineHeight,
+  linesOfMeaning,
   accentOf,
   getFaceText,
   sidesOfWord,
@@ -498,9 +501,6 @@ const BASE_FONT_SIZE = 84;
 const MAX_ENGLISH_FONT_SIZE = 18;
 /** Less where the window or the keyboard leaves less. */
 const CARD_HEIGHT = 400;
-/** The padding of the back, and the line between what was asked and the answer. */
-const BACK_MARGINS = 32 + 41;
-const isPad = Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad;
 const MAX_KEYWORD_FONT_SIZE = 34;
 function scaledFontStyle(
   count: number,
@@ -902,25 +902,15 @@ const StudyCardView = React.memo(
     // --- Back content ---
     function renderBack() {
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
-      const backKanjiSize = 28;
-      const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
-
       function backFontStyle(face: CardFace) {
-        const size =
-          face === "english"
-            ? backEnglishSize
-            : face === "kana" || face === "keyword"
-              ? 22
-              : backKanjiSize;
-        return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
+        const fontSize = BACK_FONT_SIZES[face];
+        return { fontSize, lineHeight: backLineHeight(face), textAlign: "center" as const };
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
-      const otherFaces = renderableBackFront.length + renderableBack.length - 1;
-      const room = height - BACK_MARGINS - otherFaces * backKanjiSize * 1.5 * fontScale;
-      const fitting = Math.max(1, Math.floor(room / (backEnglishSize * 1.3 * fontScale)));
-      const isAlone = ![...renderableBackFront, ...renderableBack].includes("mnemonic");
-      const englishLines = isTablet && isAlone ? fitting : Math.min(4, fitting);
+      const faces = [...renderableBackFront, ...renderableBack];
+      const isLower = height < CARD_HEIGHT;
+      const lines = linesOfMeaning({ faces, height, fontScale, isLower, isTablet });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
@@ -934,12 +924,15 @@ const StudyCardView = React.memo(
           </View>
         );
       }
+      const questionLines = (face: CardFace) =>
+        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
+          {renderableBackFront[0] &&
+            renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderBackFace(face)}
+              {renderBackFace(face, questionLines(face))}
             </View>
           ))}
           <View className="mt-6 items-center">
@@ -948,7 +941,7 @@ const StudyCardView = React.memo(
               renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
-                    ? englishLines
+                    ? lines.inAnswer
                     : renderableBack[0] === "keyword"
                       ? 2
                       : undefined,
@@ -957,7 +950,7 @@ const StudyCardView = React.memo(
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
                 {renderBackFace(face, {
                   numberOfLines:
-                    face === "english" ? englishLines : face === "keyword" ? 2 : undefined,
+                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
                 })}
               </View>
             ))}
@@ -3700,8 +3693,9 @@ function StudyScreen() {
           top of the window. Above a phone's keyboard the field is in view as it is. */}
       <KeyboardAvoidingView
         className="flex-1 justify-center"
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        enabled={isTablet || isPad}
+        // Not "height", which goes by the first layout and never settles once the window was turned.
+        behavior="padding"
+        enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
       >
         <GestureDetector gesture={composedGesture}>
           <View

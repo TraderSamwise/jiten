@@ -4,10 +4,11 @@
 import React from "react";
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage } from "./real-pages";
+import { closePage, openDatabases, openPage, type UserDb } from "./real-pages";
 
 // What the components get as "react-native".
-const { Dimensions } = await vi.importActual<typeof import("react-native")>("react-native-web");
+const { Dimensions, Platform } =
+  await vi.importActual<typeof import("react-native")>("react-native-web");
 /** What the card's row was told about the keyboard. */
 const h = vi.hoisted(() => ({ avoids: {} as { enabled?: boolean; behavior?: string } }));
 const native = (await import("react-native")) as any;
@@ -18,18 +19,24 @@ const WatchedRow = (props: object) => {
 };
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 
+import { GameOverScreen } from "@/components/connect-game/GameOverScreen";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import StudyScreen from "@/app/(tabs)/lists/study";
+import { useListsStore } from "@/stores/lists";
+import { createInitialState } from "@/lib/connect-game/engine";
 
 const windowOf = (width: number) =>
   vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
 
+let userDb: UserDb;
 beforeEach(async () => {
   vi.spyOn(native, "KeyboardAvoidingView", "get").mockReturnValue(WatchedRow);
-  await openDatabases();
+  userDb = await openDatabases();
 });
 afterEach(() => {
   closePage();
+  Object.assign(Platform, { OS: "web", isPad: undefined });
+  useListsStore.setState(useListsStore.getInitialState());
   vi.restoreAllMocks();
 });
 
@@ -43,9 +50,20 @@ describe("a flashcard", () => {
   const linesOfMeaning = () =>
     screen.getAllByText(/cat/).map((el) => Number(el.style.getPropertyValue("-webkit-line-clamp")));
 
-  it("is lower where there is less room, and its buttons are not", async () => {
+  it("is lower where there is less room", async () => {
     await openPage(<StudyScreen />, { listId: "l" });
     expect(card().style.flexShrink).toBe("1");
+  });
+
+  it("keeps the answer in view below a long meaning that was asked", async () => {
+    await userDb.runAsync(
+      `UPDATE lists SET front_faces = '["english"]', back_faces = '["kana"]' WHERE id = 'l'`,
+    );
+    await useListsStore.getState().load(userDb);
+    await openPage(<StudyScreen />, { listId: "l" });
+    await layOutCard(223);
+    // On its front three, and on its back what fits above the answer.
+    expect(linesOfMeaning()).toEqual(expect.arrayContaining([3, 5]));
   });
 
   it.each([
@@ -61,15 +79,28 @@ describe("a flashcard", () => {
   });
 });
 
-it.each([
-  [400, false],
-  [678, false],
-  [744, true],
-])("a typed card makes room for the keyboard in a window of %i: %s", async (width, isAvoiding) => {
-  windowOf(width);
-  await openPage(<StudyScreen />, { listId: "l" });
-  expect(h.avoids.enabled).toBe(isAvoiding);
+describe("a typed card makes room for the keyboard", () => {
+  it.each([
+    ["not on a phone", "ios", false, 400, false],
+    ["on an iPad", "ios", true, 1180, true],
+    ["on an iPad in a narrow part of a split screen", "ios", true, 400, true],
+    ["on an Android tablet", "android", undefined, 744, true],
+    ["not on an Android phone", "android", undefined, 678, false],
+  ])("%s", async (_, OS, isPad, width, isAvoiding) => {
+    Object.assign(Platform, { OS, isPad });
+    windowOf(width);
+    await openPage(<StudyScreen />, { listId: "l" });
+    // The other behavior does not settle on Android once the window was turned.
+    expect(h.avoids).toMatchObject({ enabled: isAvoiding, behavior: "padding" });
+  });
 });
+
+/** The view around a text that scrolls where it does not fit. */
+function scrollerOf(text: string) {
+  let at: HTMLElement | null = screen.getByText(text);
+  while (at && getComputedStyle(at).overflowY !== "auto") at = at.parentElement;
+  return at;
+}
 
 it("the start page of a game scrolls where it does not fit", async () => {
   const filter = { reviewCount: 1, learnCount: 1, allCount: 1 };
@@ -80,7 +111,14 @@ it("the start page of a game scrolls where it does not fit", async () => {
       {...{ onFilterChange: none, onStart: none }}
     />,
   );
-  let at: HTMLElement | null = screen.getByText("Start");
-  while (at && getComputedStyle(at).overflowY !== "auto") at = at.parentElement;
-  expect(at).not.toBeNull();
+  expect(scrollerOf("Start")).not.toBeNull();
+});
+
+it("the end of the connect game scrolls where it does not fit", async () => {
+  const none = () => {};
+  const state = createInitialState("zen", 60, [], 300, 300);
+  await openPage(
+    <GameOverScreen state={state} endedAt={Date.now()} onPlayAgain={none} onReturn={none} />,
+  );
+  expect(scrollerOf("Play Again")).not.toBeNull();
 });

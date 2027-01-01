@@ -158,6 +158,28 @@ await search.waitFor({ timeout: 120_000 });
 await open(`/lists/${LIST}`);
 await page.getByText(/^Study/).waitFor({ timeout: 120_000 });
 
+/**
+ * Whether a button can be brought into the window by the wheel, whole and with nothing over it.
+ * Playwright's own click would also move what neither a wheel nor a finger can.
+ */
+async function isInReach(label) {
+  const button = page.getByRole("button", { name: label, exact: true }).first();
+  await page.mouse.move(300, 240);
+  await page.mouse.wheel(0, -5000);
+  for (let turn = 0; turn < 10; turn++) {
+    await page.waitForTimeout(150);
+    const isSeen = await button.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      const isInside = box.top >= 0 && box.bottom <= innerHeight;
+      return isInside && el.contains(document.elementFromPoint(x, y));
+    });
+    if (isSeen) return true;
+    await page.mouse.wheel(0, 80);
+  }
+  return false;
+}
+
 const faults = [];
 for (const [name, address, most, act, within = "body"] of PAGES) {
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -183,12 +205,8 @@ await page.setViewportSize({ width: 600, height: 480 });
 for (const [name, address, names] of LOW_PAGES) {
   await open(address);
   await page.waitForTimeout(3500);
-  for (const label of names) {
-    // A trial scrolls it into view and asks whether anything else would take the tap.
-    const tap = page.getByRole("button", { name: label, exact: true }).first();
-    const fault = await tap.click({ trial: true, timeout: 2000 }).catch(() => true);
-    if (fault) faults.push(`${name} at 600x480: ${label} is out of reach`);
-  }
+  for (const label of names)
+    if (!(await isInReach(label))) faults.push(`${name} at 600x480: ${label} is out of reach`);
   if (values.pictures)
     await page.screenshot({ path: path.join(values.pictures, `${name}-low.png`) });
 }
