@@ -43,6 +43,8 @@ function layOutIfDue(): void {
 
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
+  // Another width is another page, and no answer to the press.
+  state.turnAwaited = null;
   const turned = cancelPageAnimation();
   resetPageShift();
   if (state.canonicalCharOffset < 0) {
@@ -449,12 +451,13 @@ function updatePageInfo(): void {
   const pct = state.totalChars > 0 ? ((globalChar / state.totalChars) * 100).toFixed(1) : "0.0";
   state.pageNumEl!.textContent = pct + "%";
   state.pageNumEl!.setAttribute("aria-label", pct + "%, go to another place");
-  // At the end of the book it can be pressed, and says so.
+  // At the end of the book it can be pressed, and says so. So it can where more text is to come, as a
+  // press asks for that again if it failed.
   const isEnd = isAtEndOfBook();
-  state.btnNext!.disabled = isAtLastOffset() && !isEnd;
+  state.btnNext!.disabled = !state.paginated && isAtLastOffset();
   if (isEnd) state.btnNext!.setAttribute("aria-disabled", "true");
   else state.btnNext!.removeAttribute("aria-disabled");
-  state.btnPrev!.disabled = state.currentPage <= 1;
+  state.btnPrev!.disabled = state.currentPage <= 1 && state.sliceCharOffset <= 0;
 }
 
 function lastOffset(): number {
@@ -487,6 +490,7 @@ function reportPageRendered(): void {
         ? state.loadedEndChar - 1
         : Math.min(state.sliceCharOffset + lastChar, state.loadedEndChar - 1),
       localPage: state.currentPage,
+      turnAwaited: state.turnAwaited ?? undefined,
     });
   }
   setTimeout(letGoOfReadPages);
@@ -626,11 +630,41 @@ export function nextPage(): void {
   // No turn, so the place stays the one that is saved. A page that is moving has yet to get there.
   const isStill = animTimer === null && state.shiftOffset === 0;
   if (isStill && isAtEndOfBook()) postSliceReport({ type: "pastEnd" });
+  else if (isStill && state.paginated && isAtLastOffset()) awaitTurn("next");
   else turnForward();
+}
+
+/** The report has RN send the text behind the page, also if that failed before. */
+function awaitTurn(way: "next" | "previous"): void {
+  state.turnAwaited = way;
+  reportPageRendered();
+}
+
+/** Less than a line of it is blank on the side where more text is to come. */
+function isPageFull(way: "next" | "previous"): boolean {
+  const offset = -state.pageEl!.scrollLeft;
+  const blank =
+    way === "next" ? offset + state.columnWidth - contentWidth() : beginPadding() - offset;
+  return blank < getLineW();
+}
+
+/**
+ * Adds text that a press may have waited for. Then the page turns, once for any number of presses. But
+ * one that was not full fills up instead, or what comes there would be passed over unread.
+ */
+export function addBehindPage(way: "next" | "previous", add: () => void): void {
+  // A swipe that is under way turns the page itself.
+  const turns = state.turnAwaited === way && state.dragMode === "idle" && isPageFull(way);
+  if (state.turnAwaited === way) state.turnAwaited = null;
+  add();
+  if (!turns) return;
+  if (way === "next") turnForward();
+  else prevPage();
 }
 
 function turnForward(): void {
   state.turnsSinceStart++;
+  state.turnAwaited = null;
   layOutIfDue();
   cancelPageAnimation();
   resetPageShift();
@@ -642,8 +676,14 @@ function turnForward(): void {
 }
 
 export function prevPage(): void {
-  state.turnsSinceStart--;
   layOutIfDue();
+  const isStill = animTimer === null && state.shiftOffset === 0;
+  if (isStill && state.currentPage <= 1 && state.sliceCharOffset > 0) {
+    awaitTurn("previous");
+    return;
+  }
+  state.turnsSinceStart--;
+  state.turnAwaited = null;
   cancelPageAnimation();
   resetPageShift();
   state.canonicalCharOffset = -1;
