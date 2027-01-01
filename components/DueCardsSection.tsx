@@ -71,6 +71,8 @@ export function DueCardsSection({
   const { lastSyncAt } = useSync();
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
+  /** The new words that a session adds to the due ones. */
+  const [newCount, setNewCount] = useState(0);
   const [buckets, setBuckets] = useState<DayBucket[]>([]);
   const [cardDistribution, setCardDistribution] = useState<CardDistribution | null>(null);
   const [addOrderStats, setAddOrderStats] = useState<{
@@ -125,6 +127,7 @@ export function DueCardsSection({
     const inList = cardsIn(singleList(listId));
     const days = getComingDays(dayResetHour);
     const counts = new Array(8).fill(0);
+    let unseen: number;
 
     if (flashcardMode === "simple_srs") {
       const rows = await userDb.getAllAsync<{ simpleN: number; simpleInterval: number | null }>(
@@ -140,9 +143,10 @@ export function DueCardsSection({
       // cards in learning and its new ones have a limit. Counting the deck promised
       // 8,000 due where the session showed thirty and then said it was done.
       const { due, left } = await countSimpleCards(userDb, listId, dayResetHour);
-      counts[0] = due + left;
+      counts[0] = due;
+      unseen = left;
     } else {
-      counts[0] += (await countNewWordsToday(userDb, listId, dayResetHour)).left;
+      unseen = (await countNewWordsToday(userDb, listId, dayResetHour)).left;
 
       // Learning/relearning cards: exact-time bucket check
       const learningRows = await userDb.getAllAsync<{ due: string }>(
@@ -175,6 +179,7 @@ export function DueCardsSection({
 
     if (!isCurrent()) return;
     setCardDistribution(distribution);
+    setNewCount(unseen);
     setBuckets(days.map((day, i) => ({ label: nameDay(day, i), count: counts[i] })));
     setAddOrderStats(null);
     setLoading(false);
@@ -188,8 +193,8 @@ export function DueCardsSection({
       ? {
           total: cardDistribution.total,
           learned: cardDistribution.review,
-          inReview: cardDistribution.learning + cardDistribution.relearning,
-          unlearned: cardDistribution.newCount,
+          learning: cardDistribution.learning + cardDistribution.relearning,
+          unseen: cardDistribution.newCount,
         }
       : null;
 
@@ -221,6 +226,12 @@ export function DueCardsSection({
       {buckets.map((b) => (
         <StatRow key={b.label} label={b.label} count={b.count} />
       ))}
+      {newCount > 0 && (
+        <StatRow
+          label={flashcardMode === "srs" ? "New today" : "New in a session"}
+          count={newCount}
+        />
+      )}
 
       {deckBreakdown && (
         <View className="mt-5">
@@ -229,8 +240,8 @@ export function DueCardsSection({
           </Text>
           <StatRow label="Total" count={deckBreakdown.total} />
           <StatRow label="Learned" count={deckBreakdown.learned} />
-          <StatRow label="In Review" count={deckBreakdown.inReview} />
-          <StatRow label="Unlearned" count={deckBreakdown.unlearned} />
+          <StatRow label="Learning" count={deckBreakdown.learning} />
+          <StatRow label="New" count={deckBreakdown.unseen} />
         </View>
       )}
     </View>

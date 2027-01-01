@@ -132,6 +132,8 @@ describe("the top after the end of a session", () => {
     for (let i = 0; i < 3; i++) await press(PASS);
     // As on the next morning, or after a sync: the session has used up its new words.
     await db.runAsync("UPDATE srs_cards SET simple_n = 1, simple_interval = 1 WHERE id = 'c1'");
+    document.dispatchEvent(new Event("visibilitychange")); // comes back to the app
+    await settle();
     await press(/^Continue Studying/);
     expect(top()).toEqual(["0 / 1 due", 0]);
   });

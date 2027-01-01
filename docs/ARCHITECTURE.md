@@ -1508,7 +1508,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **A handle ends with its account.** Native closes its connection. Web keeps one connection for all accounts, so `user-provider.web.tsx` gives each account a handle that fails in the same way once the account has left. A sync or import still running can then write nothing. On both a transaction under way ends first, and then the saves that waited for it. The next account's handle waits for all that, about 3 seconds for a list of 3,000 words. After half a second the banner says why (`db/last-account.ts`). The database recovery screen, which replaces the whole app, has a handle of its own on web, so that it can still back up.
 - **A database whose opening fails is told.** Without one every page would wait for ever: the lists that are still in memory are shown, and none of them opens. Web tries again while another tab keeps the files, and then says that it does. A phone tries twice more and then shows the recovery screen, with "Try Again" in front, as what was in its way may have gone. Both stand in front of the app (`CoverApp`), which stays mounted: a navigator that goes forgets its page, and an article that was shared and waits for the library would be lost. After "Dismiss" the dictionary still works, and a tap that needs the user's database says that it is not open. An opening that never ends is not told; only a shared article says after ten seconds that it is not saved yet.
 - **A reset asks first,** and says what is lost by what is known of the last sync. "Back Up Data" stands above it wherever anything can be read, and the reset is not there before that is known, or while a backup runs. On a phone the screen has a connection of its own for that (`db/phone-recovery.ts`), as the app's ends with its pages. If there is no room there is no reset either: the data is sound. A phone's driver drops SQLite's reason, so there less than 50 MB of free space counts as none.
-- **A reset on a phone** does not delete the database. It renames `user.db`, with its journals, to `user-newly-aside.db` in the same folder (`db/put-aside.ts`), and once the new database has opened, that becomes `user-aside.db` in the place of an older one. So there is one copy, of the last database that was reset. The database itself is renamed last, so that an app that is killed on the way loses no journal: the next start puts them back, or goes on. There is no button for the copy: to get one back, an update has to rename `user-aside.db` and its `-wal`, `-shm` and `-journal` to `user.db` before the database is opened. Files of op-sqlite are in `Library` on iOS and in the folder `databases` of the app on Android, not where expo-sqlite looks. Whoever deletes the account or all data, or clears the device for another account, deletes the copy too.
+- **A reset on a phone** does not delete the database. It renames `user.db`, with its journals, to `user-newly-aside.db` in the same folder (`db/put-aside.ts`), and once the new database has opened, that becomes `user-aside.db` in the place of an older one. So there is one copy, of the last database that was reset. The database itself is renamed last, so that an app that is killed on the way loses no journal: the next start puts them back, or goes on. There is no button for the copy: to get one back, an update has to rename `user-aside.db` and its `-wal`, `-shm` and `-journal` to `user.db` before the database is opened. Files of op-sqlite are in `Library` on iOS and in the folder `databases` of the app on Android, not where expo-sqlite looks. Whoever deletes the account or all data, or clears the device for another account, deletes the copy too. Whoever takes the data of the cloud in the place of what is here at a first sign-in keeps it, as that question comes right after a reset. On Android 7 a file is renamed by copying it, so an app that is killed in the middle of that can leave both, and a journal at the other name.
 - **A hand-over to another window is not an account change.** The handle then lasts until the databases close, so that its work can finish, and the screens go. When the databases come back everything is mounted again, and the owner is checked as after any start. So an account that changed meanwhile gets the question then.
 - **One check for a database that is gone**, `isClosedUserDbConnectionError()`: its account has left, or another window has it. Work made of many statements, such as a restore, must stop on it instead of counting each row as refused. What an import does after its transaction can fail with it too, and the import is then stored all the same.
 - **The questions are a page, not a dialog.** `AccountQuestion` draws them over the screens, which are out of reach until the answer is carried out: they have no database yet, and would look empty or load for ever. A `Modal` would get lost on iOS. That refuses to present one while the sheet of the sign-in or sign-up page is there, also on its way out, and React Native takes it for shown: no `onShow`, no second try. An alert has a window of its own, so "Different account" can still be one, with a button on the page behind it that asks again.
@@ -1626,6 +1626,8 @@ A slim progress bar + label displayed above the tab bar (native) or below the na
 Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
 
 **A sign-in that has expired** is told by `components/SignedOutNotice.tsx`, for data that had an owner (`hasHadOwner()`), once Clerk's server has said so (`useIsSignedOut()`, as a phone without a connection takes nobody for signed in either): that lists and progress are kept on the device, with the way to the sign-in. It stays until it is closed, so it has a row of its own, above the tab bar on phones and at the bottom on the web, and is only on the first page of each tab. A book or a study session keeps its room. Once closed it does not come back while the app runs, or in the same browser tab, unless another sign-in expires.
+
+**What needs an account says so, with the way to one.** On the page of a word, `components/SignInButton.tsx` stands in the place of "Generate" once Clerk's server has said that nobody is signed in (`useIsSignedOut()`), and in a book it answers "Explain". It opens the sign-in over the page, which leads back to the same word or book. Anybody else reads the real reason of an error: no connection, or a limit that is used up. `test/first-day.test.tsx` covers both.
 
 Progress animates smoothly — moves 1% per 30ms tick toward the target, with snap-ahead logic if the target jumps more than 30%.
 
@@ -1973,6 +1975,14 @@ implementation.
   right on, as after an answer that was taken, is told as well, and the letters after that are dropped
   until half a second passes without one, as they were meant for the next word. Backspace goes to the word
   before only once the line is gone. Read in Context has none: there the sentence decides.
+- **A word said aloud** counts in kana and in any of its spellings (`lib/heard-word.ts`), however a long
+  vowel or a number is written. Speech recognition picks the spelling, which may be that of another word: 橋
+  for a 箸 that was said rightly. So if none fits, the transcript is looked up as it stands
+  (`db/same-sound.ts`), and counts if it is a word with a common reading that the card's word has too. Of
+  the 22,575 words with a JLPT level 4,653 have such a homophone.
+  - It cannot hear the pitch accent, so 橋 said for 箸 is let through.
+  - 665 words have a homophone that is commonly read in another way as well: 市場 counts for 至上
+    (しじょう), though いちば may have been said. By rare readings too it would be 1,660, as 生 for 木 (き).
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
@@ -2141,8 +2151,10 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   - Both pools are loaded by `loadSimpleQueuePools` in `db/simple-queue.ts`, which is where
     the SQL lives so a test can run it rather than a copy of it
   - The new pool is capped at `lists.new_per_session` (default 10), read from the row
-    inside `loadQueue`, less the unseen cards this session has already answered — so
+    in `readSimplePools`, less the unseen cards this session has already answered — so
     "Continue Studying" tops the session up to the cap rather than granting another one.
+    "Study 10 more new cards" at the end does grant one: it clears what the session counted, as
+    opening the list again does, and nothing of a schedule is different.
     Smart Review and the flagged-cards list are exempt (`isEphemeralListId`), since both are
     assembled on purpose and are entirely new. Only answers since the reset hour count: a
     session that runs over it gets the new day's cards
@@ -2161,7 +2173,7 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
 - **One answer at a time**: taps go through `answer()`, which drops a second one while the first is being stored, and tells the learner if it could not be. Going back and rating again takes back every later answer: the card, its review log, its practice event, its timer, the confusions it recorded and the flag that Hard set by itself. If there is a later answer, the learner is asked first
 - **No answer to a card just shown**: a tap or a key within 300 ms (`STRAY_TAP_MS`) of a card coming into view is the second of a double tap meant for the card before, and is dropped. The same goes for the 300 ms after the menu or a dialog closed, as either lies over the rating buttons, but not after Cancel in the action sheet that is the menu on iOS. So is a key that repeats because it is held down. A tap is not queued for later either
 - **Reloading the queue** mid-session (a setting saved, statistics cleared, the next batch) goes through `reloadQueue()`, an effect, so that it sees the settings just saved
-- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's. A session already open can hold the card that was dropped, so each answer first looks for the one the word still has (`readLiveCard()`)
+- **Missing cards**: `addMissingCards()` (`db/missing-cards.ts`) gives every word of the list a card when an SRS session opens, and as its end page counts what is left. Another device may have made one too, or a sync may still be bringing it. So until it is studied such a card is dated 1970: it is not sent, and it gives way to any other card for the word. `dropSpareCards()` does that before every SRS session, for any card without progress. Two cards with progress both stay: devices choosing between them could each delete the other's. A session already open can hold the card that was dropped, so each answer first looks for the one the word still has (`readLiveCard()`)
 - **Kanji of the course** get their cards as a node is crowned, so `addMissingCards()` leaves a lesson alone once it has one. `addCrownedCards()` gives a crowned node those it lacks each time the Learn tab or the path is opened. Early versions could crown a node without them. And two devices that each took back their answer to a kanji before syncing can each drop the card that the other kept. A kanji removed from its lesson stays without on that device (the words of built-in lists do not sync). After the flashcards are deleted in the settings, the crowned kanji come back as new cards, as the words of other lists do
 - **Re-queue**: failed/learning cards push to back of the active deque (~10 cards away, not 300+)
 - Graduated cards (stage 1) pass in 1 correct answer → recalculate interval, removed from session
@@ -2178,6 +2190,12 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
     FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
     where it was
   - The bar and the number of due cards turn green once those are done, also while new ones are left
+- **The top of a session in order** is "40 / 200 studied": the words of the list that were passed, as
+  "Studied" in its statistics and what "Study (160 left)" leaves. A failed word counts once it is passed
+- **The end of a session** has "Continue Studying" only while there is something to ask,
+  such as failed cards beyond the cap, and offers the new cards beyond the limit. `lookAhead()` counts
+  both, and counts again when the page or the app comes
+  back, after a sync and as a study day begins
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.
@@ -2218,7 +2236,7 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
   nothing is due or awaited, the end of the session offers as many again. That adds to today's limit
   on this device only, noted in `app_flags` (`extra_new_words`)
 - The list page and `DueCardsSection` count the new words a session would ask (`countNewWordsToday()`),
-  the latter under today only. Study stays on while a list has any new word left, or nobody could
+  the latter in a row apart from the due ones. Study stays on while a list has any new word left, or nobody could
   get to the offer of more
 - **No limit** for the review of the whole kanji course, nor for flagged words and Smart Review. A
   lesson opened as a list has one, and words begun in the review of the course count in it
@@ -2291,6 +2309,9 @@ The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignore
 the app and the page have to match. An OTA bundles this checkout, so both update
 commands rebuild it first. A native build is bundled on the EAS machine, where
 `postinstall` rebuilds it from the uploaded sources.
+
+`postinstall` also applies `patches/`. Right before that, `scripts/own-patched-files.mjs` gives each
+patched file that is a hard link a copy of its own, as another checkout can have the same file.
 
 Dictionary deploys ride on this flow — see the OTA notes in the dictionary section
 below, which additionally gate on `DICT_BASE_VERSION`.
