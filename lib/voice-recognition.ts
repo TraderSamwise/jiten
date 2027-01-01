@@ -74,6 +74,8 @@ export function isVoiceRecognitionAvailable(): boolean {
   return getModule() != null;
 }
 
+/** Long enough for a start, also with Bluetooth. An iPhone does those of several cards one by one. */
+const START_TAKES_AT_MOST_MS = 5000;
 /** What another try does not change. */
 const REASONS: Record<string, string> = {
   "not-allowed":
@@ -109,6 +111,8 @@ export function useVoiceRecognition(options: {
   /** How long it has waited between tries since a round went well. The answers in between do not count. */
   const failing = useRef<{ waitedMs: number; waitMs: number } | null>(null);
   const hasFailed = useRef(false);
+  /** Starts that neither a "start" nor an error has answered yet. Until then an "end" is of a round before. */
+  const startsUnderWay = useRef(0);
   /** What `timesChosen` was when it gave up. */
   const gaveUpAt = useRef<number | null>(null);
   const enabledRef = useRef(enabled);
@@ -124,6 +128,7 @@ export function useVoiceRecognition(options: {
     if (!enabledRef.current || gaveUpAt.current === timesChosen) return;
     clearTimeout(restart.current);
     hasFailed.current = false;
+    startsUnderWay.current++;
     startVoiceListening("ja-JP");
   }, []);
   const startAgainIn = useCallback(
@@ -132,6 +137,11 @@ export function useVoiceRecognition(options: {
       restart.current = setTimeout(startListening, ms);
     },
     [startListening],
+  );
+  /** Only if no start is answered: another one would end the round of the one under way. */
+  const startAgainIfNoneComes = useCallback(
+    () => startAgainIn(START_TAKES_AT_MOST_MS * Math.max(1, startsUnderWay.current)),
+    [startAgainIn],
   );
   useEffect(() => () => clearTimeout(restart.current), []);
 
@@ -143,9 +153,11 @@ export function useVoiceRecognition(options: {
       emitter.addListener("start", () => {
         clearTimeout(restart.current);
         hasFailed.current = false;
+        startsUnderWay.current = Math.max(0, startsUnderWay.current - 1);
         if (enabledRef.current) setIsListening(true);
       }),
       emitter.addListener("result", (ev: { results?: { transcript?: string }[] }) => {
+        startsUnderWay.current = 0;
         if (!enabledRef.current) return;
         failing.current = null;
         const transcript = ev.results?.[0]?.transcript;
@@ -155,6 +167,10 @@ export function useVoiceRecognition(options: {
         setIsListening(false);
         // The one after an error has its time set by that.
         if (hasFailed.current) return;
+        if (startsUnderWay.current > 0) {
+          if (enabledRef.current) startAgainIfNoneComes();
+          return;
+        }
         failing.current = null;
         if (enabledRef.current) startAgainIn(300);
       }),
@@ -163,11 +179,13 @@ export function useVoiceRecognition(options: {
         ({ error = "", message }: { error?: string; message?: string }) => {
           setIsListening(false);
           hasFailed.current = true;
+          if (error !== "aborted") startsUnderWay.current = Math.max(0, startsUnderWay.current - 1);
           if (!enabledRef.current || gaveUpAt.current === timesChosen) return;
           // Of the card before, whose round was ended for this one, which is about to start.
-          if (error === "aborted") return startAgainIn(2000);
+          if (error === "aborted") return startAgainIfNoneComes();
           if (SILENCE.has(error)) {
             failing.current = null;
+            startsUnderWay.current = 0;
             return startAgainIn(500);
           }
           const { waitedMs, waitMs } = (failing.current ??= { waitedMs: 0, waitMs: 500 });
@@ -193,7 +211,7 @@ export function useVoiceRecognition(options: {
     ];
 
     return () => subs.forEach((s) => s.remove());
-  }, [startAgainIn]);
+  }, [startAgainIn, startAgainIfNoneComes]);
 
   useEffect(() => {
     if (!getModule() || !enabled) return;
