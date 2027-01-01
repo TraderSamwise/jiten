@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, ScrollView, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
@@ -25,6 +26,8 @@ interface Found {
 
 /** With fewer the list would look as if it were unfinished. */
 const LEAST_NOUNS = 3;
+
+const renderNoun = ({ item }: { item: DictEntry }) => <EntryCard entry={item} />;
 
 interface CounterDetailProps {
   counterId: number;
@@ -103,46 +106,48 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
-      {/* Header */}
-      <View className="mb-4 items-center">
-        <KanjiLinks text={counter.counterKanji} />
-        <Text className="mt-1 text-lg text-muted-foreground">{counter.counterReading}</Text>
-        {counter.counterGloss && (
-          <Text className="mt-1 text-center text-sm text-muted-foreground">
-            {counter.counterGloss}
-          </Text>
-        )}
-      </View>
+    <View className="flex-1 bg-background">
+      <FlashList
+        data={entries}
+        renderItem={renderNoun}
+        keyExtractor={(entry) => String(entry.id)}
+        contentContainerStyle={{ padding: 16 }}
+        ListHeaderComponent={
+          <View>
+            <View className="mb-4 items-center">
+              <KanjiLinks text={counter.counterKanji} />
+              <Text className="mt-1 text-lg text-muted-foreground">{counter.counterReading}</Text>
+              {counter.counterGloss && (
+                <Text className="mt-1 text-center text-sm text-muted-foreground">
+                  {counter.counterGloss}
+                </Text>
+              )}
+            </View>
 
-      {/* Readings grid */}
-      <Card className="mb-4">
-        <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
-        {counter.readings.map((r) => (
-          <View
-            key={r.number}
-            className="flex-row items-center py-2 border-b border-border/30 last:border-b-0"
-          >
-            <Text className="w-10 text-base text-muted-foreground">
-              {r.number === "何" ? "何" : r.number}
-            </Text>
-            <Text className="w-20 text-lg font-medium text-foreground">{r.combinedKanji}</Text>
-            <Text className="flex-1 text-base text-foreground">{r.reading}</Text>
+            <Card className="mb-4">
+              <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
+              {counter.readings.map((r) => (
+                <View
+                  key={r.number}
+                  className="flex-row items-center py-2 border-b border-border/30 last:border-b-0"
+                >
+                  <Text className="w-10 text-base text-muted-foreground">{r.number}</Text>
+                  <Text className="w-20 text-lg font-medium text-foreground">
+                    {r.combinedKanji}
+                  </Text>
+                  <Text className="flex-1 text-base text-foreground">{r.reading}</Text>
+                </View>
+              ))}
+            </Card>
+
+            {entries.length > 0 && (
+              <Text className="text-sm font-medium text-muted-foreground mb-2">
+                Words counted with {counter.counterKanji}
+              </Text>
+            )}
           </View>
-        ))}
-      </Card>
-
-      {/* Nouns that use this counter */}
-      {entries.length > 0 && (
-        <View className="mb-6">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">
-            Words counted with {counter.counterKanji}
-          </Text>
-          {entries.map((entry) => (
-            <EntryCard key={entry.id} entry={entry} />
-          ))}
-        </View>
-      )}
-    </ScrollView>
+        }
+      />
+    </View>
   );
 }

@@ -35,6 +35,16 @@ vi.mock("react-native", () => {
     },
   };
 });
+vi.mock("@shopify/flash-list", () => ({
+  FlashList: ({ data, renderItem, keyExtractor, ListHeaderComponent }: any) => (
+    <div>
+      {ListHeaderComponent}
+      {data.map((item: unknown) => (
+        <div key={keyExtractor(item)}>{renderItem({ item })}</div>
+      ))}
+    </div>
+  ),
+}));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push() {} }),
   useNavigation: () => navigation,
