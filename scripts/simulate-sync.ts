@@ -453,7 +453,7 @@ async function runOnce(run: Run): Promise<Problems> {
         choices.push(`${name} has ${column} at ${setUp[column]}`);
     shown.add(JSON.stringify([book, setUp, words]));
   }
-  if (shown.size > 1) choices.push("the devices differ in the book or the list");
+  if (shown.size > 1) problems.push("the devices differ in the book or the list");
 
   const held: Record<string, Record<string, unknown>[]>[] = [];
   for (const { db } of devices)
