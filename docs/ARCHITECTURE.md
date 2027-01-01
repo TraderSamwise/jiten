@@ -652,6 +652,10 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
 
+## Classes on components from packages
+
+On the website NativeWind gives `className` only to the components it knows: those of React Native and the icons in `lib/icons.ts`. Any other, such as `Animated.View` or the `ScrollView` of `react-native-gesture-handler`, drops its classes there without a word, while phones show them. So put the classes on a plain `View` around or inside it, and only `style` on the component itself. `Link` of Expo Router takes classes on its own.
+
 ## Virtualized Lists (FlashList)
 
 **Always use `@shopify/flash-list` instead of React Native's `FlatList` or `SectionList`.** FlatList has cell recycling bugs with NativeWind where items render as empty shells after re-renders. FlashList handles recycling correctly and is used throughout the app (dictionary, lists, browse screens).
