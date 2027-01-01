@@ -590,7 +590,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
 
-**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry.
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -916,7 +916,7 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
 
-- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use. The referrer is the origin alone, also for our own server, since the address of a page can have [the words of a search](#how-its-solved).
 - Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
 
 What the content policy allows, and for what:
@@ -976,7 +976,7 @@ The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA`
 
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, corrected readings, summaries of practice sessions, mixed-up words, course progress, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 
@@ -993,7 +993,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 ### Authentication (`lib/auth.tsx`)
 
-Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
+Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
