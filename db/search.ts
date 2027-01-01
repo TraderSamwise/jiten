@@ -1131,7 +1131,7 @@ async function applyGlossBonus(
       isTyped ||= result.isTyped;
       isBase ||= result.isBase;
       if (si === 0) {
-        isAdjective = result.isTyped && /"adj-/.test(part_of_speech ?? "");
+        isAdjective = result.isTyped && /"adj-(i|na)"/.test(part_of_speech ?? "");
         isNounForOne =
           result.isFirstBase &&
           /"n"/.test(part_of_speech ?? "") &&
@@ -1208,17 +1208,19 @@ const EASY = 4;
 
 /**
  * Verbs for the base form outweigh 賑やか, "crowded", and シューズ, "shoes", outweighs 靴, "shoe": an
- * easy adjective comes first, and so does the noun for one if easier than that for just the plural.
+ * easy adjective comes first, and so does the noun for one if easier than all for just the plural.
  */
 function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
   const word = query.toLowerCase();
-  if (results.length === 0 || word.includes(" ") || baseForms(word).length === 0) return results;
+  if (results.length === 0 || word.includes("'")) return results;
   const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
   const top = results.reduce(better);
+  const forPlural = results.filter((r) => r === top || (r.isTyped && !r.isBase));
+  const easiest = Math.max(...forPlural.map((r) => r.level!));
   const isEasier = isFormOfVerb(word)
     ? (r: ScoredEntry) =>
         /(ed|ing)$/.test(word) && r.isAdjective && r.level! >= EASY && !top.isTyped
-    : (r: ScoredEntry) => r.isNounForOne && r.level! > top.level! && !top.isBase;
+    : (r: ScoredEntry) => r.isNounForOne && r.level! > easiest && !top.isBase;
   const easier = results.filter(isEasier);
   if (easier.length === 0) return results;
   const first = easier.reduce(better);

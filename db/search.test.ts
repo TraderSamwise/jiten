@@ -1198,6 +1198,33 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       expect(await search("shoes")).toEqual(["シューズ", "靴"]);
     });
 
+    test("a noun that is an adjective only with の stays behind the verb", async () => {
+      add(6100000, "替える", 3, "v1", "to replace");
+      add(6100001, "代わり", 4, "n adj-no", "substitute; replacing");
+      expect(await search("replacing")).toEqual(["替える", "代わり"]);
+    });
+
+    test("no easier noun passes a word for just the plural that is as easy, first or not", async () => {
+      add(6100000, "貯蓄", 2, "n", "savings");
+      add(6100001, "貯金", 4, "n", "putting money aside; savings");
+      add(6100002, "セーブ", 4, "n", "saving");
+      expect((await search("savings"))[0]).toBe("貯蓄");
+      raw.prepare("UPDATE entries SET jlpt_level = 3 WHERE id = 6100001").run();
+      expect((await search("savings"))[0]).toBe("セーブ");
+    });
+
+    test("CROWDED in capitals has the easy adjective first as well", async () => {
+      add(6100000, "込む", 4, "v5m", "to crowd");
+      add(6100001, "賑やか", 5, "adj-na", "bustling; busy; crowded");
+      expect(await search("CROWDED")).toEqual(["賑やか", "込む"]);
+    });
+
+    test("master's is no plural of the word for a master", async () => {
+      add(6100000, "修士", 1, "n", "master's");
+      add(6100001, "名人", 3, "n", "master");
+      expect(await search("master's")).toEqual(["修士", "名人"]);
+    });
+
     test.each([
       ["a verb", "v5r", "to good"],
       ["an adjective", "adj-i", "good"],
