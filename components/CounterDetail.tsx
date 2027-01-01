@@ -11,6 +11,7 @@ import { useDatabase } from "@/db/provider";
 import { getCounter, getNounsForCounter } from "@/db/counter-search";
 import { getEntries } from "@/db/search";
 import type { CounterEntry, DictEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const NOT_YET_DOWNLOADED = "This counter will be available after the extended data downloads.";
 const NOT_YET_OPEN = "This counter will be available once the extended data is open.";
@@ -34,6 +35,7 @@ interface CounterDetailProps {
 }
 
 export function CounterDetail({ counterId }: CounterDetailProps) {
+  const side = useSidePadding("list");
   const { dictDb, extendedDb, backgroundStatus, isReady } = useDatabase();
   const hasFailed = backgroundStatus.some((b) => b.key === "extended" && b.state === "error");
   const [found, setFound] = useState<Found>();
@@ -111,7 +113,7 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
         data={entries}
         renderItem={renderNoun}
         keyExtractor={(entry) => String(entry.id)}
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
         ListHeaderComponent={
           <View>
             <View className="mb-4 items-center">

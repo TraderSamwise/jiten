@@ -59,6 +59,7 @@ import type {
   DictEntry,
   KanjiPrimitive,
 } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface KanjiDetailProps {
   literal: string;
@@ -112,6 +113,7 @@ function ReadingRow({
 }
 
 export function KanjiDetail({ literal }: KanjiDetailProps) {
+  const side = useSidePadding("list");
   const { dictDb, strokesDb, course, isReady } = useDatabase();
   const hasRtk = useFeature("rtk");
   const frame = course?.frames.get(literal);
@@ -364,7 +366,10 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
   if (!kanji && absence) {
     return (
-      <ScrollView className="flex-1 bg-background" contentContainerStyle={{ padding: 16 }}>
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
+      >
         <View className="items-center mb-6">
           <Text className="text-7xl text-foreground leading-tight" style={japaneseFontStyle(72)}>
             {literal}
@@ -388,7 +393,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerStyle={{ padding: 16 }}
+      contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
       keyboardShouldPersistTaps="handled"
     >
       {/* Header */}

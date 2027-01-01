@@ -30,6 +30,7 @@ import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 import { webAddress } from "@/lib/web-address";
+import { useSidePadding } from "@/lib/use-container-width";
 
 /** Not the texts, which are long, and which only the reader needs. */
 const BOOK_COLUMNS = `id, title, author, aozora_id, source_id, source, char_offset, total_chars,
@@ -59,6 +60,7 @@ function parseBookRow(row: any): Book {
 }
 
 export default function LibraryScreen() {
+  const side = useSidePadding("list");
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
@@ -272,7 +274,10 @@ export default function LibraryScreen() {
       )}
 
       {hasTabs && (
-        <View className="flex-row mx-4 mt-3 mb-1 rounded-lg bg-muted p-0.5">
+        <View
+          className="flex-row mt-3 mb-1 rounded-lg bg-muted p-0.5"
+          style={{ marginHorizontal: side }}
+        >
           <Pressable
             onPress={() => setTab("books")}
             selected={tab === "books"}
@@ -299,7 +304,7 @@ export default function LibraryScreen() {
       )}
 
       {tab === "books" && (
-        <View className="flex-row gap-2 px-4 py-3">
+        <View className="flex-row gap-2 py-3" style={{ paddingHorizontal: side }}>
           <Button
             label="Aozora"
             variant="outline"
@@ -343,7 +348,7 @@ export default function LibraryScreen() {
             </View>
           ) : null
         }
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
         ListEmptyComponent={
           isArticleTab ? (

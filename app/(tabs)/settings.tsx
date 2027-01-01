@@ -46,6 +46,7 @@ import { saveBackupFile } from "@/lib/backup-file";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -124,6 +125,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 }
 
 export default function SettingsScreen() {
+  const side = useSidePadding("page");
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);
@@ -279,7 +281,10 @@ export default function SettingsScreen() {
   });
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
+    <ScrollView
+      className="flex-1 bg-background pt-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
+    >
       <Card className="mb-4">
         <CardTitle>Jiten</CardTitle>
         <CardDescription>Japanese-English Dictionary</CardDescription>

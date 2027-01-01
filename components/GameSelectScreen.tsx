@@ -4,6 +4,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { WordFilterMode } from "@/hooks/useWordFilter";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface GameSelectScreenProps {
   title: string;
@@ -32,6 +33,7 @@ export function GameSelectScreen({
   minEntries = 1,
   children,
 }: GameSelectScreenProps) {
+  const side = useSidePadding("form", 24);
   const filteredCount =
     selectedFilter === "review"
       ? wordFilter.reviewCount
@@ -42,7 +44,7 @@ export function GameSelectScreen({
   const notEnough = filteredCount < minEntries;
 
   return (
-    <View className="flex-1 justify-center px-6">
+    <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
       <Text
         className={`text-xl font-bold text-foreground text-center ${subtitle ? "mb-2" : "mb-6"}`}
       >

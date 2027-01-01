@@ -13,8 +13,10 @@ import {
   type SyosetuTocSection,
   type SyosetuChapter,
 } from "@/lib/syosetu-api";
+import { useSidePadding } from "@/lib/use-container-width";
 
 export default function NovelSyosetuScreen() {
+  const side = useSidePadding("list");
   const { ncode, title, writer } = useTextParams<{
     ncode: string;
     title: string;
@@ -160,7 +162,7 @@ export default function NovelSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: side }}>
         <Text className="text-lg font-bold" numberOfLines={2}>
           {title}
         </Text>
@@ -172,7 +174,7 @@ export default function NovelSyosetuScreen() {
         keyExtractor={(item) => String(item.number)}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 32 }}
         ListEmptyComponent={failure ? <LoadFailed message={failure} onRetry={retry} /> : null}
       />
     </View>

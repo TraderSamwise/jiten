@@ -54,7 +54,7 @@ import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { X, Settings, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { useContainerWidth, useSidePadding } from "@/lib/use-container-width";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
@@ -107,6 +107,7 @@ interface RoundAnswer {
 }
 
 function ContextGameScreen() {
+  const side = useSidePadding("form", 24);
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
@@ -882,7 +883,7 @@ function ContextGameScreen() {
       )}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">

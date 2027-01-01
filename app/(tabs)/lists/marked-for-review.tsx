@@ -32,8 +32,10 @@ import {
   type MarkEntry,
 } from "@/lib/review-marks";
 import type { DictEntry, KanjiCharacter } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function MarkedForReviewScreen() {
+  const side = useSidePadding("list");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const router = useRouter();
   const tabRouter = useTabRouter();
@@ -307,7 +309,10 @@ function MarkedForReviewScreen() {
 
       {/* Scope toggle */}
       {listId && (
-        <View className="flex-row mx-4 mt-3 rounded-lg border border-border overflow-hidden">
+        <View
+          className="flex-row mt-3 rounded-lg border border-border overflow-hidden"
+          style={{ marginHorizontal: side }}
+        >
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}
             onPress={() => setScope("list")}
@@ -345,7 +350,12 @@ function MarkedForReviewScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 20, gap: 16 }}
+          contentContainerStyle={{
+            paddingTop: 16,
+            paddingHorizontal: side,
+            paddingBottom: insets.bottom + 20,
+            gap: 16,
+          }}
         >
           {renderSection(
             "recent",

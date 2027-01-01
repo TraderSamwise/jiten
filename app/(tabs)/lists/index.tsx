@@ -39,8 +39,10 @@ import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 export default function ListsIndexScreen() {
+  const side = useSidePadding("list");
   const router = useRouter();
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
@@ -395,7 +397,10 @@ export default function ListsIndexScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-2">
+      <View
+        className="flex-row items-center justify-between pt-2 pb-2"
+        style={{ paddingHorizontal: side }}
+      >
         <Text className="text-lg font-semibold text-foreground">My Lists</Text>
         <View className="flex-row gap-2">
           <Button variant="outline" size="sm" label="Import" onPress={handleImportList} />
@@ -410,9 +415,9 @@ export default function ListsIndexScreen() {
       </View>
 
       {showCreate && (
-        <View className="flex-row items-center gap-2 px-4 pb-2">
+        <View className="flex-row items-center gap-2 pb-2" style={{ paddingHorizontal: side }}>
           <TextInput
-            className="flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+            className="min-w-0 flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
             placeholder="List name..."
             accessibilityLabel="List name"
             value={newName}
@@ -434,7 +439,7 @@ export default function ListsIndexScreen() {
 
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: 20,
         }}
