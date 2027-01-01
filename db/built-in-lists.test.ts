@@ -65,6 +65,7 @@ function dictionary(words: number[], kanji: string[], ranked?: number[]): SQLite
 }
 const OLD = dictionary(WORDS, KANJI);
 const NEW = dictionary(WORDS.toReversed(), KANJI.toReversed());
+const MIDDLE_FIRST = dictionary([...WORDS.slice(20), ...WORDS.slice(0, 20)], KANJI);
 
 type Word = number | string;
 interface Device {
@@ -284,15 +285,15 @@ describe("two devices that never told each other of a list", () => {
   });
 
   it.each([true, false])(
-    "keep the larger place with its own settings if those are the later ones (phone first: %s)",
+    "count the words of both, with the settings of the one changed last (phone first: %s)",
     async (isPhoneFirst) => {
       const website = await fromBefore(NEW, 2, 20);
       const phone = await fromBefore(OLD, 30, 5);
-      const words = await passed(phone, N5);
+      const words = [...(await passed(phone, N5)), ...(await passed(website, N5))];
       const order = isPhoneFirst ? [phone, website] : [website, phone];
       for (const device of [...order, ...order]) await device.sync();
       for (const device of order) {
-        expect(await read(device.db, N5)).toEqual({ place: 30, perSession: 5 });
+        expect(await read(device.db, N5)).toEqual({ place: 32, perSession: 5 });
         expect(await passed(device, N5)).toEqual(words);
       }
     },
@@ -582,11 +583,11 @@ describe("a list changed on two devices that do not know of each other yet", () 
       await study(website, N5, 1);
       await website.sync();
       await syncBreaksOff(phone);
-      await expectBoth([phone, website], 30);
+      await expectBoth([phone, website], 30 + (hasPlace ? 2 : 1));
     },
   );
 
-  it("keeps the larger one if the smaller is from during the first sync of a new device", async () => {
+  it("counts an answer given during the first sync of a new device", async () => {
     const [phone] = await inStep();
     const fresh = await addDevice(NEW);
     await visitLists(fresh);
@@ -609,7 +610,7 @@ describe("a list changed on two devices that do not know of each other yet", () 
     pass(1000);
     await sync(fresh.db, turso, { userId: "me" });
     expect(isStudied).toBe(true);
-    await expectBoth([phone, fresh], 5);
+    await expectBoth([phone, fresh], 5 + 1);
   });
 
   it("keeps the larger one over a later push of a device that has not heard of it", async () => {
@@ -620,7 +621,7 @@ describe("a list changed on two devices that do not know of each other yet", () 
     const { sync } = await import("./sync-engine");
     pass(1000);
     await sync(website.db, connect(server), { userId: "me", background: true });
-    await expectBoth([phone, website], 25);
+    await expectBoth([phone, website], 25 + 1);
   });
 
   it("settles between three devices that bring two to the same state at once", async () => {
@@ -640,7 +641,7 @@ describe("a list changed on two devices that do not know of each other yet", () 
     await first.sync();
     await syncBreaksOff(third);
     await second.sync();
-    await expectBoth([first, third, second], 30);
+    await expectBoth([first, third, second], 30 + 20);
   });
 
   it("keeps the larger one wherever the sync comes in the midst of an answer", async () => {
@@ -688,8 +689,9 @@ describe("a list changed on two devices that do not know of each other yet", () 
 
   it("counts as sent once the row of the cloud was taken as it is", async () => {
     const [phone, website] = await inStep();
-    await study(website, N5, 1);
     await study(phone, N5, 20);
+    // As one that was studied on the other device too.
+    await website.db.runAsync("UPDATE lists SET updated_at = ? WHERE id = ?", [now(), N5]);
     await phone.sync();
     const { sync } = await import("./sync-engine");
     await sync(website.db, connect(server), { userId: "me", background: true });
@@ -848,7 +850,7 @@ describe("the settings of a list that two devices changed without knowing of eac
       await expectAll(isFirst ? [a, b] : [b, a], {
         mode: "simple_srs",
         perSession: 7,
-        place: Math.max(ofA, ofB),
+        place: ofA + ofB,
       });
     },
   );
@@ -897,7 +899,7 @@ describe("the settings of a list that two devices changed without knowing of eac
     await sync(a.db, broken, { userId: "me" });
     for (let i = 0; i < 3; i++) for (const device of [b, a, c]) await device.sync();
     const [first, ...others] = await Promise.all([a, b, c].map(settings));
-    expect(first).toMatchObject({ place: 3, mode: expect.stringMatching(/srs/) });
+    expect(first).toMatchObject({ place: 3 + 3, mode: expect.stringMatching(/srs/) });
     for (const other of others) expect(other).toEqual(first);
   });
 });
@@ -1090,8 +1092,9 @@ describe("the same account with another cloud", () => {
     // Dated later, and without having heard of the larger place.
     await study(other, N5, 2);
     for (const device of [other, phone, other]) await device.sync();
-    expect(inCloud(N5)).toMatchObject({ place: 25 });
-    for (const { db } of [phone, other]) expect(await read(db, N5)).toMatchObject({ place: 25 });
+    expect(inCloud(N5)).toMatchObject({ place: 25 + 2 });
+    for (const { db } of [phone, other])
+      expect(await read(db, N5)).toMatchObject({ place: 25 + 2 });
   });
 
   it("has it again after a deletion of the account that only emptied the cloud", async () => {
@@ -1111,10 +1114,7 @@ describe("the same account with another cloud", () => {
     expect(inCloud(N5)).toMatchObject({ place: 5, words: JSON.stringify(words) });
   });
 
-  it.each([
-    [3, 5],
-    [9, 9],
-  ])("keeps the larger place if the new cloud has %i", async (there, expected) => {
+  it.each([3, 9])("adds its words if the new cloud has %i", async (there) => {
     const { phone } = await inStep();
     newCloud();
     const other = await addDevice(NEW);
@@ -1124,7 +1124,7 @@ describe("the same account with another cloud", () => {
     await signInAnew(phone);
     for (const device of [phone, other, phone]) await device.sync();
     for (const { db } of [phone, other])
-      expect(await read(db, N5)).toMatchObject({ place: expected });
+      expect(await read(db, N5)).toMatchObject({ place: 5 + there });
   });
 
   it("has only what the new cloud has with Use Cloud Data", async () => {
@@ -1139,6 +1139,409 @@ describe("the same account with another cloud", () => {
     await visitLists(phone);
     for (const device of [phone, other]) await device.sync();
     for (const device of [phone, other]) expect(await passed(device, N5)).toEqual(words);
+  });
+});
+
+describe("with a build in between that syncs without knowing the table", () => {
+  /** As OTA 47 notes that it has all there is, though it has not looked here. */
+  async function syncOnOlderBuild({ db }: Device) {
+    pass(1000);
+    const { value } = server
+      .prepare("SELECT value FROM sync_meta WHERE key = 'push_version'")
+      .get() as { value: string };
+    for (const key of ["compared_at_version", "last_seen_push_version"])
+      await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [
+        key,
+        String(value),
+      ]);
+    for (const key of ["last_pushed_at", "last_pulled_at"])
+      await db.runAsync("INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)", [
+        key,
+        now(),
+      ]);
+    pass(1000);
+  }
+  const set = ({ db }: Device, column: string, value: string | number) => {
+    pass(1000);
+    return changeList(getUserDrizzle(db), N5, (at) =>
+      db.runAsync(`UPDATE lists SET ${column} = ?, updated_at = ? WHERE id = ?`, [value, at, N5]),
+    );
+  };
+  const state = ({ db }: Device) =>
+    db.getFirstAsync(
+      `SELECT study_position AS place, flashcard_mode AS mode, new_per_session AS perSession
+       FROM lists WHERE id = ?`,
+      [N5],
+    );
+  /** The phone is at 5 and was back on the older build while the other one went on to 15. */
+  async function movedMeanwhile() {
+    const phone = await addDevice(OLD);
+    const other = await addDevice(NEW);
+    for (const device of [phone, other]) await visitLists(device);
+    await study(phone, N5, 5);
+    await set(phone, "new_per_session", 7);
+    for (const { sync } of [phone, other]) await sync();
+    await study(other, N5, 10);
+    await set(other, "flashcard_mode", "srs");
+    await other.sync();
+    await syncOnOlderBuild(phone);
+    expect(await state(phone)).toEqual({ place: 5, mode: "add_order", perSession: 7 });
+    return { phone, other };
+  }
+  const expectBoth = async (devices: Device[], expected: object) => {
+    for (let i = 0; i < 2; i++) for (const { sync } of devices) await sync();
+    for (const device of devices) expect(await state(device)).toEqual(expected);
+    expect(await passed(devices[0], N5)).toEqual(await passed(devices[1], N5));
+  };
+
+  it("takes what the other device did with the first sync, and asks for it once", async () => {
+    const { phone, other } = await movedMeanwhile();
+    await phone.sync();
+    expect(await state(phone)).toEqual({ place: 15, mode: "srs", perSession: 7 });
+    expect(await passed(phone, N5)).toEqual(await passed(other, N5));
+    // What is a few minutes old can be sent once more.
+    pass(10 * 60_000);
+    await phone.sync();
+    let asked = 0;
+    const turso = new Proxy(connect(server), {
+      get: (target, key) => {
+        const own = Reflect.get(target, key);
+        if (typeof own !== "function") return own;
+        return (...args: unknown[]) => {
+          if (JSON.stringify(args).includes("built_in_lists")) asked++;
+          return own.apply(target, args);
+        };
+      },
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    await sync(phone.db, turso, { userId: "me" });
+    expect(asked).toBe(0);
+  });
+
+  it.each([true, false])(
+    "keeps the newer mode if another setting is changed before that (synced first: %s)",
+    async (isFirst) => {
+      const { phone, other } = await movedMeanwhile();
+      await set(phone, "new_per_session", 3);
+      await expectBoth(isFirst ? [phone, other] : [other, phone], {
+        ...{ place: 15, mode: "srs", perSession: 3 },
+      });
+    },
+  );
+
+  it("keeps the later one of two that changed the same setting", async () => {
+    const { phone, other } = await movedMeanwhile();
+    await set(phone, "flashcard_mode", "simple_srs");
+    await expectBoth([phone, other], { place: 15, mode: "simple_srs", perSession: 7 });
+  });
+
+  it("counts an answer given before that", async () => {
+    const { phone, other } = await movedMeanwhile();
+    await study(phone, N5, 2);
+    await expectBoth([phone, other], { place: 15 + 2, mode: "srs", perSession: 7 });
+  });
+
+  it("starts over, once it has heard of the larger place", async () => {
+    const { phone, other } = await movedMeanwhile();
+    await phone.sync();
+    await set(phone, "study_position", 0);
+    await expectBoth([phone, other], { place: 0, mode: "srs", perSession: 7 });
+  });
+
+  it("takes a deletion, and a list that was not made here", async () => {
+    const { phone, other } = await movedMeanwhile();
+    await deleteSelectedData(other.db, null, new Set(["lists"]));
+    await other.sync();
+    await syncOnOlderBuild(phone);
+    await phone.sync();
+    expect(await state(phone)).toMatchObject({ place: 0 });
+
+    await visitLists(other);
+    const words = await study(other, N5, 3);
+    await other.sync();
+    await phone.db.runAsync("DELETE FROM list_entries");
+    await phone.db.runAsync("DELETE FROM lists");
+    await phone.db.runAsync("DELETE FROM app_flags");
+    await syncOnOlderBuild(phone);
+    await phone.sync();
+    await visitLists(phone);
+    expect(await passed(phone, N5)).toEqual(words);
+  });
+});
+
+describe("words studied on two devices that do not know of each other", () => {
+  it.each([
+    ["the same order, the first has more", OLD, OLD, 7, 3],
+    ["the same order, the second has more", OLD, OLD, 3, 7],
+    ["another order, the first has more", OLD, NEW, 7, 3],
+    ["another order, the second has more", OLD, NEW, 3, 7],
+    ["another order, as many", OLD, NEW, 5, 5],
+  ])("in %s", async (name, orderA, orderB, countA, countB) => {
+    const [a, b] = [await addDevice(orderA), await addDevice(orderB)];
+    for (const device of [a, b]) await visitLists(device);
+    await study(a, N5, 5);
+    for (const { sync } of [a, b]) await sync();
+    const studied = new Set(await passed(a, N5));
+    for (const word of await study(a, N5, countA)) studied.add(word);
+    for (const word of await study(b, N5, countB)) studied.add(word);
+    for (let i = 0; i < 2; i++) for (const { sync } of [a, b]) await sync();
+    for (const device of [a, b]) {
+      expect(new Set(await passed(device, N5))).toEqual(studied);
+      expect(studied).not.toContain(wordOf((await ask(device, N5, 1))[0]));
+    }
+  });
+
+  it("with three, two of which take up the same version and count as many", async () => {
+    const devices = [await addDevice(OLD), await addDevice(NEW), await addDevice(MIDDLE_FIRST)];
+    const [a, b, c] = devices;
+    for (const device of devices) await visitLists(device);
+    const studied = new Set<Word>();
+    for (const device of devices) for (const word of await study(device, N5, 3)) studied.add(word);
+    expect(studied.size).toBe(9);
+    await c.sync();
+    let isFirst = true;
+    const slow = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              if (isFirst) await a.sync();
+              isFirst = false;
+              return target.migrate(...args);
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    expect(await sync(b.db, slow, { userId: "me" })).toMatchObject({ ok: true });
+    expect(isFirst).toBe(false);
+    for (let i = 0; i < 2; i++) for (const device of [b, a, c]) await device.sync();
+    for (const device of devices) expect(new Set(await passed(device, N5))).toEqual(studied);
+  });
+});
+
+describe("a setting changed on each of two devices", () => {
+  const set = async ({ db }: Device, values: Record<string, string | number>) => {
+    pass(1000);
+    await changeList(getUserDrizzle(db), N5, (at) =>
+      db.runAsync(
+        `UPDATE lists SET ${Object.keys(values)
+          .map((column) => `${column} = ?`)
+          .join(", ")}, updated_at = ? WHERE id = ?`,
+        [...Object.values(values), at, N5],
+      ),
+    );
+  };
+  const read = ({ db }: Device) =>
+    db.getFirstAsync(
+      `SELECT flashcard_mode AS mode, new_per_session AS perSession, voice_mode AS voice,
+         typing_mode AS typing, auto_play_audio AS audio FROM lists WHERE id = ?`,
+      [N5],
+    );
+  async function inStep() {
+    const devices = [await addDevice(OLD), await addDevice(NEW)];
+    for (const device of devices) await visitLists(device);
+    await set(devices[0], { new_per_session: 7, flashcard_mode: "srs", configured: 1 });
+    for (const { sync } of devices) await sync();
+    return devices;
+  }
+  async function syncBreaksOff({ db }: Device) {
+    const broken = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? () => Promise.reject(new TypeError("Network request failed"))
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(db, broken, { userId: "me" })).toMatchObject({ ok: false });
+    pass(1000);
+  }
+  async function losesAnswer({ db }: Device) {
+    const deaf = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              await target.migrate(...args);
+              throw new TypeError("Network request failed");
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(db, deaf, { userId: "me" })).toMatchObject({ ok: false });
+    pass(1000);
+  }
+  const expectBoth = async (devices: Device[], expected: object) => {
+    for (let i = 0; i < 2; i++) for (const { sync } of devices) await sync();
+    for (const device of devices) expect(await read(device)).toMatchObject(expected);
+  };
+
+  it("keeps both", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    await expectBoth([a, b], { mode: "srs", perSession: 20, audio: 1 });
+  });
+
+  it("has one way of answering, the later one", async () => {
+    const [a, b] = await inStep();
+    await set(a, { voice_mode: 1, typing_mode: 0 });
+    await set(b, { voice_mode: 0, typing_mode: 1 });
+    await expectBoth([a, b], { voice: 0, typing: 1 });
+  });
+
+  it.each([
+    ["another number", 20],
+    ["that of a new list", 10],
+  ])("is not undone by a device whose upload broke off (%s)", async (_, perSession) => {
+    const [a, b] = await inStep();
+    await study(a, N5, 2);
+    await syncBreaksOff(a);
+    await set(b, { new_per_session: perSession });
+    await b.sync();
+    await study(a, N5, 1);
+    await syncBreaksOff(a);
+    await expectBoth([a, b], { mode: "srs", perSession });
+  });
+
+  it("is not undone by an answer given while it was being downloaded", async () => {
+    const [a, b] = await inStep();
+    await study(a, N5, 2);
+    await a.sync();
+    await b.sync();
+    await set(b, { new_per_session: 20 });
+    await b.sync();
+    const row = server.prepare("SELECT * FROM built_in_lists WHERE id = ?").get(N5) as Record<
+      string,
+      string | number | null
+    >;
+    await a.db.runAsync(
+      `INSERT OR REPLACE INTO built_in_lists (${Object.keys(row)})
+       VALUES (${Object.keys(row).map(() => "?")})`,
+      Object.values(row),
+    );
+    await study(a, N5, 1);
+    await expectBoth([a, b], { mode: "srs", perSession: 20 });
+  });
+
+  it("is not undone by a device whose uploads broke off before and after it heard of it", async () => {
+    const [a, b] = await inStep();
+    await study(a, N5, 2);
+    await syncBreaksOff(a);
+    await set(b, { new_per_session: 20 });
+    await b.sync();
+    await study(a, N5, 1);
+    await syncBreaksOff(a);
+    await set(b, { new_per_session: 7 });
+    await b.sync();
+    await study(a, N5, 1);
+    await expectBoth([a, b], { mode: "srs", perSession: 7 });
+  });
+
+  it("has both sides of a card from one of them", async () => {
+    const [a, b] = await inStep();
+    await set(a, { front_faces: '["kana"]' });
+    await set(b, { back_faces: '["kanji"]' });
+    for (let i = 0; i < 2; i++) for (const { sync } of [a, b]) await sync();
+    for (const { db } of [a, b])
+      expect(
+        await db.getFirstAsync("SELECT front_faces AS f, back_faces AS b FROM lists WHERE id = ?", [
+          N5,
+        ]),
+      ).toEqual({ f: '["kanji"]', b: '["kanji"]' });
+  });
+
+  it.each([0, 3])(
+    "is not undone if two devices took up the same version of a third one (%s words more there)",
+    async (count) => {
+      const [a, b] = await inStep();
+      const c = await addDevice(OLD);
+      await visitLists(c);
+      await c.sync();
+      await set(a, { new_per_session: 20 });
+      await set(b, { auto_play_audio: 1 });
+      await set(c, { confusion_detection: 0 });
+      if (count) await study(c, N5, count);
+      await c.sync();
+      await syncBreaksOff(b);
+      await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+    },
+  );
+
+  it("nor if one of them has gone on since", async () => {
+    const [a, b] = await inStep();
+    const c = await addDevice(OLD);
+    await visitLists(c);
+    await c.sync();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    await study(c, N5, 1);
+    await c.sync();
+    await syncBreaksOff(b);
+    await a.sync();
+    await study(b, N5, 1);
+    await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+  });
+
+  it("nor if the other one is faster with its upload", async () => {
+    const [a, b] = await inStep();
+    const c = await addDevice(OLD);
+    await visitLists(c);
+    await c.sync();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    await study(c, N5, 1);
+    await c.sync();
+    let isFirst = true;
+    const slow = new Proxy(connect(server), {
+      get: (target, key) =>
+        key === "migrate"
+          ? async (...args: Parameters<Client["migrate"]>) => {
+              if (isFirst) await a.sync();
+              isFirst = false;
+              return target.migrate(...args);
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    expect(await sync(b.db, slow, { userId: "me" })).toMatchObject({ ok: true });
+    expect(isFirst).toBe(false);
+    await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
+  });
+
+  it("is not undone by what the other one took from here, if the answer was lost", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    expect(await read(b)).toMatchObject({ perSession: 20 });
+    await study(b, N5, 1);
+    await b.sync();
+    await set(a, { new_per_session: 30 });
+    await study(b, N5, 1);
+    await b.sync();
+    await expectBoth([a, b], { mode: "srs", perSession: 30 });
+  });
+
+  it("can be set back though the answer to the first change was lost", async () => {
+    const [a, b] = await inStep();
+    await set(a, { new_per_session: 20 });
+    await losesAnswer(a);
+    await b.sync();
+    await study(b, N5, 1);
+    await b.sync();
+    await set(a, { new_per_session: 7 });
+    await study(b, N5, 1);
+    await b.sync();
+    await expectBoth([a, b], { mode: "srs", perSession: 7 });
+  });
+
+  it("is not undone after a hard sync that broke off either", async () => {
+    const [a, b] = await inStep();
+    await set(b, { new_per_session: 10 });
+    await b.sync();
+    await resetLocalUserData(a.db);
+    await study(a, N5, 1);
+    await expectBoth([a, b], { mode: "srs", perSession: 10 });
   });
 });
 

@@ -1,6 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
+import { dateNewSizes } from "@/db/letter-sizes";
 import { takeNothingAsSent } from "@/db/sync-helpers";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
 import { generateId } from "@/db/helpers";
@@ -456,6 +457,7 @@ export async function attemptBackup(db: WrappedUserDb): Promise<BackupResult> {
     }
   }
   if (result.tables.books) {
+    await dateNewSizes(db, result.tables.books);
     const allTexts = await readBookTexts(db, result.tables.books);
     if (!allTexts && !result.failed.includes(SOME_BOOKS)) result.failed.push(SOME_BOOKS);
   }

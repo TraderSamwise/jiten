@@ -37,6 +37,7 @@ import {
   counterOnPage,
   cutsNumberedWord,
   beginsAnotherWord,
+  countInPlace,
   countOf,
   endsInsideCount,
   endsInsideDivision,
@@ -1936,7 +1937,7 @@ export function applyFuriganaToHtml(
       const remaining = getVisibleCharsFrom(html, i, LONGEST_SURFACE + LONGEST_BEHIND_COUNT);
       const at = i;
       let textBefore: string | null = null;
-      if (/[後間頃]/.test(ch)) textBefore = visibleTextBefore(html, i);
+      if (/[後間頃末付]/.test(ch)) textBefore = visibleTextBefore(html, i);
       const tail =
         (counted?.end === i ? tailOfCount(counted.count, remaining, furiganaMap) : null) ??
         (textBefore === null ? null : tailOfTime(textBefore, ch, furiganaMap)) ??
@@ -2062,6 +2063,7 @@ export function applyFuriganaToHtml(
             (standsAfterBreak(html, at) ? null : counterOnPage(before, surface, textBehind)) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
+            countInPlace(surface, before, textBehind) ??
             readingOfThis(surface, textBehind) ??
             placeOverWord(surface, textBehind) ??
             (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??

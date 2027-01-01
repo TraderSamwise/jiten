@@ -709,6 +709,14 @@ a meaning is a tenth of a point. In English "love" begins with 愛する, and �
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 
+**The new levels and the frequency together**, dictionary 33 against the one before with its migrations, on the same app. The search was
+asked for 26,475 readings and spellings of common words, and the right word is first for 98.4% in kana (96.8 before) and 99.6% in kanji
+(99.5). 227 and 12 are mended and six broken, all accepted: きり gives 切り before 霧, どく 退く before 毒, うちわ 団扇 before 内輪, したい no longer
+begins with 死体, 各 gives 各々 first and 許 許り. Of 33,700 taps in 2,000 sentences of Tatoeba 13 are mended, and すんで in すんでしまった is 住む
+and not 済む. In Bocchan 34 of 37,411 taps have another word: 8 are right now, as in 着物は[き]られまい and くぐり[た]くなった, 5 are wrong,
+ふんどしを[し]めている with 閉める, and 21 were and are. None of its readings changes. Of the 24,547 spellings in kanji of words with a level one
+is read differently, 擦る こする and no longer する, which is right for the eyes and wrong for a match.
+
 **Rejected:**
 
 - **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
@@ -878,7 +886,7 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 今月 and 今日 for こん. So 来ん is known in kanji only, and `readingOfKuru` gives its こ by itself.
 
 **Not mended:** 来やがった, 来ねえ, 来ざる, 来とる (until JTN-321), 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
-is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
+was きた (until #417), and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
 #### Rejected
@@ -3443,6 +3451,13 @@ places changed. Accepted: 何時か知りました, 何時か分からないほ�
 
 **頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃, 三ヶ月頃, 1980年代頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139. Behind a name for a time, 正月頃 and 夕方頃, it is
 still ころ, and a tap on 頃 alone answers ころ.
+
+**五分間 is ごふん, ６月末 まつ and 10日付 づけ** (`countInPlace`, `readingBehindTime`), 101 places in Tatoeba and two sets of books, each read and each right now. In kanji 五分 is ごぶ by itself, 十分 じゅうぶん and 一分 いちぶ. They are minutes before 間, 前, 後, 以内, おき, ごと, 毎, 近く and 足らず,
+between あと and で, だ, しか or の, and 五分 and 十分 before ほど and 程度 too. Not in 一分ほど減った, 十分|間に合う, 十分|後悔 and 十分|前もって, in あと四分の三, nor as a tenth of what stands in front, 打率三割五分前後 and 三十七度五分ほど. 末 behind a year or a month was すえ and is まつ, but 四月末日
+and 三月末頃 are words, and 一月 is いちがつ before it and before 上旬, 中旬 and 下旬. 付 and 付け behind a day are づけ, and not in 10日付けたまま and 三日付け忘れた.
+
+**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** 五分で, 五分も and 五分の stay ごぶ, as either is meant there, 五分の魂 and 徒歩五分の場所, and so do 三分ほどたって,
+あと五分！, 五分間隔を守る and 今度十分ほど待って, as 度 is not asked for a number in front. 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
 
 **A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
 三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the

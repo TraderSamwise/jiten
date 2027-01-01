@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAtomValue } from "jotai";
 
 import { Card } from "@/components/ui/card";
+import { countOf } from "@/lib/describe-count";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -364,7 +365,7 @@ function LessonCard({
             <Pressable
               onPress={onToggle}
               hitSlop={4}
-              accessibilityLabel={`Show the remaining ${hidden} nodes of lesson ${row.unit}`}
+              accessibilityLabel={`Show the remaining ${countOf(hidden, "node")} of lesson ${row.unit}`}
               className="min-h-[56px] min-w-[76px] items-center justify-center rounded-xl border border-dashed border-muted-foreground px-3 py-2 active:opacity-80"
             >
               <Text className="text-xs font-semibold text-foreground">+{hidden}</Text>

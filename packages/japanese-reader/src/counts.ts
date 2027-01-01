@@ -354,9 +354,42 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
 const POINT_IN_TIME =
   /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|年代|[ヶヵカケか箇]月|[年月日時分歳才週代])(?:半|過ぎ)?|[上中下]旬|元年|[月年代](?:初め|始め|末|半ば))$/;
 
-/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ. */
+/** What stands behind minutes, where 五分 by itself is ごぶ and 十分 じゅうぶん. ほど only behind 五 and 十: 一分ほど減る is いちぶ. */
+const BEHIND_MINUTES =
+  /^(?:間(?!に合|違|隔を)|前(?!向|もって|進)|後(?!悔|ろ|退)|以内|おき|ごと|毎|近く(?!で)|足らず)/;
+/** 打率三割五分前後, 三十七度五分ほど and 一寸五分以内: a tenth of what stands in front. */
+const TENTH_OF = /[割度寸尺厘]$/;
+const ABOUT = /^(?:前後|以内|近く|足らず|ほど|程)/;
+const MINUTES_TO_TEN =
+  "いっぷん にふん さんぷん よんぷん ごふん ろっぷん ななふん はっぷん きゅうふん じゅっぷん".split(
+    " ",
+  );
+const IN_MONTH = /^(?:末|[上中下]旬)/;
+
+/** How a count in kanji that is a word as well is read here: 五分 in 五分間, and 一月 in 一月末. Else null. */
+export function countInPlace(word: string, before: string, behind: string): string | null {
+  if (word === "一月") return IN_MONTH.test(behind) ? "いちがつ" : null;
+  const [, front, last] = /^([二三四五六七八九十]*)([一二三四五六七八九十])分$/.exec(word) ?? [];
+  if (!last || (TENTH_OF.test(before) && ABOUT.test(behind))) return null;
+  const isMinutes =
+    BEHIND_MINUTES.test(behind) ||
+    (/[五十]/.test(last) && /^(?:ほど|程)/.test(behind)) ||
+    (/あと$/.test(before) && /^(?:で|だ|しか|の(?![0-9０-９〇一二三四五六七八九十]))/.test(behind));
+  const inFront = front && kanjiNumeralReading(front);
+  return isMinutes && inFront !== null
+    ? `${inFront}${MINUTES_TO_TEN[ONE_TO_TEN.indexOf(last)]}`
+    : null;
+}
+
+/**
+ * 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ,
+ * 末 まつ in ６月末, and 付 づけ in 10日付.
+ */
 export function readingBehindTime(before: string, char: string): string | null {
   if (char === "頃") return POINT_IN_TIME.test(before) ? "ごろ" : null;
+  if (char === "末")
+    return /[0-9０-９〇一二三四五六七八九十何](?:年|月)$/.test(before) ? "まつ" : null;
+  if (char === "付") return /[0-9０-９〇一二三四五六七八九十何]日$/.test(before) ? "づけ" : null;
   const isTime =
     /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
   // 半分後で is あとで, half of it later.

@@ -59,7 +59,10 @@ class LostCloudError extends Error {
 async function askCloud(db: WrappedUserDb, turso: Client) {
   const [mark, pushes] = ((await getSyncMeta(db, MARK_KEY)) ?? "").split(" ");
   const compared = Number((await getSyncMeta(db, COMPARED_VERSION_KEY)) ?? 0);
+  const clearedUntil = (await getSyncMeta(db, SESSIONS_CLEARED_UNTIL_KEY)) ?? "";
   const isShort = (server: ServerState) =>
+    // A clearing raises no version and no count, and that date never goes back.
+    (server.until ?? "") < clearedUntil ||
     (pushes !== undefined && (server.pushes ?? -1) < Number(pushes)) ||
     // It only ever rises. What is lost then can be what other devices had sent.
     server.version < compared;
@@ -145,7 +148,7 @@ export async function beginAnew(db: WrappedUserDb, turso: Client): Promise<void>
   await prepareServer(db, turso);
   const version =
     "COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'push_version'), 0)";
-  await turso.batch(
+  const results = await turso.batch(
     [
       {
         // Not if only a column was missing, or a fault of ours there would wake every device.
@@ -156,8 +159,14 @@ export async function beginAnew(db: WrappedUserDb, turso: Client): Promise<void>
       },
       // Another device may still have that history, and send it. The date is by the server's clock.
       ...(clearedUntil ? sendClearing(clearedUntil, clearedUntil) : []),
+      `SELECT value FROM sync_meta WHERE key = '${SESSIONS_CLEARED_UNTIL_KEY}'`,
     ],
     "write",
   );
-  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [MARK_KEY, COMPARED_VERSION_KEY]);
+  // The cloud refuses the date if sessions were brought in since. Then that stands, and the date
+  // goes, or each sync would take the cloud for lost. Else it stays, should this happen again.
+  const inCloud = String(results[results.length - 1].rows[0]?.value ?? "");
+  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?) OR (key = ? AND value > ?)", [
+    ...[MARK_KEY, COMPARED_VERSION_KEY, SESSIONS_CLEARED_UNTIL_KEY, inCloud],
+  ]);
 }

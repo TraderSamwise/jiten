@@ -36,6 +36,7 @@ import {
   SlidersHorizontal,
   Trash2,
   User,
+  Undo2,
 } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { bookmarkSetVersion } from "@/lib/bookmark-set-version";
@@ -63,6 +64,7 @@ import {
 import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view";
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
+import { announce } from "@/lib/announce";
 import { confirm } from "@/lib/confirm";
 import { setBookSaved } from "@/lib/saved-books";
 
@@ -547,6 +549,64 @@ function JumpSlider({
   );
 }
 
+/** The page's own foot has room for it, between the button for the next page and the percentage. */
+const FOOT = { height: 44, arrow: 48, percentage: 64 };
+
+/** To where the book was read before the slider was moved. */
+function WayBack({ percent, onPress }: { percent: string; onPress: () => void }) {
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{
+        position: "absolute",
+        bottom: 0,
+        left: FOOT.arrow,
+        right: "50%",
+        height: FOOT.height,
+        paddingRight: FOOT.percentage / 2,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Pressable
+        onPress={onPress}
+        accessibilityLabel={`Back to ${percent}%`}
+        className="h-full flex-row items-center justify-center gap-1 px-2"
+      >
+        <Undo2 size={14} className="text-muted-foreground" />
+        <Text className="text-[13px] text-muted-foreground" numberOfLines={1}>
+          {percent}%
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const END_SHOWN_MS = 3000;
+
+/** Shown for a moment, each time that somebody tries to go on from the last page. */
+function EndOfBook({ times }: { times: number }) {
+  const [timesGone, setTimesGone] = useState(times);
+  useEffect(() => {
+    if (times === 0) return;
+    announce("End of the book");
+    const timer = setTimeout(() => setTimesGone(times), END_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [times]);
+  if (times === 0 || times === timesGone) return null;
+  return (
+    <View
+      pointerEvents="none"
+      aria-hidden
+      style={{ position: "absolute", bottom: FOOT.height, left: 0, right: 0, alignItems: "center" }}
+    >
+      <View className="rounded-full border border-border bg-muted px-4 py-2">
+        <Text className="text-sm text-foreground">End of the book</Text>
+      </View>
+    </View>
+  );
+}
+
 export default function BookReaderScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const goBack = useSafeGoBack("/reader");
@@ -709,6 +769,9 @@ export default function BookReaderScreen() {
     dismissJumpSlider,
     jumpPercent,
     jumpToPercent,
+    wayBack,
+    goWayBack,
+    timesPastEnd,
     createSettingsDraft,
     applySettingsDraft,
     patchBook,
@@ -720,6 +783,11 @@ export default function BookReaderScreen() {
     clearAllFuriganaPins,
     furiganaPins,
   } = reader;
+
+  useEffect(() => {
+    if (wayBack !== null)
+      return announce(`A button at the foot of the page goes back to ${wayBack}%`);
+  }, [wayBack]);
 
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(
@@ -1382,6 +1450,17 @@ export default function BookReaderScreen() {
                 bookTitle={book?.title}
               />
             )}
+
+            {wayBack !== null && !showSettings && !showJumpSlider && (
+              <WayBack
+                percent={wayBack}
+                onPress={() => {
+                  void goWayBack();
+                  readerViewRef.current?.focus();
+                }}
+              />
+            )}
+            <EndOfBook times={timesPastEnd} />
 
             {showJumpSlider && (
               <JumpSlider

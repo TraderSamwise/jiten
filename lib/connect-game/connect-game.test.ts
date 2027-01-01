@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { DictEntry } from "@/db/types";
-import { createInitialState, pauseGame, resumeGame, spawnWave, tick } from "./engine";
+import {
+  applyMatch,
+  createInitialState,
+  handleInvalidSwipe,
+  pauseGame,
+  resumeGame,
+  spawnWave,
+  tick,
+} from "./engine";
 import { evaluateSwipe } from "./matcher";
+import { accuracyOf } from "./scoring";
 import type { BubbleKind, GameState } from "./types";
 
 const KINDS: BubbleKind[][] = [
@@ -188,4 +197,22 @@ describe("a pause", () => {
     expect(resumeGame(state, 5000, "app")).toBe(true);
     expect(resumeGame(state, 9000, "app")).toBe(false);
   });
+});
+
+it("counts a run of right swipes to its end, though the points stop growing", () => {
+  const state = game(words(10));
+  const points: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    state.bubbles = spawnWave(state, 0);
+    const first = state.bubbles.filter((b) => b.entryId === state.bubbles[0].entryId);
+    const { match } = evaluateSwipe(first, state.combo, 60_000);
+    applyMatch(state, match!);
+    points.push(match!.totalPoints);
+    state.activeEntryIds.clear();
+  }
+  expect(state.maxCombo).toBe(7);
+  expect(points).toEqual([350, 525, 700, 875, 1050, 1050, 1050]);
+  handleInvalidSwipe(state);
+  expect(state).toMatchObject({ combo: 0, maxCombo: 7 });
+  expect(accuracyOf(state)).toBe(88);
 });
