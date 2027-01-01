@@ -10,6 +10,7 @@ import { tokenCache } from "@clerk/clerk-expo/token-cache";
 import { clerkInstance } from "@/lib/clerk-instance";
 import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
+import { isTokenOf } from "@/lib/token-claims";
 import { forgetTursoToken } from "@/lib/turso-token";
 import { storeFlags, useFlagsStore } from "@/stores/flags";
 
@@ -18,7 +19,10 @@ export interface AuthState {
   isLoaded: boolean;
   userId: string | null;
   signOut: () => Promise<void>;
-  /** `skipCache` asks the server, which knows whether the account still exists. */
+  /**
+   * Null if `userId` is not the one who is signed in by then. `skipCache` asks the server, which
+   * knows whether the account still exists.
+   */
   getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
 }
 
@@ -73,7 +77,11 @@ function useClerkAuthAdapter(): AuthState {
       });
       if (userId) await forgetTursoToken(userId);
     },
-    getToken: async (options) => getToken(options) ?? null,
+    // Only one of this account, as whoever asks belongs to it.
+    getToken: async (options) => {
+      const token = await getToken(options);
+      return token && userId && isTokenOf(token, userId) ? token : null;
+    },
   };
 }
 
@@ -139,6 +147,6 @@ export function useAccountDeletion(): AccountDeletion | undefined {
   if (LOCAL_MODE) return undefined;
   const clerk = useClerk();
   const { user } = useClerkUser();
-  return user ? accountDeletion(clerk) : undefined;
+  return user ? accountDeletion(clerk, user.id) : undefined;
 }
 /* eslint-enable react-hooks/rules-of-hooks */

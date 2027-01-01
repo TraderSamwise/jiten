@@ -55,6 +55,7 @@ import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
 import { countNewWordsToday } from "@/db/new-words";
 import { describeCount } from "@/lib/describe-count";
+import { JLPT_LIST_IDS } from "@/lib/seed-default-lists";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
@@ -807,6 +808,11 @@ function ListDetailScreen() {
                 autoCorrect={false}
                 autoCapitalize="none"
               />
+              {JLPT_LIST_IDS.includes(id) && (
+                <Text className="mt-2 text-xs text-muted-foreground">
+                  Levels are a guide and can change with the dictionary. Your list keeps its words.
+                </Text>
+              )}
             </View>
           ) : null
         }

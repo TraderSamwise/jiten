@@ -22,15 +22,15 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
   const miniDb = new Database(miniDbPath);
   miniDb.pragma("journal_mode = WAL");
 
-  // Create identical schema to full DB (minus word_audio which is split out)
-  miniDb.exec(`
-    CREATE TABLE entries (
-      id INTEGER PRIMARY KEY,
-      common INTEGER NOT NULL DEFAULT 0,
-      priority INTEGER NOT NULL DEFAULT 0,
-      jlpt_level INTEGER
-    );
+  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
 
+  // Create identical schema to full DB (minus word_audio which is split out). Steps add columns to
+  // `entries`, which a full build does not have.
+  const entries = miniDb
+    .prepare("SELECT sql FROM source.sqlite_master WHERE type = 'table' AND name = 'entries'")
+    .get() as { sql: string };
+  miniDb.exec(entries.sql);
+  miniDb.exec(`
     CREATE TABLE kanji (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entry_id INTEGER NOT NULL REFERENCES entries(id),
@@ -66,24 +66,13 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     );
   `);
 
-  // ATTACH the full DB and copy common entries + kanji tables
-  miniDb.exec(`ATTACH DATABASE '${fullDbPath}' AS source`);
-
-  // The columns that later versions added to the words, such as `frequency`.
-  const columnsOf = (table: string) =>
-    miniDb.pragma(`${table}.table_info(entries)`) as { name: string; type: string }[];
-  const ownColumns = new Set(columnsOf("main").map(({ name }) => name));
-  const entryColumns = columnsOf("source");
-  for (const { name, type } of entryColumns)
-    if (!ownColumns.has(name)) miniDb.exec(`ALTER TABLE entries ADD COLUMN ${name} ${type}`);
-
   // Copy common entries and their associated data, and お酒, which only has a level: the JLPT
   // lists of a new user are made from this file.
-  const names = entryColumns.map(({ name }) => name).join(", ");
   miniDb.exec(
-    `INSERT INTO entries (${names}) SELECT ${names} FROM source.entries
-     WHERE common = 1 OR jlpt_level IS NOT NULL`,
+    `INSERT INTO entries SELECT * FROM source.entries WHERE common = 1 OR jlpt_level IS NOT NULL`,
   );
+  // Apps take a file with any uncommon word for the full dictionary, `hasAllEntries()`.
+  miniDb.exec("UPDATE entries SET common = 1 WHERE common = 0");
   miniDb.exec(
     `INSERT INTO kanji SELECT * FROM source.kanji WHERE entry_id IN (SELECT id FROM entries)`,
   );

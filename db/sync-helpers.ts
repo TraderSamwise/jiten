@@ -170,7 +170,7 @@ async function clearTables(
 /**
  * Rows of synced tables that the cloud has no copy of. Default lists are kept for
  * their settings and the user's place, which studying one without words resets.
- * Their words are replaced once a page needs them. `lists` is cleared before `list_entries`.
+ * What they lack is added once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
  */
 const ONLY_HERE = {
@@ -311,7 +311,7 @@ export async function deleteSelectedData(
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
       await tx.runAsync(
-        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
+        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'vocab_lists_by_rank', 'rtk_lessons_seeded')`,
       );
     }
   };

@@ -18,7 +18,8 @@ const SENT = [
   "For example sentences and games: the words, with their readings, meanings, part of speech and level.",
 ];
 /** Only the course has them. */
-const SENT_FOR_STORIES = "For a kanji story: the kanji, its keyword and the names of its parts.";
+const SENT_FOR_STORIES =
+  "For a kanji story: the kanji, its keyword, which can be your own, and the names of its parts, with notes on the kanji from other sources.";
 
 function WhatIsSent() {
   const hasRtk = useFeature("rtk");

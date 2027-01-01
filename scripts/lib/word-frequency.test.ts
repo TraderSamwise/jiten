@@ -1,11 +1,11 @@
 // @vitest-environment node
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readWordList } from "./jlpt";
 import {
   countEntries,
   isStemOf,
   mixFrequencies,
-  readLeveledWords,
   readWordCounts,
   readWordFrequencies,
   setWordFrequencies,
@@ -143,7 +143,10 @@ describe("countEntries", () => {
 });
 
 describe("mixFrequencies", () => {
-  const word = (level: number, rank: number | null) => ({ level, rank });
+  const word = (level: number, rank: number | null) => ({
+    level,
+    frequencyRank: rank ?? Infinity,
+  });
 
   it("puts a word that both sources have often before an easier one", () => {
     const words = new Map([
@@ -172,12 +175,13 @@ describe("mixFrequencies", () => {
 });
 
 describe("data/word-frequency.csv", () => {
+  const words = new Map(readWordList().map((word) => [word.id, word]));
+
   it("is the mix of its counts with data/jlpt-words.csv: run yarn build:word-freq", () => {
-    expect(readWordFrequencies()).toEqual(mixFrequencies(readLeveledWords(), readWordCounts()));
+    expect(readWordFrequencies()).toEqual(mixFrequencies(words, readWordCounts()));
   });
 
   it("has as many words above the middle of two levels as the easier levels have", () => {
-    const words = readLeveledWords();
     const frequencies = [...readWordFrequencies().values()];
     for (const level of [5, 4, 3, 2]) {
       const easier = [...words.values()].filter((each) => each.level >= level).length;

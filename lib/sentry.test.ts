@@ -4,7 +4,7 @@ import path from "path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({
   SENTRY_DSN: "https://abc123@o1.ingest.sentry.io/42" as string | undefined,
@@ -458,4 +458,60 @@ it("leaves Sentry's own code out of the app", () => {
     expect(readFileSync(file, "utf8"), file).not.toMatch(
       /(?:from|import|require)[ (]*["']@sentry\//,
     );
+});
+
+describe("what the content policy refuses", () => {
+  const event = (more: object = {}) =>
+    Object.assign(new Event("securitypolicyviolation"), {
+      effectiveDirective: "connect-src",
+      blockedURI: "https://clerk.com/mysecret",
+      documentURI: "https://jiten.tokyo/dictionary?q=mysecret",
+      sourceFile: ENTRY,
+      lineNumber: 5,
+      columnNumber: 6,
+      sample: "mysecret",
+      ...more,
+    });
+  const hear = async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const sentry = await start("web");
+    sentry.initSentry();
+    return sentry;
+  };
+
+  it("is reported once, and has nothing of the page", async () => {
+    await hear();
+    for (let i = 0; i < 3; i++) window.dispatchEvent(event());
+    await settle();
+    expect(sent().map(({ event: { exception, tags } }) => [tags.type, exception.values])).toEqual([
+      [
+        "content_policy",
+        [
+          {
+            type: "PolicyError",
+            value: "connect-src refused clerk.com",
+            stacktrace: {
+              frames: [{ filename: `app:///${"0a".repeat(16)}.js`, lineno: 5, colno: 6 }],
+            },
+          },
+        ],
+      ],
+    ]);
+    expect(JSON.stringify(post.mock.calls)).not.toContain("mysecret");
+  });
+
+  it("leaves room for errors", async () => {
+    const { captureException } = await hear();
+    for (let i = 0; i < 20; i++) window.dispatchEvent(event({ lineNumber: i }));
+    await settle();
+    expect(post).toHaveBeenCalledTimes(5);
+    // Nor are there more once the page is loaded again.
+    await hear();
+    window.dispatchEvent(event({ lineNumber: 99 }));
+    await settle();
+    expect(post).toHaveBeenCalledTimes(5);
+    captureException(thrown("x", {}, `Error: x\n    at a (${ENTRY}:1:1)`));
+    await settle();
+    expect(post).toHaveBeenCalledTimes(6);
+  });
 });

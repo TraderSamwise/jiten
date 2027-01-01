@@ -1,8 +1,8 @@
 import type Database from "better-sqlite3";
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { parseCsvLine } from "./jlpt";
-import { entriesMeantIn, piecesOf, type IndexPiece } from "./tatoeba-index";
+import { parseCsvLine, type ListedWord } from "./jlpt";
+import { entriesMeantIn, piecesOf, type Piece } from "./tatoeba";
 
 const DATA = resolve(__dirname, "../../data");
 export const WORD_FREQUENCY_CSV = resolve(DATA, "word-frequency.csv");
@@ -92,7 +92,7 @@ export function countEntries(
   const meant = entriesMeantIn(dict);
   const tagsOf = tagsIn(dict);
   const isUsual = usualSpellingIn(dict);
-  const entryOf = (piece: IndexPiece): number | undefined => {
+  const entryOf = (piece: Piece): number | undefined => {
     let ids = [...new Set(meant(piece))];
     if (ids.length > 1) ids = ids.filter((id) => tagsOf(id).common);
     if (ids.length > 1) ids = ids.filter((id) => isUsual(id, piece.word));
@@ -117,7 +117,7 @@ export function countEntries(
 
 /** Each of `ids` by its place from 1 on, those that are equal by the middle of their places. */
 function placesOf(ids: readonly number[], rank: (id: number) => number): Map<number, number> {
-  const sorted = [...ids].sort((a, b) => rank(a) - rank(b));
+  const sorted = [...ids].sort((a, b) => rank(a) - rank(b) || 0);
   const places = new Map<number, number>();
   for (let from = 0, to = 0; from < sorted.length; from = to) {
     while (to < sorted.length && rank(sorted[to]) === rank(sorted[from])) to++;
@@ -132,14 +132,6 @@ const STEPS = 100;
 /** The first word stands this much above N5, as far as the words of N5 reach from its middle. */
 const TOP = 6.5;
 
-export interface LeveledWord {
-  kanji: string;
-  reading: string;
-  level: number;
-  /** Its place in `data/jlpt-words.csv`, if it has one. */
-  rank: number | null;
-}
-
 /**
  * The frequency of each word in hundredths of a JLPT level, 650 to 50, so that it can stand where the
  * level stood: as many words are above 450 as N5 has, and so on. It goes by the place of the word in
@@ -147,12 +139,12 @@ export interface LeveledWord {
  * apart as the 1,000th and the 10,000th.
  */
 export function mixFrequencies(
-  words: ReadonlyMap<number, Pick<LeveledWord, "level" | "rank">>,
+  words: ReadonlyMap<number, Pick<ListedWord, "level" | "frequencyRank">>,
   counts: ReadonlyMap<number, number>,
 ): Map<number, number> {
   const ids = [...words.keys()].sort((a, b) => a - b);
   const byTatoeba = placesOf(ids, (id) => -(counts.get(id) ?? 0));
-  const byRanking = placesOf(ids, (id) => words.get(id)!.rank ?? Number.MAX_SAFE_INTEGER);
+  const byRanking = placesOf(ids, (id) => words.get(id)!.frequencyRank);
   const byLevel = placesOf(ids, (id) => -words.get(id)!.level);
   const sum = new Map(
     ids.map((id) => [
@@ -181,16 +173,6 @@ export function mixFrequencies(
     [...placesOf(ids, (id) => sum.get(id)!)].map(([id, place]) => [
       id,
       Math.round(valueAt(place) * STEPS),
-    ]),
-  );
-}
-
-/** The words of `data/jlpt-words.csv`, by their ids. */
-export function readLeveledWords(): Map<number, LeveledWord> {
-  return new Map(
-    rowsOf(resolve(DATA, "jlpt-words.csv")).map(([id, kanji, reading, level, rank]) => [
-      Number(id),
-      { kanji, reading, level: Number(level), rank: rank ? Number(rank) : null },
     ]),
   );
 }

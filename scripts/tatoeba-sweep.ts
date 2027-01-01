@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "fs";
 import type { ReaderSqlDb } from "../packages/japanese-reader/src/backend";
 import { smartLookupWithOffset } from "../packages/japanese-reader/src/lookup";
 import { DICT_DB_PATH, EXT_DB_PATH } from "../test/dictionary-db";
-import { entriesMeantIn, piecesOf, readSentences } from "./lib/tatoeba-index";
+import { entriesMeantIn, indexedSentences, piecesOf, readTatoeba } from "./lib/tatoeba";
 
 /** What the reader sends of the text before a tap and from it on (reader-webview/src/index.ts). */
 const BEFORE = 15;
@@ -60,7 +60,7 @@ async function sweep() {
 
   const [shard, shards] = arg("--shard", "0/1").split("/").map(Number);
   const picked = sample(
-    readSentences(folder),
+    [...indexedSentences(...readTatoeba(folder))].sort((a, b) => Number(a.id) - Number(b.id)),
     Number(arg("--count", "2000")),
     Number(arg("--seed", "185")),
   );
