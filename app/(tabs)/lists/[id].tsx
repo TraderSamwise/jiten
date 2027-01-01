@@ -63,6 +63,7 @@ import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
+import { schoolLabel } from "@/lib/kanji-labels";
 import { useSidePadding } from "@/lib/use-container-width";
 
 const PAGE_SIZE = 100;
@@ -736,7 +737,7 @@ function ListDetailScreen() {
                       <Badge variant="secondary" label={`N${item.kanji.jlptLevel}`} />
                     )}
                     {item.kanji.grade != null && (
-                      <Badge variant="secondary" label={`Grade ${item.kanji.grade}`} />
+                      <Badge variant="secondary" label={schoolLabel(item.kanji.grade)} />
                     )}
                   </View>
                 )}

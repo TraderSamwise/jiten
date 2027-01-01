@@ -5,6 +5,7 @@ import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
 import { EntryCard } from "@/components/EntryCard";
+import { DataNotReady } from "@/components/DataNotReady";
 import { KanjiLinks } from "@/components/KanjiLinks";
 import { hasInstalledExtendedDb } from "@/db/extended-download";
 import { useDatabase } from "@/db/provider";
@@ -13,16 +14,15 @@ import { getEntries } from "@/db/search";
 import type { CounterEntry, DictEntry } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
 
-const NOT_YET_DOWNLOADED = "This counter will be available after the extended data downloads.";
 const NOT_YET_OPEN = "This counter will be available once the extended data is open.";
 const NOT_LOADED = "This counter could not be loaded.";
 const NOT_IN_DICTIONARY = "This counter is not in the dictionary.";
 
-/** What was found for which id: a counter, or why there is none to show. */
+/** What was found for which id: a counter, or why there is none to show. Null if its data is not here. */
 interface Found {
   id: number;
   counter: CounterEntry | null;
-  absence?: string;
+  absence?: string | null;
 }
 
 /** With fewer the list would look as if it were unfinished. */
@@ -47,7 +47,7 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
     if (!isReady) return;
     let cancelled = false;
     // The counter may be on the screen already, from the data that was open before.
-    const showAbsence = (absence: string) => {
+    const showAbsence = (absence: string | null) => {
       if (cancelled) return;
       setFound((shown) =>
         shown?.counter && shown.id === counterId
@@ -70,8 +70,7 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
     } else {
       hasInstalledExtendedDb()
         .then((isInstalled) => {
-          if (!isInstalled) showAbsence(NOT_YET_DOWNLOADED);
-          else showAbsence(hasFailed ? NOT_LOADED : NOT_YET_OPEN);
+          showAbsence(isInstalled && !hasFailed ? NOT_YET_OPEN : null);
         })
         .catch(showFailure);
     }
@@ -90,6 +89,13 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
   }, [extendedDb, dictDb, hasFailed, isReady, counterId]);
 
   if (!counter) {
+    if (absence === null) {
+      return (
+        <View className="flex-1 items-center justify-center bg-background">
+          <DataNotReady what="This counter" file="extended" />
+        </View>
+      );
+    }
     if (absence) {
       return (
         <View className="flex-1 items-center justify-center p-6 bg-background">

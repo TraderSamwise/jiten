@@ -51,6 +51,7 @@ import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { spellingWithKanji } from "@/lib/entry-surface";
 import { japaneseFontStyle } from "@/lib/japanese-font";
+import { frequencyLabel, schoolLabel } from "@/lib/kanji-labels";
 import { strokeCountLabel } from "@/lib/stroke-count";
 import type {
   KanjiCharacter,
@@ -68,6 +69,23 @@ interface KanjiDetailProps {
 /** Says so if a list stops short, since nothing else would. */
 function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
+}
+
+/** How many words, and kanji with this one in them, are shown at first and added each time. */
+const PAGE = 30;
+
+/** Below a list that stops short. */
+function ShowMore({ shown, total, onPress }: { shown: number; total: number; onPress(): void }) {
+  if (shown >= total) return null;
+  return (
+    <Button
+      className="mt-2 self-start"
+      variant="outline"
+      size="sm"
+      label={`Show ${Math.min(PAGE, total - shown)} more`}
+      onPress={onPress}
+    />
+  );
 }
 
 const NOT_SAVED = "That did not save. Try again.";
@@ -131,9 +149,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [primitives, setPrimitives] = useState<KanjiPrimitive[]>([]);
   const [words, setWords] = useState<DictEntry[]>([]);
   const [wordTotal, setWordTotal] = useState(0);
+  const [wordLimit, setWordLimit] = useState(PAGE);
   const [searchOnly, setSearchOnly] = useState<SearchOnlySpelling | null>(null);
   const [usedIn, setUsedIn] = useState<KanjiCharacter[]>([]);
   const [usedInTotal, setUsedInTotal] = useState(0);
+  const [usedInLimit, setUsedInLimit] = useState(PAGE);
   const [componentKanji, setComponentKanji] = useState<Map<string, KanjiCharacter>>(new Map());
   const [componentUserKeywords, setComponentUserKeywords] = useState<Map<string, string>>(
     new Map(),
@@ -216,7 +236,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
 
   useEffect(() => {
     if (!dictDb || !isReady || !literal) return;
-    let cancelled = false;
+    const cancelled = false;
 
     const task = InteractionManager.runAfterInteractions(() => {
       getKanjiAsync(dictDb, literal)
@@ -237,7 +257,15 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       getRadicalsForKanjiAsync(dictDb, literal)
         .then(setRadicals)
         .catch(() => {});
-      getWordsForKanjiAsync(dictDb, literal)
+    });
+    return () => task.cancel();
+  }, [dictDb, isReady, literal]);
+
+  useEffect(() => {
+    if (!dictDb || !isReady || !literal) return;
+    let cancelled = false;
+    const task = InteractionManager.runAfterInteractions(() => {
+      getWordsForKanjiAsync(dictDb, literal, wordLimit)
         .then((found) => {
           // The small dictionary may answer after the full one.
           if (cancelled) return;
@@ -246,8 +274,20 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           setSearchOnly(found.searchOnly);
         })
         .catch(() => {});
-      getKanjiUsingRadicalAsync(dictDb, literal)
+    });
+    return () => {
+      cancelled = true;
+      task.cancel();
+    };
+  }, [dictDb, isReady, literal, wordLimit]);
+
+  useEffect(() => {
+    if (!dictDb || !isReady || !literal) return;
+    let cancelled = false;
+    const task = InteractionManager.runAfterInteractions(() => {
+      getKanjiUsingRadicalAsync(dictDb, literal, usedInLimit)
         .then((found) => {
+          if (cancelled) return;
           setUsedIn(found.kanji);
           setUsedInTotal(found.total);
         })
@@ -257,7 +297,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       cancelled = true;
       task.cancel();
     };
-  }, [dictDb, isReady, literal]);
+  }, [dictDb, isReady, literal, usedInLimit]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
   useEffect(() => {
@@ -353,6 +393,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {words.map((entry) => (
         <EntryCard key={entry.id} entry={entry} surface={spellingWithKanji(entry.kanji, literal)} />
       ))}
+      <ShowMore
+        shown={words.length}
+        total={wordTotal}
+        onPress={() => setWordLimit((limit) => limit + PAGE)}
+      />
     </View>
   );
 
@@ -462,13 +507,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
         )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
-          {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
+          {kanji.grade != null && <Badge variant="secondary" label={schoolLabel(kanji.grade)} />}
           {/* 0 for a character that the kanji list has no count for. */}
           {kanji.strokeCount > 0 && (
             <Badge variant="outline" label={strokeCountLabel(kanji.strokeCount)} />
           )}
           {kanji.frequencyRank != null && (
-            <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
+            <Badge variant="outline" label={frequencyLabel(kanji.frequencyRank)} />
           )}
           {frame && <Badge variant="outline" label={`Heisig ${frame.index}`} />}
           {frame?.lesson != null && (
@@ -696,9 +741,6 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                   className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
                 >
                   <Text className="text-xl font-bold text-foreground">{s.literal}</Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {Math.round(s.score * 100)}%
-                  </Text>
                 </Pressable>
               ))}
             </View>
@@ -760,6 +802,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 </Pressable>
               ))}
             </View>
+            <ShowMore
+              shown={usedIn.length}
+              total={usedInTotal}
+              onPress={() => setUsedInLimit((limit) => limit + PAGE)}
+            />
           </CollapsibleSection>
         </Card>
       )}

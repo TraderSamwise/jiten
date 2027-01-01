@@ -4127,9 +4127,6 @@ function StudyScreen() {
                         <Text className="text-sm text-orange-700 dark:text-orange-500 font-bold">
                           {m.candidateKanji}
                         </Text>
-                        <Text className="text-xs text-muted-foreground ml-1">
-                          {Math.round(m.similarity * 100)}%
-                        </Text>
                       </View>
                     ))}
                   </View>

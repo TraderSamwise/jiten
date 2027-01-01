@@ -33,20 +33,7 @@ import {
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
-
-const NAME_TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
+import { formatNameTypes } from "@/lib/sense-tags";
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -710,9 +697,7 @@ export function DictionaryPopup({
             <View className="mb-3 flex-row items-start gap-3">
               <View className="flex-1">
                 {panelWordResult.nameMatches!.slice(0, 1).map((name: NameEntry) => {
-                  const typeLabel = name.nameType
-                    ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                    : null;
+                  const typeLabel = formatNameTypes(name.nameType);
                   return (
                     <View key={name.id} className="flex-row items-center flex-wrap gap-2">
                       {name.kanji && (
@@ -739,9 +724,7 @@ export function DictionaryPopup({
               {lookupSwitch}
             </View>
             {panelWordResult.nameMatches!.map((name: NameEntry) => {
-              const typeLabel = name.nameType
-                ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                : null;
+              const typeLabel = formatNameTypes(name.nameType);
               return (
                 <View key={name.id} className="flex-row items-center flex-wrap gap-2 mb-2">
                   {name.kanji && (

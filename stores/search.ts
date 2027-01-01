@@ -1,11 +1,5 @@
 import { create } from "zustand";
-import type {
-  SearchResults,
-  GlossGroup,
-  KanjiCharacter,
-  NameEntry,
-  CounterEntry,
-} from "@/db/types";
+import type { SearchResults, KanjiCharacter, NameEntry, CounterEntry } from "@/db/types";
 import type { NameFilter } from "@/db/name-search";
 
 export type SearchMode = "normal" | "kanji" | "radical" | "names" | "counter";
@@ -16,7 +10,6 @@ interface SearchState {
   query: string;
   results: SearchResults;
   isSearching: boolean;
-  selectedGlossGroup: GlossGroup | null;
   searchMode: SearchMode;
   kanjiResults: KanjiCharacter[];
   nameResults: NameEntry[];
@@ -28,7 +21,6 @@ interface SearchState {
   setQuery: (query: string) => void;
   setResults: (results: SearchResults) => void;
   setIsSearching: (isSearching: boolean) => void;
-  setSelectedGlossGroup: (group: GlossGroup | null) => void;
   setSearchMode: (mode: SearchMode) => void;
   setKanjiResults: (results: KanjiCharacter[]) => void;
   setNameResults: (results: NameEntry[]) => void;
@@ -44,7 +36,6 @@ export const useSearchStore = create<SearchState>((set) => ({
   query: "",
   results: EMPTY_RESULTS,
   isSearching: false,
-  selectedGlossGroup: null,
   searchMode: "normal",
   kanjiResults: [],
   nameResults: [],
@@ -56,7 +47,6 @@ export const useSearchStore = create<SearchState>((set) => ({
     set((state) => (query === state.query ? state : { query, openedKanji: null })),
   setResults: (results) => set({ results, isSearching: false }),
   setIsSearching: (isSearching) => set({ isSearching }),
-  setSelectedGlossGroup: (selectedGlossGroup) => set({ selectedGlossGroup }),
   setSearchMode: (searchMode) =>
     set({
       searchMode,
@@ -85,7 +75,6 @@ export const useSearchStore = create<SearchState>((set) => ({
       query: "",
       results: EMPTY_RESULTS,
       isSearching: false,
-      selectedGlossGroup: null,
       kanjiResults: [],
       nameResults: [],
       nameFilter: "all",

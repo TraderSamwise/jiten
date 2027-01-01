@@ -14,7 +14,7 @@ import {
   subscribeToHandOver,
   wasEditRefused,
 } from "@/db/web-lock";
-import { getVersionString, getVersionCode } from "@/lib/version";
+import { getVersionString } from "@/lib/version";
 
 /** Another visible window has the databases, so this one waits to be told. */
 function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
@@ -195,7 +195,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
             </AnnouncedText>
             <Button label="Retry" onPress={retryManifest} />
             <Text className="text-xs text-muted-foreground text-center mt-4">
-              {getVersionString()} ({getVersionCode()})
+              Version {getVersionString()}
             </Text>
           </>
         )}
