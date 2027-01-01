@@ -96,6 +96,7 @@ import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
+import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
 import { readTwinReadings } from "@/db/same-meaning";
 import { getEntries } from "@/db/search";
@@ -135,6 +136,8 @@ import {
   answerInPlace,
   undoInPlace,
   nextSequentialCards,
+  readOrderProgress,
+  startOver,
   type SequentialRow,
   type PlacedAnswer,
 } from "@/lib/study-place";
@@ -1286,6 +1289,8 @@ function StudyScreen() {
   const [unresolvableCount, setUnresolvableCount] = useState(0);
   /** FSRS: how many new words beyond today's the end of the session offers. */
   const [moreNewWords, setMoreNewWords] = useState(0);
+  /** In order: whether any word was passed since the beginning of the list. */
+  const [canStartOver, setCanStartOver] = useState(false);
   /**
    * Unseen cards this session has answered, which spend its allowance. Ids, not
    * a count: re-rating a card re-applies the same answer, and the deque keeps
@@ -1685,6 +1690,8 @@ function StudyScreen() {
 
   async function reloadIfAnsweredElsewhere() {
     while (answeringRef.current) await answeringRef.current;
+    // A finished list may have been begun again there, or have got more words.
+    if (sessionMode === "add_order" && sessionPhase === "done") return reloadQueue();
     const waiting = cardsRef.current.filter((card) => card.status !== "rated");
     const held = new Map(
       [...waiting.map((card) => card.item), ...duePoolRef.current, ...newPoolRef.current].flatMap(
@@ -1990,6 +1997,19 @@ function StudyScreen() {
     }
   }
 
+  async function beginAgain() {
+    if (!drizzleDb || !listId) return;
+    try {
+      if (await startOver(drizzleDb, listId, resolveWords)) markDirty();
+    } catch (err) {
+      if (isElsewhereError(err)) return; // the user is told of that already
+      console.error("could not begin the list again:", err);
+      alert("List not started over", "The list could not be started over. Please try again.");
+      return;
+    }
+    continueStudying();
+  }
+
   function startSession() {
     sessionRef.current = newSession();
     setReviewedCount(0);
@@ -2026,16 +2046,25 @@ function StudyScreen() {
 
       const inScope = cardsIn(scope);
       if (sessionMode === "add_order") {
+        let lacking = 0;
         const items = await nextSequentialCards(
           getUserDrizzle(userDb),
           listId,
           SEQUENTIAL_BATCH,
-          resolveWords,
-          markDirty,
+          async (rows) => {
+            const shown = await resolveWords(rows);
+            lacking += shown.filter((item) => item === null).length;
+            return shown;
+          },
         );
         if (isStale()) return;
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
+        setUnresolvableCount(items.length === 0 ? lacking : 0);
+        if (items.length === 0) {
+          const { isBegun } = await readOrderProgress(getUserDrizzle(userDb), listId);
+          setCanStartOver(isBegun);
+        }
         if (items.length === 0) setSessionPhase("done");
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
@@ -3442,21 +3471,30 @@ function StudyScreen() {
 
   if (sessionPhase === "done") {
     const isOfferingMore = sessionMode === "srs" && moreNewWords > 0;
+    const isInOrder = sessionMode === "add_order";
+    // Those the dictionary lacks are still to come, once it has them.
+    const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
           <Text className="text-4xl mb-4">
-            {reviewedCount > 0 ? "All done!" : "Nothing to study!"}
+            {isListFinished
+              ? "List finished!"
+              : reviewedCount > 0
+                ? "All done!"
+                : "Nothing to study!"}
           </Text>
           <Text className="text-lg text-muted-foreground text-center mb-2">
-            {reviewedCount > 0
-              ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"}.`
-              : sessionMode === "add_order"
-                ? "You've studied all cards in this list. You can reset your position in settings."
-                : isOfferingMore
-                  ? "No cards are due, and today's new cards are done."
-                  : "No cards are due and no new cards remain."}
+            {isListFinished
+              ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
+              : reviewedCount > 0
+                ? `You reviewed ${reviewedCount} card${reviewedCount === 1 ? "" : "s"}.`
+                : isInOrder
+                  ? "There is nothing left to ask in this list."
+                  : isOfferingMore
+                    ? "No cards are due, and today's new cards are done."
+                    : "No cards are due and no new cards remain."}
           </Text>
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
@@ -3470,12 +3508,23 @@ function StudyScreen() {
               onPress={studyMoreNewWords}
             />
           )}
-          <Button
-            className={isOfferingMore ? "mt-2" : "mt-4"}
-            variant={isOfferingMore ? "outline" : "default"}
-            label="Continue Studying"
-            onPress={continueStudying}
-          />
+          {isInOrder ? (
+            canStartOver && (
+              <>
+                <Text className="mt-2 text-center text-sm text-muted-foreground">
+                  If you start over, the count of learned words begins anew.
+                </Text>
+                <Button className="mt-4" label="Start Over" onPress={beginAgain} />
+              </>
+            )
+          ) : (
+            <Button
+              className={isOfferingMore ? "mt-2" : "mt-4"}
+              variant={isOfferingMore ? "outline" : "default"}
+              label="Continue Studying"
+              onPress={continueStudying}
+            />
+          )}
           <Button
             className="mt-2"
             label="Return to List"
