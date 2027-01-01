@@ -194,7 +194,11 @@ export async function* readAroundDamage(
     const rest: Range = [after + 1, highest];
     const starts = places
       ? everyPage(lackingIn(rest))
-      : Array.from({ length: Math.ceil((highest - after) / PAGE) }, (_, i) => after + 1 + i * PAGE);
+      : // A broken page can give any number for the highest.
+        Array.from(
+          { length: Math.min(MOST_READS / 4, Math.ceil((highest - after) / PAGE)) },
+          (_, i) => after + 1 + i * PAGE,
+        );
     cutAt(starts.length > 0 ? starts : [after + 1], rest);
   }
   const before = places ? lackingIn([0, isWhole ? highest : after]) : [];
@@ -219,11 +223,14 @@ export async function* readAroundDamage(
       // without a word.
       const from = part.isWhole && !places ? high + 1 : (part.rows.at(-1)?._place ?? low - 1) + 1;
       const lacking = places ? lackingIn([low, high]) : [];
-      if (places ? lacking.length === 0 : from >= high) continue;
-      if (low === high) continue;
-      if (lacking.length === 1) halves.push([lacking[0], lacking[0]]);
+      if (low === high || (lacking.length === 0 && (part.isWhole || from >= high))) continue;
+      if (lacking.length === 1 && part.isWhole) halves.push([lacking[0], lacking[0]]);
       else {
-        const middle = places ? lacking[lacking.length >> 1] : from + ((high - from + 1) >> 1);
+        // By numbers, where the index knows of no more and there can be rows that it lacks.
+        const middle =
+          lacking.length > 1
+            ? lacking[lacking.length >> 1]
+            : from + Math.floor((high - from + 1) / 2);
         if (middle > from) halves.push([from, middle - 1]);
         if (middle > low) halves.push([middle, high]);
       }

@@ -143,6 +143,51 @@ describe.each(["phone", "browser"])("a backup of a damaged database on a %s", (p
     expect(said).toBe("some answers");
   });
 
+  it("reads on behind the damage where every index lacks the end of the table", async () => {
+    const pages = pagesOf("practice_events");
+    const at = pages.length - 20;
+    const db = new Database(intact);
+    db.unsafeMode().exec("PRAGMA writable_schema = ON");
+    const first = db
+      .prepare("SELECT rowid FROM practice_events WHERE id = 'e7919'")
+      .pluck()
+      .get() as number;
+    expect(first).toBe(1);
+    const named = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE tbl_name = ? AND sql LIKE 'CREATE INDEX%'",
+      )
+      .all("practice_events") as { name: string; sql: string }[];
+    for (const { name, sql } of named) {
+      db.exec(`DROP INDEX ${name}; ${sql} WHERE entry_id < 4000`);
+      db.prepare("UPDATE sqlite_master SET sql = ? WHERE name = ?").run(sql, name);
+    }
+    const from = db.serialize();
+    db.close();
+    const { tables, said, statements } = await backUp(
+      platform,
+      [pages[at], rootOf("sqlite_autoindex_practice_events_1")],
+      { from },
+    );
+    expect(tables.practice_events.length).toBeGreaterThan(ROWS - 80);
+    expect(said).toBe("some answers");
+    expect(statements).toBeLessThan(1000);
+  });
+
+  it("does not run out of memory by a number that a broken page gives", async () => {
+    const db = new Database(intact);
+    db.exec("UPDATE practice_events SET rowid = 400000000000 WHERE rowid = 6000");
+    const from = db.serialize();
+    db.close();
+    const { tables, said } = await backUp(
+      platform,
+      [middle(pagesOf("practice_events")), ...indexes],
+      { from },
+    );
+    expect(tables.practice_events.length).toBeGreaterThan(ROWS / 3);
+    expect(said).toBe("some answers");
+  });
+
   it("gives up at once on a file that cannot be read at all", async () => {
     const { failed, said, statements } = await backUp(platform, [
       ...[...roots.values()].filter((page) => page > 1),
