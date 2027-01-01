@@ -613,7 +613,7 @@ describe("a list changed on two devices that do not know of each other yet", () 
     await expectBoth([phone, fresh], 5 + 1);
   });
 
-  it("keeps the larger one over a later push of a device that has not heard of it", async () => {
+  it("adds the words of a device that has not heard of the larger place, and pushes later", async () => {
     const [phone, website] = await inStep();
     await study(phone, N5, 20);
     await phone.sync();
@@ -830,6 +830,54 @@ describe("with a column of a setting that could not be added to this device", ()
     await fresh.sync();
     expect(await read(fresh.db, N5)).toMatchObject({ perSession: 20 });
     expect(await passed(fresh, N5)).toEqual(expect.arrayContaining([...words, ...more]));
+  });
+
+  const add = ({ db }: Device) =>
+    db.runAsync("ALTER TABLE lists ADD COLUMN new_per_session INTEGER DEFAULT 10");
+
+  it.each(["studies", "has a hard sync and studies", "does nothing"])(
+    "has what was chosen elsewhere once it is added, and %s",
+    async (what) => {
+      const { a, b } = await without("new_per_session");
+      await setNew(b, N5, 20);
+      for (const { sync } of [b, a]) await sync();
+      await study(a, N5, 1);
+      await a.sync();
+      await add(a);
+      if (what.includes("hard sync")) await resetLocalUserData(a.db);
+      if (what.includes("studies")) await study(a, N5, 1);
+      for (const { sync } of [a, b, a]) await sync();
+      for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ perSession: 20 });
+    },
+  );
+
+  it("keeps what is chosen here once it is added", async () => {
+    const { a, b } = await without("new_per_session");
+    await setNew(b, N5, 20);
+    for (const { sync } of [b, a]) await sync();
+    await add(a);
+    await setNew(a, N5, 5);
+    for (const { sync } of [a, b]) await sync();
+    for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ perSession: 5 });
+  });
+
+  it("does not send the default if there is no room to put that right", async () => {
+    const { a, b } = await without("new_per_session");
+    await setNew(b, N5, 20);
+    for (const { sync } of [b, a]) await sync();
+    await add(a);
+    await study(a, N5, 1);
+    const full = withStatements(a.db, () => ({
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+    }));
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    await sync(full, connect(server), { userId: "me" });
+    expect(inCloud(N5)).toMatchObject({ new_per_session: 20 });
+    for (const device of [a, b]) await device.sync();
+    for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ perSession: 20 });
   });
 });
 
