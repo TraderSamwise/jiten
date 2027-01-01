@@ -219,11 +219,15 @@ const CANNOT_READ = /disk I\/O error|database or disk is full|unable to open dat
  */
 async function openReadable(filename: string): Promise<SQLite.SQLiteDatabase> {
   const db = await openDbFile(filename);
-  await db.getFirstAsync("SELECT 1 FROM sqlite_master LIMIT 1").catch((err) => {
-    if (!CANNOT_READ.test(String(err))) return;
-    discard(db);
-    throw err;
-  });
+  const read = () => db.getFirstAsync("SELECT 1 FROM sqlite_master LIMIT 1");
+  // Twice, as an error that passes must not cost anybody a good dictionary.
+  await read()
+    .catch(read)
+    .catch((err) => {
+      if (!CANNOT_READ.test(String(err))) return;
+      discard(db);
+      throw err;
+    });
   return db;
 }
 
@@ -991,7 +995,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // would have to grow the image, from running at all.
           if (Platform.OS !== "web")
             await setLocalVersion(finalVersion).catch((err) =>
-              // On a full phone. The dictionary is open, and the next start finds it up to date.
+              // On a full phone. The dictionary is open, and the next start goes by the file itself.
               console.warn("[DB] Could not note the version of the dictionary:", err),
             );
           if (lostClaim()) return discard(db);
