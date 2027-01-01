@@ -40,7 +40,22 @@ describe("a word said aloud", () => {
     ["10時", entry(["じゅうじ"], ["十時"])],
     ["20歳", entry(["はたち"], ["二十歳"])],
     ["1,000", entry(["せん"], ["千"])],
+    ["1000万", entry(["いっせんまん"], ["一千万"])],
+    ["2、3日", entry(["にさんにち"], ["二三日"])],
   ])("is taken from %s, with the number in digits", (heard, word) => {
+    expect(isHeardAs(heard, word)).toBe(true);
+  });
+
+  it.each([
+    ["ショー", entry(["しょう"], ["賞"])],
+    ["オカーサン", entry(["おかあさん"], ["お母さん"])],
+    ["オーキー", entry(["おおきい"], ["大きい"])],
+    ["センセー", entry(["せんせい"], ["先生"])],
+    ["コーコー", entry(["こうこう"], ["高校"])],
+    ["コーウン", entry(["こううん"], ["幸運"])],
+    ["ジョオー", entry(["じょおう"], ["女王"])],
+    ["おかあさん", entry(["おかあさん"], ["お母さん"])],
+  ])("is taken from %s, however its long vowels are written", (heard, word) => {
     expect(isHeardAs(heard, word)).toBe(true);
   });
 
@@ -50,6 +65,8 @@ describe("a word said aloud", () => {
     ["猫が", entry(["ねこ"], ["猫"])],
     ["2つ", entry(["ひとつ"], ["一つ"])],
     ["ビル", entry(["ビール"])],
+    ["オバサン", entry(["おばあさん"], ["お婆さん"])],
+    ["3.5", entry(["さんじゅうご"], ["三十五"])],
     ["。", entry(["ねこ"], ["猫"])],
     ["", entry([])],
   ])("is not taken from %s", (heard, word) => {
