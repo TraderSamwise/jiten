@@ -306,10 +306,11 @@ export function counterBehindWhat(text: string): string | null {
 
 /**
  * Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. But 一部|屋根, 四大|会計,
- * 九大|学長, 一言|語る, 二世|代表 and 十分|野外 are cut where they should be.
+ * 九大|学長, 一言|語る, 二世|代表, 十分|野外 and 一方|面白い are cut where they should be.
  */
 const NUMBERED_WORD = new RegExp(
-  "^(?:部(?:屋(?![根外内台敷号上形])|門(?![下外限前])|隊(?![員列])|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食合頭])|陸(?![軍上橋])|学(?![問説長派部生園者都寮会術友食]))|" +
+  "^(?:部(?:屋(?![根外内台敷号上形])|門(?![下外限前])|隊(?![員列])|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食合頭])|陸(?![軍上橋])|学(?![問説長派部生園者都寮会術友食])|将(?![軍来]))|" +
+    "時限(?![りら定度界])|方面(?![白倒接談会食目識子影持])|種族|" +
     "世(?:代(?![表理わ])|帯(?!刀|同(?![居士時])))|言語(?![らりるれろっ気尾])|種目(?![立新標的安障]|を引|に見)|球団(?![子体])|分野(?![球菜原外心性営次党良]))",
 );
 const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
@@ -322,9 +323,9 @@ export function cutsNumberedWord(span: string, behind: string): boolean {
   );
 }
 
-/** 何部屋ありますか and 何段階ですか, but 何大学 and 何大陸 are なに. */
+/** 何部屋ありますか and 何段階ですか, but 何大学, 何大陸 and 何方面 are なに. */
 export const countsWithWhat = (text: string) =>
-  text.startsWith("段階") || (NUMBERED_WORD.test(text) && !/^大[学陸]/.test(text));
+  text.startsWith("段階") || (NUMBERED_WORD.test(text) && !/^(?:大[学陸将]|方面)/.test(text));
 
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
@@ -337,6 +338,9 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
   const room =
     behind.startsWith("部屋") && { 一: "ひと", 二: "ふた" }[numberInKanji(surface) ?? ""];
   if (room) return room;
+  // As in 四時 and 九時.
+  const hour = behind.startsWith("時限") && { 四: "よ", 九: "く" }[numberInKanji(surface) ?? ""];
+  if (hour) return hour;
   if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind) && !NUMBERED_WORD.test(behind))
     return null;
   const number = numberInKanji(surface);
