@@ -1,6 +1,12 @@
 import { toHiragana } from "wanakana";
 import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
-import { ORU_ENDINGS, ORU_STEM, ORU_STEM_BEFORE_SHI, TE_ORU_REASON } from "./te-oru";
+import {
+  ORU_ENDINGS,
+  ORU_STEM,
+  ORU_STEM_BEFORE_I,
+  ORU_STEM_BEFORE_SHI,
+  TE_ORU_REASON,
+} from "./te-oru";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -208,10 +214,10 @@ const CONTRACTED_TE: DeinflectRule[] = [
 
 /** What is left of て and で in ～とる, the verbs that have it, and what may stand before it. */
 const TE_BEFORE_ORU: [contracted: string, te: string, typeOut: number, stem?: RegExp][] = [
-  // Not そっと|ろうか, に|なっとる, が|なっとる or も|やっとる.
-  ["っと", "って", V5_OR_IKU, /^(?!(?:[そほずきじ]|[にが]な|もや)$)/],
+  // Not そっと|ろうか, に|なっとる, が|なっとる, も|やっとる or メモ|とっとる.
+  ["っと", "って", V5_OR_IKU, /^(?!(?:[そほずきじ]|[にが]な|もや|[もモ]と)$)/],
   // 書いとる and 用いとる, but not 言わ|ないと|って or いい|とって.
-  ["いと", "いて", V5 | V1, /^(?![ない]$)/],
+  ["いと", "いて", V5 | V1, ORU_STEM_BEFORE_I],
   ["いど", "いで", V5, /\p{Script=Han}$/u],
   ["しと", "して", V5 | SURU, ORU_STEM_BEFORE_SHI],
   ["んど", "んで", V5],
