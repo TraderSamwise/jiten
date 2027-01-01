@@ -1864,6 +1864,10 @@ async function newestEditWins(seed: number, isLossy: boolean): Promise<boolean> 
 describe("taking everything from the cloud again", () => {
   /** One row in each table, all with the same id, so that each finds its parent. */
   async function fill({ db }: Device) {
+    // Rows of the built-in lists count only with a note of whose they are.
+    await db.runAsync(
+      "INSERT INTO sync_meta SELECT 'built_in_lists_of', value FROM sync_meta WHERE key = 'data_owner'",
+    );
     for (const { name } of [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]) {
       const columns = (
         await db.getAllAsync<{ name: string; type: string }>(`PRAGMA table_info(${name})`)
