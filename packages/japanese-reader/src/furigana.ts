@@ -29,6 +29,7 @@ import {
   countAt,
   countLikeName,
   counterAtStart,
+  counterBehindWhat,
   counterBehindNumber,
   countOf,
   endsInsideCount,
@@ -2011,7 +2012,7 @@ export function applyFuriganaToHtml(
           const start = out.length;
           const reading =
             (isCount ? entry.asCount : null) ??
-            counterBehindNumber(before, surface) ??
+            counterBehindNumber(before, surface, textBehind) ??
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
@@ -2386,7 +2387,7 @@ function readingOfWhat(
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
 ): string | null {
   if (POWER_OF_TEN.test(behind)) return "なん";
-  const counter = counterAtStart(behind);
+  const counter = counterBehindWhat(behind);
   if (!counter) return null;
   const isCount = isOfNumber(before.slice(-1)) || COUNT_GOES_ON.test(behind);
   return !isCount && isWordOutOfCounter(counter, behind.slice(counter.length), furiganaMap)
@@ -2515,7 +2516,8 @@ function standsBetween(
   // １時に is the hour, and not 一時に, いちどきに, all at once.
   if (/^[0-9０-９]+[時月][ぁ-ん]/.test(surface)) return false;
   // 年頃, of age, in 2005年頃. But 夜中 is a word in 万一夜中に.
-  if (/^(?!夜中).[目中頃]/.test(surface) && counterBehindNumber(before, surface[0])) return false;
+  const isOfCount = isOfNumber(before.slice(-1)) && !!counterAtStart(surface[0]);
+  if (/^(?!夜中).[目中頃]/.test(surface) && isOfCount) return false;
   const count = countAt(text, start);
   const own = countOf(surface);
   // 3時 in 3時間 and in 二三時間, and 二世 in 二世紀末, where 世紀末 is a word.

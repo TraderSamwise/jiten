@@ -1141,6 +1141,24 @@ of them, and neither Tatoeba nor the books have such text. Count on the kind of 
 
 Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
 
+### A counter behind a number is read as one, 三軒 けん
+
+With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
+kanji is alone, 六杯 さかずき, 三軒 のき, 二羽 はね, ２頭 あたま, and 何 before them なに (JTN-294). 38 more have their reading now (`BY_ITSELF` in `counts.ts`), chosen by reading every place of them in Tatoeba
+and the books. No count of theirs is put together, as none was checked: 三軒 is さん and けん, and not さんげん.
+
+- **何 is なん and 数 すう** before them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. Not in 何色, 何国, 何語, 何話した.
+- **社 behind a letter or katakana** is しゃ, Ａ社 and ボーイング社.
+- **Not** 五分の一位, 幾条 いくすじ, 統一等 and 三石, where 三百石 is こく.
+- **Left out** are 輪, 刀 and 夫, which mostly stand in names there, お三輪 and 三刀屋, and 対, which is たい in ３対１.
+
+In the 26,306 lines with such a kanji behind a number 1,069 places changed, 243 of them in Tatoeba. A reader who did not know the answers judged 100 places: of 70 that changed 69 are right and one is not, 二十五位であった for about 25 years. Of 200
+sentences written for it, a quarter of them notices, web pages and mails, 168 were right and 188 are, and none was lost. A tap answers the same.
+
+**Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ, and ages as in 二十五位 are い.
+
+**Still wrong:** 4大会 is よんだい and かい, 2部屋 にぶ and や, and 何時ごろ いつごろ.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -3236,8 +3254,7 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 
 **Still wrong:**
 
-- **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
-  dictionary has 162 more counter rows. **To be counted again with it.**
+- **何 before a counter that `counts.ts` did not list**, 何軒, 何杯, 何便, 何羽: mended since, see "A counter behind a number is read as one".
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
 - **立代り, 置戸棚, 追廻り and 立昇った** have a name of one kanji now, where they had one of two.
 

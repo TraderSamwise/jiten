@@ -54,6 +54,59 @@ const COUNTERS: Record<string, string> = {
   夜: "や",
 };
 
+/** Counters that are only read by themselves behind a number, 三 and けん. No count of them was checked. */
+const BY_ITSELF: Record<string, string> = {
+  羽: "わ",
+  軒: "けん",
+  頭: "とう",
+  社: "しゃ",
+  杯: "はい",
+  脚: "きゃく",
+  巻: "かん",
+  体: "たい",
+  種: "しゅ",
+  戸: "こ",
+  畳: "じょう",
+  話: "わ",
+  色: "しょく",
+  床: "しょう",
+  足: "そく",
+  問: "もん",
+  位: "い",
+  条: "じょう",
+  項: "こう",
+  国: "こく",
+  丈: "じょう",
+  首: "しゅ",
+  等: "とう",
+  基: "き",
+  尾: "び",
+  品: "ひん",
+  型: "がた",
+  間: "けん",
+  町: "ちょう",
+  弾: "だん",
+  語: "ご",
+  音: "おん",
+  節: "せつ",
+  石: "こく",
+  片: "へん",
+  児: "じ",
+  城: "じょう",
+  家: "け",
+};
+/** 何話した, 五分の一位, 幾条 いくすじ, 事務の統一等 and 三石, a place, where 三百石 is rice. */
+const NOT_BY_ITSELF: Record<string, RegExp> = {
+  話: /\|[さしすせそっ]/,
+  位: /の.\|/,
+  色: /幾\|/,
+  条: /幾\|/,
+  石: /[^十百千万]\|/,
+  等: /(?![第勲二三四五六七八九十百])[\u4e00-\u9fff、，・].\|/,
+};
+/** Counters whose usual reading is right as it is, and that 何 なん and 数 すう stand before. */
+const AS_USUAL = "便曲箱段泊章字桁票件里尺寸艘隻輛騎丁頁";
+
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
 const UNCHANGING = new Set(["番", "号"]);
 
@@ -66,6 +119,10 @@ const ANY_NUMBER =
 const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
 const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
 const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
+/** Not 何色 なにいろ, 何国, 何語, 何等, 何家, 何町, 何話した and 数珠つなぎ. */
+const MORE_COUNTERS_NEXT = new RegExp(
+  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首]|話(?![さしすせそっ]))`,
+);
 
 export interface CountOnPage {
   start: number;
@@ -139,12 +196,25 @@ export function wordsOutOfCounter(counter: string, behind: string): string[] {
 
 /** Whether how `surface` stands between others can matter: it has a number in it, or a counter in front. */
 export function concernsCount(surface: string): boolean {
-  return NUMERAL.test(surface) || surface.startsWith("何") || COUNTER_NEXT.test(surface);
+  return (
+    NUMERAL.test(surface) ||
+    surface.startsWith("何") ||
+    COUNTER_NEXT.test(surface) ||
+    surface in BY_ITSELF
+  );
 }
 
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
-export function counterBehindNumber(before: string, surface: string): string | null {
-  return isOfNumber(before.slice(-1)) ? (COUNTERS[surface] ?? null) : null;
+export function counterBehindNumber(
+  before: string,
+  surface: string,
+  behind: string,
+): string | null {
+  // Ａ社 and ボーイング社.
+  if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return BY_ITSELF[surface];
+  if (!isOfNumber(before.slice(-1))) return null;
+  if (NOT_BY_ITSELF[surface]?.test(`${before.slice(-2)}|${behind}`)) return null;
+  return COUNTERS[surface] ?? BY_ITSELF[surface] ?? null;
 }
 
 /**
@@ -177,10 +247,17 @@ export function counterAtStart(text: string): string | null {
   return COUNTER_NEXT.exec(text)?.[0] ?? null;
 }
 
+/** The same behind 何 なん and 数 すう, which are read so before more counters than were checked. */
+export function counterBehindWhat(text: string): string | null {
+  return counterAtStart(text) ?? MORE_COUNTERS_NEXT.exec(text)?.[0] ?? null;
+}
+
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
+  // 数億, and 数軒.
+  if (/^[数數]$/.test(surface))
+    return /^[十百千万億兆]/.test(behind) || counterBehindWhat(behind) ? "すう" : null;
   if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind)) return null;
-  if (/^[数數]$/.test(surface)) return "すう";
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }
