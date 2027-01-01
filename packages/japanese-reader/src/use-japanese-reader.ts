@@ -1971,7 +1971,8 @@ export function useJapaneseReader({
               slice.backPrefetching = false;
               throw error;
             }
-            if (outdated() || starts[0] >= end) {
+            // The page may have let go meanwhile of what this goes before.
+            if (outdated() || slice.startChar !== end || starts[0] >= end) {
               slice.backPrefetching = false;
               return;
             }

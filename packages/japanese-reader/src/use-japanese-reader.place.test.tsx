@@ -1590,32 +1590,86 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.close();
     });
 
-    test("and keeps them where the page has other characters than were counted", async () => {
+    /** How many nodes the page goes through after each of `count` turns, to see what can go. */
+    async function nodesSeen(reader: Awaited<ReturnType<typeof open>>, count: number) {
+      const walk = vi.spyOn(TreeWalker.prototype, "nextNode");
+      const seen = [];
+      for (let turned = 0; turned < count; turned++) {
+        reader.next();
+        await reader.settle();
+        walk.mockClear();
+        await reader.animate(1);
+        // The layout that stands in for a browser's goes through all there is.
+        const own = (walk.mock.contexts as TreeWalker[]).filter(
+          ({ whatToShow }) => whatToShow !== NodeFilter.SHOW_ALL,
+        );
+        seen.push(own.length);
+      }
+      walk.mockRestore();
+      return seen;
+    }
+
+    test("and keeps them where the page has other characters than were counted, and counts once", async () => {
       const reader = await openNovel();
       const { state } = await import("../../reader-webview/src/state");
       await read(reader, "next", 10);
       state.pageEl!.querySelector("br")!.after("犬");
       const at = state.sliceCharOffset;
-      await read(reader, "next", 50);
+      const seen = await nodesSeen(reader, 60);
       expect(state.sliceCharOffset).toBe(at);
+      expect(seen.filter((nodes) => nodes > 0)).toHaveLength(1);
+      // What is sent anew is counted anew.
+      await act(async () => reader.repaint());
+      await reader.settle();
+      await read(reader, "next", 50);
+      expect(state.sliceCharOffset).toBeGreaterThan(at);
       await reader.close();
     });
 
-    test("and of those before a paragraph that is longer than all that stays", async () => {
+    test("and of those before a paragraph that is longer than all that stays, which costs no more", async () => {
       const lines = NOVEL.split("<br />\n");
-      const long = kanjiOf(
-        lines
-          .slice(40)
-          .join("")
-          .replace(/<rt>.*?<\/rt>|<[^>]*>/g, ""),
-      );
+      const long = lines
+        .slice(40)
+        .join("")
+        .replace(/<(?!\/?r)[^>]*>/g, "");
       const rawContent = [...lines.slice(0, 40), long].join("<br />\n");
       const reader = await open({ rawContent, source: "aozora", totalChars: 0 });
-      await read(reader, "next", 90);
-      const shown = kanjiOf(document.getElementById("page")!.textContent!);
-      expect(shown.endsWith(long)).toBe(true);
+      await read(reader, "next", 80);
+      const page = document.getElementById("page")!;
+      const shownIn = (html: string) => kanjiOf(html.replace(/<rt>.*?<\/rt>|<[^>]*>/g, ""));
+      const shown = shownIn(page.innerHTML);
+      expect(shown.endsWith(shownIn(long))).toBe(true);
       // Its own piece begins up to three pages before it.
-      expect(shown.length - long.length).toBeLessThan(3 * 36);
+      expect(shown.length - shownIn(long).length).toBeLessThan(3 * 36);
+      expect(Math.max(...(await nodesSeen(reader, 10)))).toBeLessThan(10);
+      await reader.close();
+    });
+
+    test("and sends what is before them, though that was on its way as they went", async () => {
+      let held: Promise<void> | undefined;
+      const answer = async () => {
+        const wait = held;
+        held = undefined;
+        await wait;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const [, rawContent, source] = BOOKS_TO_READ[1];
+      const reader = await open({ rawContent, source, totalChars: 0 }, { backend: { dictDb } });
+      await reader.jump(50);
+      // With readings, which the dictionary is asked for.
+      await act(async () => reader.repaint());
+      await reader.settle();
+      const { state } = await import("../../reader-webview/src/state");
+      const at = state.sliceCharOffset;
+      let arrive = () => {};
+      held = new Promise((resolve) => (arrive = resolve));
+      while (held) await read(reader, "back");
+      while (state.sliceCharOffset === at) await read(reader, "next");
+      arrive();
+      await reader.settle();
+      while (!state.btnPrev!.disabled) await read(reader, "back");
+      expect(state.sliceCharOffset).toBe(0);
       await reader.close();
     });
 

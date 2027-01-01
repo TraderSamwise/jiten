@@ -496,8 +496,7 @@ function letGoOfReadPages(): void {
   const cW = state.columnWidth;
   // Only by what has been measured: a page without a width has no pages behind it.
   const isMuchBehind = cW > 0 && prevOffset >= (PAGES_KEPT + PAGES_TO_GO) * cW;
-  // Nor where a browser counts the text otherwise, or some of it would be lost at the cut.
-  if (!isMuchBehind || countPlaces() !== state.loadedEndChar - state.sliceCharOffset) return;
+  if (!isMuchBehind || state.miscountedSliceId === state.sliceId) return;
 
   const pageRight = state.pageEl!.getBoundingClientRect().right;
   const isFarBehind = (start: number) => {
@@ -511,8 +510,13 @@ function letGoOfReadPages(): void {
     if (!isFarBehind(each)) break;
     start = each;
   }
-  const first = placeToChar(start - state.sliceCharOffset);
-  if (!first || start === state.sliceCharOffset) return;
+  if (start === state.sliceCharOffset) return;
+  // Where a browser counts the text otherwise, some of it would be lost at the cut.
+  if (countPlaces() !== state.loadedEndChar - state.sliceCharOffset) {
+    state.miscountedSliceId = state.sliceId;
+    return;
+  }
+  const first = placeToChar(start - state.sliceCharOffset)!;
 
   const prevWidth = linesWidth() - prevBeginPad;
   document.getElementById("begin-spacer")?.remove();

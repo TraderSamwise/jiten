@@ -32,6 +32,7 @@ export const state = {
   sliceId: 0, // which slice RN gave the page; every report about it says so
   sliceCharOffset: 0, // global char index of first char in WebView
   pieceStarts: [] as number[], // global char index where each piece of the loaded text begins
+  miscountedSliceId: null as number | null, // the slice whose text has another length here than in RN
   loadedEndChar: 0, // global char index after the last char in WebView
   totalChars: 0, // total chars in book (for percentage)
 
