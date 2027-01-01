@@ -8,6 +8,7 @@ import {
   deleteDbFile,
   finishInstall,
   installDbFile,
+  isOnDisk,
   NotWholeError,
   openDbFile,
   requireWholeDatabase,
@@ -222,7 +223,8 @@ export async function deleteDownloadedData(): Promise<void> {
  * lost, the small file that is left answers for itself: it may be too old, or have an update.
  */
 export async function noteSmallVersion(): Promise<void> {
-  if (Platform.OS === "web" || (await isDictFull())) return;
+  // Whatever its mark says: it may still be on its way to its place, or have failed to open once.
+  if (Platform.OS === "web" || (await isOnDisk(FULL_DB_NAME))) return;
   const noted = await getLocalVersion();
   if (noted === null) return;
   const small = await openDbFile(DB_NAME);

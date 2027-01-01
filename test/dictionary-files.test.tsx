@@ -1094,10 +1094,74 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       smallOf(DICT_BASE_VERSION - 1);
       openFrom(2);
       await begin();
-      expect(shown.current).toMatchObject({ dictDb: null, downloadStatus: { state: "error" } });
+      expect(shown.current.dictDb).toBeNull();
+      // And not that another tab has it, as a browser says of such an error.
+      const message = expect.stringContaining("disk I/O error");
+      expect(shown.current.downloadStatus).toEqual({ state: "error", message });
       cleanup();
       await begin();
       expect((await labels()).dict).toBe("old full");
+    });
+
+    it("brings the full one up to date at the next start, if the app is newer", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION });
+      for (const [file, label] of [
+        ["dictionary.db", "old mini"],
+        ["dictionary-full.db", "old full"],
+      ])
+        fs.writeFileSync(pathOf(file), databaseBytes(label, DICT_BASE_VERSION));
+      openFrom(2);
+      const origins = () =>
+        shown.current.dictDb!.getAllAsync("SELECT glyph_origin FROM kanji_characters");
+      for (const label of ["old mini", "old full", "old full"]) {
+        await begin();
+        expect((await labels()).dict).toBe(label);
+        expect(await origins()).toEqual([]);
+        cleanup();
+      }
+    });
+
+    it.each([
+      ["a new one cannot take its place", "dictionary-full.db.ready"],
+      ["an older build gave it up", "dictionary-full.db"],
+    ])("takes no full one for lost of which %s", async (_, file) => {
+      const full = fs.readFileSync(pathOf("dictionary-full.db"));
+      fs.rmSync(pathOf("dictionary-full.db"));
+      fs.writeFileSync(pathOf(file), full);
+      if (file === "dictionary-full.db") await AsyncStorage.removeItem("dict-db-full");
+      smallOf(DICT_BASE_VERSION - 1);
+      const move = vi.spyOn(fileSystem, "moveAsync").mockRejectedValue(new Error("no"));
+      await begin();
+      expect(await AsyncStorage.getItem("dict-db-version")).toBe(String(PUBLISHED_NOW));
+      expect(fs.existsSync(pathOf(file))).toBe(true);
+      cleanup();
+      move.mockRestore();
+      await setStored({ "dict-db-full": "true" });
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect([shown.current.downloadStatus.state, device.downloads]).toEqual(["ready", []]);
+    });
+
+    it("says that the full one is missing if it did not open, without a connection too", async () => {
+      openFrom(2);
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
+      await begin();
+      expect(jobs()["full-dict"]).toBe("error");
+    });
+
+    it("does not fetch an update again that is there and does not open", async () => {
+      manifest.version = PUBLISHED_NOW + 1;
+      await begin();
+      openFrom(Infinity);
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toEqual({ state: "ready", opensAtNextStart: true });
+      device.onWifi = true;
+      for (let i = 0; i < 2; i++) {
+        await act(async () => app._simulateChange("background"));
+        await act(async () => app._simulateChange("active"));
+        await settle();
+      }
+      expect(device.downloads).toEqual([FILES.full]);
     });
 
     it("fetches a full one anew that does not open, on Wi-Fi", async () => {
@@ -1118,6 +1182,19 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(await sizeOfUpdate(withAudio)).toBe("300 MB");
     device.onWifi = false;
     expect(await sizeOfUpdate(withAudio)).toBe("100 MB");
+  });
+
+  it("can be updated after a tap at which the version could not be read", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    const read = vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("read failed"));
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+    read.mockRestore();
+    await act(() => shown.current.startDownload());
+    expect((await labels()).dict).toBe("new full");
   });
 
   it("fetches no update again that came while the app was drawn anew", async () => {
