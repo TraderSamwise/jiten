@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { parseCsvLine } from "./jlpt";
-import { entriesMeantIn, piecesOf } from "./tatoeba-index";
+import { entriesMeantIn, piecesOf, type IndexPiece } from "./tatoeba-index";
 
 const DATA = resolve(__dirname, "../../data");
 export const WORD_FREQUENCY_CSV = resolve(DATA, "word-frequency.csv");
@@ -40,13 +40,50 @@ function tagsIn(dict: Database.Database): (id: number) => Tags {
   };
 }
 
-/** 食べ, 過ごし and 点き, which やすい can be joined to. */
-const STEM = /[いきぎしちにびみりえけげせねべめれ]$/;
+const I_ROW: Readonly<Record<string, string>> = {
+  ...{ う: "い", く: "き", ぐ: "ぎ", す: "し", つ: "ち" },
+  ...{ ぬ: "に", ぶ: "び", む: "み", る: "り" },
+};
+
+/**
+ * Whether `form` is the stem of the verb `word`, to which やすい can be joined: 過ごし, 食べ, 見, and つき
+ * of 点く. Also that of a passive or a causative, 言われ and 食べさせ, but not しない and 食べたい.
+ */
+export function isStemOf(form: string, word: string): boolean {
+  if (/[なた]い$/.test(form)) return false;
+  if (/(?:す|為)る$/.test(word) && form === "し") return true;
+  if (word === "来る" && form === "き") return true;
+  if (form === word.slice(0, -1) || /[れせ]$/.test(form)) return true;
+  const [beforeLast, last] = [...word].slice(-2);
+  return form.endsWith(I_ROW[last]) || (last === "る" && form.endsWith(beforeLast));
+}
+
+const KANJI = /[々〇\u3400-\u9fff]/;
+
+/**
+ * Whether an entry is usually written as `word`. 歯 is は, and よわい only now and then, which is 齢. In kana
+ * it is what the dictionary marks so, the particle の and not 野. 居る is marked as rare for いる only
+ * because いる is mostly in kana.
+ */
+function usualSpellingIn(dict: Database.Database): (id: number, word: string) => boolean {
+  const kanjiOf = dict.prepare("SELECT text, common FROM kanji WHERE entry_id = ? ORDER BY id");
+  const misc = dict.prepare("SELECT misc FROM senses WHERE entry_id = ? ORDER BY id LIMIT 1");
+  return (id, word) => {
+    const kanji = kanjiOf.all(id) as { text: string; common: number }[];
+    const isInKana = /\buk\b/.test((misc.pluck().get(id) as string | null) ?? "");
+    if (!KANJI.test(word)) return kanji.length === 0 || isInKana;
+    return (
+      kanji.some(({ text, common }) => common && text === word) ||
+      (isInKana && kanji[0]?.text === word)
+    );
+  };
+}
 
 /**
  * How often Tatoeba's index means each entry as a word by itself. One that is also a suffix does not
  * count right behind the stem of a verb: 易い is there 161 times, 146 of them as in 食べやすい, and 安い
- * 112 times. A word that can be several entries counts for the only common one, or for none.
+ * 112 times. Verbs always count, as 始める of 食べ始める and する. A word that can be several entries
+ * counts for the only common one, else for the only one of these that is usually spelled so, or for none.
  */
 export function countEntries(
   dict: Database.Database,
@@ -54,19 +91,25 @@ export function countEntries(
 ): Map<number, number> {
   const meant = entriesMeantIn(dict);
   const tagsOf = tagsIn(dict);
+  const isUsual = usualSpellingIn(dict);
+  const entryOf = (piece: IndexPiece): number | undefined => {
+    let ids = [...new Set(meant(piece))];
+    if (ids.length > 1) ids = ids.filter((id) => tagsOf(id).common);
+    if (ids.length > 1) ids = ids.filter((id) => isUsual(id, piece.word));
+    return ids.length === 1 ? ids[0] : undefined;
+  };
   const counts = new Map<number, number>();
   for (const { index } of sentences) {
     let joins = false;
     for (const piece of piecesOf(index)) {
-      const all = meant(piece);
-      const [id, ...others] = all.length > 1 ? all.filter((each) => tagsOf(each).common) : all;
-      if (id === undefined || others.length > 0) {
+      const id = entryOf(piece);
+      if (id === undefined) {
         joins = false;
         continue;
       }
       const { isSuffix, isVerb } = tagsOf(id);
       if (!joins || !isSuffix) counts.set(id, (counts.get(id) ?? 0) + 1);
-      joins = isVerb && piece.form !== piece.word && STEM.test(piece.form);
+      joins = isVerb && isStemOf(piece.form, piece.word);
     }
   }
   return counts;

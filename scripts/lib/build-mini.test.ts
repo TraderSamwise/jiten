@@ -12,7 +12,8 @@ it("takes both levels of a kanji and the frequency of a word into the small dict
   new Database(full)
     .exec(
       `CREATE TABLE entries (id, common, priority, jlpt_level, frequency INTEGER);
-       INSERT INTO entries VALUES (1212250, 1, 60, 3, 427), (1, 0, 60, NULL, NULL);
+       INSERT INTO entries VALUES
+         (1212250, 1, 60, 3, 427), (1, 0, 60, NULL, NULL), (1329015, 0, 60, 5, 420);
        CREATE TABLE kanji (id, entry_id, text, common, tags);
        CREATE TABLE kana (id, entry_id, text, romaji, common, tags);
        CREATE TABLE senses (id, entry_id, part_of_speech, glosses, field, misc, info);
@@ -31,6 +32,8 @@ it("takes both levels of a kanji and the frequency of a word into the small dict
     built.prepare("SELECT literal, jlpt_level, jlpt_list_level FROM kanji_characters").all(),
   ).toEqual([{ literal: "椅", jlpt_level: 5, jlpt_list_level: 3 }]);
   expect(built.prepare("SELECT * FROM entries").all()).toEqual([
+    // お酒 is not marked as common and has a level.
+    { id: 1329015, common: 0, priority: 60, jlpt_level: 5, frequency: 420 },
     { id: 1212250, common: 1, priority: 60, jlpt_level: 3, frequency: 427 },
   ]);
   built.close();

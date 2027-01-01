@@ -40,6 +40,12 @@ function main() {
 
   const words = readLeveledWords();
   const counts = folder ? countIn(folder, day) : readWordCounts();
+  const isNew = (id: number) => !folder && !counts.has(id);
+  const added = [...words]
+    .filter(([id]) => isNew(id))
+    .map(([, { kanji, reading }]) => kanji || reading);
+  if (added.length > 0)
+    throw new Error(`Not counted yet, so Tatoeba's files are needed: ${added.join(", ")}`);
   const frequencies = mixFrequencies(words, counts);
 
   const quoted = (text: string) => (/[",]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);

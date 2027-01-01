@@ -218,17 +218,19 @@ three do, see [reader-lookup-decisions.md](../docs/reader-lookup-decisions.md).
 
 - **A suffix does not count as the word.** 易い is in the index 161 times, 146 of them as in 食べやすい,
   which would put it before 安い. So a word that is also a suffix is left out right behind the stem of a
-  verb. Behind a noun it counts: 先生 of 田中先生 is the word.
-- **A spelling of several words** counts for the only common one, or for none.
+  verb. Behind a noun it counts, as 先生 of 田中先生 is the word, and a verb always does, as 始める of
+  食べ始める.
+- **A spelling of several words** counts for the only common one, else for the only one of these that is
+  usually spelled so, or for none. 歯 is は and not よわい, which is 齢. 居る without a reading is left out.
 - **Words without a level have no frequency**, and stay behind all that have one.
-- The counts say little where they are small. 6,321 of the 22,590 words are not in Tatoeba at all and go
-  by the other two.
+- The counts say little where they are small. 6,321 of the 22,590 words have none and go by the other
+  two.
 
 ## Regenerating
 
 ```bash
 yarn build:word-freq <folder> <day>   # counts Tatoeba anew
-yarn build:word-freq                  # after a change of jlpt-words.csv, with the counts there are
+yarn build:word-freq                  # after a change of a level, with the counts there are
 ```
 
 `<folder>` holds `jpn_indices.csv` and `jpn_sentences.tsv`, unpacked from

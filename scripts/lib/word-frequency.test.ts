@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   countEntries,
+  isStemOf,
   mixFrequencies,
   readLeveledWords,
   readWordCounts,
@@ -16,9 +17,9 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.exec(`
     CREATE TABLE entries (id INTEGER PRIMARY KEY, common INTEGER);
-    CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
+    CREATE TABLE kanji (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT, common INTEGER);
     CREATE TABLE kana (id INTEGER PRIMARY KEY, entry_id INTEGER, text TEXT);
-    CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT);
+    CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, part_of_speech TEXT, misc TEXT);
   `);
 });
 afterEach(() => {
@@ -26,28 +27,63 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const [EASY, CHEAP, EAT, TEACHER, TANAKA, RED, AKA, DO, STUDY] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const [EASY, CHEAP, EAT, TEACHER, TANAKA, RED, AKA, DO, THING] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-function addWord(id: number, kanji: string, kana: string, tags: string[][], common = 1) {
+/** The common spellings have a star. */
+function addWord(
+  id: number,
+  kanji: string[],
+  kana: string,
+  tags: string[][],
+  { common = 1, misc = null as string | null } = {},
+) {
   db.prepare("INSERT INTO entries VALUES (?, ?)").run(id, common);
-  db.prepare("INSERT INTO kanji (entry_id, text) VALUES (?, ?)").run(id, kanji);
+  for (const text of kanji)
+    db.prepare("INSERT INTO kanji (entry_id, text, common) VALUES (?, ?, ?)").run(
+      id,
+      text.replace("*", ""),
+      Number(text.endsWith("*")),
+    );
   db.prepare("INSERT INTO kana (entry_id, text) VALUES (?, ?)").run(id, kana);
   for (const sense of tags)
-    db.prepare("INSERT INTO senses (entry_id, part_of_speech) VALUES (?, ?)").run(
+    db.prepare("INSERT INTO senses (entry_id, part_of_speech, misc) VALUES (?, ?, ?)").run(
       id,
       JSON.stringify(sense),
+      misc,
     );
 }
 
+it.each([
+  ["食べ", "食べる", true],
+  ["過ごし", "過ごす", true],
+  ["つき", "点く", true],
+  ["見", "見る", true],
+  ["感じ", "感じる", true],
+  ["来", "来る", true],
+  ["し", "為る", true],
+  ["言われ", "言う", true],
+  ["食べさせ", "食べる", true],
+  ["食べ", "食べ", false],
+  ["しない", "為る", false],
+  ["言わない", "言う", false],
+  ["言いたい", "言う", false],
+  ["食べて", "食べる", false],
+  ["食べた", "食べる", false],
+  ["食べる", "食べる", false],
+  ["言います", "言う", false],
+])("%s of %s is a stem: %s", (form, word, expected) => {
+  expect(isStemOf(form, word)).toBe(expected);
+});
+
 describe("countEntries", () => {
   beforeEach(() => {
-    addWord(EASY, "易い", "やすい", [["adj-i"], ["suf", "adj-i"]]);
-    addWord(CHEAP, "安い", "やすい", [["adj-i"]]);
-    addWord(EAT, "食べる", "たべる", [["v1", "vt"]]);
-    addWord(TEACHER, "先生", "せんせい", [["n"], ["suf"]]);
-    addWord(TANAKA, "田中", "たなか", [["n"]]);
-    addWord(DO, "為る", "する", [["vs-i"], ["suf", "vs-i"]]);
-    addWord(STUDY, "勉強", "べんきょう", [["n", "vs"]]);
+    addWord(EASY, ["易い*"], "やすい", [["adj-i"], ["suf", "adj-i"]]);
+    addWord(CHEAP, ["安い*"], "やすい", [["adj-i"]]);
+    addWord(EAT, ["食べる*"], "たべる", [["v1", "vt"]]);
+    addWord(TEACHER, ["先生*"], "せんせい", [["n"], ["suf"]]);
+    addWord(TANAKA, ["田中*"], "たなか", [["n"]]);
+    addWord(DO, ["為る*"], "する", [["vs-i"], ["suf", "vs-i"]]);
+    addWord(THING, ["事*"], "こと", [["n"], ["suf"]]);
   });
   const count = (...indices: string[]) =>
     Object.fromEntries(
@@ -63,24 +99,46 @@ describe("countEntries", () => {
       [EASY]: 1,
       [CHEAP]: 1,
     });
-    expect(count("食べる 易い{やすい}")).toEqual({ [EAT]: 1, [EASY]: 1 });
   });
 
-  it("counts a word behind a noun although it can be a suffix", () => {
-    expect(count("田中 先生", "勉強 為る(する){した}")).toEqual({
+  it("counts a word that can be a suffix behind a noun and behind other forms of a verb", () => {
+    expect(count("田中 先生", "食べる{食べない} 事", "食べる 事", "食べる{食べた} 事")).toEqual({
       [TANAKA]: 1,
       [TEACHER]: 1,
-      [STUDY]: 1,
-      [DO]: 1,
+      [EAT]: 3,
+      [THING]: 3,
     });
   });
 
-  it("counts a spelling of several words for the only common one, or for none", () => {
-    addWord(RED, "赤", "あか", [["n"]]);
-    addWord(AKA, "赤", "せき", [["n"]], 0);
-    expect(count("赤")).toEqual({ [RED]: 1 });
-    db.exec(`UPDATE entries SET common = 1 WHERE id = ${AKA}`);
-    expect(count("赤")).toEqual({});
+  it("counts a verb behind a stem although it can be a suffix", () => {
+    expect(count("食べる{食べ} 為る(する){する}")).toEqual({ [EAT]: 1, [DO]: 1 });
+  });
+
+  describe("of several words with one spelling", () => {
+    it("counts the only common one", () => {
+      addWord(RED, ["赤*"], "あか", [["n"]]);
+      addWord(AKA, ["赤"], "せき", [["n"]], { common: 0 });
+      expect(count("赤")).toEqual({ [RED]: 1 });
+    });
+
+    it("counts the one that is usually spelled so, 歯 and not よわい", () => {
+      addWord(RED, ["齢*", "歯"], "よわい", [["n"]]);
+      addWord(AKA, ["歯*"], "は", [["n"]]);
+      expect(count("歯")).toEqual({ [AKA]: 1 });
+    });
+
+    it("counts in kana the one that is usually so, the particle の and not 野", () => {
+      addWord(RED, ["乃"], "の", [["prt"]], { misc: "uk" });
+      addWord(AKA, ["野*"], "の", [["n"]]);
+      expect(count("の")).toEqual({ [RED]: 1 });
+    });
+
+    it("counts none where it cannot tell: 居る is おる, and いる, which is mostly in kana", () => {
+      addWord(RED, ["居る"], "いる", [["v1"]], { misc: "uk" });
+      addWord(AKA, ["居る*"], "おる", [["v5r"]]);
+      expect(count("居る")).toEqual({});
+      expect(count("居る(おる)")).toEqual({ [AKA]: 1 });
+    });
   });
 });
 
