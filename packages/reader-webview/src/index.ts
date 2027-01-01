@@ -160,6 +160,7 @@ declare const window: Window & {
   // Char-offset config
   state.sliceId = window.__READER_CONFIG__.sliceId;
   state.sliceCharOffset = window.__READER_CONFIG__.sliceCharOffset || 0;
+  state.pieceStarts = [state.sliceCharOffset];
   state.totalChars = window.__READER_CONFIG__.totalChars || 0;
   state.loadedEndChar = window.__READER_CONFIG__.loadedEndChar || 0;
   state.pageAnimations = window.__READER_CONFIG__.pageAnimations !== false;

@@ -91,9 +91,11 @@ function clearHighlightPaintOnly(): void {
   activeCharRange = null;
 }
 
+export const isHighlighted = () => activeCharRange !== null;
+
 /**
- * After text was put in front. Positions go by the start of what is loaded, which moved by a count
- * that has more in it than what shows, such as the brackets around a reading.
+ * After text was put in front or taken from there. Positions go by the start of what is loaded, which
+ * moved by a count that has more in it than what shows, such as the brackets around a reading.
  */
 export function moveTextPositions(by: number): void {
   state.lastTapCharOffset += by;

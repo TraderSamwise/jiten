@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
 import { ArticleOffer } from "@/components/ArticleOffer";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
 import { useTextParams } from "@/hooks/useTextParams";
@@ -29,6 +30,9 @@ export default function ImportArticleScreen() {
   return <ImportArticle key={JSON.stringify(params)} params={params} />;
 }
 
+/** The library opens much sooner, unless it is upgraded or does not open at all. */
+const LATE_MS = 10_000;
+
 function ImportArticle({ params }: { params: LinkParams }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -43,6 +47,12 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => {
       shown.current = false;
     };
+  }, []);
+
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), LATE_MS);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -162,11 +172,17 @@ function ImportArticle({ params }: { params: LinkParams }) {
     );
 
   return (
-    <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }}>
       <ActivityIndicator size="large" />
       <Text className="mt-4 text-muted-foreground">
         {Platform.OS === "ios" ? "Importing article…" : "Opening article…"}
       </Text>
+      {isLate && !userDb && (
+        <AnnouncedText className="mt-4 text-center text-foreground">
+          The article is not saved yet, as your library has not opened. If this stays so, close
+          Jiten, open it again and share the article once more.
+        </AnnouncedText>
+      )}
     </View>
   );
 }

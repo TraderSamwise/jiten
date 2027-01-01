@@ -601,6 +601,10 @@ export async function fetchText(
   return text;
 }
 
+/** How to ask the server for the text of a book by its id. */
+export const bookTextsOf = (turso: Client) => (id: string) =>
+  fetchText(turso, { name: "books", pk: "id", col: "raw_content" }, id);
+
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(
   localDb: WrappedUserDb,
@@ -634,32 +638,29 @@ async function pullLargeColumns(
  * How long a deleted row keeps its text. Until then a device that has not heard of the deletion
  * can bring it back by an edit, and may not have the text itself.
  */
-const TEXT_KEPT_MS = 30 * 86_400_000;
+const TEXT_KEPT_DAYS = 30;
 
 /** Empty the large columns of rows deleted long ago, in the cloud first and then here. */
 async function dropOldTexts(localDb: WrappedUserDb, turso: Client): Promise<void> {
-  const before = new Date(Date.now() - TEXT_KEPT_MS).toISOString();
+  // Only what to ask for goes by this device's clock. The cloud decides by its own.
+  const before = shifted(new Date().toISOString(), -TEXT_KEPT_DAYS * 86_400_000);
+  const isOld = `deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') - ${TEXT_KEPT_DAYS})`;
   for (const { name, pk, col } of LARGE_COLUMNS) {
     const old = await localDb.getAllAsync<Record<string, any>>(
       `SELECT ${pk} FROM ${name} WHERE deleted_at < ? AND ${col} IS NOT NULL`,
       [before],
     );
     for (let i = 0; i < old.length; i += PUSH_SIZE) {
-      const ids = old.slice(i, i + PUSH_SIZE).map((row) => String(row[pk]));
-      const these = `${pk} IN (${placeholdersFor(ids)})`;
-      const drop = {
-        sql: `UPDATE ${name} SET ${col} = NULL WHERE ${these} AND deleted_at < ? AND ${col} IS NOT NULL`,
-        args: [...ids, before],
-      };
-      const [, { rows: back }] = await turso.batch(
-        [
-          drop,
-          { sql: `SELECT ${pk} FROM ${name} WHERE ${these} AND deleted_at IS NULL`, args: ids },
-        ],
+      const args = old.slice(i, i + PUSH_SIZE).map((row) => String(row[pk]));
+      const these = `${pk} IN (${placeholdersFor(args)})`;
+      const drop = `UPDATE ${name} SET ${col} = NULL WHERE ${these} AND ${isOld} AND ${col} IS NOT NULL`;
+      const readKept = `SELECT ${pk} FROM ${name} WHERE ${these} AND (${isOld}) IS NOT TRUE`;
+      const [, { rows }] = await turso.batch(
+        [drop, readKept].map((sql) => ({ sql, args })),
         "write",
       );
-      const isBack = new Set(back.map((row) => String(row[pk] ?? row[0])));
-      const gone = ids.filter((id) => !isBack.has(id));
+      const kept = new Set(rows.map((row) => String(row[pk] ?? row[0])));
+      const gone = args.filter((id) => !kept.has(id));
       if (gone.length > 0)
         await localDb.runAsync(
           `UPDATE ${name} SET ${col} = NULL WHERE deleted_at < ? AND ${pk} IN (${placeholdersFor(gone)})`,

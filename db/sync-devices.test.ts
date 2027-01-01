@@ -20,12 +20,12 @@ import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { importArticle } from "@/lib/article-import";
-import { addDownloaded, deleteBook, setBookSaved } from "@/lib/saved-books";
+import { addDownloaded, addImported, deleteBook, setBookSaved } from "@/lib/saved-books";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
-import type { SyncOptions, SyncResult } from "./sync-engine";
+import { bookTextsOf, type SyncOptions, type SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { repairRatchetedIntervals } from "./simple-repair";
@@ -236,6 +236,74 @@ describe("two devices, one account", () => {
     await importListToDb(a.db, file as unknown as Parameters<typeof importListToDb>[1], true);
     await settle();
     expect(await count(b, "srs_cards")).toBe(1);
+  });
+
+  it("brings a text that was imported again to who lacks it too, under the old date", async () => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    for (const { db } of [a, b])
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', 2, 4, ?, ?)`,
+        [at, at],
+      );
+    await syncOn(a);
+    await syncOn(b);
+    expect(await addImported(a.db, "B", "本文。。")).toBe("b");
+    await syncOn(a);
+    await syncOn(b);
+    for (const { db } of [a, b])
+      expect(
+        await db.getAllAsync("SELECT id, raw_content, char_offset, updated_at FROM books"),
+      ).toEqual([{ id: "b", raw_content: "本文。。", char_offset: 2, updated_at: at }]);
+  });
+
+  it.each([
+    ["another text", "別の版。。。。。", 2],
+    ["the same text", "本文。。本文。。", 1],
+  ])("gives an import the cloud's text if that is %s", async (_what, text, count) => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    const add = ({ db }: Device, rawContent: string | null) =>
+      db.runAsync(
+        `INSERT INTO books (id, title, source, raw_content, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', ?, 2, 8, ?, ?)`,
+        [rawContent, at, at],
+      );
+    await add(a, "本文。。本文。。");
+    await syncOn(a);
+    await add(b, null);
+    await addImported(b.db, "B", text, bookTextsOf(connect(server)));
+    await syncOn(b);
+    await syncOn(a);
+    for (const { db } of [a, b]) {
+      const books = await db.getAllAsync<Row>("SELECT id, raw_content AS text FROM books");
+      expect(books).toHaveLength(count);
+      expect(books.find(({ id }) => id === "b")!.text).toBe("本文。。本文。。");
+      expect(books.map((book) => book.text)).toContain(text);
+    }
+  });
+
+  it("gives a book the file's text without an answer of the cloud only if it is as long", async () => {
+    const [{ db }] = devices;
+    for (const [title, length] of [
+      ["as long", 8],
+      ["about as long", 80],
+    ] as const)
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES (?, ?, 'import', 2, ?, '', '')`,
+        [title, title, length],
+      );
+    const noAnswer = () => Promise.reject(new Error("Network request failed"));
+    expect(await addImported(db, "as long", "本文。。本文。。", noAnswer)).toBe("as long");
+    const other = await addImported(
+      db,
+      "about as long",
+      "本文。。本文。。".repeat(10) + "。",
+      noAnswer,
+    );
+    expect(other).not.toBe("about as long");
   });
 
   it("removes a book from every library", async () => {
@@ -2261,6 +2329,21 @@ describe("the text of a deleted book", () => {
     await b.db.runAsync("UPDATE books SET char_offset = 1, updated_at = ?", [now()]);
     await settle();
     expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 0 }));
+  });
+
+  it("stays for 30 days by the cloud's clock, whatever that of a device says", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    const real = Date.now();
+    const cloud = createSyncServer(() => real, server.serialize());
+    pass(90 * DAY);
+    expect(await a.sync(a.db, connect(cloud))).toMatchObject({ ok: true });
+    expect(cloud.prepare(TEXT).all()).toEqual([{ text: "text", deleted: 1 }]);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+    cloud.close();
   });
 
   it("stays if the book came back in the cloud as this device was to drop it", async () => {
