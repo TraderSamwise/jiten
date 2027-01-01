@@ -1162,6 +1162,25 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(device.downloads).toEqual([FILES.full]);
     });
 
+    it("opens after an update of the app though there is no room to note it", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION });
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key.startsWith("dict-db")) throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.downloadStatus.state).not.toBe("error");
+    });
+
+    it("does not blame a dictionary if something else fails", async () => {
+      vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("the storage cannot be read"));
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("error"));
+      expect(shown.current.downloadStatus).toMatchObject({ message: "the storage cannot be read" });
+    });
+
     it("says how to get one if the full one never opens and the small one is too old", async () => {
       const online = fetch;
       vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));

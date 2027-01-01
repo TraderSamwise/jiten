@@ -171,9 +171,15 @@ const OPEN_ENDED_POLL_MS = 50;
 const NOT_REACHED =
   "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
-/** On a phone, whose system words the reason for itself. Retry offers the download if there is a connection. */
-const DOES_NOT_OPEN =
-  "The dictionary on this device does not open. Connect to the internet, then tap Retry to download it again. Your lists and books are not affected.";
+/** On a phone. Retry offers the download if there is a connection. */
+class DoesNotOpenError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "The dictionary on this device does not open. Connect to the internet, then tap Retry to download it again. Your lists and books are not affected.",
+      { cause },
+    );
+  }
+}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -220,11 +226,13 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
         fullError = err;
       }
     }
-    const mini = await openDbFile("dictionary.db");
+    const mini = await openDbFile("dictionary.db").catch((err) => {
+      throw new DoesNotOpenError(err);
+    });
     // The version on record is that of a full one that is there, so it does not tell of this one's.
     if (((await readFileVersion(mini)) ?? DICT_BASE_VERSION) < DICT_BASE_VERSION) {
       discard(mini);
-      throw fullError ?? new Error("Only a dictionary that is too old opens");
+      throw new DoesNotOpenError(fullError ?? "Only one that is too old for this version opens");
     }
     // What changed while a full one was in use, which has been lost since, passed it by.
     await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
@@ -957,7 +965,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // bounds". Re-applying the in-memory-safe migrations is milliseconds
           // against a 120 MB write; `inMemory` is what keeps the rest, which
           // would have to grow the image, from running at all.
-          if (Platform.OS !== "web") await setLocalVersion(finalVersion);
+          if (Platform.OS !== "web")
+            await setLocalVersion(finalVersion).catch((err) =>
+              // On a full phone. The dictionary is open, and the next start finds it up to date.
+              console.warn("[DB] Could not note the version of the dictionary:", err),
+            );
           if (lostClaim()) return discard(db);
         }
 
@@ -1008,18 +1020,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      console.error("[DB] Init error:", err);
+      console.error("[DB] Init error:", err, (err as Partial<Error> | null)?.cause ?? "");
       setIsReady(true);
       setDownloadStatus({
         state: "error",
         message:
-          Platform.OS !== "web"
-            ? DOES_NOT_OPEN
-            : kind === "lock" || kind === "io"
-              ? "opfs-lock"
-              : err instanceof Error
-                ? err.message
-                : "Failed to initialize",
+          Platform.OS === "web" && (kind === "lock" || kind === "io")
+            ? "opfs-lock"
+            : err instanceof Error
+              ? err.message
+              : "Failed to initialize",
       });
     } finally {
       if (opening) releaseDictOpen(opening);
