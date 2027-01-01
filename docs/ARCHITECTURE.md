@@ -1049,13 +1049,14 @@ The server alone names the database: `user-` and the first 128 bits of the SHA-2
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                      |
-| ---------------------- | ------------------------------------------------------------ |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
-| `TURSO_ORG`            | Turso organization slug                                      |
-| `TURSO_GROUP`          | Database group name (cluster)                                |
-| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
+| Variable               | Purpose                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                    |
+| `TURSO_ORG`            | Turso organization slug                                                                                                                                                                                                                                         |
+| `TURSO_GROUP`          | Database group name (cluster)                                                                                                                                                                                                                                   |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                    |
+| `CLERK_JWT_KEY`        | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                     |
 
 ### Turso client (`db/turso-client.ts`)
 
@@ -1625,10 +1626,13 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
 | Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 100/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
 
-A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
+A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
+each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
@@ -1830,13 +1834,15 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
 | `localhost:3001/proxy/aozora/*`      | `https://www.aozora.gr.jp/*`  |
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
+
+Each site has a rule for the addresses that the app asks for (`SITES` in `server/routes/proxy.ts`): the list of all books and their pages, the search with its own parameters, and, in development alone, novels and chapters. Any other is asked of nobody and gets a 404, or a 403 for a novel in production, and a redirect is followed only to an address that has such a rule. An address that the app begins to use needs a rule there.
 
 In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
 

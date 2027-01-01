@@ -13,6 +13,7 @@ import {
   rateLimitHeaders,
   type ApiQuotaEndpoint,
 } from "../../api/_shared/rate-limit";
+import { isNewAccount } from "../lib/account-age";
 import type { AppVariables } from "../types";
 
 // Consume the caller's daily quota for an endpoint and emit the X-RateLimit-*
@@ -29,7 +30,8 @@ export const rateLimit =
   (endpoint: ApiQuotaEndpoint): MiddlewareHandler<{ Variables: AppVariables }> =>
   async (c, next) => {
     await countRequest("ai", c.get("userId"), getEndpointCost(endpoint));
-    const quota = await consumeDailyUserQuota(c.get("userId"), endpoint);
+    const isNew = await isNewAccount(c.get("userId"));
+    const quota = await consumeDailyUserQuota(c.get("userId"), endpoint, isNew);
     for (const [k, v] of Object.entries(rateLimitHeaders(quota))) c.header(k, v);
     const giveBack = async (countedFor: "user" | "all") => {
       try {
