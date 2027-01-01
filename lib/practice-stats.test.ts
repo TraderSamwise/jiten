@@ -12,6 +12,7 @@ import {
   getDayReviewEvents,
   getDaySessionsWithEvents,
   buildConfusionClusters,
+  practiceModeLabel,
 } from "./practice-stats";
 import type { WrappedUserDb } from "@/db/user-db";
 import { getLogicalToday } from "./day-boundary";
@@ -880,4 +881,14 @@ describe("buildConfusionClusters", () => {
     expect(clusters[0].totalConfusions).toBe(10);
     expect(clusters[1].totalConfusions).toBe(1);
   });
+});
+
+test("the steps of the course are named by what they ask for", () => {
+  const steps = ["recognise", "identify", "assemble", "write"];
+  expect(steps.map((step) => practiceModeLabel(`rtk_${step}`))).toEqual([
+    "Course: Meaning",
+    "Course: Kanji",
+    "Course: Parts",
+    "Course: Writing",
+  ]);
 });

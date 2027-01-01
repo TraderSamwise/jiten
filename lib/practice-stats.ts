@@ -917,13 +917,13 @@ export function practiceModeLabel(mode: string): string {
     case "voice":
       return "Voice";
     case "rtk_recognise":
-      return "RTK Recognise";
+      return "Course: Meaning";
     case "rtk_identify":
-      return "RTK Identify";
+      return "Course: Kanji";
     case "rtk_assemble":
-      return "RTK Assemble";
+      return "Course: Parts";
     case "rtk_write":
-      return "RTK Write";
+      return "Course: Writing";
     case "rtk_cloze":
       return "Cloze";
     default:
