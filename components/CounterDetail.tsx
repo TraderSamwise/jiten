@@ -23,6 +23,9 @@ interface Found {
   absence?: string;
 }
 
+/** With fewer the list would look as if it were unfinished. */
+const LEAST_NOUNS = 3;
+
 interface CounterDetailProps {
   counterId: number;
 }
@@ -69,12 +72,12 @@ export function CounterDetail({ counterId }: CounterDetailProps) {
     }
 
     if (dictDb && extendedDb) {
-      getNounsForCounter(extendedDb, counterId)
-        .then((ids) => (ids.length > 0 ? getEntries(dictDb, ids) : []))
+      getNounsForCounter(dictDb, counterId)
+        .then((ids) => (ids.length >= LEAST_NOUNS ? getEntries(dictDb, ids) : []))
         .then((entries) => {
           if (!cancelled) setWords({ id: counterId, entries });
         })
-        .catch(() => {});
+        .catch((err) => console.warn("[CounterDetail] could not load the nouns", err));
     }
     return () => {
       cancelled = true;

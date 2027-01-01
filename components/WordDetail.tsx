@@ -23,7 +23,7 @@ import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { PlayAudioButton } from "@/components/PlayAudioButton";
 import { useDatabase } from "@/db/provider";
 import { getEntry, hasAllEntries } from "@/db/search";
-import { getCountersForWord } from "@/db/counter-search";
+import { getCountersForWord, type CounterOfWord } from "@/db/counter-search";
 import { Bookmark } from "@/lib/icons";
 import { useAtomValue } from "jotai";
 import { showRomajiAtom } from "@/stores/settings";
@@ -69,14 +69,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const bookmarkRef = useRef<View>(null);
   const [menuButton, setMenuButton] = useState<MenuButton>();
   const [wordParts, setWordParts] = useState<LookupResult[]>([]);
-  const [counters, setCounters] = useState<
-    {
-      counterId: number;
-      counterKanji: string;
-      counterReading: string;
-      counterGloss: string | null;
-    }[]
-  >([]);
+  const [counters, setCounters] = useState<CounterOfWord[]>([]);
   const [examples, setExamples] = useState<WordExampleSentences | null>(null);
   const [examplesLoading, setExamplesLoading] = useState(false);
   const [examplesError, setExamplesError] = useState<string | null>(null);
@@ -134,16 +127,19 @@ export function WordDetail({ entryId }: WordDetailProps) {
     };
   }, [dictDb, entry]);
 
-  // Fetch counters for this word (if extended DB available)
   useEffect(() => {
-    if (!extendedDb || !entryId) {
-      setCounters([]);
-      return;
-    }
-    getCountersForWord(extendedDb, entryId)
-      .then(setCounters)
-      .catch(() => {});
-  }, [extendedDb, entryId]);
+    let cancelled = false;
+    setCounters([]);
+    if (dictDb && extendedDb && entryId)
+      getCountersForWord(dictDb, extendedDb, entryId)
+        .then((found) => {
+          if (!cancelled) setCounters(found);
+        })
+        .catch((err) => console.warn("[WordDetail] could not load the counters", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [dictDb, extendedDb, entryId]);
 
   useEffect(() => {
     navigation.setOptions({ headerRight: () => null });

@@ -143,6 +143,12 @@ function addPrimitives(
   );
   h.databases = { ...h.databases, course: { frames: new Map(), db: adapter(strokes) } };
 }
+/** What a dictionary from version 33 on has: each pair is a noun and a counter, the usual one first. */
+function addNounCounters(...pairs: [entryId: number, counterId: number][]) {
+  dict.exec(`CREATE TABLE noun_counters (entry_id INTEGER, counter_id INTEGER, place INTEGER)`);
+  const insert = dict.prepare("INSERT INTO noun_counters VALUES (?, ?, ?)");
+  pairs.forEach(([entryId, counterId], i) => insert.run(entryId, counterId, i + 1));
+}
 /** The chips below a heading, or null without it. */
 function section(title: string) {
   const heading = [...document.querySelectorAll("h2")].find((h2) => h2.textContent === title);
@@ -191,7 +197,6 @@ beforeEach(() => {
   extended.exec(`
     CREATE TABLE counter_readings (counter_id INTEGER, counter_kanji TEXT, counter_reading TEXT,
       counter_gloss TEXT, number TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT);
-    CREATE TABLE noun_counter_mappings (jmdict_id INTEGER, counter_id INTEGER);
     INSERT INTO counter_readings VALUES
       (1, '本', 'ほん', 'long things', '1', '一', '一本', 'いっぽん'),
       (2, '匹', 'ひき', 'small animals', '1', '一', '一匹', 'いっぴき');
@@ -540,14 +545,76 @@ it("a word page spells out parts of speech and fields", async () => {
   expect(text()).toContain("Field: computing, food and cooking");
 });
 
+describe("the counters on a word page", () => {
+  beforeEach(() => addWord(1, ["鉛筆"]));
+
+  it("come with the usual one first", async () => {
+    addNounCounters([1, 2], [1, 1]);
+    await open(<WordDetail entryId={1} />);
+    expect(text()).toContain("Counters匹ひきsmall animals本ほんlong things");
+  });
+
+  it("are not there for a noun without any, nor without the extended data", async () => {
+    addNounCounters([2, 1]);
+    addWord(2, ["犬"]);
+    await open(<WordDetail entryId={1} />);
+    expect(text()).not.toContain("Counters");
+    cleanup();
+    h.databases = { ...h.databases, extendedDb: null };
+    await open(<WordDetail entryId={2} />);
+    expect(text()).toContain("犬");
+    expect(text()).not.toContain("Counters");
+  });
+
+  it("are not there with an older dictionary, and that is no error", async () => {
+    const warn = vi.spyOn(console, "warn");
+    await open(<WordDetail entryId={1} />);
+    expect(text()).toContain("鉛筆");
+    expect(text()).not.toContain("Counters");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("do not stay for the next word", async () => {
+    addNounCounters([1, 1]);
+    addWord(2, ["犬"]);
+    const view = await open(<WordDetail entryId={1} />);
+    expect(text()).toContain("Counters本");
+    view.rerender(<WordDetail entryId={2} />);
+    await settle();
+    expect(text()).toContain("犬");
+    expect(text()).not.toContain("Counters");
+  });
+});
+
 describe("a counter page", () => {
   it("shows the counter and the words counted with it", async () => {
-    addWord(1, ["鉛筆"]);
-    extended.exec("INSERT INTO noun_counter_mappings VALUES (1, 1)");
+    addWord(1, ["槍"]);
+    addWord(2, ["鉛筆"]);
+    addWord(3, ["傘"], 5);
+    dict.exec("UPDATE entries SET jlpt_level = 5 WHERE id > 1");
+    addNounCounters([1, 1], [2, 1], [3, 1]);
     await open(<CounterDetail counterId={1} />);
     expect(text()).toContain("本ほんlong things");
     expect(text()).toContain("Words counted with 本");
-    expect(cards()).toEqual(["鉛筆よみ1"]);
+    expect(cards()).toEqual(["傘よみ3N5", "鉛筆よみ2N5", "槍よみ1"]);
+  });
+
+  it("leaves the words out where there are fewer than three", async () => {
+    addWord(1, ["鉛筆"]);
+    addWord(2, ["傘"]);
+    addNounCounters([1, 1], [2, 1]);
+    await open(<CounterDetail counterId={1} />);
+    expect(text()).toContain("本ほんlong things");
+    expect(text()).not.toContain("Words counted with");
+    expect(cards()).toEqual([]);
+  });
+
+  it("has no words with an older dictionary, and that is no error", async () => {
+    const warn = vi.spyOn(console, "warn");
+    await open(<CounterDetail counterId={1} />);
+    expect(text()).toContain("本ほんlong things");
+    expect(text()).not.toContain("Words counted with");
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([9, 0, NaN])("says that there is no counter %s", async (id) => {
@@ -604,9 +671,10 @@ describe("a counter page", () => {
   });
 
   it("says that it is loading, and does not show the counter before it", async () => {
-    addWord(1, ["鉛筆"]);
-    extended.exec("INSERT INTO noun_counter_mappings VALUES (1, 1)");
+    for (const id of [1, 2, 3]) addWord(id, [`鉛筆${id}`]);
+    addNounCounters([1, 1], [2, 1], [3, 1]);
     const view = await open(<CounterDetail counterId={1} />);
+    expect(cards()).toHaveLength(3);
     let release = () => {};
     answer = new Promise((resolve) => (release = resolve));
     view.rerender(<CounterDetail counterId={2} />);

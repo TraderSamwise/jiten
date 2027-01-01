@@ -2327,6 +2327,8 @@ The app downloads the mini DB first (blocking gate), then the full dictionary, t
 
 `counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
 
+Which counters go with a noun is in the dictionary instead, in `noun_counters` from version 33 on: the word page shows them, the usual one first, and a counter page the nouns, if there are at least three. It is [noun-counters.csv](../data/README.md#counters-of-nouns-noun-counterscsv), put in by the step of that version, and a change there needs a new one. The names of the counters come from the extended data, so without it neither section is there. Nor is it with an older dictionary, for which there is no migration, or with the small one, which the full one soon replaces.
+
 #### Building extended data
 
 > **Always patch the existing DB** — never run a full rebuild unless you have no base DB to patch. See the principle below.
