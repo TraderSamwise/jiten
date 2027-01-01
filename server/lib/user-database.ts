@@ -28,6 +28,18 @@ const SIZE_LIMIT_TIMEOUT_MS = 3_000;
 const NOTE_TIMEOUT_MS = 300;
 /** Nor than this for the count of all databases, after one was made. */
 const COUNT_TIMEOUT_MS = 2_000;
+/** Nor than this for the rows that were read, which the host is asked beside the token. */
+const USAGE_TIMEOUT_MS = 1_500;
+
+/**
+ * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. An
+ * account with two years of data reads up to 11 million on each device.
+ */
+const ROWS_READ_A_MONTH = 50_000_000;
+function rowsReadLimit(): number {
+  const limit = Number(process.env.TURSO_ROWS_READ_A_MONTH?.trim() || ROWS_READ_A_MONTH);
+  return limit > 0 ? limit : ROWS_READ_A_MONTH;
+}
 
 /**
  * The only place that names it. The host takes lowercase letters, digits and dashes, and
@@ -173,6 +185,31 @@ async function createDatabase(userId: string): Promise<boolean> {
   return true;
 }
 
+/** The host's own programs read `usage`, its documentation says `total`. */
+interface DatabaseUsage {
+  database?: Partial<Record<"usage" | "total", { rows_read?: number }>>;
+}
+
+/** Whether more was read of it this month than one account may. False if the host does not say so in time. */
+async function isUsedUp(name: string): Promise<boolean> {
+  try {
+    const response = await withLimit(askHost("GET", `/${name}/usage`, [404]), USAGE_TIMEOUT_MS);
+    if (response.status === 404) return false;
+    const { database } = (await response.json()) as DatabaseUsage;
+    const read = (database?.usage ?? database?.total)?.rows_read;
+    if (typeof read !== "number") {
+      await warnLead("rows-read-unknown", "The host's answer does not say how many rows were read");
+      return false;
+    }
+    if (read <= rowsReadLimit()) return false;
+    console.warn(`[user-database] ${read} rows of ${name} were read this month`);
+    return true;
+  } catch (err) {
+    console.error(`[user-database] Could not read how much ${name} was used:`, err);
+    return false;
+  }
+}
+
 /** Full access to the user's own database. If it is missing it is made, or refused if it `mustExist`. */
 export async function accessTo(
   userId: string,
@@ -181,12 +218,17 @@ export async function accessTo(
   const name = nameOf(userId);
   const path = `/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
   const noted = isLimited(name);
+  const usedUp = isUsedUp(name);
   let response = await askHost("POST", path, [404]);
   if (response.status === 404) {
     if (mustExist) throw new ApiError(404, "There is no database yet.", NO_DATABASE_CODE);
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {
+    if (await usedUp) {
+      await warnLead("rows-read", "An account has read as many rows as it may this month");
+      throw unavailable();
+    }
     const isKnown = await withLimit(noted, NOTE_TIMEOUT_MS).catch(() => null);
     if (isKnown) limited.add(name);
     else if (isKnown === false) await limitSize(name);
