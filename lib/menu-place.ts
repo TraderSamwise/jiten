@@ -21,6 +21,9 @@ function measureMenuButton(view: View | null, then: (button: MenuButton) => void
   });
 }
 
+/** On iOS the page can get its new size after the window has, and turning takes some 300 ms. */
+const TURNED_MS = 500;
+
 /** Where a menu's button is from `measure` to `forget`, also once the window has another size. */
 export function useMenuButton() {
   const ref = useRef<View>(null);
@@ -28,8 +31,12 @@ export function useMenuButton() {
   const { width, height } = useWindowDimensions();
   const isOpen = button !== undefined;
   useEffect(() => {
-    if (isOpen) measureMenuButton(ref.current, setButton);
-  }, [width, height]);
+    if (!isOpen) return;
+    const follow = () => measureMenuButton(ref.current, setButton);
+    follow();
+    const timer = setTimeout(follow, TURNED_MS);
+    return () => clearTimeout(timer);
+  }, [isOpen, width, height]);
 
   function measure(then: () => void) {
     measureMenuButton(ref.current, (measured) => {

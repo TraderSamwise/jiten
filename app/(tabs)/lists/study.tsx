@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { COLUMN_WIDTHS, useContainerWidth, useIsTablet } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -1250,6 +1250,7 @@ function StudyScreen() {
   const navigateBack = useSafeGoBack(fromLearn ? "/learn/rtk" : "/lists");
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
+  const isTablet = useIsTablet();
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
@@ -3920,8 +3921,8 @@ function StudyScreen() {
           <View
             className="z-10 mx-4 mb-8 rounded-2xl border border-border bg-background overflow-hidden"
             style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
+              Platform.OS === "web" || isTablet
+                ? { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }
                 : undefined
             }
           >

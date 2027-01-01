@@ -14,6 +14,7 @@ vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 import { GamesModal } from "@/components/GamesModal";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { StepPage } from "@/components/rtk/StepPage";
 import StatsScreen from "@/app/(tabs)/lists/stats";
 import { useSidePadding } from "@/lib/use-container-width";
 
@@ -89,6 +90,13 @@ describe("on an iPad held sideways", () => {
     await openPage(<KanjiDetail literal="猫" />);
     expect(paddingAround("Midori")).toBe("283px");
   });
+});
+
+it("a step of a course is 800 wide as well", async () => {
+  windowOf(1366);
+  runOn("ios");
+  await openPage(<StepPage>step</StepPage>);
+  expect(paddingAround("step")).toBe("283px");
 });
 
 describe("a dialog", () => {

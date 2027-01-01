@@ -654,15 +654,15 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 ## Widths on a tablet
 
-The website is at most 960 wide, the app on an iPad as wide as the window. From 744 on, an iPad mini held upright, a page gets no wider than it can be read (`COLUMN_WIDTHS` in `lib/use-container-width.ts`):
+The website is at most 960 wide, the app on an iPad as wide as the window. From 744 on, an iPad mini held upright, most pages get no wider than they can be read (`COLUMN_WIDTHS` in `lib/use-container-width.ts`):
 
 - **500:** dialogs, signing in, and the pages before and after a game
 - **700:** settings and statistics
-- **800:** words, kanji, search results, lists and the library
+- **800:** words, kanji, search results, lists, the library and the steps of a course
 
-Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. A page asks for its padding with `useSidePadding()` and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()` and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if something is wider than its column or sticks out of its box. It says at its top how to run it.
+No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, or one sticks out of its box. It does not open what needs an account, a course or the network. It says at its top how to run it.
 
 ## Classes on components from packages
 
