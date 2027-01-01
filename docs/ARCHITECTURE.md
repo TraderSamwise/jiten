@@ -663,7 +663,9 @@ The website is at most 960 wide, the app on an iPad as wide as the window. From 
 
 Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, or one sticks out of its box. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
+**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. A meaning has as many lines as fit, on phones four at most. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
+
+No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, if one sticks out of its box, or if a button cannot be reached in a window of 600 by 480. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
 
 ## Classes on components from packages
 
