@@ -1133,7 +1133,7 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize <= 14}
                       accessibilityLabel="Smaller text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A-</Text>
                     </Pressable>
@@ -1149,7 +1149,7 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize >= 32}
                       accessibilityLabel="Larger text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A+</Text>
                     </Pressable>

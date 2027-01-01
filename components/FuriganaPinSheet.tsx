@@ -7,6 +7,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, Trash2, X } from "@/lib/icons";
 import { COLUMN_WIDTHS, useIsTablet } from "@/lib/use-container-width";
+import { cn } from "@/lib/utils";
 import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react-native";
 
 export interface FuriganaPinSheetProps {
@@ -73,7 +74,10 @@ export function FuriganaPinSheet({
             paddingBottom: insets.bottom + 8,
             ...(isTablet && { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }),
           }}
-          className="z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background"
+          className={cn(
+            "z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background",
+            isTablet && "border-x",
+          )}
         >
           {/* A header, not a row. The rows below are a reading with its detail
               under it on a plain background; this is a grab handle, a section
