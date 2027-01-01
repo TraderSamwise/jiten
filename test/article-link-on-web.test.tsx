@@ -2,7 +2,7 @@
 
 /** Without the share extension, an article that comes by a link is shown first, and stored once the user agrees. */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 
@@ -24,6 +24,9 @@ vi.mock("@/components/ui/text", () => ({
   Text: ({ children, role }: { children?: React.ReactNode; role?: string }) => (
     <span role={role}>{children}</span>
   ),
+}));
+vi.mock("@/components/ui/announced-text", () => ({
+  AnnouncedText: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
 }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: { label: string; onPress: () => void }) => (
@@ -163,4 +166,20 @@ it("asks anew for another link", async () => {
   expect(await screen.findByText("犬の話")).toBeTruthy();
   expect(screen.getByText("example.org")).toBeTruthy();
   expect(await titles()).toEqual([]);
+});
+
+it("says that it is not saved yet while the library does not open, and saves it if it does", async () => {
+  vi.useFakeTimers();
+  const { db } = h;
+  h.db = null;
+  h.params = LINK;
+  const view = render(<ImportArticleScreen />);
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(screen.queryByText(/not saved yet/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByText(/not saved yet/)).toBeTruthy();
+  vi.useRealTimers();
+  h.db = db;
+  view.rerender(<ImportArticleScreen />);
+  await screen.findByRole("heading", { name: "Import this article?" });
 });

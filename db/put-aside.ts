@@ -1,0 +1,71 @@
+import { ANDROID_DATABASE_PATH, IOS_LIBRARY_PATH } from "@op-engineering/op-sqlite";
+import { File } from "expo-file-system";
+import { Platform } from "react-native";
+
+export const USER_DB = "user.db";
+/** What a reset took out of use. See "A reset on a phone" in docs/ARCHITECTURE.md. */
+const ASIDE = "user-aside.db";
+/** The same, until the database in its place has opened once. */
+const NEWLY_ASIDE = "user-newly-aside.db";
+const UNOPENED = "user-unopened.db";
+
+const JOURNALS = ["-wal", "-shm", "-journal"];
+
+// Not through expo-sqlite, which looks for its databases in another folder than this driver.
+const fileOf = (name: string) => {
+  const folder = Platform.OS === "ios" ? IOS_LIBRARY_PATH : ANDROID_DATABASE_PATH;
+  return new File(`file://${folder.replace(/\/$/, "")}/${name}`);
+};
+const exists = (name: string) => fileOf(name).exists;
+const remove = (name: string) => exists(name) && fileOf(name).delete();
+
+/** The database last, so that journals without one are always of a move that was cut off. */
+function removeAll(name: string) {
+  for (const suffix of [...JOURNALS, ""]) remove(name + suffix);
+}
+
+/**
+ * All of its files or none. The database goes last, as SQLite throws away a journal without one.
+ * An app that is killed on the way leaves journals at `to`, which the next try goes on with.
+ */
+function rename(from: string, to: string) {
+  if (exists(to)) removeAll(to);
+  const moved: string[] = [];
+  try {
+    for (const suffix of [...JOURNALS, ""]) {
+      if (!exists(from + suffix)) continue;
+      remove(to + suffix);
+      fileOf(from + suffix).rename(to + suffix);
+      moved.push(suffix);
+    }
+  } catch (err) {
+    for (const suffix of moved) fileOf(to + suffix).rename(from + suffix);
+    throw err;
+  }
+}
+
+/** Before the database is opened: gives it back the journals that a reset took which was cut off. */
+export function undoHalfReset() {
+  for (const aside of [NEWLY_ASIDE, UNOPENED]) {
+    if (exists(aside)) continue;
+    for (const suffix of JOURNALS)
+      if (exists(aside + suffix) && exists(USER_DB) && !exists(USER_DB + suffix))
+        fileOf(aside + suffix).rename(USER_DB + suffix);
+  }
+}
+
+/** Takes the database out of use, which has to be closed. The next start makes an empty one. */
+export function putUserDbAside() {
+  // One that never opened must not take the place of what was put aside for it.
+  rename(USER_DB, exists(NEWLY_ASIDE) ? UNOPENED : NEWLY_ASIDE);
+}
+
+/** Once the database in use has opened. Until then an older copy is not given up for a newer. */
+export function keepNewestAside() {
+  if (exists(NEWLY_ASIDE)) rename(NEWLY_ASIDE, ASIDE);
+}
+
+/** For whoever deletes all that is theirs on this device. */
+export function deletePutAside() {
+  for (const name of [ASIDE, NEWLY_ASIDE, UNOPENED]) removeAll(name);
+}

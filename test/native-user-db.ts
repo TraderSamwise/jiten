@@ -9,7 +9,8 @@ import type Database from "better-sqlite3";
 import { wrapUserDb } from "@/db/user-db";
 import { createMigratedDb } from "./test-db";
 
-export function likeOpSqlite(db: Database.Database): DB {
+/** With `canClose` false it goes on for another connection to the same file. */
+export function likeOpSqlite(db: Database.Database, canClose = true): DB {
   const executeSync = (sql: string, params: any[] = []): QueryResult => {
     const statement = db.prepare(sql);
     const rows: any[] = [];
@@ -27,7 +28,7 @@ export function likeOpSqlite(db: Database.Database): DB {
     executeSync,
     execute: async (sql: string, params?: any[]) => executeSync(sql, params),
     sync: () => {},
-    close: () => db.close(),
+    close: () => void (canClose && db.close()),
   } as unknown as DB;
 }
 

@@ -44,6 +44,9 @@ vi.mock("expo-sqlite", () => ({
   },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: vi.fn() }));
+vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
+vi.mock("@/components/CoverApp", () => ({ CoverApp: ({ children }: any) => children }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
   DATABASE_INIT: "Database Init",
   setRecoveryDb: vi.fn(),

@@ -340,6 +340,9 @@ function fakeIndexedDb(page: BrowserWindow) {
 
 export class BrowserWindow {
   readonly alerts: string[] = [];
+  readonly questions: string[] = [];
+  /** To every question. */
+  answer = true;
   /** What the console shows in red. */
   readonly errors: string[] = [];
   /** The text of each file the user was given to keep. */
@@ -428,6 +431,10 @@ export class BrowserWindow {
       cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       fetch: (url: string) => origin.fetch(url),
       alert: (message: string) => this.alerts.push(message),
+      confirm: (question: string) => {
+        this.questions.push(question);
+        return this.answer;
+      },
       console: {
         log() {},
         warn() {},

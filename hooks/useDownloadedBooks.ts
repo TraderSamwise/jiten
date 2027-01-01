@@ -6,6 +6,7 @@ import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
+import { tellLibraryNotOpen } from "@/lib/not-open";
 import {
   addDownloaded,
   addFromCloud,
@@ -86,7 +87,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Read a book, downloaded as a preview if it is not in the library. */
   const open = useCallback(
     async (book: RemoteBook) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen("Download failed");
       toOpen.current = book.sourceId;
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
@@ -102,7 +103,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Fetch the text of today. The copy with the older one stays, with the place in it. */
   const downloadAgain = useCallback(
     async (book: RemoteBook) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen("Download failed");
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const saved = known.get(book.sourceId)?.saved ?? 0;
@@ -118,7 +119,7 @@ export function useDownloadedBooks(source: DownloadSource) {
   /** Put a book in the library, or take it out. */
   const save = useCallback(
     async (book: RemoteBook, saved: 0 | 1) => {
-      if (!userDb) return;
+      if (!userDb) return tellLibraryNotOpen(saved ? "Import failed" : "Not removed");
       try {
         const known = await startsEdit(findDownloaded(userDb, source, [book]));
         const copy = known.get(book.sourceId);

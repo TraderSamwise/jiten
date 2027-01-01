@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { SwitchRow } from "@/components/ui/switch-row";
+import { recovery } from "@/db/phone-recovery";
 import { useUserDb } from "@/db/user-provider";
 import { useSync } from "@/db/sync-provider";
 import { DATA_CATEGORIES, deleteSelectedData } from "@/db/sync-helpers";
@@ -63,6 +64,7 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
     setDeleting(true);
     try {
       await deleteSelectedData(userDb, tursoClient, chosen);
+      if (allDataSelected) recovery.phone?.forget();
       // Reload bookmark store after deletions
       useBookmarkStore.getState().load(userDb);
       // Sync soft-deletes to remote

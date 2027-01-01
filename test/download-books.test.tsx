@@ -817,3 +817,16 @@ it("a slow answer to an earlier search does not replace the results of the last"
   expect(card("猫")).toBeTruthy();
   expect(card("犬")).toBeUndefined();
 });
+
+it.each([
+  ["a tap on a chapter", () => fireEvent.click(card("第2話")), "Download failed"],
+  ["a tap on Import", () => press("第2話", "Import"), "Import failed"],
+])("says that the library is not open for %s", async (_, tap, title) => {
+  const db = h.db;
+  h.db = null;
+  await openNovel();
+  tap();
+  await settle();
+  h.db = db;
+  expect(h.alert).toHaveBeenCalledExactlyOnceWith(title, expect.stringMatching(/not open/));
+});

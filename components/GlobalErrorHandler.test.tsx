@@ -3,7 +3,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
+import { GlobalErrorHandler, notifyDbError } from "@/components/GlobalErrorHandler";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { noteUserDbError } from "@/db/db-errors";
 import { knowErrorsOf } from "@/db/dictionary-errors";
@@ -127,4 +127,13 @@ it("still tells of a damaged dictionary after the recovery screen stood in front
   fireEvent.click(screen.getByText("Dismiss"));
   reject(await damage());
   expect(screen.getByText(/Your lists, cards and books/)).toBeTruthy();
+});
+
+it("tells of a full device, and offers no reset for it", () => {
+  const told = vi.spyOn(window, "alert").mockImplementation(() => {});
+  start();
+  act(() => notifyDbError(new Error("database or disk is full")));
+  expect(told).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/no storage left/));
+  expect(screen.getByText("the app")).toBeTruthy();
+  told.mockRestore();
 });
