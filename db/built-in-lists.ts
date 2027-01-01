@@ -123,15 +123,18 @@ async function areOfOwner(db: WrappedUserDb): Promise<boolean> {
  * Before anything reads the rows or sends them. Builds that do not know the table leave it as it
  * is when the data gets another owner, or none. So the rows count only with a note of whose they
  * are, which those builds clear or leave, and then it names another one.
+ *
+ * `sync()` refuses data without an owner, so a sync comes here once for each owner. Without one,
+ * as where the lists are made or deleted before the first sign-in, there is nothing to keep.
  */
 async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
   if (await areOfOwner(tx)) return;
-  await tx.runAsync("DELETE FROM built_in_lists");
+  const rows = await tx.runAsync("DELETE FROM built_in_lists");
+  const known = await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`);
   // The next compare brings those that the cloud has of this owner.
-  await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%' OR key IN (?, ?)`, [
-    ROWS_OF,
-    COMPARED_VERSION_KEY,
-  ]);
+  if (rows.changes + known.changes > 0)
+    await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+  await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [ROWS_OF]);
   await tx.runAsync(
     "INSERT INTO sync_meta (key, value) SELECT ?, value FROM sync_meta WHERE key = ?",
     [ROWS_OF, DATA_OWNER_KEY],
@@ -202,7 +205,6 @@ const isNoRoom = (err: unknown) => err instanceof NotStoredError || isStorageFul
 interface Here {
   id: string;
   place: number;
-  settings: string;
   updated_at: string;
   has_row: number;
 }
@@ -215,7 +217,7 @@ interface Here {
  */
 async function mergeList(
   tx: WrappedUserDb,
-  ours: Here,
+  ours: Here & { settings: string },
   theirs: CloudList,
   base: Values,
 ): Promise<string | null> {
@@ -247,7 +249,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
   const readChanged = async (from: WrappedUserDb) => {
     const known = await readKnown(from);
     const lists = await from.getAllAsync<Here>(
-      `SELECT id, study_position AS place, ${SETTINGS_JSON} AS settings, updated_at,
+      `SELECT id, study_position AS place, updated_at,
          id IN (SELECT id FROM built_in_lists) AS has_row
        FROM lists WHERE ${IS_CHANGED_BUILT_IN}`,
     );
@@ -278,9 +280,11 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
     const { known, changed } = await readChanged(tx);
     const pushedAt = (await getSyncMeta(tx, LAST_PUSHED_AT_KEY)) ?? "";
     for (const id of ids) {
-      const ours = changed.get(id);
+      const here = changed.get(id);
       const theirs = inCloud.get(id);
-      if (!ours) continue;
+      if (!here) continue;
+      const own = `SELECT ${SETTINGS_JSON} AS settings FROM lists WHERE id = ?`;
+      const ours = { ...here, ...(await tx.getFirstAsync<{ settings: string }>(own, [id]))! };
       let versions = known.get(id) ?? [];
       const isSame =
         theirs?.updated_at === ours.updated_at &&
@@ -317,8 +321,8 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         await updateList(tx, id, { updated_at: version });
       }
       await noteList(tx, id);
-      const own = versions.filter((known) => known && known !== version);
-      await setKnown(tx, id, [theirs?.updated_at ?? "", ...own, version]);
+      const sent = versions.filter((known) => known && known !== version);
+      await setKnown(tx, id, [theirs?.updated_at ?? "", ...sent, version]);
       // The push takes what is dated after the last one. The rest only a compare finds.
       if (version <= pushedAt)
         await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
@@ -349,6 +353,8 @@ export async function noteSentLists(db: WrappedUserDb, sent: { key: string; at: 
 /** With a deletion of all lists: the app makes these anew, so only this can tell the cloud. */
 export async function noteDeletedLists(tx: WrappedUserDb, at: string): Promise<void> {
   await dropRowsOfOthers(tx);
+  // Of nobody's data no cloud has anything.
+  if (!(await areOfOwner(tx))) return;
   const changed = await tx.getAllAsync<{ id: string }>(
     `SELECT id FROM lists WHERE ${IS_CHANGED_BUILT_IN} UNION
      SELECT id FROM built_in_lists WHERE deleted_at IS NULL`,

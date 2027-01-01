@@ -935,6 +935,31 @@ describe("with a build in between that does not know the table", () => {
     expect(rowsIn(cloud)).toEqual([]);
   });
 
+  it("has no compare after the update where there is nothing to drop", async () => {
+    const phone = await addDevice(OLD);
+    await visitLists(phone);
+    await phone.sync();
+    const compared = () =>
+      phone.db.getFirstAsync("SELECT value FROM sync_meta WHERE key = 'compared_at_version'");
+    const before = await compared();
+    expect(before).toBeTruthy();
+    await phone.db.runAsync("DELETE FROM sync_meta WHERE key = 'built_in_lists_of'");
+    let compares = 0;
+    const turso = new Proxy(connect(server), {
+      get: (target, key) => {
+        const own = Reflect.get(target, key);
+        if (key !== "batch") return own.bind(target);
+        return (statements: unknown, mode: never) => {
+          if (/SUM\(/.test(JSON.stringify(statements))) compares++;
+          return target.batch(statements as never, mode);
+        };
+      },
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    for (let i = 0; i < 2; i++) await sync(phone.db, turso, { userId: "me" });
+    expect([compares, await compared()]).toEqual([0, before]);
+  });
+
   it("keeps the places of an account that stays", async () => {
     const phone = await annsPhone();
     // Without the note, as the first build with the table left it.
