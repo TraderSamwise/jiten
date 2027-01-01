@@ -503,18 +503,16 @@ export default function BookReaderScreen() {
     () => allLists.filter((list) => !list.isDefault && !list.id.startsWith("_")),
     [allLists],
   );
+  // The reader marks words, and a list can be of kanji alone.
+  const hasWordsToMark = highlightableLists.some(
+    ({ entryCount = 0, kanjiCount = 0 }) => entryCount > kanjiCount,
+  );
   const [readerCounterFurigana, setReaderCounterFurigana] = useAtom(readerCounterFuriganaAtom);
   const [readerNameFurigana, setReaderNameFurigana] = useAtom(readerNameFuriganaAtom);
   const [furiganaRuleLevels, setFuriganaRuleLevels] = useAtom(readerFuriganaRuleLevelsAtom);
   const [pageAnimations, setPageAnimations] = useAtom(readerPageAnimationsAtom);
   const bookmarkedIds = useBookmarkStore((s) => s.bookmarkedIds);
   const listIdsByKey = useBookmarkStore((s) => s.listIdsByKey);
-
-  // Of the user's own lists alone, as the built-in ones are never marked.
-  const hasWordsToMark = useMemo(
-    () => [...bookmarkedIds].some((key) => key.startsWith("e:")),
-    [bookmarkedIds],
-  );
 
   const bookmarkMembership = useMemo<ReaderBookmarkMembership>(() => {
     const entryIds = readerHighlightEntryIds(

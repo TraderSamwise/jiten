@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, pressKey, setUserDb, type UserDb } from "./real-pages";
 import BookScreen from "@/app/(tabs)/reader/[bookId]";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
+import { useListsStore } from "@/stores/lists";
 
 const NOTHING_TO_MARK = /No words to mark yet/;
 const LEAVE_OUT = /Tap a list to leave it out/;
@@ -24,8 +25,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function openSettings() {
-  await act(() => hydrateUserStores(userDb));
+async function openSettings({ areListsRead = true } = {}) {
+  useListsStore.setState({ lists: [], listsLoaded: false });
+  if (areListsRead) await act(() => hydrateUserStores(userDb));
   await openPage(<BookScreen />, { bookId: "b" });
   await pressKey(screen.getByRole("button", { name: "Reader settings" }), " ");
 }
@@ -56,4 +58,13 @@ it.each([
   expect(screen.queryByText(LEAVE_OUT)).toBeNull();
   await pressKey(marks(), " ");
   expect(screen.queryByText(NOTHING_TO_MARK)).toBeNull();
+});
+
+it("says nothing of it before the lists were read", async () => {
+  await openSettings({ areListsRead: false });
+  await switchOn();
+  expect(screen.queryByText(NOTHING_TO_MARK)).toBeNull();
+  expect(screen.queryByText(LEAVE_OUT)).toBeNull();
+  await act(() => hydrateUserStores(userDb));
+  expect(screen.getByText(LEAVE_OUT)).toBeTruthy();
 });
