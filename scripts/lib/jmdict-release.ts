@@ -12,18 +12,19 @@ export const JMDICT_RELEASE = "3.6.2+20260202123847";
 
 const RELEASES = "https://github.com/scriptin/jmdict-simplified/releases/download";
 
-/** The day a release was made, which its files have as `dictDate`. */
-const dayOf = (release: string) =>
-  release.replace(/^.*\+(\d{4})(\d{2})(\d{2})\d*$/, (_, ...[year, month, day]) =>
-    [year, month, day].join("-"),
-  );
+/** The `dictDate` that a file of a release can have: its day, or the day before if made at night. */
+function daysOf(release: string): string[] {
+  const [, year, month, day] = /\+(\d{4})(\d{2})(\d{2})/.exec(release)!;
+  const at = Date.UTC(Number(year), Number(month) - 1, Number(day));
+  return [at, at - 86_400_000].map((time) => new Date(time).toISOString().slice(0, 10));
+}
 
 /** KRADFILE has no date. */
 export function checkIsOfRelease(data: { dictDate?: string }, file: string, release: string) {
-  if (!data.dictDate || data.dictDate === dayOf(release)) return;
+  if (!data.dictDate || daysOf(release).includes(data.dictDate)) return;
   throw new Error(
     `${file} is of ${data.dictDate}, but scripts/lib/jmdict-release.ts names release ${release}, ` +
-      `which is of ${dayOf(release)}. Delete the file, and run this again.`,
+      `which is of ${daysOf(release)[0]}. Delete the file, and run this again.`,
   );
 }
 
@@ -37,8 +38,14 @@ export async function getFromRelease(
   const url = `${RELEASES}/${JMDICT_RELEASE}/${path.basename(archive)}`;
   await downloadFile(url.replaceAll("+", "%2B"), archive);
   const dir = archive.replace(/\.json\.tgz$/, "");
+  // Without what another archive of this name had left there.
+  fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync("tar", ["-xzf", archive, "-C", dir], { stdio: "inherit" });
+  try {
+    execFileSync("tar", ["-xzf", archive, "-C", dir], { stdio: "inherit" });
+  } catch {
+    throw new Error(`${archive} cannot be unpacked. Delete it, and run this again.`);
+  }
   const json = fs.readdirSync(dir).find((file) => file.endsWith(".json"));
   if (!json) throw new Error(`There is no JSON file in ${archive}`);
   const file = path.join(dir, json);

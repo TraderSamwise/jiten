@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type Database from "better-sqlite3";
-import { buildKanjiTables } from "../kanji/build-kanji-tables";
+import { buildKanjiTables, loadKanjiSources } from "../kanji/build-kanji-tables";
 import { downloadFile, CACHE_DIR } from "../lib/download";
 import { parseCsvLine } from "../lib/jlpt";
 import type { DictMigration } from "../migrate-dict";
@@ -21,7 +21,7 @@ const migration: DictMigration = {
 
     if (!kanjiTableExists) {
       console.log("  Building kanji tables...");
-      await buildKanjiTables(db);
+      buildKanjiTables(db, await loadKanjiSources());
     } else {
       console.log("  Kanji tables already exist, skipping build");
     }

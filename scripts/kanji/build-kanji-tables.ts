@@ -54,32 +54,25 @@ function parseLarsYencken(csvPath: string): Map<string, string[]> {
   return result;
 }
 
-/** Returns a map of literal -> stroke_paths JSON for the separate strokes DB. */
-export async function buildKanjiTables(db: Database.Database): Promise<Map<string, string>> {
-  console.log("\n═══ Building Kanji Index ═══\n");
-
-  // ─── Step 1: Download sources ───
-  console.log("10. Downloading kanji sources...");
-
+/** Everything that `buildKanjiTables()` needs. Apart, as what is wrong has to stop a build early. */
+export async function loadKanjiSources() {
   const kanjivgZip = path.join(CACHE_DIR, path.basename(KANJIVG_URL));
   const larsPath = path.join(CACHE_DIR, "jyouyou__strokeEditDistance.csv");
-  const kanjidicJson = await getFromRelease("kanjidic2-en");
-  const kradfileJson = await getFromRelease("kradfile");
+  const kanjidic = parseKanjidic(await getFromRelease("kanjidic2-en"));
+  const kradfile = parseKradfile(await getFromRelease("kradfile"));
   await downloadFile(KANJIVG_URL, kanjivgZip);
-  await downloadFile(LARS_YENCKEN_URL, larsPath);
-
-  // ─── Step 2: Parse KANJIDIC2 ───
-  console.log("\n11. Parsing KANJIDIC2...");
-  const kanjidic = parseKanjidic(kanjidicJson);
-
-  // ─── Step 3: Parse KRADFILE ───
-  console.log("\n12. Parsing KRADFILE...");
-  const kradfile = parseKradfile(kradfileJson);
-
-  // ─── Step 4: Parse KanjiVG ───
-  console.log("\n13. Parsing KanjiVG...");
   const kanjivg = parseKanjiVG(kanjivgZip);
   checkStrokes(kanjivg);
+  await downloadFile(LARS_YENCKEN_URL, larsPath);
+  return { kanjidic, kradfile, kanjivg, larsPath };
+}
+
+/** Returns a map of literal -> stroke_paths JSON for the separate strokes DB. */
+export function buildKanjiTables(
+  db: Database.Database,
+  { kanjidic, kradfile, kanjivg, larsPath }: Awaited<ReturnType<typeof loadKanjiSources>>,
+): Map<string, string> {
+  console.log("\n═══ Building Kanji Index ═══\n");
 
   // ─── Step 5: Build similarity vectors ───
   console.log("\n14. Building similarity vectors...");
