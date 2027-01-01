@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 it.each([
-  ["at the first read", /push_version'"/],
+  ["at the first read", /push_version'\) AS version/],
   ["while downloading", /SELECT literal, .* FROM user_kanji_notes WHERE/],
   ["while sending", /INSERT OR IGNORE INTO user_kanji_notes/],
 ])(

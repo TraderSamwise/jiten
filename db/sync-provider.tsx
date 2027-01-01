@@ -12,6 +12,7 @@ import { reportStorageFull } from "./storage-full";
 import { useDatabase } from "./provider";
 import { addStudiedWords } from "@/lib/studied-words";
 import { createTursoClient, isSyncEnabled } from "./turso-client";
+import { requireKnownCloud } from "./lost-cloud";
 import { emptyCloud } from "./empty-cloud";
 import { forgetTursoToken, getCloudAccess, type CloudAccess } from "@/lib/turso-token";
 import { env } from "@/lib/env";
@@ -571,6 +572,7 @@ export function SyncProvider({
           // Again, as all of that may have taken long.
           await requireCloud();
           await requireCloud((turso) => moveCardsInCloud(userDb, turso));
+          await requireCloud((turso) => requireKnownCloud(userDb, turso));
           if (isOver()) return;
           await resetLocalUserData(userDb, async (tx) => {
             await requireNoSyncPause(tx);

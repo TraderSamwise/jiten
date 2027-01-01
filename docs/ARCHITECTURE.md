@@ -1136,6 +1136,21 @@ A date says when a row was edited, not when it reached the server, so no record 
 - **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on a build before `sessions_cleared_until` would return from another device. Only a hard sync sends them all, as it deletes them next. See [Cleared practice history](#cleared-practice-history).
 - **Older builds** use dates. They can still replace a newer row; a device that has it finds the difference and sends it again. One that syncs between two batches of a push misses the rest until it is updated, as it misses any row that arrives later than its date.
 
+#### A cloud that was lost
+
+The host can lose the database of an account, or somebody deletes it by hand. Then an empty one takes its place under the same name, or an older copy does. The devices still have everything, so each of them sends all of its data again (`db/lost-cloud.ts`, `db/lost-cloud.test.ts`).
+
+- **How a device knows.** It leaves a mark of its own in the server's `sync_meta`, `pushes_of:<random id>`, which counts the batches of it that changed something. Nobody else writes that mark. It comes with the answer that has `push_version`, so it costs no request. If it is missing, or has counted less than the device knows, something that it sent was lost. So was something if `push_version` is lower than at its last compare, or if a table or a column is missing. Then `beginAnew()` takes nothing as sent, sets up the tables, and the same sync goes on with a compare. Error reports tell of it.
+- **Why not one id for the database.** An older copy has the same id. And its version can be as high as before by the time a device comes back, if others have sent something since. That was tried: in random runs, practice sessions and edits stayed lost.
+- **The first time** a device has no mark there, which is so after the update that brought this, it leaves one and compares once, as the cloud may have been lost before. That does not raise the version, so it wakes no other device.
+- **Nothing is deleted for it.** A compare takes a missing row for one to send. What was marked as deleted goes back as deleted. A cleared practice history stays cleared, since the device takes the date of that to the new database. Of two places in a [built-in list](#built-in-lists) the larger one stays. If the sync breaks off, the next one begins anew again: what tells of the loss is forgotten last.
+- **Older builds** know no marks. So that they compare too, `beginAnew()` raises the version by 1000, which none of them can have known. They cannot set up a database without tables, nor send a practice session again: for that an updated device has to come first, or the session to be on one. Builds before the compare, up to Build 26 as it came, miss what they missed before.
+- **An older copy** brings back what was removed outright since, such as a practice history that no device on this build had cleared. What was deleted after the copy and is on no device any more is there again, as not deleted.
+- **Not noticed:** if the lost part came only from a device that is gone. Then another device that had it sends it with its next compare, but for practice sessions, if the version has already passed the one that it knew.
+- **A hard sync** asks first (`requireKnownCloud()`), as it deletes what is on the device. With a cloud that was lost it clears nothing.
+- **Deleting the account** leaves the marks in place, so the other devices do not take the emptied cloud for a lost one.
+- **A device without room** for its own notes leaves no mark and still sends.
+
 #### Setting up the server
 
 The first sync, and the first after an update that adds migrations, reads the columns of every remote table and sends one batch with the `CREATE` statements and only the `ALTER TABLE ... ADD COLUMN` statements whose column is missing. It then reads the tables back. Only if every column this device syncs is there does it write `columns_cache` and `remote_schema_version`; anything else fails the sync, and the next one starts over. After that it costs no request.
@@ -1439,6 +1454,8 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
 | `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet            |
+| `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes   |
+| `pushes_in_cloud`        | What that is known to have counted                           |
 | `last_change_stored`     | The mark of the last `writeForSure()`                        |
 | `sessions_cleared_until` | The server's date that this device last carried out          |
 | `sessions_cleared_here`  | When the practice history was cleared here, until it is sent |

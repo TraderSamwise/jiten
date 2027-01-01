@@ -27,8 +27,8 @@ interface LocalColumn {
   dflt_value: string | null;
 }
 
-const SCHEMA_VERSION_KEY = "remote_schema_version";
-const COLUMNS_CACHE_KEY = "columns_cache";
+export const SCHEMA_VERSION_KEY = "remote_schema_version";
+export const COLUMNS_CACHE_KEY = "columns_cache";
 
 /** Sent with rows, so that other devices know there is something to pull. */
 const BUMP_PUSH_VERSION: InStatement = {

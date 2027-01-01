@@ -1,0 +1,148 @@
+/**
+ * The host can lose an account's database, and then an empty one, or an older copy, stands in its
+ * place. The devices still have everything. So each leaves a mark of its own in the cloud, which
+ * counts its pushes, and sends all of its data again if the cloud has less than the device knows.
+ * See "A cloud that was lost" in docs/ARCHITECTURE.md.
+ */
+import type { Client, InStatement } from "@libsql/client/web";
+import { KNOWN_VERSIONS } from "./built-in-lists";
+import { askServer, SESSIONS_CLEARED_UNTIL_KEY, type ServerState } from "./cleared-history";
+import { isStorageFullError, serverRefusalMessage } from "./db-errors";
+import { generateId } from "./helpers";
+import { SESSIONS_CLEARED_HERE_KEY, takeNothingAsSent } from "./sync-helpers";
+import {
+  CARDS_MOVED_KEY,
+  COMPARED_VERSION_KEY,
+  getSyncMeta,
+  NotStoredError,
+  setSyncMeta,
+  writeForSure,
+} from "./sync-local";
+import { COLUMNS_CACHE_KEY, prepareServer, SCHEMA_VERSION_KEY } from "./sync-schema";
+import type { WrappedUserDb } from "./user-db";
+
+/** Which mark in the cloud is this device's. Every cloud gets another one. */
+const MARK_KEY = "mark_in_cloud";
+/** What it is known to have counted there. */
+const PUSHES_KEY = "pushes_in_cloud";
+
+/** No device ever had a version this much higher, so older builds compare as well. */
+const VERSION_STEP = 1000;
+
+/** Counts a batch in this device's mark, if it raised the version. To come right after that. */
+export const countPush = (mark: string): InStatement => ({
+  sql: `INSERT INTO sync_meta (key, value) SELECT ?, 1
+    WHERE ? <> '' AND total_changes() >
+      (SELECT CAST(value AS INTEGER) + 1 FROM sync_meta WHERE key = 'push_mark')
+    ON CONFLICT(key) DO UPDATE SET value = value + 1`,
+  args: [mark, mark],
+});
+
+/** What the cloud has counted, along with the note that it was sent: both, or it is sent again. */
+export const notePushes = (db: WrappedUserDb, pushes: number) =>
+  setSyncMeta(db, PUSHES_KEY, String(pushes));
+
+/** The cloud lacks what this device knows to have been there. */
+class LostCloudError extends Error {
+  constructor() {
+    super("The cloud has lost what this device had sent.");
+    this.name = "LostCloudError";
+  }
+}
+
+async function askCloud(db: WrappedUserDb, turso: Client) {
+  const mark = (await getSyncMeta(db, MARK_KEY)) ?? "";
+  const pushes = await getSyncMeta(db, PUSHES_KEY);
+  const compared = await getSyncMeta(db, COMPARED_VERSION_KEY);
+  const server = await askServer(turso, mark);
+  const isShort = pushes !== null && (server.pushes ?? -1) < Number(pushes);
+  // The version only ever rises. What is lost then can be what other devices had sent.
+  if (isShort || server.version < Number(compared ?? 0)) throw new LostCloudError();
+  return { server, mark, isMarked: pushes !== null };
+}
+
+/**
+ * Asks the cloud for its state, and leaves this device's mark if it has none yet. Throws if the
+ * cloud was lost, before anything is sent or taken by what this device knows of it.
+ */
+export async function meetCloud(
+  db: WrappedUserDb,
+  turso: Client,
+): Promise<{ server: ServerState; mark: string }> {
+  const { server, mark: own, isMarked } = await askCloud(db, turso);
+  if (isMarked) return { server, mark: own };
+  const mark = own || `pushes_of:${generateId()}`;
+  try {
+    // Before the cloud gets it, or each try of a device without room would leave another one.
+    await setSyncMeta(db, MARK_KEY, mark);
+    await turso.execute({
+      sql: "INSERT OR IGNORE INTO sync_meta (key, value) VALUES (?, 0)",
+      args: [mark],
+    });
+    await writeForSure(db, async (tx) => {
+      await notePushes(tx, 0);
+      // The cloud may have been lost before this device had a mark there.
+      await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
+    });
+  } catch (err) {
+    // A device without room can still send, and a cloud that takes nothing can be read.
+    const isNoRoom = isStorageFullError(err) || err instanceof NotStoredError;
+    if (!isNoRoom && !serverRefusalMessage(err)) throw err;
+    return { server, mark: own };
+  }
+  return { server, mark };
+}
+
+/** Whether something failed because the cloud is not what this device took it to be. */
+export function isLostCloud(err: unknown): boolean {
+  if (err instanceof LostCloudError) return true;
+  // Of the cloud's client, as this device's own database has other errors.
+  return (
+    err instanceof Error &&
+    err.name.startsWith("Libsql") &&
+    /no such (table|column)/i.test(err.message)
+  );
+}
+
+/** Throws if the cloud was lost. For before this device gives up its own data. */
+export async function requireKnownCloud(db: WrappedUserDb, turso: Client): Promise<void> {
+  const lost = await askCloud(db, turso).then(
+    () => null,
+    (err) => err,
+  );
+  if (isLostCloud(lost))
+    throw new Error("The cloud has lost what this device had sent. Sync first, to send it again.", {
+      cause: lost,
+    });
+}
+
+/**
+ * Sets the cloud up, and has this sync send everything. What tells that the cloud was lost goes
+ * last: should this break off, the next sync sees it too.
+ */
+export async function beginAnew(db: WrappedUserDb, turso: Client): Promise<void> {
+  const version = Number((await getSyncMeta(db, COMPARED_VERSION_KEY)) ?? 0);
+  await writeForSure(db, async (tx) => {
+    await takeNothingAsSent(tx);
+    // Another device may still have that history, and send it.
+    await tx.runAsync(
+      `INSERT INTO sync_meta (key, value) SELECT ?, value FROM sync_meta WHERE key = ?
+       ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
+      [SESSIONS_CLEARED_HERE_KEY, SESSIONS_CLEARED_UNTIL_KEY],
+    );
+    // Nor does a built-in list there go back to what is here, so the larger place stays.
+    await tx.runAsync(
+      `DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%' OR key IN (?, ?, ?, ?)`,
+      [SCHEMA_VERSION_KEY, COLUMNS_CACHE_KEY, CARDS_MOVED_KEY, SESSIONS_CLEARED_UNTIL_KEY],
+    );
+  });
+  await prepareServer(db, turso);
+  await turso.execute({
+    sql: `INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('push_version', ${VERSION_STEP} +
+      MAX(?, COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'push_version'), 0)))`,
+    args: [version],
+  });
+  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?)", [
+    ...[MARK_KEY, PUSHES_KEY, COMPARED_VERSION_KEY],
+  ]);
+}

@@ -3241,7 +3241,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(ignored).toBeNull();
     }
     const points = {
-      "at the first read": /push_version'"/,
+      "at the first read": /push_version'\) AS version/,
       "while downloading": /SELECT id, [^"]* FROM lists WHERE/,
       "while sending": /INSERT OR IGNORE INTO lists/,
     };
@@ -3416,7 +3416,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
 
     it.each([
-      ["at the first read", /push_version'"/],
+      ["at the first read", /push_version'\) AS version/],
       ["while comparing", /FROM lists[^"]*GROUP BY/],
       ["while downloading", /SELECT id, [^"]* FROM lists WHERE/],
       ["while sending", /INSERT OR IGNORE INTO lists/],
