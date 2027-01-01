@@ -11,7 +11,7 @@ import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
 import { toRomaji } from "wanakana";
-import { buildKanjiTables } from "./kanji/build-kanji-tables";
+import { buildKanjiTables, loadKanjiSources } from "./kanji/build-kanji-tables";
 import { buildAudioTable } from "./audio/build-audio-table";
 import { DICT_VERSION } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
@@ -152,6 +152,10 @@ async function main() {
 
   console.log("2b. Downloading JLPT vocab CSVs...");
   await downloadJlptCsvs();
+
+  // Also before the deletion, as it is refused if it is not of the named release.
+  console.log("\n3. Loading kanji sources...");
+  const kanjiSources = await loadKanjiSources();
 
   // Load data
   console.log("4. Loading pitch accent data...");
@@ -339,7 +343,7 @@ async function main() {
   `);
 
   // Build kanji index (returns stroke data for separate DB)
-  const strokeDataMap = await buildKanjiTables(db);
+  const strokeDataMap = buildKanjiTables(db, kanjiSources);
 
   // Build word audio
   await buildAudioTable(db);

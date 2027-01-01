@@ -23,6 +23,13 @@ describe("a file of the named release", () => {
     expect(() => check()).not.toThrow();
   });
 
+  it("is of the day before if the release was made just after midnight", () => {
+    const atNight = (dictDate: string) => () =>
+      checkIsOfRelease({ dictDate }, "jmdict.tgz", "3.6.2+20261201004531");
+    expect(atNight("2026-11-30")).not.toThrow();
+    expect(atNight("2026-11-29")).toThrow("is of 2026-11-29");
+  });
+
   it("is refused if it is of another day", () => {
     expect(() => check("2026-12-28")).toThrow(
       "jmdict.tgz is of 2026-12-28, but scripts/lib/jmdict-release.ts names release " +
