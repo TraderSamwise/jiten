@@ -1146,6 +1146,8 @@ interface Ahead {
 const NOTHING_AHEAD: Ahead = { isMore: false, moreNew: 0 };
 /** If it cannot be counted, another load can tell, or say why not. */
 const UNKNOWN_AHEAD: Ahead = { isMore: true, moreNew: 0, isUnknown: true };
+/** The end of a session has no buttons until it is counted, so a slow count is taken for a failed one. */
+const LONGEST_COUNT_MS = 2000;
 
 /** A card in a learning step, which comes back as the step ends. */
 interface CardReturn {
@@ -2124,14 +2126,22 @@ function StudyScreen() {
     if (!userDb || !listId) return setAhead(NOTHING_AHEAD);
     if (loading) return; // which may end here again, with other words
     let isCurrent = true;
+    const timer = setTimeout(() => {
+      isCurrent = false; // or its buttons would still come under a finger
+      setAhead((shown) => shown ?? UNKNOWN_AHEAD);
+    }, LONGEST_COUNT_MS);
     lookAhead(userDb, listId)
       .catch((err) => {
         console.error("could not look for more cards:", err);
         return UNKNOWN_AHEAD;
       })
-      .then((found) => isCurrent && setAhead(found));
+      .then((found) => {
+        clearTimeout(timer);
+        if (isCurrent) setAhead(found);
+      });
     return () => {
       isCurrent = false;
+      clearTimeout(timer);
     };
   }, [sessionPhase, sessionMode, userDb, listId, loading, recount, returns, lastSyncAt]);
 

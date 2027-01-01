@@ -1412,6 +1412,23 @@ describe("the end of a session", () => {
       expect(buttons()).toEqual([true, true]);
     });
 
+    it("has a way out after two seconds if it takes long to count", async () => {
+      const bench = await openBench({ mode, words: 5, list });
+      await openStudy();
+      const count = bench.hold((sql) => sql.startsWith("SELECT COUNT(*)"));
+      await finish();
+      await wait(1500);
+      expect(has("Return to List")).toBe(false);
+      await wait(600);
+      const buttons = () => ["Return to List", "Continue Studying", /more new card/].map(has);
+      expect(buttons()).toEqual([true, true, false]);
+      count();
+      await settle();
+      expect(buttons()).toEqual([true, true, false]); // none comes in between any more
+      await comeBack();
+      expect(buttons()).toEqual([true, false, true]);
+    });
+
     it("lets the learner look for more if it cannot be counted", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const bench = await openBench({ mode, words: 3, list });
