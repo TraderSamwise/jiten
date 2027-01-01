@@ -1418,6 +1418,14 @@ The download queue runs sequentially in priority order:
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
+
+   **On the website a page fetches only the recordings that it plays**, once its manifest has `audioPacks` (`lib/recordings.ts`): a pack of about 16 words, 127 KB, which stays in IndexedDB. The file with all of them, 198 MB, came with every first visit before and was copied into memory at each start.
+   - **Who has a recording** the dictionary says: the common words, and no others.
+   - **What plays by itself** in study and games is fetched for the word in view and the next one (`usePrepareRecordings()`), as the sound would come late.
+   - **Without a connection** what was played before still plays. For the rest the button shows a crossed-out speaker each time, and a dialog says why once, until a pack could be fetched again. What plays by itself stays silent, also if it comes after more than two seconds, when the next word may be there.
+   - **Whoever has the whole file** goes on with it, though no newer one is fetched, and can delete it in Settings, also if it does not open. Until it is known whether that is there, no pack is fetched.
+   - **Another address** for the packs means other recordings, and those that were kept are dropped. Without `audioPacks` in the manifest the whole file is fetched as before.
+
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 

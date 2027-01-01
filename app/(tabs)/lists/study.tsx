@@ -71,6 +71,7 @@ import { useVoiceRecognition } from "@/lib/voice-recognition";
 import { toHiragana } from "wanakana";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import {
   getTargetReading,
   getDisplayText,
@@ -1229,7 +1230,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb, course } = useDatabase();
+  const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty, noteClock } = useSync();
@@ -1259,6 +1260,12 @@ function StudyScreen() {
   // Derived state
   const currentCard = cards[cursor];
   const displayItem = currentCard?.item;
+  usePrepareRecordings(
+    !!list?.autoPlayAudio,
+    [displayItem, cards[cursor + 1]?.item].map((item) =>
+      item?.kind === "entry" ? item.entry.id : undefined,
+    ),
+  );
   const revealed = currentCard?.flipped ?? false;
   const isBrowsingHistory = currentCard?.status === "rated";
 
@@ -3171,8 +3178,8 @@ function StudyScreen() {
     next[cursor] = { ...next[cursor], status, flipped: true };
     cardsRef.current = next;
     setCards(next);
-    if (list?.autoPlayAudio && audioDb && displayItem && displayItem.kind === "entry") {
-      playEntryAudio(audioDb, displayItem.entry.id);
+    if (list?.autoPlayAudio && recordings && displayItem && displayItem.kind === "entry") {
+      playEntryAudio(recordings, displayItem.entry.id);
     }
   }
 

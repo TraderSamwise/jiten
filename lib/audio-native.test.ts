@@ -44,16 +44,19 @@ loader._load = function (this: unknown, id, ...rest) {
   return fakes[id] ?? load.call(this, id, ...rest);
 };
 
+vi.mock("@/db/dict-download", () => ({}));
+vi.mock("@/lib/confirm", () => ({}));
 import { playEntryAudio } from "@/lib/audio";
+import { recordingsInFile } from "@/lib/recordings";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Word 1 takes long to read, word 9 has no sound. */
-const db = {
+const db = recordingsInFile({
   getFirstAsync: async (_sql: string, [id]: number[]) => {
     await wait(id === 1 ? 40 : 3);
     return id === 9 ? null : { audio: new Uint8Array([id]), format: "mp3" };
   },
-} as unknown as SQLiteDatabase;
+} as unknown as SQLiteDatabase);
 const inFile = (id: number) => btoa(String.fromCharCode(id));
 
 beforeEach(async () => {
