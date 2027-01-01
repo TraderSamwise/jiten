@@ -27,14 +27,23 @@ const REVERSED = WORDS.toReversed();
 const STUDIED = WORDS.slice(0, 100);
 const MADE = "2026-01-01T00:00:00.000Z";
 
-/** One whose N5 words come in this order, by the app's own query. */
-function dictionary(order: number[]): SQLite.SQLiteDatabase {
+/** One whose N5 words come in this order, by the app's own query. From version 31 on by rank. */
+function dictionary(
+  order: number[],
+  isRanked = false,
+  levels = new Map<number, number>(),
+): SQLite.SQLiteDatabase {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, priority INTEGER, jlpt_level INTEGER);
     CREATE TABLE kanji_characters (literal TEXT, frequency_rank INTEGER, jlpt_level INTEGER, grade INTEGER);
     INSERT INTO kanji_characters VALUES ('日', 1, 5, 1)`);
-  const add = db.prepare("INSERT INTO entries VALUES (?, ?, 5)");
-  order.forEach((id, i) => add.run(id, -i));
+  const add = db.prepare("INSERT INTO entries VALUES (?, ?, ?)");
+  order.forEach((id, i) => add.run(id, isRanked ? i : -i, levels.get(id) ?? 5));
+  if (isRanked) {
+    db.exec("ALTER TABLE entries ADD COLUMN list_rank INTEGER");
+    const rank = db.prepare("UPDATE entries SET list_rank = ? WHERE id = ?");
+    order.forEach((id, i) => rank.run(i + 1, id));
+  }
   return {
     getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
     getFirstAsync: async (sql: string, params: unknown[] = []) =>
@@ -359,5 +368,84 @@ describe("a restored backup", () => {
     await importBackup(other, file);
     expect(await wordsOf(other)).toEqual([...WORDS, 300, 200]);
     expect(await lost(other)).toEqual({ again: 0, skipped: 0 });
+  });
+});
+
+describe("a dictionary that ranks its words", () => {
+  const ranked = dictionary(REVERSED, true);
+  const other = makeDefaultListId("JLPT N4 Words");
+
+  it("gives a new list its order", async () => {
+    const fresh = createTestDb();
+    await visitLists(fresh, ranked);
+    expect(await wordsOf(fresh)).toEqual(REVERSED);
+  });
+
+  it("brings a list that nobody has begun into its order, also after a refresh", async () => {
+    await visitLists(device, ranked);
+    expect(await wordsOf(device)).toEqual(REVERSED);
+    await resetLocalUserData(device);
+    await visitLists(device, dictionary([300, ...REVERSED], true));
+    expect(await wordsOf(device)).toEqual([300, ...REVERSED]);
+  });
+
+  it("puts the words behind that have another level now, easier or harder", async () => {
+    const levels = new Map([
+      [5, 4],
+      [190, 3],
+    ]);
+    await visitLists(device, dictionary(REVERSED, true, levels));
+    expect(await wordsOf(device)).toEqual([...REVERSED.slice(1).filter((id) => id !== 5), 190, 5]);
+  });
+
+  it("has a session make the cards anew that nobody has answered", async () => {
+    await addMissingCards(device, N5);
+    await visitLists(device, ranked);
+    expect(await nextNew(device, "srs")).toEqual(REVERSED.slice(0, 5));
+  });
+
+  it.each<[string, string]>([
+    ["a place", "UPDATE lists SET study_position = 1"],
+    ["other settings", "UPDATE lists SET configured = 1"],
+    ["a place that was reset", "UPDATE lists SET updated_at = '2099-01-01T00:00:00.000Z'"],
+    [
+      "a card with progress",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, state, stability, difficulty,
+         elapsed_days, scheduled_days, reps, lapses, created_at, updated_at)
+       SELECT 'card', id, 7, created_at, 2, 1, 5, 0, 1, 1, 0, created_at, created_at FROM lists WHERE id = '${N5}'`,
+    ],
+    [
+      "a card learned in simple SRS",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, state, stability, difficulty,
+         elapsed_days, scheduled_days, reps, lapses, simple_stage, created_at, updated_at)
+       SELECT 'card', id, 7, created_at, 0, 0, 0, 0, 0, 0, 0, 0, created_at, created_at FROM lists WHERE id = '${N5}'`,
+    ],
+    ["a word taken out", "UPDATE list_entries SET deleted_at = added_at WHERE entry_id = 7"],
+    ["a word added", "UPDATE list_entries SET entry_id = 999 WHERE entry_id = 7"],
+  ])("leaves one that has %s as it is", async (_, sql) => {
+    await device.runAsync(sql);
+    const words = await wordsOf(device);
+    await visitLists(device, ranked);
+    expect(await wordsOf(device)).toEqual(words);
+  });
+
+  it("does so for each list by itself, and once", async () => {
+    await device.runAsync(
+      "INSERT INTO lists (id, name, is_default, created_at, updated_at) VALUES (?, 'JLPT N4 Words', 1, 'a', 'a')",
+      [other],
+    );
+    await device.runAsync(
+      "INSERT INTO list_entries (id, list_id, entry_id, position, added_at) VALUES ('a', ?, 1, 0, 'a'), ('b', ?, 2, 1, 'a')",
+      [other, other],
+    );
+    await study(device, "add_order");
+    await visitLists(device, ranked);
+    expect(await wordsOf(device)).toEqual(WORDS);
+    expect(await wordsOf(device, other)).toEqual([2, 1]);
+    await device.runAsync("UPDATE list_entries SET position = 1 - position WHERE list_id = ?", [
+      other,
+    ]);
+    await visitLists(device, ranked);
+    expect(await wordsOf(device, other)).toEqual([1, 2]);
   });
 });
