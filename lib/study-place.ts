@@ -279,22 +279,32 @@ export function startOver<T>(db: UserDrizzle, listId: string, show: Show<T>): Pr
     if (!start.after) return false;
     const { cards, lacking } = await findCards(db, listId, start, 50, show);
     if (cards.length > 0) return false;
-    const { timesFinished } = start;
-    await writePlace(db, listId, { after: null, owed: [], timesFinished });
-    // Only now, or a refused write would count as a time.
-    if (lacking.length === 0) {
-      const begun = await readPlace(db, listId);
-      await writeNote(db, listId, { ...begun, timesFinished: timesFinished + 1 });
-    }
+    const times = start.timesFinished + (lacking.length === 0 ? 1 : 0);
+    await goToBeginning(db, listId, start, times);
     return true;
   });
 }
 
 /** Forgets all that was studied of a list. */
 export function resetPlace(db: UserDrizzle, listId: string): Promise<void> {
-  return inTurn(async () => {
-    await writePlace(db, listId, { after: null, owed: [], timesFinished: 0 });
-  });
+  return inTurn(async () => goToBeginning(db, listId, await readPlace(db, listId), 0));
+}
+
+/** What is only noted comes last, or a refused write of the list would have changed it already. */
+async function goToBeginning(
+  db: UserDrizzle,
+  listId: string,
+  start: StudyPlace,
+  timesFinished: number,
+) {
+  await writePlace(db, listId, { ...start, after: null });
+  try {
+    const begun = await readPlace(db, listId);
+    await writeNote(db, listId, { ...begun, owed: [], timesFinished });
+  } catch (err) {
+    // The list is at its beginning all the same, and asks every word.
+    console.warn("could not note that a list began anew:", err);
+  }
 }
 
 export interface OrderProgress {
