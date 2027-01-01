@@ -74,6 +74,7 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
 import LibraryScreen from "@/app/(tabs)/reader/index";
+import { REMOVED_BOOK_KEY } from "@/db/sync-helpers";
 import { useFlagsStore } from "@/stores/flags";
 
 const add = (id: string, source: string, saved = 1) => {
@@ -147,7 +148,7 @@ describe.each(["web", "android", "ios"])("on %s", (os) => {
     render(library());
     await screen.findByTestId("book");
     expect(
-      screen.getByText(/^The ten last used are kept\. To keep one for good, .* Save\.$/),
+      screen.getByText(/^The ten last used are kept\. To keep one for good, .*Save to library/),
     ).toBeTruthy();
     fireEvent.click(screen.getByText("Articles"));
     await screen.findByTestId("shared");
@@ -157,24 +158,52 @@ describe.each(["web", "android", "ios"])("on %s", (os) => {
     ]);
   });
 
-  it("keeps the ten last used of more that a sync has brought", async () => {
-    for (let i = 10; i < 23; i++) {
-      await add(`b${i}`, "aozora", 0);
-      await h.db.runAsync("UPDATE books SET created_at = ? WHERE id = ?", [
-        `2026-01-${i}T00:00:00.000Z`,
-        `b${i}`,
-      ]);
-    }
-    await add("mine", "import");
-    await h.db.runAsync("UPDATE books SET last_read_at = '2026-02-01' WHERE id = 'b10'");
-    render(library());
-    await screen.findByTestId("b10");
-    expect(screen.queryByTestId("b11")).toBeNull();
-    const left = await h.db.getAllAsync("SELECT id FROM books ORDER BY id");
-    expect(left.map(({ id }: { id: string }) => id)).toEqual([
-      ...["b10", ...Array.from({ length: 9 }, (_, i) => `b${14 + i}`)],
-      "mine",
-    ]);
+  describe("with thirteen that a sync has brought from another library", () => {
+    const ids = async () =>
+      (await h.db.getAllAsync("SELECT id FROM books ORDER BY id")).map((row: any) => row.id);
+    const TEN_LAST = ["b10", ...Array.from({ length: 9 }, (_, i) => `b${14 + i}`)];
+    const openLibrary = async () => {
+      render(library());
+      await screen.findByTestId("b10");
+    };
+    beforeEach(async () => {
+      for (let i = 10; i < 23; i++) {
+        await add(`b${i}`, "aozora", 0);
+        await h.db.runAsync("UPDATE books SET created_at = ?, updated_at = ? WHERE id = ?", [
+          `2026-01-${i}T00:00:00.000Z`,
+          `2026-01-${i}T00:00:00.000Z`,
+          `b${i}`,
+        ]);
+        await h.db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, '1')", [
+          `${REMOVED_BOOK_KEY}b${i}`,
+        ]);
+      }
+      await h.db.runAsync("UPDATE books SET last_read_at = '2026-02-01' WHERE id = 'b10'");
+      await h.db.runAsync(
+        "INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', '2026-03-01')",
+      );
+    });
+
+    it("keeps the ten last used of them", async () => {
+      await openLibrary();
+      expect(screen.queryByTestId("b11")).toBeNull();
+      expect(await ids()).toEqual(TEN_LAST);
+    });
+
+    it("keeps a preview of its own, though all of them are newer", async () => {
+      await add("own", "aozora", 0);
+      await h.db.runAsync(
+        "UPDATE books SET created_at = '2025-12-01', updated_at = '2025-12-01' WHERE id = 'own'",
+      );
+      await openLibrary();
+      expect(await ids()).toEqual([...TEN_LAST, "own"]);
+    });
+
+    it("keeps one that was taken out just now, though it was last read long ago", async () => {
+      await h.db.runAsync("UPDATE books SET updated_at = '2026-02-20' WHERE id = 'b11'");
+      await openLibrary();
+      expect(await ids()).toEqual(["b10", "b11", ...TEN_LAST.slice(2)]);
+    });
   });
 
   it("shows an article that a sync brings", async () => {

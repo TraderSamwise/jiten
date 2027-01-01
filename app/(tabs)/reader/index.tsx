@@ -21,7 +21,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
-import { addImported, capUnsaved, setBookSaved } from "@/lib/saved-books";
+import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -90,11 +90,11 @@ export default function LibraryScreen() {
     }
   }, [userDb, lastSyncAt]);
 
-  // Each new one makes room for itself, but a sync can bring any number from another device.
+  // Each new one makes room for itself, but a sync can bring any number that others took out.
   useFocusEffect(
     useCallback(() => {
       if (!userDb) return;
-      Promise.all([capUnsaved(userDb, "books"), capUnsaved(userDb, "articles")])
+      capRemoved(userDb)
         .catch((err) => console.warn("[Reader] Could not make room among the recent ones:", err))
         .then(loadBooks);
     }, [userDb, loadBooks]),
@@ -336,7 +336,8 @@ export default function LibraryScreen() {
               <Text className="text-sm font-semibold text-muted-foreground">{section.title}</Text>
               {section.title === RECENT && (
                 <Text className="mt-1 text-xs text-muted-foreground">
-                  {`The ten last used are kept. To keep one for good, ${Platform.OS === "web" ? "point at it and press" : "swipe it and tap"} Save.`}
+                  The ten last used are kept. To keep one for good, open it and tap the arrow at the
+                  top (Save to library).
                 </Text>
               )}
             </View>
