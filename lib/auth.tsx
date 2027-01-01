@@ -144,17 +144,15 @@ export function useIsAccountConfirmed(): boolean {
 
 /**
  * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
- * the end. An answer without a client looks the same on a phone, so this goes by the settings of
- * the instance, which Clerk asks for at the same time.
+ * the end. An answer without a client has no id either, but every answer dates the client. The one
+ * that Clerk makes up in a browser is dated too, and has an id.
  */
 export function useIsSignedOut(): boolean {
   if (LOCAL_MODE) return false;
   const { isLoaded, isSignedIn } = useClerkAuth();
   const isConfirmed = useIsAccountConfirmed();
-  const clerk = useClerk() as ReturnType<typeof useClerk> & {
-    __unstable__environment?: { displayConfig?: { id?: string } } | null;
-  };
-  const hasAnswer = !clerk.client?.id && !!clerk.__unstable__environment?.displayConfig?.id;
+  const { client } = useClerk();
+  const hasAnswer = !client?.id && !!client?.updatedAt;
   return !!isLoaded && !isSignedIn && (isConfirmed || hasAnswer);
 }
 

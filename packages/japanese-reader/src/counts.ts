@@ -304,13 +304,17 @@ export function counterBehindWhat(text: string): string | null {
   return NO_COUNTER_BUT.test(text) ? null : (BEHIND_WHAT.exec(text)?.[0] ?? null);
 }
 
+/** What follows 二方面 and 二大将, where 一方|面積, 一方|面と向かって and 一大|将棋 are more words than could be named. */
+const ENDS_HERE = "(?=$|[のをはがにへもでや]|と(?!向|む)|から|まで|\\P{L})";
 /**
  * Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. But 一部|屋根, 四大|会計,
- * 九大|学長, 一言|語る, 二世|代表 and 十分|野外 are cut where they should be.
+ * 九大|学長, 一言|語る, 二世|代表, 十分|野外 and 一方|面白い are cut where they should be.
  */
 const NUMBERED_WORD = new RegExp(
   "^(?:部(?:屋(?![根外内台敷号上形])|門(?![下外限前])|隊(?![員列])|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食合頭])|陸(?![軍上橋])|学(?![問説長派部生園者都寮会術友食]))|" +
+    `時限(?![りるら定度界])|(?:方面|大将)${ENDS_HERE}|種族|` +
     "世(?:代(?![表理わ])|帯(?!刀|同(?![居士時])))|言語(?![らりるれろっ気尾])|種目(?![立新標的安障]|を引|に見)|球団(?![子体])|分野(?![球菜原外心性営次党良]))",
+  "u",
 );
 const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
 
@@ -322,9 +326,9 @@ export function cutsNumberedWord(span: string, behind: string): boolean {
   );
 }
 
-/** 何部屋ありますか and 何段階ですか, but 何大学 and 何大陸 are なに. */
+/** 何部屋ありますか and 何段階ですか, but 何大学, 何大陸 and 何方面 are なに. */
 export const countsWithWhat = (text: string) =>
-  text.startsWith("段階") || (NUMBERED_WORD.test(text) && !/^大[学陸]/.test(text));
+  text.startsWith("段階") || (NUMBERED_WORD.test(text) && !/^(?:大[学陸将]|方面)/.test(text));
 
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
@@ -337,6 +341,9 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
   const room =
     behind.startsWith("部屋") && { 一: "ひと", 二: "ふた" }[numberInKanji(surface) ?? ""];
   if (room) return room;
+  // As in 四時 and 九時.
+  const hour = behind.startsWith("時限") && { 四: "よ", 九: "く" }[numberInKanji(surface) ?? ""];
+  if (hour) return hour;
   if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind) && !NUMBERED_WORD.test(behind))
     return null;
   const number = numberInKanji(surface);
@@ -347,9 +354,42 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
 const POINT_IN_TIME =
   /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|年代|[ヶヵカケか箇]月|[年月日時分歳才週代])(?:半|過ぎ)?|[上中下]旬|元年|[月年代](?:初め|始め|末|半ば))$/;
 
-/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ. */
+/** What stands behind minutes, where 五分 by itself is ごぶ and 十分 じゅうぶん. ほど only behind 五 and 十: 一分ほど減る is いちぶ. */
+const BEHIND_MINUTES =
+  /^(?:間(?!に合|違|隔を)|前(?!向|もって|進)|後(?!悔|ろ|退)|以内|おき|ごと|毎|近く(?!で)|足らず)/;
+/** 打率三割五分前後, 三十七度五分ほど and 一寸五分以内: a tenth of what stands in front. */
+const TENTH_OF = /[割度寸尺厘]$/;
+const ABOUT = /^(?:前後|以内|近く|足らず|ほど|程)/;
+const MINUTES_TO_TEN =
+  "いっぷん にふん さんぷん よんぷん ごふん ろっぷん ななふん はっぷん きゅうふん じゅっぷん".split(
+    " ",
+  );
+const IN_MONTH = /^(?:末|[上中下]旬)/;
+
+/** How a count in kanji that is a word as well is read here: 五分 in 五分間, and 一月 in 一月末. Else null. */
+export function countInPlace(word: string, before: string, behind: string): string | null {
+  if (word === "一月") return IN_MONTH.test(behind) ? "いちがつ" : null;
+  const [, front, last] = /^([二三四五六七八九十]*)([一二三四五六七八九十])分$/.exec(word) ?? [];
+  if (!last || (TENTH_OF.test(before) && ABOUT.test(behind))) return null;
+  const isMinutes =
+    BEHIND_MINUTES.test(behind) ||
+    (/[五十]/.test(last) && /^(?:ほど|程)/.test(behind)) ||
+    (/あと$/.test(before) && /^(?:で|だ|しか|の(?![0-9０-９〇一二三四五六七八九十]))/.test(behind));
+  const inFront = front && kanjiNumeralReading(front);
+  return isMinutes && inFront !== null
+    ? `${inFront}${MINUTES_TO_TEN[ONE_TO_TEN.indexOf(last)]}`
+    : null;
+}
+
+/**
+ * 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ,
+ * 末 まつ in ６月末, and 付 づけ in 10日付.
+ */
 export function readingBehindTime(before: string, char: string): string | null {
   if (char === "頃") return POINT_IN_TIME.test(before) ? "ごろ" : null;
+  if (char === "末")
+    return /[0-9０-９〇一二三四五六七八九十何](?:年|月)$/.test(before) ? "まつ" : null;
+  if (char === "付") return /[0-9０-９〇一二三四五六七八九十何]日$/.test(before) ? "づけ" : null;
   const isTime =
     /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
   // 半分後で is あとで, half of it later.

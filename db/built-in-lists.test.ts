@@ -14,7 +14,9 @@ import {
   changeList,
   countStudied,
   nextSequentialCards,
+  readOrderProgress,
   type SequentialRow,
+  startOver,
 } from "@/lib/study-place";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
@@ -409,17 +411,75 @@ describe("a finished list", () => {
     expect(await passed(a, N5)).toEqual([...WORDS, ...more]);
   });
 
-  it("starts over on both once it does on one", async () => {
+  it("stays finished on both, until one starts it over and the other then does too", async () => {
     const a = await addDevice(OLD);
     const b = await addDevice(NEW);
     for (const device of [a, b]) await visitLists(device);
     await study(a, N5, 100);
     for (const device of [a, b]) await device.sync();
-    // Past the end the next session begins at the first word again.
-    const [first] = (await ask(b, N5, 1)).map(wordOf);
-    expect(first).toBe(1);
+    const progress = ({ db }: Device) => readOrderProgress(getUserDrizzle(db), N5);
+    const all = WORDS.length;
+    for (const device of [a, b]) {
+      expect(await ask(device, N5, 1)).toEqual([]);
+      expect(await progress(device)).toMatchObject({ left: 0 });
+    }
+
+    const startOverOn = ({ db }: Device) => startOver(getUserDrizzle(db), N5, async (rows) => rows);
+    expect(await startOverOn(b)).toBe(true);
     for (const device of [b, a]) await device.sync();
-    for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place: 0 });
+    for (const device of [a, b]) {
+      expect(await read(device.db, N5)).toMatchObject({ place: 0 });
+      expect((await ask(device, N5, 1)).map(wordOf)).toEqual([1]);
+    }
+    // How often it was finished is known only where it was started over.
+    expect(await progress(b)).toMatchObject({ left: all, timesFinished: 1 });
+    expect(await progress(a)).toMatchObject({ left: all, timesFinished: 0 });
+
+    // The page that was open on the first device still offers it, and has no effect any more.
+    expect(await startOverOn(a)).toBe(false);
+    expect(await study(a, N5, 2)).toEqual([1, 2]);
+    expect(await startOverOn(a)).toBe(false);
+    for (const device of [a, b]) await device.sync();
+    expect(await passed(b, N5)).toEqual([1, 2]);
+    for (const device of [a, b]) expect(await progress(device)).toMatchObject({ left: all - 2 });
+  });
+
+  // The larger place wins where neither knew of the other, so a start over can be taken back.
+  it.each([
+    [
+      "was in the middle and passed a word",
+      4,
+      async (b: Device) => void (await study(b, N5, 1)),
+      5,
+    ],
+    [
+      "had started over too and passed a word",
+      100,
+      async (b: Device) => {
+        await startOver(getUserDrizzle(b.db), N5, async (rows) => rows);
+        await study(b, N5, 1);
+      },
+      1,
+    ],
+    ["only looked at the finished list", 100, async (b: Device) => void (await ask(b, N5, 1)), 0],
+  ])("is started over while the other device %s offline", async (_, before, onB, place) => {
+    const a = await addDevice(OLD);
+    const b = await addDevice(OLD);
+    for (const device of [a, b]) await visitLists(device);
+    await study(a, N5, before);
+    for (const device of [a, b]) await device.sync();
+    pass(1000);
+    await study(a, N5, 100);
+    await startOver(getUserDrizzle(a.db), N5, async (rows) => rows);
+    await a.sync();
+    pass(1000);
+    await onB(b);
+    for (const device of [b, a, b]) await device.sync();
+    for (const device of [a, b]) {
+      expect(await read(device.db, N5)).toMatchObject({ place });
+      expect(await passed(device, N5)).toEqual(WORDS.slice(0, place));
+      expect((await ask(device, N5, 1)).map(wordOf)).toEqual([WORDS[place]]);
+    }
   });
 });
 

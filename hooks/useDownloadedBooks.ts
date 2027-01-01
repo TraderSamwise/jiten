@@ -25,7 +25,7 @@ export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"
 
 /**
  * Opening books of a site, and keeping them in the library, from a list of them.
- * What the list shows can be out of date: the clean-up of recent books drops
+ * What the list shows can be out of date: the limit on recent books drops
  * them, and a sync adds and removes them. So each action looks for itself.
  */
 export function useDownloadedBooks(source: DownloadSource) {

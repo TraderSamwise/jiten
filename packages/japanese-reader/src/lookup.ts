@@ -25,6 +25,7 @@ import type { ReaderSqlDb } from "./backend";
 import {
   beginsInsideNumber,
   countAt,
+  countInPlace,
   isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
@@ -120,6 +121,7 @@ import {
   withoutShortRivals,
 } from "./short-okurigana";
 import { dependsOnPlace, isNoFormHere } from "./form-in-place";
+import { nounsBeforeToru, TE_ORU_REASON } from "./te-oru";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -516,7 +518,10 @@ function sortEntriesForMatchedSurface(
     readingBehindNoun(matchedText, () => before, after) ??
     readingOfHou(matchedText, before, after) ??
     placeOverWord(matchedText, after);
-  const suffix = asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix);
+  const asCount = countInPlace(matchedText, before, after);
+  const suffix =
+    (asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix)) ||
+    (asCount && sorted.find(({ kana }) => kana.some(({ text }) => text === asCount)));
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
 }
 
@@ -1396,6 +1401,18 @@ async function isNounWithSuru(
   return verbs.length > 0 && isRatherNoun(verb, verbs, noun, await lookupOnce(noun));
 }
 
+/** Whether とる is 取る behind a noun whose end looks like a verb: 値上げ|とった and 唐揚げ|とって, but 毎日食べとる. */
+async function isNounBeforeToru(
+  before: string,
+  onPage: string,
+  lookupOnce: LookupWord,
+): Promise<boolean> {
+  for (const noun of nounsBeforeToru(before, onPage)) {
+    if ((await lookupOnce(noun)).length > 0) return true;
+  }
+  return false;
+}
+
 async function withoutNouns(
   candidates: TapCandidate[],
   before: string,
@@ -1405,6 +1422,11 @@ async function withoutNouns(
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
     if (isNoFormHere(candidate, candidates[0].word, before, onPage)) continue;
+    if (
+      candidate.reasons[0] === TE_ORU_REASON &&
+      (await isNounBeforeToru(before, onPage, lookupOnce))
+    )
+      continue;
     if (await isNounWithSuru(candidate.word, onPage, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
@@ -2195,7 +2217,9 @@ async function lookupWordsOfSelection(
   const isPartOfNoun =
     fullSpelling(trimmed) !== null &&
     (await isEndOfNoun(asWritten, prefix, trimmed + suffix, lookupOnce));
-  const found = isOneWord && !isPartOfNoun ? await lookupOnce(trimmed) : [];
+  // 見とる is 見ている, though 看取る is spelled so too.
+  const isForm = isNoFormHere(asWritten, trimmed, prefix, trimmed + suffix);
+  const found = isOneWord && !isPartOfNoun && !isForm ? await lookupOnce(trimmed) : [];
   const exactSelection = entriesMeantHere(trimmed, found, prefix, suffix);
   if (exactSelection.length > 0) {
     const answer = (entries: ReaderDictEntry[], word: string, deinflectReasons: string[]) =>
@@ -2320,8 +2344,8 @@ async function lookupWordsOfSelection(
   }
 
   // Try deinflecting the full selected text
-  const isForm = !runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
-  const forms = isForm
+  const isCut = runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
+  const forms = !isCut
     ? await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce)
     : [];
   const fullCandidates = await inOrderOfUse(forms, lookupOnce);
@@ -3158,9 +3182,13 @@ async function findWordBehindParticle(
       text.slice(start + 1),
     )?.[0] ?? "";
   const words: { end: number; candidate: TapCandidate }[] = [];
+  const [before, onPage] = [text.slice(0, start + 1), text.slice(start + 1)];
   for (let length = kana.length; length >= 2; length--) {
     for (const candidate of deinflect(kana.slice(0, length))) {
       const { word, reasons } = candidate;
+      // とき|とった, and not と|きとった.
+      const mayBeToru = reasons[0] === TE_ORU_REASON;
+      if (mayBeToru && isNoFormHere(candidate, kana.slice(0, length), before, onPage)) continue;
       if (reasons.length > 0 && !isClearlyVerbForm(word, reasons)) continue;
       words.push({ end: start + 1 + length, candidate });
     }
@@ -3631,6 +3659,8 @@ async function longestFromTap(
               !entries.some((entry) => isCommonWordFor(entry, substr)) &&
               (await isRareWordCutOnPage(substr, text.slice(start), dictDb)));
           if (isCut) {
+            // 支出|とった, where とった is no particle.
+            if (candidate.reasons[0] === TE_ORU_REASON) break;
             const spellings = entries.flatMap((entry) => entry.kanji.map(({ text }) => text));
             for (const at of kanaToParticle(substr, spellings)) particleStarts.add(start + at);
             break;
