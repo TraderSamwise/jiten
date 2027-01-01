@@ -15,9 +15,12 @@ import config from "../vitest.config";
 const ROOT = path.resolve(__dirname, "..");
 const FIRST = [
   "db/built-in-lists",
+  "db/cleared-history",
   "db/data-owner",
+  "db/lost-cloud",
   "db/sync-engine",
   "db/sync-helpers",
+  "db/sync-schema",
   "lib/seed-default-lists",
   "lib/study-place",
   "stores/lists",

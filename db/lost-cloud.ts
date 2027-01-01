@@ -5,7 +5,6 @@
  * See "A cloud that was lost" in docs/ARCHITECTURE.md.
  */
 import type { Client, InStatement } from "@libsql/client/web";
-import { KNOWN_VERSIONS } from "./built-in-lists";
 import {
   askServer,
   sendClearing,
@@ -19,6 +18,7 @@ import {
   CARDS_MOVED_KEY,
   COMPARED_VERSION_KEY,
   getSyncMeta,
+  KNOWN_VERSIONS,
   NotStoredError,
   setSyncMeta,
   writeForSure,
