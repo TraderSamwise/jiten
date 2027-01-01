@@ -60,7 +60,7 @@ const REVIEW_PAUSE_MS = 1800;
 type Phase = "select" | "loading" | "playing" | "done";
 
 function FillBlankScreen() {
-  const side = useSidePadding("form", 24);
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();

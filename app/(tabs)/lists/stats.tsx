@@ -78,6 +78,7 @@ function formatRelativeTime(iso: string, resetHour: number): string {
 
 function StatsScreen() {
   const side = useSidePadding("page");
+  const rowSide = useSidePadding("page", "px-4");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const tabRouter = useTabRouter();
   const goBack = useSafeGoBack("/lists");
@@ -266,7 +267,7 @@ function StatsScreen() {
       {listId && (
         <View
           className="flex-row mt-3 rounded-lg border border-border overflow-hidden"
-          style={{ marginHorizontal: side }}
+          style={{ marginHorizontal: rowSide }}
         >
           <Pressable
             className={`flex-1 py-2 ${scope === "list" ? "bg-primary" : ""}`}

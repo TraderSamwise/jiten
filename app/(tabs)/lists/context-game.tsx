@@ -109,7 +109,7 @@ interface RoundAnswer {
 }
 
 function ContextGameScreen() {
-  const side = useSidePadding("form", 24);
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();

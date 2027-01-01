@@ -61,6 +61,7 @@ function parseBookRow(row: any): Book {
 
 export default function LibraryScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
@@ -276,7 +277,7 @@ export default function LibraryScreen() {
       {hasTabs && (
         <View
           className="flex-row mt-3 mb-1 rounded-lg bg-muted p-0.5"
-          style={{ marginHorizontal: side }}
+          style={{ marginHorizontal: rowSide }}
         >
           <Pressable
             onPress={() => setTab("books")}
@@ -304,7 +305,7 @@ export default function LibraryScreen() {
       )}
 
       {tab === "books" && (
-        <View className="flex-row gap-2 py-3" style={{ paddingHorizontal: side }}>
+        <View className="flex-row gap-2 py-3" style={{ paddingHorizontal: rowSide }}>
           <Button
             label="Aozora"
             variant="outline"

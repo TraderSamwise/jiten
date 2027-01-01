@@ -22,7 +22,7 @@ export function GameOverScreen({
   onPlayAgain,
   onReturn,
 }: GameOverScreenProps) {
-  const side = useSidePadding("form", 24);
+  const side = useSidePadding("form", "px-6");
   const durationMs = Math.max(0, endedAt - state.startedAt);
   const durationSeconds = Math.round(durationMs / 1000);
   const minutes = Math.floor(durationSeconds / 60);

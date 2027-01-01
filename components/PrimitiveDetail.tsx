@@ -34,7 +34,7 @@ const byHeisigThenFrequency = (frames: Frames) => (a: KanjiCharacter, b: KanjiCh
 };
 
 export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
-  const side = useSidePadding("list");
+  const side = useSidePadding("list", "px-4");
   const { dictDb, course, isReady } = useDatabase();
   const tabRouter = useTabRouter();
   const [primitive, setPrimitive] = useState<Primitive | null>(null);

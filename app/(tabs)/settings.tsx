@@ -126,7 +126,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 }
 
 export default function SettingsScreen() {
-  const side = useSidePadding("page");
+  const side = useSidePadding("page", "px-4");
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);

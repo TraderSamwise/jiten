@@ -374,7 +374,7 @@ function GlowOverlay() {
 // ─── Main Screen ───
 
 function TypingGameScreen() {
-  const side = useSidePadding("form", 24);
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   // The built-in lists have the same id for everyone, and a game is one account's.
   const { userId } = useAuth();

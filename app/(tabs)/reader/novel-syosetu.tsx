@@ -17,6 +17,7 @@ import { useSidePadding } from "@/lib/use-container-width";
 
 export default function NovelSyosetuScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { ncode, title, writer } = useTextParams<{
     ncode: string;
     title: string;
@@ -162,7 +163,7 @@ export default function NovelSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="py-3" style={{ paddingHorizontal: side }}>
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Text className="text-lg font-bold" numberOfLines={2}>
           {title}
         </Text>

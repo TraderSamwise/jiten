@@ -28,6 +28,7 @@ let cached: Found | null = null;
 
 export default function BrowseSyosetuScreen() {
   const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const params = useTextParams<{ q?: string }>();
   const initialQ = params.q ?? "";
@@ -109,7 +110,7 @@ export default function BrowseSyosetuScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="py-3" style={{ paddingHorizontal: side }}>
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search novels..."
           accessibilityLabel="Search novels"

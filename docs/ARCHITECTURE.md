@@ -659,11 +659,11 @@ The website is at most 960 wide, the app on an iPad as wide as the window. From 
 
 - **500:** dialogs, signing in, and the pages before and after a game
 - **700:** settings and statistics
-- **800:** words, kanji, search results, lists, the library and the steps of a course
+- **800:** words, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
 
-Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()` and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+Below 744, on phones and in most parts of a split screen, nothing is limited. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, or one sticks out of its box. It does not open what needs an account, a course or the network. It says at its top how to run it.
+No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, or one sticks out of its box. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
 
 ## Classes on components from packages
 
