@@ -914,6 +914,7 @@ export async function sync(
           .map(({ id }) => id),
       ],
       hasNews: (await getSyncMeta(localDb, COMPARED_VERSION_KEY)) !== String(version),
+      isUnsent: lastPushedAt <= EPOCH,
       versionThere: (id) => run.known.get(nameOf(books, id)),
       pull: (ids) => pullRows(run, books, ids),
     });

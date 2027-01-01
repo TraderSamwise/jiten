@@ -821,6 +821,27 @@ describe("a letter size", () => {
     expect(await syncOnceSettled(phone, tablet)).toEqual({ books: 0, versions: 0 });
   });
 
+  it("chosen elsewhere stays if this device had read on, and its upload to a new cloud broke off", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 40);
+    server = createSyncServer();
+    expect(await syncOn(phone, cutOff())).toMatchObject({ ok: false });
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 5, size: 40 }, phone, tablet);
+  });
+
+  it("of a backup stays after an upload to a cloud that was empty", async () => {
+    server = createSyncServer();
+    await syncAll(phone);
+    await choose(tablet, 40);
+    pass();
+    const { tables } = await attemptBackup(tablet);
+    await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    await syncAll(phone, tablet);
+    await expectAll({ place: 0, size: 40 }, phone, tablet);
+  });
+
   it("survives a cloud that lost its notes too", async () => {
     const older = server.prepare("SELECT * FROM books").get() as Record<string, unknown>;
     const notes = server.prepare("SELECT * FROM sync_meta").all() as { key: string }[];

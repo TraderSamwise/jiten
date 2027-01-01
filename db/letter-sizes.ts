@@ -112,6 +112,8 @@ interface Settling {
   toSend: string[];
   /** Whether another device may have sent something that this one has not seen. */
   hasNews: boolean;
+  /** Whether no sync has got through yet, or none since the cloud was lost. */
+  isUnsent: boolean;
   /** The version that the cloud is known to have of a book. An answer with an older one is late. */
   versionThere: (id: string) => string | undefined;
   /** Takes books from the cloud. */
@@ -125,7 +127,7 @@ interface Settling {
 export async function settleLetterSizes(
   db: WrappedUserDb,
   turso: Client,
-  { toSend, hasNews, versionThere, pull }: Settling,
+  { toSend, hasNews, isUnsent, versionThere, pull }: Settling,
 ): Promise<Map<string, string>> {
   // A device without room still sends what it has, and settles this once there is some.
   const ifRoom = async (change: () => Promise<unknown>): Promise<boolean> => {
@@ -150,20 +152,17 @@ export async function settleLetterSizes(
   const sent = new Set(toSend);
   const unsure = await readUnsure(db);
   const mayDiffer = ({ id, chosenAt }: SizedBook) =>
-    isFirst(id) || unsure.has(id) || (hasNews && (chosenAt || sent.has(id)));
+    isFirst(id) || isUnsent || unsure.has(id) || (hasNews && (chosenAt || sent.has(id)));
   const asked =
-    noted !== "1" || hasNews || unsure.size > 0 ? (await readBooks(db)).filter(mayDiffer) : [];
+    noted !== "1" || isUnsent || hasNews || unsure.size > 0
+      ? (await readBooks(db)).filter(mayDiffer)
+      : [];
   for (let i = 0; i < asked.length; i += PAGE_SIZE) {
     const books = new Map(asked.slice(i, i + PAGE_SIZE).map((book) => [book.id, book]));
     const { rows } = await turso.execute({
       sql: `SELECT id, font_size, updated_at FROM books WHERE id IN (${placeholdersFor([...books])})`,
       args: [...books.keys()],
     });
-    const there = new Set(rows.map((row) => String(row.id)));
-    // Another device can be the first to send it, with another size under the same date.
-    for (const { id, updatedAt, chosenAt } of books.values())
-      if (isFirst(id) && !there.has(id) && !chosenAt && !unsure.has(id))
-        isNoted = (await ifRoom(() => setSyncMeta(db, SIZE_UNSURE_KEY + id, updatedAt))) && isNoted;
     const newer: string[] = [];
     const sure = new Set<string>();
     for (const row of rows) {
@@ -187,7 +186,9 @@ export async function settleLetterSizes(
             [theirSize, id, size],
           ),
         );
-      else if (unsure.has(id)) {
+      // A try before this one may have asked a cloud that had no such book yet. Another device has
+      // sent it since, with another size under the same date.
+      else if (isUnsent || unsure.has(id)) {
         // Not if another window has taken a later one meanwhile.
         const take = `UPDATE books SET font_size = ?
           WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE}`;
