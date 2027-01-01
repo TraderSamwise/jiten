@@ -49,6 +49,19 @@ describe("webPageFileToText", () => {
     ["<ruby><p>駅</p><rt>えき</rt></ruby>の戸", "｜駅《えき》の戸"],
     ["<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>の駅", "｜東《とう》｜京《きょう》の駅"],
     ["<ruby>駅<rp>(</rp><rt>えき</rt><rp>)</rp></ruby>の戸", "｜駅《えき》の戸"],
+    ["<p>朝、<ruby>駅<rt>えき<br>の戸<br>が開く。</p>", "朝、｜駅《えき》\nの戸\nが開く。"],
+    ["<ruby>駅<rp><b>（</b></rp><rt>えき</rt><rp><b>）</b></rp></ruby>の戸", "｜駅《えき》の戸"],
+    ["<ruby>駅<rp>(<rt>えき<rp>)</rp></ruby>の戸", "｜駅《えき》の戸"],
+    ["<ruby>駅<rt>えき<rp>)の戸が開く。", "｜駅《えき》)の戸が開く。"],
+    ["<ruby>\n東\n京\n<rt>とうきょう</rt></ruby>の駅", "｜東京《とうきょう》の駅"],
+    [
+      '<ruby><rb><img class="gaiji" alt="※(「虫＋車」、第3水準1-91-55)"></rb><rp>（</rp><rt>おけら</rt><rp>）</rp></ruby>が鳴く',
+      "｜※［＃「虫＋車」、第3水準1-91-55］《おけら》が鳴く",
+    ],
+    ["<ruby><rt>えき</rt></ruby>の戸", "えきの戸"],
+    ["<ruby>山<br></rt>駅<rt>えき</rt></ruby>の戸", "山\n駅えきの戸"],
+    ["<ruby>朝<br>駅<rt>えき</rt></ruby>の戸", "朝\n駅えきの戸"],
+    ["<ruby>駅<rp>の戸が開く。</rp><rt>えき</rt></ruby>", "｜駅の戸が開く。《えき》"],
     ["<ruby>駅<rt>えき</p><p>戸が開く。", "｜駅《えき》\n\n戸が開く。"],
     ["<ruby>駅<rtc>station</rtc></ruby>の戸", "駅stationの戸"],
     [
@@ -75,6 +88,7 @@ describe("webPageFileToText", () => {
     "<",
     "<script> ",
     "<ruby>",
+    "<ruby>駅<rtc>え</rtc></ruby>",
     "<rt>",
     "<rp>",
     "&",
@@ -96,6 +110,9 @@ describe("webPageFileToText", () => {
   it.each([
     ["an end that is missing", "<ruby>駅<rt>えき</rt>", ""],
     ["its end at the end of the page", "<ruby>駅<rt>えき</rt>", "</ruby>"],
+    ["a bracket and no end", "<ruby>駅<rt>えき<rp>)</rp>", ""],
+    ["another word and no end", "<ruby>駅<rt>えき<rb>の", ""],
+    ["no end at all", "<ruby>駅<rt>えき", ""],
     ["only another kind of reading", "<ruby>駅<rtc>えき</rtc>", "</ruby>"],
   ])("is quick with much text behind a reading with %s", (_what, before, after) => {
     const start = performance.now();
