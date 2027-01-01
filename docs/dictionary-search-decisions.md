@@ -502,6 +502,11 @@ home" took 1.1 s before and after, as the phrase with "go" was looked for alread
 - **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
 - **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
   倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
+- **Adjectives in -ed and -ing** that are a later meaning of a word, place before and after: "needed" 必要 (1, 6),
+  "crowded" 賑やか (1, 10), "delighted" 嬉しい (1, 8), "entertaining" 面白い (1, 12), "hated" 嫌い (1, 3).
+  "interested" begins with 暑い and has 興味 seventh, as a noun without する is none for the form of a verb. So it is
+  with the nouns for "mistaken", "lying", "lied", "surprising" and "wounded".
+- **Two more:** "shoes" has 靴 fifth, before second, and "lay" 敷く third, before first.
 
 ### Not mended
 
@@ -519,3 +524,92 @@ home" took 1.1 s before and after, as the phrase with "go" was looked for alread
   but of the past and -ing forms of verbs 11 fewer.
 - **"more" as a form of "many" and "much",** without looking whether it is a meaning itself: もっと fell from
   second to eleventh.
+
+## A text with no entry of its own shows its first word (2027-01-01)
+
+A search took the text only as a whole. So 東京に行く and たべてください found nothing, and 猫が found nothing
+but the proverb 猫が顔を洗うと雨が降る.
+
+`findFirstWord()` in `db/search.ts` asks the reader for the word the text begins with, by `autoLookupWithOffset()` at
+its first character, with the 20 characters that the reader sends. So the search cuts no word and undoes no
+ending by itself. The entries of that word come first, and the page says so: "No entry for the whole text.
+Results for 東京:". A screen reader is told the same before the number of results.
+
+A list that has an entry for the text never changes. Otherwise it is not known if the text is complete, still
+being typed or misspelled, so it depends on what was found for the whole text:
+
+- **Nothing, and the text has kanji:** the first word.
+- **Nothing, and the text is in kana alone:** the first word if it has two letters or more and a particle,
+  ください or a punctuation mark comes behind it.
+- **Only longer entries, and the text has kanji:** the first word if no more than a particle or です is left, as
+  in 猫が, with 猫 before the proverb. But not if one of the entries is a verb, an adjective or a noun with する that
+  goes on in kana: 動か is the beginning of 動かす, and not 動 and a particle.
+- **Only longer entries, in kana alone:** no first word.
+
+If the reader reads the whole text as one word, as 行きはじめる for 行き始める, its entries are shown without
+that line. With the small dictionary the page also says that only common words are there, as it does below
+"No results found": 鰯雲 is not in it, and then shows 鰯.
+
+### Results
+
+Right word first, and within the first five, in %, with `yarn sweep:search`, which gives the same figures with
+dictionaries 23 and 33:
+
+| Queries                          |   n | Before     | After        |
+| -------------------------------- | --: | ---------- | ------------ |
+| Inflected, as it is pasted       |  30 | 76.7, 76.7 | 100.0, 100.0 |
+| A word with what follows it      |  11 | 18.2, 18.2 | 100.0, 100.0 |
+| A sentence, its first word       |   6 | 0.0, 0.0   | 100.0, 100.0 |
+| Full width, half width and signs |  12 | 58.3, 75.0 | 75.0, 91.7   |
+| Slips in Japanese                |  18 | 16.7, 27.8 | 16.7, 27.8   |
+
+No other query changes, in English, romaji or Japanese.
+
+These queries are few and picked by hand, so the rule was also run on words drawn from dictionary 33:
+
+| Text                                         |     n | Shows a first word |
+| -------------------------------------------- | ----: | -----------------: |
+| Each beginning of common words, in kana      | 1,931 |                  0 |
+| The same in kanji                            |   698 |                  3 |
+| Each beginning of rare words, in kana        | 3,233 |                  0 |
+| The same in kanji                            | 1,424 |                 32 |
+| A word of N5 to N3 in kanji, with a particle |   503 |                495 |
+| The same, with the rest of a sentence        |   503 |                499 |
+| A word of N5 to N3 in kana, with a particle  |   600 |                462 |
+| The same, with the rest of a sentence        |   600 |                594 |
+
+The 35 beginnings are a word and a particle themselves, such as 背が of 背が高い, and their list goes on with the
+longer entries. Of the 2,050 in the last four rows that show a word 79 begin with another entry than the word
+drawn, mostly one that is written or read the same: しんちょう 慎重 and not 身長.
+
+Typing the 2,169 beginnings of words with a level that have kanji and end in kana was counted by itself. 168
+show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
+looking for a verb or adjective that goes on in kana it was 262 and 21.
+
+### Time
+
+Only a text without an entry of its own takes longer, by the one lookup: on a busy desktop 5 to 100 ms, and up
+to 190 for a whole sentence. Nothing was measured on a phone.
+
+### Not mended
+
+- **A sentence shows its first word alone.** 私は毎日日本語を勉強します gives 私.
+- **Names.** 田中さんは学生です finds nothing, as the names are searched in their own mode.
+- **A list number before the text,** as in "1. 猫が好き".
+- **A particle that is also okurigana:** 手が shows only 手がかり, 手がける and the like, 花は only 花恥ずかしい and a
+  proverb. Of 28,670 texts of a word of N5 to N3 and a particle 94 lose the word by it, among them 目が, 人が and 雨も.
+- **The form of a verb or adjective that is still being typed:** 動か shows 動かす and 動かない shows 動く, but 動かな
+  in between shows 動 with the line, as no entry begins like that. So it is with 行かなか and 高かっ, and 分から has 分
+  before 分からず屋. Of 1,379 such beginnings of forms 547 do not have the word meant within five. For 542 of them
+  nothing was found before. Taking only what may come behind a word in kana would leave 201 of them, but lose
+  書いてしまった, 買ってきた and 食べてみたい.
+- **Kana with longer entries:** ゆびが and バスの show only what begins like that.
+- **Spaces within a word.** 食 べ る shows 食.
+- **いってみたい** and the like in kana, as みたい is none of what may come behind a word there.
+
+### Tried and rejected
+
+- **The first word wherever only longer entries are found.** While a word is typed they are what is looked for: of
+  the beginnings of words in a sample 88 would have begun with another word, such as 待 before 待ち暮らす.
+- **The first word of any text in kana that finds nothing.** Most are misspelled words, and the cut is then
+  wrong: せんせえ would show 千. Of some 330 slips in words of N5 to N3 322 began with a wrong word, with the rule 26.
