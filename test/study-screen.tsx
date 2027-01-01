@@ -439,6 +439,13 @@ export async function openScreen(Screen: React.ComponentType) {
   lookedAt = Date.now();
 }
 
+/** The full dictionary takes the place of the small one. */
+export async function swapDictionary() {
+  h.dictDb = {};
+  redraw();
+  await settle();
+}
+
 /** Another window takes the dictionary, or hands it back. */
 export async function holdDictionary(held: boolean) {
   h.dictDb = held ? {} : null;

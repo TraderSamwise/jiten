@@ -1297,6 +1297,8 @@ function StudyScreen() {
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
+  /** Whether a card is on the page, and not a word of why there is none. */
+  const isAsking = sessionPhase === "studying" && !loading && !loadFailure;
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1447,8 +1449,7 @@ function StudyScreen() {
   const gestureStartX = useSharedValue(0);
 
   // Voice recognition: enabled when voice mode is on, card is pending, not browsing history
-  const voiceEnabled =
-    !!list?.voiceMode && !revealed && !isBrowsingHistory && sessionPhase === "studying" && !loading;
+  const voiceEnabled = !!list?.voiceMode && !revealed && !isBrowsingHistory && isAsking;
 
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
@@ -1599,8 +1600,7 @@ function StudyScreen() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function handleKeyDown(e: KeyboardEvent) {
-      const isInView =
-        navigation.isFocused() && sessionPhase === "studying" && !loading && !navigating;
+      const isInView = navigation.isFocused() && isAsking && !navigating;
       const isTurned = cardsRef.current[cursor]?.flipped ?? false;
       if (!isStudyKey(e, { isInView, isTurned })) return;
 
@@ -1647,8 +1647,10 @@ function StudyScreen() {
   // Fetch list from DB if not in store (e.g. direct navigation, hot-reload)
   useEffect(() => {
     if (storeList || !userDb || !listId) return;
+    let isCurrent = true;
     readList(userDb, listId)
       .then((parsed) => {
+        if (!isCurrent) return;
         if (parsed) {
           setLocalList(parsed);
           // Don't pollute the lists index with ephemeral _smart_/_marked_ lists,
@@ -1666,11 +1668,15 @@ function StudyScreen() {
         }
       })
       .catch((err) => {
+        if (!isCurrent) return;
         console.error("could not read the list:", err);
         const message = describeLoadFailure(err);
         setLoadFailure(message);
         if (message) setLoading(false);
       });
+    return () => {
+      isCurrent = false;
+    };
   }, [userDb, listId, storeList, listReads]);
 
   // Start with today's marks for this list
@@ -1723,7 +1729,7 @@ function StudyScreen() {
     unresolvableIdsRef.current.clear();
     // Their count stays until a load says it anew, or they would seem to have been studied.
     haveWordsComeRef.current = hadLacking;
-    if (isLoadingQueueRef.current) loadQueue();
+    if (isLoadingQueueRef.current || loadFailure) loadQueue();
     else goOnWithNewWords();
   }, [dictDb]);
   useEffect(goOnWithNewWords, [sessionPhase]);

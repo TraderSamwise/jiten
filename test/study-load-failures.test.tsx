@@ -2,10 +2,12 @@
 
 /** What the pages of the flashcards say when their cards cannot be read or a session not begun. */
 import React from "react";
+import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   comeBack,
   has,
+  holdUserDb,
   leaveStudy,
   LIST,
   openBench,
@@ -15,7 +17,9 @@ import {
   shown,
   storedList,
   studyList,
+  swapDictionary,
   useStudyClock,
+  wait,
   type StudyBench,
 } from "./study-screen";
 import * as search from "@/db/search";
@@ -58,7 +62,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
   });
 
   it("shows no card that the new mode cannot rate if its own cannot be loaded", async () => {
-    await openBench({ mode, words: 3 });
+    const bench = await openBench({ mode, words: 3 });
     await openStudy();
     const failure = failDictionary();
     await press("Settings");
@@ -67,10 +71,37 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await press("Save");
     expect(has("The list could not be loaded: disk I/O error")).toBe(true);
     expect(hasRating()).toBe(false);
+    for (const key of ["1", "2", "3", " "]) {
+      fireEvent.keyDown(document.body, { key });
+      await wait(400);
+    }
+    expect(await bench.db.getAllAsync("SELECT * FROM practice_events")).toEqual([]);
     failure.mockRestore();
     await press("Try again");
     expect(shown()).toBe(1);
     expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("begins by itself as another dictionary comes", async () => {
+    await openBench({ mode, words: 3 });
+    const failure = failDictionary();
+    await openStudy();
+    expect(has(/could not be loaded/)).toBe(true);
+    failure.mockRestore();
+    await swapDictionary();
+    expect(has(/could not be loaded/)).toBe(false);
+    expect(shown()).toBe(1);
+  });
+
+  it("keeps waiting for cards that are on their way", async () => {
+    const bench = await openBench({ mode, words: 3 });
+    bench.failReads((sql) => /list_entries|srs_cards/.test(sql), new Error("Null connection"));
+    await openStudy();
+    expect([has("Loading study session..."), hasRating()]).toEqual([true, false]);
+    bench.failReads(null);
+    await holdUserDb(false);
+    await holdUserDb(true);
+    expect(shown()).toBe(1);
   });
 });
 
@@ -113,6 +144,10 @@ describe("a list that is not known yet", () => {
     bench.failReads(() => true, new Error("Null connection"));
     await openStudy();
     expect(has("Loading study session...")).toBe(true);
+    bench.failReads(null);
+    await holdUserDb(false);
+    await holdUserDb(true);
+    expect(shown()).toBe(1);
   });
 
   it("is named missing only if it is", async () => {
