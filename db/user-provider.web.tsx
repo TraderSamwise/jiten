@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
 import { UserDbContext } from "./user-db-context";
-import { isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
+import { indexDroppedBy, isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
 import { migrateLegacyMnemonics } from "./mnemonic-migration";
@@ -203,18 +203,21 @@ async function openUserDb(): Promise<OpenUserDb> {
   }
 }
 
-/** Those that could not be made before, as of a full disk or a damaged text. */
-async function makeMissingIndexes(db: SQLite.SQLiteDatabase, steps: string[]) {
+const warnOfIndex = (sql: string, err: unknown) =>
+  console.warn("[UserDB Web] Opened, but this failed:", sql.slice(0, 60), String(err));
+
+/** Those that could not be made or dropped before, as of a full disk or a damaged text. */
+async function catchUpOnIndexes(db: SQLite.SQLiteDatabase, steps: string[]) {
   const made = new Set(
     (
       await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'")
     ).map(({ name }) => name),
   );
   for (const sql of steps) {
-    if (!isForSpeed(sql) || made.has(partAddedBy(sql)!)) continue;
-    await db
-      .execAsync(sql)
-      .catch((err) => console.warn("[UserDB Web] Opened without an index:", String(err)));
+    const dropped = indexDroppedBy(sql);
+    const isDone = dropped ? !made.has(dropped) : made.has(partAddedBy(sql)!);
+    if (!isForSpeed(sql) || isDone) continue;
+    await db.execAsync(sql).catch((err) => warnOfIndex(sql, err));
   }
 }
 
@@ -238,7 +241,7 @@ async function migrateUserDb(
     try {
       await db.execAsync(sql);
     } catch (err) {
-      if (isForSpeed(sql)) console.warn("[UserDB Web] Opened without an index:", String(err));
+      if (isForSpeed(sql)) warnOfIndex(sql, err);
       else if (!String(err).includes("duplicate column")) throw err;
     }
   }
@@ -248,7 +251,7 @@ async function migrateUserDb(
       if (!pending.every(isForSpeed)) throw err;
     });
   }
-  await makeMissingIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
+  await catchUpOnIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
 
   const { wrapped, close } = accountHandle(db, handedOver);
 
