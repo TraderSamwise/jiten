@@ -10,7 +10,13 @@ import {
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
 import { beginDrag, dragTo, reportDragged } from "./drag";
-import { getSelectedText, placeOfChar, resolveCaretAt, resolveCharacterAt } from "./text";
+import {
+  getSelectedText,
+  isOnJapaneseBefore,
+  placeOfChar,
+  resolveCaretAt,
+  resolveCharacterAt,
+} from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -340,6 +346,12 @@ describe("a selection beside a word with a reading", () => {
     expect(select([1, 0.8], [3, 0.8], { before: "た。" })).toBe("杏子");
     expect(select([1, 0.8], [0, 0.2], { before: "た。" })).toBe("た。");
     expect(select([1, 1.8], [0, 0.2], { before: "た。</p><p>" })).toBe("");
+  });
+
+  it.each(["か\u309a", "ﾊﾟ", "葛\u{e0100}"])("begins on a character with a mark: %s", (marked) => {
+    const { x, y } = show(`<p>${marked}${RUBY}</p>`)(0, 0.8);
+    const node = document.querySelector("p")!.firstChild!;
+    expect(isOnJapaneseBefore({ node, offset: marked.length }, x, y)).toBe(true);
   });
 
   it("has the word if it is made backwards from its last character", () => {
