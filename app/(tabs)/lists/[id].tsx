@@ -332,7 +332,11 @@ function ListDetailScreen() {
     let isCurrent = true;
     countMissing(dictDb, allRowsRef.current)
       .then((count) => isCurrent && setMissingCount(count))
-      .catch((err) => console.warn("[ListDetail] could not count the missing words:", err));
+      .catch((err) => {
+        console.warn("[ListDetail] could not count the missing words:", err);
+        // The number before this can be of other words.
+        if (isCurrent) setMissingCount(0);
+      });
     return () => {
       isCurrent = false;
     };
@@ -895,7 +899,7 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : missingCount > 0
+                  : totalCount > 0
                     ? ""
                     : "This list is empty.\nSearch for words and add them here."}
               </Text>
