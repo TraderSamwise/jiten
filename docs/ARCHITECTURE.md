@@ -2260,7 +2260,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
-**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists). The page of each JLPT list says so in a line, as the level on the page of a word can then differ from the list it is in.
 
 #### Word origins
 
