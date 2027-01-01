@@ -777,7 +777,7 @@ export default function LearnNodeScreen() {
   return (
     <CustomHeaderScreen>
       {headerWith(
-        <Text className="text-xs text-muted-foreground">
+        <Text className="shrink text-right text-xs text-muted-foreground">
           Lesson {ref.unit} · {nodeName(spanOf(unitFrames), ref.node)}
           {total > 0 ? ` · ${Math.min(answered + 1, total)} of ${total}` : ""}
         </Text>,
