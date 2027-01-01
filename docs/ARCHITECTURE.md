@@ -454,6 +454,17 @@ For the same reason opening a book does not date its row: a tab that the browser
 
 A text that is all on the page it opens at is the exception, as finishing it takes no page turn: that is dated, so that the other devices hear of it. If a smaller screen had a later place in it, that place goes back to the start.
 
+#### The letter size (`db/letter-sizes.ts`)
+
+The size is in the row of the book, and there the newest row wins with all that it has. So a size chosen on a device that had not synced for a while used to take the place back to where that device had last seen it. Now a new size does not date the row. `saveLetterSize()` notes it in `sync_meta` (`letter_size:<id>`), and the next sync puts it on top of the newest version of the book, 1 ms later. `db/letter-sizes.test.ts` and `test/book-place-and-letter-size.test.tsx` cover what follows.
+
+- **The place goes by when it was read.** A pull brings the newer place and leaves a size that is still noted. The note goes once the cloud has taken the row, so an upload that breaks off is made up for, on top of what came meanwhile.
+- **The size stays when somebody reads on.** A device that read without having heard of the size takes it from the cloud before it sends the place. That is one request more, and only if another device has sent something since. Not if the cloud was lost, as an older copy has an older size.
+- **If two devices choose one**, the one that syncs last has it.
+- **It counts as unsent** for an account switch and a hard sync (`hasUnsentChanges()`, `hasChangedSince()`). That of a book that is only previewed stays on the device until the book is saved.
+- **Older builds** still date the row. Those from before the compare, up to Build 25, hear of a size only with the next place, as the row is older than their last sync, and until then their next page sends the size they know. A size that was chosen on an older build and not sent before the update gives way to the cloud's if another device has changed the book.
+- **Not covered:** saving a book to the library or taking it out dates the row too, and sends the place that the device has.
+
 ### Reader settings (`stores/settings.ts`)
 
 Persisted via Jotai atoms → AsyncStorage:
@@ -461,7 +472,7 @@ Persisted via Jotai atoms → AsyncStorage:
 - **Furigana levels**: `readerFuriganaLevelsAtom` — toggles for N5, N4, N3, N2, N1, nonJouyou, all
 - **Page animations**: `readerPageAnimationsAtom` — boolean for page turn transitions
 
-Font size is per-book (stored in `books` table). Furigana levels and page animations are global.
+Font size is per-book (stored in `books` table, see [The letter size](#the-letter-size-dbletter-sizests)). Furigana levels and page animations are global.
 
 ### Book discovery
 

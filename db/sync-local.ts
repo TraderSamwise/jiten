@@ -15,6 +15,8 @@ export const ROWS_OF = "built_in_lists_of";
  * can have got there. Another one there is from a device that did not know of what was done here.
  */
 export const KNOWN_VERSIONS = "built_in_known:";
+/** `sync_meta` key for a book whose letter size was chosen here, and when, until the cloud has it. */
+export const LETTER_SIZE_KEY = "letter_size:";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";

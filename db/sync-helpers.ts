@@ -39,6 +39,9 @@ const EPHEMERAL_LIST_ID_FILTER =
 export const REMOVED_BOOK_KEY = "removed_book:";
 export const REMOVED_BOOK = `('${REMOVED_BOOK_KEY}' || id) IN (SELECT key FROM sync_meta)`;
 
+/** What is sent of `books`: not one that was only previewed. */
+export const SENT_BOOK = `(saved = 1 OR ${REMOVED_BOOK})`;
+
 /** A removal the cloud has not heard of yet. Dropping the row would lose it. */
 export const UNSENT_REMOVAL = `(${REMOVED_BOOK} AND updated_at >
   COALESCE((SELECT value FROM sync_meta WHERE key = 'last_pushed_at'), ''))`;
@@ -69,7 +72,7 @@ export const MUTABLE_TABLES = [
     name: "books",
     pk: "id",
     timestampCol: "updated_at",
-    pushFilter: `(saved = 1 OR ${REMOVED_BOOK})`,
+    pushFilter: SENT_BOOK,
     excludeCols: ["html_content", "raw_content"],
     // Synced once (push if remote missing, pull if local missing) — not on every delta cycle.
     // An unsaved book with no text came from the cloud, and is listed as recent.
