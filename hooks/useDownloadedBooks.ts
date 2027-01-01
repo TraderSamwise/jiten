@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
-import { fetchText } from "@/db/sync-engine";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync } from "@/db/sync-provider";
 import { useUserDb } from "@/db/user-provider";
 import { startsEdit } from "@/db/web-lock";
@@ -17,8 +17,6 @@ import {
   type LibraryCopy,
   type SiteBook,
 } from "@/lib/saved-books";
-
-const BOOK_TEXT = { name: "books", pk: "id", col: "raw_content" };
 
 export interface RemoteBook extends Omit<DownloadedBook, "source" | "rawContent"> {
   download: () => Promise<string>;
@@ -72,9 +70,9 @@ export function useDownloadedBooks(source: DownloadSource) {
       if (!userDb) throw new Error("The library is not open.");
       setDownloading((prev) => new Set(prev).add(book.sourceId));
       try {
-        const textOf = (id: string) => fetchText(tursoClient!, BOOK_TEXT, id);
         const copy =
-          (tursoClient && (await addFromCloud(userDb, source, book, saved, textOf))) ||
+          (tursoClient &&
+            (await addFromCloud(userDb, source, book, saved, bookTextsOf(tursoClient)))) ||
           (await addDownloaded(userDb, { ...book, source, rawContent: await download() }, saved));
         triggerSync();
         return copy;

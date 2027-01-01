@@ -1,7 +1,8 @@
 /**
  * Opens the pages of the app at the sizes of an iPad and of a split screen, and fails if the texts
- * and fields of one are together wider than its column, or one sticks out of its box. The tests
- * cannot see that, as jsdom lays nothing out. Nothing is asked of a live service.
+ * and fields of one are together wider than its column, or one sticks out of its box, or if a
+ * button cannot be reached in a low window. The tests cannot see that, as jsdom lays nothing out.
+ * Nothing is asked of a live service.
  *
  *   EXPO_NO_DOTENV=1 EXPO_PUBLIC_DICT_MANIFEST_URL=http://localhost:8790/dict/dict-manifest.json \
  *     yarn expo export -p web --no-minify --output-dir /tmp/site
@@ -70,6 +71,13 @@ const PAGES = [
   ["connect game", `/lists/connect-game?listId=${LIST}`, 500],
   ["games", `/lists/${LIST}`, 500, button("Games"), "[role=dialog]"],
   ["bookmark", "/dictionary/word/1326980", 256, openNewList, "[role=dialog]"],
+];
+
+/** Pages that need some height, and what has to be in reach there in a window of 600 by 480. */
+const LOW_PAGES = [
+  ["study", `/lists/study?listId=${LIST}`, ["Close", "Study menu", "Fail", "Pass"]],
+  ["typing game", `/lists/typing-game?listId=${LIST}`, ["Close", "Start"]],
+  ["connect game", `/lists/connect-game?listId=${LIST}`, ["Close", "Timed", "Start"]],
 ];
 
 async function openNewList(page) {
@@ -150,6 +158,30 @@ await search.waitFor({ timeout: 120_000 });
 await open(`/lists/${LIST}`);
 await page.getByText(/^Study/).waitFor({ timeout: 120_000 });
 
+/**
+ * Whether a button can be brought into the window by the wheel, whole and with nothing over it.
+ * Playwright's own click would also move what neither a wheel nor a finger can.
+ */
+async function isInReach(label) {
+  const button = page.getByRole("button", { name: label, exact: true }).first();
+  await page.mouse.move(300, 240);
+  await page.mouse.wheel(0, -5000);
+  for (let turn = 0; turn < 10; turn++) {
+    await page.waitForTimeout(150);
+    const isSeen = await button.evaluate((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const isInside = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+      // Within its round corners.
+      const points = [left + 6, right - 6].flatMap((x) => [top + 6, bottom - 6].map((y) => [x, y]));
+      points.push([(left + right) / 2, (top + bottom) / 2]);
+      return isInside && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    });
+    if (isSeen) return true;
+    await page.mouse.wheel(0, 80);
+  }
+  return false;
+}
+
 const faults = [];
 for (const [name, address, most, act, within = "body"] of PAGES) {
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -171,7 +203,17 @@ for (const [name, address, most, act, within = "body"] of PAGES) {
     await page.screenshot({ path: path.join(values.pictures, `${name}-${width}x${height}.png`) });
   }
 }
+await page.setViewportSize({ width: 600, height: 480 });
+for (const [name, address, names] of LOW_PAGES) {
+  await open(address);
+  await page.waitForTimeout(3500);
+  for (const label of names)
+    if (!(await isInReach(label))) faults.push(`${name} at 600x480: ${label} is out of reach`);
+  if (values.pictures)
+    await page.screenshot({ path: path.join(values.pictures, `${name}-low.png`) });
+}
 await context.close();
 server.close();
-console.log(faults.join("\n") || `${PAGES.length} pages at ${SIZES.length} sizes: nothing wrong`);
+const walked = `${PAGES.length} pages at ${SIZES.length} sizes and ${LOW_PAGES.length} low ones`;
+console.log(faults.join("\n") || `${walked}: nothing wrong`);
 process.exitCode = faults.length ? 1 : 0;

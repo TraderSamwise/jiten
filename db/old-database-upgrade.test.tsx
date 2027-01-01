@@ -307,6 +307,52 @@ describe("a write the database cannot store", () => {
   );
 });
 
+describe("an index that cannot be made", () => {
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s, and is made later",
+    async (platform) => {
+      const file = oldUserDb(87, platform);
+      fill(file, 87, platform);
+      const refuse = (sql: string) => {
+        if (/idx_books_library/.test(sql)) throw new Error("database disk image is malformed");
+      };
+      const refusing = new Proxy(file, {
+        get(target, key) {
+          const value = Reflect.get(target, key, target);
+          if (key !== "exec" && key !== "prepare")
+            return typeof value === "function" ? value.bind(target) : value;
+          return (sql: string) => {
+            if (/^\s*CREATE/i.test(sql)) refuse(sql);
+            return value.call(target, sql);
+          };
+        },
+      });
+      for (let i = 0; i < 2; i++) expect(await launch(platform, refusing)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(false);
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+    },
+  );
+
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s without any room",
+    async (platform) => {
+      const step = USER_DB_MIGRATIONS.findIndex((sql) => sql.includes("idx_books_library"));
+      const file = oldUserDb(step, platform);
+      fill(file, step, platform);
+      // All else that a launch writes once was written by the release before.
+      await launch(platform, file);
+      file.exec("DROP INDEX idx_books_library");
+      file.pragma(`user_version = ${step}`);
+      for (let i = 0; i < 2; i++)
+        expect(await launch(platform, failingAt(file, 0, "full").file)).not.toBeNull();
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+    },
+  );
+});
+
 describe("a step that an earlier release skipped on native", () => {
   const upgraded = () => {
     const file = oldUserDb(USER_DB_MIGRATIONS.length);
