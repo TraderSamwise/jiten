@@ -17,6 +17,7 @@ import {
   placeholdersFor,
   setSyncMeta,
   shifted,
+  SIZE_UNSURE_KEY,
   SIZES_NOTED_KEY,
   writeForSure,
 } from "./sync-local";
@@ -74,6 +75,13 @@ export const hasNewSize = async (db: WrappedUserDb, at = ""): Promise<boolean> =
 export const booksSince = (db: WrappedUserDb, since: string): Promise<SizedBook[]> =>
   readBooks(db, "updated_at >= ?", [since]);
 
+async function readUnsure(db: WrappedUserDb): Promise<Set<string>> {
+  const rows = await db.getAllAsync<{ key: string }>(
+    `SELECT key FROM sync_meta WHERE key LIKE '${SIZE_UNSURE_KEY}%'`,
+  );
+  return new Set(rows.map(({ key }) => key.slice(SIZE_UNSURE_KEY.length)));
+}
+
 interface Settling {
   /** The books that this sync sends anyway. */
   toSend: string[];
@@ -113,10 +121,11 @@ export async function settleLetterSizes(
   const isFirst = !(await getSyncMeta(db, SIZES_NOTED_KEY));
   let isNoted = true;
   const sent = new Set(toSend);
+  const unsure = await readUnsure(db);
+  const mayDiffer = ({ id, chosenAt }: SizedBook) =>
+    isFirst || unsure.has(id) || (hasNews && (chosenAt || sent.has(id)));
   const asked =
-    isFirst || hasNews
-      ? (await readBooks(db)).filter(({ id, chosenAt }) => isFirst || chosenAt || sent.has(id))
-      : [];
+    isFirst || hasNews || unsure.size > 0 ? (await readBooks(db)).filter(mayDiffer) : [];
   for (let i = 0; i < asked.length; i += PAGE_SIZE) {
     const books = new Map(asked.slice(i, i + PAGE_SIZE).map((book) => [book.id, book]));
     const { rows } = await turso.execute({
@@ -124,11 +133,15 @@ export async function settleLetterSizes(
       args: [...books.keys()],
     });
     const newer: string[] = [];
+    const sure = new Set<string>();
     for (const row of rows) {
       const { id, size, updatedAt, chosenAt } = books.get(String(row.id))!;
       const [theirSize, theirs] = [Number(row.font_size), String(row.updated_at)];
+      const isLate = theirs < (versionThere(id) ?? "");
+      // What is chosen elsewhere from now on is dated after this, so its date tells.
+      if (unsure.has(id) && theirs >= updatedAt && !isLate) sure.add(id);
       if (theirs > updatedAt) newer.push(id);
-      else if (chosenAt || theirSize === size || theirs < (versionThere(id) ?? "")) continue;
+      else if (chosenAt || theirSize === size || isLate) continue;
       else if (isFirst)
         isNoted =
           (await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()))) &&
@@ -142,8 +155,14 @@ export async function settleLetterSizes(
             [theirSize, id],
           ),
         );
+      else if (unsure.has(id)) {
+        const take = `UPDATE books SET font_size = ? WHERE id = ? AND NOT ${HAS_NEW_SIZE}`;
+        if (!(await ifRoom(() => db.runAsync(take, [theirSize, id])))) sure.delete(id);
+      }
     }
-    if (newer.length > 0) await ifRoom(() => pull(newer));
+    if (newer.length > 0 && !(await ifRoom(() => pull(newer)))) continue;
+    const forget = "DELETE FROM sync_meta WHERE key = ?";
+    for (const id of sure) await ifRoom(() => db.runAsync(forget, [SIZE_UNSURE_KEY + id]));
   }
   if (isFirst && isNoted) await ifRoom(() => setSyncMeta(db, SIZES_NOTED_KEY, "1"));
 
@@ -160,16 +179,15 @@ export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<vo
   const sizes = sent.filter(({ chosenAt }) => chosenAt);
   if (sizes.length === 0) return;
   const books = await readBooks(db, "value IS NOT NULL");
-  const noted = new Map(books.map(({ id, chosenAt }) => [id, chosenAt]));
+  const noted = new Map(books.map((book) => [book.id, book]));
   for (const { key, at, chosenAt } of sizes) {
-    if (noted.get(key) !== chosenAt) continue;
-    // Where the book was dated since, by a later try or a download that left the size alone, what
-    // another device chose can have that very date, and a compare goes by it. So it is dated anew:
-    // then the next compare finds the book, and it takes the size that the cloud has.
-    const date = `UPDATE books SET updated_at = ${NEXT_VERSION} WHERE id = ? AND updated_at > ?`;
-    await db.runAsync(date, [key, at]);
+    const book = noted.get(key);
+    if (!book || book.chosenAt !== chosenAt) continue;
+    // By a later try, or a download that left the size alone. Noted first, as the app can be ended.
+    if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, "1");
     await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       ...[LETTER_SIZE_KEY + key, chosenAt!],
     ]);
+    noted.delete(key);
   }
 }
