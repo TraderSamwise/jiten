@@ -1260,16 +1260,17 @@ changes, that the texts have most and whose rows in `counter_readings` are right
 by hand (`THREE`), and with them 千軒 せんげん and 一万足 いちまんぞく. Each was read with 24 numbers up to 10,000.
 
 - **何 changes the sound behind it too**: 何本 is なん and ぼん, 何匹 なん and びき, 何軒 なん and げん. They were ほん, ひき and けん. 何羽 is なんわ. 何 and its counter stay two readings, and a tap on 本 has ほん.
-- **A tap answers the whole count**, 三軒 as 軒 with さんげん, where it had 三 or 軒 alone.
-- **No count:** 世界一足が速い, 安全第一頭に, 何足りないの, 三種目 しゅもく, and 二戸 to 九戸 in kanji, which are places, so 戸 stays こ behind them.
-- **A rare word gives way where the number is in digits**, ８頭 はっとう and ８巻 はっかん. In kanji it stays, 八頭 はちがしら, 八巻 はちまち, 六体 りくたい, 四足 しそく and 七種 ななくさ.
+- **A tap answers the whole count**, 三軒 as 軒 with さんげん, where it had 三 or 軒 alone. In 五六軒 it still has 軒.
+- **No count:** 世界一足が速い, 安全第一頭に, 再三足を運ぶ, 何足りないの, 二十足らず, あと５足りない, 二巻きする, 三種目 しゅもく, and 二戸 to 九戸 in kanji, most of them places, so 戸 stays こ behind them.
+- **A rare word gives way where the number is in digits**, ８頭 はっとう, ８巻 はっかん and ４足 よんそく. In kanji it stays, 八頭 はちがしら, 八巻 はちまち, 六体 りくたい, 四足 しそく and 七種 ななくさ.
 
-In 1,158 lines of Tatoeba and the books with such a count or 何 253 places change. Two are worse, both in Chinese verse, 二頭陀 and 一三〇社稷. Of 180 sentences that a reader wrote who had not seen the code 121
-were right before and 174 are, none lost.
+In 1,158 lines of Tatoeba and the books with such a count or 何 another reading stands in 253 places, and in about as many the two parts are one, as in 二軒. Three are worse: 二頭陀 and 一三〇社稷 in Chinese verse, and 七戸町, which was
+しち and is なな. Of 180 sentences that a reader wrote who had not seen the code 121 were right before and 174 are, none lost.
 
 **Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.
 
-**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん.
+**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん. A tap on 三足 lists さんそく first, as the dictionary does. A compound that is not common is cut behind the number,
+五頭蓋骨, 二首飾り and 三巻貝, and so is a name in 一 to 三 without its particle, 健一足が速い, as in 健一本.
 
 ### A lone kanji is the word it is the usual spelling of
 

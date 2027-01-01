@@ -35,6 +35,7 @@ import {
   isVoicedAsThree,
   counterOnPage,
   cutsNumberedWord,
+  beginsAnotherWord,
   countOf,
   endsInsideCount,
   endsInsideDivision,
@@ -1222,17 +1223,16 @@ export async function resolveFuriganaBatch(
       const listed = spellingsOfCount(surface).flatMap((word) => lookupMap.get(word) ?? []);
       const counted = countReadings.get(surface) ?? readingOnTheClock(surface);
       const asCounted = listed.flatMap((match) => (counted && match.readAs(counted)) || []);
-      // ８頭 is no 八頭 はちがしら, and ８巻 no はちまき.
+      // ８頭 is no 八頭 はちがしら, ８巻 no はちまち and ４足 no しそく.
       const isOnlyCount = !!count && isAlsoAWord(count.counter) && /[0-9０-９]/.test(surface);
-      const word =
-        asCounted[0] ??
-        listed.find(({ kanaForm }) => !isOnlyCount || kanaForm.endsWith(count.counterReading));
+      const word = asCounted[0] ?? (isOnlyCount ? undefined : listed[0]);
       // The dictionary has はちほん before はっぽん. But しちにん is as good as ななにん.
       const isPlain = !!count && !!word?.kanaForm.endsWith(count.counterReading);
       const changesSound =
         (isPlain && !!counted?.includes("っ")) ||
         (!!count && !!counted && isVoicedAsThree(counted, count.counter));
-      const isAsCounted = asCounted.length > 0 && (changesSound || CLOCK.test(surface));
+      const isAsCounted =
+        asCounted.length > 0 && (changesSound || isOnlyCount || CLOCK.test(surface));
       const reading = isAsCounted ? counted : (word?.kanaForm ?? counted);
       // 八代 is mostly やしろ, but nobody was seen with 五十人, いとひと.
       const sightings = (nameLookupMap.get(surface) ?? []).map(({ freq }) => freq ?? 0);
@@ -2567,6 +2567,7 @@ function standsBetween(
   const isNumber = [...surface].every(isOfNumber);
   if (!isNumber && (countAt(surface + behind, 0)?.end ?? 0) > surface.length) return false;
   if (!own) return true;
+  if (beginsAnotherWord(own.counter, behind)) return false;
   // The end of a number is read as it is alone, 六匹 in 五六匹, but it is ににん in 十一、二人 and 一二人.
   const isEnd = beginsInsideNumber(before, surface);
   const isOnlyAlone = own.counter === "人" && /^[一二]$/.test(own.number);
