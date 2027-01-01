@@ -15,7 +15,7 @@ import {
   type Piece,
   type TextFormat,
 } from "./book-notation";
-import { decodeHtmlEntities, escapeHtmlText, keepBookMarkup } from "./html-text";
+import { decodeHtmlEntities, keepBookMarkup } from "./html-text";
 import { isInsidePair } from "./japanese-text";
 
 export type BookFormat = TextFormat | "html";
@@ -159,11 +159,14 @@ export function shipsOwnRuby(source: string, rawContent: string): boolean {
 
 /**
  * The markup of a book with ruby of its own, with one character for a line break, as on a page. A
- * character that is written as its number can be two there, as 𠮷 is, and so is itself here.
+ * number there that stands for two, as of 𠮷, is written as them. Every other is the browser's to read.
  */
 export function storedMarkup(rawContent: string): string {
   return keepBookMarkup(rawContent)
-    .replace(/&#(?:x[\da-f]+|\d+);/gi, (number) => escapeHtmlText(decodeHtmlEntities(number)))
+    .replace(/&#(?:x[\da-f]+|\d+);/gi, (number) => {
+      const character = decodeHtmlEntities(number);
+      return character.codePointAt(0)! > 0xffff ? character : number;
+    })
     .replace(/\r\n?/g, "\n");
 }
 
