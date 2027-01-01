@@ -272,16 +272,19 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
-/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
-export function sizeOfRest(manifest: DictManifest): string | null {
+/**
+ * Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. Who only needs
+ * a newer dictionary has the other files.
+ */
+export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): string | null {
   const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
   // The website with packs fetches a recording as it is played.
   const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
-  const bytes =
-    (isFullFirst ? 0 : manifest.sizeBytes) +
+  const others =
     (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
     (manifest.strokes?.sizeBytes ?? 0) +
     (manifest.extended?.sizeBytes ?? 0);
+  const bytes = (isFullFirst ? 0 : manifest.sizeBytes) + (hasOtherFiles ? 0 : others);
   return bytes > 0 ? megabytes(bytes) : null;
 }
 

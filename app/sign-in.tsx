@@ -110,7 +110,7 @@ function SignInScreen() {
     }, "Failed to resend code");
 
   return (
-    <AuthPage title="Jiten">
+    <AuthPage title="Jiten" hasBack={step === "password"}>
       {step === "reset" ? (
         <ResetPassword
           email={email}

@@ -632,7 +632,10 @@ const MAX_LOOSE_LENGTH = 30;
 function fullSpellings(romaji: string): string[] {
   if (romaji.length < 3 || romaji.length > MAX_LOOSE_LENGTH) return [];
   const plain = romaji.replace(/m(?=[bmp])/g, "n");
+  // Every ん before a vowel for 全員一致, and one of them for 日本一, whose first n is a に.
   const spellings = new Set([plain, plain.replace(/n(?=[yaiueo])/g, "n'")]);
+  for (const { index } of plain.matchAll(/(?<=[aiueo])n(?=[yaiueo])/g))
+    spellings.add(`${plain.slice(0, index)}n'${plain.slice(index + 1)}`);
   for (let round = 0; round < 2; round++) {
     for (const spelling of [...spellings]) {
       for (const { 0: vowel, index } of spelling.matchAll(
@@ -1888,6 +1891,7 @@ const getSearchOnlySpelling = (db: SQLite.SQLiteDatabase, kanjiChar: string) =>
 export async function getWordsForKanjiAsync(
   db: SQLite.SQLiteDatabase,
   kanjiChar: string,
+  limit: number = 30,
 ): Promise<{ words: DictEntry[]; total: number; searchOnly: SearchOnlySpelling | null }> {
   // A word page does not show a search-only spelling, so none makes it a word of this kanji.
   const rows = await db.getAllAsync<{ entry_id: number; total: number }>(
@@ -1897,8 +1901,8 @@ export async function getWordsForKanjiAsync(
      WHERE k.text LIKE ? AND (k.tags IS NULL OR k.tags NOT LIKE '%"sK"%')
      GROUP BY k.entry_id
      ORDER BY e.priority + (e.common * 50) DESC
-     LIMIT 30`,
-    [`%${kanjiChar}%`],
+     LIMIT ?`,
+    [`%${kanjiChar}%`, limit],
   );
 
   const words = await getEntries(

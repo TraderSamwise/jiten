@@ -711,7 +711,9 @@ in English.
 - **With long vowels,** up to two of them: "okii" おおきい, "kyodai" きょうだい. That is enough for 1,689 of the 1,694
   words of N5 to N3 that have any.
 - **With n for m** before b, m and p, and with ん before y and vowels: "shimbun" しんぶん, "honya" ほんや,
-  "renai" れんあい.
+  "renai" れんあい. Of several n each is tried by itself too, as in "nihonichi" にほんいち, whose first is a に. That
+  finds 15 more of the common words with ん before a vowel, written in 290 ways, and changes no other query that it
+  touches: 56 English words, 23 phrases, 17 beginnings and 242 forms.
 - **"sho" at the end of a form** as しょう: "ikimasho" 行く.
 
 What works stays as it is, by these rules:
@@ -778,7 +780,8 @@ For 1,134 queries of the four lists the median is 1.0 ms before and after, and t
 ### Accepted losses
 
 - **A rare word behind a common one** that is read with a long vowel: "roka" is 廊下 before 濾過, "sansho" 参照 before
-  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page.
+  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page. So do 死に and 死ぬ,
+  which come behind 真意 for "shini".
 - **A loanword behind a common verb:** "deta" is 出る before データ, "nizu" 似る before ニーズ.
 - **A name that is also a form of a verb:** "matsushita" begins with 待つ, where companies of that name stood, and
   "nagase" with 流す.
@@ -822,7 +825,7 @@ the change. Before, it was 82.6% for the names in English, and within 1.3 points
 
 | Queries                                                         | Number | Before | After |
 | --------------------------------------------------------------- | ------ | ------ | ----- |
-| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.0% |
+| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.1% |
 | The same with long vowels written out, "satou"                  | 787    | 99.2%  | 99.1% |
 | The same in kana                                                | 788    | 100%   | 100%  |
 | The same in kanji                                               | 975    | 100%   | 100%  |
@@ -834,19 +837,26 @@ the change. Before, it was 82.6% for the names in English, and within 1.3 points
 
 Where several names fit a query, the commonest counts as right for people, and for places the one that is meant.
 The lists for all queries in kana and kanji are exactly the same as before. No list lost a name that it still has
-room for. The time is the same: 0.2 ms with full-text search, and 60 ms without where the names in kana do
-not fill the list, both in Node.
+room for. The time is the same for most queries, in Node 0.2 ms with
+full-text search, and 60 ms without where the names in kana do not fill the list. One or two letters that are no
+kana take longer, as so many names have them: "s" 94 to 115 ms with full-text search, and 93 to 161 ms without.
 
 ### Accepted losses
 
-"ohara" gives 大原 before 小原, "fukuo" 福王 before 福尾, and "yokichi" 洋吉 before 与吉: more people have the long
-one. The other is in the second place each time.
+A name whose vowel really is short comes after one with a long vowel that more people have: "ohara" gives 大原
+before 小原, "yuki" 結城 before 由貴, "toyama" 遠山 before 外山, and "yokichi" 洋吉 before 与吉. Most are in the second
+place then, and some further down: "kotaro" has 小太郎 in the sixth, "ichiro" 一路 in the fourth. Of the commonest
+names for 5,000 readings, 29 lost the first place with short vowels and 32 written in full, and none left the list,
+while the first place went from 89.9% to 97.5% with short vowels and from 99.1% to 98.5% in full.
 
 ### Not mended
 
 - **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
   place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
 - **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
+- **おお before another お:** "ooka" does not give 大岡 (おおおか). "ouchi" does give 大内.
+- **A translation that begins with "Ō",** typed with its macron: SQLite takes "ō" and "Ō" for two letters, so "Ōishi"
+  does not count as whole. "oishi" gives 大石.
 
 ### Tried and rejected
 
