@@ -53,6 +53,7 @@ import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
+import { countSimpleCards } from "@/db/simple-queue";
 import { countNewWordsToday } from "@/db/new-words";
 import { describeCount } from "@/lib/describe-count";
 import { JLPT_LIST_IDS } from "@/lib/seed-default-lists";
@@ -141,7 +142,7 @@ function ListDetailScreen() {
   const [reviewCount, setReviewCount] = useState(0);
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
-  /** Of an FSRS list: those a session asks today, and all there are. */
+  /** Of a list with a schedule: those the next session asks, and all there are. */
   const [newWords, setNewWords] = useState({ left: 0, unseen: 0 });
   const newCount = newWords.left;
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
@@ -318,6 +319,7 @@ function ListDetailScreen() {
     totalCount,
     list?.flashcardMode,
     list?.studyPosition,
+    list?.newPerSession,
     dayResetHour,
     recount,
     visits,
@@ -331,6 +333,11 @@ function ListDetailScreen() {
       const remaining = totalCount - (list.studyPosition ?? 0);
       setReviewCount(Math.max(0, remaining));
       setNewWords({ left: 0, unseen: 0 });
+    } else if (list.flashcardMode === "simple_srs") {
+      const { due, ...words } = await countSimpleCards(userDb, id, dayResetHour);
+      if (!isCurrent()) return;
+      setReviewCount(due);
+      setNewWords(words);
     } else {
       const due = await countDueCards(userDb, id, dayResetHour);
       const words = await countNewWordsToday(userDb, id, dayResetHour);
@@ -763,16 +770,16 @@ function ListDetailScreen() {
     );
   }
 
-  const studyLabel =
-    list?.flashcardMode === "srs"
-      ? reviewCount > 0 && newCount > 0
-        ? `Study (${reviewCount} due, ${newCount} new)`
-        : reviewCount > 0
-          ? `Study (${reviewCount} due)`
-          : newCount > 0
-            ? `Study (${newCount} new)`
-            : "Study"
-      : `Study (${totalCount} cards)`;
+  const isScheduled = list?.flashcardMode === "srs" || list?.flashcardMode === "simple_srs";
+  const studyLabel = isScheduled
+    ? reviewCount > 0 && newCount > 0
+      ? `Study (${reviewCount} due, ${newCount} new)`
+      : reviewCount > 0
+        ? `Study (${reviewCount} due)`
+        : newCount > 0
+          ? `Study (${newCount} new)`
+          : "Study"
+    : `Study (${totalCount} cards)`;
 
   return (
     <View ref={pageRef} className="flex-1 bg-background">
@@ -853,7 +860,7 @@ function ListDetailScreen() {
             onPress={handleStudy}
             disabled={
               studyLoading ||
-              (list?.flashcardMode === "srs"
+              (isScheduled
                 ? reviewCount === 0 && newWords.unseen === 0 // a session can add more for today
                 : totalCount === 0)
             }
