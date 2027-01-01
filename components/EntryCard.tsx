@@ -26,6 +26,7 @@ export const EntryCard = React.memo(function EntryCard({ entry, surface }: Entry
         readingMode="primary-only"
         rightAccessory={bookmarkAccessory}
         surface={surface}
+        showsMarks
       />
     </PressableCard>
   );

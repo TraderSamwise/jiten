@@ -171,6 +171,35 @@ describe("the other faces, unchanged", () => {
     } as DictEntry;
     expect(getFaceText(many, "english")).toBe("① tomorrow ② near future");
   });
+
+  it.each([
+    [
+      "has no crude sense behind a plain one",
+      [["dog"], ["rat", "derog, uk"], ["fake"]],
+      "① dog ② fake",
+    ],
+    ["has no number with one sense left", [["pig"], ["fatso", "derog"]], "pig"],
+    ["marks slang", [["risky"], ["cool", "col, sl"]], "① risky ② cool (slang)"],
+    [
+      "keeps a crude sense that comes first",
+      [["to croak", "derog"], ["to tire"]],
+      "① to croak (derogatory) ② to tire",
+    ],
+    [
+      "keeps the only sense",
+      [["those guys", "derog, net-sl"]],
+      "those guys (derogatory, internet slang)",
+    ],
+    ["marks nothing else", [["cat", "uk, abbr"]], "cat"],
+  ])("%s", (_, senses, text) => {
+    const entry = {
+      senses: senses.map(([gloss, misc = null]) => ({
+        glosses: [{ lang: "eng", text: gloss }],
+        misc,
+      })),
+    } as DictEntry;
+    expect(getFaceText(entry, "english")).toBe(text);
+  });
 });
 
 describe("the sides of a card", () => {

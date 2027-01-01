@@ -10,7 +10,7 @@ import {
   BOOKMARK_HIGHLIGHT_STYLE,
 } from "@/lib/bookmark-styles";
 import { displayKanjiForSurface } from "@/lib/entry-surface";
-import { formatPartsOfSpeech } from "@/lib/sense-tags";
+import { formatPartsOfSpeech, markOfSense } from "@/lib/sense-tags";
 import { spellingOf } from "@/lib/word-spelling";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import type { DictEntry } from "@/db/types";
@@ -23,6 +23,8 @@ interface EntrySummaryProps {
   rightAccessory?: React.ReactNode;
   /** The text this entry was matched from, so a multi-spelling entry shows the one on the page. */
   surface?: string | null;
+  /** Says which senses are derogatory, vulgar or slang. */
+  showsMarks?: boolean;
 }
 
 export const EntrySummary = React.memo(function EntrySummary({
@@ -32,6 +34,7 @@ export const EntrySummary = React.memo(function EntrySummary({
   inlineMeta,
   rightAccessory,
   surface,
+  showsMarks = false,
 }: EntrySummaryProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entry.id}`));
   const primaryKanji = displayKanjiForSurface(entry.kanji, surface);
@@ -135,7 +138,10 @@ export const EntrySummary = React.memo(function EntrySummary({
         {rightAccessory ? <View className="shrink-0">{rightAccessory}</View> : null}
       </View>
       {sensesToShow.map((sense, i) => {
-        const sensePos = formatPartsOfSpeech(sense.partOfSpeech).join(", ");
+        // Before the meaning, as the end of a long one is cut off.
+        const sensePos =
+          formatPartsOfSpeech(sense.partOfSpeech).join(", ") +
+          (showsMarks ? markOfSense(sense.misc) : "");
         const senseGloss = sense.glosses
           .filter((g) => g.lang === "eng")
           .map((g) => g.text)
