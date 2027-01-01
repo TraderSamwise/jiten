@@ -1,8 +1,9 @@
 import React from "react";
 import { View } from "react-native";
-import { Card } from "@/components/ui/card";
+import { PressableCard } from "@/components/ui/card";
 import { Text } from "@/components/ui/text";
 import type { NameEntry } from "@/db/types";
+import { useTabRouter } from "@/lib/navigation";
 import { formatNameTypes } from "@/lib/sense-tags";
 
 interface NameCardProps {
@@ -10,10 +11,11 @@ interface NameCardProps {
 }
 
 export const NameCard = React.memo(function NameCard({ name }: NameCardProps) {
+  const tabRouter = useTabRouter();
   const typeLabel = formatNameTypes(name.nameType);
 
   return (
-    <Card className="mb-2">
+    <PressableCard className="mb-2" onPress={() => tabRouter.pushName(name.id)}>
       <View className="flex-row items-center gap-2">
         {name.kanji && <Text className="text-lg font-bold text-foreground">{name.kanji}</Text>}
         <Text
@@ -30,6 +32,6 @@ export const NameCard = React.memo(function NameCard({ name }: NameCardProps) {
       {name.translation && (
         <Text className="mt-1 text-sm text-muted-foreground">{name.translation}</Text>
       )}
-    </Card>
+    </PressableCard>
   );
 });

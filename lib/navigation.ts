@@ -80,6 +80,7 @@ export function useTabRouter() {
       router.push(`${prefix}/kanji/${encodeURIComponent(literal)}` as any),
     pushWord: (id: number) => router.push(`${prefix}/word/${id}` as any),
     pushCounter: (counterId: number) => router.push(`${prefix}/counter/${counterId}` as any),
+    pushName: (id: number) => router.push(`${prefix}/name/${id}` as any),
     pushPrimitive: (id: number) => router.push(`${prefix}/primitive/${id}` as any),
     /** Navigate to a markup target: `p<id>` → primitive page, otherwise a kanji glyph. */
     pushTarget: (target: string) => {
