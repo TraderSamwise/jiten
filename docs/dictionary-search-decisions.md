@@ -711,7 +711,9 @@ in English.
 - **With long vowels,** up to two of them: "okii" おおきい, "kyodai" きょうだい. That is enough for 1,689 of the 1,694
   words of N5 to N3 that have any.
 - **With n for m** before b, m and p, and with ん before y and vowels: "shimbun" しんぶん, "honya" ほんや,
-  "renai" れんあい.
+  "renai" れんあい. Of several n each is tried by itself too, as in "nihonichi" にほんいち, whose first is a に. That
+  finds 15 more of the common words with ん before a vowel, written in 290 ways, and changes no other query that it
+  touches: 56 English words, 23 phrases, 17 beginnings and 242 forms.
 - **"sho" at the end of a form** as しょう: "ikimasho" 行く.
 
 What works stays as it is, by these rules:
@@ -778,7 +780,8 @@ For 1,134 queries of the four lists the median is 1.0 ms before and after, and t
 ### Accepted losses
 
 - **A rare word behind a common one** that is read with a long vowel: "roka" is 廊下 before 濾過, "sansho" 参照 before
-  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page.
+  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page. So do 死に and 死ぬ,
+  which come behind 真意 for "shini".
 - **A loanword behind a common verb:** "deta" is 出る before データ, "nizu" 似る before ニーズ.
 - **A name that is also a form of a verb:** "matsushita" begins with 待つ, where companies of that name stood, and
   "nagase" with 流す.

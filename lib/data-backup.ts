@@ -1,6 +1,7 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
+import { SUMMARIES_MADE_KEY } from "@/db/sync-helpers";
 import { dateNewSizes } from "@/db/letter-sizes";
 import { takeNothingAsSent } from "@/db/sync-helpers";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
@@ -113,7 +114,7 @@ export const BACKUP_TABLES: {
   {
     name: "practice_sessions",
     query:
-      "SELECT id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count FROM practice_sessions",
+      "SELECT id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count, days FROM practice_sessions",
   },
   {
     name: "game_scores",
@@ -308,6 +309,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "duration_ms",
     "total_items",
     "correct_count",
+    "days",
   ],
   game_scores: [
     "id",
@@ -1209,6 +1211,12 @@ async function restoreTables(
       processedRows += count;
     }
   }
+
+  // Its answers are older than what this device has looked at.
+  await db.runAsync("DELETE FROM app_flags WHERE key = ?", [SUMMARIES_MADE_KEY]).catch((err) => {
+    if (endsRestore(err)) throw err;
+    console.error("[Import] Summaries will not be made of the answers:", err);
+  });
 
   // Pre-feature backups have no position — assign one deterministically so
   // restored entries keep their added_at order instead of piling at the top.

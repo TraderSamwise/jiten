@@ -362,6 +362,10 @@ export const USER_DB_MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_practice_events_session ON practice_events(session_id)`,
   "DROP INDEX IF EXISTS idx_list_entries_list",
   "DROP INDEX IF EXISTS idx_review_logs_card",
+
+  // The study days of a session, for devices without its answers. See lib/session-days.ts.
+  `ALTER TABLE practice_sessions ADD COLUMN days TEXT`,
+  `CREATE INDEX IF NOT EXISTS idx_practice_sessions_session ON practice_sessions(session_id)`,
 ];
 
 /**

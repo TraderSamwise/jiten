@@ -13,17 +13,21 @@ import {
   sqlAnswerDay,
   sqlDayExpr,
 } from "./day-boundary";
+import {
+  ANSWER_LIMIT_MS,
+  ANSWER_MS,
+  type DayElsewhere,
+  getDaysElsewhere,
+  getStreakDaysElsewhere,
+  IS_HELPED,
+  isReplaced,
+  sumOfDays,
+} from "./session-days";
 import { measureStreakWithOld, type StreakInfo } from "./streak";
 
 export type { StreakInfo };
 
-/**
- * One answer counts as this much practice at most: nobody was studying while a
- * card lay turned over for hours. See "Practice statistics" in docs/ARCHITECTURE.md.
- */
-export const ANSWER_LIMIT_MS = 60_000;
-// Earlier builds stored a time below zero if the clock was set back meanwhile.
-const ANSWER_MS = `CASE WHEN response_ms >= 0 THEN MIN(response_ms, ${ANSWER_LIMIT_MS}) END`;
+export { ANSWER_LIMIT_MS };
 /**
  * Of a session, whose stored duration says how long its screen was open. `answers` are those on this
  * device. Without them nothing tells how many there were if all were after help.
@@ -32,8 +36,6 @@ function timeOf({ durationMs, totalItems }: SessionSummary, answers = 0): number
   const given = Math.max(totalItems, answers);
   return Math.max(0, given > 0 ? Math.min(durationMs, given * ANSWER_LIMIT_MS) : durationMs);
 }
-/** Right after help: practice, but in no accuracy, as typing what is shown proves nothing. */
-const IS_HELPED = "(correct = 1 AND COALESCE(assisted, 0) = 1)";
 
 /** Of the answers that say what the learner knows. Null without any. */
 export function accuracyOf({
@@ -209,7 +211,7 @@ export async function getDailyActivity(
 ): Promise<DailyActivity[]> {
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
-  return userDb.getAllAsync<DailyActivity>(
+  const here = await userDb.getAllAsync<DailyActivity>(
     `SELECT ${dayExpr} as day, COUNT(*) as reviews,
             SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
@@ -218,6 +220,25 @@ export async function getDailyActivity(
      GROUP BY day ORDER BY day`,
     [days, ...answers.args],
   );
+  const since = shiftDay(getLogicalToday(resetHour), -days);
+  const elsewhere = await getDaysElsewhere(userDb, listId, resetHour, since);
+  return addUp([...here, ...elsewhere.filter(({ answers }) => answers > 0).map(asActivity)]);
+}
+
+const asActivity = ({ day, answers, correct, helped, timeMs }: DayElsewhere): DailyActivity => ({
+  ...{ day, reviews: answers, correct, helped, timeMs },
+});
+
+/** One for each day, in their order. */
+function addUp(parts: DailyActivity[]): DailyActivity[] {
+  const byDay = new Map<string, DailyActivity>();
+  for (const part of parts) {
+    const sum = byDay.get(part.day);
+    if (!sum) byDay.set(part.day, { ...part });
+    else
+      for (const key of ["reviews", "correct", "helped", "timeMs"] as const) sum[key] += part[key];
+  }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 // ─── Recent Sessions ───
@@ -239,11 +260,12 @@ export async function getRecentSessions(
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
   const answers = answersOf(listId);
-  const sessions = await userDb.getAllAsync<SessionSummary>(
+  const sessions = await userDb.getAllAsync<SessionSummary & { days: string | null }>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
-            correct_count as correctCount
-     FROM practice_sessions WHERE ${answers.clause} ORDER BY started_at DESC LIMIT ?`,
+            correct_count as correctCount, days
+     FROM practice_sessions WHERE ${answers.clause} AND NOT ${isReplaced()}
+     ORDER BY started_at DESC LIMIT ?`,
     [...answers.args, limit],
   );
   if (sessions.length === 0) return sessions;
@@ -258,8 +280,18 @@ export async function getRecentSessions(
   );
   const answersIn = new Map(rows.map((row) => [row.sessionId, row]));
   const none = { reviews: 0, correct: 0, helped: 0 };
-  return sessions.map((session) => {
+  return sessions.map(({ days, ...session }) => {
     const { reviews, correct, helped } = answersIn.get(session.sessionId) ?? none;
+    // One that went on after its summary has another, whose own numbers are only of the rest.
+    const all = sumOfDays(days);
+    if (all) {
+      const counted = {
+        ...session,
+        totalItems: all.answers - all.helped,
+        correctCount: all.correct,
+      };
+      return { ...counted, durationMs: timeOf(counted, all.answers) };
+    }
     return {
       ...session,
       ...(helped > 0 && { totalItems: reviews - helped, correctCount: correct }),
@@ -402,7 +434,7 @@ export async function getTodaySummary(
   const answers = answersOf(listId);
   const today = getLogicalToday(resetHour);
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
-  // Summaries have no clock: they are in the cloud, and only their number is asked for here.
+  // By the device's clock, as only the number of sessions is asked for.
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
   const params = [...aroundDay("reviewed_at", today).args, today, ...answers.args];
 
@@ -418,17 +450,16 @@ export async function getTodaySummary(
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
     `SELECT COUNT(*) as sessions FROM practice_sessions
      WHERE ${aroundDay("started_at", today).clause} AND ${dayExprStarted} = ?
-       AND ${answers.clause}`,
+       AND ${answers.clause} AND NOT ${isReplaced()}`,
     params,
   );
 
-  const reviews = events?.reviews ?? 0;
-  const correct = events?.correct ?? 0;
+  const here = { day: today, ...{ reviews: 0, correct: 0, helped: 0, timeMs: 0 }, ...events };
+  const elsewhere = await getDaysElsewhere(userDb, listId, resetHour, today, today);
+  const [{ reviews, correct, helped, timeMs }] = addUp([here, ...elsewhere.map(asActivity)]);
   return {
-    reviews,
-    correct,
-    accuracy: accuracyOf({ answers: reviews, helped: events?.helped ?? 0, correct }),
-    timeMs: events?.timeMs ?? 0,
+    ...{ reviews, correct, timeMs },
+    accuracy: accuracyOf({ answers: reviews, helped, correct }),
     sessions: sess?.sessions ?? 0,
   };
 }
@@ -487,7 +518,7 @@ export async function getCurrentStreak(
   const answers = listId ? answersOf(listId) : EVERY_LIST;
   // A clock that was ahead dated some after today: they count once their day is there.
   const tomorrow = getDayStartISO(shiftDay(getLogicalToday(resetHour), 1), resetHour);
-  const days = await (listId
+  const here = await (listId
     ? userDb.getAllAsync<StudyDay>(
         `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
          FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
@@ -496,6 +527,8 @@ export async function getCurrentStreak(
         [tomorrow, ...answers.args],
       )
     : readStudyDays(userDb, tomorrow, resetHour));
+  const elsewhere = await getStreakDaysElsewhere(userDb, listId, tomorrow);
+  const days = [...here, ...elsewhere];
 
   // Of every list: a clock that the learner had is one for all their answers.
   const clocks = days.some(({ shift }) => shift == null)
@@ -511,7 +544,7 @@ export async function getCurrentStreak(
     ),
     { time: now, shift: clockHere(now) },
     clockHere,
-    clocks.map(({ shift }) => shift),
+    [...new Set([...clocks, ...elsewhere].flatMap(({ shift }) => shift ?? []))],
   );
 }
 
@@ -576,6 +609,8 @@ export interface DaySessionDetail {
   /** Right after help. */
   helpedCount: number;
   entries: DayEntryResult[];
+  /** Studied on another device, where its words are. */
+  isElsewhere?: boolean;
 }
 
 export async function getDaySessionsWithEvents(
@@ -584,8 +619,11 @@ export async function getDaySessionsWithEvents(
   listId?: string | null,
   resetHour: number = 0,
 ): Promise<DaySessionDetail[]> {
-  const events = await getDayReviewEvents(userDb, day, listId, resetHour);
-  if (events.length === 0) return [];
+  const [events, elsewhere] = [
+    await getDayReviewEvents(userDb, day, listId, resetHour),
+    await getDaysElsewhere(userDb, listId, resetHour, day, day),
+  ];
+  if (events.length + elsewhere.length === 0) return [];
 
   // Not by day: a session begun before the reset hour has answers on two of them.
   const answers = answersOf(listId);
@@ -617,7 +655,13 @@ export async function getDaySessionsWithEvents(
     eventsBySession.get(key)!.push(ev);
   }
 
-  const results: DaySessionDetail[] = [];
+  const results: DaySessionDetail[] = elsewhere
+    .filter(({ answers }) => answers > 0)
+    .map(({ first, answers: totalItems, correct, helped, timeMs, ...session }) => ({
+      ...{ sessionId: session.sessionId, practiceMode: session.practiceMode, totalItems },
+      ...{ startedAt: new Date(first).toISOString(), durationMs: timeMs },
+      ...{ correctCount: correct, helpedCount: helped, entries: [], isElsewhere: true },
+    }));
 
   for (const [sessKey, sessEvents] of eventsBySession) {
     const sessInfo = sessKey !== "__ungrouped__" ? sessionMap.get(sessKey) : undefined;
@@ -660,7 +704,7 @@ export async function getDaySessionsWithEvents(
 
     const right = sessEvents.filter((e) => e.correct);
     const helpedCount = right.filter((e) => e.assisted).length;
-    // Its summary has no clock, so it goes by that of its answers.
+    // It goes by the clock of its answers.
     const [first] = sessEvents;
     const dayOf = (at: string) =>
       dayNumber(Date.parse(at), first.dayShift ?? getDayShift(new Date(at), resetHour));
