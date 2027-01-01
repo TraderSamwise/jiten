@@ -246,6 +246,12 @@ async function matchDescriptions(extDb: SQLiteDatabase, words: string[]) {
   return { byWord: find(word), byBeginning: find(beginning) };
 }
 
+/** "dog" of "dog (Canis (lupus) familiaris)". */
+function withoutNotes(meaning: string): string {
+  const shorter = meaning.replace(/\([^()]*\)/g, "");
+  return shorter === meaning ? meaning.replace(/\s+/g, " ").trim() : withoutNotes(shorter);
+}
+
 /** The counters of the nouns that mean one of the words first of all: 匹 for "cat", by 猫. */
 async function matchNouns(dictDb: SQLiteDatabase, words: string[]): Promise<number[]> {
   if (!(await hasNounCounters(dictDb))) return [];
@@ -259,12 +265,7 @@ async function matchNouns(dictDb: SQLiteDatabase, words: string[]): Promise<numb
   );
   const isMeant = ({ glosses }: { glosses: string }) =>
     (JSON.parse(glosses) as { text: string }[]).some(({ text }) =>
-      words.includes(
-        text
-          .replace(/\([^)]*\)/g, "")
-          .trim()
-          .toLowerCase(),
-      ),
+      words.includes(withoutNotes(text).toLowerCase()),
     );
   return rows.filter(isMeant).map((row) => row.counter_id);
 }

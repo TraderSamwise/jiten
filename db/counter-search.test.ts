@@ -40,13 +40,14 @@ beforeEach(() => {
     CREATE TABLE entries (id INTEGER PRIMARY KEY, frequency INTEGER);
     CREATE TABLE senses (id INTEGER PRIMARY KEY, entry_id INTEGER, glosses TEXT);
     CREATE TABLE noun_counters (entry_id INTEGER, counter_id INTEGER, place INTEGER);
-    INSERT INTO entries VALUES (1, 50), (2, 40), (3, 30);
+    INSERT INTO entries VALUES (1, 50), (2, 40), (3, 30), (4, 20);
     INSERT INTO senses VALUES
       (1, 1, '[{"text":"cat (esp. the domestic cat, Felis catus)"},{"text":"feline"}]'),
       (2, 1, '[{"text":"wheelbarrow"}]'),
       (3, 2, '[{"text":"ship"},{"text":"boat"}]'),
-      (4, 3, '[{"text":"catfish"}]');
-    INSERT INTO noun_counters VALUES (1, 9, 1), (2, 11, 2), (2, 10, 1), (3, 2, 1);`);
+      (4, 3, '[{"text":"catfish"}]'),
+      (5, 4, '[{"text":"dog (Canis (lupus) familiaris)"}]');
+    INSERT INTO noun_counters VALUES (1, 9, 1), (2, 11, 2), (2, 10, 1), (3, 2, 1), (4, 9, 1);`);
   db = {
     getAllAsync: async (sql: string, params: unknown[]) => raw.prepare(sql).all(...params),
   } as unknown as SQLiteDatabase;
@@ -76,6 +77,7 @@ test.each([
   ["cat", [9, 7]], // by 猫, and then by the beginning of "cattle", but not by "publication"
   ["Cats", [9]],
   ["feline", [9]],
+  ["dog", [9]],
   ["wheelbarrow", []], // not what 猫 means first of all
   ["boat", [10, 11]], // the usual one of 船 first, though only the other is described so
   ["o'clock", [12]],
