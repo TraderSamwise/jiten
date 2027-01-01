@@ -506,10 +506,10 @@ describe("on a phone", () => {
       yield "]";
     };
     await saveOnPhone("a.json", pieces(), "application/json");
-    expect(seen).toEqual([["unfinished-export"]]);
+    expect(seen).toEqual([[expect.stringMatching(/^unfinished-export-\d+$/)]]);
   });
 
-  it("makes two files at once, and one that fails does not hold up the next", async () => {
+  it("makes several files at once, also of one name", async () => {
     const slowly = async function* (text: string) {
       for (const piece of text) yield await new Promise<string>((go) => setTimeout(go, 1, piece));
     };
@@ -517,10 +517,28 @@ describe("on a phone", () => {
       saveOnPhone("a.json", slowly("[1,2,3]"), "application/json"),
       saveOnPhone("b.json", failing(), "application/json"),
       saveOnPhone("c.json", slowly("[4]"), "application/json"),
+      saveOnPhone("a.json", slowly("[5]"), "application/json"),
     ]);
-    expect(saved.map(({ status }) => status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
-    expect(phone.shared).toEqual(["[1,2,3]", "[4]"]);
+    expect(saved.map(({ status }) => status)).toEqual([
+      ...["fulfilled", "rejected", "fulfilled", "fulfilled"],
+    ]);
+    expect(phone.shared.sort()).toEqual(["[1,2,3]", "[4]", "[5]"]);
     expect(inCache()).toEqual(["a.json", "c.json"]);
+  });
+
+  it("does not wait for a file whose pieces wait for it", async () => {
+    let made = () => {};
+    const other = new Promise<void>((go) => (made = go));
+    const waiting = async function* () {
+      yield "[1,";
+      await other;
+      yield "2]";
+    };
+    const first = saveOnPhone("a.json", waiting(), "application/json");
+    await saveOnPhone("b.json", ["[3]"], "application/json");
+    made();
+    await first;
+    expect(phone.shared).toEqual(["[3]", "[1,2]"]);
   });
 
   it("says why, if the file cannot be made or shared", async () => {
