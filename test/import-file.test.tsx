@@ -263,6 +263,67 @@ describe("the same file again", () => {
     expect((await books()).map((book: any) => book.raw_content)).toEqual([null, TEXT]);
   });
 
+  describe("with more than one that it could be", () => {
+    const { totalChars } = parseStoredBook("import", TEXT.repeat(20));
+    /** Books of this name without their text, which had so many characters. */
+    const addWithoutText = async (...lengths: number[]) => {
+      for (const [i, length] of lengths.entries())
+        await h.db.runAsync(
+          `INSERT INTO books (id, title, source, char_offset, total_chars, last_read_at, created_at, updated_at)
+           VALUES (?, '猫', 'import', ?, ?, ?, '', '')`,
+          [`b${i}`, length && 5, length, `2026-01-0${9 - i}`],
+        );
+    };
+    const opened = async () => {
+      await importFile(utf8(TEXT.repeat(20)));
+      return h.push.mock.lastCall![0];
+    };
+
+    it("gives its text to the one of the nearest length", async () => {
+      await addWithoutText(totalChars - 20, totalChars + 1, totalChars + 9);
+      expect(await opened()).toBe("/reader/b1");
+    });
+
+    it("gives it to none if two are as near", async () => {
+      await addWithoutText(totalChars - 3, totalChars + 3);
+      expect(await opened()).not.toMatch(/b\d$/);
+      expect(await books()).toHaveLength(3);
+    });
+
+    it("gives it to one that was never opened only if no other is of that length", async () => {
+      await addWithoutText(0, totalChars);
+      expect(await opened()).toBe("/reader/b1");
+      cleanup();
+      h.file = utf8("別の本。");
+      expect(await importAgain(utf8("別の本。"))).toBe("/reader/b0");
+    });
+
+    it("knows the name that a browser gives a second download", async () => {
+      await addWithoutText(totalChars);
+      h.pick.mockResolvedValue({
+        canceled: false,
+        assets: [{ uri: "file:x", name: "猫 (1).txt" }],
+      });
+      expect(await opened()).toBe("/reader/b0");
+    });
+
+    it.each([
+      ["got another text", "UPDATE books SET raw_content = '別の本。'"],
+      ["was deleted", "UPDATE books SET deleted_at = '2026'"],
+    ])("adds a book if that one %s meanwhile", async (_what, change) => {
+      await addWithoutText(totalChars);
+      const write = h.db.runAsync;
+      h.db.runAsync = async (sql: string, params: any[]) => {
+        if (/SET raw_content/.test(sql) && /WHERE id/.test(sql)) await write(change);
+        return write(sql, params);
+      };
+      expect(await opened()).not.toBe("/reader/b0");
+      const texts = (await books()).map((book: any) => book.raw_content);
+      expect(texts).toContain(TEXT.repeat(20));
+      expect(texts).toHaveLength(2);
+    });
+  });
+
   it("adds a book when the text or the name is another, or the first was deleted", async () => {
     await importFile(utf8(TEXT));
     await importAgain(utf8(TEXT + "続き。"));

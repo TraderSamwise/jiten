@@ -304,6 +304,34 @@ describe("a write the database cannot store", () => {
   );
 });
 
+describe("an index that cannot be made", () => {
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s, and is made later",
+    async (platform) => {
+      const file = oldUserDb(87, platform);
+      fill(file, 87, platform);
+      const refuse = (sql: string) => {
+        if (/idx_books_library/.test(sql)) throw new Error("database disk image is malformed");
+      };
+      const refusing = new Proxy(file, {
+        get(target, key) {
+          const value = Reflect.get(target, key, target);
+          if (key !== "exec" && key !== "prepare")
+            return typeof value === "function" ? value.bind(target) : value;
+          return (sql: string) => {
+            if (/^\s*CREATE/i.test(sql)) refuse(sql);
+            return value.call(target, sql);
+          };
+        },
+      });
+      for (let i = 0; i < 2; i++) expect(await launch(platform, refusing)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(false);
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+    },
+  );
+});
+
 describe("a step that an earlier release skipped on native", () => {
   const upgraded = () => {
     const file = oldUserDb(USER_DB_MIGRATIONS.length);

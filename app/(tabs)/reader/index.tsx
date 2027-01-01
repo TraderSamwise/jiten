@@ -22,6 +22,7 @@ import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -62,7 +63,7 @@ export default function LibraryScreen() {
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
-  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
+  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -131,6 +132,11 @@ export default function LibraryScreen() {
     [syncWithChoice, loadBooks],
   );
 
+  async function textOf(bookId: string) {
+    if (!tursoClient) throw new Error("There is no connection to the cloud.");
+    return bookTextsOf(tursoClient)(bookId);
+  }
+
   async function handleImport() {
     if (!userDb) {
       alert("Import failed", "The library is not open. Please try again in a moment.");
@@ -166,7 +172,12 @@ export default function LibraryScreen() {
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
 
-      const id = await addImported(userDb, asset.name ?? "", content);
+      const id = await addImported(
+        userDb,
+        asset.name ?? "",
+        content,
+        syncStatus === "disabled" ? undefined : textOf,
+      );
 
       triggerSync();
       // The library is read anew as it is come back to.

@@ -25,7 +25,7 @@ import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
-import type { SyncOptions, SyncResult } from "./sync-engine";
+import { bookTextsOf, type SyncOptions, type SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { repairRatchetedIntervals } from "./simple-repair";
@@ -256,6 +256,54 @@ describe("two devices, one account", () => {
       expect(
         await db.getAllAsync("SELECT id, raw_content, char_offset, updated_at FROM books"),
       ).toEqual([{ id: "b", raw_content: "本文。。", char_offset: 2, updated_at: at }]);
+  });
+
+  it.each([
+    ["another text", "別の版。。。。。", 2],
+    ["the same text", "本文。。本文。。", 1],
+  ])("gives an import the cloud's text if that is %s", async (_what, text, count) => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    const add = ({ db }: Device, rawContent: string | null) =>
+      db.runAsync(
+        `INSERT INTO books (id, title, source, raw_content, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', ?, 2, 8, ?, ?)`,
+        [rawContent, at, at],
+      );
+    await add(a, "本文。。本文。。");
+    await syncOn(a);
+    await add(b, null);
+    await addImported(b.db, "B", text, bookTextsOf(connect(server)));
+    await syncOn(b);
+    await syncOn(a);
+    for (const { db } of [a, b]) {
+      const books = await db.getAllAsync<Row>("SELECT id, raw_content AS text FROM books");
+      expect(books).toHaveLength(count);
+      expect(books.find(({ id }) => id === "b")!.text).toBe("本文。。本文。。");
+      expect(books.map((book) => book.text)).toContain(text);
+    }
+  });
+
+  it("gives a book the file's text without an answer of the cloud only if it is as long", async () => {
+    const [{ db }] = devices;
+    for (const [title, length] of [
+      ["as long", 8],
+      ["about as long", 80],
+    ] as const)
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES (?, ?, 'import', 2, ?, '', '')`,
+        [title, title, length],
+      );
+    const noAnswer = () => Promise.reject(new Error("Network request failed"));
+    expect(await addImported(db, "as long", "本文。。本文。。", noAnswer)).toBe("as long");
+    const other = await addImported(
+      db,
+      "about as long",
+      "本文。。本文。。".repeat(10) + "。",
+      noAnswer,
+    );
+    expect(other).not.toBe("about as long");
   });
 
   it("removes a book from every library", async () => {
