@@ -789,6 +789,38 @@ describe("a letter size", () => {
       await expectAll({ place: 0, size: 53 }, phone, tablet);
     });
 
+    it.each([
+      [
+        "this device has gone to another one and back",
+        async () => {
+          await choose(tablet, 54);
+          await choose(tablet, 24);
+          await syncAll(tablet);
+        },
+      ],
+      [
+        "the other device has gone back to it",
+        async () => {
+          await choose(phone, 24);
+          await syncAll(phone, tablet);
+        },
+      ],
+    ])("nor if it was unsure, and %s meanwhile", async (_, change) => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await change();
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place: 0, size: 24 }, phone, tablet);
+    });
+
     it("nor if a page was read there, and this one was unsure", async () => {
       await choose(tablet, 24);
       await arrivesLate();

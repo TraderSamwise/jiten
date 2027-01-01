@@ -25,6 +25,7 @@ import {
 const NOTE = `('${LETTER_SIZE_KEY}' || books.id)`;
 /** SQL for a book whose size was chosen here, which the cloud has yet to hear. */
 export const HAS_NEW_SIZE = `${NOTE} IN (SELECT key FROM sync_meta)`;
+const IS_UNSURE = `('${SIZE_UNSURE_KEY}' || books.id) IN (SELECT key FROM sync_meta)`;
 
 export const saveLetterSize = (db: WrappedUserDb, bookId: string, size: number): Promise<void> =>
   writeForSure(db, async (tx) => {
@@ -189,11 +190,12 @@ export async function settleLetterSizes(
       // A try before this one may have asked a cloud that had no such book yet. Another device has
       // sent it since, with another size under the same date.
       else if (isUnsent || unsure.has(id)) {
-        // Not if another window has taken a later one meanwhile. Of an unsure book the date says
-        // nothing about the size.
+        // Not if another window has taken or sent a later one meanwhile, which dates the book and
+        // ends its being unsure. A page that is turned only dates it.
         const take = `UPDATE books SET font_size = ?
-          WHERE id = ? AND font_size IS ? AND (? OR updated_at = ?) AND NOT ${HAS_NEW_SIZE}`;
-        const args = [theirSize, id, size, unsure.has(id) ? 1 : 0, updatedAt];
+          WHERE id = ? AND font_size IS ? AND (updated_at = ? OR ${IS_UNSURE})
+            AND NOT ${HAS_NEW_SIZE}`;
+        const args = [theirSize, id, size, updatedAt];
         if (!(await ifRoom(() => db.runAsync(take, args)))) sure.delete(id);
       }
     }

@@ -1222,7 +1222,6 @@ So a push with such rows has the cloud note which of them it takes (`leaveReceip
 - **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived, and can put its size over one that another device chose meanwhile. If it is cut off before that, the one after it knows better.
 - **Not covered, while a device is unsure of a size** (found in tests, never seen in use):
   - **A backup from another device** is restored on it before its next sync. Then the size in the backup gives way to the one in the cloud, if the cloud's is no older than what arrived.
-  - **Two windows at once.** If a size is changed and changed back while the other window waits for the cloud's answer, that window takes the older answer, and the sizes differ until the book is dated again, as by reading on.
   - **An older copy of the cloud takes its place** and the next sync is cut off. Then the size here stays, and gets to the others once one of them sends something or the book is read on. Until then each sync asks for it.
 
 #### A cloud that was lost
