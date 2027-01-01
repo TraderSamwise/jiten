@@ -932,6 +932,42 @@ describe("the words of a list that is not in the file", () => {
     }
   });
 
+  it("come into a list of their own too if the real one was deleted here", async () => {
+    const [owner, other, cloud] = [device(), device(), device()];
+    await addReal(owner);
+    for (const db of [owner, other]) await syncOk(db, cloud);
+    const file = without(await backupOf(owner), "a");
+    tick();
+    await deleteList(owner, "a");
+    await syncOk(owner, cloud);
+    const { recoveredLists } = await restoreSignedIn(owner, cloud, file);
+    expect(recoveredLists).toEqual(["Recovered list"]);
+    await syncOk(other, cloud);
+    for (const db of [owner, other, cloud]) {
+      expect(await seen(db, "a")).toEqual(nothing);
+      expect(await seen(db, "recovered-a_")).toMatchObject(recovered);
+    }
+  });
+
+  it("come back in the real list, and in no other, if the file has it and it was deleted here", async () => {
+    const db = device();
+    await addReal(db);
+    const file = await backupOf(db);
+    tick();
+    await deleteList(db, "a");
+    expect((await restore(db, file)).recoveredLists).toEqual([]);
+    expect(await seen(db, "a")).toEqual(real());
+    // Not if it was deleted before the backup, whatever else is in the file.
+    tick();
+    await deleteList(db, "a");
+    const after = await backupOf(db);
+    for (const where of [db, device()]) {
+      expect((await restore(where, after)).recoveredLists).toEqual([]);
+      expect(await seen(where, "a")).toEqual(nothing);
+      expect(await listsOn(where)).toEqual([]);
+    }
+  });
+
   it("go everywhere with their list, and the same file brings them back", async () => {
     const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
     await addReal(owner);

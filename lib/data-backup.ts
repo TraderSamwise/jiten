@@ -907,9 +907,14 @@ async function withRecoveredLists(
   if (tables.lists && !Array.isArray(tables.lists)) return nothing;
   const rowsOf = (table: string) =>
     (Array.isArray(tables[table]) ? tables[table] : []).filter(isRow) as Record<string, any>[];
-  const here = await db.getAllAsync<{ id: string; name: string }>("SELECT id, name FROM lists");
-  const known = new Map([...rowsOf("lists"), ...here].map(({ id, name }) => [id, name]));
-  const names = new Set(known.values());
+  const here = await db.getAllAsync<{ id: string; name: string; deleted_at: string | null }>(
+    "SELECT id, name, deleted_at FROM lists",
+  );
+  const nameOf = new Map([...rowsOf("lists"), ...here].map(({ id, name }) => [id, name]));
+  const names = new Set(nameOf.values());
+  // Nobody would see them in a list that was deleted here. One in the file comes back with them.
+  const isLive = (list: { deleted_at: string | null }) => list.deleted_at == null;
+  const known = new Set([...rowsOf("lists"), ...here.filter(isLive)].map(({ id }) => id));
   const since = new Map<string, string>();
   for (const { list_id: id, added_at, deleted_at } of rowsOf("list_entries")) {
     if (typeof id !== "string" || deleted_at != null || known.has(id)) continue;
@@ -938,8 +943,8 @@ async function withRecoveredLists(
     .sort(([, a], [, b]) => compare(a, b))
     .map(([lost]) => {
       const id = recoveredId(lost);
-      let name = known.get(id) ?? RECOVERED;
-      while (!known.has(id) && names.has(name)) name = `${RECOVERED} ${++n}`;
+      let name = nameOf.get(id) ?? RECOVERED;
+      while (!nameOf.has(id) && names.has(name)) name = `${RECOVERED} ${++n}`;
       names.add(name);
       const mode = modes.has(lost) ? { flashcard_mode: modes.get(lost), configured: 1 } : {};
       const updated_at = dates.get(lost);
