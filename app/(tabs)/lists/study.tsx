@@ -97,6 +97,8 @@ import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
 import { alert } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { LoadFailed } from "@/components/LoadFailed";
 import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -1290,6 +1292,8 @@ function StudyScreen() {
   const isBrowsingHistory = currentCard?.status === "rated";
 
   const [loading, setLoading] = useState(true);
+  /** Why there is no card to show. */
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
@@ -1630,6 +1634,14 @@ function StudyScreen() {
     return () => document.removeEventListener("keydown", handleKeyDown, true);
   });
 
+  const [listReads, readListAgain] = useReducer((count: number) => count + 1, 0);
+  function tryAgain() {
+    setLoadFailure(null);
+    setLoading(true);
+    if (list) reloadQueue();
+    else readListAgain();
+  }
+
   // Fetch list from DB if not in store (e.g. direct navigation, hot-reload)
   useEffect(() => {
     if (storeList || !userDb || !listId) return;
@@ -1651,8 +1663,13 @@ function StudyScreen() {
           setListMissing(true);
         }
       })
-      .catch(() => setListMissing(true));
-  }, [userDb, listId, storeList]);
+      .catch((err) => {
+        console.error("could not read the list:", err);
+        const message = describeLoadFailure(err);
+        setLoadFailure(message);
+        if (message) setLoading(false);
+      });
+  }, [userDb, listId, storeList, listReads]);
 
   // Start with today's marks for this list
   useEffect(() => {
@@ -2084,6 +2101,7 @@ function StudyScreen() {
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    setLoadFailure(null);
     const load = ++loadsRef.current;
     // Overtaken by another load, or about to be, as another dictionary is there.
     const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
@@ -2095,6 +2113,8 @@ function StudyScreen() {
       translateX.value = 0; // A card that came back during the load has moved it.
     };
     isLoadingQueueRef.current = true;
+    /** Whether the database has to come back first. */
+    let isPutOff = false;
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
     const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
@@ -2260,13 +2280,20 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      if (!isStale()) console.error("loadQueue error:", err);
+      if (isStale()) return;
+      console.error("loadQueue error:", err);
+      const message = describeLoadFailure(err);
+      const isGoingOn =
+        sessionPhase !== "studying" || cardsRef.current.some((card) => card.status !== "rated");
+      if (!isGoingOn) setLoadFailure(message);
+      else if (message) alert("Cards not loaded", message);
+      isPutOff = !isGoingOn && !message;
     } finally {
       // Another one may have begun meanwhile, which then ends it.
       if (!isStale()) {
         isLoadingQueueRef.current = false;
         isNewSessionRef.current = false;
-        setLoading(false);
+        setLoading(isPutOff);
       }
     }
   }
@@ -3504,6 +3531,21 @@ function StudyScreen() {
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" />
           <Text className="mt-4 text-muted-foreground">Loading study session...</Text>
+        </View>
+      </CustomHeaderScreen>
+    );
+  }
+
+  if (loadFailure) {
+    return (
+      <CustomHeaderScreen>
+        <View className="flex-row items-center px-4 py-2">
+          <Pressable onPress={navigateBack} className="p-2" accessibilityLabel="Close">
+            <X size={24} className="text-foreground" />
+          </Pressable>
+        </View>
+        <View className="flex-1 justify-center">
+          <LoadFailed message={loadFailure} onRetry={tryAgain} />
         </View>
       </CustomHeaderScreen>
     );
