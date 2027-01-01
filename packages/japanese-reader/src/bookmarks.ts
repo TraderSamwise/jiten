@@ -881,11 +881,16 @@ export type PageAnalysis = readonly AnalysedRuns[];
 /** What `confirmRuns()` goes by beside the text of a run, over all places where that text stands. */
 function settingOf(html: string, runs: VisibleRun[]): string {
   const text = runs[0].chars.join("");
-  const behind = ({ at }: VisibleRun) => characterBehind(html, at[at.length - 1] + 1);
+  // A run goes on over a line break, which is an end for what is behind a greeting.
+  const behindGreetings = ({ at }: VisibleRun) =>
+    at
+      .filter((_, i) => i >= 2 && isGreeting(text.slice(i - 2, i + 1)))
+      .map((place) => characterBehind(html, place + 1))
+      .join("\0");
   return JSON.stringify([
     MAY_END_NOUN.exec(runs.map(({ inFront }) => inFront).join(""))?.[0],
     [...new Set(runs.map(({ ruby }) => JSON.stringify(ruby)))].sort(),
-    isGreeting(text.slice(-3)) && [...new Set(runs.map(behind))].sort(),
+    [...new Set(runs.map(behindGreetings))].sort(),
   ]);
 }
 

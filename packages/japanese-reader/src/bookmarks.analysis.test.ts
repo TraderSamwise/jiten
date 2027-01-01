@@ -128,6 +128,14 @@ describe.skipIf(!hasDictDb)("a page that text comes to, and goes from", () => {
     expect(asked[3]).toBeGreaterThan(0);
   });
 
+  it("lets go of what it knew of text that is gone", async () => {
+    const { db } = countingDb();
+    const first = await analysePage(db, HTML);
+    const both = await analysePage(db, `${HTML}<p>公園で犬が走る。</p>`, first);
+    expect(both).toHaveLength(2);
+    expect(await analysePage(db, "<p>公園で犬が走る。</p>", both)).toHaveLength(1);
+  });
+
   it("finds a word whose second half comes later", async () => {
     const { words } = await marksOn(["明日は飛行<br />", "明日は飛行<br />機で帰る。"]);
     expect(words).toContain("飛行機");
@@ -138,6 +146,7 @@ describe.skipIf(!hasDictDb)("a page that text comes to, and goes from", () => {
     ["its reading", "<p>「主人。」</p>", "<p>「<ruby>主人<rt>あるじ</rt></ruby>。」</p>"],
     ["what is in front of it", "<p>「照した。」</p>", "<p>％照した。</p>"],
     ["what is behind it", "<p>今日は。</p>", "<p>今日は、犬がいる。</p>"],
+    ["a line break in it", "<p>今日は<br />いい天気だ。</p>", "<p>今日はいい天気だ。</p>"],
   ])("looks again at text that stands elsewhere too, for %s", async (_, one, other) => {
     const { asked } = await marksOn([one, one + other, other, one]);
     expect(asked[1]).toBeGreaterThan(0);
