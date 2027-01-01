@@ -10,7 +10,7 @@ import {
   replaceOffscreenContent,
   prependBackSlice,
   postSliceReport,
-  reportEndArrived,
+  reportArrival,
   repeatTurns,
   expandPageForHighlight,
   contractPageForHighlight,
@@ -118,7 +118,7 @@ export function setupMessageListener(): void {
             goesOn ? null : msg.replaceFromChar - state.sliceCharOffset,
             msg.html,
           );
-          reportEndArrived();
+          reportArrival();
         });
         resetBookmarkHighlightState();
       } else if (msg.type === "setPrevContent") {

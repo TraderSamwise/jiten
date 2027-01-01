@@ -403,6 +403,26 @@ describe("what Clerk says in words that are not for a person", () => {
       /cannot sign in with a password/,
     ],
     [
+      "a wrong password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        422,
+        "form_password_incorrect",
+        "Password is incorrect. Try again, or use another method.",
+      ),
+      /password is not right.*Forgot password/,
+    ],
+    [
+      "an address without an account",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, "form_identifier_not_found", "Couldn't find your account."),
+      /no account with this email address/,
+    ],
+    [
       "a check for bots that failed",
       openSignUp,
       "Sign Up",
@@ -458,8 +478,8 @@ describe("what Clerk says in words that are not for a person", () => {
 
   it("leaves what can be read as it is", async () => {
     openSignIn();
-    const words = "Password is incorrect. Try again, or use another method.";
-    script.sign_ins = refuse(422, "form_password_incorrect", words, "password");
+    const words = "Your account is locked. Please try again in 1 hour.";
+    script.sign_ins = refuse(422, "user_locked", words);
     click("Sign In");
     await sees(words);
   });

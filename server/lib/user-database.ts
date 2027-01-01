@@ -9,7 +9,9 @@ import {
   noteSizeLimit,
   readSizeLimit,
 } from "../../api/_shared/rate-limit";
+import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "../../lib/sync-unavailable";
 import { withLimit } from "../../lib/with-limit";
+import { warnLead } from "./warn-lead";
 
 /** The app gets another as soon as the database refuses this one, see db/turso-client.ts. */
 const TOKEN_LIFETIME = "1d";
@@ -23,6 +25,8 @@ const SIZE_LIMIT = "500mb";
 const SIZE_LIMIT_TIMEOUT_MS = 3_000;
 /** And no longer than this for the note whether it did. What is not known by then is left to the next token. */
 const NOTE_TIMEOUT_MS = 300;
+/** Nor than this for the count of all databases, after one was made. */
+const COUNT_TIMEOUT_MS = 2_000;
 
 /**
  * The only place that names it. The host takes lowercase letters, digits and dashes, and
@@ -39,9 +43,15 @@ export function setting(name: string): string {
   throw new ApiError(500, "Server misconfigured");
 }
 
+/** So many databases are in use when those who run the server are told, and at each ten more. */
+const WARN_AT = 70;
+
+/** The app goes on without the sync then, and Clerk sends its news again. */
+const unavailable = () => new ApiError(503, SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE);
+
 /** Asks the host about databases. An answer with a status in `expected` is no failure. */
 async function askHost(
-  method: "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,
   expected: number[],
   body?: object,
@@ -56,11 +66,30 @@ async function askHost(
       },
       body: body && JSON.stringify(body),
     },
-  );
+  ).catch((err) => {
+    console.error("[user-database] Turso did not answer:", err);
+    throw unavailable();
+  });
   if (response.ok || expected.includes(response.status)) return response;
   const answer = await response.text();
   console.error(`[user-database] Turso API error ${response.status}:`, answer.slice(0, 500));
-  throw new ApiError(500, `Turso API error ${response.status}`);
+  // Of all that it refuses, a limit of the plan is a new database's alone. Its status is not documented.
+  if (method === "POST" && !path && response.status < 500)
+    await warnLead("no-database", `Turso gives no new database (${response.status})`);
+  throw unavailable();
+}
+
+/** All databases of the plan count, not only those of users. Never throws. */
+async function warnOfManyDatabases(): Promise<void> {
+  try {
+    const response = await withLimit(askHost("GET", "", []), COUNT_TIMEOUT_MS);
+    const { length } = ((await response.json()) as { databases: unknown[] }).databases;
+    const tens = Math.floor(length / 10) * 10;
+    if (length >= WARN_AT)
+      await warnLead(`databases-${tens}`, `Turso has ${tens} databases or more`);
+  } catch (err) {
+    console.error("[user-database] Could not count the databases:", err);
+  }
 }
 
 /** Asks the sign-in service, as a session token stays good for a moment after its user is gone. */
@@ -139,7 +168,7 @@ export async function createDatabase(userId: string): Promise<boolean> {
     return false;
   }
   // Only now, as nobody would come back for the note of an account that is gone.
-  await noteLimited(name);
+  await Promise.all([noteLimited(name), warnOfManyDatabases()]);
   return true;
 }
 
@@ -161,7 +190,7 @@ export async function accessTo(userId: string): Promise<{ jwt: string; url: stri
   const { jwt } = (await response.json()) as { jwt?: string };
   if (!jwt) {
     console.error("[user-database] The host gave no token");
-    throw new ApiError(500, "The host gave no access to the database");
+    throw unavailable();
   }
   return { jwt, url: `libsql://${name}-${setting("TURSO_ORG")}.turso.io` };
 }
