@@ -57,17 +57,20 @@ export const useSearchStore = create<SearchState>((set) => ({
   setResults: (results) => set({ results, isSearching: false }),
   setIsSearching: (isSearching) => set({ isSearching }),
   setSelectedGlossGroup: (selectedGlossGroup) => set({ selectedGlossGroup }),
+  // What was typed is searched for again, which the page begins a moment later.
   setSearchMode: (searchMode) =>
-    set({
+    set(({ query }) => ({
       searchMode,
+      results: EMPTY_RESULTS,
+      isSearching: searchMode !== "radical" && !!query.trim(),
       kanjiResults: [],
       nameResults: [],
       nameFilter: "all",
       counterResults: [],
       selectedRadicals: [],
-      openedKanji: null,
-      query: "",
-    }),
+      // A kanji that stands in the field is listed: its page opens as it is typed.
+      openedKanji: query.trim(),
+    })),
   setKanjiResults: (kanjiResults) => set({ kanjiResults, isSearching: false }),
   setNameResults: (nameResults) => set({ nameResults, isSearching: false }),
   setNameFilter: (nameFilter) => set({ nameFilter }),
