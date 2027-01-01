@@ -280,6 +280,30 @@ const PENDING_COURSE: BackgroundDownloadItem = {
   progress: 0,
 };
 
+const PENDING_FULL_DICT: BackgroundDownloadItem = {
+  key: "full-dict",
+  label: "Full dictionary",
+  state: "pending",
+  progress: 0,
+};
+
+/** The files that are not here, as failed. Not one that cannot be looked at. */
+async function missingFiles(): Promise<BackgroundDownloadItem[]> {
+  const isMissing = (isThere: Promise<boolean>) =>
+    isThere.then(
+      (there) => !there,
+      () => false,
+    );
+  const missing = (await isMissing(isDictFull())) ? [PENDING_FULL_DICT] : [];
+  for (const file of ["audio", "strokes", "extended"] as const) {
+    // A page may take the recordings in packs, which only the list would tell.
+    if (file === "audio" && Platform.OS === "web") continue;
+    const { label, isInstalled } = OPTIONAL_FILES[file];
+    if (await isMissing(isInstalled())) missing.push({ ...PENDING_FULL_DICT, key: file, label });
+  }
+  return missing.map((item) => ({ ...item, state: "error" }));
+}
+
 export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const [dictDb, setDictDb] = useState<SQLite.SQLiteDatabase | null>(null);
   const [audioDb, setAudioDb] = useState<SQLite.SQLiteDatabase | null>(null);
@@ -440,15 +464,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       const hasPacks = Platform.OS === "web" && !!m?.audioPacks;
       const plannedItems: BackgroundDownloadItem[] = [];
       // Full dict upgrade (highest priority — unlocks all entries)
-      const isFull = await isDictFull();
-      if (!isFull && m?.url) {
-        plannedItems.push({
-          key: "full-dict",
-          label: "Full dictionary",
-          state: "pending",
-          progress: 0,
-        });
-      }
+      // If that cannot be known, `takeFull()` looks again, and tells of it.
+      const isFull = await isDictFull().catch(() => false);
+      if (!isFull && m?.url) plannedItems.push(PENDING_FULL_DICT);
       // Then existing items — audio, strokes, extended
       if (m?.audioUrl && !hasPacks) {
         plannedItems.push({ key: "audio", label: "Audio", state: "pending", progress: 0 });
@@ -575,7 +593,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       takeFullNow.current = async () => {
         // The run may have begun on another network.
         const onWifi = await isOnWifi();
-        if (isReplacingDict.current || (await isDictFull())) return;
+        if (isReplacingDict.current || (await isDictFull().catch(() => false))) return;
         if (!onWifi && !isFullAskedFor.current)
           return updateBgItem("full-dict", { state: "deferred", progress: 0 });
         await takeFull();
@@ -741,6 +759,16 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     bgInitRequested.current = false;
     bgInitStarted.current = true;
     initBackgroundData(manifestForBg.current)
+      .catch((err) => {
+        console.warn("[DB] The background downloads ended early:", err);
+        // Else what had no turn would be on its way for ever.
+        const isOver = ({ state }: BackgroundDownloadItem) =>
+          state === "ready" || state === "error" || state === "deferred";
+        setBackgroundStatus((prev) =>
+          prev.map((item) => (isOver(item) ? item : { ...item, state: "error" })),
+        );
+        return true;
+      })
       .finally(() => {
         // Reset so next visibility reacquire can re-trigger if needed
         bgInitStarted.current = false;
@@ -779,7 +807,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** What is published, or undefined if that is not to be had now: the next return asks again. */
   const askForManifest = useCallback(
     () =>
-      fetchManifest().catch((e) => {
+      fetchManifest().catch(async (e) => {
         // Silently, this would leave the app without its background tiers. Name the
         // usual dev cause loudly so this isn't rediscovered from scratch (see README
         // "Dev Server": web dev needs `yarn serve:dev` on :3001).
@@ -788,10 +816,14 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
             "On web dev this usually means `yarn serve:dev` (localhost:3001) isn't running.",
           e,
         );
-        // Else it would be on its way for ever.
-        setBackgroundStatus((prev) =>
-          prev.map((item) => (item === PENDING_COURSE ? { ...item, state: "error" } : item)),
-        );
+        // Else the course would be on its way for ever, and nothing would say why the others are not.
+        const missing = await missingFiles();
+        setBackgroundStatus((prev) => [
+          ...prev.map((item) =>
+            item === PENDING_COURSE ? { ...item, state: "error" as const } : item,
+          ),
+          ...missing.filter(({ key }) => !prev.some((item) => item.key === key)),
+        ]);
         return undefined;
       }),
     [],

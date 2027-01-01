@@ -262,6 +262,7 @@ describe("DatabaseProvider", () => {
   });
 
   it("reports optional DB open failures without blocking base dictionary startup", async () => {
+    dictDownloadMocks.isDictFull.mockResolvedValue(true);
     dictDownloadMocks.loadWebAudioDb.mockRejectedValue(new Error("audio failed"));
     dictDownloadMocks.openStrokesDb.mockRejectedValue(new Error("strokes failed"));
     extendedDbMocks.openExtendedDb.mockRejectedValue(new Error("extended failed"));
