@@ -155,18 +155,19 @@ export async function loadSimpleQueuePools({
   };
 }
 
-/** Whether any card was never seen, but for those that the session cannot show. */
-export async function hasUnseenCards(
+/** How many cards are `which`, but for those that the session cannot show. */
+export async function countCards(
   userDb: WrappedUserDb,
   { clause, args }: SimpleQueueScope,
+  which: string,
   excludeIds: ReadonlySet<string>,
-): Promise<boolean> {
-  const unseen = await userDb.getFirstAsync(
-    `SELECT 1 FROM srs_cards WHERE ${clause} AND simple_stage IS NULL AND deleted_at IS NULL
-       AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`,
+): Promise<number> {
+  const row = await userDb.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM srs_cards WHERE ${clause} AND ${which} AND deleted_at IS NULL
+       AND id NOT IN (SELECT value FROM json_each(?))`,
     [...args, JSON.stringify([...excludeIds])],
   );
-  return unseen != null;
+  return row?.count ?? 0;
 }
 
 /**

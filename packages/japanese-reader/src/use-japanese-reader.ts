@@ -231,6 +231,8 @@ interface PageSlice {
   hasFurigana: boolean;
   /** From asking for the content before this slice until the page has it. */
   backPrefetching: boolean;
+  /** While the content after this slice is rendered: a second one would cut off what came since. */
+  nextPrefetching: boolean;
 }
 
 /** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
@@ -480,6 +482,8 @@ export function useJapaneseReader({
   const wasSavedHereRef = useRef(false);
   const progressFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightPlacementRequestRef = useRef(0);
+  /** The latest look-up. A long press counts for the highlight, but looks nothing up. */
+  const lookupRef = useRef(0);
   const pendingTapTooltipRef = useRef<{
     placementId: number;
     text: string;
@@ -1082,6 +1086,13 @@ export function useJapaneseReader({
     });
   }, [applyPinChange, bookId, furiganaPins]);
 
+  const closeFuriganaPinSheet = useCallback(() => {
+    furiganaPinRequestRef.current++;
+    setFuriganaPinTarget(null);
+    // The press painted the run it was asking about. Nothing else clears it.
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "clearHighlight" }));
+  }, []);
+
   /**
    * A long press asked what this run should read as. Open the sheet at once —
    * the gesture has to feel like it did something — and fill it when the
@@ -1101,19 +1112,24 @@ export function useJapaneseReader({
       });
       const candidates = await furiganaReadingCandidates(run, dictDb, extendedDb, {
         currentReading: currentReading.length > 0 ? currentReading : null,
+      }).catch((err) => {
+        console.warn("[reader] could not look up the readings", err);
+        return null;
       });
       if (requestId !== furiganaPinRequestRef.current) return;
+      if (!candidates) {
+        closeFuriganaPinSheet();
+        lookupRef.current++;
+        setLookupResults([]);
+        setLookupLoading(false);
+        setLookupError("The readings could not be loaded. Please try again.");
+        setShowLookupPopup(true);
+        return;
+      }
       setFuriganaPinTarget((prev) => (prev && prev.run === run ? { ...prev, candidates } : prev));
     },
-    [dictDb, extendedDb, furiganaPins],
+    [closeFuriganaPinSheet, dictDb, extendedDb, furiganaPins],
   );
-
-  const closeFuriganaPinSheet = useCallback(() => {
-    furiganaPinRequestRef.current++;
-    setFuriganaPinTarget(null);
-    // The press painted the run it was asking about. Nothing else clears it.
-    readerViewRef.current?.postMessage(JSON.stringify({ type: "clearHighlight" }));
-  }, []);
 
   const cycleLookupMode = useCallback(() => {
     setLookupMode((prev) => {
@@ -1145,6 +1161,7 @@ export function useJapaneseReader({
       goneStarts: [],
       id: ++lastSliceIdRef.current,
       backPrefetching: false,
+      nextPrefetching: false,
     }),
     [],
   );
@@ -1687,6 +1704,8 @@ export function useJapaneseReader({
 
   const handleMessage = useCallback(
     async (data: string) => {
+      /** Once a popup waits for what is looked up. */
+      let endLookup = () => {};
       try {
         const msg = JSON.parse(data);
 
@@ -1720,6 +1739,14 @@ export function useJapaneseReader({
           if (isNameMode && !extendedDb) return;
           if ((currentLookupMode === "word" || isAutoMode) && !dictDb) return;
 
+          const lookup = ++lookupRef.current;
+          endLookup = () => {
+            // Another tap has taken its place.
+            if (lookupRef.current !== lookup) return;
+            setLookupResults([]);
+            setLookupLoading(false);
+            setLookupError("The look-up failed. Please try again.");
+          };
           setLookupResults([]);
           setLookupLoading(true);
           setLookupError(null);
@@ -1790,6 +1817,7 @@ export function useJapaneseReader({
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
+            endLookup = () => setLookupLoading(false);
             appendBookmarkedWordsInSpan(
               placementId,
               tapOffset,
@@ -1874,7 +1902,9 @@ export function useJapaneseReader({
           const epoch = furiganaEpochRef.current;
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
           const pageEnd = msg.lastCharOffset + 1;
-          if (pageEnd < model.totalChars && pageEnd >= slice.endChar) {
+          const isNextDue = pageEnd < model.totalChars && pageEnd >= slice.endChar;
+          if (isNextDue && !slice.nextPrefetching) {
+            slice.nextPrefetching = true;
             const hasFuri =
               kanjiSetRef.current != null ||
               hasFuriganaActive(
@@ -1899,7 +1929,7 @@ export function useJapaneseReader({
               ruleLevels: furiganaRuleLevelsRef.current,
               includeCounters: readerCounterFuriganaRef.current,
               includeNames: readerNameFuriganaRef.current,
-            });
+            }).finally(() => (slice.nextPrefetching = false));
             if (outdated()) return;
             slice.endChar = newEnd;
             // The WebView deletes everything after this character before it
@@ -2021,7 +2051,10 @@ export function useJapaneseReader({
           }
           void syncBookmarkHighlights();
         }
-      } catch {}
+      } catch (err) {
+        console.warn("[reader] could not handle a message of the page", err);
+        endLookup();
+      }
     },
     [
       appendBookmarkedWordsInSpan,

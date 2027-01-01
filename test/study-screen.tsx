@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   listId: "list" as string | undefined,
   markDirty: () => {},
   noteClock: () => {},
+  lastSyncAt: null as string | null,
   /** Has each open screen told that it is in view again. */
   focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
@@ -184,7 +185,11 @@ vi.mock("@/db/provider", () => ({
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: () => h.markDirty(), noteClock: () => h.noteClock() }),
+  useSync: () => ({
+    lastSyncAt: h.lastSyncAt,
+    markDirty: () => h.markDirty(),
+    noteClock: () => h.noteClock(),
+  }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
@@ -284,6 +289,13 @@ export function lackWords(...ids: number[]) {
   h.missing = ids;
 }
 
+/** A sync is done. */
+export async function endSync() {
+  h.lastSyncAt = new Date().toISOString();
+  redraw();
+  await settle();
+}
+
 /** What happens when the screen announces a change to the sync. */
 export function onMarkDirty(look: () => void) {
   h.markDirty = look;
@@ -321,6 +333,8 @@ export interface StudyBench {
   db: Raw;
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
+  /** Has the reads fail that this returns true for. */
+  failReads: (when: ((sql: string) => boolean) | null, err?: Error) => void;
   /** Keeps the statements this returns true for waiting, until the result is called. */
   hold: (when: (sql: string) => boolean) => (failure?: Error) => void;
   cards: () => Promise<SrsCardRow[]>;
@@ -370,12 +384,14 @@ export async function openBench(options: {
   }
 
   let refused: ((sql: string) => boolean) | null = null;
+  let failing: { when: (sql: string) => boolean; err: Error } | null = null;
   let held: { when: (sql: string) => boolean; until: Promise<void> } | null = null;
   const later =
     <A extends [sql: string, ...unknown[]], R>(run: (...args: A) => Promise<R>) =>
     async (...args: A) => {
       await tick();
       if (held?.when(args[0])) await held.until;
+      if (/^\s*SELECT/i.test(args[0]) && failing?.when(args[0])) throw failing.err;
       const result = await run(...args);
       await tick();
       return result;
@@ -404,6 +420,9 @@ export async function openBench(options: {
     db.getAllAsync<SrsCardRow>(`${SRS_CARD_SELECT} FROM srs_cards ORDER BY entry_id`);
   return {
     db,
+    failReads: (when, err = new Error("disk I/O error")) => {
+      failing = when && { when, err };
+    },
     refuse: (when) => {
       refused = when;
     },
@@ -431,6 +450,13 @@ export async function openScreen(Screen: React.ComponentType) {
   redraw = () => rerender(<Screen />);
   await wait(100);
   lookedAt = Date.now();
+}
+
+/** The full dictionary takes the place of the small one. */
+export async function swapDictionary() {
+  h.dictDb = {};
+  redraw();
+  await settle();
 }
 
 /** Another window takes the dictionary, or hands it back. */

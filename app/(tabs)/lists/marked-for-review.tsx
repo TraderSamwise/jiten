@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Pressable } from "@/components/ui/pressable";
@@ -19,6 +19,11 @@ import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScr
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { describeFlags, insertEphemeralList } from "@/lib/smart-review";
+import { isElsewhereError } from "@/db/web-lock";
+import { LoadFailed } from "@/components/LoadFailed";
+import { alert } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { reasonOf } from "@/lib/reason-of";
 import { spellingOf } from "@/lib/word-spelling";
 import {
   getMarkedInWindows,
@@ -53,6 +58,10 @@ function MarkedForReviewScreen() {
 
   const [scope, setScope] = useState<"list" | "all">(listId ? "list" : "all");
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  const isShownRef = useRef(false);
+  /** Raised to load again after a failure. */
+  const [attempt, setAttempt] = useState(0);
   const [windows, setWindows] = useState<MarkedWindow[]>([]);
   const [days, setDays] = useState<MarkedDay[]>([]);
   const [weeks, setWeeks] = useState<MarkedWeek[]>([]);
@@ -69,15 +78,24 @@ function MarkedForReviewScreen() {
   const effectiveListId = scope === "list" ? listId : undefined;
 
   // The flags stay on the screen while the same ones are looked up again.
-  useEffect(() => setLoading(true), [userDb, scope, listId]);
+  useEffect(() => {
+    setLoading(true);
+    isShownRef.current = false;
+  }, [userDb, scope, listId]);
 
   useEffect(() => {
     let isCurrent = true;
-    loadData(() => isCurrent);
+    setFailure(null);
+    loadData(() => isCurrent).catch((err) => {
+      if (!isCurrent) return;
+      console.error("could not load the marked cards:", err);
+      if (isShownRef.current) return; // It could only not be refreshed.
+      setFailure(describeLoadFailure(err, "The marked cards"));
+    });
     return () => {
       isCurrent = false;
     };
-  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt]);
+  }, [userDb, dictDb, scope, listId, dayResetHour, recount, lastSyncAt, attempt]);
 
   /** Shows what it finds only while `isCurrent`: a later load may be done sooner. */
   async function loadData(isCurrent: () => boolean) {
@@ -114,6 +132,7 @@ function MarkedForReviewScreen() {
     setWeeks(w);
     setMonths(m);
     setLoading(false);
+    isShownRef.current = true;
   }
 
   function toggleSection(section: string) {
@@ -175,6 +194,8 @@ function MarkedForReviewScreen() {
       router.push(`/lists/study?listId=${tempId}`);
     } catch (err) {
       console.error("[MarkedForReview] Failed to create temp list:", err);
+      if (isElsewhereError(err)) return; // the user is told of that already
+      alert("Not started", `The marked cards could not be opened: ${reasonOf(err)}. Try again.`);
     } finally {
       setCreatingStudy(null);
     }
@@ -343,7 +364,9 @@ function MarkedForReviewScreen() {
         </View>
       )}
 
-      {loading ? (
+      {failure ? (
+        <LoadFailed message={failure} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>

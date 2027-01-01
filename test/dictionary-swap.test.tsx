@@ -94,7 +94,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await press(/^Show answer/);
     await settle(1000); // the label that rises from the button is gone by then
     const before = page();
-    expect(before.text).toContain(mode === "add_order" ? "3 / 4" : "0 / 4 new");
+    expect(before.text).toContain(mode === "add_order" ? "2 / 4 studied" : "0 / 4 new");
     await openFullDictionary();
     expect(page()).toEqual(before);
 
@@ -120,7 +120,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await openFullDictionary();
     await act(async () => answer());
     await settle(100);
-    expect(text()).toContain(mode === "add_order" ? "1 / 4" : "0 / 4 new");
+    expect(text()).toContain(mode === "add_order" ? "0 / 4 studied" : "0 / 4 new");
     expect(text()).not.toContain("could not be shown");
   });
 
@@ -128,7 +128,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     openSmallDictionary(1);
     await open(mode);
     const before = page();
-    expect(before.text).toContain(mode === "add_order" ? "1 / 3" : "0 / 3 new");
+    expect(before.text).toContain(mode === "add_order" ? "0 / 4 studied" : "0 / 3 new");
     await openFullDictionary();
     expect(page()).toEqual(before);
     for (let i = 0; i < 30 && !(await answers()).some((row: any) => row.entry_id === 1); i++)
@@ -151,9 +151,11 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     }
     const before = text().match(/You studied \d+ cards?: \d+ answers, \d+ right\./)?.[0];
     await openFullDictionary();
-    if (mode === "add_order") return expect(text()).toContain("1 / 1"); // it has no limit
+    if (mode === "add_order") return expect(text()).toContain("3 / 4 studied"); // it has no limit
     expect(text()).toContain("All done!");
     expect(before && text().includes(before)).toBe(true);
+    // The word is there now, and was not when the page was first shown.
+    expect(screen.queryByText("Study 1 more new card")).not.toBeNull();
   });
 
   it("goes on by itself with such a word if it was at its end, or waited", async () => {
@@ -165,7 +167,11 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     expect(isOver()).toBe(true);
     await openFullDictionary();
     expect(isOver()).toBe(false);
-    const top = { srs: "0 / 3 due · 0 / 1 new", simple_srs: "0 / 1 new", add_order: "1 / 1" };
+    const top = {
+      srs: "0 / 3 due · 0 / 1 new",
+      simple_srs: "0 / 1 new",
+      add_order: "3 / 4 studied",
+    };
     expect(text()).toContain(top[mode]);
     await expectSummaries();
   });
@@ -175,7 +181,7 @@ describe.each(["srs", "simple_srs", "add_order"] as const)("a session (%s)", (mo
     await open(mode);
     expect(text()).toContain("Nothing to study!");
     await openFullDictionary();
-    expect(text()).toContain(mode === "add_order" ? "1 / 4" : "0 / 4 new");
+    expect(text()).toContain(mode === "add_order" ? "0 / 4 studied" : "0 / 4 new");
   });
 });
 
@@ -280,7 +286,7 @@ it.each(["srs", "simple_srs", "add_order"] as const)(
     db.getAllAsync = read;
     await openFullDictionary();
     expect(end()).toEqual([false, false, false]);
-    expect(text()).toContain(mode === "add_order" ? "1 / 1" : "0 / 1 new");
+    expect(text()).toContain(mode === "add_order" ? "3 / 4 studied" : "0 / 1 new");
   },
 );
 

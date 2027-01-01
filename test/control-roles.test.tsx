@@ -132,6 +132,8 @@ it("the flashcard settings say what is chosen, and name their switches", async (
   await openPage(<FlashcardSettingsModal visible onClose={() => {}} listId="l" />);
   expect(chosen()).toEqual(["Sequential", "Kanji", "Meaning", "Normal"]);
   expect(screen.queryByText(/^Hold "Pass"/)).toBeNull();
+  await pressKey(button("FSRS"), " ");
+  expect(screen.queryByText(/^Hold "Pass".* Learned cards have a button for it\.$/)).not.toBeNull();
   await pressKey(button("Simple SRS"), " ");
   expect(screen.queryByText(/^Hold "Pass" to rate a card as Easy/)).not.toBeNull();
   await pressKey(

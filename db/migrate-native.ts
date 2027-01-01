@@ -4,6 +4,7 @@ import { RefusedWriteError, type WrappedUserDb } from "./user-db";
 import {
   DATE_UNDATED_ROWS,
   FIND_UNDATED_ROWS,
+  indexDroppedBy,
   isForSpeed,
   partAddedBy,
   USER_DB_MIGRATIONS,
@@ -33,6 +34,7 @@ async function readParts(db: WrappedUserDb): Promise<Set<string>> {
  * recorded: what is missing is added at every launch, also if it was skipped long ago. A
  * step that changes rows says itself whether it worked. If not, those after it wait with it
  * for the next launch, as they may delete what it was to keep. The app opens all the same.
+ * An index that is not wanted any more goes at any launch.
  *
  * Returns whether every step that changes rows has run.
  */
@@ -47,7 +49,15 @@ export function migrateNative(db: WrappedUserDb): Promise<boolean> {
 
     for (const [step, sql] of USER_DB_MIGRATIONS.entries()) {
       const part = partAddedBy(sql);
-      if (part) {
+      const dropped = indexDroppedBy(sql);
+      if (dropped) {
+        // At any launch, as an older release that was open meanwhile makes it again. Nothing
+        // waits for it: with the index the app is right too.
+        if (parts.has(dropped))
+          await own
+            .runAsync(sql)
+            .catch((err) => console.warn(`[UserDB Native] Could not drop ${dropped}:`, err));
+      } else if (part) {
         if (parts.has(part)) continue;
         added.push(part);
         await own.runAsync(sql).catch((err) => {
