@@ -1225,20 +1225,18 @@ function formatInterval(days: number): string {
 }
 
 function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): string | null {
-  if (!srsCard) return null;
-  if (mode === "simple_srs") {
-    if (srsCard.simpleStage == null || srsCard.simpleInterval == null) return null;
-    const interval = formatInterval(srsCard.simpleInterval);
-    const lapses = srsCard.lapses;
-    return lapses > 0 ? `${interval} \u00B7 ${lapses} lapse${lapses > 1 ? "s" : ""}` : interval;
-  }
-  if (mode === "srs") {
-    if (srsCard.state === 0) return null; // new card
-    const interval = formatInterval(srsCard.scheduledDays);
-    const lapses = srsCard.lapses;
-    return lapses > 0 ? `${interval} \u00B7 ${lapses} lapse${lapses > 1 ? "s" : ""}` : interval;
-  }
-  return null;
+  if (!srsCard || mode === "add_order") return null;
+  const isNew = mode === "srs" ? srsCard.state === 0 : srsCard.simpleStage == null;
+  if (isNew) return null;
+  const { simpleStage, simpleRelearning, simpleInterval, scheduledDays, lapses } = srsCard;
+  // In its first steps a card has no interval yet; the simple mode then holds the one to begin with.
+  const hasSimpleInterval = simpleStage === 1 || simpleRelearning === 1;
+  const days = mode === "srs" ? scheduledDays : hasSimpleInterval && simpleInterval;
+  const stats = [
+    days ? formatInterval(days) : null,
+    lapses > 0 ? `${lapses} lapse${lapses > 1 ? "s" : ""}` : null,
+  ];
+  return stats.filter(Boolean).join(" \u00B7 ") || null;
 }
 
 // Lightweight shell -- defers mounting the heavy study UI until after nav animation
@@ -4010,7 +4008,8 @@ function StudyScreen() {
         }
       >
         <Text className="text-sm text-muted-foreground mb-4">
-          You might be confusing these words
+          You might be confusing these words. "Add to review" rates the other word as failed, so
+          that it comes back soon.
         </Text>
         <View className="mb-2 gap-4">
           {confusedFailedEntry &&

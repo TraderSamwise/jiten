@@ -57,7 +57,8 @@ function MarkedForReviewScreen() {
   const [days, setDays] = useState<MarkedDay[]>([]);
   const [weeks, setWeeks] = useState<MarkedWeek[]>([]);
   const [months, setMonths] = useState<MarkedMonth[]>([]);
-  const [entryMap, setEntryMap] = useState<Map<number, DictEntry>>(new Map());
+  /** Null until the dictionary was asked. */
+  const [entryMap, setEntryMap] = useState<Map<number, DictEntry> | null>(null);
   const [kanjiMap, setKanjiMap] = useState<Map<string, KanjiCharacter>>(new Map());
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
     new Set(["recent", "days"]),
@@ -194,8 +195,10 @@ function MarkedForReviewScreen() {
         subtitle: kanji?.meanings.slice(0, 3).join(", ") ?? "",
       };
     }
+    if (!entryMap) return { title: "…", subtitle: "" };
     const entry = entryMap.get(mark.entryId);
-    if (!entry) return { title: `#${mark.entryId}`, subtitle: "" };
+    if (!entry)
+      return { title: "Unknown word", subtitle: "It is not in the dictionary on this device." };
     const { text, beside } = spellingOf(entry);
     const gloss = entry.senses[0]?.glosses[0]?.text ?? "";
     return { title: text, subtitle: beside ? `${beside} — ${gloss}` : gloss };

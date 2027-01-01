@@ -148,7 +148,7 @@ describe("the Study button of a list in the simple mode", () => {
     expect(label()).toBe("Study (3 new)");
     closePage();
     await openPage(<DueCardsSection listId="l" flashcardMode="simple_srs" showHeader={false} />);
-    expect(document.body.textContent).toMatch(/^Today3Tomorrow/);
+    expect(document.body.textContent).toMatch(/^TodayTomorrow.*New in a session3$/);
   });
 });
 
