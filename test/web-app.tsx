@@ -127,6 +127,7 @@ export const STUBS: Record<string, string> = {
   "@/db/data-owner": `export const hasHadOwner = async () => !!window.hadOwner;`,
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
   "@/lib/sentry": `export const captureException = () => {};`,
+  "@/components/LateLibraryNotice": `export const LateLibraryNotice = () => null;`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
   "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
   "expo-constants": `

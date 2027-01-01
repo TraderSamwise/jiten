@@ -20,7 +20,7 @@ const STATE_LABELS: Record<string, string> = {
 
 export function BackgroundDownloadBanner() {
   const { backgroundStatus } = useDatabase();
-  const { syncStatus, syncProgress, syncLabel, lastError, isSilentSync } = useSync();
+  const { syncStatus, syncProgress, syncLabel, lastError, isSilentSync, isLibraryLate } = useSync();
   const insets = useSafeAreaInsets();
   const segments = useSegments();
 
@@ -94,7 +94,8 @@ export function BackgroundDownloadBanner() {
     };
   }, [targetPercent, hasActivity]);
 
-  if (!hasActivity || onAuthScreen) return null;
+  // `LateLibraryNotice` has the word then.
+  if (!hasActivity || onAuthScreen || isLibraryLate) return null;
 
   const isWeb = Platform.OS === "web";
   const errorDetail = lastError

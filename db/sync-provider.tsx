@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useCallback, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { useUserDb } from "./user-provider";
-import { UserDbContext } from "./user-db-context";
+import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import {
   isClosedUserDbConnectionError,
   isServerFullError,
@@ -91,6 +91,8 @@ interface SyncContextType {
   resolveFirstSyncChoice: (answer: FirstSyncAnswer) => void;
   /** What an answer to either question sets off, while the screens still have no database. */
   answering: "sign-out" | "prepare" | null;
+  /** The screens have waited for the database longer than any sound one takes to open. */
+  isLibraryLate: boolean;
 }
 
 interface ReplaceOptions {
@@ -178,7 +180,29 @@ const SyncContext = createContext<SyncContextType>({
   needsFirstSyncChoice: false,
   resolveFirstSyncChoice: () => {},
   answering: null,
+  isLibraryLate: false,
 });
+
+/**
+ * Two years of data took 18 seconds, on a busy disk and with every index and both repairs still to
+ * be made. To start again then loses little: each step that is done stays done.
+ */
+const LATE_AFTER_S = 30;
+
+/** Counts the seconds rather than look at the clock, as a phone stops the app in the background. */
+function useIsLate(isOpening: boolean): boolean {
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    if (!isOpening) return;
+    let seconds = 0;
+    const timer = setInterval(() => ++seconds === LATE_AFTER_S && setIsLate(true), 1000);
+    return () => {
+      clearInterval(timer);
+      setIsLate(false);
+    };
+  }, [isOpening]);
+  return isOpening && isLate;
+}
 
 export function useSync() {
   return useContext(SyncContext);
@@ -239,6 +263,9 @@ export function SyncProvider({
   const [waitingDb, setWaitingDb] = useState<typeof userDb>(null);
   const isWaiting = !isConfirmed && !!userDb && waitingDb === userDb;
   const hasWaited = isConfirmed && waitingDb !== null;
+  const isAsking = needsFirstSyncChoice || needsReconciliation;
+  const isSettling = isRealUser && !!userDb && !reconciled && !isWaiting && !isAsking;
+  const isLibraryLate = useIsLate(useContext(IsUserDbOpeningContext) || isSettling);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -922,6 +949,7 @@ export function SyncProvider({
         needsFirstSyncChoice,
         resolveFirstSyncChoice,
         answering,
+        isLibraryLate,
       }}
     >
       {/* The screens start afresh after the wait, as they do after a sign-in. */}

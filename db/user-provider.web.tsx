@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "./user-db";
-import { UserDbContext } from "./user-db-context";
+import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import { indexDroppedBy, isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import { repairRatchetedIntervals } from "./simple-repair";
 import { giveDefaultsFixedIds } from "./default-ids";
@@ -434,7 +434,9 @@ export function UserDatabaseProvider({
 
   return (
     <UserDbContext.Provider value={state.userDb}>
-      <CoverApp cover={cover}>{children}</CoverApp>
+      <IsUserDbOpeningContext.Provider value={!state.isReady || state.error === "opfs-lock"}>
+        <CoverApp cover={cover}>{children}</CoverApp>
+      </IsUserDbOpeningContext.Provider>
     </UserDbContext.Provider>
   );
 }
