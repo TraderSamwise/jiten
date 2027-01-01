@@ -2234,35 +2234,35 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 **A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
-- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
+- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 40 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
 - The old level 2 became N3 and N2. A kanji of it is N3 if it is in a common N5 word, or in four or more common words of N5 to N3, else N2.
 - The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
 - Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
 Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). Lists that are made already keep their words, and get only [what is studied in them](#built-in-lists).
 
-**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words from version 30 on, and over 4,999 instead of 1,022 with N1.
+**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words from version 30 on without the greetings, and over 4,999 instead of 1,022 with N1.
 
-**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. 1,614 words change, 847 of them by two levels or more, and 15 basic ones get a level that had none.
+**Version 30 reads the list again** (`setWordLevels()`), as 22 did. Since then it has other levels for the words in `data/jlpt-audit-frequency.csv`: a word is not N5 or N4 for its frequency in novels alone, and 中国語 and 行ってきます are no longer N1. Those of `data/jlpt-audit-greetings.csv` are N5 or N4 now: おはよう was N2. 1,636 words change, 861 of them by two levels or more, and 15 basic ones get a level that had none.
 
 | Words            |  N5 |   N4 |   N3 |   N2 |    N1 |
 | ---------------- | --: | ---: | ---: | ---: | ----: |
 | up to version 29 | 800 | 1500 | 3700 | 6000 | 10575 |
-| from version 30  | 733 |  966 | 4495 | 6087 | 10309 |
+| from version 30  | 756 |  957 | 4491 | 6077 | 10309 |
 
 - **The 15 are not common**, so the small dictionary, which has them for the lists of a new user, marks them so. Apps would take it for the full one otherwise, and say of a word that is still to come that there is none.
 - **They come with the published dictionary only.** There is no migration for a phone, and `db/jlpt-level-corrections.ts` stays as phones got it. Steps that order words by their level come after it.
 - **A list that is made already keeps its words** and its count on the Lists page. The new levels are for lists that are made from then on. What a list that is there gets, and when, is under [Built-in lists](#built-in-lists).
 - **`RARER_THAN_LISTED`** in `packages/japanese-reader/src/usage.ts` can go once phones have that dictionary.
 
-**It also changes the levels of kanji.** Up to 29 every spelling of a common word counted, rare ones too: 吉い made 吉 N5, and 邦 (くに) 邦. With スペイン語 (西班牙語) at N5 now, 牙 would be too. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
+**It also changes the levels of kanji.** Up to 29 every spelling of a common word counted, rare ones too: 吉い made 吉 N5, and 邦 (くに) 邦. With スペイン語 (西班牙語) at N5 now, 牙 would be too. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 144 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
 
 | Kanji                             |  N5 |  N4 |  N3 |  N2 |   N1 |
 | --------------------------------- | --: | --: | --: | --: | ---: |
 | published, version 23             | 629 | 551 | 570 | 262 |  124 |
-| the new list, all spellings       | 570 | 422 | 733 | 281 |  130 |
-| from version 30, common spellings | 456 | 359 | 769 | 364 |  188 |
-| `jlpt_list_level`                 | 103 | 181 | 436 | 361 | 1055 |
+| the new list, all spellings       | 577 | 418 | 730 | 281 |  130 |
+| from version 30, common spellings | 461 | 356 | 768 | 363 |  188 |
+| `jlpt_list_level`                 | 103 | 181 | 436 | 362 | 1054 |
 
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.

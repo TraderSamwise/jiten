@@ -23,7 +23,11 @@ const LIST = readData("jlpt-words.csv");
 const LISTED = new Map(LIST.map(([id, , , level]) => [Number(id), Number(level)]));
 
 /** Words whose level is that of the list only from version 30 on. Migration 27 is from before. */
-const NOT_YET = new Set(readData("jlpt-audit-frequency.csv").map(([id]) => Number(id)));
+const NOT_YET = new Set(
+  ["jlpt-audit-frequency.csv", "jlpt-audit-greetings.csv"]
+    .flatMap(readData)
+    .map(([id]) => Number(id)),
+);
 const isAsListed = (id: number, level?: number) => NOT_YET.has(id) || LISTED.get(id) === level;
 
 const STONE = 1382440;
@@ -54,9 +58,15 @@ describe("the list of JLPT levels", () => {
     ["日本語", "にほんご", 1464530, 5],
     ["電話番号", "でんわばんごう", 1443940, 5],
     ["人前", "にんまえ", 1368480, 2],
-  ])("%s %s is as it was read, not as novels have it", (_kanji, _reading, id, level) => {
-    expect(LISTED.get(id)).toBe(level);
-  });
+    ["お早う", "おはよう", 1612820, 5],
+    ["お早うございます", "おはようございます", 1002340, 5],
+    ["お帰り", "おかえり", 1612780, 4],
+  ])(
+    "%s %s is as it was read, not as novels or the published list have it",
+    (_kanji, _reading, id, level) => {
+      expect(LISTED.get(id)).toBe(level);
+    },
+  );
 
   it("has no word in N5 or N4 for its frequency alone", () => {
     const unread = LIST.filter(([, , , , , source]) => source === "frequency");
