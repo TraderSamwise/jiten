@@ -396,11 +396,11 @@ it("asks a keyword card by its meaning until the course is there, and without it
     return shown;
   };
   setFlag(false);
-  expect(await front()).toMatch(/^0 \/ 1 studiedcat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedcat/);
   act(() => useFlagsStore.setState({ account: ["rtk"] }));
-  expect(await front()).toMatch(/^0 \/ 1 studiedcat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedcat/);
   setCourse(true);
-  expect(await front()).toMatch(/^0 \/ 1 studiedpussycat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedpussycat/);
 });
 
 it("offers the order of the course only with it, and remembers it", async () => {
