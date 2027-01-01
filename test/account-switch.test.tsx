@@ -134,7 +134,9 @@ vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   const answer =
     h.tokenStatus === 200
       ? { jwt: h.token, url: `libsql://${user}` }
-      : { error: `Try again in ${Date.now()} ms.` };
+      : h.tokenStatus === 503
+        ? { error: "Syncing is not available at the moment.", code: "sync_unavailable" }
+        : { error: `Try again in ${Date.now()} ms.` };
   return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
@@ -1596,6 +1598,47 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(h.user).toBeNull();
       expect(await inCloud()).toEqual([]);
     });
+
+    it.each(["after a new sign-in", "with a token that has run out"])(
+      "needs no access to the cloud if the server gives none, %s",
+      async (when) => {
+        h.deleteAccount = async () => {
+          throw new Error("try later");
+        };
+        await signIn();
+        const { client } = h.clouds.ann;
+        if (when === "after a new sign-in") {
+          setUser(null);
+          await pass(20_000);
+          h.storage.delete("turso_token_ann");
+          h.tokenStatus = 503;
+          setUser("ann");
+          await pass(20_000);
+        } else {
+          // As the client wraps what came instead of a new token.
+          vi.spyOn(client, "execute").mockRejectedValue(
+            new Error("fetch failed: Error: Syncing is not available at the moment."),
+          );
+        }
+        const before = [await rows(h.device), await rows(h.clouds.ann.db)];
+        h.alerts.length = 0;
+        await deleteAccount();
+        expect(h.alerts).toEqual([
+          expect.stringMatching(/not deleted: try later\s+Your data is still in the cloud and on/),
+        ]);
+        expect([await rows(h.device), await rows(h.clouds.ann.db)]).toEqual(before);
+
+        h.alerts.length = 0;
+        h.deleteAccount = async () => setUser(null);
+        await deleteAccount();
+        expect(h.user).toBeNull();
+        expect(h.alerts).toEqual([
+          expect.stringMatching(/^Your account is deleted.* server now deletes .* cloud by itself/),
+        ]);
+        expect(await rows(h.device)).not.toEqual(before[0]);
+        expect([...h.storage.keys()]).toEqual([]);
+      },
+    );
 
     it.each([
       ["with the data here", false],

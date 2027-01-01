@@ -217,7 +217,7 @@ vi.mock("@/db/sync-provider", () => {
     markDirty() {},
     noteClock() {},
     triggerSync: async () => {},
-    clearCloud: async () => {},
+    clearCloud: async () => true,
     withoutSync: (task: () => Promise<unknown>) => task(),
   };
   return { useSync: () => sync };

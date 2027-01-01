@@ -32,13 +32,16 @@ const COUNT_TIMEOUT_MS = 2_000;
 const USAGE_TIMEOUT_MS = 1_500;
 
 /**
- * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. An
- * account with two years of data reads up to 11 million on each device.
+ * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. To
+ * compare two years of data with the cloud reads about 70,000, so that is about 700 times.
  */
 const ROWS_READ_A_MONTH = 50_000_000;
 function rowsReadLimit(): number {
-  const limit = Number(process.env.TURSO_ROWS_READ_A_MONTH?.trim() || ROWS_READ_A_MONTH);
-  return limit > 0 ? limit : ROWS_READ_A_MONTH;
+  const wanted = process.env.TURSO_ROWS_READ_A_MONTH?.replace(/[\s,_]/g, "");
+  if (!wanted) return ROWS_READ_A_MONTH;
+  if (Number(wanted) > 0) return Number(wanted);
+  console.error("[user-database] TURSO_ROWS_READ_A_MONTH is not a number above 0");
+  return ROWS_READ_A_MONTH;
 }
 
 /**
@@ -198,9 +201,10 @@ async function rowsReadOf(name: string): Promise<number | null> {
     );
     const usage = await withLimit(answer, USAGE_TIMEOUT_MS);
     if (!usage) return null;
-    const read = (usage.database?.usage ?? usage.database?.total)?.rows_read;
-    if (typeof read !== "number") throw new Error("The answer has no such number");
-    return read;
+    const { usage: a, total: b } = usage.database ?? {};
+    const said = [a?.rows_read, b?.rows_read].filter((rows) => typeof rows === "number");
+    if (said.length === 0) throw new Error("The answer has no such number");
+    return Math.max(...said);
   } catch (err) {
     console.error(`[user-database] Could not read how much ${name} was used:`, err);
     return null;

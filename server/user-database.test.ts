@@ -81,7 +81,10 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   if (url.pathname.endsWith("/usage")) {
     await usageTrouble;
     if (!databases.has(name)) return new Response("not found", { status: 404 });
-    return Response.json({ database: { [usageField]: { rows_read: rowsRead } } });
+    if (!usageField) return Response.json({ database: { other: { rows_read: rowsRead } } });
+    // If they are not the same, the larger one counts.
+    const usage = { usage: { rows_read: 0 }, [usageField]: { rows_read: rowsRead } };
+    return Response.json({ database: usage });
   }
   if (method === "GET") return Response.json({ databases: [...databases.keys()] });
   if (!name) {
@@ -354,7 +357,8 @@ describe("the rows that were read of a database this month", () => {
 
   it.each([
     ["1000", 1_000],
-    [" 1000\n", 1_000],
+    [" 1,000\n", 1_000],
+    ["1_000", 1_000],
     ["", 50_000_000],
     ["none", 50_000_000],
     ["0", 50_000_000],
@@ -375,7 +379,7 @@ describe("the rows that were read of a database this month", () => {
   it.each([
     ["fails", () => (trouble = { request: /usage$/, status: 500 })],
     ["knows no such question", () => (trouble = { request: /usage$/, status: 404 })],
-    ["answers something else", () => (usageField = "other")],
+    ["answers something else", () => (usageField = "")],
     ["takes too long", () => (usageTrouble = new Promise(() => {}))],
   ])("stand in nobody's way if the host %s, and we hear of it once", async (_, begin) => {
     vi.resetModules();
