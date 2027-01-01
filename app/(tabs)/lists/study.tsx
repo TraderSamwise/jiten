@@ -339,7 +339,6 @@ function TypingInput({
     setDone(true);
     setWaitingFor(null);
     inputRef.current?.blur();
-    announceAnswer(wasCorrect, spokenEntry(entry), true);
     onComplete(wasCorrect);
   }
 
@@ -628,10 +627,16 @@ const StudyCardView = React.memo(
 
     /** A screen reader stays on the button that turned the card, and the answer lies beside it. */
     function tellAnswer() {
-      announce(
+      takeBackAnswer.current = announce(
         item.kind === "entry" ? spokenEntry(item.entry) : spokenKanji(item.kanji, keywordText),
       );
     }
+
+    // Turned back, or beside the next card, its answer is not to be found in the page.
+    const takeBackAnswer = useRef<(() => void) | null>(null);
+    useEffect(() => {
+      if (flipped && isCurrent) return () => takeBackAnswer.current?.();
+    }, [flipped, isCurrent]);
 
     function toggle() {
       if (!flipped) tellAnswer();
@@ -759,7 +764,10 @@ const StudyCardView = React.memo(
         keyword: clozeKeyword,
       });
       const handleTypingComplete = (wasCorrect: boolean) => {
-        turn(); // the answer is told with whether it was right
+        // The cloze tells its keyword by itself.
+        if (item.kind === "entry")
+          takeBackAnswer.current = announceAnswer(wasCorrect, spokenEntry(item.entry), true);
+        turn();
         onTypingComplete(wasCorrect, isCloze);
       };
 

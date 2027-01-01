@@ -406,7 +406,6 @@ it("the answer of a card is told as it turns, and not before or on the way back"
   region.replaceChildren();
   await pressKey(button("Show answer"), " ");
   expect(region.textContent).toBe("猫, ねこ, cat");
-  region.replaceChildren();
   await pressKey(button("Show question"), " ");
   expect(region.textContent).toBe("");
 });

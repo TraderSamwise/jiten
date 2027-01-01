@@ -3,7 +3,7 @@ import { View, ActivityIndicator } from "react-native";
 import { useAtom } from "jotai";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { Button, buttonTextVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useUserDb } from "@/db/user-provider";
 import { dayResetHourAtom, smartReviewDaysAtom } from "@/stores/settings";
@@ -88,9 +88,8 @@ export function SmartReviewModal({ visible, onClose, sourceList }: SmartReviewMo
             onPress={handleStart}
             disabled={disabled}
             style={starting ? { opacity: 1 } : undefined}
-          >
-            <Text className={buttonTextVariants()}>{starting ? "Starting…" : "Start"}</Text>
-          </Button>
+            label={starting ? "Starting…" : "Start"}
+          />
         </View>
       }
     >

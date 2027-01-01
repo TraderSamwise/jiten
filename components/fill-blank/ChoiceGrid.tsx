@@ -80,13 +80,13 @@ export function ChoiceGrid({
               {option.reading}
             </Text>
             <Text className={`text-xl font-medium ${textClass(state)}`}>{option.surface}</Text>
-            {/* Beside the text, not in its row, so that nothing moves as it comes up. */}
+            {/* In the corner, where no long word reaches it and nothing moves as it comes up. */}
             {OUTCOMES[state] !== "" && (
-              <View className="absolute bottom-0 right-4 top-0 justify-center">
+              <View className="absolute right-2 top-1">
                 {state === "wrong" ? (
-                  <X size={20} className="text-destructive" />
+                  <X size={16} className="text-destructive" />
                 ) : (
-                  <Check size={20} className="text-success" />
+                  <Check size={16} className="text-success" />
                 )}
               </View>
             )}

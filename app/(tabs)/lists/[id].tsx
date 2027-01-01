@@ -16,7 +16,7 @@ import { measureInViewport } from "@/lib/viewport-position";
 import { BOOKMARK_HIGHLIGHT_CLASS, BOOKMARK_HIGHLIGHT_STYLE } from "@/lib/bookmark-styles";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { Button, buttonTextVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { LoadFailed } from "@/components/LoadFailed";
@@ -859,8 +859,8 @@ function ListDetailScreen() {
             }
             style={studyLoading ? { opacity: 1 } : undefined}
             aria-busy={studyLoading}
+            label={studyLabel}
           >
-            <Text className={buttonTextVariants()}>{studyLabel}</Text>
             {studyLoading && (
               <ActivityIndicator size="small" className="text-primary-foreground ml-2" />
             )}

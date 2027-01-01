@@ -51,6 +51,7 @@ const buttonTextVariants = cva("shrink text-center font-medium", {
 
 interface ButtonProps extends PressableProps, VariantProps<typeof buttonVariants> {
   label?: string;
+  /** What comes after the label. */
   children?: React.ReactNode;
 }
 
@@ -62,11 +63,14 @@ const Button = React.forwardRef<React.ComponentRef<typeof Pressable>, ButtonProp
         className={cn(buttonVariants({ variant, size }), props.disabled && "opacity-50", className)}
         {...props}
       >
-        {children ?? <Text className={cn(buttonTextVariants({ variant, size }))}>{label}</Text>}
+        {label !== undefined && (
+          <Text className={buttonTextVariants({ variant, size })}>{label}</Text>
+        )}
+        {children}
       </Pressable>
     );
   },
 );
 Button.displayName = "Button";
 
-export { Button, buttonVariants, buttonTextVariants };
+export { Button, buttonVariants };

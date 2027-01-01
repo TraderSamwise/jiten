@@ -45,10 +45,11 @@ describe("the choices of Fill in the Blank", () => {
   it("have a cross at a wrong one, and a tick at the answer", () =>
     expect(signs(1)).toEqual(["tick", "cross", ""]));
 
-  it("have it beside their text, which does not move", () => {
+  it("have it in the corner, where it moves no text and covers none", () => {
     const grid = { options, answerIndex: 0, showFurigana: false, onChoose: () => {} };
     const { container } = render(<ChoiceGrid {...grid} chosenIndex={0} />);
-    expect(container.querySelector("i")!.parentElement!.className).toContain("absolute");
+    const classes = container.querySelector("i")!.parentElement!.className.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["absolute", "top-1"]));
   });
 });
 

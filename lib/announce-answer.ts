@@ -8,5 +8,5 @@ export function announceAnswer(
   isToldIfRight = false,
 ) {
   const praise = isToldIfRight ? `Right. ${answer}.` : "Right";
-  announce(isRight ? praise : `Wrong. The answer is ${answer}.`);
+  return announce(isRight ? praise : `Wrong. The answer is ${answer}.`);
 }
