@@ -172,7 +172,7 @@ export function BackgroundDownloadBanner() {
           style={isWeb && showSignedOut ? { cursor: "pointer" } : undefined}
         >
           <Label
-            className={`text-xs ${showError ? "text-destructive" : showSignedOut ? "text-blue-500" : "text-secondary-foreground"}`}
+            className={`text-xs ${showError ? "text-destructive" : showSignedOut ? "text-link" : "text-secondary-foreground"}`}
           >
             {label}
           </Label>

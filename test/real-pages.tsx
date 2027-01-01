@@ -140,9 +140,18 @@ vi.mock("expo-router", () => {
   };
 });
 vi.mock("@tradersamwise/jiten-reader-react-native/reader-view", () => ({
-  ReaderView: ({ onMessage }: { onMessage: (message: string) => void }) => {
+  ReaderView: ({
+    onMessage,
+    ref,
+  }: {
+    onMessage: (message: string) => void;
+    ref?: React.Ref<object>;
+  }) => {
     h.tellFromBook = onMessage;
-    return <article />;
+    const page = React.useRef<HTMLElement>(null);
+    const focus = () => page.current!.focus();
+    React.useImperativeHandle(ref, () => ({ focus, postMessage() {} }));
+    return <article ref={page} tabIndex={-1} />;
   },
 }));
 vi.mock("@/lib/icons", () => {

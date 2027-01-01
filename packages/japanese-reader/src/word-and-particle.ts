@@ -1,4 +1,5 @@
 import { cutsNumberedWord, endsInsideDivision, joinsSumAndSuru } from "./counts";
+import { BEFORE_SEN } from "./negative-n";
 import { isOfNumber, NUMERAL } from "./numerals";
 
 const KANJI = "[\\u3005\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff]";
@@ -17,6 +18,8 @@ const SEVERAL_WORDS_IN_KANA = new Set(
     "ここに そこに それを ほうが したもの さんと ものは かと うちに なのか ここの ところから とない もんない ないか てはい",
     "さんが そうで そうに のみで ぼくが かれの きょうは もとで するが そうは かどで なげに くがい",
     "はどう がどう そうと どうなん こうなん",
+    // And ん for ない, それはいかん and そんなことはせんと.
+    "はいかん はせん せんと",
     "のなか がよく かよく だか 本に 物の 木の下 まいるか",
   ].flatMap((words) => words.split(" ")),
 );
@@ -152,6 +155,9 @@ const SEVERAL_BY_CONTEXT: Readonly<Record<string, (before: string, after: string
   // 本の値段, and not 本の少し, "just a little".
   本の: (_, after) =>
     !/^(?:少|わず|僅|ちょ|気持|一|さ[さわ]|形|数|出来|冗談|挨拶|子供)/.test(after),
+  // 早くせんか and しっかりせんぞ, and not 戦火 and 先祖.
+  せんか: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
+  せんぞ: (before, after) => BEFORE_SEN.test(before) && !/^[のがはをに]/.test(after),
   // ここに来ている, and not ここに来て急に, "lately".
   ここに来て: (_, after) => GOES_ON_AFTER_KITE.test(after),
   ここにきて: (_, after) => GOES_ON_AFTER_KITE.test(after),
@@ -532,8 +538,8 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     takesFromZaruWoEnai(text, start, end) ||
     endsInsideChan(text.slice(start, end), text.slice(end)) ||
     cutsNumberedWord(text.slice(start, end), text.slice(end)) ||
-    // 顔 in 何時か|お分かりですか.
-    (text.slice(0, start).endsWith("何時") && /^か[おご]/.test(text.slice(start, end))) ||
+    // 顔 in 何時か|お分かりですか, 川 in 何時か|わからへん.
+    (text.slice(0, start).endsWith("何時") && /^か[おごわ]/.test(text.slice(start, end))) ||
     endsInsideDivision(text.slice(start, end), text.slice(end)) ||
     joinsSumAndSuru(text, start, end)
   );

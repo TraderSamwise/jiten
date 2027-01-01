@@ -110,7 +110,7 @@ import {
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
-import { isNoOlderForm, isOlderForm } from "./old-okurigana";
+import { dependsOnPlace, isNoFormHere } from "./form-in-place";
 import {
   beginsInsideSoreNi,
   beginsWithEnding,
@@ -654,7 +654,7 @@ async function beginsInflected(
     .filter((length) => length <= text.length)
     .flatMap((length) => deinflect(text.slice(0, length)))
     // 近し in 接近しそう begins none.
-    .filter((form) => !isOlderForm(form))
+    .filter((form) => !dependsOnPlace(form))
     .filter(({ reasons }) => reasons.length > 0 && !reasons.includes(SURU_NOUN_REASON));
   const found = await lookupMany([...new Set(forms.map(({ word }) => word))]);
   return forms.some((form) =>
@@ -1369,7 +1369,7 @@ async function withoutNouns(
 ): Promise<TapCandidate[]> {
   const kept: TapCandidate[] = [];
   for (const candidate of candidates) {
-    if (isNoOlderForm(candidate, candidates[0].word, before, onPage)) continue;
+    if (isNoFormHere(candidate, candidates[0].word, before, onPage)) continue;
     if (await isNounWithSuru(candidate.word, onPage, lookupOnce)) continue;
     const isShort = fullSpelling(candidate.word) !== null;
     if (isShort && (await isEndOfNoun(candidate, before, onPage, lookupOnce))) continue;
@@ -1748,12 +1748,7 @@ async function findOkuriganaStarts(
         words: deinflect(text.slice(head, end + 1))
           .filter(
             (form) =>
-              !isNoOlderForm(
-                form,
-                text.slice(head, end + 1),
-                text.slice(0, head),
-                text.slice(head),
-              ),
+              !isNoFormHere(form, text.slice(head, end + 1), text.slice(0, head), text.slice(head)),
           )
           .filter(
             (candidate) =>
@@ -2165,7 +2160,10 @@ async function lookupWordsOfSelection(
       });
     const written = answer(exactSelection, trimmed, []);
     const formOf = wordOfForm(trimmed, prefix, suffix);
-    const forms = hasKanji(trimmed) ? [] : await inOrderOfUse(deinflect(trimmed), lookupOnce);
+    const undone = hasKanji(trimmed)
+      ? []
+      : await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce);
+    const forms = await inOrderOfUse(undone, lookupOnce);
     const rather =
       formOf === null
         ? await findInflectedRather(written.entries[0], forms, trimmed, prefix, lookupOnce)
@@ -3302,7 +3300,7 @@ async function longestFromTap(
     const verbForms = new Set<string>();
     for (const form of verbFormsAtEdges(line, start, end)) {
       for (const candidate of deinflect(form)) {
-        if (isOlderForm(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
+        if (dependsOnPlace(candidate) || !isClearlyVerbForm(candidate.word, candidate.reasons))
           continue;
         const verbs = (await lookupOnce(candidate.word)).filter(
           (entry) => entry.common && entryInflects(entry) && !isExpression(entry),
@@ -4138,7 +4136,7 @@ export async function decomposeWord(
 
       for (const candidate of deinflect(substr)) {
         // 咲き of 咲き乱れる is no 咲い, わらい.
-        if (candidate.word === word || isOlderForm(candidate)) continue;
+        if (candidate.word === word || dependsOnPlace(candidate)) continue;
         const entries = await lookupExactJapanese(dictDb, candidate.word);
         if (entries.length > 0) {
           const isCommon = entries.some((e) => e.common);

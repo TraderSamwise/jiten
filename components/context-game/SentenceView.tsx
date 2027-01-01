@@ -9,9 +9,9 @@ import { getKanjiColor, type CharStatus } from "@/lib/typing-utils";
 
 function statusColor(status: CharStatus | undefined): string {
   return status === "correct"
-    ? "text-green-500"
+    ? "text-success"
     : status === "wrong"
-      ? "text-red-500"
+      ? "text-destructive"
       : status === "pending"
         ? PENDING_LETTER
         : "text-muted-foreground";
@@ -54,9 +54,9 @@ export function SentenceView({
 
   const targetColor = completed
     ? correct
-      ? "text-green-500"
-      : "text-red-400"
-    : "text-red-500 dark:text-red-400";
+      ? "text-success"
+      : "text-destructive"
+    : "text-destructive";
 
   return (
     <View className="items-center gap-4">
@@ -95,9 +95,9 @@ export function SentenceView({
                 : getKanjiColor(surfaceChars, statuses, readingChars.length, i);
               const colorClass =
                 color === "green"
-                  ? "text-green-500"
+                  ? "text-success"
                   : color === "red"
-                    ? "text-red-500"
+                    ? "text-destructive"
                     : color === "pending"
                       ? PENDING_LETTER
                       : targetColor;

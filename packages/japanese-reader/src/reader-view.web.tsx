@@ -43,6 +43,7 @@ export const ReaderView = forwardRef<ReaderViewRef, ReaderViewProps>(({ html, on
     <View style={styles.container}>
       <iframe
         ref={iframeRef}
+        title="Book"
         srcDoc={shimmedHtml}
         style={styles.iframe as any}
         sandbox="allow-scripts allow-same-origin"

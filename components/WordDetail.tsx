@@ -268,7 +268,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
                       <Text
                         className={
                           muted
-                            ? "text-base text-muted-foreground/50"
+                            ? "text-base text-muted-foreground"
                             : "text-xl text-muted-foreground"
                         }
                       >
@@ -278,9 +278,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
                     {showRomaji && k.romaji && (
                       <Text
                         className={
-                          muted
-                            ? "text-xs text-muted-foreground/50"
-                            : "text-sm text-muted-foreground"
+                          muted ? "text-xs text-muted-foreground" : "text-sm text-muted-foreground"
                         }
                       >
                         ({k.romaji})
