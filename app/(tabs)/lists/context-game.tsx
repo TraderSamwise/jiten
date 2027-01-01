@@ -24,7 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { GameTally } from "@/components/GameTally";
-import { countOf } from "@/lib/describe-count";
+import { countOf, describeKnown } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -55,7 +55,11 @@ import { env } from "@/lib/env";
 import { X, Settings, ChevronLeft, ChevronRight } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { useContainerWidth } from "@/lib/use-container-width";
-import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { answerTime } from "@/lib/game-clock";
+import { useGameClock } from "@/hooks/useGameClock";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import type { CharStatus } from "@/lib/typing-utils";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
@@ -156,8 +160,9 @@ function ContextGameScreen() {
   const inputRef = useRef<TextInput>(null);
   const gameRef = useRef<View>(null);
   const isKanaInput = useRef(false);
+  const clock = useGameClock();
   const roundStartTime = useRef(0);
-  const sessionIdRef = useRef("");
+  const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
   const answeredRef = useRef(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -242,8 +247,8 @@ function ContextGameScreen() {
   // for the next batch shouldn't count as the player's response time. Skipped for
   // an answered sentence, which is being reviewed rather than played.
   useEffect(() => {
-    if (round && !answeredThisRound) roundStartTime.current = Date.now();
-  }, [round, answeredThisRound]);
+    if (round && !answeredThisRound) roundStartTime.current = clock.now();
+  }, [round, answeredThisRound, clock]);
 
   // The queue ran dry and nothing more is coming — that's the end of the round
   useEffect(() => {
@@ -256,7 +261,7 @@ function ContextGameScreen() {
       setPhase("select");
       return;
     }
-    setEndTime(Date.now());
+    setEndTime(clock.now());
     setPhase("done");
   }, [
     phase,
@@ -265,24 +270,15 @@ function ContextGameScreen() {
     sentences.rounds.length,
     sentences.error,
     answeredThisRound,
+    clock,
   ]);
 
-  useEffect(() => {
-    if (phase !== "done" || !drizzleDb || !listId || !sessionIdRef.current) return;
-    logSessionSummary(drizzleDb, {
-      sessionId: sessionIdRef.current,
-      listId,
-      practiceMode: "context_game",
-      startedAt: new Date(startTime).toISOString(),
-      durationMs: Date.now() - startTime,
-      totalItems: correctCount + assistedCount + incorrectCount,
-      correctCount,
-    })
-      .then(markDirty)
-      .catch(() => {});
-    // Logged once, when the round ends
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "context_game",
+    isDone: phase === "done",
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
+  });
 
   const startGame = useSingleRun(async () => {
     if (!dictDb || !listId) return;
@@ -300,7 +296,10 @@ function ContextGameScreen() {
     const playable = toPlayableEntries(ordered);
 
     if (playable.length === 0) {
-      setStartError("None of these words are written with kanji, so there's nothing to read.");
+      const isPartKnown = entries.length > 0 && entries.length < entryIds.length;
+      const reason = `None of ${isPartKnown ? "those" : "these words"} are written with kanji, so there's nothing to read.`;
+      if (entries.length === 0) setStartError(describeKnown(0));
+      else setStartError(isPartKnown ? `${describeKnown(entries.length)} ${reason}` : reason);
       return;
     }
 
@@ -316,7 +315,6 @@ function ContextGameScreen() {
     setAnswers({});
     answeredRef.current = false;
     setEndTime(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
     setPhase("loading");
 
     try {
@@ -327,8 +325,9 @@ function ContextGameScreen() {
       return;
     }
 
-    setStartTime(Date.now());
-    roundStartTime.current = Date.now();
+    setStartTime(clock.now());
+    sessionRef.current = beginGameSession();
+    roundStartTime.current = clock.now();
     setPhase("playing");
     setTimeout(() => inputRef.current?.focus(), 200);
   });
@@ -394,6 +393,8 @@ function ContextGameScreen() {
     // Via the ref: the grace timer's closure predates an Enter press that revealed
     // the answer, and would otherwise log an assisted miss as a plain one.
     const wasAssisted = revealedRef.current;
+    const session = sessionRef.current;
+    if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
     const target = round.sentence.targetReading;
     // Re-evaluated rather than read from state: the keystroke that got here set
     // that state in the same pass, so it hasn't landed yet.
@@ -429,9 +430,9 @@ function ContextGameScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
-        responseMs: Date.now() - waited - roundStartTime.current,
+        responseMs: answerTime(clock.now() - roundStartTime.current, waited),
         typedAnswer: evaluation.converted,
-        sessionId: sessionIdRef.current,
+        sessionId: sessionRef.current?.id,
       }).catch(() => {});
     }
 
@@ -771,6 +772,7 @@ function ContextGameScreen() {
                     return (
                       <View
                         key={i}
+                        className="overflow-hidden rounded-2xl border border-border bg-card"
                         style={{
                           position: "absolute",
                           left: i * slideDistance,
@@ -786,7 +788,7 @@ function ContextGameScreen() {
                             the keyboard leaves. The pan fails on vertical movement,
                             so this still gets the gesture. */}
                         <GestureScrollView
-                          className="flex-1 rounded-2xl border border-border bg-card"
+                          style={{ flex: 1 }}
                           contentContainerStyle={{
                             flexGrow: 1,
                             justifyContent: "center",

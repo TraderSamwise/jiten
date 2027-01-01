@@ -1,6 +1,12 @@
 import { state } from "./state";
 import { isJapanese } from "./japanese";
-import { nodeOffsetToAbsolute, getAbsRangeBounds, getSelectedText, resolveCaretAt } from "./text";
+import {
+  nodeOffsetToAbsolute,
+  placeOfChar,
+  getAbsRangeBounds,
+  getSelectedText,
+  resolveCaretAt,
+} from "./text";
 import { clearHighlight, highlightAbsRange } from "./highlight";
 import {
   postFuriganaPinTarget,
@@ -228,7 +234,7 @@ export function setupTouchHandlers(): void {
               JSON.stringify({
                 type: "selection",
                 ...selected,
-                place: state.sliceCharOffset + lo,
+                place: placeOfChar(lo),
                 startX: touchStartX,
                 startY: touchStartY,
                 selectionX: bounds?.centerX,

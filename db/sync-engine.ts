@@ -248,15 +248,14 @@ const columnsOf = (run: Run, table: SyncTable) =>
 const valuesOf = (row: Row, cols: string[]) => cols.map((c) => row[c] ?? null);
 
 /**
- * The rows, of those just written, that are not here after all. Looking is the only
- * way to know: OR IGNORE skips such a row as quietly as one that is newer here.
+ * The version that is here of each of these rows, which were just written. Looking is the only
+ * way to know: OR IGNORE skips a row it cannot take as quietly as one that is newer here.
  */
-async function notHeld(
+async function versionsHeld(
   db: WrappedUserDb,
   { name, pk, timestampCol }: SyncTable,
-  mutable: boolean,
   rows: Row[],
-): Promise<Row[]> {
+): Promise<Map<string, string>> {
   const held = new Map<string, string>();
   for (let i = 0; i < rows.length; i += PUSH_SIZE) {
     const keys = rows.slice(i, i + PUSH_SIZE).map((row) => String(row[pk]));
@@ -266,10 +265,7 @@ async function notHeld(
     );
     for (const row of found) held.set(String(row.pk), String(row.at));
   }
-  return rows.filter((row) => {
-    const at = held.get(String(row[pk]));
-    return at === undefined || (mutable && at < String(row[timestampCol]));
-  });
+  return held;
 }
 
 /**
@@ -335,8 +331,15 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
         if (!isConstraintError(err)) throw err;
       }
     }
-    for (const row of await notHeld(tx, table, mutable, written))
-      refuse(run, "pull", table, String(row[pk]), String(row[at] ?? ""));
+    const held = await versionsHeld(tx, table, written);
+    for (const row of written) {
+      const key = String(row[pk]);
+      const here = held.get(key);
+      if (here === undefined || (mutable && here < String(row[at])))
+        refuse(run, "pull", table, key, String(row[at] ?? ""));
+      // Of a session the row itself has no date, which is put together from two columns.
+      else if (!mutable) run.known.set(nameOf(table, key), here);
+    }
     if (name === "built_in_lists") await takeListsOfCloud(tx);
     // Settling moves a row on, so the server's own copy of it has to go first.
     for (const row of twoIds) {
@@ -893,11 +896,17 @@ export async function sync(
         row && run.refusedBefore.has(refusalOf("push", table, row.key, row.at));
       outgoing.push(...rows.filter((row) => found || !wasRefused(row)));
     }
-    // Sessions have no deleted state. Were all of them sent that the server lacks,
+    // Sessions have no deleted state. Were all of them sent each time that the server lacks,
     // a history cleared on an older build would come back from another device.
-    const sessionsSince = beforeClearing ? EPOCH : lateBy(lastPushedAt);
-    for (const table of CLOUD_APPEND_TABLES)
-      outgoing.push(...(await rowsToPush(run, table, sessionsSince, [])));
+    const areAllDue = beforeClearing || lastPushedAt <= EPOCH;
+    for (const table of CLOUD_APPEND_TABLES) {
+      const lacking = areAllDue && found ? (push.get(table.name) ?? []) : [];
+      // The earlier one, as the clock can have been set back since the compare.
+      const sessionsSince = areAllDue
+        ? [found?.at ?? EPOCH, pushStartedAt].sort()[0]
+        : lastPushedAt;
+      outgoing.push(...(await rowsToPush(run, table, lateBy(sessionsSince), lacking)));
+    }
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {

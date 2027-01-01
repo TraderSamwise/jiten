@@ -7,6 +7,13 @@ import { NotStoredError, writeForSure } from "@/db/sync-local";
 import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
+import {
+  type Backup,
+  fileOfText,
+  type FileToRead,
+  openBackup,
+  UnreadableBackupError,
+} from "./backup-reader";
 import { countInWords, wordOf } from "./doubled-words";
 import { IS_SPARE_CARD, type PlacedWord, putInOrder } from "./list-order";
 import { isCourseList } from "./list-scope";
@@ -580,11 +587,12 @@ const isRow = (row: unknown) => typeof row === "object" && row !== null && !Arra
  * The rows of a file with the ids that built-in lists have had since March 2026; before, they
  * were random. As in `unmarkOwnLists`, one not made along with others is the user's own.
  */
-function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> {
-  if (!Array.isArray(tables.lists)) return tables;
+function withFixedListIds(backup: Backup): Backup {
+  const { tables } = backup;
+  if (!Array.isArray(tables.lists)) return backup;
   const builtIn = tables.lists.filter((list) => list?.is_default);
   const isFixed = (list: any) => String(list.id).startsWith("default-");
-  if (builtIn.every(isFixed)) return tables;
+  if (builtIn.every(isFixed)) return backup;
 
   const fixedIds = new Map<any, string>(); // by list, as a damaged one may have no id
   const own = new Set<any>();
@@ -616,15 +624,21 @@ function withFixedListIds(tables: Record<string, any[]>): Record<string, any[]> 
       own.has(list) && !newIds.has(list.id) ? { ...list, is_default: 0 } : { ...list, id },
     );
   }
+  const withNewIds = (rows: any[]) =>
+    rows.map((row) =>
+      newIds.has(row?.list_id) ? { ...row, list_id: newIds.get(row.list_id) } : row,
+    );
   const moved = Object.entries(tables).map(([name, rows]) => [
     name,
-    Array.isArray(rows)
-      ? rows.map((row) =>
-          newIds.has(row?.list_id) ? { ...row, list_id: newIds.get(row.list_id) } : row,
-        )
-      : rows,
+    Array.isArray(rows) ? withNewIds(rows) : rows,
   ]);
-  return { ...Object.fromEntries(moved), lists: [...lists.values()] };
+  return {
+    ...backup,
+    tables: { ...Object.fromEntries(moved), lists: [...lists.values()] },
+    async *historyOf(table) {
+      for await (const rows of backup.historyOf(table)) yield withNewIds(rows);
+    },
+  };
 }
 
 /**
@@ -664,8 +678,11 @@ function withPositions(tables: Record<string, any[]>): Record<string, any[]> {
 }
 
 /** The places in built-in lists that a file from a doubled device holds, counted in words. */
-function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
-  const { lists, list_entries, practice_events } = tables;
+async function withPlacesInWords(
+  tables: Record<string, any[]>,
+  historyOf: Backup["historyOf"],
+): Promise<Record<string, any[]>> {
+  const { lists, list_entries } = tables;
   if (!Array.isArray(lists) || !Array.isArray(list_entries)) return tables;
   const started = lists.filter((list) => list?.is_default && list.study_position > 0);
   const inList = new Map<unknown, any[]>(started.map((list) => [list.id, []]));
@@ -676,8 +693,9 @@ function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]>
   for (const { id, study_position } of started) {
     const entries = inList.get(id)!;
     if (new Set(entries.map(wordOf)).size === entries.length) continue;
-    const answers = Array.isArray(practice_events) ? practice_events : [];
-    const here = answers.filter((answer) => answer?.list_id === id);
+    const here: any[] = [];
+    for await (const answers of historyOf("practice_events"))
+      for (const answer of answers) if (answer?.list_id === id) here.push(answer);
     places.set(id, countInWords(entries.sort(inListOrder), study_position, here));
   }
   const counted = (list: any) =>
@@ -729,32 +747,29 @@ async function readBuiltInWords(db: WrappedUserDb) {
 
 /**
  * Restore a backup in one transaction: if this throws, the database is as it was. Single
- * rows it refuses are left out and counted.
+ * rows it refuses are left out and counted. A file that is in memory can be given as its text.
  */
 export async function importBackup(
   db: WrappedUserDb,
-  jsonString: string,
+  file: FileToRead | string,
   onProgress?: (percent: number, label: string) => void,
 ): Promise<ImportResult> {
-  const data = JSON.parse(jsonString);
-
-  if (!data.version || !data.tables) {
-    throw new Error("Invalid backup file format");
-  }
-
+  onProgress?.(0, "Reading the file...");
+  const read = await openBackup(typeof file === "string" ? fileOfText(file) : file);
+  const { historyOf, ...backup } = withFixedListIds(read);
   const tables = withOwnSessionIds(
-    withPlacesInWords(withPositions(withListsOfCards(withFixedListIds(data.tables)))),
+    await withPlacesInWords(withPositions(withListsOfCards(backup.tables)), historyOf),
   );
 
   // Count total rows across all tables for progress tracking
   let totalRowCount = 0;
   for (const tableName of IMPORT_ORDER) {
     const rows = tables[tableName];
-    if (Array.isArray(rows)) totalRowCount += rows.length;
+    totalRowCount += Array.isArray(rows) ? rows.length : (backup.history[tableName] ?? 0);
   }
 
   const result = await writeForSure(db, (tx) =>
-    restoreTables(tx, tables, totalRowCount, onProgress),
+    restoreTables(tx, { ...backup, tables, historyOf }, totalRowCount, onProgress),
   );
   onProgress?.(100, "Done");
   return result;
@@ -774,7 +789,10 @@ export function describeFailedImport(err: unknown): string {
 
 /** One refused row is left out, but without a database, room or transaction all of it is. */
 const endsRestore = (err: unknown) =>
-  isClosedUserDbConnectionError(err) || isStorageFullError(err) || err instanceof NotStoredError;
+  isClosedUserDbConnectionError(err) ||
+  isStorageFullError(err) ||
+  err instanceof NotStoredError ||
+  err instanceof UnreadableBackupError;
 
 /**
  * The backup of a damaged database can hold a row twice. The one changed last stays, with a
@@ -810,7 +828,7 @@ interface Waiting {
 
 async function restoreTables(
   db: WrappedUserDb,
-  tables: Record<string, any[]>,
+  { tables, history, historyOf }: Backup,
   totalRowCount: number,
   onProgress?: (percent: number, label: string) => void,
 ): Promise<ImportResult> {
@@ -834,7 +852,9 @@ async function restoreTables(
 
   for (const tableName of IMPORT_ORDER) {
     const rows = tables[tableName];
-    if (!rows || rows.length === 0) {
+    /** How many rows the file has, of a table that is read from it only now. */
+    const inFile = history[tableName];
+    if (!inFile && (!rows || rows.length === 0)) {
       result.skipped.push(tableName);
       continue;
     }
@@ -1063,27 +1083,37 @@ async function restoreTables(
         waiting.push({ row, own, word, columns, values });
       };
 
-      if (!Array.isArray(rows)) throw new Error("This is not a list of rows");
-      const wantedRows = newestOfEach(rows, pk);
-      processedRows += rows.length - wantedRows.length;
-      for (const row of wantedRows) {
-        processedRows++;
-        if (!isRow(row)) {
-          rowErrors.push("This is not a row");
-          continue;
+      if (!inFile && !Array.isArray(rows)) throw new Error("This is not a list of rows");
+      let wantedCount = 0;
+      const addAll = async (some: any[]) => {
+        const wantedRows = newestOfEach(some, pk);
+        wantedCount += wantedRows.length;
+        processedRows += some.length - wantedRows.length;
+        for (const row of wantedRows) {
+          processedRows++;
+          if (!isRow(row)) {
+            rowErrors.push("This is not a row");
+            continue;
+          }
+          // A row with no primary key would insert under a NULL one — SQLite
+          // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
+          // on it. Skip it rather than write it.
+          if (row[pk] == null) continue;
+          if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id))
+            continue;
+          if (cards && !cards.has(row.card_id)) {
+            rowErrors.push(`No card for review ${row.id}`);
+            continue;
+          }
+          await attempt(() => add(row));
         }
-        // A row with no primary key would insert under a NULL one — SQLite
-        // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
-        // on it. Skip it rather than write it.
-        if (row[pk] == null) continue;
-        if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id))
-          continue;
-        if (cards && !cards.has(row.card_id)) {
-          rowErrors.push(`No card for review ${row.id}`);
-          continue;
+      };
+      if (inFile) {
+        for await (const some of historyOf(tableName)) {
+          await addAll(some);
+          onProgress?.((processedRows / totalRowCount) * 100, `Importing ${tableName}...`);
         }
-        await attempt(() => add(row));
-      }
+      } else await addAll(rows);
       await writeWaiting();
       if (tableName === "list_entries" && placedByFile.size > 0)
         await takeOrderOfFile(db, placedByFile, rows);
@@ -1091,7 +1121,7 @@ async function restoreTables(
       result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the
       // first row's error rather than a wrapper around it.
-      if (rowErrors.length === wantedRows.length) {
+      if (rowErrors.length === wantedCount) {
         result.failed.push({ table: tableName, error: rowErrors[0] });
         continue;
       }
@@ -1101,7 +1131,7 @@ async function restoreTables(
 
       // They are to come back also if the history was cleared before this.
       if (tableName === "practice_sessions") {
-        const ids = wantedRows.map((row) => row?.[pk]).filter((id) => typeof id === "string");
+        const ids = rows.map((row) => row?.[pk]).filter((id) => typeof id === "string");
         await noteSessionsAdded(db, now, ids);
       }
 
@@ -1112,7 +1142,7 @@ async function restoreTables(
       if (endsRestore(err)) throw err;
       console.error(`[Import] Failed to import ${tableName}:`, err);
       result.failed.push({ table: tableName, error: String(err) });
-      const count = Array.isArray(rows) ? rows.length : 0;
+      const count = inFile ?? (Array.isArray(rows) ? rows.length : 0);
       result.refusedRows += count;
       processedRows += count;
     }
