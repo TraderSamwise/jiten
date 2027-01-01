@@ -1513,6 +1513,12 @@ describe("the place in a sequential list", () => {
     await addEntryToList(getUserDrizzle(bench.db), 5, LIST);
     await comeBack();
     expect(shown()).toBe(5);
+    await press(/^Pass/);
+    const rows = await bench.db.getAllAsync<{ session_id: string }>(
+      "SELECT session_id FROM practice_sessions",
+    );
+    const ids = rows.map((row) => row.session_id);
+    expect([ids.length, new Set(ids).size]).toEqual([2, 2]);
   });
 
   it("offers no start over where nothing was passed yet", async () => {

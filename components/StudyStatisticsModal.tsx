@@ -5,9 +5,11 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DueCardsSection } from "@/components/DueCardsSection";
+import type { WrappedUserDb } from "@/db/user-db";
 import { useUserDb } from "@/db/user-provider";
+import { isElsewhereError } from "@/db/web-lock";
 import { getUserDrizzle } from "@/db/drizzle";
-import { confirm } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
 import { resetPlace } from "@/lib/study-place";
 import { useSync } from "@/db/sync-provider";
 import type { FlashcardMode } from "@/db/types";
@@ -39,11 +41,7 @@ export function StudyStatisticsModal({
   const userDb = useUserDb();
   const { markDirty } = useSync();
 
-  async function handleClear() {
-    const ok = await confirm("Reset Progress", describeReset(flashcardMode));
-    if (!ok) return;
-    if (!userDb) return;
-
+  async function reset(userDb: WrappedUserDb) {
     if (flashcardMode === "simple_srs") {
       const now = new Date().toISOString();
       await userDb.runAsync(
@@ -64,6 +62,21 @@ export function StudyStatisticsModal({
       );
     } else {
       await resetPlace(getUserDrizzle(userDb), listId);
+    }
+  }
+
+  async function handleClear() {
+    const ok = await confirm("Reset Progress", describeReset(flashcardMode));
+    if (!ok) return;
+    if (!userDb) return;
+
+    try {
+      await reset(userDb);
+    } catch (err) {
+      if (isElsewhereError(err)) return; // the user is told of that already
+      console.error("could not reset the progress:", err);
+      alert("Progress not reset", "The progress could not be reset. Please try again.");
+      return;
     }
 
     markDirty();
