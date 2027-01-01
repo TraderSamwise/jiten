@@ -1669,7 +1669,8 @@ function whileWanted(db: SQLite.SQLiteDatabase, isWanted: () => boolean): SQLite
 
 /**
  * A browser runs one statement at a time, and a search there has several slow ones. So one that
- * nobody waits for any more makes the next one wait, unless it stops: then the promise is rejected.
+ * nobody waits for any more makes the next one wait, unless it stops. What it gives then, mostly an
+ * error, is not for showing.
  */
 export async function searchDictionary(
   dictDb: SQLite.SQLiteDatabase,
