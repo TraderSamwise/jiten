@@ -201,12 +201,13 @@ function ReviewPane({
         </Text>
         <Text className="mt-1 text-sm text-muted-foreground">
           {counts.unseen > 0
-            ? `${counts.unseen} new from Learn`
+            ? `${counts.unseen} new`
             : nextCardLine(counts.nextDueAt, counts.dueThrough, dayResetHour)}
         </Text>
         <Text className="mt-2 text-xs text-muted-foreground">
-          {Math.min(counts.scheduled, RTK_PATH_FRAME_COUNT)} of {RTK_PATH_FRAME_COUNT} kanji are
-          flashcards · you see the keyword and recall the kanji
+          {Math.min(counts.scheduled, RTK_PATH_FRAME_COUNT).toLocaleString("en-US")} of{" "}
+          {RTK_PATH_FRAME_COUNT.toLocaleString("en-US")} kanji are flashcards · you see the keyword
+          and recall the kanji
         </Text>
       </Card>
 
@@ -351,7 +352,7 @@ function LessonCard({
                 opening={opening === `${row.unit}:${node}`}
                 accessibilityLabel={
                   range
-                    ? `Kanji ${range.from} to ${range.to}, ${state}`
+                    ? `Kanji ${range.from === range.to ? range.from : `${range.from} to ${range.to}`}, ${state}`
                     : `Group ${node + 1}, ${state}`
                 }
                 onPress={() => openNode(row.unit, node)}

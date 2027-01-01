@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Box = { children?: React.ReactNode };
 const h = vi.hoisted(() => {
   (globalThis as any).__DEV__ = false;
-  return { searchBooks: vi.fn(), searchNovels: vi.fn(), useSearchInAddress: vi.fn() };
+  return {
+    searchBooks: vi.fn(),
+    searchNovels: vi.fn(),
+    useSearchInAddress: vi.fn(),
+    announce: vi.fn(),
+  };
 });
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -57,6 +62,7 @@ vi.mock("expo-router", () => {
     useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
   };
 });
+vi.mock("@/lib/announce", () => ({ announce: h.announce }));
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/lib/aozora-api", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -105,6 +111,11 @@ describe.each([
       expect(
         screen.getByText(/^Nothing was found for "cat"\. .*in Japanese, such as 猫\.$/),
       ).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(h.announce).toHaveBeenLastCalledWith(
+        expect.stringMatching(/^No results\. .*search in Japanese/),
+      ),
     );
   });
 

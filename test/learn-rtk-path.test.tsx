@@ -319,6 +319,7 @@ describe("the quick way on", () => {
       unavailable: false,
     };
     render(<RtkScreen />);
+    expect(screen.getByText("Lesson 2 · kanji 26–30")).toBeTruthy();
     fireEvent.click(screen.getByText("Continue"));
     expect(h.push).toHaveBeenCalledWith("/learn/node?unit=2&node=2");
   });

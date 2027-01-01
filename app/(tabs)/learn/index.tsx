@@ -39,7 +39,8 @@ export default function LearnHome() {
           <View className="ml-3 flex-1">
             <Text className="text-base font-semibold text-foreground">Remembering the Kanji</Text>
             <Text className="text-xs text-muted-foreground">
-              2,200 kanji by their meaning, with a story for each. 56 lessons, five kanji at a time.
+              2,200 kanji by their meaning, five at a time. You make up a story for each, or have
+              one written. 56 lessons.
             </Text>
           </View>
           <ChevronRight size={20} className="text-muted-foreground" />

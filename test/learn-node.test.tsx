@@ -470,6 +470,7 @@ describe("a node's first visit", () => {
     h.crown = 0;
     render(<LearnNodeScreen />);
     await screen.findByText(/^MEET:/);
+    expect(screen.getByText(/^Lesson 1 · kanji 1–5 · 1 of \d+$/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Close"));
     expect(h.goBack).toHaveBeenCalled();
   });
@@ -783,6 +784,7 @@ describe("finishing a node", () => {
     fireEvent.click(screen.getByText("seen"));
 
     expect(await screen.findByText("Round done")).toBeTruthy();
+    expect(screen.getByText(/^3 of 3 answered\. .* flashcards too, under Review\.$/)).toBeTruthy();
     expect(h.awardCrown).toHaveBeenCalledTimes(1);
     expect(h.awardCrown.mock.calls[0][2]).toBe(2);
     expect(h.graduateFrames).toHaveBeenCalledTimes(1);

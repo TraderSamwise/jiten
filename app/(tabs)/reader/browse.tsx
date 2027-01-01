@@ -12,7 +12,7 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import { searchBooks, fetchBookContent, getAuthorName, type AozoraBook } from "@/lib/aozora-api";
-import { nothingFound } from "@/lib/nothing-found";
+import { nothingFound, whyNothingFound } from "@/lib/nothing-found";
 import { useSidePadding } from "@/lib/use-container-width";
 
 function toRemote(book: AozoraBook): RemoteBook {
@@ -91,7 +91,12 @@ export default function BrowseAozoraScreen() {
     };
   }, [query, doSearch]);
 
-  useResultsAnnouncement(query, searching || !found ? null : found.books.length);
+  useResultsAnnouncement(
+    query,
+    searching || !found ? null : found.books.length,
+    undefined,
+    whyNothingFound(query),
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: AozoraBook }) => {

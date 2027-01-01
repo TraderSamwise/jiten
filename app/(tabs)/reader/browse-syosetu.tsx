@@ -17,7 +17,7 @@ import {
   type NovelSearch,
   type SyosetuNovel,
 } from "@/lib/syosetu-api";
-import { nothingFound } from "@/lib/nothing-found";
+import { nothingFound, whyNothingFound } from "@/lib/nothing-found";
 import { useSidePadding } from "@/lib/use-container-width";
 
 interface Found extends NovelSearch {
@@ -88,7 +88,12 @@ export default function BrowseSyosetuScreen() {
     [router],
   );
 
-  useResultsAnnouncement(query, searching || !found ? null : found.total);
+  useResultsAnnouncement(
+    query,
+    searching || !found ? null : found.total,
+    undefined,
+    whyNothingFound(query),
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: SyosetuNovel }) => {

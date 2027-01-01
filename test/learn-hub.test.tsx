@@ -108,6 +108,7 @@ describe("the Learn hub", () => {
 
   it("continues into the next node, skipping the path", () => {
     render(<LearnHome />);
+    expect(screen.getByText("Lesson 1 · kanji 6–10")).toBeTruthy();
     fireEvent.click(screen.getByText("Continue"));
     expect(h.push).toHaveBeenCalledWith("/learn/node?unit=1&node=1");
   });
