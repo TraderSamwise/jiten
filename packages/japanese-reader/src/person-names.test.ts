@@ -84,6 +84,15 @@ describe("the person among the entries of a name", () => {
     expect(await person("𠮷羽", ["よしわ", "surname"], ["きちう", "unclass"])).toBe("きちう");
   });
 
+  it("is none for what is proved a place", async () => {
+    const listed = (isPlace: boolean) => [
+      { kana: "せきわ", nameType: "surname", isPlace },
+      { kana: "かんう", nameType: "unclass" },
+    ];
+    expect((await personsReadOn(wrap(db), new Map([["関羽", listed(false)]]))).size).toBe(1);
+    expect((await personsReadOn(wrap(db), new Map([["関羽", listed(true)]]))).size).toBe(0);
+  });
+
   it("is the given name of two that differ only in voice, and else the first", async () => {
     expect(await person("啓士", ["けいし", "unclass"], ["けいじ", "given"])).toBe("けいじ");
     expect(await person("相国", ["しょうこく", "unclass"], ["そうこく", "given"])).toBe(

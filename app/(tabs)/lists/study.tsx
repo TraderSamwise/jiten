@@ -2048,11 +2048,12 @@ function StudyScreen() {
             const countedItems = isEphemeralListId(listId) ? [...dueItems, ...newItems] : dueItems;
             dueIdsRef.current = new Set(countedItems.map((item) => item.srsCard!.id));
 
-            // Seed the deque: refill from empty state pulls first ~10
+            setDueAtStart(countedItems.length);
+
+            // Seed the deque: refill from empty state pulls first ~10, out of the pools themselves
             const seeded = refillDeque([], 0);
             setCards(seeded);
             setCursor(0);
-            setDueAtStart(countedItems.length);
             completedSrsIdsRef.current.clear();
             setSessionPhase("studying");
           } else {

@@ -62,6 +62,8 @@ interface ListedName {
   kana: string;
   nameType?: string | null;
   freq?: number | null;
+  /** Whether it is proved a place, which the data need not say. */
+  isPlace?: boolean;
 }
 
 const isPerson = ({ nameType }: ListedName) =>
@@ -70,7 +72,10 @@ const isPerson = ({ nameType }: ListedName) =>
 /** Whether nobody was seen with a name of two kanji that is no place either. 旭川 is きょくせん too, and means the place. */
 const isOfNobodySeen = (name: string, listed: readonly ListedName[]) =>
   /^\p{Script=Han}{2}$/u.test(name) &&
-  !listed.some(({ freq, nameType }) => (freq ?? 0) > 0 || /place|station/.test(nameType ?? ""));
+  !listed.some(
+    ({ freq, nameType, isPlace }) =>
+      (freq ?? 0) > 0 || isPlace || /place|station/.test(nameType ?? ""),
+  );
 
 /**
  * Of each of `names` that nobody was seen with, the entry that is a person read on, 関羽 かんう beside せきわ. A woman's
