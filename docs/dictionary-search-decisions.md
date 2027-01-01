@@ -535,9 +535,10 @@ began with 込む and eight more for "to crowd", and 賑やか, one of whose mea
 
 - **For a form of a verb in -ed or -ing** the best adjective of N5 or N4 that has the word itself as a whole
   meaning in its first sense, unless the first entry has the word as a meaning too: "crowded" 賑やか,
-  "delighted" 嬉しい, "needed" 必要, "hated" 嫌い.
-- **For a plural** the best noun whose very first meaning is the singular. It has to be easier than the first
-  entry, and that one must not mean the singular itself: "shoes" 靴, "friends" 友達, "birds" 鳥.
+  "delighted" 嬉しい, "needed" 必要, "hated" 嫌い. A noun that is an adjective only with の is none.
+- **For a plural** the best noun whose very first meaning is the singular: "shoes" 靴, "friends" 友達, "birds" 鳥.
+  It has to be easier than the first entry and than each that means just the plural, so "savings" keeps 貯蓄 and
+  貯金. And the first entry must not mean the singular itself. A word without a level counts as the hardest.
 
 The JLPT level says what is easy, and not `entries.frequency`, which dictionary 23 does not have: by that 賑やか,
 of N5, counts less than the average word of N4.
@@ -551,13 +552,13 @@ first five:
 | Form                 | 23 before  | 23 after   | 33 before  | 33 after   |
 | -------------------- | ---------- | ---------- | ---------- | ---------- |
 | Past, of a verb      | 279, 303   | 275, 303   | 288, 305   | 286, 305   |
-| -ing, of a verb      | 188, 251   | 183, 250   | 192, 254   | 188, 254   |
+| -ing, of a verb      | 188, 251   | 184, 250   | 192, 254   | 189, 254   |
 | Past, of a する noun | 292, 314   | 290, 312   | 276, 307   | 275, 306   |
-| -ing, of a する noun | 281, 305   | 280, 304   | 266, 297   | 264, 296   |
-| Plural               | 1905, 2447 | 1958, 2463 | 2120, 2832 | 2179, 2850 |
+| -ing, of a する noun | 281, 305   | 280, 304   | 266, 297   | 265, 296   |
+| Plural               | 1905, 2447 | 1952, 2458 | 2120, 2832 | 2171, 2843 |
 
-Of the forms, 424 are a whole meaning of another word of N5 to N3 as well. That word is first for 30 of them,
-before 5, with dictionary 23, and for 22, before 4, with 33.
+Of the forms, 424 are a whole meaning of another word of N5 to N3 as well. That word is first for 28 of them,
+before 5, with dictionary 23, and for 20, before 4, with 33.
 
 With `yarn sweep:search`, in %. All other kinds of queries stay as they were:
 
@@ -565,7 +566,7 @@ With `yarn sweep:search`, in %. All other kinds of queries stay as they were:
 | ------------------ | ---: | ---------- | ---------- | ---------- | ---------- |
 | Plural or compared |   32 | 71.9, 93.8 | 84.4, 93.8 | 71.9, 93.8 | 84.4, 93.8 |
 | N4, one word       |  513 | 94.9, 97.9 | 94.5, 97.5 | 96.9, 97.9 | 96.5, 97.5 |
-| N3, one word       | 2057 | 93.5, 98.1 | 93.0, 97.8 | 92.0, 97.3 | 91.6, 97.1 |
+| N3, one word       | 2057 | 93.5, 98.1 | 93.0, 97.9 | 92.0, 97.3 | 91.6, 97.1 |
 
 The time of a search does not change beyond the noise: 7.5 to 8.8 ms in the middle of the sweep, before and after.
 
@@ -573,13 +574,16 @@ The time of a search does not change beyond the noise: 7.5 to 8.8 ms in the midd
 
 - **Words of N4 and N3 that are the plural itself** are no longer first: "people" 人々 (only with dictionary 33),
   "children" 子供たち, "men" 男たち, "things" 物事, "books" 図書, "shoes" シューズ, "minutes" 分間, "accessories" 小物
-  and "spirits" テンション, and with dictionary 23 also "memories" 思い出, "congratulations" おめでとう御座います,
-  "looks" 顔立ち and "ruins" 廃墟. These are the whole loss at N4 and N3. The word for one is first instead, and the
-  plural has the second card. For "looks" 一見, "ruins" 破滅, "memories" 見覚え and "spirits" 気 that is the worse
-  answer, and so is "goods" 為.
-- **Forms that no longer have their verb first:** "desiring" 欲しい, "disgusting" 気持ち悪い, "hated" 嫌い, "loving" 大好き,
-  "occupied" 忙しい, "replacing" 代わり, "resembling" みたい and "skilled" 上手い or 上手, with dictionary 33 also
-  "rushing" 急行, and with 23 "accomplished" 堪能, "polished" 上品, "reserved" 控えめ and "staggering" ふらふら.
+  and "spirits" テンション, and with dictionary 23 also "memories" 思い出, "congratulations" おめでとう御座います
+  and "ruins" 廃墟. These are the whole loss at N4 and N3. The word for one is first instead, and the plural has
+  the second card. For "ruins" 破滅, "memories" 見覚え and "spirits" 気 that is the worse answer.
+- **Plurals with a meaning of their own** that is not of N4 or N3 are not in that table, and count as a gain in the
+  one before it: "necessities" begins with 必要性 and no longer 必需品, "directions" with 方 and has 道順 and 指示 further
+  down, and "scales" with 鱗 and no longer 秤.
+- **Forms that no longer have their verb first,** of the verbs of N5 to N3: "desiring" 欲しい, "disgusting" 気持ち悪い,
+  "hated" 嫌い, "loving" 大好き, "occupied" 忙しい, "resembling" みたい and "skilled" 上手い or 上手, and with
+  dictionary 23 also "accomplished" 堪能, "polished" 上品, "reserved" 控えめ and "staggering" ふらふら. Of rarer verbs
+  there are some more, such as "imposing" 立派 and with dictionary 23 "threatening" 不穏.
 
 ### Not mended
 
@@ -595,7 +599,7 @@ How many of the 1,240 past and -ing forms lose their first place to another word
 | Any of N5 to N3 that has the word as a whole meaning         |  89 |  58 |
 | Only adjectives                                              |  36 |  27 |
 | Only adjectives, in their first sense                        |  19 |  16 |
-| Only adjectives of N5 and N4, in their first sense, as it is |  12 |   9 |
+| Only adjectives of N5 and N4, in their first sense, as it is |  11 |   7 |
 
 - **The same word second and not first:** no form loses its first place. But the page puts the entries together
   by their meaning, so 賑やか would stand behind all those for "to crowd".
@@ -603,6 +607,8 @@ How many of the 1,240 past and -ing forms lose their first place to another word
 - **For a plural, any word that has the singular as a meaning,** and not only a noun: "goods" いい, "blues" 青い,
   "parts" 別れる, "paints" 塗る.
 - **For a plural, a noun that has the singular as any meaning of its first sense:** "resources" gave 仕方.
+- **For a plural, a noun that is easier than only the first entry:** "goods" gave 為, "customs" 通例, "provisions" 支給
+  and "savings" セーブ. As it is, "waters" has 水域 first and not 水, and "others" 余人 and not 他.
 
 ## A text with no entry of its own shows its first word (2027-01-01)
 
