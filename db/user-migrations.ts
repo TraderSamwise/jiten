@@ -338,6 +338,18 @@ export const USER_DB_MIGRATIONS = [
   // The clock that an answer's study day goes by. See "The day of an answer" in docs/ARCHITECTURE.md.
   `ALTER TABLE practice_events ADD COLUMN day_shift INTEGER`,
   `ALTER TABLE confusion_events ADD COLUMN day_shift INTEGER`,
+  // What the user has changed in the built-in lists, for the cloud (db/built-in-lists.ts). Not in
+  // `lists`, of which builds before the compare take every newer row, and with it a place that
+  // counts words in another order. `words` are those up to the place, as JSON.
+  `CREATE TABLE IF NOT EXISTS built_in_lists (
+    id TEXT PRIMARY KEY,
+    place INTEGER NOT NULL DEFAULT 0,
+    words TEXT,
+    settings TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  )`,
+  dateAfterFutureOne("built_in_lists"),
 ];
 
 /**

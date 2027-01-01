@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { takeListsOfCloud } from "@/db/built-in-lists";
 import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
@@ -161,6 +162,7 @@ async function makeLists(
          SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM list_entries)`,
       [JSON.stringify(entries), now],
     );
+    await takeListsOfCloud(tx);
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
   });
 }

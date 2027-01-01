@@ -2859,6 +2859,91 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
+  describe("the place in a list, and its settings", () => {
+    const LISTS = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "own"];
+    const SET = {
+      ...{ flashcard_mode: "srs", front_faces: '["kana"]', back_faces: '["kanji"]' },
+      ...{ study_position: 2, configured: 1, auto_play_audio: 1, confusion_detection: 0 },
+      ...{ voice_mode: 1, typing_mode: 1, mnemonic_cloze: 1, new_per_session: 7 },
+      ...{ disable_flip_animation: 1, disable_swipe_animation: 1 },
+      ...{ learning_steps: "[1]", relearning_steps: "[2]" },
+    };
+    const columns = Object.keys(SET);
+    const settings = () =>
+      h.device.getAllAsync(
+        `SELECT ${columns.join(", ")} FROM lists WHERE id IN (?, ?, ?) ORDER BY id`,
+        LISTS,
+      );
+    const all = LISTS.map(() => SET);
+    const visitLists = async () => {
+      openLists(true);
+      await pass(5_000);
+      openLists(false);
+      await pass(100);
+    };
+    beforeEach(async () => {
+      h.useBuiltInLists = (await import("@/hooks/useBuiltInLists")).useBuiltInLists;
+      h.dictDb = {
+        getAllAsync: async (sql: string, [wanted]: any[]) => {
+          if (wanted !== 5) return [];
+          if (/^SELECT literal.*WHERE jlpt_level/s.test(sql))
+            return ["日", "人", "椅"].map((literal) => ({ literal }));
+          return /^SELECT id FROM entries/.test(sql) ? [{ id: 11 }, { id: 12 }, { id: 13 }] : [];
+        },
+      };
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await h.device.runAsync(TABLES.lists, ["own", "2026-01-01", "2026-01-01"]);
+      await h.device.runAsync(
+        `UPDATE lists SET ${columns.map((column) => `${column} = ?`).join(", ")}, updated_at = ?
+         WHERE id IN (?, ?, ?)`,
+        [...Object.values(SET), new Date().toISOString(), ...LISTS],
+      );
+      h.app.sync.markDirty();
+      await pass(60_000);
+      const inCloud = await h.clouds.ann.db.getAllAsync("SELECT id, place FROM built_in_lists");
+      expect(inCloud).toEqual([LISTS[0], LISTS[1]].map((id) => ({ id, place: 2 })));
+    });
+    afterEach(() => openLists(false));
+
+    it("stay with a sign-out, and come back after another account was here", async () => {
+      setUser(null);
+      await pass(5_000);
+      setUser("ann");
+      await pass(30_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+
+      setUser("ben");
+      await pass(60_000);
+      await visitLists();
+      const untouched = { study_position: 0, flashcard_mode: "add_order", configured: 0 };
+      expect(await settings()).toEqual(Array(2).fill(expect.objectContaining(untouched)));
+      expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+      setUser("ann");
+      await pass(60_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+      expect(await h.clouds.ben.db.getAllAsync("SELECT id FROM built_in_lists")).toEqual([]);
+    });
+
+    it("come to a new device", async () => {
+      setUser(null);
+      cleanup();
+      await pass(5_000);
+      await takeNewDevice();
+      vi.resetModules();
+      h.useBuiltInLists = (await import("@/hooks/useBuiltInLists")).useBuiltInLists;
+      await start(platform);
+      setUser("ann");
+      await pass(60_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+    });
+  });
+
   describe("words studied in a built-in list on another device", () => {
     const N5 = "default-jlpt-n5-kanji";
     beforeEach(async () => {

@@ -2,6 +2,7 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
+import { joinBuiltInLists, takeListsOfCloud } from "./built-in-lists";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
@@ -317,6 +318,7 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
     }
     for (const row of await notHeld(tx, table, mutable, written))
       refuse(run, "pull", table, String(row[pk]), String(row[at] ?? ""));
+    if (name === "built_in_lists") await takeListsOfCloud(tx);
     // Settling moves a row on, so the server's own copy of it has to go first.
     for (const row of twoIds) {
       const local = await findSamePair(tx, row);
@@ -749,6 +751,7 @@ export async function sync(
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
+    const joined = await joinBuiltInLists(localDb, turso);
     const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail. An empty date is from `takeNothingAsSent`.
@@ -757,7 +760,7 @@ export async function sync(
       db: localDb,
       turso,
       columns,
-      pulled: 0,
+      pulled: joined,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
       known: new Map(knownRows.get(localDb)),
