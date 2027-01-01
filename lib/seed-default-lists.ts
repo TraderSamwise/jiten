@@ -20,6 +20,9 @@ const BOOK_FLAG_KEY = "default_book_seeded";
  */
 export const UNTOUCHED_DATE = "1970-01-01T00:00:00.000Z";
 
+/** SQL for a card that the app made and nobody has answered. It was never sent. */
+export const IS_SPARE_CARD = `updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`;
+
 interface KanjiListDef {
   name: string;
   column: "jlpt_level" | "grade";
@@ -279,35 +282,53 @@ async function readVocabLists(dictDb: SQLite.SQLiteDatabase): Promise<ListConten
   );
 }
 
+/** The words of a dictionary with the level and the place that they have in it. */
+const RANKED = `ranked AS MATERIALIZED (
+  SELECT CAST(json_extract(value, '$[0]') AS INTEGER) AS entry_id,
+    json_extract(value, '$[1]') AS level, key AS place FROM json_each(?))`;
+
 /**
  * Word lists that nobody has begun or set up, with the words they were made with: in such a one
- * every live word has a rank. The others keep their order, as the place is a number of words.
+ * every word is live and has a rank. The others keep their order, as the place is a number of words.
  */
-const UNTOUCHED_WORD_LISTS = `SELECT id FROM lists
-  WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL
-    AND study_position = 0 AND configured = 0 AND updated_at IN (created_at, '${UNTOUCHED_DATE}')
+const UNTOUCHED_WORD_LISTS = `WITH ${RANKED} SELECT id FROM lists
+  WHERE id IN (SELECT value FROM json_each(?))
+    AND study_position = 0 AND configured = 0 AND updated_at = created_at
     AND NOT EXISTS (SELECT 1 FROM srs_cards WHERE list_id = lists.id
       AND (state != 0 OR simple_stage IS NOT NULL))
     AND NOT EXISTS (SELECT 1 FROM list_entries LEFT JOIN ranked USING (entry_id)
       WHERE list_id = lists.id AND (deleted_at IS NOT NULL OR place IS NULL))`;
 
-/** Once, brings the word lists that were made with an older dictionary into the order of this one. */
+/**
+ * Once, brings the word lists that were made with an older dictionary into the order of this one.
+ * A word that has another level now stands behind the others, as no list loses a word.
+ */
 async function orderUntouchedLists(userDb: WrappedUserDb, dictDb: SQLite.SQLiteDatabase) {
-  const ranked = await dictDb.getAllAsync<{ id: number }>(
-    "SELECT id FROM entries WHERE list_rank IS NOT NULL ORDER BY list_rank",
+  const words = await dictDb.getAllAsync<{ id: number; jlpt_level: number | null }>(
+    "SELECT id, jlpt_level FROM entries WHERE list_rank IS NOT NULL ORDER BY list_rank",
   );
+  const ranked = JSON.stringify(words.map(({ id, jlpt_level }) => [id, jlpt_level]));
+  const wordLists = JSON.stringify(VOCAB_LIST_DEFS.map(({ name }) => makeDefaultListId(name)));
   await writeForSure(userDb, async (tx) => {
+    const untouched = await tx.getAllAsync<{ id: string }>(UNTOUCHED_WORD_LISTS, [
+      ranked,
+      wordLists,
+    ]);
+    const lists = JSON.stringify(untouched.map(({ id }) => id));
     await tx.runAsync(
-      `WITH ranked AS MATERIALIZED (SELECT CAST(value AS INTEGER) AS entry_id, key AS place FROM json_each(?)),
-       ordered AS (
-         SELECT id, ROW_NUMBER() OVER (PARTITION BY list_id ORDER BY place) - 1 AS place
-         FROM list_entries JOIN ranked USING (entry_id) WHERE list_id IN (${UNTOUCHED_WORD_LISTS}))
+      `WITH ${RANKED}, ordered AS (
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY list_id
+           ORDER BY list_id IS NOT 'default-jlpt-n' || level || '-words', place) - 1 AS place
+         FROM list_entries JOIN ranked USING (entry_id)
+         WHERE list_id IN (SELECT value FROM json_each(?)))
        UPDATE list_entries SET position = ordered.place FROM ordered
        WHERE ordered.id = list_entries.id AND position IS NOT ordered.place`,
-      [
-        JSON.stringify(ranked.map(({ id }) => id)),
-        JSON.stringify(VOCAB_LIST_DEFS.map(({ name }) => makeDefaultListId(name))),
-      ],
+      [ranked, lists],
+    );
+    // New cards are asked in the order in which they were made. The next session makes them anew.
+    await tx.runAsync(
+      `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?)) AND ${IS_SPARE_CARD}`,
+      [lists],
     );
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [
       WORD_ORDER_FLAG_KEY,

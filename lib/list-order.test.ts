@@ -28,13 +28,17 @@ const STUDIED = WORDS.slice(0, 100);
 const MADE = "2026-01-01T00:00:00.000Z";
 
 /** One whose N5 words come in this order, by the app's own query. From version 31 on by rank. */
-function dictionary(order: number[], isRanked = false): SQLite.SQLiteDatabase {
+function dictionary(
+  order: number[],
+  isRanked = false,
+  levels = new Map<number, number>(),
+): SQLite.SQLiteDatabase {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, priority INTEGER, jlpt_level INTEGER);
     CREATE TABLE kanji_characters (literal TEXT, frequency_rank INTEGER, jlpt_level INTEGER, grade INTEGER);
     INSERT INTO kanji_characters VALUES ('日', 1, 5, 1)`);
-  const add = db.prepare("INSERT INTO entries VALUES (?, ?, 5)");
-  order.forEach((id, i) => add.run(id, isRanked ? i : -i));
+  const add = db.prepare("INSERT INTO entries VALUES (?, ?, ?)");
+  order.forEach((id, i) => add.run(id, isRanked ? i : -i, levels.get(id) ?? 5));
   if (isRanked) {
     db.exec("ALTER TABLE entries ADD COLUMN list_rank INTEGER");
     const rank = db.prepare("UPDATE entries SET list_rank = ? WHERE id = ?");
@@ -385,10 +389,19 @@ describe("a dictionary that ranks its words", () => {
     expect(await wordsOf(device)).toEqual([300, ...REVERSED]);
   });
 
-  it("puts a word that has an easier or harder level now where it belongs", async () => {
-    await device.runAsync("UPDATE list_entries SET entry_id = 400 WHERE entry_id = 1");
-    await visitLists(device, dictionary([...REVERSED, 400], true));
-    expect(await wordsOf(device)).toEqual([...REVERSED.slice(0, -1), 400]);
+  it("puts the words behind that have another level now, easier or harder", async () => {
+    const levels = new Map([
+      [5, 4],
+      [190, 3],
+    ]);
+    await visitLists(device, dictionary(REVERSED, true, levels));
+    expect(await wordsOf(device)).toEqual([...REVERSED.slice(1).filter((id) => id !== 5), 190, 5]);
+  });
+
+  it("has a session make the cards anew that nobody has answered", async () => {
+    await addMissingCards(device, N5);
+    await visitLists(device, ranked);
+    expect(await nextNew(device, "srs")).toEqual(REVERSED.slice(0, 5));
   });
 
   it.each<[string, string]>([
@@ -400,6 +413,12 @@ describe("a dictionary that ranks its words", () => {
       `INSERT INTO srs_cards (id, list_id, entry_id, due, state, stability, difficulty,
          elapsed_days, scheduled_days, reps, lapses, created_at, updated_at)
        SELECT 'card', id, 7, created_at, 2, 1, 5, 0, 1, 1, 0, created_at, created_at FROM lists WHERE id = '${N5}'`,
+    ],
+    [
+      "a card learned in simple SRS",
+      `INSERT INTO srs_cards (id, list_id, entry_id, due, state, stability, difficulty,
+         elapsed_days, scheduled_days, reps, lapses, simple_stage, created_at, updated_at)
+       SELECT 'card', id, 7, created_at, 0, 0, 0, 0, 0, 0, 0, 0, created_at, created_at FROM lists WHERE id = '${N5}'`,
     ],
     ["a word taken out", "UPDATE list_entries SET deleted_at = added_at WHERE entry_id = 7"],
     ["a word added", "UPDATE list_entries SET entry_id = 999 WHERE entry_id = 7"],

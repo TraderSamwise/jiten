@@ -9,6 +9,8 @@ const CHUNK = 500;
 
 /** Above every `list_rank`. */
 const AFTER_RANKED = 1_000_000;
+/** Words come before kanji, whose ranks are of another scale. */
+const BEFORE_KANJI = -2 * AFTER_RANKED;
 
 async function chunkedIn<T>(
   db: SQLite.SQLiteDatabase,
@@ -75,8 +77,10 @@ export async function sortRowsByDictKey(
       common: number;
       list_rank?: number | null;
     }>(dictDb, (ph) => `SELECT * FROM entries WHERE id IN (${ph})`, wordIds);
-    for (const w of wrows)
-      wordVal.set(w.id, w.list_rank ?? AFTER_RANKED - (w.priority + w.common * 50));
+    for (const w of wrows) {
+      const place = w.list_rank ?? AFTER_RANKED - (w.priority + w.common * 50);
+      wordVal.set(w.id, BEFORE_KANJI + place);
+    }
   }
 
   const MISSING = Number.POSITIVE_INFINITY;

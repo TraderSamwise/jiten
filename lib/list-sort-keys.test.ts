@@ -82,6 +82,18 @@ describe("sortRowsByDictKey", () => {
     expect(lits(out)).toEqual([2, 1, 4, 3]);
   });
 
+  it("sorts words before kanji under freq, with and without places", async () => {
+    const kanji = { 日: { stroke_count: 4, frequency_rank: 1 } };
+    const rows = [K("日"), W(1), W(2)];
+    for (const list_rank of [undefined, 22_000]) {
+      const mixed = fakeDict(kanji, {
+        1: { priority: 52, common: 0 },
+        2: { priority: 80, common: 1, list_rank },
+      });
+      expect(lits(await sortRowsByDictKey(mixed, rows, "freq"))).toEqual([2, 1, "日"]);
+    }
+  });
+
   it("is stable for equal/missing keys (words fall last under heisig)", async () => {
     const out = await sortRowsByDictKey(dict, [K("日"), W(100), K("一")], "heisig", frames);
     expect(lits(out)).toEqual(["一", "日", 100]); // words have no heisig -> last, kanji keep order

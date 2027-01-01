@@ -37,25 +37,30 @@ export function makeFinder(db: Database.Database, list: readonly ListedWord[]) {
   const [kanji, kana] = [readSpellings(db, "kanji"), readSpellings(db, "kana")];
   const withKanji = new Set([...kanji.values()].flat());
   const listed = new Map(list.map((word) => [word.id, word]));
-  const orAll = (some: number[], all: number[]) => (some.length > 0 ? some : all);
+  /** The first of these groups that has words of the list, or else the first with any word. */
+  const pick = (...groups: number[][]) => {
+    const inList = groups.map((ids) => ids.flatMap((id) => listed.get(id) ?? []));
+    const [best] = (inList.find((words) => words.length > 0) ?? []).sort(
+      (a, b) => b.level - a.level || a.frequencyRank - b.frequencyRank,
+    );
+    return best?.id ?? groups.flat()[0];
+  };
 
-  return ({ word, reading }: Pick<Piece, "word" | "reading">): number | undefined => {
+  const find = ({ word, reading }: Pick<Piece, "word" | "reading">): number | undefined => {
     if (reading?.startsWith("#")) return Number(reading.slice(1));
     const [written, spoken] = [kanji.get(word) ?? [], kana.get(word) ?? []];
     const isRead = (id: number) => !!reading && !!kana.get(reading)?.includes(id);
     const found = reading
-      ? orAll(written.filter(isRead), spoken.filter(isRead))
-      : orAll(
+      ? pick(written.filter(isRead), spoken.filter(isRead))
+      : pick(
           written,
-          orAll(
-            spoken.filter((id) => !withKanji.has(id)),
-            spoken,
-          ),
+          spoken.filter((id) => !withKanji.has(id)),
+          spoken,
         );
-    const inList = found.flatMap((id) => listed.get(id) ?? []);
-    inList.sort((a, b) => b.level - a.level || a.frequencyRank - b.frequencyRank);
-    return inList[0]?.id ?? found[0];
+    // The index has になる as one word.
+    return found ?? (/^に./.test(word) ? find({ word: word.slice(1) }) : undefined);
   };
+  return find;
 }
 
 function main() {
