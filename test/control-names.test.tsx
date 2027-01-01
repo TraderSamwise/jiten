@@ -420,7 +420,7 @@ it("the answer of a card is told as it turns, and not before or on the way back"
   expect(region.textContent).toBe("");
 });
 
-it("an answer that is said aloud is told, and is gone with the next card", async () => {
+it("an answer that is said aloud is told, and is gone with another card", async () => {
   await db.runAsync("UPDATE lists SET configured = 1, voice_mode = 1");
   await useListsStore.getState().load(db);
   await openPage(<StudyScreen />, LIST);
@@ -431,6 +431,12 @@ it("an answer that is said aloud is told, and is gone with the next card", async
   await settle(100);
   expect(region.textContent).toBe("Right. 猫, ねこ, cat.");
   fireEvent.click(button("Pass"));
+  await settle(400);
+  expect(region.textContent).toBe("");
+  // Turned, and left for the one before without a rating.
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toContain(", ");
+  fireEvent.click(button("Previous card"));
   await settle(400);
   expect(region.textContent).toBe("");
 });
