@@ -208,11 +208,11 @@ const titleIn = (titles: string[]) => `title IN (${titles.map(() => "?").join(",
  */
 async function findWithoutText(
   db: WrappedUserDb,
-  { titles, author }: { titles: string[]; author: string },
+  { titles, bases, author }: { titles: string[]; bases: string[]; author: string },
   rawContent: string,
   tried: string[],
 ) {
-  const all = [...titles, ...titles.map(withoutNumber)];
+  const all = [...titles, ...bases];
   const found = await startsEdit(
     db.getAllAsync<{ id: string; title: string; author: string; saved: 0 | 1; length: number }>(
       `SELECT id, title, author, saved, total_chars AS length FROM books
@@ -287,7 +287,11 @@ export async function addImported(
 
   const known = await findText(titles);
   if (known) return open(known);
-  const book = await findWithoutText(db, { titles, author }, rawContent, tried);
+  const bases = titles.map(withoutNumber);
+  const first = await findText(bases);
+  // Of 本 (1) a book 本 that lacks the text counts only if none has it.
+  const names = { titles, bases: first ? [] : bases, author };
+  const book = await findWithoutText(db, names, rawContent, tried);
   if (book) {
     const inCloud =
       textOf && (await withLimit(textOf(book.id), CLOUD_LIMIT_MS).catch(() => undefined));
@@ -303,7 +307,6 @@ export async function addImported(
     }
   }
 
-  const first = await findText(titles.map(withoutNumber));
   if (first) return open(first);
 
   const id = generateId();
