@@ -309,8 +309,10 @@ function LookupKindSwitch({
 
 function NothingFound({ message }: { message: string }) {
   const small = useSmallDictionary();
-  // As one, since on the website a second announcement takes the place of the first.
-  useAnnouncement(small ? `${message}. ${small.text}` : message);
+  // As one, since on the website a second announcement takes the place of the first. And once,
+  // though the text goes on changing with the download.
+  const [told] = useState(small ? `${message}. ${small.text}` : message);
+  useAnnouncement(told);
   return (
     <View className="py-8">
       <Text className="text-center text-muted-foreground">{message}</Text>
@@ -915,7 +917,7 @@ export function DictionaryPopup({
               <ActivityIndicator size="large" />
             </View>
           ) : (
-            <NothingFound message={emptyLookupMessage(query)} />
+            <NothingFound key={query} message={emptyLookupMessage(query)} />
           )}
         </>
       );

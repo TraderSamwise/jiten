@@ -32,8 +32,25 @@ async function search(query: string) {
   act(() => useSearchStore.getState().setQuery(query));
   await settle(400);
 }
-const tap = () =>
-  openPage(<DictionaryPopup visible onClose={() => {}} results={[]} query="躊躇" />);
+/** The popup is there before the first tap, which opens it. */
+function Reader() {
+  const [query, setQuery] = React.useState<string>();
+  const [, setChanges] = React.useState(0);
+  return (
+    <>
+      <button onClick={() => setQuery("躊躇")}>Tap</button>
+      <button onClick={() => setQuery("無鉄砲")}>Tap another word</button>
+      <button onClick={() => setChanges((n) => n + 1)}>Hear from the download</button>
+      <DictionaryPopup visible={!!query} onClose={() => {}} results={[]} query={query} />
+    </>
+  );
+}
+const press = (name: string) => pressKey(screen.getByRole("button", { name }), " ");
+async function tap() {
+  await openPage(<Reader />);
+  await press("Tap");
+}
+const told = () => document.querySelector("[aria-live]")!.textContent;
 
 describe.each([
   ["a search", () => search("zzz"), "No results found"],
@@ -56,8 +73,7 @@ describe.each([
     setFull("deferred");
     await find();
     await settle(600);
-    const told = document.querySelector("[aria-live]")!.textContent;
-    expect(told).toMatch(
+    expect(told()).toMatch(
       /^No results.*\. Only the most common words are here so far\. .* once you are on Wi-Fi\.$/,
     );
   });
@@ -81,6 +97,25 @@ describe.each([
     expect(screen.getByText(nothing)).toBeTruthy();
     expect(screen.queryByText(NOTE)).toBeNull();
   });
+});
+
+it("tells a tap once, though the download goes on meanwhile", async () => {
+  setFull("deferred");
+  await tap();
+  const first = told();
+  expect(first).toMatch(/^No results for 「躊躇」\. Only .* once you are on Wi-Fi\.$/);
+  const changes: string[] = [];
+  const watch = new MutationObserver(() => changes.push(told()!));
+  watch.observe(document.querySelector("[aria-live]")!, { childList: true });
+  for (const state of ["downloading", "error"]) {
+    setFull(state);
+    await press("Hear from the download");
+  }
+  expect(screen.getByText(NOTE).textContent).toMatch(/could not be downloaded\.$/);
+  expect(changes).toEqual([]);
+  await press("Tap another word");
+  expect(changes).toEqual([expect.stringMatching(/^No results for 「無鉄砲」\. Only/)]);
+  watch.disconnect();
 });
 
 it("says that the names wait for Wi-Fi", async () => {
