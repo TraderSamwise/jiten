@@ -157,10 +157,14 @@ export async function settleLetterSizes(
 
 /** The cloud has these books as they were sent. A size that was chosen since stays noted. */
 export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<void> {
-  for (const { key, chosenAt } of sent)
-    if (chosenAt)
+  const sizes = sent.filter(({ chosenAt }) => chosenAt);
+  if (sizes.length === 0) return;
+  const books = await readBooks(db, "value IS NOT NULL");
+  const noted = new Map(books.map(({ id, chosenAt }) => [id, chosenAt]));
+  for (const { key, chosenAt } of sizes)
+    if (noted.get(key) === chosenAt)
       await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
         LETTER_SIZE_KEY + key,
-        chosenAt,
+        chosenAt!,
       ]);
 }

@@ -20,7 +20,7 @@ import {
 } from "@/lib/study-place";
 import { oldSync } from "@/test/old-app";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createTestDb, withStatements } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
 import { addMissingCards } from "./missing-cards";
@@ -80,11 +80,14 @@ let opened: { close: () => void }[];
 const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const now = () => new Date().toISOString();
 
-async function addDevice(dict: SQLite.SQLiteDatabase): Promise<Device> {
+async function addDevice(
+  dict: SQLite.SQLiteDatabase,
+  raw: Database.Database = createMigratedDb(),
+): Promise<Device> {
   // The engine keeps some of what it knows in the module, and each device has its own.
   vi.resetModules();
   const { sync } = await import("./sync-engine");
-  const db = createTestDb();
+  const db = createTestDb(raw);
   opened.push(db);
   await setDataOwner(db, "me");
   return {
@@ -1659,6 +1662,24 @@ describe("a setting changed on each of two devices", () => {
     await b.sync();
     await goOn(a);
     await expectBoth([a, b], { mode: "srs", perSession: 30 });
+  });
+
+  it("is not taken for sent by a phone with the same mark, set up from the other's backup", async () => {
+    const raw = createMigratedDb();
+    const a = await addDevice(OLD, raw);
+    const c = await addDevice(OLD);
+    for (const device of [a, c]) await visitLists(device);
+    await set(a, { new_per_session: 7, flashcard_mode: "srs", configured: 1 });
+    for (const { sync } of [a, c, a]) await sync();
+    const b = await addDevice(OLD, new Database(raw.serialize()));
+    for (const { sync } of [a, b, c]) await sync();
+    await set(a, { new_per_session: 20 });
+    await set(b, { auto_play_audio: 1 });
+    // Both bring theirs to this one, which gives the two results the same date.
+    await study(c, N5, 2);
+    await c.sync();
+    await syncBreaksOff(b);
+    await expectBoth([a, b, c], { mode: "srs", perSession: 20, audio: 1 });
   });
 
   it("starts over with the list on another device, though the answer was lost", async () => {

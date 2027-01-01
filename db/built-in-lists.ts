@@ -500,6 +500,19 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
   return filled + merged;
 }
 
+/** Made from what each version says that is kept of a list, by `versionOf()` it. */
+export async function readContents(db: WrappedUserDb): Promise<Map<string, number>> {
+  const contents = new Map<string, number>();
+  for (const id of (await readKnown(db)).keys())
+    for (const { updated_at: at, place, mark, settings } of await readVersions(db, id)) {
+      const text = `${place} ${mark} ${settings}`;
+      const says = [...text].reduce((n, c) => (Math.imul(n, 31) + c.codePointAt(0)!) | 0, 0);
+      contents.set(versionOf({ key: id, at }), says);
+    }
+  return contents;
+}
+export const versionOf = ({ key, at }: Sent) => `${key} ${at}`;
+
 /** Once the cloud has taken these versions: what it gets from others goes back to them. */
 export async function noteSentLists(db: WrappedUserDb, sent: Sent[]): Promise<void> {
   if (sent.length === 0) return;
