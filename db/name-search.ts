@@ -149,15 +149,26 @@ async function searchByPrefix(
 /** More spellings than any name needs, so that a long text does not ask for thousands. */
 const MOST_SPELLINGS = 250;
 
+/** Longer than any name that somebody writes so, as for words. */
+const MOST_LETTERS_ON_SIGNS = 30;
+
 /**
  * What the text means if it is written as on signs and in passports: しんばし for shimbashi,
- * じゅんいち for junichi, and はっち for hatchi. Without what it says as it is.
+ * じゅんいち for junichi, はっち for hatchi, and ちゅうおう for chuo. Without what it says as it is,
+ * as that is searched for already, and is most of the time for one or two letters.
  */
 function asOnSigns(romaji: string): string[] {
-  const asTyped = toHiragana(romaji);
-  return withSyllabicN(romaji.replace(/tch/g, "cch"))
+  if (romaji.length > MOST_LETTERS_ON_SIGNS) return [];
+  const typed = toHiragana(romaji);
+  const kana = withSyllabicN(romaji.replace(/tch/g, "cch"))
     .map((spelling) => toHiragana(spelling))
-    .filter((kana) => KANA.test(kana) && kana !== asTyped && !kana.startsWith("ん"));
+    .filter((spelling) => KANA.test(spelling) && !spelling.startsWith("ん"))
+    // The one as typed last: longer names are looked for that begin with the first.
+    .reverse();
+  const known = new Set([typed, ...(KANA.test(typed) ? withLongVowels(typed) : [])]);
+  return [...new Set([...kana, ...kana.flatMap((each) => withLongVowels(each, true))])]
+    .filter((spelling) => !known.has(spelling))
+    .slice(0, MOST_SPELLINGS);
 }
 
 /**
@@ -172,7 +183,8 @@ function withLongVowels(hiragana: string, anywhere = false): string[] {
     const vowel = toRomaji(sign).at(-1);
     const next = kana[at + 1] ?? "";
     const endings = [""];
-    if (/[ou]/.test(vowel ?? "") && !/[うおー]/.test(next)) endings.push("う");
+    const isLong = /[うおー]/.test(next) && !(anywhere && next === "お");
+    if (/[ou]/.test(vowel ?? "") && !isLong) endings.push("う");
     // Also before an う: おおうち, Ouchi.
     if (vowel === "o" && (at === 0 || anywhere) && !/[おー]/.test(next)) endings.push("お");
     spellings = spellings.flatMap((start) => endings.map((ending) => start + sign + ending));
@@ -219,17 +231,10 @@ async function searchEnglishRomaji(
     }
   }
 
-  const signs = [hiragana, ...asOnSigns(input.toLowerCase())].filter((kana) => KANA.test(kana));
-  const last = signs.at(-1);
-  if (last) {
-    const spellings = [...signs, ...signs.flatMap((kana) => withLongVowels(kana, true))];
-    const names = await searchByPrefix(
-      extDb,
-      last,
-      limit,
-      categoryClause,
-      spellings.slice(0, MOST_SPELLINGS),
-    );
+  const spellings = asOnSigns(input.toLowerCase());
+  if (spellings.length > 0) {
+    const [first, ...others] = spellings;
+    const names = await searchByPrefix(extDb, first, limit, categoryClause, others);
     for (const name of names) {
       if (seen.has(name.id)) continue;
       results.push(isWhole(name) ? { ...name, place: AS_ON_SIGNS } : name);

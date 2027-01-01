@@ -278,7 +278,9 @@ describe("letters as on signs and in passports", () => {
     ["shimbashi", ["新橋", "新橋通"]],
     ["homma", ["本間"]],
     ["junichi", ["純一", "純一郎"]],
+    ["Homma", ["本間"]],
     ["hatchobori", ["八丁堀"]],
+    ["chuo", ["中央"]],
     // One ん of two that there could be.
     ["uzenyamabe", ["羽前山辺"]],
     // What is read as typed stays before it, however few people have that name.
@@ -295,6 +297,7 @@ describe("letters as on signs and in passports", () => {
       ["純一", "じゅんいち", "Jun'ichi", 80],
       ["純一郎", "じゅんいちろう", "Jun'ichirou", 99],
       ["八丁堀", "はっちょうぼり", "Hatchoubori"],
+      ["中央", "ちゅうおう", "Chuuou"],
       ["羽前山辺", "うぜんやまべ", "Uzen'yamabe"],
       ["篠坂", "しのさか", "Shinosaka"],
       ["篠坂峠", "しのさかとうげ", "Shinosakatouge"],
@@ -307,6 +310,20 @@ describe("letters as on signs and in passports", () => {
       ["健也", "けんや", "Ken'ya", 70],
     ]);
     expect(await search(query)).toEqual(names);
+  });
+
+  test("does not search again where that brings nothing, as in one sign or a long text", async () => {
+    open([["加", "か", "Ka"]]);
+    const getAll = vi.spyOn(db, "getAllAsync");
+    const searches = async (query: string) => {
+      getAll.mockClear();
+      await search(query);
+      return getAll.mock.calls.filter(([sql]) => /kana >= \?/.test(sql)).length;
+    };
+    expect(await searches("ka")).toBe(1);
+    expect(await searches("shi")).toBe(1);
+    expect(await searches("kana")).toBe(2);
+    expect(await searches("kana".repeat(8))).toBe(1);
   });
 
   test("under places, one that is known does not go before what is read as typed", async () => {

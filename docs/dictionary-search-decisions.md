@@ -854,7 +854,7 @@ while the first place went from 89.9% to 97.5% with short vowels and from 99.1% 
 - **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
   place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
 - **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
-- **おお before another お:** "ooka" does not give 大岡 (おおおか). "ouchi" does give 大内.
+- **おお before another お:** "ooka" gives 大岡 (おおおか) only since 2027-01-02, behind what is read おおか. "ouchi" gives 大内.
 - **A translation that begins with "Ō",** typed with its macron: SQLite takes "ō" and "Ō" for two letters, so "Ōishi"
   does not count as whole. "oishi" gives 大石.
 
@@ -927,7 +927,7 @@ data has no 神田駅. All of them are second, but for 河原町, which is third
 Japan writes its stations, and people their own names, without the apostrophe and with m for ん before b, m and p. The search for
 names read only what was typed: "shimbashi" and "homma" gave nothing, and "junichi" began with 純一郎. The search for words has read ん
 both ways before, and `withSyllabicN()` in `lib/syllabic-n.ts` is now the one rule of both. The search for names also takes
-"tch" for っち, and お for おお anywhere in a name: 東大阪 is "higashiosaka".
+"tch" for っち, and お for おお anywhere in a name: 東大阪 is "higashiosaka", and 中央 "chuo".
 
 **What is read as typed stays before all of that,** with its long vowels as above, and so does an English name: "shinosaka" gives 篠坂 and then
 新大阪, also under "Places", and "hiroka" 広香 and then 広岡. So no name lost the first place to one of these in 21,681 searches with
@@ -941,11 +941,11 @@ How many are found, before and after, with letters as on signs, and how many are
 | The same, ん before a vowel or y            | 22     | 0%           | 100%        | 95%         |
 | Places with a station, ん before b, m or p  | 110    | 1%           | 100%        | 100%        |
 | The same, ん before a vowel or y            | 45     | 2%           | 98%         | 91%         |
-| The same, おお inside the name              | 102    | 4%           | 98%         | 76%         |
+| The same, おお inside the name              | 102    | 4%           | 100%        | 78%         |
 
-It is one more query for letters, 0.1 ms in Node. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
+It is one more query for letters, 0.1 to 0.2 ms in Node, and only where there is another reading: one or two signs, such as "ka", which read the most names, take as long as before. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
 
-- **Accepted:** whole names push the last of those that only begin with the text out of the thirty: in 95 of the 21,681 searches.
-- **Not found:** very long names, as they would have hundreds of spellings, and "zu" for づ, 新飯塚 "shiniizuka".
+- **Accepted:** whole names push the last of those that only begin with the text out of the thirty: in 96 of the 21,681 searches.
+- **Not found:** texts of more than 30 letters, a few long names that would have hundreds of spellings, and "zu" for づ, 新飯塚 "shiniizuka".
 - **Tried and rejected:** おお anywhere on the same level as what is typed. Nine whole names lost the first place under "All", such as
   瀬野 "seno" to 妹尾. The known places before what is read as typed, under "Places": 美濃 "mino" came after 箕面.
