@@ -746,6 +746,69 @@ function opensWithoutTheNetwork(
       await settle();
     });
 
+    it("says in plain words that there is no connection", async () => {
+      const real = fetch;
+      vi.stubGlobal("fetch", async () => {
+        throw new TypeError("Network request failed");
+      });
+      startApp();
+      await screen.findByText(
+        "Jiten could not reach its dictionary server. Check your connection, then tap Retry.",
+      );
+      expect(document.body.textContent).not.toMatch(/http|Network request/);
+      vi.stubGlobal("fetch", real);
+      fireEvent.click(screen.getByText("Retry"));
+      await screen.findByText(/^Download Dictionary/);
+    });
+
+    it("says in plain words that the download broke off, and begins it again", async () => {
+      const real = fetch;
+      const lost = async () => {
+        throw new Error("unexpected end of stream");
+      };
+      startApp();
+      await screen.findByText(/^Download Dictionary/);
+      device.whileDownloading = lost;
+      vi.stubGlobal("fetch", (url: string) => (url.endsWith(".json") ? real(url) : lost()));
+      fireEvent.click(screen.getByText(/^Download Dictionary/));
+      await screen.findByText("The download broke off. Check your connection, then try again.");
+      // All that is left of the reason.
+      expect(console.warn).toHaveBeenCalledWith(
+        "[DB] A download broke off:",
+        expect.objectContaining({ message: "unexpected end of stream" }),
+      );
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
+      fireEvent.click(screen.getByText("Retry"));
+      fireEvent.click(await screen.findByText(/^Download Dictionary/));
+      await waitFor(() => expect(isShown()).toBe(true));
+      await settle();
+    });
+
+    it("says so if nothing more arrives", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      const real = fetch;
+      let arrive = () => {};
+      const wait = () => new Promise<void>((resolve) => (arrive = resolve));
+      device.whileDownloading = wait;
+      vi.stubGlobal("fetch", async (url: string) => {
+        await wait();
+        return real(url);
+      });
+      fakeTimers();
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.queryByText(/^Nothing has arrived/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      screen.getByText(/^Nothing has arrived for a while/);
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
+      await act(async () => arrive());
+      await waitFor(() => expect(isShown()).toBe(true));
+      await settle();
+    });
+
     it.each([
       ["the network never answers", SILENT],
       ["the answer never ends", ENDLESS],
@@ -1109,6 +1172,26 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     device.served[FILES.strokes] = whole;
     await comeBack();
     await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+  });
+
+  it.each([
+    ["leaves none", () => void (device.free = 0)],
+    [
+      "was enough for the system to fail",
+      () => {
+        throw new Error('Error Domain=NSPOSIXErrorDomain Code=28 "デバイスに空き領域がありません"');
+      },
+    ],
+  ])("says that there is no room if something else %s during the download", async (_, take) => {
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    device.whileDownloading = async () => take();
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus).toMatchObject({
+      state: "error",
+      message: expect.stringMatching(/^There is not enough room on this device for: Dictionary/),
+    });
   });
 
   it("offers the dictionary again after an error page came in its place", async () => {
@@ -1538,7 +1621,7 @@ describe("in a browser", () => {
         () => {
           throw new TypeError("Failed to fetch");
         },
-        /Failed to fetch/,
+        /^The download broke off/,
       ],
     ])("stores nothing if a part %s, and goes on there", async (_, answer, message) => {
       await AsyncStorage.removeItem("dict-db-version");

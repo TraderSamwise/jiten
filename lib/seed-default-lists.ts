@@ -1,12 +1,15 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { takeListsOfCloud } from "@/db/built-in-lists";
 import { hasColumn } from "@/db/dictionary-columns";
 import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
+import { IS_SPARE_CARD } from "@/lib/list-order";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
+import { inTurn } from "@/lib/study-place";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
 const FLAG_KEY = "default_lists_seeded_v3";
@@ -19,9 +22,6 @@ const BOOK_FLAG_KEY = "default_book_seeded";
  * the cloud, which may have the reader's place in it.
  */
 export const UNTOUCHED_DATE = "1970-01-01T00:00:00.000Z";
-
-/** SQL for a card that the app made and nobody has answered. It was never sent. */
-export const IS_SPARE_CARD = `updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`;
 
 interface KanjiListDef {
   name: string;
@@ -145,7 +145,7 @@ async function makeLists(
     )
     // Numbered, as a thousand are made in a millisecond, and one with a taken id is left out.
     .map((entry, n) => [generateId() + n.toString(36), ...entry]);
-  await writeForSure(userDb, async (tx) => {
+  const make = async (tx: WrappedUserDb) => {
     await clearDefaultLists(tx, JSON.stringify(cleared));
     await tx.runAsync(
       `INSERT OR IGNORE INTO lists (id, name, is_default, created_at, updated_at)
@@ -166,8 +166,10 @@ async function makeLists(
          SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM list_entries)`,
       [JSON.stringify(entries), now],
     );
+    await takeListsOfCloud(tx);
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
-  });
+  };
+  await inTurn(() => writeForSure(userDb, make));
 }
 
 /**

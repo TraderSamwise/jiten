@@ -908,6 +908,7 @@ describe("Delete Data", () => {
         "'q', 1, 2, 'meaning', 1, '', '', ?",
       ],
       ["course_progress", "id, course, unit, node, crown, updated_at", "'r', 'rtk', 1, 1, 1, ?"],
+      ["built_in_lists", "id, place, updated_at", "'default-jlpt-n5-words', 1, ?"],
     ])
       await a.runAsync(`INSERT INTO ${table} (${columns}) VALUES (${values})`, [now()]);
     await syncOn(a);

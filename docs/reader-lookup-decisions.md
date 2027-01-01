@@ -3993,6 +3993,45 @@ random kanji of the texts 212 change, nearly all of them names of people, and a 
 
 **Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
+### A person without a count is proved by the text, 関羽 and 曹操
+
+2026-12-31, JTN-251. A tap on 関羽 had 関 and 羽, as `name_freq` counts people of today and nobody was seen with the name. Nothing in the data alone tells such a name from two words side by side: of 1,621 places
+in Chinese works where a name without a count would have answered, 370 were wrong, and of 510 in other books 229.
+
+**Five things together say it** (`personInText`), for a name of two kanji that nobody was seen with:
+
+- the data has it as a given name, a person or unclassed, and not only as a surname,
+- **that entry is read on in both kanji**, かんう, with a shortened first and a voiced second, りょうぞう,
+- **it is no place**: 旭川, 高雄 and 清洲 are given names too, きょくせん, and a text speaks of the place,
+- **no kanji stands directly in front of it or behind it**, on a tap,
+- **the text has it three times within 1,500 characters to either side.** The reader makes that text as it makes the page, so notes, 《》 and ！ are in it as the page has them, and only such a name asks for it: 13 of 600 taps,
+  a few milliseconds each. Without a text, and in word mode, all is as before.
+
+It was found on one set of books and counted on 26 others, 2.4 million characters with their notes, by the ruby of the same book:
+
+| places of names without a count | tapped | now the person | with ruby | read the same | otherwise |
+| ------------------------------- | -----: | -------------: | --------: | ------------: | --------: |
+| Chinese works, ten              |  2,500 |          1,318 |     1,210 |         1,209 |         1 |
+| other books, sixteen            |  3,500 |            348 |        53 |            36 |        17 |
+
+In the Chinese works a tap had one in five of these right before. Of the 17 eight are wrong, six are another sound of the same name, 文台 ぶんたい and 鵬斎 ぼうさい, and three are 平洲 へいしゅう, where the ruby is on another ひらしま. The 403
+without ruby were read: they are people but for one 郷人, the people of a village. The rest of the gain is in 伊沢蘭軒: 蘭軒, 柏軒, 抽斎. On 2,400 random kanji of the same books nothing changes but 47 taps on such people. In
+Bocchan and Tatoeba nothing changes.
+
+A reader who did not know which answer was which judged 113 changes, each name once for taps and once for drags: 102 were better after the change. Nine letters did not fit the reason written beside them, and by the
+reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山.
+
+**A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 510 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
+
+**Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 正精 まさきよ, 弘賢 ひろかた and 正遠 まさとお, is answered せいせい, こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
+Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji.
+
+**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍. With names on, the page still has せきわ on 関羽 and あきか on 明霞: nine of the 91 names
+are read otherwise there than by a tap. The page is built in pieces of a few hundred characters, and the same name would be read in two ways in one book.
+
+**Rejected:** every such name where **no word begins at either of its kanji**, and every one that **stands there again nearby**. Of the places judged on the first set of books 319 of 1,213 and 291 of 1,469 were wrong in
+the Chinese works, 176 of 405 and 126 of 329 in the others, and both together 248 of 1,090 and 100 of 267. The data often has a Japanese name in the same kanji, かえ for 花栄 かえい.
+
 ### A name gives way where its letters are other words
 
 2026-12-31, JTN-293. With names on, a tap in その子 answered the name そのこ, 家の前 いえのまえ, 數 かずさき, and もっともこれは the name ともこ. Of 289,826 taps
