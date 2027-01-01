@@ -432,7 +432,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
   const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
-    const db = knowErrorsOf(await openDictDb(onlyFull), true);
+    const db = knowErrorsOf(await openDictDb(onlyFull));
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -453,7 +453,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const ensureOptionalDb = useCallback(async (file: OptionalFile) => {
     const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file]
       .open()
-      .then((db) => knowErrorsOf(db)));
+      .then((db) => knowErrorsOf(db, file)));
     try {
       const db = await opening;
       // The same course stays the same object: an open lesson starts over with another one.

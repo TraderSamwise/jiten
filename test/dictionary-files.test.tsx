@@ -147,6 +147,7 @@ import {
   hasInstalledCourseDb,
   removeCourseDb,
   setCourseVersion,
+  loadWebDictDb,
   sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
@@ -2087,6 +2088,45 @@ describe("in a browser", () => {
       expect(await AsyncStorage.getItem("dict-db-full")).toBe(INSTALLED["dict-db-full"]);
     },
   );
+
+  it("reads a file in one piece while another window stores a newer one", async () => {
+    const storeInTwo = (label: string) => {
+      const bytes = new Uint8Array(databaseBytes(label));
+      const half = bytes.byteLength / 2;
+      idb.values.set("dictionary:meta", { numChunks: 2, totalBytes: bytes.byteLength });
+      idb.values.set("dictionary:chunk:0", bytes.slice(0, half));
+      idb.values.set("dictionary:chunk:1", bytes.slice(half));
+      return Buffer.from(bytes);
+    };
+    const newer = storeInTwo("newer");
+    const older = storeInTwo("older");
+    expect(newer.equals(older)).toBe(false);
+    const { open } = idb;
+    idb.open = () => {
+      const request = open();
+      const { transaction } = request.result as { transaction: (...args: string[]) => Props };
+      const spied = (...args: string[]) => {
+        const tx = transaction(...args);
+        const store = (tx.objectStore as () => Props)();
+        const get = (key: string) => {
+          const answer = (store.get as (key: string) => unknown)(key);
+          if (key === "dictionary:chunk:0") storeInTwo("newer");
+          return answer;
+        };
+        return Object.assign(tx, { objectStore: () => ({ ...store, get }) });
+      };
+      return Object.assign(request, { result: { transaction: spied, close() {} } });
+    };
+    const deserialize = vi.spyOn(sqlite, "deserializeDatabaseAsync");
+    await loadWebDictDb();
+    // The marks of the journal are changed before it is opened.
+    const read = Buffer.from(deserialize.mock.calls[0][0] as Uint8Array);
+    older.fill(1, 18, 20);
+    expect(read.equals(older)).toBe(true);
+    expect(idb.values.get("dictionary:chunk:1")).toEqual(
+      new Uint8Array(newer.subarray(newer.length / 2)),
+    );
+  });
 
   describe("before the network", () => {
     beforeEach(async () => {
