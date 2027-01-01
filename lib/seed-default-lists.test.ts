@@ -399,6 +399,30 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(await seedDefaultListsIfNeeded(db, dictDb, course(2))).toBe(false);
   });
 
+  test.each([
+    ["in the order of the course if it was not begun", 0, ["c2", "c3"]],
+    ["at the end if it was", 1, ["c3", "c2"]],
+  ])("fills a lesson that Learn has put a kanji in, %s", async (_, place, kanji) => {
+    const id = makeDefaultListId("RTK Lesson 2");
+    await db.runAsync(
+      `INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at)
+       VALUES (?, 'RTK Lesson 2', 1, ?, 'a', 'a')`,
+      [id, place],
+    );
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       VALUES ('rtk-entry:2:c3', ?, 0, 'c3', 4, 'a')`,
+      [id],
+    );
+    await seedDefaultListsIfNeeded(db, dictDb, course(2));
+    expect(
+      await db.getAllAsync(
+        "SELECT kanji_literal FROM list_entries WHERE list_id = ? ORDER BY position",
+        [id],
+      ),
+    ).toEqual(kanji.map((kanji_literal) => ({ kanji_literal })));
+  });
+
   test("skips if flags already set", async () => {
     await db.runAsync("INSERT INTO app_flags (key, value) VALUES ('default_lists_seeded_v3', '1')");
     await db.runAsync(
@@ -415,8 +439,8 @@ describe("seedDefaultListsIfNeeded", () => {
     expect(lists).toHaveLength(0);
   });
 
-  test("cleans up old default lists before re-seeding", async () => {
-    // Simulate old default list that needs cleanup
+  test("drops a list with a random id, and leaves the words of one that is there", async () => {
+    // As after a refresh from the cloud, with a word that this dictionary lacks
     const now = new Date().toISOString();
     const oldListId = makeDefaultListId("JLPT N5 Kanji");
     await db.runAsync(
@@ -443,12 +467,6 @@ describe("seedDefaultListsIfNeeded", () => {
     );
     await seedDefaultListsIfNeeded(db, dictDb);
     expect(await db.getAllAsync("SELECT id FROM lists")).toEqual([{ id: oldListId }]);
-    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([]);
-
-    // Old entries should be cleaned up
-    const entries = await db.getAllAsync("SELECT id FROM list_entries WHERE list_id = ?", [
-      oldListId,
-    ]);
-    expect(entries).toHaveLength(0);
+    expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([{ id: "entry-1" }]);
   });
 });
