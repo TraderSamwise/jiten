@@ -237,7 +237,7 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     ["朝令暮改って何。", "改", "ちょうれいぼかい", "朝令暮改:ちょうれいぼかい"],
     ["苦めの珈琲。", "苦", "く", "苦:く"],
     // No form of 重る, 重なる.
-    ["かばんが重たすぎる。", "重", "おも", "重:おも"],
+    ["かばんが重たすぎる。", "重", "おもたい", "重:おも"],
   ])("leaves %s at %s", async (text, kanji, kana, ruby) => {
     const answer = await tap(text, text.indexOf(kanji));
     expect(answer.entries[0].kana[0].text).toBe(kana);
@@ -266,8 +266,8 @@ describe.skipIf(!hasBothDbs)("short spellings with the dictionary", () => {
     }
   });
 
-  it("leaves the end of 重たい as it was", async () => {
-    expect(await tap("この鞄は重たすぎる。", 7)).toMatchObject({ matchedText: "すぎる" });
+  it("takes 重たすぎる for one word, as 高すぎる", async () => {
+    expect(await tap("この鞄は重たすぎる。", 7)).toMatchObject({ matchedText: "重たすぎる" });
   });
 
   it("leaves the kana behind what is no form of it a word of its own", async () => {
