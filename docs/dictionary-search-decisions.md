@@ -814,9 +814,10 @@ began with パーク and had 公園 in the 17th place. And 怒る, "to get angry
 - **"to get", "to become", "to grow" or "to feel" something,** if it is the very first meaning and nothing follows:
   the best such word comes first. "to get on" and the like are not this.
 
-Neither puts a harder word before an easier one. By the JLPT level a word with a note may pass the first one if it
-is as easy, and a verb for becoming only if it is easier. A word without a level counts as the hardest. One with a note that is
-harder stands right behind the first, and one without a level stays where it was.
+No harder word takes the first place from an easier one. Further down it may pass one, as 応用 for "application". By the
+JLPT level a word with a note may pass the first one if it is as easy, and a verb for becoming only if it is easier. A
+word without a level counts as the hardest. One with a note that is harder stands right behind the first, and one
+without a level stays where it was.
 
 ### Results
 
@@ -849,16 +850,20 @@ dictionary 33 on a busy machine.
 
 - **"tired"** has 疲れる first and no longer しんどい, and with dictionary 23 "dry" 乾く and no longer 干る. Both are
   the better answer, and count as lost only because the other is of N3. "whereabouts" begins with 行方 there and
-  not with 居場所.
-- **"better"** has 治る, "to get better", and no longer 増し, which has no level.
+  not with 居場所. Also only there "schedule" has ダイヤ before 日程, "positive" 陽 before 積極的, "division" 師団 before
+  分け, "territory" 領内 before 領域 and "merits" 優劣 before 良さ.
+- **"better"** has 治る, "to get better", and no longer 増し, which is of N1.
 - **A word of the same level with a narrower meaning** can pass the plain one: "detective" 刑事 before 探偵, "abuse" 悪口
   before 虐待, "emergency" 万一 before 非常, "temperature" 気温 before 温度, "hanging" 縛り首, "sex" 性別. With dictionary 23 also
   "front" 戦線, "mine" 機雷, "industry" 工業 and "pharmacy" 薬学. Each has the plain one further down.
 - **Phrases that only begin a meaning:** "who are" and "which is" give たる, "(those) who are".
+- **"yakuza"** loses 任侠, 極道 and これ者 from the end of the page, as what scores far below the first is left out.
 
 ### Not mended
 
 - **"little"** begins with リトル as before.
+- **Plurals:** "park" begins with 公園 and "parks" with パーク, as the meaning is compared with what was typed.
+- **"at all" and "whatsoever"** show 何も, "(nothing) at all", and 何ら, "(none) whatsoever".
 
 ### Tried and rejected
 

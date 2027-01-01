@@ -1343,7 +1343,7 @@ const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
 
 /**
  * 公園, "(public) park", counts as "park", and 怒る, "to get angry", comes first for "angry". No word
- * comes before an easier one this way: with a note it stays just behind it, if not further down.
+ * takes the first place from an easier one this way: with a note it stays just behind it.
  */
 function withNearMeanings(results: ScoredEntry[]): ScoredEntry[] {
   if (results.length === 0) return results;

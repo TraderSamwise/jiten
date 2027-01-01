@@ -1397,7 +1397,14 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       expect(await search("park")).toEqual(["パーク", "公園", "遊園"]);
     });
 
+    test("a harder word with a note stays behind a first one that has more than the word", async () => {
+      add(6100000, "園芸", 3, "n", "garden; big park");
+      add(6100001, "公園", 2, "n", "(public) big park");
+      expect(await search("big park")).toEqual(["園芸", "公園"]);
+    });
+
     test.each([
+      ["not the same word", "few", "n", ["(a) few"]],
       ["not the same word", "little", "n", ["(a) little"]],
       ["the opposite", "anything", "n", ["(not) anything"]],
       ["in a later sense", "park", "n", ["garden", "(public) park"]],
@@ -1421,6 +1428,7 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       ["as a later meaning", "angry", 5, ["to scold; to get angry"]],
       ["with more behind it", "angry", 5, ["to get angry at"]],
       ["which is a direction", "off", 5, ["to get off"]],
+      ["which is a direction", "up", 5, ["to get up"]],
       ["which is a small word", "to", 5, ["to get to"]],
     ])("a verb for becoming stays behind: %s", async (_, query, level, senses) => {
       add(6100000, "甲", 3, "n", query);
