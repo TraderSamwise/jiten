@@ -163,7 +163,7 @@ export function evaluateTypingInput({
             plain(r).startsWith(settled) && /^[なにぬねのん]/.test(plain(r).slice(settled.length)),
         )
       : onTheWay;
-    if (isWhole(raw, twinReadings)) twin = leadsOn ? "either" : "whole";
+    if (isWhole(raw, twinReadings)) twin = leadsOn || flickPending ? "either" : "whole";
     else if (isTwinBegun && !onTheWay && !flickPending) twin = "begun";
   }
   const isTwin = twin === "begun" || twin === "whole";

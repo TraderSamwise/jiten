@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { useSafeGoBack } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { useContainerWidth, useSidePadding } from "@/lib/use-container-width";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GameTally } from "@/components/GameTally";
 import {
@@ -29,6 +29,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { SwitchRow } from "@/components/ui/switch-row";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
@@ -42,9 +43,10 @@ import { FloatingLabel } from "@/components/FloatingLabel";
 import { letterClass } from "@/components/typing-colors";
 import { X, Settings } from "@/lib/icons";
 import { useDatabase } from "@/db/provider";
-import { countOf } from "@/lib/describe-count";
+import { countOf, describeKnown } from "@/lib/describe-count";
 import { useUserDb } from "@/db/user-provider";
 import { getUserDrizzle } from "@/db/drizzle";
+import { keepKnownIds } from "@/db/known-ids";
 import { getEntries } from "@/db/search";
 import { readOtherReadings } from "@/db/same-spelling";
 import {
@@ -78,12 +80,15 @@ import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import {
   deleteSessionAnswer,
   logPracticeEvent,
-  logSessionSummary,
   recordConfusion,
   takeBackConfusion,
   type RecordedConfusion,
 } from "@/lib/practice-logger";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
+import { answerTime, type GameClock } from "@/lib/game-clock";
+import { useGameClock } from "@/hooks/useGameClock";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { useSync } from "@/db/sync-provider";
@@ -106,6 +111,8 @@ interface WordState {
   completed: boolean;
   correct: boolean;
   assisted: boolean;
+  /** Its reading was on the page before it was typed. */
+  readingSeen: boolean;
   /** How other words with its spelling are read: neither right nor wrong. */
   otherReadings: string[];
 }
@@ -127,8 +134,9 @@ interface TypingGameSnapshot {
   shuffledQueue: number[];
   answers: string[];
   wordStartTime: number;
-  sessionId: string;
-  correctCountRef: number;
+  session: GameSession | null;
+  clock: GameClock;
+  missingCount: number;
   sessionDirty: boolean;
 }
 
@@ -143,6 +151,9 @@ function passedReading(converted: string, { entry, otherReadings }: WordState) {
       begins(converted, other) && !getAcceptedReadings(entry).some((own) => begins(own, other)),
   );
 }
+
+/** A word in kana shows no more with its reading above it. */
+const hasReadingBeside = (entry: DictEntry) => getDisplayText(entry) !== getTargetReading(entry);
 
 const activeTypingGames = new Map<string, TypingGameSnapshot>();
 
@@ -370,6 +381,7 @@ function GlowOverlay() {
 // ─── Main Screen ───
 
 function TypingGameScreen() {
+  const side = useSidePadding("form", "px-6");
   const { listId } = useLocalSearchParams<{ listId: string }>();
   // The built-in lists have the same id for everyone, and a game is one account's.
   const { userId } = useAuth();
@@ -442,8 +454,11 @@ function TypingGameScreen() {
   const scrollOffset = useRef(0);
   const scrollViewHeight = useRef(0);
   const wordStartTime = useRef(initialSnapshot?.wordStartTime ?? 0);
-  const sessionIdRef = useRef(initialSnapshot?.sessionId ?? "");
-  const correctCountRef = useRef(initialSnapshot?.correctCountRef ?? 0);
+  const sessionRef = useRef(initialSnapshot?.session ?? null);
+  const clock = useGameClock(initialSnapshot?.clock);
+  /** Words of the list that the dictionary lacks. */
+  const [missingCount, setMissingCount] = useState(() => initialSnapshot?.missingCount ?? 0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Floating coins rendered outside ScrollView to avoid clipping
   const [floatingCoins, setFloatingCoins] = useState<FloatingCoin[]>([]);
@@ -459,6 +474,14 @@ function TypingGameScreen() {
   const clearSavedGame = useCallback(() => {
     if (gameKey) activeTypingGames.delete(gameKey);
   }, [gameKey]);
+
+  // Before the game is saved below, with this time. That of a saved one goes on.
+  const timedIndex = useRef(initialSnapshot?.currentWordIndex ?? -1);
+  useEffect(() => {
+    if (timedIndex.current === currentWordIndex) return;
+    timedIndex.current = currentWordIndex;
+    wordStartTime.current = clock.now();
+  }, [currentWordIndex, clock]);
 
   useEffect(() => {
     if (!gameKey || navigating) return;
@@ -485,8 +508,9 @@ function TypingGameScreen() {
       shuffledQueue: [...shuffledQueue.current],
       answers: [...answers.current],
       wordStartTime: wordStartTime.current,
-      sessionId: sessionIdRef.current,
-      correctCountRef: correctCountRef.current,
+      session: sessionRef.current,
+      clock,
+      missingCount,
       sessionDirty: sessionDirtyRef.current,
     });
   }, [
@@ -505,7 +529,27 @@ function TypingGameScreen() {
     correctCount,
     assistedCount,
     incorrectCount,
+    clock,
+    missingCount,
   ]);
+
+  const storeSession = useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "typing_game",
+    isDone: phase === "done",
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
+    isKept: true,
+  });
+
+  // Also if the setting is changed before the word is typed.
+  useEffect(() => {
+    if (phase !== "playing" || furiganaMode !== "on") return;
+    setWords((prev) =>
+      prev.every((w) => w.completed || w.readingSeen || !hasReadingBeside(w.entry))
+        ? prev
+        : prev.map((w) => (w.completed ? w : { ...w, readingSeen: hasReadingBeside(w.entry) })),
+    );
+  }, [phase, furiganaMode, words]);
 
   // ─── Dynamic batch size from screen dimensions ───
 
@@ -557,11 +601,6 @@ function TypingGameScreen() {
     }
   }, [currentWordIndex, phase]);
 
-  // Reset per-word timer when advancing to a new word
-  useEffect(() => {
-    wordStartTime.current = Date.now();
-  }, [currentWordIndex]);
-
   // ─── Start Game ───
 
   async function loadBatch(ids: number[]): Promise<WordState[]> {
@@ -578,7 +617,7 @@ function TypingGameScreen() {
       .map((id) => entryMap.get(id))
       .filter((e): e is DictEntry => e !== undefined)
       .map((entry) => ({
-        ...{ entry, completed: false, correct: false, assisted: false },
+        ...{ entry, completed: false, correct: false, assisted: false, readingSeen: false },
         otherReadings: others.get(entry.id) ?? [],
       }));
   }
@@ -597,27 +636,17 @@ function TypingGameScreen() {
 
   function finishSession(total: number) {
     setCompletedTotal(total);
-    setEndTime(Date.now());
+    setEndTime(clock.now());
     setPhase("done");
-    if (userDb && listId) {
-      logSessionSummary(drizzleDb!, {
-        sessionId: sessionIdRef.current,
-        listId,
-        practiceMode: "typing_game",
-        startedAt: new Date(startTime).toISOString(),
-        durationMs: Date.now() - startTime,
-        totalItems: total,
-        correctCount: correctCountRef.current,
-      })
-        .then(markDirty)
-        .catch(() => {});
-    }
   }
 
   async function startGame() {
     if (!dictDb || !listId) return;
 
-    const entryIds = wordFilter.getFilteredEntryIds(selectedFilter);
+    const listed = wordFilter.getFilteredEntryIds(selectedFilter);
+    const entryIds = await keepKnownIds(dictDb, listed);
+    setNotice(entryIds.length === 0 ? describeKnown(0) : null);
+    setMissingCount(listed.length - entryIds.length);
 
     // Shuffle
     for (let i = entryIds.length - 1; i > 0; i--) {
@@ -630,9 +659,6 @@ function TypingGameScreen() {
     setCorrectCount(0);
     setAssistedCount(0);
     setIncorrectCount(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-    correctCountRef.current = 0;
-
     const { batch, queue } = await readNonEmptyBatch(entryIds);
     if (batch.length === 0) return;
     shuffledQueue.current = queue;
@@ -640,9 +666,10 @@ function TypingGameScreen() {
     setWords(batch);
     setCurrentWordIndex(0);
     setTypedRomaji("");
-    setStartTime(Date.now());
+    setStartTime(clock.now());
+    sessionRef.current = beginGameSession();
     // The first word keeps index 0, so the effect that times a word does not run.
-    wordStartTime.current = Date.now();
+    wordStartTime.current = clock.now();
     setEndTime(0);
     setPhase("playing");
 
@@ -676,23 +703,25 @@ function TypingGameScreen() {
 
   function advanceWord(raw: string, isCorrect: boolean, rest = "", waited = 0) {
     if (isAnswered) return;
-    const wasAssisted = autoFuriganaRevealed;
+    const { entry: currentEntry, readingSeen } = words[currentWordIndex];
+    const wasAssisted = autoFuriganaRevealed || (isCorrect && readingSeen);
     answers.current[currentWordIndex] = raw;
     const recording: Promise<RecordedConfusion | null>[] = [];
     confusions.current[currentWordIndex] = recording;
 
     if (isCorrect && !wasAssisted) {
       setCorrectCount((c) => c + 1);
-      correctCountRef.current++;
     } else if (isCorrect && wasAssisted) {
       setAssistedCount((c) => c + 1);
     } else {
       setIncorrectCount((c) => c + 1);
     }
 
+    const session = sessionRef.current;
+    if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
+
     // Log practice event
-    const responseMs = Date.now() - waited - wordStartTime.current;
-    const currentEntry = words[currentWordIndex].entry;
+    const responseMs = answerTime(clock.now() - wordStartTime.current, waited);
     announceAnswer(isCorrect, getTargetReading(currentEntry));
     const converted = confirmRomaji(raw);
     if (userDb && listId) {
@@ -709,7 +738,7 @@ function TypingGameScreen() {
         assisted: wasAssisted,
         responseMs,
         typedAnswer: converted,
-        sessionId: sessionIdRef.current,
+        sessionId: session?.id,
       }).catch(() => {});
 
       // Reading-based confusion detection on incorrect answers
@@ -935,14 +964,15 @@ function TypingGameScreen() {
     if (prevWord.completed) {
       if (prevWord.correct && !prevWord.assisted) {
         setCorrectCount((c) => c - 1);
-        correctCountRef.current--;
       } else if (prevWord.correct && prevWord.assisted) {
         setAssistedCount((c) => c - 1);
       } else {
         setIncorrectCount((c) => c - 1);
       }
-      if (drizzleDb) {
-        deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
+      const session = sessionRef.current;
+      if (session) countAnswer(session, prevWord, -1);
+      if (drizzleDb && session) {
+        deleteSessionAnswer(drizzleDb, session.id, prevWord.entry.id).catch(() => {});
         for (const recorded of confusions.current[prevIndex] ?? []) {
           recorded
             .then((record) => record && takeBackConfusion(drizzleDb, record).finally(markDirty))
@@ -983,6 +1013,7 @@ function TypingGameScreen() {
         <Pressable
           onPress={() => {
             clearSavedGame();
+            storeSession();
             setNavigating(true);
             setTimeout(() => goBack(), 100);
           }}
@@ -1050,7 +1081,10 @@ function TypingGameScreen() {
           title="Typing Game"
           wordFilter={wordFilter}
           selectedFilter={selectedFilter}
-          onFilterChange={setSelectedFilter}
+          onFilterChange={(filter) => {
+            setNotice(null);
+            setSelectedFilter(filter);
+          }}
           onStart={() => startGame()}
         >
           <View className="gap-3 mb-6">
@@ -1081,6 +1115,11 @@ function TypingGameScreen() {
             />
           </View>
           <RomajiHint />
+          {notice && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {notice}
+            </AnnouncedText>
+          )}
         </GameSelectScreen>
       )}
 
@@ -1200,7 +1239,7 @@ function TypingGameScreen() {
       ))}
 
       {phase === "done" && (
-        <View className="flex-1 justify-center px-6">
+        <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
           <Text className="text-3xl font-bold text-foreground text-center mb-6">Done!</Text>
 
           <View className="items-center gap-2 mb-8">
@@ -1217,6 +1256,12 @@ function TypingGameScreen() {
               </Text>
             </View>
             <GameTally correct={correctCount} assisted={assistedCount} wrong={incorrectCount} />
+            {missingCount > 0 && (
+              <Text className="text-sm text-muted-foreground text-center">
+                {countOf(missingCount, "more word")} of this list{" "}
+                {missingCount === 1 ? "is" : "are"} not in the dictionary on this device.
+              </Text>
+            )}
             <Text className="text-2xl font-semibold text-primary">{wordsPerMinute} words/min</Text>
           </View>
 

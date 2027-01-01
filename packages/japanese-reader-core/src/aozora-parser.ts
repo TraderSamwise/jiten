@@ -29,16 +29,22 @@ function toFullwidthPunctuation(text: string): string {
 const RULE = "-------------------------------------------------------";
 
 /**
- * Strip Aozora bibliographic header and footer. Other text can have such lines
- * too, as a break between scenes or in what it says, so both are looked into.
+ * What an Aozora text has before the legend of its notation, and what after it. Null without a
+ * legend: other text can have such lines too, as a break between scenes.
+ */
+export function splitAtLegend(text: string): { head: string; body: string } | null {
+  const start = text.indexOf(RULE);
+  const end = start < 0 ? -1 : text.indexOf(RULE, start + 1);
+  if (end < 0 || !/記号について|：ルビ/.test(text.slice(start, end))) return null;
+  return { head: text.slice(0, start), body: text.slice(end + RULE.length) };
+}
+
+/**
+ * Strip Aozora bibliographic header and footer. Other text can have lines like
+ * those of the footer in what it says, so that is looked into.
  */
 export function stripAozoraBoilerplate(rawText: string): string {
-  let text = rawText;
-  const headerSep = text.indexOf(RULE);
-  const secondSep = headerSep < 0 ? -1 : text.indexOf(RULE, headerSep + 1);
-  if (secondSep !== -1 && /記号について|：ルビ/.test(text.slice(headerSep, secondSep))) {
-    text = text.slice(secondSep + RULE.length);
-  }
+  let text = splitAtLegend(rawText)?.body ?? rawText;
   const footerSep = [...text.matchAll(/^[ \u3000]*底本：/gm)].pop()?.index;
   if (footerSep !== undefined) {
     const footer = text.slice(footerSep).trimEnd();

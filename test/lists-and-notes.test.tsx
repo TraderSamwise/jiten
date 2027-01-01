@@ -93,6 +93,7 @@ vi.mock("react-native", async () => {
         return { cancel() {} };
       },
     },
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 const useFocusEffect = (effect: () => void) => {

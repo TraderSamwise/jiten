@@ -24,7 +24,9 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
+import { decodeText } from "@/lib/decode-text";
 import { describeCount } from "@/lib/describe-count";
+import { readPickedFile } from "@/lib/read-picked-file";
 import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -39,8 +41,14 @@ import { isElsewhereError } from "@/db/web-lock";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
+
+/** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
+const MOST_BYTES = 50_000_000;
 
 export default function ListsIndexScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const userDb = useUserDb();
   const builtIn = useBuiltInLists();
@@ -238,7 +246,13 @@ export default function ListsIndexScreen() {
   }
 
   async function handleImportList() {
-    if (!userDb) return;
+    if (!userDb) {
+      alert(
+        "List not imported",
+        "Your lists are not open. Please try again in a moment, or close Jiten and open it again.",
+      );
+      return;
+    }
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", ".jiten", "*/*"],
@@ -248,19 +262,13 @@ export default function ListsIndexScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const asset = result.assets[0];
+      // More than a phone may have memory for, and no list has as much.
+      if ((asset.size ?? 0) > MOST_BYTES)
+        throw new Error(
+          "This file is too large for a list. If it is a backup, restore it in Settings, with Import Data.",
+        );
 
-      let content: string;
-      if (Platform.OS === "web") {
-        const response = await fetch(asset.uri);
-        content = await response.text();
-      } else {
-        const { readAsStringAsync, EncodingType } = await import("expo-file-system/legacy");
-        content = await readAsStringAsync(asset.uri, {
-          encoding: EncodingType.UTF8,
-        });
-      }
-
-      const data = parseListImport(content);
+      const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
 
       const hasStudyHistory =
         !!data.studyHistory?.srsCards?.length || !!data.simpleSrsData?.cards?.length;
@@ -395,7 +403,10 @@ export default function ListsIndexScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-2">
+      <View
+        className="flex-row items-center justify-between pt-2 pb-2"
+        style={{ paddingHorizontal: rowSide }}
+      >
         <Text className="text-lg font-semibold text-foreground">My Lists</Text>
         <View className="flex-row gap-2">
           <Button variant="outline" size="sm" label="Import" onPress={handleImportList} />
@@ -410,9 +421,9 @@ export default function ListsIndexScreen() {
       </View>
 
       {showCreate && (
-        <View className="flex-row items-center gap-2 px-4 pb-2">
+        <View className="flex-row items-center gap-2 pb-2" style={{ paddingHorizontal: rowSide }}>
           <TextInput
-            className="flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+            className="min-w-0 flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
             placeholder="List name..."
             accessibilityLabel="List name"
             value={newName}
@@ -434,7 +445,7 @@ export default function ListsIndexScreen() {
 
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: 20,
         }}

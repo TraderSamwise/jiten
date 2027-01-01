@@ -1,4 +1,4 @@
-import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
+import { isClosedUserDbConnectionError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
 import { dateNewSizes } from "@/db/letter-sizes";
@@ -11,20 +11,31 @@ import {
   type Backup,
   fileOfText,
   type FileToRead,
-  HISTORY,
   openBackup,
   UnreadableBackupError,
 } from "./backup-reader";
 import { countInWords, wordOf } from "./doubled-words";
+import { readAroundDamage, readPart, type Reading } from "./read-around-damage";
 import { IS_SPARE_CARD, type PlacedWord, putInOrder } from "./list-order";
 import { isCourseList } from "./list-scope";
 import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
+
+/** What a damaged database has, and could not be read. */
+export interface Unread {
+  /** As the user knows it, in the plural. */
+  what: string;
+  /** Null if nothing tells how many. */
+  rows: number | null;
+  /** How many there are in all, as far as is known. */
+  of: number | null;
+}
 
 export interface BackupOutcome {
   /** The tables of which there is anything in the backup. */
   succeeded: string[];
   /** Those that could not be read, or not whole. */
   failed: string[];
+  unread: Unread[];
 }
 
 export interface ImportResult {
@@ -361,151 +372,156 @@ export async function existingColumns(
   }
 }
 
-/** How many rows of the history are read at once. */
-const PAGE_SIZE = 5000;
+/** What the user calls the rows of a table. */
+const NAMES: Record<string, string> = {
+  lists: "lists",
+  list_entries: "words in lists",
+  srs_cards: "flashcards",
+  review_logs: "reviews",
+  practice_events: "answers",
+  confusion_pairs: "pairs of mixed-up words",
+  confusion_events: "mix-ups",
+  books: "books",
+  furigana_pins: "corrected readings",
+  user_kanji_notes: "kanji notes",
+  practice_sessions: "practice sessions",
+  game_scores: "game scores",
+  course_progress: "steps of the course",
+  review_marks: "marked words",
+};
+export const TEXTS = "texts of books";
 
-/**
- * The rows of a damaged table that can still be read, those after `after`. One bad page fails a
- * query over the whole table, so it is read in ever smaller parts, by where its key's index says
- * that the rows are. Throws if there is nothing to go by.
- */
-async function* rescueRows(
-  db: WrappedUserDb,
-  { name, query }: BackupTable,
-  after: number,
-): AsyncGenerator<any[]> {
-  const rows = await db.getAllAsync<{ place: number }>(
-    `SELECT rowid AS place FROM ${name} ORDER BY ${PRIMARY_KEYS[name] ?? "id"}`,
-  );
-  const places = rows
-    .map((row) => row.place)
-    .filter((place) => place > after)
-    .sort((a, b) => a - b);
-  const read = async function* (from: number, to: number): AsyncGenerator<any[]> {
-    try {
-      yield await db.getAllAsync<any>(`${query} WHERE rowid BETWEEN ? AND ?`, [
-        places[from],
-        places[to],
-      ]);
-    } catch (err) {
-      if (!isDamageError(err)) throw err;
-      if (from === to) return;
-      const middle = Math.floor((from + to) / 2);
-      yield* read(from, middle);
-      yield* read(middle + 1, to);
-    }
+const inFull = (n: number) => n.toLocaleString("en-US");
+
+/** "12 of 4,300 reviews, all 31 lists, some answers" */
+export function describeUnread({ succeeded, unread }: BackupOutcome): string {
+  if (succeeded.length === 0) return "everything";
+  const describe = ({ what, rows, of }: Unread) => {
+    if (of !== null && rows === of) return `all ${of > 1 ? `${inFull(of)} ` : ""}${what}`;
+    if (rows === null || of === null) return `${rows === null ? "some" : inFull(rows)} ${what}`;
+    return `${inFull(rows)} of ${inFull(of)} ${what}`;
   };
-  if (places.length > 0) yield* read(0, places.length - 1);
+  return unread.map(describe).join(", ");
 }
 
-/** Each book with its text, one at a time, as together they can be more than a phone can hold. */
+/**
+ * For a book behind a damaged text, where most of its row lies. The index of the library has all but
+ * the place that builds before March 2026 stored.
+ */
+const readBookFromIndex = (db: WrappedUserDb, columns: string[]) => async (place: number) => {
+  const known = columns.map((name) => (name === "scroll_position" ? `0 AS ${name}` : name));
+  const query = `SELECT ${known.join(", ")} FROM books INDEXED BY idx_books_library WHERE deleted_at IS NULL AND rowid = ?`;
+  const found = await readPart<Record<string, unknown>>(db, query, columns.length, [place]).catch(
+    () => null,
+  );
+  return found?.rows[0] ?? null;
+};
+
+/**
+ * Each book with its text, one at a time, as together they can be more than a phone can hold.
+ * Counts in `texts` how many could not be read, and of how many.
+ */
 async function* withTexts(
   db: WrappedUserDb,
   books: any[],
-  onLost: () => void,
+  texts: { lost: number; of: number },
 ): AsyncGenerator<any[]> {
-  const read = (id: string, from: string) =>
-    db.getFirstAsync<{ raw_content: string }>(
-      `SELECT raw_content FROM ${from} WHERE id = ? AND raw_content IS NOT NULL`,
-      [id],
-    );
+  const read = (id: string, from: string) => {
+    const query = `SELECT raw_content FROM ${from} WHERE id = ? AND raw_content IS NOT NULL LIMIT 1`;
+    return readPart<{ raw_content: string }>(db, query, 1, [id]);
+  };
   await dateNewSizes(db, books);
   for (const book of books) {
     let text: string | null = null;
-    try {
-      // In a damaged database the index may be unreadable, have lost the book, or name a
-      // double without the text.
-      const row =
-        book.deleted_at == null &&
-        ((await read(book.id, "books").catch(() => null)) ??
-          (await read(book.id, "books NOT INDEXED")));
-      text = row ? row.raw_content : null;
-    } catch (err) {
-      console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
-      onLost();
+    if (book.deleted_at == null) {
+      texts.of++;
+      try {
+        // In a damaged database the index may be unreadable, have lost the book, or name a
+        // double without the text.
+        const byIndex = await read(book.id, "books").catch(() => null);
+        const found = byIndex?.rows.length ? byIndex : await read(book.id, "books NOT INDEXED");
+        text = found.rows[0]?.raw_content ?? null;
+        if (!found.rows.length && !found.isWhole) texts.lost++;
+      } catch (err) {
+        console.error(`[Recovery] Failed to back up the text of book ${book.id}:`, err);
+        texts.lost++;
+      }
     }
     yield [{ ...book, raw_content: text }];
   }
 }
 
-/** The rows of a table, the long ones of the history some at a time. */
-async function* readRows(
-  db: WrappedUserDb,
-  { name, query }: BackupTable,
-  onRead: (place: number) => void,
-): AsyncGenerator<any[]> {
-  if (!HISTORY.has(name)) {
-    yield await db.getAllAsync<any>(query);
-    return;
-  }
-  for (let after = 0; ; ) {
-    const rows = await db.getAllAsync<any>(
-      `${query.replace("SELECT ", "SELECT rowid AS place, ")} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
-      [after, PAGE_SIZE],
-    );
-    yield rows.map(({ place: _, ...row }) => row);
-    if (rows.length < PAGE_SIZE) return;
-    after = rows[rows.length - 1].place;
-    onRead(after);
-  }
-}
+const columnsOf = (query: string) =>
+  query.slice("SELECT ".length, query.indexOf(" FROM ")).split(", ");
 
-/** All that a backup holds, table by table and some rows at a time. `outcome` is known at the end. */
+export const newOutcome = (): BackupOutcome => ({ succeeded: [], failed: [], unread: [] });
+
+/**
+ * All that a backup holds, table by table and some rows at a time, as far as it can be read.
+ * `outcome` is known at the end.
+ */
 export async function* readTables(
   db: WrappedUserDb,
   outcome: BackupOutcome,
 ): AsyncGenerator<{ table: string; rows: any[] }> {
-  for (const table of BACKUP_TABLES) {
-    const { name } = table;
-    const fail = (what: string) => {
-      if (!outcome.failed.includes(what)) outcome.failed.push(what);
-    };
-    let read = 0;
-    const give = async function* (parts: AsyncGenerator<any[]>) {
-      for await (const part of parts) {
-        const all = name === "books" ? withTexts(db, part, () => fail(SOME_BOOKS)) : [part];
-        for await (const rows of all) {
-          // Of a damaged table a part can be without rows, and others follow.
-          if (rows.length === 0) continue;
-          read += rows.length;
+  for (const { name, query } of BACKUP_TABLES) {
+    const what = NAMES[name];
+    const texts = { lost: 0, of: 0 };
+    let given = 0;
+    const give = async function* (
+      columns: string[],
+    ): AsyncGenerator<{ table: string; rows: any[] }, Reading> {
+      const elsewhere = name === "books" ? readBookFromIndex(db, columns) : undefined;
+      const reading = readAroundDamage(db, name, columns, elsewhere);
+      for (;;) {
+        const next = await reading.next();
+        if (next.done) return next.value;
+        const parts = name === "books" ? withTexts(db, next.value, texts) : [next.value];
+        for await (const rows of parts) {
+          given += rows.length;
           yield { table: name, rows };
         }
       }
-      if (read === 0) yield { table: name, rows: [] };
     };
-    let after = 0;
+    /** With the rows that were read in the file all the same. */
+    const note = (rows: number | null, of: number | null) => {
+      outcome.failed.push(given > 0 ? someOf(name) : name);
+      outcome.unread.push({ what, rows, of });
+    };
     try {
-      yield* give(readRows(db, table, (place) => (after = place)));
-      outcome.succeeded.push(name);
+      let result: Reading;
+      try {
+        result = yield* give(columnsOf(query));
+      } catch (err) {
+        // This runs on a database that failed to open or migrate, which is
+        // exactly when a column the query names may not exist yet. Falling back
+        // to the columns the table really has rescues the rows instead of
+        // reporting the whole table as lost — a missing `new_per_session` used to
+        // cost the user every list, and a missing `simple_relearning` every card.
+        //
+        // Only for a missing column. A locked or absent table must stay
+        // a failure: re-selecting fewer columns would report a clean rescue of
+        // whatever came back, and the recovery screen would believe it.
+        const present = /no such column/i.test(String(err))
+          ? await existingColumns(db, name)
+          : null;
+        const usable = TABLE_COLUMNS[name]?.filter(
+          (col) => present?.has(col) && col !== "raw_content",
+        );
+        if (!usable?.length) throw err;
+        result = yield* give(usable);
+      }
+      const { read, lost } = result;
+      if (read === 0 && lost === 0) yield { table: name, rows: [] };
+      if (lost !== 0) note(lost, lost === null ? null : read + lost);
     } catch (err) {
       console.error(`[Recovery] Failed to backup ${name}:`, err);
-      // This runs on a database that failed to open or migrate, which is
-      // exactly when a column the query names may not exist yet. Falling back
-      // to the columns the table really has rescues the rows instead of
-      // reporting the whole table as lost — a missing `new_per_session` used to
-      // cost the user every list, and a missing `simple_relearning` every card.
-      //
-      // Only for a missing column. A locked or absent table must stay
-      // a failure: re-selecting fewer columns would report a clean rescue of
-      // whatever came back, and the recovery screen would believe it.
-      const present = /no such column/i.test(String(err)) ? await existingColumns(db, name) : null;
-      const usable = TABLE_COLUMNS[name]?.filter(
-        (col) => present?.has(col) && col !== "raw_content",
-      );
-      try {
-        if (present && usable) {
-          const query = `SELECT ${usable.join(", ")} FROM ${name}`;
-          yield* give(readRows(db, { name, query }, (place) => (after = place)));
-          outcome.succeeded.push(name);
-          continue;
-        }
-        if (isDamageError(err)) yield* give(rescueRows(db, table, after));
-      } catch (again) {
-        console.error(`[Recovery] Failed to rescue ${name}:`, again);
-      }
-      // Some, also if all seem to be there: the index need not know every row that is lost.
-      if (read > 0) outcome.succeeded.push(name);
-      fail(read > 0 ? someOf(name) : name);
+      note(null, null);
+    }
+    if (given > 0 || !outcome.failed.includes(name)) outcome.succeeded.push(name);
+    if (texts.lost > 0) {
+      if (!outcome.failed.includes(SOME_BOOKS)) outcome.failed.push(SOME_BOOKS);
+      outcome.unread.push({ what: TEXTS, rows: texts.lost, of: texts.of });
     }
   }
 }
@@ -943,6 +959,12 @@ async function restoreTables(
       let written = 0;
 
       const version = versionColumns(present);
+      // Rows without a version never change, and are written again. Only the table tells how many
+      // of them are new.
+      const countRows = async () =>
+        (await db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM ${tableName}`))!
+          .count;
+      const countBefore = version ? 0 : await countRows();
       const locals = new Map<unknown, LocalVersion>();
       if (version) {
         const localRows = await db.getAllAsync<LocalVersion & { pk: unknown }>(
@@ -1174,6 +1196,11 @@ async function restoreTables(
         await noteSessionsAdded(db, now, ids);
       }
 
+      if (!version) {
+        const added = (await countRows()) - countBefore;
+        kept += written - added;
+        written = added;
+      }
       result.succeeded.push(tableName);
       result.totalRows += written;
       result.keptRows += kept;

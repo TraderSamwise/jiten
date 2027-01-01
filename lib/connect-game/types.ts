@@ -4,7 +4,8 @@ import type { SpeedPreset } from "@/stores/settings";
 // ─── Game modes ───
 
 export type GameMode = "timed" | "survival" | "zen";
-export type TimedDuration = 60 | 90 | 120;
+export const TIMED_DURATIONS = [60, 90, 120] as const;
+export type TimedDuration = (typeof TIMED_DURATIONS)[number];
 export type Phase = "select" | "playing" | "done";
 
 // ─── Bubble types ───
@@ -88,6 +89,8 @@ export interface GameState {
   activeEntryIds: Set<number>;
   /** Timestamp when game started */
   startedAt: number;
+  /** When the last word was matched or ran out; at first as startedAt */
+  turnAt: number;
   /** Remaining time in ms (timed mode) */
   timeRemaining: number;
   /** Entries loaded from the list */

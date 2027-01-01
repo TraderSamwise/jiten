@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
 /** The typing game as it is played, against what it leaves in the statistics. */
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  comeBack,
+  coverPage,
   giveOtherReadings,
   has,
   holdDictionary,
+  holdUserDb,
+  lackWords,
   leaveStudy,
   onMarkDirty,
   openBench,
@@ -19,7 +24,9 @@ import {
   writeInKana,
   type StudyBench,
 } from "./study-screen";
+import { getDefaultStore } from "jotai";
 import * as search from "@/db/search";
+import { typingFuriganaModeAtom } from "@/stores/settings";
 import { getDayShift } from "@/lib/day-boundary";
 import { evaluateTypingInput } from "@/lib/typing-core";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
@@ -442,5 +449,197 @@ describe("the reading of another word with the same spelling", () => {
     await type("nigate");
     expect(await events(bench)).toEqual(["1:0"]);
     expect(has(TOLD)).toBe(false);
+  });
+});
+
+describe("help", () => {
+  const sessions = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT total_items, correct_count, duration_ms FROM practice_sessions");
+  const answers = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT correct, assisted FROM practice_events ORDER BY rowid");
+  afterEach(() => getDefaultStore().set(typingFuriganaModeAtom, "auto"));
+
+  it.each([
+    ["is a reading that is shown from the start", false, { correct: 1, assisted: 1 }, 0],
+    [
+      "is none to a word in kana, which shows as much without",
+      true,
+      { correct: 1, assisted: 0 },
+      1,
+    ],
+  ])("%s", async (_, isInKana, answer, graded) => {
+    getDefaultStore().set(typingFuriganaModeAtom, "on");
+    if (isInKana) writeInKana(1);
+    const bench = await start(1);
+    await wait(2000);
+    await type(reading(1));
+    expect(await answers(bench)).toEqual([answer]);
+    expect(await sessions(bench)).toEqual([
+      { total_items: graded, correct_count: graded, duration_ms: 2000 },
+    ]);
+  });
+
+  it("is in no total of the session, and a mistake after it is", async () => {
+    const bench = await start(3);
+    const [a, b] = page();
+    await type("ぬ");
+    await type("");
+    await type(reading(a));
+    await type(reading(b));
+    await type("ぬぬぬ");
+    expect(has("Done!")).toBe(true);
+    expect((await answers(bench))[0]).toEqual({ correct: 1, assisted: 1 });
+    expect(await sessions(bench)).toMatchObject([{ total_items: 2, correct_count: 1 }]);
+  });
+});
+
+it("stores what was answered when the game is given up, once", async () => {
+  const bench = await start(5);
+  const [a, b] = page();
+  await type(reading(a));
+  await type(reading(b));
+  fireEvent.keyDown(input(), { key: "Backspace" }); // takes the second one back
+  await settle();
+  expect(await summary(bench)).toEqual([]);
+  await press("X");
+  await press("X");
+  expect(await summary(bench)).toEqual([{ total_items: 1, correct_count: 1 }]);
+});
+
+describe("the time of a game", () => {
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const times = async ({ db }: StudyBench) => ({
+    answers: (
+      await db.getAllAsync<{ response_ms: number }>("SELECT response_ms FROM practice_events")
+    ).map((row) => row.response_ms),
+    session: await db.getFirstAsync<{ duration_ms: number; started_at: string }>(
+      "SELECT duration_ms, started_at FROM practice_sessions",
+    ),
+  });
+
+  it("stands still while the app is away, and while the game is left", async () => {
+    const bench = await start(2);
+    const [a, b] = page();
+    await wait(3000);
+    await appIs("background");
+    await wait(20 * 60_000);
+    await appIs("active");
+    await wait(1000);
+    await type(reading(a));
+    await leaveStudy();
+    await wait(8 * 3_600_000);
+    await openScreen(TypingGameScreen);
+    await wait(2000);
+    await type(reading(b));
+    expect(has(/^2 words in 6s$/)).toBe(true);
+    expect(has(/^20 words\/min$/)).toBe(true);
+    const { answers, session } = await times(bench);
+    expect(answers[0]).toBe(4000);
+    expect(answers[1]).toBeGreaterThanOrEqual(2000);
+    expect(answers[1]).toBeLessThan(2500);
+    expect(session!.duration_ms).toBeLessThan(6500);
+    // The sync finds a session by when it ended.
+    expect(Date.parse(session!.started_at) + session!.duration_ms).toBe(Date.now());
+  });
+});
+
+it("the clock goes on in a game that was closed and opened again while the app was away", async () => {
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const bench = await start(1);
+  await wait(3000);
+  await appIs("background");
+  await leaveStudy(); // as another window takes the databases
+  await wait(60_000);
+  await appIs("active");
+  await openScreen(TypingGameScreen);
+  await wait(5000);
+  await type(reading(1));
+  expect(has(/^1 word in 8s$/)).toBe(true);
+  const [answer] = await bench.db.getAllAsync<{ response_ms: number }>(
+    "SELECT response_ms FROM practice_events",
+  );
+  expect(answer.response_ms).toBeGreaterThanOrEqual(8000);
+  expect(answer.response_ms).toBeLessThan(8500);
+});
+
+it("the clock stands still while the page of a word lies over the game", async () => {
+  const bench = await start(1);
+  await wait(3000);
+  await coverPage();
+  await wait(60_000);
+  await comeBack();
+  await wait(1000);
+  await type(reading(1));
+  expect(has(/^1 word in 4s$/)).toBe(true);
+  const [answer] = await bench.db.getAllAsync("SELECT response_ms FROM practice_events");
+  expect(answer).toEqual({ response_ms: 4000 });
+});
+
+it("stores the session once the database is back, with the time that was played", async () => {
+  const bench = await start(1);
+  await wait(3000);
+  await holdUserDb(false);
+  await type(reading(1));
+  expect(has("Done!")).toBe(true);
+  await wait(60_000);
+  expect(await summary(bench)).toEqual([]);
+  await holdUserDb(true);
+  await holdUserDb(false);
+  await holdUserDb(true);
+  expect(await bench.db.getAllAsync("SELECT duration_ms FROM practice_sessions")).toEqual([
+    { duration_ms: 3000 },
+  ]);
+});
+
+it("has no time for an answer if the clock was set back meanwhile", async () => {
+  const bench = await start(1);
+  vi.setSystemTime(Date.now() - 3_600_000);
+  await type(reading(1));
+  expect(await bench.db.getAllAsync("SELECT response_ms FROM practice_events")).toEqual([
+    { response_ms: null },
+  ]);
+});
+
+describe("words that the dictionary lacks", () => {
+  it("are not in the number of words, and named at the end", async () => {
+    lackWords(2, 3);
+    await start(3);
+    expect(has(/^0\/1$/)).toBe(true);
+    await type(reading(1));
+    expect(has("Done!")).toBe(true);
+    expect(has("2 more words of this list are not in the dictionary on this device.")).toBe(true);
+  });
+
+  it("are the reason if there is no game", async () => {
+    lackWords(1, 2);
+    await start(2);
+    expect(has("None of these words are in the dictionary on this device.")).toBe(true);
+    expect(has("Start")).toBe(true);
+  });
+
+  it("are not spoken of otherwise", async () => {
+    await start(1);
+    await type(reading(1));
+    expect(has(/in the dictionary/)).toBe(false);
+  });
+});
+
+describe("a reading that was seen before it was typed", () => {
+  afterEach(() => getDefaultStore().set(typingFuriganaModeAtom, "auto"));
+  const answers = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT correct, assisted FROM practice_events ORDER BY rowid");
+
+  it("is help, also if furigana is turned off in between", async () => {
+    getDefaultStore().set(typingFuriganaModeAtom, "on");
+    const bench = await start(1);
+    await act(async () => getDefaultStore().set(typingFuriganaModeAtom, "off"));
+    await type(reading(1));
+    expect(await answers(bench)).toEqual([{ correct: 1, assisted: 1 }]);
   });
 });

@@ -1,6 +1,7 @@
 import type { WrappedUserDb } from "@/db/user-db";
 import { type MadeFile, makeFile } from "@/lib/file-transfer";
-import { type BackupOutcome, readTables } from "./data-backup";
+import { type BackupOutcome, newOutcome, readTables } from "./data-backup";
+import { withShortFile } from "./read-around-damage";
 
 /** How many rows one piece of the file has at most. */
 const ROWS_AT_ONCE = 5000;
@@ -35,8 +36,11 @@ async function* backupPieces(db: WrappedUserDb, outcome: BackupOutcome): AsyncGe
 
 /** Writes a backup of all that can be read, to be given to the user with `share()`. */
 export async function makeBackupFile(db: WrappedUserDb): Promise<BackupOutcome & MadeFile> {
-  const outcome: BackupOutcome = { succeeded: [], failed: [] };
+  const outcome = newOutcome();
   const name = `jiten-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const { share } = await makeFile(name, backupPieces(db, outcome), "application/json");
   return { ...outcome, share };
 }
+
+/** The same from a file that was cut off. Only under `alone()`, as nothing else may write then. */
+export const rescueBackupFile = (own: WrappedUserDb) => withShortFile(own, makeBackupFile);

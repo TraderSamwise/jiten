@@ -11,7 +11,12 @@ import { measureInViewport } from "@/lib/viewport-position";
 import { getTargetReading } from "@/lib/typing-utils";
 import { kanjiSpellingOf } from "@/lib/word-spelling";
 import { evaluateSwipe } from "@/lib/connect-game/matcher";
-import { applyMatch, handleInvalidSwipe } from "@/lib/connect-game/engine";
+import { TOUCH_MARGIN } from "@/lib/connect-game/layout";
+import {
+  applyMatch,
+  handleInvalidSwipe,
+  setFieldSize as resizeField,
+} from "@/lib/connect-game/engine";
 
 interface RevealItem {
   key: number;
@@ -46,10 +51,11 @@ interface PlayFieldProps {
   state: GameState;
   now: number;
   onStateChange: () => void;
+  onMatch: (entryId: number) => void;
 }
 
 /** Has to be right in the page, from whose edges phones place what floats over the field. */
-export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
+export function PlayField({ state, now, onStateChange, onMatch }: PlayFieldProps) {
   const [fieldSize, setFieldSize] = useState({ width: 0, height: 0 });
   const [trailPoints, setTrailPoints] = useState<{ x: number; y: number }[]>([]);
   const [isSwipeActive, setIsSwipeActive] = useState(false);
@@ -61,10 +67,14 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
   const collectedRef = useRef<Set<string>>(new Set());
   const debounceRef = useRef(false);
 
-  const onLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    setFieldSize({ width, height });
-  }, []);
+  const onLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      resizeField(state, width, height, Date.now());
+      setFieldSize({ width, height });
+    },
+    [state],
+  );
 
   const hitTest = useCallback(
     (x: number, y: number): Bubble | null => {
@@ -72,8 +82,8 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
         if (bubble.matched || bubble.expired || now < bubble.spawnedAt) continue;
         const bx = bubble.x * fieldSize.width;
         const by = bubble.y * fieldSize.height;
-        const hw = bubble.width / 2 + 8; // extra hitbox padding
-        const hh = bubble.height / 2 + 8;
+        const hw = bubble.width / 2 + TOUCH_MARGIN;
+        const hh = bubble.height / 2 + TOUCH_MARGIN;
         if (x >= bx - hw && x <= bx + hw && y >= by - hh && y <= by + hh) {
           return bubble;
         }
@@ -110,6 +120,7 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
 
       if (match) {
         applyMatch(state, match);
+        onMatch(match.entryId);
 
         // Reveal the missing kind when playing with only 2 kinds
         if (state.enabledKinds.size === 2) {
@@ -157,7 +168,7 @@ export function PlayField({ state, now, onStateChange }: PlayFieldProps) {
         debounceRef.current = false;
       }, 150);
     },
-    [state, onStateChange],
+    [state, onStateChange, onMatch],
   );
 
   const handlePanStart = useCallback(() => {

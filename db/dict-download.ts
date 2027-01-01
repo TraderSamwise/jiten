@@ -5,6 +5,7 @@ import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-ver
 import {
   brokenOff,
   deleteDbFile,
+  finishInstall,
   installDbFile,
   NotWholeError,
   openDbFile,
@@ -254,16 +255,25 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
-/** Of all that an accepted update brings: the small dictionary, the full one, and newer audio. */
+/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
+export function sizeOfRest(manifest: DictManifest): string | null {
+  const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
+  // The website with packs fetches a recording as it is played.
+  const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
+  const bytes =
+    (isFullFirst ? 0 : manifest.sizeBytes) +
+    (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
+    (manifest.strokes?.sizeBytes ?? 0) +
+    (manifest.extended?.sizeBytes ?? 0);
+  return bytes > 0 ? megabytes(bytes) : null;
+}
+
+/** Of all that an accepted update brings: the full dictionary, and newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
   // The website with packs never takes another file with all recordings.
   const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
   const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
-  return megabytes(
-    dictionaryToFetch(manifest).sizeBytes +
-      manifest.sizeBytes +
-      (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0),
-  );
+  return megabytes(manifest.sizeBytes + (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0));
 }
 
 /** Until it is whole and stored, the installed one and its version stay as they are. */
@@ -299,27 +309,45 @@ export async function downloadFullDictionary(
   } else {
     // Native: download to a separate file so we can open it without closing
     // the mini DB (closeAsync on an in-use DB causes native SIGSEGV)
-    // One that was lost is still marked, and the new one counts only once it is migrated.
-    await clearDictFull();
     await installDbFile({
       label: "Full dictionary",
       url: manifest.url,
       sizeBytes: manifest.sizeBytes,
       filename: FULL_DB_NAME,
       onProgress,
+      check: (filename) => prepareFullDictionary(filename, manifest.version),
     });
-    await migrateFullDictionary(manifest.version);
   }
 }
 
-/** The app's stored version is the mini file's, so no later launch would do this. */
-async function migrateFullDictionary(version: number): Promise<void> {
-  const db = await openDbFile(FULL_DB_NAME);
+/** Brings it up to date, as no later launch would: the app's stored version is the mini file's. */
+async function prepareFullDictionary(filename: string, version: number): Promise<void> {
+  const db = await openDbFile(filename);
   try {
     await runClientDictMigrations(db, version, DICT_VERSION);
+    await db.getFirstAsync("SELECT id FROM entries LIMIT 1");
+    // Only this one file takes the place of the installed one.
+    await db.execAsync("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch (err) {
+    console.warn("[DB] The full dictionary does not open:", err);
+    throw /malformed|not a database/.test(String(err)) ? new NotWholeError() : err;
   } finally {
     await db.closeAsync();
   }
+}
+
+/**
+ * The full dictionary in the place of whichever is installed. That one stays until the new one is
+ * whole and opens, so that nobody has fewer words than before, wherever this breaks off.
+ */
+export async function downloadUpdate(
+  manifest: DictManifest,
+  onProgress?: (progress: number) => void,
+  onStatusChange?: (status: string) => void | Promise<void>,
+): Promise<void> {
+  await downloadFullDictionary(manifest, onProgress, onStatusChange);
+  await setDictFull();
+  await setLocalVersion(manifest.version);
 }
 
 /** Clean up data left behind by previous broken download formats. */
@@ -619,6 +647,9 @@ async function webDbBytesExist(keyPrefix: string = IDB_KEY): Promise<boolean> {
 async function nativeDbFileExists(filename: string): Promise<boolean> {
   const FileSystem = await import("expo-file-system/legacy");
   const path = `${FileSystem.documentDirectory}SQLite/${filename}`;
+  await finishInstall(filename).catch((err) =>
+    console.warn(`[DB] Could not put the new ${filename} in its place:`, err),
+  );
   const info = await FileSystem.getInfoAsync(path);
   return info.exists && info.size > 0;
 }

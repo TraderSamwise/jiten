@@ -11,6 +11,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { FailedDownloadsNote } from "@/components/FailedDownloadsNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
@@ -26,7 +27,8 @@ import { getVersionString } from "@/lib/version";
 import { useAccountDeletion, useAuth, useUser } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { useSync } from "@/db/sync-provider";
-import { deleteDownloadedData, getAudioVersion } from "@/db/dict-download";
+import { getAudioVersion } from "@/db/dict-download";
+import { resetDictionary } from "@/lib/reset-dictionary";
 import { useDatabase } from "@/db/provider";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { AiSettingsCard } from "@/components/AiConsent";
@@ -36,12 +38,18 @@ import { DeleteDataModal } from "@/components/DeleteDataModal";
 import { PageLinks } from "@/components/PageLinks";
 import { HardSyncModal } from "@/components/HardSyncModal";
 import { useUserDb } from "@/db/user-provider";
-import { describeFailedImport, importBackup, type ImportResult } from "@/lib/data-backup";
+import {
+  describeFailedImport,
+  describeUnread,
+  importBackup,
+  type ImportResult,
+} from "@/lib/data-backup";
 import { makeBackupFile } from "@/lib/backup-file";
 import { withPickedFile } from "@/lib/file-transfer";
 import { ProgressBar } from "@/components/ProgressBar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { formatDownloadedDataDebugLines } from "@/lib/settings-debug";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -68,7 +76,9 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
       <Card className="mb-4">
         <CardTitle className="text-base">Account</CardTitle>
         <Separator className="my-2" />
-        <Text className="text-sm text-muted-foreground mb-3">Sign in to sync across devices</Text>
+        <Text className="text-sm text-muted-foreground mb-3">
+          Sign in to sync your devices and to use AI features.
+        </Text>
         <View className="flex-row gap-2">
           <Button
             variant="default"
@@ -120,6 +130,7 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
 }
 
 export default function SettingsScreen() {
+  const side = useSidePadding("page", "px-4");
   const [activeTheme, setActiveTheme] = useAtom(themeAtom);
   const [showRomaji, setShowRomaji] = useAtom(showRomajiAtom);
   const [showPitchAccent, setShowPitchAccent] = useAtom(showPitchAccentAtom);
@@ -263,6 +274,7 @@ export default function SettingsScreen() {
     },
   ];
 
+  const [showsData, setShowsData] = useState(false);
   const downloadedDataDebugLines = formatDownloadedDataDebugLines({
     isDownloaded,
     dictLoaded: !!dictDb,
@@ -275,7 +287,10 @@ export default function SettingsScreen() {
   });
 
   return (
-    <ScrollView className="flex-1 bg-background px-4 pt-4">
+    <ScrollView
+      className="flex-1 bg-background pt-4"
+      contentContainerStyle={{ paddingHorizontal: side }}
+    >
       <Card className="mb-4">
         <CardTitle>Jiten</CardTitle>
         <CardDescription>Japanese-English Dictionary</CardDescription>
@@ -455,8 +470,8 @@ export default function SettingsScreen() {
                   await backup.share();
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
-                  if (backup.failed.length > 0) {
-                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  if (backup.unread.length > 0) {
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");
@@ -577,23 +592,7 @@ export default function SettingsScreen() {
               "This will delete the downloaded dictionary and re-download it on next launch. Your user data will not be affected.",
             );
             if (!proceed) return;
-            try {
-              await deleteDownloadedData();
-            } catch (err) {
-              const reason = err instanceof Error ? err.message : String(err);
-              alert("Reset incomplete", `${reason}\n\nPlease close and reopen the app.`);
-              return;
-            }
-            if (Platform.OS === "web") {
-              window.location.reload();
-            } else {
-              try {
-                const Updates = await import("expo-updates");
-                await Updates.reloadAsync();
-              } catch {
-                alert("Restart required", "Please close and reopen the app to complete the reset.");
-              }
-            }
+            await resetDictionary();
           }}
           className="mb-2"
         />
@@ -623,17 +622,31 @@ export default function SettingsScreen() {
           <View className="mb-4">
             <SmallDictionaryNote />
           </View>
-          <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
-          {downloadedDataDebugLines.map((line, index) => (
-            <Text
-              key={line}
-              className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
-            >
-              {line}
-            </Text>
-          ))}
+          <FailedDownloadsNote />
         </View>
-        <Text className="text-[10px] font-medium text-muted-foreground">{getVersionString()}</Text>
+        {/* What support may ask for, out of the way of everybody else. */}
+        <Pressable
+          onPress={() => setShowsData((shown) => !shown)}
+          aria-expanded={showsData}
+          className="min-h-11 justify-center px-4"
+        >
+          <Text className="text-xs font-medium text-muted-foreground">
+            Version {getVersionString()}
+          </Text>
+        </Pressable>
+        {showsData && (
+          <View className="items-center">
+            <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
+            {downloadedDataDebugLines.map((line, index) => (
+              <Text
+                key={line}
+                className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
+              >
+                {line}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
     </ScrollView>
   );

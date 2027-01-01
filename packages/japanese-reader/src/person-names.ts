@@ -148,12 +148,12 @@ async function readingsOfLongerWords(
 /** The text around a tap, asked only where a name may be a person. */
 export type TextNear = () => string;
 
-/** What the page shows of `html`, without its readings. The place of a tap counts these characters. */
-export const textWithSpaces = (html: string): string =>
-  decodeHtmlEntities(html.replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>/g, ""));
-
-/** The same in one line. */
-export const shownText = (html: string): string => textWithSpaces(html).replace(/\s/g, "");
+/** What the page shows of `html`, in one line and without its readings. */
+export const shownText = (html: string): string =>
+  decodeHtmlEntities(html.replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>/g, "")).replace(
+    /\s/g,
+    "",
+  );
 
 /**
  * Of what the page shows, the part near `line`, the text that a tap sends, where it stands nearest to `place`. Nothing if

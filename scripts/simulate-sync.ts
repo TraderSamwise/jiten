@@ -1,24 +1,34 @@
 /**
- * Three devices and one cloud in random order: edits, deletions, a cleared history, syncs that are
+ * Three devices and one cloud in random order: edits, deletions, a cleared history, a book that is
+ * read and set in another letter size, a built-in list that is studied and set up, syncs that are
  * cut off or not answered, two tabs of a browser, and a cloud that is lost or comes back as an
  * older copy. In the end all have to hold the same, and nothing may be missing.
  *
  *   yarn simulate:sync                        one minute of runs
- *   yarn simulate:sync --seed 381 --runs 1    one run again
+ *   yarn simulate:sync --seed 381 --runs 1    one run again; --trace tells what happened in it
  *   yarn simulate:sync --no-loss              the cloud is never lost, and no device may think so
- *   yarn simulate:sync --beside 85218e50      every second run has that build as the third device
+ *   yarn simulate:sync --beside 85218e50      three of four runs have that build on the third device:
+ *                                             to the end, until it gets the update, or also after
+ *                                             that, when the update is withdrawn and comes again
  *
- * What an older build cannot do is only reported: see "A cloud that was lost" in
- * docs/ARCHITECTURE.md. It takes any commit from the last update of Build 25 (c34c5680) on.
+ * What an older build cannot do is only reported, and so is what one of this build cannot: see
+ * "Random runs" in docs/ARCHITECTURE.md. It takes any commit from the last update of Build 25
+ * (c34c5680) on. A seed has the same edits in each of these ways.
  */
 import type { Client } from "@libsql/client/web";
+import Database from "better-sqlite3";
+import type * as SQLite from "expo-sqlite";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
+import type * as BookSource from "../app/(tabs)/reader/book-source";
+import type * as Drizzle from "../db/drizzle";
 import type { WrappedUserDb } from "../db/user-db";
+import type * as BuiltInLists from "../lib/seed-default-lists";
+import type * as StudyPlace from "../lib/study-place";
 import { connect, createSyncServer } from "../test/sync-server";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -47,10 +57,17 @@ const STAND_IN = `
   };
   module.exports = new Proxy(known, { get: (of, key) => (key in of ? of[key] : nothing), has: () => true });`;
 const STANDS_IN =
-  /^(react-native|expo-[\w-]+|@react-native-async-storage\/async-storage|@\/lib\/(sentry|clerk-instance))$/;
+  /^(react-native|expo-[\w-]+|@react-native-async-storage\/async-storage|@\/lib\/(sentry|clerk-instance)|@\/components\/GlobalErrorHandler)$/;
 
-interface Engine {
-  createTestDb: () => WrappedUserDb & { close: () => void };
+interface Engine
+  extends
+    Pick<typeof BookSource, "createJitenReaderBookSource">,
+    Pick<typeof BuiltInLists, "makeDefaultListId" | "seedDefaultListsIfNeeded">,
+    Pick<typeof Drizzle, "getUserDrizzle"> {
+  createMigratedDb: () => Database.Database;
+  createTestDb: (db?: Database.Database) => WrappedUserDb & { close: () => void };
+  /** Null in a build that does not sync the built-in lists. */
+  studyPlace: typeof StudyPlace | null;
   setDataOwner?: (db: WrappedUserDb, userId: string) => Promise<void>;
   deleteSelectedData: (db: WrappedUserDb, turso: null, what: Set<string>) => Promise<void>;
   sync: (db: WrappedUserDb, turso: Client, options?: object) => Promise<{ ok: boolean }>;
@@ -64,7 +81,13 @@ async function loadEngine(root: string): Promise<() => Engine> {
   const contents = [
     'export { sync } from "@/db/sync-engine";',
     'export { deleteSelectedData } from "@/db/sync-helpers";',
-    'export { createTestDb } from "@/test/test-db";',
+    'export { createMigratedDb, createTestDb } from "@/test/test-db";',
+    'export { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";',
+    'export { makeDefaultListId, seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";',
+    'export { getUserDrizzle } from "@/db/drizzle";',
+    has("lib/study-place.ts", "changeList")
+      ? 'export * as studyPlace from "@/lib/study-place";'
+      : "export const studyPlace = null;",
     has("db/data-owner.ts", "setDataOwner")
       ? 'export { setDataOwner } from "@/db/data-owner";'
       : "",
@@ -141,59 +164,207 @@ const CONTENTS = {
 };
 const count = { lost: 0, copies: 0, failed: 0 };
 
-/** Returns what is wrong in the end, or nothing. */
-async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean) {
+const BOOK = "the-book";
+const WORDS = Array.from({ length: 60 }, (_, i) => i + 1);
+/** A dictionary whose one list has these words. */
+function dictionary(words: number[]): SQLite.SQLiteDatabase {
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, priority INTEGER, jlpt_level INTEGER);
+    CREATE TABLE kanji_characters (literal TEXT, frequency_rank INTEGER, jlpt_level INTEGER, grade INTEGER)`);
+  words.forEach((id, i) => db.prepare("INSERT INTO entries VALUES (?, ?, 5)").run(id, -i));
+  return {
+    getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
+    getFirstAsync: async (sql: string, params: unknown[] = []) =>
+      db.prepare(sql).get(...params) ?? null,
+  } as unknown as SQLite.SQLiteDatabase;
+}
+/** The second device has the words the other way round, so a place alone says nothing. */
+const DICTIONARIES = [WORDS, WORDS.toReversed(), WORDS].map(dictionary);
+
+/** What was chosen one after the other. What somebody replaced who saw it must not come back. */
+class Chosen {
+  private all = new Set<string>();
+  private replaced = new Set<string>();
+  choose(before: unknown, after: unknown) {
+    this.replaced.add(String(before));
+    this.all.add(String(after));
+  }
+  isRight = (value: unknown) =>
+    this.all.size === 0 || (this.all.has(String(value)) && !this.replaced.has(String(value)));
+}
+
+const diceFrom = (seed: number) => {
   let state = seed;
-  const random = (below: number) => {
+  return (below: number) => {
     state = (state + 0x6d2b79f5) | 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) % below;
   };
+};
+
+/** How often the third device changes between the older build, which it starts on, and this one. */
+const CHANGES = { alone: 0, beside: 0, updated: 1, withdrawn: 3 };
+type Way = keyof typeof CHANGES;
+
+interface Run {
+  seed: number;
+  thisBuild: () => Engine;
+  other?: () => Engine;
+  way: Way;
+  mayLose: boolean;
+  /** No two syncs at once, and none that arrives late. */
+  isInTurn?: boolean;
+  isTraced?: boolean;
+}
+
+interface Problems {
+  /** Of what never goes wrong on this build. */
+  always: string[];
+  /** Of a size, a setting or a place, which two syncs at once or a lost cloud can take back. */
+  choices: string[];
+}
+
+async function runOnce(run: Run): Promise<Problems> {
+  const { seed, thisBuild, other, way, mayLose, isInTurn, isTraced } = run;
+  // The edits have dice of their own, or they would be others wherever a sync goes another way.
+  const random = diceFrom(seed);
+  let syncs = 0;
   now = RealDate.UTC(2027, 0, 1);
   const clock = () => now;
+  const trace = (what: string) =>
+    isTraced && say(`  ${new TestDate().toISOString().slice(11, 23)} ${what}`);
   let cloud = createSyncServer(clock);
   let copy: Buffer | undefined;
   const late: (() => void)[] = [];
-  const devices: { db: ReturnType<Engine["createTestDb"]>; engine: Engine }[] = [];
-  for (const load of engines) {
+  const starts = [thisBuild, thisBuild, way === "alone" ? thisBuild : other!];
+  const devices: (ReturnType<typeof install> & { name: string; raw: Database.Database })[] = [];
+  const install = (load: () => Engine, raw: Database.Database) => {
     const engine = load();
-    const db = engine.createTestDb();
-    await engine.setDataOwner?.(db, "me");
-    devices.push({ db, engine });
+    return { engine, db: engine.createTestDb(raw), isOlder: load === other };
+  };
+  for (const [i, load] of starts.entries()) {
+    const raw = thisBuild().createMigratedDb();
+    devices.push({ ...install(load, raw), raw, name: `device ${i + 1}` });
+    await devices[i].engine.setDataOwner?.(devices[i].db, "me");
   }
-  const tab = { db: devices[0].db, engine: engines[0]() };
+  const tab = { ...devices[0], engine: thisBuild() };
+  const atChange = diceFrom(seed + 1e6);
+  const changes = Array.from({ length: CHANGES[way] }, () => 3 + atChange(STEPS - 5));
 
-  const sync = async ({ db, engine }: (typeof devices)[number], isCalm = false) => {
-    const cutAt = isCalm || random(4) ? 0 : 1 + random(14);
+  const sync = async ({ db, engine, name }: (typeof devices)[number], isCalm = false) => {
+    const chance = diceFrom(seed * 1000 + syncs++);
+    const cutAt = isCalm || chance(4) ? 0 : 1 + chance(14);
     let asked = 0;
     const turso = connect(
       cloud,
       () => ++asked === cutAt,
       (arrive) => {
-        if (isCalm || random(25)) return false;
-        if (random(2)) arrive();
+        if (isCalm || chance(8)) return false;
+        if (chance(2) || isInTurn) arrive();
         else late.push(arrive);
         return true;
       },
     );
     now += 1000;
-    const { ok } = await engine.sync(db, turso, { userId: "me", background: !random(3) });
+    const { ok } = await engine.sync(db, turso, { userId: "me", background: !chance(3) });
     if (!ok) count.failed++;
+    trace(`${name} ${ok ? "syncs" : "breaks off a sync"}`);
     return ok;
   };
 
   const notes = new Map<string, { mnemonic?: string; deleted_at: string | null }>();
   const sessions = new Map<string, string>();
-  const books = new Set<string>();
+  const books = new Set([BOOK]);
   let clearedAt = "";
+  const reads: { at: string; charOffset: number }[] = [];
+  const sizes = new Chosen();
+  const settings = { new_per_session: new Chosen(), learning_steps: new Chosen() };
+  const studied = new Set<number>();
+
+  const list = devices[0].engine.makeDefaultListId("JLPT N5 Words");
+  const start = new TestDate().toISOString();
+  await devices[0].db.runAsync(
+    `INSERT INTO books (id, title, saved, raw_content, created_at, updated_at)
+     VALUES (?, 'The book', 1, 'its text', ?, ?)`,
+    [BOOK, start, start],
+  );
+  for (const [i, { db, engine }] of devices.entries()) {
+    now += 1000;
+    await engine.seedDefaultListsIfNeeded(db, DICTIONARIES[i]);
+    now += 1000;
+    await engine.sync(db, connect(cloud), { userId: "me" });
+  }
+
+  const readChoices = async (db: WrappedUserDb) => {
+    const book = await db.getFirstAsync<{ charOffset: number; fontSize: number }>(
+      "SELECT char_offset AS charOffset, font_size AS fontSize FROM books WHERE id = ?",
+      [BOOK],
+    );
+    const setUp = await db.getFirstAsync<Record<keyof typeof settings, unknown>>(
+      "SELECT new_per_session, learning_steps FROM lists WHERE id = ?",
+      [list],
+    );
+    const words = await db.getAllAsync<{ id: number }>(
+      `SELECT entry_id AS id FROM list_entries WHERE list_id = ? AND deleted_at IS NULL
+       ORDER BY position, added_at, id LIMIT (SELECT study_position FROM lists WHERE id = ?)`,
+      [list, list],
+    );
+    return { book: book!, setUp: setUp!, words: words.map(({ id }) => id) };
+  };
+
+  /** One choice: a letter size, a page that is read, words of a list, or one of its settings. */
+  async function choose({ db, engine, name }: (typeof devices)[number], step: number) {
+    const [kind, howMany, letters] = [random(5), 1 + random(3), random(90)];
+    const source = engine.createJitenReaderBookSource(db, () => {});
+    const { book, setUp } = await readChoices(db);
+    if (kind === 0) {
+      const fontSize = 30 + step;
+      sizes.choose(book.fontSize, fontSize);
+      await source.savePreferences!({ bookId: BOOK, fontSize });
+      return trace(`${name} changes the letter size from ${book.fontSize} to ${fontSize}`);
+    }
+    if (kind === 1) {
+      const charOffset = 100 * (step + 1) + letters;
+      reads.push({ at: new TestDate().toISOString(), charOffset });
+      await source.saveProgress({ bookId: BOOK, charOffset, totalChars: 10000 });
+      return trace(`${name} reads to ${charOffset}`);
+    }
+    if (!engine.studyPlace) return;
+    const { answerInPlace, changeList, nextSequentialCards } = engine.studyPlace;
+    const drizzle = engine.getUserDrizzle(db);
+    if (kind === 2) {
+      const rows = await nextSequentialCards(drizzle, list, howMany, async (next) => next);
+      for (const { id, entry_id } of rows) {
+        now += 10;
+        await answerInPlace(drizzle, list, id, true);
+        studied.add(entry_id);
+      }
+      return trace(`${name} studies the words ${rows.map((row) => row.entry_id).join(", ")}`);
+    }
+    const column = kind === 3 ? "new_per_session" : "learning_steps";
+    const value = kind === 3 ? 100 + step : `${step + 1}m`;
+    await changeList(drizzle, list, async (at) => {
+      // As it is by now, since a sync can be running.
+      settings[column].choose((await readChoices(db)).setUp[column], value);
+      const sql = `UPDATE lists SET ${column} = ?, updated_at = ? WHERE id = ?`;
+      return db.runAsync(sql, [value, at, list]);
+    });
+    trace(`${name} changes ${column} from ${setUp[column]} to ${value}`);
+  }
+
   for (let step = 0; step < STEPS; step++) {
+    for (const _ of changes.filter((at) => at === step)) {
+      const { isOlder, raw } = devices[2];
+      Object.assign(devices[2], install(isOlder ? thisBuild : other!, raw));
+      trace(`device 3 ${isOlder ? "gets" : "loses"} the update`);
+    }
     const device = devices[random(devices.length)];
     const { db } = device;
     now += 1000 + random(2000);
     const at = new TestDate().toISOString();
-    if (late.length > 0 && random(2)) late.shift()!();
-    const action = random(22);
+    if (random(2)) late.shift()?.();
+    const action = random(30);
     if (action < 6) {
       const [literal, mnemonic] = [`k${random(8)}`, `v${step}`];
       await db.runAsync(
@@ -232,12 +403,23 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
     else if (action === 12 && mayLose) {
       cloud = createSyncServer(clock);
       count.lost++;
+      trace("the cloud is lost");
     } else if (action === 13 && mayLose && copy) {
       cloud = createSyncServer(clock, copy);
       count.copies++;
+      trace("an older copy of the cloud comes back");
     } else if (action === 14) await Promise.all([sync(devices[0]), sync(tab)]);
+    else if (action === 15 && isInTurn) for (const each of devices.slice(0, 2)) await sync(each);
     else if (action === 15) await Promise.all([sync(devices[0]), sync(devices[1])]);
-    else await sync(device);
+    else if (action < 22) await sync(device);
+    else if (action < 29) await choose(device, step);
+    else {
+      const during = async () => {
+        for (let n = random(60); n > 0; n--) await Promise.resolve();
+        await choose(device, step);
+      };
+      await Promise.all([sync(device), during()]);
+    }
   }
   for (const arrive of late) arrive();
   const problems: string[] = [];
@@ -253,6 +435,25 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
       if (round === rounds && alarms > before)
         problems.push(`device ${i + 1} still takes the cloud for lost`);
     }
+
+  const choices: string[] = [];
+  const last = reads.toSorted((a, b) => (a.at < b.at ? -1 : 1)).at(-1);
+  const inOrder = (words: Iterable<number>) => [...words].toSorted((a, b) => a - b).join(" ");
+  const shown = new Set<string>();
+  for (const { db, name, engine } of devices) {
+    const { book, setUp, words } = await readChoices(db);
+    if (last && book.charOffset !== last.charOffset)
+      choices.push(`${name} is at ${book.charOffset} and not ${last.charOffset} in the book`);
+    if (!sizes.isRight(book.fontSize)) choices.push(`${name} has the letter size ${book.fontSize}`);
+    if (!engine.studyPlace) continue;
+    if (inOrder(words) !== inOrder(studied))
+      choices.push(`${name} counts [${inOrder(words)}] as studied and not [${inOrder(studied)}]`);
+    for (const column of ["new_per_session", "learning_steps"] as const)
+      if (!settings[column].isRight(setUp[column]))
+        choices.push(`${name} has ${column} at ${setUp[column]}`);
+    shown.add(JSON.stringify([book, setUp, words]));
+  }
+  if (shown.size > 1) problems.push("the devices differ in the book or the list");
 
   const held: Record<string, Record<string, unknown>[]>[] = [];
   for (const { db } of devices)
@@ -285,7 +486,7 @@ async function runOnce(seed: number, engines: (() => Engine)[], mayLose: boolean
   for (const id of books)
     if (there.books.find((book) => book.id === id)?.raw_content !== "its text")
       problems.push(`book ${id} is not whole`);
-  return problems;
+  return { always: problems, choices };
 }
 
 // ---------------------------------------------------------------------------
@@ -304,7 +505,7 @@ async function main() {
     try {
       const files = execFileSync(
         "git",
-        ["archive", beside, "db", "lib", "packages", "stores", "test"],
+        ["archive", beside, "app", "components", "db", "lib", "packages", "stores", "test"],
         {
           cwd: ROOT,
           maxBuffer: 1024 ** 3,
@@ -319,23 +520,50 @@ async function main() {
 
   listen();
   globalThis.Date = TestDate as DateConstructor;
-  const results = { "this build alone": [0, 0], [`beside ${beside}`]: [0, 0] };
+  const names: Record<Way, string> = {
+    alone: "this build alone",
+    beside: `beside ${beside}`,
+    updated: `${beside} that gets the update`,
+    withdrawn: `${beside} that gets it, loses it and gets it again`,
+  };
+  // Older ones cannot open a database that another build has used.
+  const canChange = other?.().studyPlace;
+  const ways: Way[] = canChange
+    ? ["alone", "beside", "updated", "withdrawn"]
+    : other
+      ? ["alone", "beside"]
+      : ["alone"];
+  const results = new Map(ways.map((way) => [way, { all: 0, wrong: 0, undone: 0, known: 0 }]));
   for (let seed = first; seed < first + runs && performance.now() < until; seed++) {
-    const isBeside = !!other && seed % 2 === 1;
-    const third = isBeside ? other! : thisBuild;
+    const way = ways[seed % ways.length];
+    const run = { seed, thisBuild, other, way, mayLose, isTraced: arg("trace") !== undefined };
     const before = alarms;
-    const problems = await runOnce(seed, [thisBuild, thisBuild, third], mayLose);
-    if (!mayLose && alarms > before) problems.push("the cloud was taken for lost");
-    const result = results[isBeside ? `beside ${beside}` : "this build alone"];
-    result[0]++;
-    if (problems.length === 0) continue;
-    if (++result[1] <= 10)
-      say(`seed ${seed}${isBeside ? ` beside ${beside}` : ""}: ${problems.join("; ")}`);
+    const { always, choices } = await runOnce(run);
+    if (!mayLose && alarms > before) always.push("the cloud was taken for lost");
+    const result = results.get(way)!;
+    result.all++;
+    if (always.length + choices.length === 0) continue;
+    const isKnown = async () => {
+      const calm = { ...run, mayLose: false, isInTurn: true, isTraced: false };
+      return (await runOnce(calm)).choices.length === 0;
+    };
+    if (always.length > 0) result.wrong++;
+    else if (await isKnown()) {
+      result.known++;
+      continue;
+    } else result.undone++;
+    if (result.wrong + result.undone <= 10)
+      say(`seed ${seed}, ${names[way]}: ${[...always, ...choices].join("; ")}`);
   }
-  for (const [name, [all, bad]] of Object.entries(results))
-    if (all > 0) say(`${name}: ${all} runs, ${bad} with something wrong`);
+  for (const [way, { all, wrong, undone, known }] of results)
+    if (all > 0)
+      say(
+        `${names[way]}: ${all} runs, ${wrong} with something wrong, ${undone} with a choice undone, ` +
+          `${known} more only by syncs at once, a late one or a lost cloud`,
+      );
   say(`${count.lost} clouds lost, ${count.copies} older copies, ${count.failed} syncs that failed`);
-  if (results["this build alone"][1] > 0) process.exitCode = 1;
+  const alone = results.get("alone")!;
+  if (alone.wrong + alone.undone > 0) process.exitCode = 1;
 }
 
 void main();

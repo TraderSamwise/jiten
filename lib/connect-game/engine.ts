@@ -13,7 +13,7 @@ import type {
   MatchResult,
 } from "./types";
 import { SCORING, SURVIVAL_LIVES } from "./types";
-import { estimateBubbleWidth, getBubbleHeight, findSpawnPosition } from "./layout";
+import { areTooClose, estimateBubbleWidth, findPlaces, getBubbleHeight } from "./layout";
 
 // ─── Wave configuration ───
 
@@ -91,49 +91,45 @@ function bubbleItems(entry: DictEntry, enabledKinds: Set<BubbleKind>): BubbleIte
   return items.length < 2 ? [] : items;
 }
 
-function createBubbles(
-  entryId: number,
-  items: BubbleItem[],
-  waveConfig: WaveConfig,
-  existing: Bubble[],
-  fieldWidth: number,
-  fieldHeight: number,
-  now: number,
-): Bubble[] {
-  const bubbles: Bubble[] = [];
-  const allBubbles = [...existing];
-  for (const item of items) {
-    const width = estimateBubbleWidth(item.text, item.kind);
-    const height = getBubbleHeight();
-    const pos = findSpawnPosition(allBubbles, width, height, fieldWidth, fieldHeight);
+interface PlacedWord {
+  entryId: number;
+  items: BubbleItem[];
+}
 
+/** The bubbles of these words, each apart from all others, or null if the field has no room for several. */
+function createBubbles(
+  words: PlacedWord[],
+  waveConfig: WaveConfig,
+  { bubbles, fieldWidth, fieldHeight }: GameState,
+  now: number,
+): Bubble[] | null {
+  const wanted = words.flatMap(({ entryId, items }) =>
+    items.map((item) => ({
+      ...{ ...item, entryId, height: getBubbleHeight() },
+      width: estimateBubbleWidth(item.text, item.kind),
+    })),
+  );
+  const taken = bubbles.filter(isUp);
+  // One comes up on any field, or the game would stand still.
+  const places = findPlaces(wanted, taken, fieldWidth, fieldHeight, words.length <= 1);
+  if (!places) return null;
+  return wanted.map((bubble, i) => {
     // Random drift direction
     const angle = Math.random() * Math.PI * 2;
-    const speed = waveConfig.driftSpeed;
-
-    const bubble: Bubble = {
+    return {
+      ...bubble,
       id: `b_${nextBubbleId++}`,
-      entryId,
-      kind: item.kind,
-      text: item.text,
-      x: pos.x,
-      y: pos.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      width,
-      height,
+      x: places[i].x,
+      y: places[i].y,
+      vx: Math.cos(angle) * waveConfig.driftSpeed,
+      vy: Math.sin(angle) * waveConfig.driftSpeed,
       spawnedAt: now,
       lifetime: waveConfig.lifetime,
       collected: false,
       matched: false,
       expired: false,
     };
-
-    bubbles.push(bubble);
-    allBubbles.push(bubble);
-  }
-
-  return bubbles;
+  });
 }
 
 // ─── Game initialization ───
@@ -178,6 +174,7 @@ export function createInitialState(
     entryQueue: entryIds,
     activeEntryIds: new Set(),
     startedAt: Date.now(),
+    turnAt: Date.now(),
     timeRemaining: mode === "timed" ? duration * 1000 : Infinity,
     entries: entryMap,
     fieldWidth,
@@ -192,9 +189,11 @@ export function createInitialState(
 
 // ─── Spawning ───
 
+/** Also one that has yet to come up. */
+const isUp = (bubble: Bubble) => !bubble.matched && !bubble.expired;
+
 /** Takes the next word that is not on the field and has no bubble that looks like one there. */
-function takeFreeEntry(state: GameState, field: Bubble[]): number | null {
-  const shown = new Set(field.filter((b) => !b.matched && !b.expired).map((b) => b.text));
+function takeFreeEntry(state: GameState, shown: Set<string>): number | null {
   const next = state.entryQueue.findIndex(
     (id) =>
       !state.activeEntryIds.has(id) &&
@@ -204,39 +203,42 @@ function takeFreeEntry(state: GameState, field: Bubble[]): number | null {
 }
 
 /**
- * Spawn a new wave of bubbles. Returns bubbles to add: fewer than the wave asks for,
- * or none, when the list has no more words that are free.
+ * Spawn a new wave of bubbles. Returns bubbles to add: fewer than the wave asks for
+ * when the field has no room for more, or none, when the list has no more words that are free.
  */
 export function spawnWave(state: GameState, now: number): Bubble[] {
   const pairsOnly = state.enabledKinds.size === 2;
   const config = getWaveConfig(state.wave, state.speedPreset, state.mode, pairsOnly);
-  const newBubbles: Bubble[] = [];
+  const words: PlacedWord[] = [];
+  const shown = new Set(state.bubbles.filter(isUp).map((b) => b.text));
 
-  // 1. Pick entries and create all bubbles (all at time=now, no stagger yet)
+  // 1. Pick entries and create all bubbles that have room (all at time=now, no stagger yet)
   for (let i = 0; i < config.groupCount; i++) {
-    const field = [...state.bubbles, ...newBubbles];
-    let entryId = takeFreeEntry(state, field);
+    let entryId = takeFreeEntry(state, shown);
     if (entryId === null) {
       // Recycle the words already played, behind those still waiting
-      const played = [...state.entries.keys()].filter((id) => !state.entryQueue.includes(id));
+      const played = [...state.entries.keys()].filter(
+        (id) => !state.entryQueue.includes(id) && !state.activeEntryIds.has(id),
+      );
       shuffle(played);
       state.entryQueue.push(...played);
-      entryId = takeFreeEntry(state, field);
+      entryId = takeFreeEntry(state, shown);
     }
     if (entryId === null) break;
 
     state.activeEntryIds.add(entryId);
-    newBubbles.push(
-      ...createBubbles(
-        entryId,
-        bubbleItems(state.entries.get(entryId)!, state.enabledKinds),
-        config,
-        field,
-        state.fieldWidth,
-        state.fieldHeight,
-        now,
-      ),
-    );
+    const items = bubbleItems(state.entries.get(entryId)!, state.enabledKinds);
+    for (const item of items) shown.add(item.text);
+    words.push({ entryId, items });
+  }
+
+  // A small field can have no room for all of them: the last ones wait for the next wave.
+  let newBubbles = createBubbles(words, config, state, now);
+  while (!newBubbles) {
+    const { entryId } = words.pop()!;
+    state.activeEntryIds.delete(entryId);
+    state.entryQueue.unshift(entryId);
+    newBubbles = createBubbles(words, config, state, now);
   }
 
   // 2. Shuffle all bubbles so entries are interleaved
@@ -248,6 +250,28 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
   }
 
   return newBubbles;
+}
+
+/**
+ * The size that the field is drawn in, which only the page knows, and which can change. If bubbles
+ * are too close or cut off in it, the wave comes up anew.
+ */
+export function setFieldSize(state: GameState, width: number, height: number, time: number): void {
+  // On the web a page under another has no size. It comes back with the one it had.
+  if (width <= 0 || height <= 0) return;
+  if (state.fieldWidth === width && state.fieldHeight === height) return;
+  Object.assign(state, { fieldWidth: width, fieldHeight: height });
+  const up = state.bubbles.filter(isUp);
+  const isClose = up.some((a, i) =>
+    up.slice(i + 1).some((b) => areTooClose(a, b, state.fieldWidth, state.fieldHeight)),
+  );
+  const isCutOff = ({ x, y, width: w, height: h }: Bubble) =>
+    Math.abs(x - 0.5) * width > (width - w) / 2 || Math.abs(y - 0.5) * height > (height - h) / 2;
+  if (!isClose && !up.some(isCutOff)) return;
+  state.bubbles = state.bubbles.filter((bubble) => !isUp(bubble));
+  state.entryQueue.unshift(...state.activeEntryIds);
+  state.activeEntryIds.clear();
+  state.bubbles.push(...spawnWave(state, state.pausedFor.size > 0 ? state.pausedAt : time));
 }
 
 // ─── Pausing ───
@@ -266,6 +290,7 @@ export function resumeGame(state: GameState, now: number, reason?: PauseReason):
   if (state.pausedFor.size > 0) return false;
   const pauseDuration = now - state.pausedAt;
   state.startedAt += pauseDuration;
+  state.turnAt += pauseDuration;
   for (const bubble of state.bubbles) {
     if (!bubble.matched && !bubble.expired) bubble.spawnedAt += pauseDuration;
   }
@@ -276,21 +301,25 @@ export function resumeGame(state: GameState, now: number, reason?: PauseReason):
 
 export interface TickResult {
   expired: Bubble[];
+  /** The words that ran out, by entry id. */
+  missed: number[];
   needsNewWave: boolean;
   gameOver: boolean;
 }
 
 export function tick(state: GameState, now: number, deltaMs: number): TickResult {
-  if (state.pausedFor.size > 0) return { expired: [], needsNewWave: false, gameOver: false };
+  if (state.pausedFor.size > 0)
+    return { expired: [], missed: [], needsNewWave: false, gameOver: false };
 
   const deltaSec = deltaMs / 1000;
   const expired: Bubble[] = [];
+  const missed: number[] = [];
 
   // Update timed mode countdown
   if (state.mode === "timed") {
     state.timeRemaining = Math.max(0, state.timedDuration * 1000 - (now - state.startedAt));
     if (state.timeRemaining <= 0) {
-      return { expired: [], needsNewWave: false, gameOver: true };
+      return { expired: [], missed: [], needsNewWave: false, gameOver: true };
     }
   }
 
@@ -303,6 +332,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
 
     // Drift
     if (bubble.vx !== 0 || bubble.vy !== 0) {
+      const from = { x: bubble.x, y: bubble.y };
       bubble.x += bubble.vx * deltaSec;
       bubble.y += bubble.vy * deltaSec;
 
@@ -323,6 +353,21 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
         bubble.y = 0.98 - halfH;
         bubble.vy = -Math.abs(bubble.vy);
       }
+
+      // Turn back from another bubble, or a swipe over the one would touch the other
+      const meets = state.bubbles.some(
+        (other) =>
+          other !== bubble &&
+          isUp(other) &&
+          areTooClose(bubble, other, state.fieldWidth, state.fieldHeight) &&
+          // Those that had to come up over each other may drift apart
+          !areTooClose({ ...bubble, ...from }, other, state.fieldWidth, state.fieldHeight),
+      );
+      if (meets) {
+        Object.assign(bubble, from);
+        bubble.vx = -bubble.vx;
+        bubble.vy = -bubble.vy;
+      }
     }
 
     // Check lifetime
@@ -342,6 +387,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
       );
       if (remaining.length === 0) {
         // Full group expired = miss
+        missed.push(entryId);
         state.activeEntryIds.delete(entryId);
         if (state.mode === "zen") {
           // Zen mode: no miss penalty, no combo reset on expiry
@@ -349,7 +395,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
           if (state.mode === "survival") {
             state.lives--;
             if (state.lives <= 0) {
-              return { expired, needsNewWave: false, gameOver: true };
+              return { expired, missed, needsNewWave: false, gameOver: true };
             }
           }
           state.combo = 0;
@@ -363,7 +409,7 @@ export function tick(state: GameState, now: number, deltaMs: number): TickResult
   const livingBubbles = state.bubbles.filter((b) => !b.matched && !b.expired);
   const needsNewWave = livingBubbles.length === 0;
 
-  return { expired, needsNewWave, gameOver: false };
+  return { expired, missed, needsNewWave, gameOver: false };
 }
 
 // ─── Match handling ───

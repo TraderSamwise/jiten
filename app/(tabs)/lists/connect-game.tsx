@@ -10,7 +10,7 @@ import {
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -33,16 +33,21 @@ import {
   resumeGame,
 } from "@/lib/connect-game/engine";
 import { accuracyOf } from "@/lib/connect-game/scoring";
-import { saveGameScore, getHighScore } from "@/lib/game-scores";
+import { getHighScore, saveGameScore, scoredMode } from "@/lib/game-scores";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
+import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
+import { logPracticeEvent } from "@/lib/practice-logger";
+import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { confirm } from "@/lib/confirm";
+import { describeKnown } from "@/lib/describe-count";
 import { useWordFilter, type WordFilterMode } from "@/hooks/useWordFilter";
 import {
   connectGameModeAtom,
   connectTimedDurationAtom,
   connectSpeedPresetAtom,
   connectBubbleKindsAtom,
+  dayResetHourAtom,
   type ConnectGameMode,
   type ConnectBubbleKinds,
   type SpeedPreset,
@@ -83,6 +88,8 @@ function ConnectGameScreen() {
   const [prevBest, setPrevBest] = useState<number | null>();
   const [gamesSaved, setGamesSaved] = useState(0);
   const gameRef = useRef<GameState | null>(null);
+  const sessionRef = useRef<GameSession | null>(null);
+  const dayResetHour = useAtomValue(dayResetHourAtom);
   const rafRef = useRef<number>(0);
   const lastTickRef = useRef(0);
   const lastRenderRef = useRef(0);
@@ -98,13 +105,14 @@ function ConnectGameScreen() {
 
   // ─── Load high score ───
 
-  const bestOf = `${listId} ${gameMode} ${speedPreset}`;
+  const scored = scoredMode(gameMode, timedDuration as TimedDuration);
+  const bestOf = `${listId} ${scored} ${speedPreset}`;
   const highScore = bestScore?.of === bestOf ? bestScore.score : null;
 
   useEffect(() => {
     if (!drizzleDb || !listId) return;
     let isCurrent = true;
-    getHighScore(drizzleDb, listId, "connect", gameMode, speedPreset)
+    getHighScore(drizzleDb, listId, "connect", scored, speedPreset)
       .catch((err) => {
         console.warn("could not read the best score:", err);
         return null;
@@ -113,7 +121,50 @@ function ConnectGameScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [drizzleDb, listId, gameMode, speedPreset, bestOf, phase, gamesSaved]);
+  }, [drizzleDb, listId, scored, speedPreset, bestOf, phase, gamesSaved]);
+
+  // ─── Practice ───
+
+  /** A word that was matched, or that ran out. Those still on the field at the end are neither. */
+  const storeTurn = (entryId: number, correct: boolean) => {
+    const state = gameRef.current;
+    const session = sessionRef.current;
+    if (!state || !session || !drizzleDb || !listId) return;
+    // The time since the last one, as several words are up at once. Without the pauses.
+    // Also of a swipe that is let go in one.
+    const at = state.pausedFor.size > 0 ? state.pausedAt : Date.now();
+    const responseMs = at - state.turnAt;
+    state.turnAt = at;
+    // Nobody is playing yet.
+    if (!correct && accuracyOf(state) === null) return;
+    countAnswer(session, { correct });
+    if (!sessionDirtyRef.current) {
+      sessionDirtyRef.current = true;
+      markDirty();
+    }
+    logPracticeEvent(drizzleDb, {
+      ...{ entryId, listId, correct, responseMs },
+      practiceMode: "connect_game",
+      resetHour: dayResetHour,
+      sessionId: session.id,
+    }).catch((err) => console.warn("could not store the answer:", err));
+  };
+  const storeTurnRef = useRef(storeTurn);
+  useEffect(() => {
+    storeTurnRef.current = storeTurn;
+  });
+  const handleMatch = useCallback((entryId: number) => storeTurnRef.current(entryId, true), []);
+
+  useStoreGameSession(sessionRef, {
+    listId,
+    practiceMode: "connect_game",
+    isDone: phase === "done",
+    playedMs: () => {
+      const { startedAt, pausedAt, pausedFor } = gameRef.current!;
+      if (phase === "done") return endedAt - startedAt;
+      return (pausedFor.size > 0 ? pausedAt : Date.now()) - startedAt;
+    },
+  });
 
   // ─── Game loop ───
 
@@ -134,6 +185,7 @@ function ConnectGameScreen() {
       lastTickRef.current = currentTime;
 
       const result = tick(state, currentTime, delta);
+      for (const entryId of result.missed) storeTurnRef.current(entryId, false);
 
       if (result.gameOver) {
         state.phase = "done";
@@ -177,7 +229,7 @@ function ConnectGameScreen() {
       const record = accuracy !== null && {
         listId,
         gameType: "connect",
-        gameMode: state.mode,
+        gameMode: scoredMode(state.mode, state.timedDuration),
         speedPreset: state.speedPreset,
         score: state.score,
         matchesMade: state.matchesMade,
@@ -186,7 +238,8 @@ function ConnectGameScreen() {
         accuracy,
         durationMs: endTime - state.startedAt,
       };
-      await getHighScore(drizzleDb, listId, "connect", state.mode, state.speedPreset)
+      const mode = scoredMode(state.mode, state.timedDuration);
+      await getHighScore(drizzleDb, listId, "connect", mode, state.speedPreset)
         .then(setPrevBest)
         .catch((err) => console.warn("could not read the best score:", err));
       if (!record) return;
@@ -258,13 +311,13 @@ function ConnectGameScreen() {
     // against what actually resolved rather than what the list claimed.
     const entries = await getEntries(dictDb, entryIds);
     if (entries.length < MIN_WORDS) {
-      setNotice(`Only ${entries.length} of these words are in the dictionary on this device.`);
+      setNotice(describeKnown(entries.length));
       return;
     }
 
-    // Compute field dimensions (full screen minus header and safe area)
+    // Until the field is drawn: the full screen less header, HUD and safe area
     const fieldWidth = containerWidth;
-    const fieldHeight = screenHeight - insets.top - 52 - 60 - insets.bottom; // header + HUD + bottom
+    const fieldHeight = Math.max(1, screenHeight - insets.top - 52 - 60 - insets.bottom);
 
     const mode = gameMode as GameMode;
     const duration = timedDuration as TimedDuration;
@@ -299,6 +352,7 @@ function ConnectGameScreen() {
     state.bubbles = initialBubbles;
 
     gameRef.current = state;
+    sessionRef.current = beginGameSession();
     setGameState(state);
     setPhase("playing");
   }, [
@@ -331,11 +385,11 @@ function ConnectGameScreen() {
     else pause("player");
   }, [pause, resume]);
 
-  // ─── Manual exit via X button (zen/survival) ───
+  // ─── Manual exit via X button ───
 
   const handleClose = useCallback(async () => {
     const state = gameRef.current;
-    if (state && state.phase === "playing" && (state.mode === "zen" || state.mode === "survival")) {
+    if (state?.phase === "playing") {
       pause("exit");
       const shouldEnd = await confirm("End game?", `Your score is ${state.score.toLocaleString()}`);
       if (shouldEnd) {
@@ -494,7 +548,12 @@ function ConnectGameScreen() {
         {/* Playing */}
         {phase === "playing" && gameState && (
           <>
-            <PlayField state={gameState} now={now} onStateChange={handleStateChange} />
+            <PlayField
+              state={gameState}
+              now={now}
+              onStateChange={handleStateChange}
+              onMatch={handleMatch}
+            />
             {/* Pause overlay, also over the labels that float over the field */}
             {gameState.pausedFor.size > 0 && (
               <View

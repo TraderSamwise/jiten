@@ -13,7 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
@@ -33,6 +33,8 @@ import {
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
+import { SignInButton } from "@/components/SignInButton";
+import { useIsSignedOut } from "@/lib/auth";
 
 const NAME_TYPE_LABELS: Record<string, string> = {
   surname: "Surname",
@@ -332,6 +334,7 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
     wordIdx: 0,
@@ -339,8 +342,7 @@ export function DictionaryPopup({
     entryIdx: 0,
   });
   const [highlightedWordIdx, setHighlightedWordIdx] = useState(0);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
-  const bookmarkRef = useRef<View>(null);
+  const menuButton = useMenuButton();
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
   // Asked before the first tap, so that the popup does not grow once it is open.
@@ -819,7 +821,15 @@ export function DictionaryPopup({
             <Text className="text-sm text-muted-foreground">Explaining selected text...</Text>
           </View>
         )}
-        {explanation.status === "error" && (
+        {explanation.status === "error" && isSignedOut && (
+          <View className="mt-2 flex-row items-center gap-3">
+            <AnnouncedText className="flex-1 text-sm text-foreground">
+              Explanations are written by AI and need a free account.
+            </AnnouncedText>
+            <SignInButton />
+          </View>
+        )}
+        {explanation.status === "error" && !isSignedOut && (
           <AnnouncedText className="mt-2 text-sm text-muted-foreground">
             {explanation.message}
           </AnnouncedText>
@@ -980,15 +990,9 @@ export function DictionaryPopup({
           <View className="flex-row items-center gap-2">
             {!isNameResult && (
               <Pressable
-                ref={bookmarkRef}
-                onPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  quickBookmarkPress();
-                }}
-                onLongPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  handleLongPress();
-                }}
+                ref={menuButton.ref}
+                onPress={() => menuButton.measure(quickBookmarkPress)}
+                onLongPress={() => menuButton.measure(handleLongPress)}
                 accessibilityLabel="Bookmark"
                 selected={isBookmarked}
                 className="p-1"
@@ -1202,10 +1206,10 @@ export function DictionaryPopup({
           visible
           onClose={() => {
             dismissPopover();
-            setMenuButton(undefined);
+            menuButton.forget();
           }}
           entryId={currentEntry.id}
-          button={menuButton}
+          button={menuButton.button}
           onListToggled={onListToggled}
         />
       )}

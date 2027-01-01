@@ -257,9 +257,34 @@ function walkerSkipping(root: Node, tags: string[]): TreeWalker {
   });
 }
 
+let ruler: Range | undefined;
+
+/**
+ * Where a part of a text is laid out. By one range for all: a browser brings each one that was made
+ * up to date with every node that goes or comes, until it is collected. Of a long book there were
+ * tens of thousands, one for each text before the page, and a jump took a minute.
+ */
+export function boxOf(text: Node, start = 0, end = text.textContent!.length): DOMRect {
+  ruler ??= document.createRange();
+  // To the text at once. With an end still in the one before it, WebKit until June 2026 compares
+  // the two by going through all that come after them.
+  ruler.selectNodeContents(text);
+  ruler.setStart(text, start);
+  ruler.setEnd(text, end);
+  return ruler.getBoundingClientRect();
+}
+
 /** The text the reader sees: what is looked up, selected and highlighted. */
 export function textWalker(root: Node): TreeWalker {
   return walkerSkipping(root, NOT_TEXT);
+}
+
+/** How many characters of a part the reader sees. */
+export function shownLength(part: Node): number {
+  const walker = textWalker(part);
+  let length = 0;
+  while (walker.nextNode()) length += walker.currentNode.textContent!.length;
+  return length;
 }
 
 /**
@@ -316,6 +341,16 @@ export function placeToChar(place: number): { node: Node; offset: number } | nul
 
 function charBefore(end: { node: Node; offset: number } | null) {
   return end && { node: end.node, offset: end.offset - 1 };
+}
+
+/** The place of a character that is known by where it is in the text that shows. */
+export function placeOfChar(absOffset: number): number {
+  const at = absoluteToChar(absOffset);
+  const walker = placeWalker();
+  let place = state.sliceCharOffset;
+  while (at && walker.nextNode() && walker.currentNode !== at.node)
+    place += walker.currentNode.textContent!.length;
+  return place + (at?.offset ?? 0);
 }
 
 /** How many characters the page holds, counted as a place counts them. */

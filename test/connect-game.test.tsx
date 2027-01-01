@@ -4,6 +4,8 @@
 import React from "react";
 import { act, cleanup, screen } from "@testing-library/react";
 import { AppState } from "react-native";
+import { applyMatch } from "@/lib/connect-game/engine";
+import { evaluateSwipe } from "@/lib/connect-game/matcher";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDefaultStore } from "jotai";
 import {
@@ -15,14 +17,15 @@ import {
   settle,
   wait,
   useStudyClock,
+  type StudyBench,
 } from "./study-screen";
 import { connectBubbleKindsAtom, connectGameModeAtom } from "@/stores/settings";
 import type { GameState } from "@/lib/connect-game/types";
 
-const field = vi.hoisted(() => ({ state: null as GameState | null }));
+const field = vi.hoisted(() => ({ state: null as GameState | null, onMatch: (_id: number) => {} }));
 vi.mock("@/components/connect-game/PlayField", () => ({
-  PlayField: ({ state }: { state: GameState }) => {
-    field.state = state;
+  PlayField: ({ state, onMatch }: { state: GameState; onMatch: (id: number) => void }) => {
+    Object.assign(field, { state, onMatch });
     return <span>field</span>;
   },
 }));
@@ -118,6 +121,125 @@ it("keeps the player's pause when the app comes back, and lifts its own", async 
   expect(has("Paused")).toBe(false);
   expect(field.state!.pausedFor.size).toBe(0);
   expect(screen.queryByText("Pause")).not.toBeNull();
+});
+
+describe("what a game adds to the practice", () => {
+  /** A right swipe over the word that has been up the longest. */
+  async function match() {
+    const state = field.state!;
+    const { entryId } = state.bubbles.find((b) => !b.matched && !b.expired)!;
+    const swiped = evaluateSwipe(
+      state.bubbles.filter((b) => b.entryId === entryId),
+      state.combo,
+      Date.now(),
+    );
+    applyMatch(state, swiped.match!);
+    field.onMatch(entryId);
+    await settle();
+    return entryId;
+  }
+  const events = ({ db }: StudyBench) =>
+    db.getAllAsync<{ entry_id: number; correct: number; response_ms: number }>(
+      "SELECT entry_id, correct, response_ms FROM practice_events ORDER BY rowid",
+    );
+  const sessions = ({ db }: StudyBench) =>
+    db.getAllAsync<{ started_at: string; duration_ms: number }>(
+      `SELECT practice_mode, total_items, correct_count, started_at, duration_ms
+       FROM practice_sessions`,
+    );
+
+  async function begin(mode: "timed" | "survival" | "zen") {
+    getDefaultStore().set(connectGameModeAtom, mode);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const bench = await openBench({ mode: "srs", words: 12 });
+    await openScreen(ConnectGameScreen);
+    await press("Start");
+    return bench;
+  }
+
+  it.each(["timed", "zen"] as const)(
+    "is a right answer for a match and a wrong one for a word that runs out (%s)",
+    async (mode) => {
+      const bench = await begin(mode);
+      await wait(2000);
+      const matched = await match();
+      const left = [...field.state!.activeEntryIds];
+      while (field.state!.activeEntryIds.has(left[0])) await wait(500);
+      const rows = await events(bench);
+      expect(rows[0]).toMatchObject({ entry_id: matched, correct: 1 });
+      expect(rows.slice(1).map((row) => [row.entry_id, row.correct])).toEqual(
+        left.map((id) => [id, 0]),
+      );
+      // Those of the next wave are still up, and count as nothing.
+      expect(field.state!.activeEntryIds.size).toBeGreaterThan(0);
+      await press("X");
+      expect(has("Game ended") || has("Good session!")).toBe(true);
+      expect(await events(bench)).toHaveLength(rows.length);
+      expect(await sessions(bench)).toMatchObject([
+        { practice_mode: "connect_game", total_items: rows.length, correct_count: 1 },
+      ]);
+      const time = rows.reduce((sum, row) => sum + row.response_ms, 0);
+      expect(time).toBeLessThanOrEqual((await sessions(bench))[0].duration_ms);
+    },
+  );
+
+  it("has the word that took the last life", async () => {
+    const bench = await begin("survival");
+    await match();
+    while (!has("Game Over")) await wait(500);
+    expect((await events(bench)).map((row) => row.correct)).toEqual([1, 0, 0, 0]);
+    expect(await sessions(bench)).toMatchObject([{ total_items: 4, correct_count: 1 }]);
+  });
+
+  it("is nothing while nobody plays", async () => {
+    const bench = await begin("timed");
+    while (!has("Game Over")) await wait(5000);
+    expect(await events(bench)).toEqual([]);
+    expect(await sessions(bench)).toEqual([]);
+  });
+
+  it("stays when the page is left, without the pause, and ends when it ended", async () => {
+    const bench = await begin("timed");
+    await wait(3000);
+    await press("Pause");
+    await wait(60_000);
+    await press("Resume");
+    await match();
+    const leftAt = Date.now();
+    cleanup();
+    await settle();
+    const [session] = await sessions(bench);
+    expect(session).toMatchObject({ total_items: 1, correct_count: 1 });
+    expect(session.duration_ms).toBeLessThan(5000);
+    expect(Date.parse(session.started_at) + session.duration_ms).toBe(leftAt);
+    expect((await events(bench))[0].response_ms).toBeLessThan(5000);
+  });
+
+  it("takes no pause into the time of an answer, also of a swipe let go in it", async () => {
+    const bench = await begin("zen");
+    await wait(2000);
+    await press("Pause");
+    await wait(30_000);
+    await match();
+    await wait(30_000);
+    await press("Resume");
+    await wait(3000);
+    await match();
+    const [first, second] = (await events(bench)).map((row) => row.response_ms);
+    expect(first).toBeLessThan(3000);
+    expect(second).toBeGreaterThanOrEqual(3000);
+    expect(second).toBeLessThan(4000);
+  });
+
+  it("asks before it ends a timed game, and goes on if not", async () => {
+    const bench = await begin("timed");
+    await match();
+    vi.mocked(window.confirm).mockReturnValue(false);
+    await press("X");
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(has("field")).toBe(true);
+    expect(await sessions(bench)).toEqual([]);
+  });
 });
 
 describe("what the end says", () => {

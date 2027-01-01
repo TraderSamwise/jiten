@@ -219,7 +219,7 @@ test("a gaiji of two units is never cut in half", () => {
   expect(sliceContent(model, 2, 2, 0)).toMatchObject({ text: `${gaiji}い`, charOffset: 1 });
 });
 
-test.each(["plain", "aozora", "html"] as const)(
+test.each(["plain", "aozora"] as const)(
   "a kanji of two units is never cut in half, and still counts as two: %s",
   (format) => {
     const model = parseBookContent("あ𠮟るい", format);
@@ -355,6 +355,13 @@ describe("a place that an earlier version saved", () => {
     ["such a line, in a chapter", "syosetu", "《第一話》\n本文。"],
   ])("a book that was never opened starts at its start, before %s", (_name, source, text) => {
     expect(now(text, 0, 0, 0, source)).toBe(0);
+  });
+
+  test("in the middle of a line, in a text whose tags were taken for markup then", () => {
+    const text = "<ruby>犬<rt>いぬ</rt></ruby>が来た。<br />それから帰った。<br />猫";
+    const then = { charOffset: "犬が来た。それから".length, totalChars: visibleTextLength(text) };
+    const model = parseStoredBook("import", text);
+    expect(placeNow(model, "import", text, then, 5)).toBe(text.indexOf("帰"));
   });
 
   test("at a line of only a name in brackets, which the slice of then began with", () => {
@@ -524,5 +531,106 @@ describe("a part of a book", () => {
   test("ends anywhere in a paragraph without sentences", () => {
     const parts = partsOf("鳥".repeat(5000), "plain", 500);
     expect(parts.map((part) => part.length)).toEqual(Array(10).fill(500));
+  });
+});
+
+describe("markup is cut where the page shows nothing of it", () => {
+  const ruby = "<ruby><rb>犬</rb><rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
+  const cutsOf = (html: string) => {
+    const { lines } = parseBookContent(html, "html");
+    return lines.map(({ index }) => html.slice(index, index + 4));
+  };
+  /** All of a book, as the page gets it one piece after the other. */
+  function piecesOf(html: string, size: number) {
+    const model = parseBookContent(html, "html");
+    const pieces = [];
+    for (let at = 0; at < model.totalChars; at = pieces[pieces.length - 1].endChar) {
+      pieces.push(sliceContent(model, at, size));
+      expect(pieces[pieces.length - 1].charOffset).toBe(at);
+    }
+    return pieces;
+  }
+
+  test("at the start of a line, and the line before ends with something to see", () => {
+    expect(cutsOf("一行目<br />\n二行目<br />\n三行目")).toEqual(["\n二行目", "\n三行目"]);
+    // A page knows by the last character that shows that it has come to the end.
+    expect(cutsOf(`一<br />\n<br />\n二${ruby}<br />\n三`)).toEqual(["\n<br"]);
+    expect(cutsOf("一　<br />二&nbsp;<br />三")).toEqual([]);
+    // What has no place, such as a blank line, comes with the text after it.
+    expect(cutsOf("<h3>一</h3><br /><br />二")).toEqual(["<br "]);
+  });
+
+  test("and a character written as its number counts as it does on a page", () => {
+    const html = "<ruby>犬<rt>いぬ</rt></ruby>&#x20BB7;&#134071;&#60;&amp;<br />\n二";
+    const model = parseStoredBook("aozora", html);
+    expect(model.rawText).toBe("<ruby>犬<rt>いぬ</rt></ruby>𠮷𠮷&#60;&amp;<br />\n二");
+    expect(model.totalChars).toBe("犬𠮷𠮷<&\n二".length);
+    // Places were measured on the page before too, though the length was not.
+    const then = { charOffset: 8, totalChars: model.totalChars - 2 };
+    expect(placeNow(model, "aozora", html, then, 0)).toBe(8);
+  });
+
+  test.each([
+    '<b class="&#34; title=&#x22;犬">猫</b>',
+    '<b class="&#62;犬&#60;i">猫</b>',
+    "犬&#151;&#133;&#146;猫",
+    "&#0;&#xD842;&#x110000;猫",
+  ])("and any other number stays as it is written: %s", (written) => {
+    const html = `<ruby>犬<rt>いぬ</rt></ruby>${written}`;
+    expect(parseStoredBook("aozora", html).rawText).toBe(html);
+  });
+
+  test("whatever a badly written page leaves open or closes twice", () => {
+    expect(cutsOf("<p>一<br />\n二<p>三<br />\n四")).toEqual(["\n二<p", "\n四"]);
+    expect(piecesOf("<p>一<br />\n二<p>三<br />\n四", 4)[1].text).toBe("<p>\n四");
+    expect(cutsOf("一</h4>続く<br />二")).toEqual(["二"]);
+    expect(piecesOf("<div />一<br />二", 1)[1].text).toBe("<div />二");
+    // Nothing is behind it, so it is no piece.
+    expect(cutsOf("一<br />二<br /><br />")).toEqual(["二<br"]);
+  });
+
+  test("and never within a line, however long it is", () => {
+    const html = `${"長".repeat(3000)}<br />\n短い<br />\n${"長".repeat(3000)}`;
+    const model = parseBookContent(html, "html");
+    expect(sliceContent(model, 1500, 10)).toMatchObject({ charOffset: 0, endChar: 3000 });
+    expect(sliceContent(model, 3001, 10)).toMatchObject({ charOffset: 3000, endChar: 6004 });
+  });
+
+  test("a block goes on in the next piece, without the indent of its first line", () => {
+    const block = '<div class="burasage" style="margin-inline-start: 1em; text-indent: -1em">';
+    const [first, second] = piecesOf(`${block}一<br />\n<b>二<br />\n三</b></div>四`, 1);
+    expect(first.text).toBe(`${block}一<br /></div>`);
+    const goesOn = '<div class="burasage" style="margin-inline-start: 1em; ">';
+    expect(second.text).toBe(`${goesOn}\n<b>二<br /></b></div>`);
+  });
+
+  test.each([
+    ["a frame", '<div class="keigakomi" style="border: 1px">', "</div>"],
+    ["a table", "<table><tr><td>", "</td></tr></table>"],
+    ["a list", "<ul><li>", "</li></ul>"],
+  ])("%s stays in one piece", (_, start, end) => {
+    const html = `一<br />\n${start}二<br />\n三<br />\n四${end}五<br />\n六`;
+    const [, { text }] = piecesOf(html, 1);
+    expect(text).toContain(`${start}二<br />\n三<br />\n四${end}`);
+  });
+
+  test("the pieces together are the book, and count as it does", () => {
+    const html = Array.from({ length: 60 }, (_, i) =>
+      [
+        `　${"あ".repeat(i % 7)}${ruby}が&amp;来た。<br />\n`,
+        `<div class="jisage_3">${ruby}<br />\n二行目${i}<br />\n</div>`,
+        `<h3 class="o-midashi">第${i}章</h3><br />\n`,
+        `<br />\n${ruby}<br />\n`,
+      ].at(i % 4),
+    ).join("");
+    const model = parseBookContent(html, "html");
+    for (const size of [1, 7, 50]) {
+      const pieces = piecesOf(html, size);
+      for (const { text, charOffset, endChar } of pieces)
+        expect(visibleTextLength(text)).toBe(endChar - charOffset);
+      const withoutBlocks = (text: string) => text.replace(/<\/?div[^>]*>/g, "");
+      expect(withoutBlocks(pieces.map(({ text }) => text).join(""))).toBe(withoutBlocks(html));
+      expect(pieces[pieces.length - 1].endChar).toBe(model.totalChars);
+    }
   });
 });

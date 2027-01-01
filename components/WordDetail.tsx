@@ -12,7 +12,7 @@ import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,9 +37,11 @@ import { useBookmarkStore } from "@/stores/bookmarks";
 import { useQuickBookmark } from "@/hooks/useQuickBookmark";
 import type { DictEntry } from "@/db/types";
 import { decomposeWord, type LookupResult } from "@tradersamwise/jiten-reader-react-native";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useIsSignedOut } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { requestWordExampleSentences, type WordExampleSentences } from "@/lib/word-examples";
+import { useSidePadding } from "@/lib/use-container-width";
+import { SignInButton } from "@/components/SignInButton";
 
 const NOT_YET_DOWNLOADED = "This entry will be available after the full dictionary downloads.";
 const NOT_IN_DICTIONARY = "This entry is not in the dictionary.";
@@ -56,6 +58,7 @@ interface WordDetailProps {
 }
 
 export function WordDetail({ entryId }: WordDetailProps) {
+  const side = useSidePadding("list");
   const { dictDb, extendedDb, isReady } = useDatabase();
   const { getToken } = useAuth();
   const navigation = useNavigation();
@@ -66,21 +69,14 @@ export function WordDetail({ entryId }: WordDetailProps) {
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entryId}`));
   const { handlePress, handleLongPress, popoverVisible, dismissPopover, onListToggled } =
     useQuickBookmark(entryId, isBookmarked);
-  const bookmarkRef = useRef<View>(null);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
+  const menuButton = useMenuButton();
   const [wordParts, setWordParts] = useState<LookupResult[]>([]);
   const [counters, setCounters] = useState<CounterOfWord[]>([]);
   const [examples, setExamples] = useState<WordExampleSentences | null>(null);
   const [examplesLoading, setExamplesLoading] = useState(false);
   const [examplesError, setExamplesError] = useState<string | null>(null);
   const examplesRequest = useRef(0);
-
-  function measureAndRun(callback: () => void) {
-    measureMenuButton(bookmarkRef.current, (button) => {
-      setMenuButton(button);
-      callback();
-    });
-  }
+  const needsAccount = useIsSignedOut() && !examples;
 
   useEffect(() => {
     if (!dictDb || !isReady) return;
@@ -204,13 +200,16 @@ export function WordDetail({ entryId }: WordDetailProps) {
   }
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      className="flex-1 bg-background"
+      contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: side }}
+    >
       <View className="flex-row justify-end items-center gap-2 mb-1">
         <PlayAudioButton entryId={entryId} size={22} />
         <Pressable
-          ref={bookmarkRef}
-          onPress={() => measureAndRun(handlePress)}
-          onLongPress={() => measureAndRun(handleLongPress)}
+          ref={menuButton.ref}
+          onPress={() => menuButton.measure(handlePress)}
+          onLongPress={() => menuButton.measure(handleLongPress)}
           accessibilityLabel="Bookmark"
           selected={isBookmarked}
           className="p-1"
@@ -326,15 +325,21 @@ export function WordDetail({ entryId }: WordDetailProps) {
         <View className="flex-row items-center justify-between gap-3 mb-2">
           <View className="flex-1">
             <Text className="text-sm font-semibold text-foreground">Example Sentences</Text>
-            <Text className="text-xs text-muted-foreground">Generated with AI</Text>
+            <Text className="text-xs text-muted-foreground">
+              {needsAccount ? "Generated with AI. Needs a free account." : "Generated with AI"}
+            </Text>
           </View>
-          <Button
-            variant={examples ? "outline" : "default"}
-            size="sm"
-            label={examplesLoading ? "Generating..." : examples ? "Regenerate" : "Generate"}
-            disabled={examplesLoading}
-            onPress={handleGenerateExamples}
-          />
+          {needsAccount ? (
+            <SignInButton />
+          ) : (
+            <Button
+              variant={examples ? "outline" : "default"}
+              size="sm"
+              label={examplesLoading ? "Generating..." : examples ? "Regenerate" : "Generate"}
+              disabled={examplesLoading}
+              onPress={handleGenerateExamples}
+            />
+          )}
         </View>
         {examplesLoading && (
           <View className="flex-row items-center gap-2 py-2">
@@ -342,7 +347,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
             <Text className="text-sm text-muted-foreground">Generating examples...</Text>
           </View>
         )}
-        {examplesError && (
+        {examplesError && !needsAccount && (
           <AnnouncedText className="text-sm text-destructive py-2">{examplesError}</AnnouncedText>
         )}
         {examples?.examples.map((example, i) => (
@@ -497,10 +502,10 @@ export function WordDetail({ entryId }: WordDetailProps) {
         visible={popoverVisible}
         onClose={() => {
           dismissPopover();
-          setMenuButton(undefined);
+          menuButton.forget();
         }}
         entryId={entryId}
-        button={menuButton}
+        button={menuButton.button}
         onListToggled={onListToggled}
       />
     </ScrollView>

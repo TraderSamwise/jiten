@@ -3,10 +3,11 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import Database from "better-sqlite3";
 import type { DocumentPickerAsset } from "expo-document-picker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WrappedUserDb } from "@/db/user-db";
-import { createTestDb, withStatements } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { makeBackupFile } from "./backup-file";
 import { fileOfText, openBackup, UnreadableBackupError } from "./backup-reader";
 import { importBackup } from "./data-backup";
@@ -231,7 +232,7 @@ describe("a backup file", () => {
     const ids: string[] = [];
     for await (const rows of historyOf("practice_events")) ids.push(...rows.map((row) => row.id));
     expect(ids).toEqual(all.map(({ id }) => id));
-    expect(largest).toBe(5000);
+    expect(largest).toBe(5001); // With the row that tells the end.
     db.close();
   });
 
@@ -257,40 +258,34 @@ describe("a backup file", () => {
   });
 });
 
-/** What SQLite does where rows of a table are lost that an index still names. */
-it.each(["practice_events", "review_logs", "lists"])(
-  "holds the rows of a damaged table that follow a part without any (%s)",
-  async (table) => {
-    const db = createTestDb();
-    await importBackup(db, fixture("december-2026-indented"));
-    const rows = await db.getAllAsync<{ place: number }>(
-      `SELECT rowid AS place FROM ${table} ORDER BY rowid`,
-    );
-    expect(rows.length).toBeGreaterThan(1);
-    const middle = rows[Math.floor((rows.length - 1) / 2)].place;
-    const damaged = withStatements(db, (own) => ({
-      getAllAsync: async (sql, params) => {
-        if (!sql.includes(`FROM ${table}`) || sql.includes("SELECT rowid AS place FROM"))
-          return own.getAllAsync<any>(sql, params);
-        const [from, to] = (params ?? []) as number[];
-        if (!sql.includes("BETWEEN") || (from <= middle && to > middle))
-          throw new Error("database disk image is malformed");
-        return to <= middle ? [] : own.getAllAsync<any>(sql, params);
-      },
-    }));
-    const downloads = browser();
-    const made = await makeBackupFile(damaged);
-    expect(made.failed).toEqual([`some ${table}`]);
-    await made.share();
-    const fresh = createTestDb();
-    await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
-    const all = `SELECT * FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE rowid > ?) ORDER BY id`;
-    const kept = await db.getAllAsync<{ id: string }>(all, [middle]);
-    expect(kept.length).toBeGreaterThan(0);
-    expect(await fresh.getAllAsync(`SELECT * FROM ${table} ORDER BY id`)).toEqual(kept);
-    for (const one of [db, fresh]) one.close();
-  },
-);
+it("has the names of the columns also if the first pages of a table are damaged", async () => {
+  const db = createMigratedDb();
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+    INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+      SELECT 'e' || i, i, 'flashcard', 1, '2026-12-30' FROM n`);
+  const pages = db
+    .prepare(
+      "SELECT pageno FROM dbstat WHERE name = 'practice_events' AND pagetype = 'leaf' ORDER BY path",
+    )
+    .pluck()
+    .all() as number[];
+  const file = db.serialize();
+  db.close();
+  for (const page of pages.slice(0, 2)) file.fill(0xa5, (page - 1) * 4096, page * 4096);
+  const [damaged, fresh] = [createTestDb(new Database(file)), createTestDb()];
+  const downloads = browser();
+  const made = await makeBackupFile(damaged);
+  expect(made.failed).toEqual(["some practice_events"]);
+  const [{ rows }] = made.unread;
+  await made.share();
+  await importBackup(fresh, fileOfText(await downloads[0].blob.text()));
+  const kept = await fresh.getAllAsync<{ id: string; entry_id: number }>(
+    "SELECT id, entry_id FROM practice_events ORDER BY entry_id",
+  );
+  expect(kept).toHaveLength(2000 - rows!);
+  expect(kept.at(-1)).toEqual({ id: "e2000", entry_id: 2000 });
+  for (const one of [damaged, fresh]) one.close();
+});
 
 it("gives a book with an empty text back as it was", async () => {
   const [db, fresh] = [createTestDb(), createTestDb()];
@@ -407,6 +402,19 @@ describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) =>
   });
 });
 
+it("says of a backup that is all there already that nothing was added", async () => {
+  const db = createTestDb();
+  const text = fixture("january-2027-compact");
+  const { tables } = JSON.parse(text);
+  const rows = Object.values<unknown[]>(tables).reduce((sum, table) => sum + table.length, 0);
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: rows, keptRows: 0 });
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: 0, keptRows: rows });
+  await db.runAsync("DELETE FROM practice_events WHERE id IN ('event-1', 'event-4')");
+  await db.runAsync("DELETE FROM game_scores");
+  expect(await importBackup(db, text)).toMatchObject({ totalRows: 3, keptRows: rows - 3 });
+  db.close();
+});
+
 it("takes a row once that the history of a damaged device has twice, far from each other", async () => {
   const db = createTestDb();
   const { tables } = JSON.parse(fixture("january-2027-compact"));
@@ -423,7 +431,8 @@ it("takes a row once that the history of a damaged device has twice, far from ea
     for await (const rows of historyOf(table)) batches += rows.length > 0 ? 1 : 0;
     expect(batches).toBeGreaterThan(1);
   }
-  expect(await importBackup(db, text)).toMatchObject({ failed: [], refusedRows: 0 });
+  const counts = { failed: [], refusedRows: 0, keptRows: 2 };
+  expect(await importBackup(db, text)).toMatchObject(counts);
   for (const [table, row] of Object.entries({ review_logs: log, practice_events: event })) {
     const columns = Object.keys(row);
     expect(await db.getAllAsync(`SELECT ${columns} FROM ${table} WHERE id = ?`, [row.id])).toEqual([

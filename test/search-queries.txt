@@ -1,0 +1,682 @@
+// Queries as learners type them, and the words that are right for each: query|word word.
+// A part begins with #. Read by yarn sweep:search.
+# verbs
+have|持つ 有る ある 居る
+do|する 為る やる
+go|行く
+get|得る 貰う 手に入れる 取る
+come|来る
+take|取る 持って行く 連れて行く
+know|知る 分かる 知っている
+make|作る
+see|見る 会う
+want|欲しい たい 望む 欲する
+think|思う 考える
+put|置く 入れる
+help|助ける 手伝う 助け 手伝い
+say|言う
+look|見る 見える
+tell|言う 話す 教える 伝える 告げる
+give|上げる あげる 呉れる くれる 与える
+keep|保つ 守る 続ける 取っておく 飼う
+read|読む
+use|使う 用いる 利用
+live|住む 生きる 暮らす 生活
+speak|話す
+let|させる せる 許す
+play|遊ぶ 弾く する 遊び
+leave|出る 去る 残す 離れる 出発 置いて行く
+call|呼ぶ 電話 電話をかける 電話する
+feel|感じる 覚える
+need|必要 要る 必要とする
+find|見つける 見つかる 探し出す 見付ける
+study|勉強 勉強する 学ぶ
+love|愛 愛する 恋 好き
+walk|歩く 散歩
+happen|起こる 起きる 生じる
+buy|買う
+watch|見る 時計 腕時計 見守る 観る
+try|試す やってみる 試みる 努める 試し
+meet|会う 出会う
+hear|聞く 聞こえる
+run|走る
+eat|食べる
+stay|泊まる 留まる 滞在 居る 残る
+turn|曲がる 回る 回す 曲げる 番
+talk|話す 話 喋る
+open|開ける 開く
+stop|止まる 止める 辞める 停止
+begin|始まる 始める
+believe|信じる
+hope|希望 望む 願う 望み
+write|書く
+ask|聞く 尋ねる 頼む 訊く 質問 問う
+become|成る なる
+start|始まる 始める 開始 スタート 出発
+fall|落ちる 秋 転ぶ 倒れる
+pay|払う 支払う
+change|変わる 変える 変化 替える 両替
+cut|切る 切れる
+understand|分かる 理解 わかる
+drink|飲む 飲み物
+remember|覚える 思い出す 覚えている
+sleep|寝る 眠る 眠り 睡眠
+wait|待つ
+learn|習う 学ぶ 覚える
+die|死ぬ 亡くなる
+swim|泳ぐ
+carry|運ぶ 持つ
+visit|訪ねる 訪問 訪れる 見舞う
+bring|持ってくる 連れてくる もたらす 持って来る 連れて来る
+stand|立つ
+forget|忘れる
+drive|運転 運転する ドライブ
+send|送る
+win|勝つ 勝利
+lose|負ける 失う 無くす 失くす なくす
+sit|座る
+build|建てる 築く
+break|壊す 壊れる 割る 割れる 折る 破る 休み 折れる
+wear|着る 履く 被る 穿く 着用
+teach|教える
+sing|歌う
+close|閉める 閉じる 近い 閉まる
+# nouns
+time|時間 時 とき 時刻
+man|男 男の人 男性 人
+people|人々 人 人たち 国民
+work|仕事 働く 労働
+day|日 一日 昼 日中
+money|お金 金
+school|学校
+way|方法 道 仕方 やり方
+home|家 自宅 うち ホーム
+book|本
+father|父 お父さん 父親
+house|家
+car|車 自動車
+room|部屋
+mother|母 お母さん 母親
+life|人生 生活 命 生命
+year|年 年間
+children|子供 子供たち 子ども 子どもたち
+night|夜 晩
+boy|男の子 少年
+teacher|先生 教師
+train|電車 列車 汽車
+job|仕事
+morning|朝 午前
+party|パーティー 政党 党
+water|水
+week|週 週間 一週間
+rain|雨
+world|世界 世の中
+dog|犬
+problem|問題
+mind|心 精神 気
+accident|事故
+station|駅
+girl|女の子 少女
+bus|バス
+news|ニュース 便り 知らせ
+letter|手紙 文字
+student|学生 生徒
+child|子供 子ども 子
+country|国
+company|会社
+business|仕事 商売 ビジネス 事業
+door|ドア 戸 扉
+name|名前 名
+place|場所 所 ところ
+thing|物 事 もの こと
+hand|手
+brother|兄弟 弟 兄 お兄さん
+doctor|医者 医師 お医者さん 先生 博士
+family|家族
+story|話 物語 お話 ストーリー
+friend|友達 友人 友だち
+city|都市 市 町 街 都会
+town|町 街
+weather|天気 天候
+person|人 者
+food|食べ物 食品 食料 食物
+game|ゲーム 試合 遊び
+word|言葉 単語 語
+sister|姉妹 妹 姉 お姉さん
+class|クラス 授業 学級 組
+bed|ベッド 寝床
+face|顔
+music|音楽
+month|月 ヶ月 か月 月間
+answer|答え 答える 返事 回答
+river|川 河
+question|質問 問題 疑問
+street|通り 道 街路
+fire|火 火事
+police|警察 警官
+air|空気 空中
+eye|目
+wife|妻 奥さん 家内
+war|戦争
+light|光 軽い 明かり 電気 ライト
+summer|夏
+coffee|コーヒー
+age|年齢 年 歳 時代
+sun|太陽 日
+number|数 番号 数字
+table|テーブル 机 食卓 表
+heart|心 心臓 ハート
+park|公園
+hour|時間
+road|道 道路
+paper|紙
+window|窓
+tree|木
+mistake|間違い 誤り 間違える ミス
+cat|猫
+husband|夫 主人 ご主人
+# adjectives
+good|良い よい いい 善い
+new|新しい
+long|長い
+old|古い 年取った 老いた 年老いた
+little|小さい 少し 小さな
+hard|難しい 硬い 固い 堅い 一生懸命
+great|偉大 素晴らしい 大きい すごい 偉い
+late|遅い 遅く 遅れる
+young|若い
+cold|寒い 冷たい 風邪
+bad|悪い
+beautiful|美しい 綺麗
+happy|嬉しい 幸せ 幸福 楽しい
+high|高い
+difficult|難しい 困難
+early|早い 早く
+big|大きい 大きな
+same|同じ
+wrong|間違った 悪い 間違い 違う 間違っている
+small|小さい 小さな
+busy|忙しい
+easy|易しい 簡単 容易 やさしい 楽
+tired|疲れる 疲れた
+important|大切 重要 大事
+poor|貧しい 貧乏 下手
+nice|良い いい 素敵 すてき 素晴らしい 親切
+free|自由 無料 暇 ただ
+short|短い 低い
+full|一杯 いっぱい 満ちた 満員
+sorry|ごめんなさい すみません 済みません ごめん 申し訳ない
+afraid|怖い 恐れる 恐い
+fast|速い 早い
+hot|暑い 熱い 辛い
+angry|怒る 怒った 怒り 腹が立つ
+fine|元気 良い いい 立派 晴れ
+white|白い 白
+sick|病気 病気の
+red|赤い 赤
+rich|金持ち お金持ち 豊か
+heavy|重い
+dark|暗い
+strong|強い
+interesting|面白い おもしろい 興味深い
+famous|有名
+different|違う 異なる 別 違った
+strange|変 不思議 奇妙 おかしい
+careful|注意深い 気をつける 慎重
+clear|明らか 澄んだ はっきり 明確 晴れ 明白 晴れる
+tall|高い 背が高い
+expensive|高い 高価
+quiet|静か
+necessary|必要
+clean|綺麗 清潔 きれい 掃除
+black|黒い 黒
+warm|暖かい 温かい あたたかい
+cheap|安い
+# English, inflected verb
+ate|食べる
+eaten|食べる
+eating|食べる 食事
+running|走る ランニング
+ran|走る
+bought|買う
+went|行く
+gone|行く
+going|行く
+slept|寝る 眠る
+sleeping|寝る 眠る 睡眠
+drank|飲む
+drinking|飲む 飲酒
+written|書く 書いた
+wrote|書く
+swimming|水泳 泳ぐ 泳ぎ
+cooking|料理
+studying|勉強 勉強する
+studied|勉強 勉強する 学ぶ
+waiting|待つ 待ち
+broken|壊れる 壊れた 割れる 折れる 割れた
+stolen|盗む 盗まれる
+forgotten|忘れる
+forgot|忘れる
+taught|教える
+caught|捕まえる 捕まる 取る
+flew|飛ぶ
+sang|歌う
+sat|座る
+stood|立つ
+saw|見る のこぎり 鋸
+seen|見る
+told|言う 話す 教える 伝える
+said|言う
+took|取る 持って行く
+taken|取る
+knew|知る 知っている
+met|会う
+lost|負ける 失う なくす 無くす 迷う 迷子
+won|勝つ
+sold|売る 売れる
+sent|送る
+built|建てる 建つ
+paid|払う 支払う
+felt|感じる
+left|左 出る 残る 去る
+kept|保つ 守る
+began|始まる 始める
+stopped|止まる 止める
+cried|泣く
+tried|試す
+looked|見る
+called|呼ぶ
+washed|洗う
+opened|開ける 開く
+died|死ぬ 亡くなる
+changed|変わる 変える
+working|働く 仕事
+playing|遊ぶ
+reading|読む 読書
+talking|話す
+thinking|思う 考える
+# English, plural or compared
+cats|猫
+dogs|犬
+books|本
+friends|友達 友人 友人たち
+countries|国 国々
+knives|ナイフ 包丁
+leaves|葉 葉っぱ
+feet|足
+teeth|歯
+men|男 男性 男の人 男たち
+women|女 女性 女の人
+people|人々 人 人たち
+flowers|花
+birds|鳥
+eyes|目
+shoes|靴
+parents|両親 親
+students|学生 生徒 学生たち
+babies|赤ちゃん 赤ん坊
+cities|都市 市 町
+questions|質問
+words|言葉 単語
+eggs|卵 玉子
+bigger|大きい もっと大きい
+biggest|大きい 最大 一番大きい
+faster|速い 早い もっと速く
+easier|易しい 簡単
+worst|最悪 最低 悪い
+best|最高 最善 最良 一番 ベスト 一番いい
+better|良い よい いい より良い もっと良い
+cheaper|安い
+older|年上 古い
+# English, more than one word
+take off|脱ぐ 離陸 外す
+to take off (clothes)|脱ぐ
+take off clothes|脱ぐ
+post office|郵便局
+how much|いくら 幾ら どれくらい どのくらい どれぐらい
+how many|いくつ 幾つ 何人 何個
+good morning|おはよう お早う おはようございます お早うございます
+good night|お休みなさい おやすみなさい お休み おやすみ
+thank you|有り難う ありがとう 有り難うございます ありがとうございます どうもありがとう
+excuse me|済みません すみません 失礼 失礼します ごめんなさい
+next week|来週
+last year|去年 昨年
+right now|今すぐ 今 たった今 直ちに 只今
+every day|毎日
+give up|諦める あきらめる やめる 止める
+wake up|起きる 目が覚める 目を覚ます
+get up|起きる 起き上がる
+look for|探す 捜す
+wait for|待つ
+turn on|つける 点ける 付ける
+turn off|消す
+put on|着る 履く かぶる 被る 付ける
+get on|乗る
+get off|降りる 下りる
+train station|駅
+high school|高校 高等学校
+high school student|高校生
+older brother|兄 お兄さん
+younger sister|妹
+living room|居間 リビング リビングルーム
+ice cream|アイスクリーム アイス
+traffic light|信号 信号機
+vending machine|自動販売機 自販機
+of course|勿論 もちろん
+i love you|愛してる 愛しています 大好き 愛する 好き 好きです 愛している
+what time|何時
+long time ago|昔 ずっと前 大昔 とっくに 昔々 昔昔 むかしむかし
+as soon as possible|できるだけ早く なるべく早く 早急に 早急 至急 出来るだけ早く 一刻も早く
+part time job|アルバイト バイト パート
+part-time job|アルバイト バイト パート
+fall in love|恋に落ちる 惚れる 恋する 恋をする
+go home|帰る 帰宅 帰宅する
+be late|遅れる 遅刻 遅刻する
+be careful|気をつける 注意する 注意 気を付ける
+i don't know|知らない 分からない さあ 知りません 分かりません
+a little|少し ちょっと 一寸
+a lot|たくさん 沢山 いっぱい 一杯 大いに とても
+no problem|問題ない 大丈夫 問題無い 平気 問題なし
+don't worry|心配しないで 大丈夫 心配いらない 心配無用 心配ない ドンマイ
+bus stop|バス停 停留所
+get married|結婚 結婚する
+make a mistake|間違える 間違う 誤る
+catch a cold|風邪を引く 風邪をひく
+take a shower|シャワーを浴びる
+take a bath|お風呂に入る 風呂に入る 入浴 入浴する
+take a picture|写真を撮る 撮る 写す
+brush teeth|歯を磨く 歯磨き
+cell phone|携帯電話 携帯 ケータイ 携帯電
+credit card|クレジットカード
+day after tomorrow|明後日
+day before yesterday|一昨日
+this morning|今朝
+not yet|まだ 未だ
+see you later|またね また後で じゃあね では、また またあとで
+nice to meet you|初めまして はじめまして 始めまして どうぞよろしく
+happy birthday|お誕生日おめでとう 誕生日おめでとう お誕生日おめでとうございます
+merry christmas|メリークリスマス
+good luck|頑張って 頑張れ 幸運 幸運を祈る 頑張る ご武運を
+how are you|お元気ですか 元気ですか 元気 如何ですか ご機嫌いかが ご機嫌いかがですか
+washing machine|洗濯機
+department store|デパート 百貨店
+grocery store|食料品店 スーパー 食料雑貨店
+light bulb|電球
+go to bed|寝る 床につく 床に就く
+get angry|怒る 腹が立つ
+on time|時間通り 時間どおり 時間通りに 定刻
+in front of|前 目の前
+next to|隣 横 そば
+because of|為 お陰で せいで ので
+all day|一日中
+too much|過ぎる 余りに あまりに 過ぎ 余計
+look forward to|楽しみにする 楽しみ 楽しみに
+hurry up|急ぐ 急いで 早く
+I want to go|行く 行きたい
+where is the bathroom|お手洗い トイレ
+# English, other spelling or a contraction
+colour|色
+favourite|お気に入り 好き 大好き 大好物 お好み
+grey|灰色 グレー
+centre|中心 真ん中 センター 中央
+aeroplane|飛行機
+theatre|劇場
+lorry|トラック
+don't|な するな
+can't|できない 出来ない
+# romaji, as the dictionary has it
+taberu|食べる
+toukyou|東京
+shinbun|新聞
+konnichiwa|今日は こんにちは
+arigatou|有り難う ありがとう
+ohayou|お早う おはよう
+sayounara|さようなら 左様なら
+sensei|先生
+gakusei|学生
+daijoubu|大丈夫
+kawaii|可愛い かわいい
+kowai|怖い
+ookii|大きい
+chiisai|小さい
+gakkou|学校
+kyou|今日
+densha|電車
+jitensha|自転車
+eki|駅
+hon|本
+neko|猫
+inu|犬
+mizu|水
+benkyou|勉強
+nihongo|日本語
+watashi|私
+anata|貴方 あなた 貴方
+itadakimasu|頂きます いただきます 戴きます
+tadaima|只今 ただいま
+okaeri|お帰り おかえり お帰りなさい
+oishii|美味しい おいしい
+muzukashii|難しい
+atarashii|新しい
+furui|古い
+senpai|先輩
+tenpura|天ぷら
+shinjuku|新宿
+sushi|寿司 鮨
+otousan|お父さん
+okaasan|お母さん
+oniisan|お兄さん
+byouin|病院
+biyouin|美容院
+hito|人
+hidari|左
+honya|本屋
+kin'en|禁煙
+zannen|残念
+tsuzuku|続く
+fuyu|冬
+shashin|写真
+jisho|辞書
+sumimasen|済みません すみません
+sugoi|凄い すごい
+nani|何
+doko|何処 どこ
+ikura|幾ら いくら
+daisuki|大好き
+baka|馬鹿 バカ
+nihon|日本
+# romaji, as learners also write it
+tokyo|東京
+shimbun|新聞
+kon'nichiwa|今日は こんにちは
+konnichiha|今日は こんにちは
+onna no ko|女の子
+otoko no ko|男の子
+arigato|有り難う ありがとう
+arigatō|有り難う ありがとう
+sayonara|さようなら さよなら 左様なら
+daijobu|大丈夫
+okii|大きい
+ōkii|大きい
+gakko|学校
+gakkō|学校
+kyo|今日
+benkyo|勉強
+benkyō|勉強
+osaka|大阪
+oosaka|大阪
+kyoto|京都
+kyouto|京都
+kyōto|京都
+otosan|お父さん
+okasan|お母さん
+onisan|お兄さん
+sempai|先輩
+tempura|天ぷら
+byoin|病院
+hon'ya|本屋
+kinen|禁煙 記念
+tuzuku|続く
+huyu|冬
+syasin|写真
+zisyo|辞書
+oishi|美味しい
+gomen nasai|御免なさい ごめんなさい
+gomennasai|御免なさい ごめんなさい
+ohayou gozaimasu|お早うございます おはようございます
+chotto matte|ちょっと待って 一寸待って ちょっと待ってください ちょっと 一寸 待つ
+moshi moshi|もしもし
+mou ichido|もう一度
+ki o tsukete|気をつけて 気を付けて 気をつける 気を付ける
+ki wo tsukete|気をつけて 気を付けて 気をつける 気を付ける
+yoroshiku onegaishimasu|宜しくお願いします よろしくお願いします
+benkyou suru|勉強する 勉強
+nihon go|日本語
+Taberu|食べる
+TABERU|食べる
+watashi wa|私 私は
+# romaji, inflected
+tabemasu|食べる
+tabemashita|食べる
+tabetai|食べる 食べたい
+tabenai|食べる
+tabete|食べる
+nomimasu|飲む
+ikimasu|行く
+ikitai|行く 行きたい
+wakarimasen|分かる 分かりません
+wakaranai|分かる 分からない
+shitteimasu|知る 知っている
+shirimasen|知る 知りません
+kaimashita|買う
+mimasu|見る
+kikimashita|聞く
+matte|待つ
+ikimashou|行く
+nonde|飲む
+yonda|読む 呼ぶ
+kaita|書く
+hanashimasu|話す
+oishikatta|美味しい
+takakunai|高い
+samukatta|寒い
+dekimasen|出来る できる 出来ません
+arimasen|有る ある
+suki desu|好き 好きです
+# inflected, as it is pasted
+食べられなかった|食べる 食べられる
+食べさせられた|食べる 食べさせる
+行かなければ|行く 行かなければならない
+行きたくなかった|行く
+読んでいた|読む
+来なかった|来る
+できなかった|出来る
+書いてしまった|書く
+美しくない|美しい
+高かった|高い
+見せてくれた|見せる
+飲みすぎた|飲み過ぎる 飲みすぎる 飲む
+走っている|走る
+泳げる|泳ぐ 泳げる
+話しました|話す
+買ってきた|買う 買ってくる 買って来る
+食べてみたい|食べる
+待ってください|待つ
+寒くなる|寒い
+分かりません|分かる 分かりません
+言われた|言う
+忘れちゃった|忘れる
+食べちゃった|食べる
+行こう|行く
+知らなかった|知る
+読めない|読む 読める
+思い出せない|思い出す
+助けてくれて|助ける
+持っていません|持つ
+帰らなきゃ|帰る
+# a word with what follows it
+勉強しています|勉強 勉強する
+勉強した|勉強 勉強する
+静かだった|静か
+元気じゃない|元気
+学生です|学生
+好きだった|好き
+本を|本
+猫が|猫
+東京に|東京
+日本では|日本
+友達と|友達
+# a sentence
+私は毎日日本語を勉強します。|私 毎日 日本語 勉強
+今日は天気がいいですね。|今日 天気 いい
+昨日、友達と映画を見に行きました。|昨日 友達 映画 見る
+すみません、トイレはどこですか？|済みません トイレ
+明日は雨が降るかもしれない。|明日 雨 降る かも知れない
+この本は面白かったです。|此の この 本 面白い
+# full width, half width and signs
+ｔａｂｅｒｕ|食べる
+ｅａｔ|食べる
+ＣＤ|ＣＤ
+CD|ＣＤ
+ﾃﾚﾋﾞ|テレビ
+食べる。|食べる
+「食べる」|食べる
+食べる（たべる）|食べる
+食べる 飲む|食べる 飲む
+ 食べる |食べる
+食 べ る|食べる
+Tシャツ|Ｔシャツ
+# katakana for a word in hiragana or kanji
+タベル|食べる
+ネコ|猫
+イヌ|犬
+アリガトウ|有り難う ありがとう
+スゴイ|凄い すごい
+ダメ|駄目
+カワイイ|可愛い
+キレイ|綺麗
+オイシイ|美味しい
+メガネ|眼鏡
+ケガ|怪我
+ムリ|無理
+クルマ|車
+ヒト|人
+ワタシ|私
+カギ|鍵
+ゴミ|ごみ
+イス|椅子
+# a slip, Japanese
+tabreu|食べる
+taberru|食べる
+shinbum|新聞
+gakou|学校
+kyouto|京都
+おねいさん|お姉さん
+がこう|学校
+ありがと|有り難う ありがとう
+こんにちわ|今日は こんにちは
+おはよ|お早う おはよう
+とけえ|時計
+せんせえ|先生
+びよういん|美容院
+きょおと|京都
+たべつ|食べる
+ぎゅにゅう|牛乳
+コンピュター|コンピューター コンピュータ
+レスラン|レストラン
+# a slip, English
+beautifull|美しい 綺麗
+beatiful|美しい 綺麗
+tommorow|明日
+tomorow|明日
+definately|絶対 確かに 絶対に 必ず
+recieve|受け取る 貰う
+restarant|レストラン
+begining|始まり 始め 初め
+freind|友達 友人
+wierd|変 奇妙 不気味
+becuase|ので から 何故なら
+libary|図書館
+umbrela|傘
+vegatable|野菜
+breakfst|朝ご飯 朝食

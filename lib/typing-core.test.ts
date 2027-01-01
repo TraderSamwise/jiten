@@ -316,3 +316,9 @@ describe("a twin that ends in a last n", () => {
     expect(evaluateTypingInput({ ...at, raw: "nani", isKanaInput: false }).isCorrect).toBe(true);
   });
 });
+
+test("a twin that a flick keyboard passes through is not taken for one", () => {
+  const at = { target: "やっこ", acceptedReadings: ["やっこ"], twinReadings: ["やつ"] };
+  expect(evaluateTypingInput({ ...at, raw: "やつ", isKanaInput: true }).twin).toBe("either");
+  expect(evaluateTypingInput({ ...at, raw: "yatsu", isKanaInput: false }).twin).toBe("whole");
+});

@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import {
   View,
   ActionSheetIOS,
+  KeyboardAvoidingView,
   Platform,
   Modal,
   TextInput,
   ActivityIndicator,
   AppState,
+  useWindowDimensions,
+  type PlatformIOSStatic,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import {
+  COLUMN_WIDTHS,
+  useContainerWidth,
+  useIsTablet,
+  remOfClasses,
+} from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -20,12 +28,16 @@ import { shouldAskAsCloze } from "@/lib/rtk-cloze";
 import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-scope";
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
+import type { WrappedUserDb } from "@/db/user-db";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
-import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
-import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
+import { INITIAL_INTERVAL, resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
+import { countCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  BACK_FONT_SIZES,
+  backLineHeight,
+  linesOfMeaning,
   accentOf,
   getFaceText,
   sidesOfWord,
@@ -67,6 +79,7 @@ import {
   fsrsStepsLeft,
   noteStepsLeft,
   simpleStepsLeft,
+  sumUpOrder,
   sumUpSession,
   type SessionCards,
 } from "@/lib/session-progress";
@@ -79,7 +92,8 @@ import { SessionCount } from "@/components/SessionCount";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { X, Settings, Info, Check, ChevronLeft, ChevronRight, Mic, Flag } from "@/lib/icons";
 import { useVoiceRecognition } from "@/lib/voice-recognition";
-import { toHiragana } from "wanakana";
+import { isHeardAs } from "@/lib/heard-word";
+import { isSaidLike } from "@/db/same-sound";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
 import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
@@ -96,7 +110,9 @@ import { useRecount } from "@/hooks/useRecount";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
-import { alert } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { LoadFailed } from "@/components/LoadFailed";
 import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -224,6 +240,12 @@ function RatingFloat({
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
+
+/** What rating an earlier card again costs, as the schedule of each answer builds on those before. */
+const describeTakenBack = (answers: number) =>
+  answers === 1
+    ? "The answer after this one is taken back as well."
+    : `The ${answers} answers after this one are taken back as well.`;
 
 const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
 
@@ -493,6 +515,8 @@ function seen(opacity: 0 | 1) {
 
 const BASE_FONT_SIZE = 84;
 const MAX_ENGLISH_FONT_SIZE = 18;
+/** Less where the window or the keyboard leaves less. */
+const CARD_HEIGHT = 400;
 const MAX_KEYWORD_FONT_SIZE = 34;
 function scaledFontStyle(
   count: number,
@@ -522,6 +546,8 @@ function scaledFontStyle(
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
   item: QueueItem;
+  /** Of the card, which has less in a low window or above a keyboard. */
+  height: number;
   /** The one in view, and so the only one for the keys and screen readers. */
   isCurrent: boolean;
   /** What a screen reader on a phone can do with it besides turning it, by name. */
@@ -560,6 +586,7 @@ const StudyCardView = React.memo(
   React.forwardRef<StudyCardViewHandle, StudyCardViewProps>(function StudyCardView(
     {
       item,
+      height,
       isCurrent,
       otherActions,
       status,
@@ -584,6 +611,8 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
+    const isTablet = useIsTablet();
+    const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
     // course's keyword rather than hiding the face until they arrive.
@@ -889,20 +918,21 @@ const StudyCardView = React.memo(
     // --- Back content ---
     function renderBack() {
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
-      const backKanjiSize = 28;
-      const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
-
       function backFontStyle(face: CardFace) {
-        const size =
-          face === "english"
-            ? backEnglishSize
-            : face === "kana" || face === "keyword"
-              ? 22
-              : backKanjiSize;
-        return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
+        const fontSize = BACK_FONT_SIZES[face];
+        return { fontSize, lineHeight: backLineHeight(face), textAlign: "center" as const };
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
+      const lines = linesOfMeaning({
+        question: renderableBackFront,
+        answer: renderableBack,
+        height,
+        isLower: height < CARD_HEIGHT,
+        fontScale,
+        rem: remOfClasses(),
+        isTablet,
+      });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
@@ -916,12 +946,15 @@ const StudyCardView = React.memo(
           </View>
         );
       }
+      const questionLines = (face: CardFace) =>
+        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
+          {renderableBackFront[0] &&
+            renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderBackFace(face)}
+              {renderBackFace(face, questionLines(face))}
             </View>
           ))}
           <View className="mt-6 items-center">
@@ -930,7 +963,7 @@ const StudyCardView = React.memo(
               renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
-                    ? 4
+                    ? lines.inAnswer
                     : renderableBack[0] === "keyword"
                       ? 2
                       : undefined,
@@ -938,7 +971,8 @@ const StudyCardView = React.memo(
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
                 {renderBackFace(face, {
-                  numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
+                  numberOfLines:
+                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
                 })}
               </View>
             ))}
@@ -1101,6 +1135,18 @@ const newSession = () => ({
 
 type CardStatus = "pending" | "revealed" | "rated";
 
+/** What there is to go on with after a session. */
+interface Ahead {
+  /** Whether another load would find a card, as on the next day, or of many failed cards. */
+  isMore: boolean;
+  /** How many new cards the button brings that lifts the limit, with those still within it. */
+  moreNew: number;
+  isUnknown?: boolean;
+}
+const NOTHING_AHEAD: Ahead = { isMore: false, moreNew: 0 };
+/** If it cannot be counted, another load can tell, or say why not. */
+const UNKNOWN_AHEAD: Ahead = { isMore: true, moreNew: 0, isUnknown: true };
+
 /** A card in a learning step, which comes back as the step ends. */
 interface CardReturn {
   id: string;
@@ -1196,20 +1242,18 @@ function formatInterval(days: number): string {
 }
 
 function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): string | null {
-  if (!srsCard) return null;
-  if (mode === "simple_srs") {
-    if (srsCard.simpleStage == null || srsCard.simpleInterval == null) return null;
-    const interval = formatInterval(srsCard.simpleInterval);
-    const lapses = srsCard.lapses;
-    return lapses > 0 ? `${interval} \u00B7 ${lapses} lapse${lapses > 1 ? "s" : ""}` : interval;
-  }
-  if (mode === "srs") {
-    if (srsCard.state === 0) return null; // new card
-    const interval = formatInterval(srsCard.scheduledDays);
-    const lapses = srsCard.lapses;
-    return lapses > 0 ? `${interval} \u00B7 ${lapses} lapse${lapses > 1 ? "s" : ""}` : interval;
-  }
-  return null;
+  if (!srsCard || mode === "add_order") return null;
+  const isNew = mode === "srs" ? srsCard.state === 0 : srsCard.simpleStage == null;
+  if (isNew) return null;
+  const { simpleStage, simpleInterval, scheduledDays, lapses } = srsCard;
+  // In its first steps a card has no interval yet; the simple mode then holds the one to begin with.
+  const hasInterval = simpleStage === 1 || (simpleInterval ?? 0) > INITIAL_INTERVAL;
+  const days = mode === "srs" ? scheduledDays : hasInterval && simpleInterval;
+  const stats = [
+    days ? formatInterval(days) : null,
+    lapses > 0 ? `${lapses} lapse${lapses > 1 ? "s" : ""}` : null,
+  ];
+  return stats.filter(Boolean).join(" \u00B7 ") || null;
 }
 
 // Lightweight shell -- defers mounting the heavy study UI until after nav animation
@@ -1250,11 +1294,13 @@ function StudyScreen() {
   const navigateBack = useSafeGoBack(fromLearn ? "/learn/rtk" : "/lists");
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
+  const isTablet = useIsTablet();
+  const [cardHeight, setCardHeight] = useState(CARD_HEIGHT);
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
-  const { markDirty, noteClock } = useSync();
+  const { markDirty, noteClock, lastSyncAt } = useSync();
   const sessionDirtyRef = useRef(false);
   const storeList = useListsStore((s) => s.lists.find((l) => l.id === listId));
   const setLists = useListsStore((s) => s.setLists);
@@ -1267,7 +1313,7 @@ function StudyScreen() {
   const buttonAnimationEnabled = useAtomValue(flashcardButtonAnimationAtom);
   const dayResetHour = useAtomValue(dayResetHourAtom);
   // Draws the screen again: on a new study day an answer may do something else than its button says.
-  useRecount(dayResetHour);
+  const recount = useRecount(dayResetHour);
   /** The words that show a flag, and since when: one flagged before the reset hour keeps it. */
   const [flagged, setFlagged] = useState<Map<string, string>>(new Map());
 
@@ -1290,9 +1336,13 @@ function StudyScreen() {
   const isBrowsingHistory = currentCard?.status === "rated";
 
   const [loading, setLoading] = useState(true);
+  /** Why there is no card to show. */
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
+  /** Whether a card is on the page, and not a word of why there is none. */
+  const isAsking = sessionPhase === "studying" && !loading && !loadFailure;
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1300,8 +1350,6 @@ function StudyScreen() {
    */
   const unresolvableIdsRef = useRef<Set<string>>(new Set());
   const [unresolvableCount, setUnresolvableCount] = useState(0);
-  /** FSRS: how many new words beyond today's the end of the session offers. */
-  const [moreNewWords, setMoreNewWords] = useState(0);
   /** In order: whether any word was passed since the beginning of the list. */
   const [canStartOver, setCanStartOver] = useState(false);
   /**
@@ -1312,8 +1360,10 @@ function StudyScreen() {
   const newAnsweredAtRef = useRef<Map<string, number>>(new Map());
   /** Every answer since the session began that was not taken back. Its summary may be stored already. */
   const givenRef = useRef<GivenAnswer[]>([]);
-  /** Simple SRS: whether words are left that this session may not begin. */
-  const [hasUnseenLeft, setHasUnseenLeft] = useState(false);
+  /** In a list studied in order, how far it was when its cards were loaded. */
+  const [orderProgress, setOrderProgress] = useState({ total: 0, studied: 0 });
+  /** What there is to go on with, for the page at the end of a session. Null until it is counted. */
+  const [ahead, setAhead] = useState<Ahead | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [statsVisible, setStatsVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
@@ -1356,6 +1406,8 @@ function StudyScreen() {
   const returningRef = useRef(new Map<string, symbol>());
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
+  /** Whether the cards on the page have a schedule. In a mode of the other kind they cannot be rated. */
+  const areScheduledRef = useRef<boolean | null>(null);
   const isLoadingQueueRef = useRef(false);
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
@@ -1412,7 +1464,7 @@ function StudyScreen() {
    * scope it would pull them into the FSRS new pool and start a second,
    * parallel history on the same row.
    */
-  const newCardGuard = scope.multi ? "AND simple_stage IS NULL" : "";
+  const unseenInFsrs = scope.multi ? "state = 0 AND simple_stage IS NULL" : "state = 0";
   /**
    * How this session schedules. A scoped session is FSRS whatever the settings
    * row says: add_order walks one list's `position` and writes `study_position`
@@ -1435,21 +1487,24 @@ function StudyScreen() {
   const [voiceStatus, setVoiceStatus] = useState<"idle" | "correct" | "wrong">("idle");
   const voiceAutoAdvanceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceWrongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Counted up by each transcript, and as the screen stops to listen to this card. */
+  const hearingRef = useRef(0);
 
   // Carousel animation shared values
   const translateX = useSharedValue(0);
   const gestureStartX = useSharedValue(0);
 
   // Voice recognition: enabled when voice mode is on, card is pending, not browsing history
-  const voiceEnabled =
-    !!list?.voiceMode && !revealed && !isBrowsingHistory && sessionPhase === "studying" && !loading;
+  const voiceEnabled = !!list?.voiceMode && !revealed && !isBrowsingHistory && isAsking;
 
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
   const { isListening } = useVoiceRecognition({
     enabled: voiceEnabled,
-    onResult: (transcript: string) => voiceCallbackRef.current(transcript),
+    onResult: (transcript: string) => void voiceCallbackRef.current(transcript),
   });
+
+  useEffect(() => () => void hearingRef.current++, [voiceEnabled, cursor]);
 
   // Clean up voice/typing timers on unmount
   useEffect(() => {
@@ -1593,8 +1648,7 @@ function StudyScreen() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function handleKeyDown(e: KeyboardEvent) {
-      const isInView =
-        navigation.isFocused() && sessionPhase === "studying" && !loading && !navigating;
+      const isInView = navigation.isFocused() && isAsking && !navigating;
       const isTurned = cardsRef.current[cursor]?.flipped ?? false;
       if (!isStudyKey(e, { isInView, isTurned })) return;
 
@@ -1630,11 +1684,21 @@ function StudyScreen() {
     return () => document.removeEventListener("keydown", handleKeyDown, true);
   });
 
+  const [listReads, readListAgain] = useReducer((count: number) => count + 1, 0);
+  function tryAgain() {
+    setLoadFailure(null);
+    setLoading(true);
+    if (list) reloadQueue();
+    else readListAgain();
+  }
+
   // Fetch list from DB if not in store (e.g. direct navigation, hot-reload)
   useEffect(() => {
     if (storeList || !userDb || !listId) return;
+    let isCurrent = true;
     readList(userDb, listId)
       .then((parsed) => {
+        if (!isCurrent) return;
         if (parsed) {
           setLocalList(parsed);
           // Don't pollute the lists index with ephemeral _smart_/_marked_ lists,
@@ -1651,8 +1715,17 @@ function StudyScreen() {
           setListMissing(true);
         }
       })
-      .catch(() => setListMissing(true));
-  }, [userDb, listId, storeList]);
+      .catch((err) => {
+        if (!isCurrent) return;
+        console.error("could not read the list:", err);
+        const message = describeLoadFailure(err);
+        setLoadFailure(message);
+        if (message) setLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, listId, storeList, listReads]);
 
   // Start with today's marks for this list
   useEffect(() => {
@@ -1704,7 +1777,7 @@ function StudyScreen() {
     unresolvableIdsRef.current.clear();
     // Their count stays until a load says it anew, or they would seem to have been studied.
     haveWordsComeRef.current = hadLacking;
-    if (isLoadingQueueRef.current) loadQueue();
+    if (isLoadingQueueRef.current || loadFailure) loadQueue();
     else goOnWithNewWords();
   }, [dictDb]);
   useEffect(goOnWithNewWords, [sessionPhase]);
@@ -2045,6 +2118,23 @@ function StudyScreen() {
     setNextTimerDue(null);
   }
 
+  // Also as a new study day begins, and after answers that were given elsewhere.
+  useEffect(() => {
+    if (sessionPhase !== "done" || sessionMode === "add_order") return setAhead(null);
+    if (!userDb || !listId) return setAhead(NOTHING_AHEAD);
+    if (loading) return; // which may end here again, with other words
+    let isCurrent = true;
+    lookAhead(userDb, listId)
+      .catch((err) => {
+        console.error("could not look for more cards:", err);
+        return UNKNOWN_AHEAD;
+      })
+      .then((found) => isCurrent && setAhead(found));
+    return () => {
+      isCurrent = false;
+    };
+  }, [sessionPhase, sessionMode, userDb, listId, loading, recount, returns, lastSyncAt]);
+
   /** Goes on after the end of a session. */
   function continueStudying() {
     setSessionPhase("studying");
@@ -2054,8 +2144,14 @@ function StudyScreen() {
 
   async function studyMoreNewWords() {
     if (!userDb || !listId) return;
+    if (sessionMode === "simple_srs") {
+      // As if the list was opened again, which is a session of its own.
+      newAnsweredAtRef.current.clear();
+      continueStudying();
+      return;
+    }
     try {
-      await allowMoreNewWords(userDb, listId, dayResetHour, moreNewWords);
+      await allowMoreNewWords(userDb, listId, dayResetHour, ahead?.moreNew ?? 0);
       continueStudying();
     } catch (err) {
       console.error("could not add new words:", err);
@@ -2081,41 +2177,133 @@ function StudyScreen() {
     givenRef.current = [];
   }
 
+  /** What a session in FSRS has to ask again: the cards in their steps until tomorrow, and those to review. */
+  async function readFsrsDue(user: WrappedUserDb) {
+    const nowISO = new Date().toISOString();
+    const learningRows = await readCards(
+      user,
+      "state IN (1, 3) AND due < ? AND deleted_at IS NULL ORDER BY due ASC",
+      new Date(Date.now() + DAY_MS).toISOString(),
+    );
+    const reviewRows = await readCards(
+      user,
+      "state = 2 AND due < ? AND deleted_at IS NULL ORDER BY due ASC",
+      endOfLogicalDayISO(dayResetHour),
+    );
+    return { nowISO, learningRows, reviewRows };
+  }
+
+  const readCards = (user: WrappedUserDb, which: string, ...more: string[]) => {
+    const { clause, args } = cardsIn(scope);
+    return user.getAllAsync<SrsCardRow>(
+      `${srsSelectClause} FROM srs_cards WHERE ${clause} AND ${which}`,
+      [...args, ...more],
+    );
+  };
+
+  const readNewLeft = async (user: WrappedUserDb, id: string) =>
+    // The kanji course is reviewed as a whole, without the limits of its lessons.
+    scope.multi ? { left: Infinity, perDay: 0 } : readNewWordsLeft(user, id, dayResetHour);
+
+  /** What another load would find, now or later today, and the new cards it would leave. */
+  async function lookAhead(user: WrappedUserDb, id: string): Promise<Ahead> {
+    const lacking = unresolvableIdsRef.current;
+    await repairCards(user, id);
+    if (sessionMode === "simple_srs") {
+      const { newCap, dueRows, newRows } = await readSimplePools(user, id);
+      const unseen = await countCards(user, cardsIn(scope), "simple_stage IS NULL", lacking);
+      return {
+        isMore: dueRows.length + newRows.length > 0,
+        moreNew: unseen > newRows.length ? Math.min(newCap, unseen) : 0,
+      };
+    }
+    const { learningRows, reviewRows } = await readFsrsDue(user);
+    const today = learningRows.filter(({ due }) => due < endOfLogicalDayISO(dayResetHour));
+    const isDue = [...today, ...reviewRows].some((card) => !lacking.has(card.id));
+    const unseen = await countCards(user, cardsIn(scope), unseenInFsrs, lacking);
+    const { left, perDay } = await readNewLeft(user, id);
+    return {
+      isMore: isDue || Math.min(unseen, left) > 0,
+      moreNew: unseen > left ? Math.min(perDay, unseen) : 0,
+    };
+  }
+
+  /** What a session in simple SRS may still ask. */
+  async function readSimplePools(user: WrappedUserDb, id: string) {
+    // A flagged or smart review is assembled on purpose and is all-new,
+    // so a cap would show ten of it and call that a session (-1 is
+    // SQLite's own "no limit"). Everywhere else the cap is the point:
+    // the whole list at once is why nothing could ever reach three
+    // correct answers.
+    //
+    // Read from the row, not from `list`: the settings modal reloads the
+    // queue from its own close handler, which closes over the pre-save
+    // value, and depending on it here instead would race that reload.
+    let newCap: number = UNLIMITED;
+    if (!isEphemeralListId(id)) {
+      const capRow = await user.getFirstAsync<{ new_per_session: number | null }>(
+        "SELECT new_per_session FROM lists WHERE id = ?",
+        [id],
+      );
+      newCap = resolveNewPerSession(capRow?.new_per_session);
+    }
+    // A screen left open overnight: what was new yesterday is not of today's allowance.
+    const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
+    for (const [id, at] of newAnsweredAtRef.current)
+      if (at < today) newAnsweredAtRef.current.delete(id);
+    // "Continue Studying" asks this again, so the allowance is what is
+    // LEFT of the cap rather than a fresh one — otherwise ten taps
+    // introduce a hundred new cards. It counts cards the session has
+    // answered, not cards it has loaded: a reload re-queries the unseen
+    // cards still sitting unanswered in the pool, and counting those
+    // again left a session unable to offer new cards it still owed.
+    const newAllowance =
+      newCap === UNLIMITED ? UNLIMITED : Math.max(0, newCap - newAnsweredAtRef.current.size);
+    const pools = await loadSimpleQueuePools({
+      query: (sql, args) => user.getAllAsync<SrsCardRow>(sql, args),
+      scope: cardsIn(scope),
+      dayResetHour,
+      newCap,
+      newAllowance,
+      excludeIds: unresolvableIdsRef.current,
+    });
+    return { newCap, ...pools };
+  }
+
+  /** Makes it one card for each word. Those that there are can be studied without it. */
+  async function repairCards(user: WrappedUserDb, id: string) {
+    await dropSpareCards(user, scope).catch((err) =>
+      console.warn("could not drop the spare cards:", err),
+    );
+    // A single-list act: under a scope there is no one list to stamp the new cards with.
+    if (scope.multi) return;
+    await addMissingCards(user, id).catch((err) =>
+      console.warn("could not add the missing cards:", err),
+    );
+  }
+
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    setLoadFailure(null);
     const load = ++loadsRef.current;
     // Overtaken by another load, or about to be, as another dictionary is there.
     const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
     // If it fails, the page goes on with the cards that it has, and with those that it waits for.
     const replaceCards = () => {
       haveWordsComeRef.current = false;
+      areScheduledRef.current = sessionMode !== "add_order";
       clearAllTimers();
       setUnresolvableCount(unresolvableIdsRef.current.size);
       translateX.value = 0; // A card that came back during the load has moved it.
     };
     isLoadingQueueRef.current = true;
+    /** Whether the database has to come back first. */
+    let isPutOff = false;
     revealTimeRef.current = 0;
-    // A screen left open overnight: what was new yesterday is not of today's allowance.
-    const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
-    for (const [id, at] of newAnsweredAtRef.current)
-      if (at < today) newAnsweredAtRef.current.delete(id);
-
     try {
-      if (sessionMode !== "add_order") {
-        await dropSpareCards(userDb, scope).catch((err) =>
-          console.warn("could not drop the spare cards:", err),
-        );
-      }
-      // A single-list act: under a scope there is no one list to stamp the new
-      // cards with. The cards there are can be studied without it.
-      if (sessionMode !== "add_order" && !scope.multi) {
-        await addMissingCards(userDb, listId).catch((err) =>
-          console.warn("could not add the missing cards:", err),
-        );
-      }
+      if (sessionMode !== "add_order") await repairCards(userDb, listId);
 
-      const inScope = cardsIn(scope);
       if (sessionMode === "add_order") {
         let lacking = 0;
         const items = await nextSequentialCards(
@@ -2128,14 +2316,14 @@ function StudyScreen() {
             return shown;
           },
         );
-        const progress =
-          items.length === 0 ? await readOrderProgress(getUserDrizzle(userDb), listId) : null;
+        const progress = await readOrderProgress(getUserDrizzle(userDb), listId);
         if (isStale()) return;
         replaceCards();
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setUnresolvableCount(items.length === 0 ? lacking : 0);
-        if (progress) setCanStartOver(progress.isBegun);
+        setCanStartOver(progress.isBegun);
+        setOrderProgress({ total: progress.total, studied: progress.total - progress.left });
         if (items.length === 0) setSessionPhase("done");
         else beginAsking();
       } else if (sessionMode === "simple_srs") {
@@ -2143,39 +2331,7 @@ function StudyScreen() {
         {
           // Dynamic deque: load all due + all new into pools,
           // then seed the active deque with the first batch.
-          // A flagged or smart review is assembled on purpose and is all-new,
-          // so a cap would show ten of it and call that a session (-1 is
-          // SQLite's own "no limit"). Everywhere else the cap is the point:
-          // the whole list at once is why nothing could ever reach three
-          // correct answers.
-          //
-          // Read from the row, not from `list`: the settings modal reloads the
-          // queue from its own close handler, which closes over the pre-save
-          // value, and depending on it here instead would race that reload.
-          let newCap: number = UNLIMITED;
-          if (!isEphemeralListId(listId)) {
-            const capRow = await userDb.getFirstAsync<{ new_per_session: number | null }>(
-              "SELECT new_per_session FROM lists WHERE id = ?",
-              [listId],
-            );
-            newCap = resolveNewPerSession(capRow?.new_per_session);
-          }
-          // "Continue Studying" calls this again, so the allowance is what is
-          // LEFT of the cap rather than a fresh one — otherwise ten taps
-          // introduce a hundred new cards. It counts cards the session has
-          // answered, not cards it has loaded: a reload re-queries the unseen
-          // cards still sitting unanswered in the pool, and counting those
-          // again left a session unable to offer new cards it still owed.
-          const newAllowance =
-            newCap === UNLIMITED ? UNLIMITED : Math.max(0, newCap - newAnsweredAtRef.current.size);
-          const { dueRows, newRows } = await loadSimpleQueuePools({
-            query: (sql, args) => userDb.getAllAsync<SrsCardRow>(sql, args),
-            scope: inScope,
-            dayResetHour,
-            newCap,
-            newAllowance,
-            excludeIds: unresolvableIdsRef.current,
-          });
+          const { dueRows, newRows } = await readSimplePools(userDb, listId);
 
           const dueItems = await resolveCards(dueRows);
           const newItems = await resolveCards(newRows);
@@ -2197,9 +2353,6 @@ function StudyScreen() {
             newPoolRef.current = [];
             setCards([]);
             setCursor(0);
-            const hasUnseen = await hasUnseenCards(userDb, inScope, unresolvableIdsRef.current);
-            if (isStale()) return;
-            setHasUnseenLeft(hasUnseen);
             setSessionPhase("done");
             return;
           }
@@ -2209,26 +2362,15 @@ function StudyScreen() {
         const dueCutoffISO = endOfLogicalDayISO(dayResetHour);
 
         {
-          const nowISO = new Date().toISOString();
-          const learningRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state IN (1, 3) AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...inScope.args, new Date(Date.now() + DAY_MS).toISOString()],
-          );
-          const reviewRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 2 AND due < ? AND deleted_at IS NULL ORDER BY due ASC`,
-            [...inScope.args, dueCutoffISO],
+          const { nowISO, learningRows, reviewRows } = await readFsrsDue(userDb);
+          const newRows = await readCards(
+            userDb,
+            `${unseenInFsrs} AND deleted_at IS NULL ORDER BY created_at ASC`,
           );
           const allDueRows = [...learningRows.filter((row) => row.due <= nowISO), ...reviewRows];
-          const newRows = await userDb.getAllAsync<SrsCardRow>(
-            `${srsSelectClause} FROM srs_cards WHERE ${inScope.clause} AND state = 0 ${newCardGuard} AND deleted_at IS NULL ORDER BY created_at ASC`,
-            [...inScope.args],
-          );
 
           const dueItems = await resolveCards(allDueRows);
-          // The kanji course is reviewed as a whole, without the limits of its lessons.
-          const { left, perDay } = scope.multi
-            ? { left: Infinity, perDay: 0 }
-            : await readNewWordsLeft(userDb, listId, dayResetHour);
+          const { left } = await readNewLeft(userDb, listId);
           const newItems: QueueItem[] = [];
           let taken = 0;
           // Again for those the dictionary lacks, or they would use up every day's.
@@ -2242,7 +2384,6 @@ function StudyScreen() {
           const awaited = laterItems.filter((item) => item.srsCard!.due < dueCutoffISO);
           if (isStale()) return;
           replaceCards();
-          setMoreNewWords(Math.min(perDay, newRows.length - taken));
           if (dueItems.length > 0 || newItems.length > 0) {
             beginAsking();
           } else {
@@ -2260,13 +2401,21 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      if (!isStale()) console.error("loadQueue error:", err);
+      if (isStale()) return;
+      console.error("loadQueue error:", err);
+      const message = describeLoadFailure(err);
+      const isGoingOn =
+        areScheduledRef.current === (sessionMode !== "add_order") &&
+        (sessionPhase !== "studying" || cardsRef.current.some((card) => card.status !== "rated"));
+      if (!isGoingOn) setLoadFailure(message);
+      else if (message) alert("Cards not loaded", message);
+      isPutOff = !isGoingOn && !message;
     } finally {
       // Another one may have begun meanwhile, which then ends it.
       if (!isStale()) {
         isLoadingQueueRef.current = false;
         isNewSessionRef.current = false;
-        setLoading(false);
+        setLoading(isPutOff);
       }
     }
   }
@@ -3177,6 +3326,11 @@ function StudyScreen() {
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
 
+    const later = cardsRef.current.slice(cursor + 1).filter((c) => c.status === "rated").length;
+    if (later > 0 && !(await confirm("Rate this card again?", describeTakenBack(later)))) return;
+    // The session may have been loaded anew behind the question.
+    if (cardsRef.current[cursor] !== card) return;
+
     const changedElsewhere = await findChangedElsewhere();
     if (changedElsewhere) {
       alert(
@@ -3308,14 +3462,22 @@ function StudyScreen() {
   }
 
   // --- Voice recognition callback (needs handleCardFlip + handlePass) ---
-  voiceCallbackRef.current = (transcript: string) => {
+  voiceCallbackRef.current = async (transcript: string) => {
     if (revealed || !displayItem) return;
 
     // Voice recognition only works for word entries
     if (displayItem.kind !== "entry") return;
-    const heard = toHiragana(transcript, { passRomaji: true });
-    const readings = displayItem.entry.kana.map((k) => k.text);
-    const isCorrect = readings.some((r) => r === heard);
+    const { entry } = displayItem;
+    const hearing = ++hearingRef.current;
+    const card = cardsRef.current[cursor];
+    const isCorrect =
+      isHeardAs(transcript, entry) ||
+      (dictDb != null &&
+        (await isSaidLike(dictDb, transcript, entry).catch((err) => {
+          console.warn("could not look up what was heard:", err);
+          return false;
+        })));
+    if (hearing !== hearingRef.current || card !== cardsRef.current[cursor]) return;
 
     if (isCorrect) {
       setVoiceStatus("correct");
@@ -3509,6 +3671,21 @@ function StudyScreen() {
     );
   }
 
+  if (loadFailure) {
+    return (
+      <CustomHeaderScreen>
+        <View className="flex-row items-center px-4 py-2">
+          <Pressable onPress={navigateBack} className="p-2" accessibilityLabel="Close">
+            <X size={24} className="text-foreground" />
+          </Pressable>
+        </View>
+        <View className="flex-1 justify-center">
+          <LoadFailed message={loadFailure} onRetry={tryAgain} />
+        </View>
+      </CustomHeaderScreen>
+    );
+  }
+
   if (sessionPhase === "waiting") {
     return (
       <CustomHeaderScreen>
@@ -3541,34 +3718,48 @@ function StudyScreen() {
   }
 
   if (sessionPhase === "done") {
-    const isOfferingMore = sessionMode === "srs" && moreNewWords > 0;
+    const { isMore, moreNew, isUnknown } = ahead ?? NOTHING_AHEAD;
+    const isOfferingMore = moreNew > 0;
     const isInOrder = sessionMode === "add_order";
     const hasAnswered = givenRef.current.length > 0;
     // Those the dictionary lacks are still to come, once it has them.
     const isListFinished = isInOrder && !!list?.entryCount && unresolvableCount === 0;
     const isEmptyList = !scope.multi && list?.entryCount === 0;
+    const isStillCounting = !isInOrder && !ahead && !hasAnswered;
     return (
       <CustomHeaderScreen>
         <HeaderPlaceholder py="py-2" spacerHeight={40} />
         <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-4xl mb-4">
-            {isListFinished ? "List finished!" : hasAnswered ? "All done!" : "Nothing to study!"}
-          </Text>
-          <Text className="text-lg text-muted-foreground text-center mb-2">
-            {isListFinished
-              ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
-              : hasAnswered
-                ? `You studied ${describeAnswers(givenRef.current)}.`
-                : isEmptyList
-                  ? "This list has no words yet."
-                  : isInOrder
-                    ? "There is nothing left to ask in this list."
-                    : isOfferingMore
-                      ? "No cards are due, and today's new cards are done."
-                      : sessionMode === "simple_srs" && hasUnseenLeft
-                        ? "No cards are due, and the new cards of this session are done."
-                        : "No cards are due and no new cards remain."}
-          </Text>
+          {!isStillCounting && (
+            <>
+              <Text className="text-4xl mb-4">
+                {isListFinished
+                  ? "List finished!"
+                  : hasAnswered
+                    ? "All done!"
+                    : isMore && !isUnknown
+                      ? "More to study!"
+                      : "Nothing to study!"}
+              </Text>
+              <Text className="text-lg text-muted-foreground text-center mb-2">
+                {isListFinished
+                  ? `You have studied all of it: ${describeCount(list.entryCount!, list.kanjiCount)}.`
+                  : hasAnswered
+                    ? `You studied ${describeAnswers(givenRef.current)}.${isUnknown ? " What is left could not be counted." : ""}`
+                    : isEmptyList
+                      ? "This list has no words yet."
+                      : isInOrder
+                        ? "There is nothing left to ask in this list."
+                        : isUnknown
+                          ? "What is left to study could not be counted."
+                          : isMore
+                            ? "There are cards to study now."
+                            : isOfferingMore
+                              ? `No cards are due, and ${isSimpleSrs ? "the new cards of this session" : "today's new cards"} are done.`
+                              : "No cards are due and no new cards remain."}
+              </Text>
+            </>
+          )}
           {unresolvableCount > 0 && (
             <Text className="text-sm text-muted-foreground text-center mb-2">
               {`${unresolvableCount} card${unresolvableCount === 1 ? "" : "s"} could not be shown: the installed dictionary does not have ${unresolvableCount === 1 ? "its entry" : "their entries"}.`}
@@ -3577,7 +3768,7 @@ function StudyScreen() {
           {isOfferingMore && (
             <Button
               className="mt-4"
-              label={`Study ${moreNewWords} more new card${moreNewWords === 1 ? "" : "s"}`}
+              label={`Study ${moreNew} more new card${moreNew === 1 ? "" : "s"}`}
               onPress={studyMoreNewWords}
             />
           )}
@@ -3591,7 +3782,7 @@ function StudyScreen() {
                   <Button className="mt-4" label="Start Over" onPress={beginAgain} />
                 </>
               )
-            : !isEmptyList && (
+            : isMore && (
                 <Button
                   className={isOfferingMore ? "mt-2" : "mt-4"}
                   variant={isOfferingMore ? "outline" : "default"}
@@ -3613,12 +3804,12 @@ function StudyScreen() {
     );
   }
 
-  // In order: every showing, so a failed card adds the one it comes back for to both numbers.
-  const ratedCount = cards.filter((c) => c.status === "rated").length;
-  const srsProgress = isSrsMode ? sumUpSession(countedRef.current) : null;
-  const progress = srsProgress?.percent ?? (ratedCount / Math.max(cards.length, 1)) * 100;
-  // Green as soon as all due cards are done, also while new ones are left.
-  const isDueDone = srsProgress?.isDueDone ?? false;
+  // A word passed after a mistake counts once, as in the numbers of the list.
+  const passedHere = cards.filter((c) => c.status === "rated" && c.rating !== "fail");
+  const inOrder = new Set(passedHere.map(({ item }) => item.listEntryId));
+  const progress = isSrsMode
+    ? sumUpSession(countedRef.current)
+    : sumUpOrder(orderProgress.studied + inOrder.size, orderProgress.total);
 
   const otherActions = {
     ...(hasPrev && { "Previous card": () => moveCursor(cursor - 1) }),
@@ -3642,19 +3833,17 @@ function StudyScreen() {
         >
           <X size={24} className="text-foreground" />
         </Pressable>
-        {isBrowsingHistory || !srsProgress ? (
+        {isBrowsingHistory ? (
           <Text className="text-sm text-muted-foreground">
-            {isBrowsingHistory
-              ? (() => {
-                  // A flipped-but-unanswered card is the frontier too, not only a pending one.
-                  const frontier = cards.findIndex((c) => c.status !== "rated");
-                  const stepsBack = (frontier === -1 ? cards.length : frontier) - cursor;
-                  return `\u2190 ${stepsBack} back`;
-                })()
-              : `${ratedCount + 1} / ${cards.length}`}
+            {(() => {
+              // A flipped-but-unanswered card is the frontier too, not only a pending one.
+              const frontier = cards.findIndex((c) => c.status !== "rated");
+              const stepsBack = (frontier === -1 ? cards.length : frontier) - cursor;
+              return `\u2190 ${stepsBack} back`;
+            })()}
           </Text>
         ) : (
-          <SessionCount {...srsProgress} />
+          <SessionCount {...progress} />
         )}
         {scope.multi ? (
           <View className="p-2">
@@ -3670,15 +3859,29 @@ function StudyScreen() {
       {/* Progress bar */}
       <View className="h-1 bg-border mx-4 rounded-full overflow-hidden">
         <View
-          className={`h-full rounded-full ${isDueDone ? "bg-green-500" : "bg-primary"}`}
-          style={{ width: `${progress}%` }}
+          className={`h-full rounded-full ${progress.isDueDone ? "bg-green-500" : "bg-primary"}`}
+          style={{ width: `${progress.percent}%` }}
         />
       </View>
 
-      {/* Centered study stack: card + rating buttons */}
-      <View className="flex-1 justify-center">
+      {/* Centered study stack: card + rating buttons. Without an offset, as it is laid out from the
+          top of the window. Above a phone's keyboard the field is in view as it is. */}
+      <KeyboardAvoidingView
+        className="flex-1 justify-center"
+        // Not "height", which goes by the first layout and never settles once the window was turned.
+        behavior="padding"
+        enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
+      >
         <GestureDetector gesture={composedGesture}>
-          <View style={{ overflow: "hidden", paddingHorizontal: 16, height: 400 }}>
+          <View
+            style={{
+              overflow: "hidden",
+              paddingHorizontal: 16,
+              height: CARD_HEIGHT,
+              flexShrink: 1,
+            }}
+            onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
+          >
             <Animated.View
               style={[
                 rowStyle,
@@ -3707,6 +3910,7 @@ function StudyScreen() {
                     <StudyCardView
                       ref={isCursor ? cursorCardRef : null}
                       item={studyCard.item}
+                      height={cardHeight}
                       isCurrent={isCursor}
                       otherActions={otherActions}
                       status={studyCard.status}
@@ -3881,7 +4085,7 @@ function StudyScreen() {
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
 
       {/* Desktop navigation buttons */}
       {Platform.OS === "web" && (
@@ -3920,8 +4124,8 @@ function StudyScreen() {
           <View
             className="z-10 mx-4 mb-8 rounded-2xl border border-border bg-background overflow-hidden"
             style={
-              Platform.OS === "web"
-                ? { maxWidth: 500, width: "100%", alignSelf: "center" }
+              Platform.OS === "web" || isTablet
+                ? { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }
                 : undefined
             }
           >
@@ -3959,7 +4163,8 @@ function StudyScreen() {
         }
       >
         <Text className="text-sm text-muted-foreground mb-4">
-          You might be confusing these words
+          You might be confusing these words. "Add to review" rates the other word as failed, so
+          that it comes back soon.
         </Text>
         <View className="mb-2 gap-4">
           {confusedFailedEntry &&

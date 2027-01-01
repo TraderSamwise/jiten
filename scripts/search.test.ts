@@ -88,6 +88,8 @@ function open(dbPath: string, fts5: boolean): SQLiteDatabase {
       if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
       return file.prepare(sql).all(...params);
     },
+    getFirstAsync: async (sql: string, params: unknown[] = []) =>
+      file.prepare(sql).get(...params) ?? null,
     closeAsync: async () => void file.close(),
   } as unknown as SQLiteDatabase;
 }
@@ -428,6 +430,47 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
 
     test("'cat' → 猫", async () => {
       expectFirstKanji(await searchDictionary(db, "cat"), "猫");
+    });
+
+    test.each([
+      ["ate", "食べる"],
+      ["bought", "買う"],
+      ["died", "死ぬ"],
+      ["women", "女"],
+      ["went home", "帰る"],
+      ["cheaper", "安い"],
+      ["studied", "勉強"],
+      ["talking", "話す"],
+      ["cats", "猫"],
+      ["added", "足す"],
+    ])("'%s' → %s, by its base form", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test.each([
+      ["crowded", "賑やか"],
+      ["delighted", "嬉しい"],
+      ["needed", "必要"],
+      ["hated", "嫌い"],
+      ["shoes", "靴"],
+    ])("'%s' → %s, an easy word, before those for its base form", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test("'looked' → 見る within five", async () => {
+      expectContainsKanji((await searchDictionary(db, "looked")).slice(0, 5), "見る");
+    });
+
+    test("'are' → あれ, which is how it is written in romaji", async () => {
+      expectFirstKana(await searchDictionary(db, "are"), "あれ");
+    });
+
+    test.each([
+      ["left", "左"],
+      ["letter", "手紙"],
+      ["worst", "最悪"],
+    ])("'%s' → %s, a word of its own", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
     });
 
     test("'mountain' → 山", async () => {
@@ -955,6 +998,29 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
         results.findIndex((r) => r.kanaTexts.includes("がし"));
       if (rank(synonym) >= 0) expect(rank(direct)).toBeLessThanOrEqual(rank(synonym));
     });
+  });
+
+  describe("A text with no entry of its own", () => {
+    test.each([
+      ["東京に行く", "東京", "東京"],
+      ["「昨日、雨が降った」", "昨日", "昨日"],
+      ["静かな", "静か", "静か"],
+      ["Tシャツを着る", "Tシャツ", "Ｔシャツ"],
+      ["たべてください", "たべて", "食べる"],
+      ["わたしはがくせいです", "わたし", "私"],
+      ["猫が", "猫", "猫"],
+    ])("%s finds the word it begins with", async (query, firstWord, word) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results.firstWord).toBe(firstWord);
+      expect(results.japanese[0].kanji.map((each) => each.text)).toContain(word);
+    });
+
+    test.each(["猫", "木の葉", "猫が顔", "待ち暮", "食べすぎた", "せんせえ", "がっこおに", "cat"])(
+      "%s is shown as it is",
+      async (query) => {
+        expect((await search(db, query, 50, extDb)).firstWord).toBeUndefined();
+      },
+    );
   });
 
   describe("Search inside a list", () => {

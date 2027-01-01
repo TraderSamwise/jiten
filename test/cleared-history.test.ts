@@ -670,6 +670,45 @@ describe("after a sync that could not send anything", () => {
   );
 });
 
+// OTA 48 clears a history just as this build does: with a date in the cloud.
+describe("a history cleared on another phone does not come back", () => {
+  it("from a new device whose first sync had broken off after it had the sessions", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await a.sync();
+    await practise(b, "not sent");
+    network = async (statement, work) => {
+      if (statement.includes("INTO practice_sessions")) throw new Error("Network request failed");
+      return work();
+    };
+    await b.sync({ mayFail: true });
+    network = (_, work) => work();
+    expect(await sessions(b)).toEqual(["not sent", "old"]);
+    expect(await b.db.getFirstAsync(LAST_PUSHED)).toBeNull();
+    await clear(a);
+    await a.sync();
+    await practise(b, "newer");
+    await settle(b, a);
+    await expectEverywhere([a, b], ["newer"]);
+  });
+
+  it("with a hard sync of one that had not heard of it", async () => {
+    const [a, b] = [await addDevice(), await addDevice()];
+    await practise(a, "old");
+    await settle(a, b);
+    await clear(a);
+    await a.sync();
+    await practise(b, "newer");
+    const { sync } = await import("@/db/sync-engine");
+    pass(1000);
+    await sync(b.db, connect(server), { userId: "me", beforeClearing: true });
+    expect(onServer()).toEqual(["newer"]);
+    await hardSync(b);
+    await settle(a, b);
+    await expectEverywhere([a, b], ["newer"]);
+  });
+});
+
 it("a request to clear that arrives late leaves alone what was put back since", async () => {
   const [a, b] = [await addDevice(), await addDevice()];
   await practise(a, "old");

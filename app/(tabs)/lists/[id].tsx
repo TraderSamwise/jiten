@@ -33,8 +33,8 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
+import { describeLoadFailure } from "@/lib/describe-failure";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
 import { getEntries, searchListEntries } from "@/db/search";
@@ -63,6 +63,7 @@ import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const PAGE_SIZE = 100;
 
@@ -111,6 +112,8 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
 }
 
 function ListDetailScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
@@ -203,15 +206,14 @@ function ListDetailScreen() {
       setListFailure(null);
       if (found) useListsStore.getState().addList(found);
     } catch (err) {
-      setListFailure(describeFailure(err) ?? null);
+      setListFailure(describeFailure(err));
     }
   }
 
-  /** Undefined if the database is on its way to another account or window, which loads anew. */
   function describeFailure(err: unknown) {
-    if (isClosedUserDbConnectionError(err)) return undefined;
-    console.error("[ListDetail] could not load the list", err);
-    return `The list could not be loaded: ${reasonOf(err)}`;
+    const message = describeLoadFailure(err);
+    if (message) console.error("[ListDetail] could not load the list", err);
+    return message;
   }
 
   function retry() {
@@ -822,7 +824,7 @@ function ListDetailScreen() {
         onScroll={searchResults ? undefined : Platform.OS === "web" ? handleScroll : undefined}
         scrollEventThrottle={Platform.OS === "web" ? 200 : undefined}
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: Math.max(80, footerHeight + 10),
         }}
@@ -875,7 +877,8 @@ function ListDetailScreen() {
 
       {/* Sticky study footer */}
       <View
-        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background px-4 py-3"
+        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background py-3"
+        style={{ paddingHorizontal: rowSide }}
         onLayout={(e) => setFooterHeight(Math.ceil(e.nativeEvent.layout.height))}
       >
         <View className="flex-row gap-2">

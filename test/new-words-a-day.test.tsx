@@ -28,6 +28,7 @@ const DAY = 24 * HOUR;
 beforeEach(() => {
   vi.stubEnv("TZ", "Europe/Berlin");
   useStudyClock("2026-05-14T09:00:00");
+  vi.spyOn(window, "confirm").mockReturnValue(true); // to take back the later answers
 });
 afterEach(async () => {
   await leaveStudy();

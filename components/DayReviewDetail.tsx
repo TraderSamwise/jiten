@@ -7,6 +7,7 @@ import { EntrySummary } from "@/components/EntrySummary";
 import { ConfusionClusters } from "@/components/ConfusionClusters";
 import { LoadFailed } from "@/components/LoadFailed";
 import {
+  accuracyOf,
   practiceModeLabel,
   type DaySessionDetail,
   type DayEntryResult,
@@ -81,8 +82,11 @@ export function DayReviewDetail({
   }
 
   const totalReviews = sessions.reduce((sum, s) => sum + s.totalItems, 0);
-  const totalCorrect = sessions.reduce((sum, s) => sum + s.correctCount, 0);
-  const accuracy = totalReviews > 0 ? Math.round((totalCorrect / totalReviews) * 100) : 0;
+  const accuracy = accuracyOf({
+    answers: totalReviews,
+    helped: sessions.reduce((sum, s) => sum + s.helpedCount, 0),
+    correct: sessions.reduce((sum, s) => sum + s.correctCount, 0),
+  });
   const totalDuration = sessions.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
 
   return (
@@ -125,17 +129,14 @@ export function DayReviewDetail({
         <>
           {/* Day summary */}
           <Text className="text-xs text-muted-foreground text-center mb-3">
-            {totalReviews} review{totalReviews !== 1 ? "s" : ""} · {accuracy}%
+            {totalReviews} review{totalReviews !== 1 ? "s" : ""}
+            {accuracy === null ? "" : ` · ${Math.round(accuracy * 100)}%`}
             {totalDuration > 0 ? ` · ${formatDuration(totalDuration)}` : ""}
           </Text>
 
           {/* Sessions */}
           <View className="gap-3">
             {sessions.map((session, idx) => {
-              const sessAccuracy =
-                session.totalItems > 0
-                  ? Math.round((session.correctCount / session.totalItems) * 100)
-                  : 0;
               return (
                 <View key={session.sessionId ?? `ungrouped-${idx}`}>
                   {/* Session header */}
@@ -151,7 +152,7 @@ export function DayReviewDetail({
                       </Text>
                     )}
                     <Text className="text-xs text-muted-foreground flex-1 text-right">
-                      {session.correctCount}/{session.totalItems} ({sessAccuracy}%)
+                      {describeResult(session)}
                     </Text>
                   </View>
 
@@ -192,6 +193,21 @@ export function DayReviewDetail({
       )}
     </View>
   );
+}
+
+/** "7/8 (88%)", "7/8 (88%) · 2 with help" or "2 with help". */
+function describeResult({ totalItems, helpedCount, correctCount }: DaySessionDetail): string {
+  const accuracy = accuracyOf({
+    answers: totalItems,
+    helped: helpedCount,
+    correct: correctCount,
+  });
+  const parts = [
+    accuracy !== null &&
+      `${correctCount}/${totalItems - helpedCount} (${Math.round(accuracy * 100)}%)`,
+    helpedCount > 0 && `${helpedCount} with help`,
+  ];
+  return parts.filter(Boolean).join(" · ");
 }
 
 function EntryRow({

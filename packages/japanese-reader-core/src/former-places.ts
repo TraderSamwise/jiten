@@ -165,7 +165,7 @@ export function placeNow(
   if (totalChars !== length && source !== "aozora" && RUBY_TAG.test(rawContent)) {
     // It was shown as markup, so its tags and readings were not counted.
     const markup = parseBookContent(rawContent.replace(/\r\n/g, "\n"), "html");
-    let before = sliceContent(markup, 0, charOffset).text;
+    let before = markup.rawText.slice(0, rawIndexOf(markup, charOffset));
     // No part of a reading is counted, so neither is one that the cut goes through.
     if (model.format === "aozora") before = before.replace(/《[^》\n]*$/, "《…》");
     return Math.min(parseBookContent(before, model.format).totalChars, model.totalChars);

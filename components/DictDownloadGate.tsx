@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { View, Platform, ActivityIndicator } from "react-native";
 import { FullScreenGate, OpeningJiten } from "@/components/FullScreenGate";
+import { LockedByTab } from "@/components/LockedByTab";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { sizeToFetch } from "@/db/dict-download";
+import { sizeOfRest, sizeToFetch } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import {
   EDIT_REFUSED_MESSAGE,
@@ -69,6 +70,18 @@ function DownloadProgress({ progress }: { progress: number }) {
         </AnnouncedText>
       )}
     </>
+  );
+}
+
+/** Said beforehand, as it is far more than what the button names. */
+function RestToCome({ size }: { size: string | null }) {
+  if (!size) return null;
+  return (
+    <Text className="mt-4 text-center text-xs text-muted-foreground">
+      {Platform.OS === "web"
+        ? `Another ${size} follows while you use Jiten.`
+        : `Another ${size} follows once you are on Wi-Fi.`}
+    </Text>
   );
 }
 
@@ -169,6 +182,8 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
+            {/* Who had a dictionary has the other files as well. */}
+            {!isDictOutdated && <RestToCome size={sizeOfRest(downloadStatus.manifest)} />}
           </>
         )}
 
@@ -184,16 +199,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message === "opfs-lock" && (
-          <>
-            <AnnouncedText className="text-sm text-destructive text-center mb-2">
-              The database is locked by another tab.
-            </AnnouncedText>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              Close any other Jiten tabs, then tap Retry. If that doesn't work, close all tabs and
-              reopen.
-            </Text>
-            <Button label="Retry" onPress={() => window.location.reload()} />
-          </>
+          <LockedByTab />
         )}
 
         {downloadStatus.state === "error" && downloadStatus.message !== "opfs-lock" && (

@@ -911,7 +911,6 @@ describe.each([
       });
     });
 
-    /** Nothing can be rendered again for it, so what was sent has to be sent again. */
     test("a book with its own ruby is repainted, and heard, once its document is ready", async () => {
       const reader = await open(shipped, "<p><ruby>杏子<rt>あんず</rt></ruby>は帰った。</p>", 0, {
         ready: false,
@@ -924,7 +923,7 @@ describe.each([
       expect(reader.repaints()).toHaveLength(1);
       await reader.send({ type: "ready" });
       expect(reader.repaints()).toHaveLength(2);
-      expect(reader.heldSlice().sliceId).toBe(reader.repaints()[0].sliceId);
+      expect(reader.heldSlice().sliceId).toBe(reader.repaints()[1].sliceId);
       await reader.send({ type: "scroll", charOffset: 4 });
       expect(await reader.close()).toBe(4);
     });
