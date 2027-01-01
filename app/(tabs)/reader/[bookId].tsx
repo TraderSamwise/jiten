@@ -9,7 +9,6 @@ import {
   ScrollView,
   GestureResponderEvent,
   LayoutChangeEvent,
-  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
@@ -609,6 +608,18 @@ function EndOfBook({ times }: { times: number }) {
 }
 
 const isDialogOpen = () => document.querySelector("[aria-modal=true]") !== null;
+/** The card that opened the book can have it still, in the library that is hidden now. */
+const isFocusInView = () =>
+  document.activeElement !== document.body && !!document.activeElement?.getClientRects().length;
+
+/** The page can be sent strings by others too, such as an extension of the browser. */
+function parseMessage(data: string): { type?: string; key?: string } {
+  try {
+    return JSON.parse(data) ?? {};
+  } catch {
+    return {};
+  }
+}
 
 export default function BookReaderScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
@@ -767,7 +778,6 @@ export default function BookReaderScreen() {
     showLookupPopup,
     closeLookupPopup,
     copyTooltip,
-    clearCopyTooltip,
     copied,
     handleCopy,
     showJumpSlider,
@@ -807,9 +817,17 @@ export default function BookReaderScreen() {
     closeLookupPopup();
   }, [closeExplanation, closeLookupPopup, isPopupOpen]);
 
-  // The word it was beside is somewhere else by then.
-  const { width, height } = useWindowDimensions();
-  useEffect(clearCopyTooltip, [width, height]);
+  // Once the book has another size, the word that the toolbar is beside is somewhere else.
+  const bookSizeRef = useRef("");
+  const [leftBehind, setLeftBehind] = useState<ReaderSelectionTooltip | null>(null);
+  const handleBookLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    const nextHeight = Math.ceil(height);
+    if (nextHeight > 0) setReaderHeight(nextHeight);
+    const size = `${Math.round(width)}x${nextHeight}`;
+    if (size !== bookSizeRef.current) setLeftBehind(copyTooltip);
+    bookSizeRef.current = size;
+  };
 
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(
@@ -896,19 +914,17 @@ export default function BookReaderScreen() {
     }, [handleEscape]),
   );
 
-  const screenRef = useRef<View>(null);
   const passToReader = readerViewProps?.onMessage;
   const handleBookMessage = useCallback(
     (data: string) => {
       passToReader?.(data);
-      const { type, key } = JSON.parse(data);
+      const { type, key } = parseMessage(data);
       if (type === "key") {
         if (key === "Escape") handleEscape();
         else closePopup();
       } else if (type === "ready" && Platform.OS === "web") {
-        // Its keys turn the pages. Not from a button that has the focus already.
-        const screen = screenRef.current as unknown as HTMLElement;
-        const isTaken = isDialogOpen() || screen.contains(document.activeElement);
+        // Its keys turn the pages. Not from a control that someone has gone to.
+        const isTaken = isDialogOpen() || isFocusInView();
         if (navigation.isFocused() && !isTaken) readerViewRef.current?.focus();
       }
     },
@@ -991,7 +1007,7 @@ export default function BookReaderScreen() {
       : sentenceExplanation;
 
   return (
-    <CustomHeaderScreen ref={screenRef} webTop={15}>
+    <CustomHeaderScreen webTop={15}>
       <View
         className="flex-row items-center px-2 pb-2 border-b border-border bg-background"
         style={webBgStyle}
@@ -1063,13 +1079,7 @@ export default function BookReaderScreen() {
       <View className="flex-1" style={{ backgroundColor: isDark ? "#18181b" : "#fafaf9" }}>
         {readerViewProps ? (
           <>
-            <View
-              style={{ flex: 1 }}
-              onLayout={(e) => {
-                const nextHeight = Math.ceil(e.nativeEvent.layout.height);
-                if (nextHeight > 0) setReaderHeight(nextHeight);
-              }}
-            >
+            <View style={{ flex: 1 }} onLayout={handleBookLayout}>
               {/* Not read out behind what covers it. */}
               <View
                 style={{ flex: 1 }}
@@ -1488,7 +1498,7 @@ export default function BookReaderScreen() {
               )}
             </View>
 
-            {copyTooltip && (
+            {copyTooltip && copyTooltip !== leftBehind && (
               <HighlightToolbar
                 tooltip={copyTooltip}
                 readerHeight={readerHeight}

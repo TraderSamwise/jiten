@@ -70,6 +70,8 @@ declare const window: Window & {
   // Keyboard
   document.addEventListener("keydown", function (e: KeyboardEvent) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Escape") return;
+    // With an arrow they are the browser's, which goes back.
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     // First, as it closes the popup about the page that is left.
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: "key", key: e.key }));

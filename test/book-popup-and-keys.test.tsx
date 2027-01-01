@@ -5,7 +5,11 @@ import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, setFocused, settle, tellFromBook } from "./real-pages";
+import { allowAi } from "./ai-allowed";
+vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+
 import BookScreen from "@/app/(tabs)/reader/[bookId]";
+import { useAuth } from "@/lib/auth";
 import { setLastUsedListId } from "@/lib/quick-bookmark";
 
 beforeEach(async () => {
@@ -14,20 +18,42 @@ beforeEach(async () => {
 });
 afterEach(() => {
   closePage();
+  vi.unstubAllGlobals();
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("__DEV__", false);
   vi.restoreAllMocks();
 });
 
+const ANSWER = {
+  translation: "A cat.",
+  summary: "About a cat.",
+  grammar: [],
+  vocabulary: [],
+  notes: [],
+};
 const isPopupOpen = () => screen.queryByRole("button", { name: "Bookmark", hidden: true }) !== null;
 const isToolbarOpen = () => screen.queryByText("Explain") !== null;
 const areSettingsOpen = () => screen.queryByText("Reader Settings") !== null;
 const book = () => document.querySelector("article")!;
 const openSettings = () => fireEvent.click(screen.getByRole("button", { name: "Reader settings" }));
 
-async function openPopup() {
-  await openPage(<BookScreen />, { bookId: "b" });
-  const text = "猫";
+async function select(text: string) {
   await tellFromBook({ type: "selection", text, place: 0, selectionX: 200, selectionTop: 300 });
   await settle(60);
+}
+
+/** What react-native-web calls once the browser has laid the book out. */
+async function layOutBook(width: number, height: number) {
+  type LaidOut = HTMLElement & { __reactLayoutHandler?: (event: object) => void };
+  let view = book().parentElement as LaidOut;
+  while (!view.__reactLayoutHandler) view = view.parentElement as LaidOut;
+  const layout = { x: 0, y: 0, width, height };
+  await act(async () => view.__reactLayoutHandler!({ nativeEvent: { layout } }));
+}
+
+async function openPopup() {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await select("猫");
   expect([isPopupOpen(), isToolbarOpen()]).toEqual([true, true]);
 }
 
@@ -76,13 +102,24 @@ it.each(["in", "beside"])("the settings are left by Escape pressed %s the book",
   expect(screen.getByText("22")).toBeDefined();
 });
 
-it("keeps the popup when the window gets another size, without the toolbar beside the word", async () => {
+it("keeps the popup when the book gets another size, without the toolbar beside the word", async () => {
+  Object.assign(useAuth(), { getToken: async () => "token" });
+  allowAi();
+  vi.stubGlobal("fetch", async () => Response.json({ explanation: ANSWER }));
   await openPopup();
-  const page = vi.spyOn(document.documentElement, "clientWidth", "get");
-  page.mockReturnValue(1180);
-  await act(async () => void window.dispatchEvent(new Event("resize")));
-  await settle();
+  await layOutBook(820, 1000);
+  await select("猫");
+  await act(async () => void fireEvent.click(screen.getByText("Explain")));
+  await settle(60);
+  expect(screen.queryByText(/About a cat/)).not.toBeNull();
+
+  await layOutBook(820, 1000);
+  expect(isToolbarOpen()).toBe(true);
+  await layOutBook(1180, 640);
   expect([isPopupOpen(), isToolbarOpen()]).toEqual([true, false]);
+  expect(screen.queryByText(/About a cat/)).not.toBeNull();
+  await select("猫");
+  expect(isToolbarOpen()).toBe(true);
 });
 
 it("gives an opened book the keys, unless a button has them or it is behind another tab", async () => {
@@ -94,11 +131,14 @@ it("gives an opened book the keys, unless a button has them or it is behind anot
 
   setFocused(true);
   const back = screen.getByRole("button", { name: "Back" });
+  // jsdom lays nothing out, so nothing else is in view.
+  vi.spyOn(back, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   back.focus();
   await tellFromBook({ type: "ready" });
   expect(document.activeElement).toBe(back);
 
-  back.blur();
+  // Hidden, as the library is behind the book.
+  vi.mocked(back.getClientRects).mockReturnValue([] as unknown as DOMRectList);
   await tellFromBook({ type: "ready" });
   expect(document.activeElement).toBe(book());
 });
