@@ -4,7 +4,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GameTally } from "@/components/GameTally";
-import { countOf } from "@/lib/describe-count";
+import { countOf, describeKnown } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -42,6 +42,7 @@ import { X, Settings } from "@/lib/icons";
 import { useSafeGoBack } from "@/lib/navigation";
 import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
 import { logPracticeEvent } from "@/lib/practice-logger";
+import { useGameClock } from "@/hooks/useGameClock";
 import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { useAtom, useAtomValue } from "jotai";
 import {
@@ -93,6 +94,7 @@ function FillBlankScreen() {
   const [endTime, setEndTime] = useState(0);
   const [totalPlayable, setTotalPlayable] = useState(0);
 
+  const clock = useGameClock();
   const roundStartTime = useRef(0);
   const sessionRef = useRef<GameSession | null>(null);
   const sessionDirtyRef = useRef(false);
@@ -118,20 +120,21 @@ function FillBlankScreen() {
   // Timed from when the question appears, not from when the index moved — a wait
   // for the next batch shouldn't count as the player's response time.
   useEffect(() => {
-    if (round) roundStartTime.current = Date.now();
-  }, [round]);
+    if (round) roundStartTime.current = clock.now();
+  }, [round, clock]);
 
   // The queue ran dry and nothing more is coming — that's the end of the round
   useEffect(() => {
     if (phase !== "playing" || round || questions.hasMore || chosenIndex !== null) return;
-    setEndTime(Date.now());
+    setEndTime(clock.now());
     setPhase("done");
-  }, [phase, round, questions.hasMore, chosenIndex]);
+  }, [phase, round, questions.hasMore, chosenIndex, clock]);
 
   useStoreGameSession(sessionRef, {
     listId,
     practiceMode: "fill_blank_game",
     isDone: phase === "done",
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
   });
 
   const startGame = useSingleRun(async () => {
@@ -152,6 +155,8 @@ function FillBlankScreen() {
     const playable = toPlayableFillBlankEntries(ordered);
     const askable = toAskableEntries(playable);
     if (askable.length === 0) {
+      if (entries.length < MIN_FILL_BLANK_WORDS)
+        return setStartError(describeKnown(entries.length));
       setStartError(
         `This needs ${MIN_FILL_BLANK_WORDS} words that differ in spelling and sound, so every question has four choices.`,
       );
@@ -184,9 +189,9 @@ function FillBlankScreen() {
       return;
     }
 
-    setStartTime(Date.now());
+    setStartTime(clock.now());
     sessionRef.current = beginGameSession();
-    roundStartTime.current = Date.now();
+    roundStartTime.current = clock.now();
     setPhase("playing");
   });
 
@@ -216,7 +221,7 @@ function FillBlankScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: false,
-        responseMs: Date.now() - roundStartTime.current,
+        responseMs: clock.now() - roundStartTime.current,
         typedAnswer: round.options[index].surface,
         sessionId: sessionRef.current?.id,
       }).catch(() => {});

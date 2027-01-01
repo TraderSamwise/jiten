@@ -1,3 +1,6 @@
+import type { DocumentPickerAsset } from "expo-document-picker";
+import type { FileToRead } from "./backup-reader";
+
 export async function saveAndShareFile(
   filename: string,
   pieces: Iterable<string>,
@@ -18,4 +21,17 @@ export async function saveAndShareFile(
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function withPickedFile<T>(
+  { file, uri }: DocumentPickerAsset,
+  work: (file: FileToRead) => Promise<T>,
+): Promise<T> {
+  // Neither is in the memory of the page: the browser reads the part that is asked for.
+  const blob: Blob = file ?? (await (await fetch(uri)).blob());
+  return work({
+    size: blob.size,
+    read: async (from, length) =>
+      new Uint8Array(await blob.slice(from, from + length).arrayBuffer()),
+  });
 }
