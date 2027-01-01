@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, TextInput } from "react-native";
+import { View, TextInput, useWindowDimensions } from "react-native";
 import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -52,18 +52,26 @@ const MODE_OPTIONS: { key: FlashcardMode; label: string }[] = [
   { key: "srs", label: "FSRS" },
 ];
 
+/** Of "Sequential" and of "Normal". On the narrowest phone they fit beside each other so. */
+const MODE_WIDTH = 66;
+const INPUT_WIDTH = 44;
+
 interface ChoiceProps {
   label: string;
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
+  /** What the longest label beside it needs at the usual size of text. Grown, the row wraps. */
+  minWidth?: number;
   className: string;
 }
 
-function Choice({ label, selected, onPress, disabled, className }: ChoiceProps) {
+function Choice({ label, selected, onPress, disabled, minWidth, className }: ChoiceProps) {
+  const { fontScale } = useWindowDimensions();
   return (
     <Pressable
       onPress={onPress}
+      style={minWidth !== undefined && { minWidth: minWidth * fontScale }}
       selected={selected}
       disabled={disabled}
       className={`items-center rounded-lg border py-2 ${className} ${
@@ -321,13 +329,14 @@ export function FlashcardSettingsModal({
     >
       {/* Mode toggle */}
       <Text className="mt-3 text-sm font-medium text-muted-foreground mb-2">Mode</Text>
-      <View role="group" accessibilityLabel="Mode" className="flex-row gap-2 mb-4">
+      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-4">
         {MODE_OPTIONS.map(({ key, label }) => (
           <Choice
             key={key}
             label={label}
             selected={mode === key}
             onPress={() => setMode(key)}
+            minWidth={MODE_WIDTH}
             className="flex-1"
           />
         ))}
@@ -456,16 +465,18 @@ export function FlashcardSettingsModal({
 
       {/* Input mode */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Input mode</Text>
-      <View role="group" accessibilityLabel="Input mode" className="flex-row gap-2 mb-1">
+      <View role="group" accessibilityLabel="Input mode" className="flex-row flex-wrap gap-2 mb-1">
         <Choice
           label="Normal"
           selected={inputMode === "normal"}
+          minWidth={INPUT_WIDTH}
           onPress={() => setInputMode("normal")}
           className="flex-1"
         />
         <Choice
           label="Voice"
           selected={inputMode === "voice"}
+          minWidth={INPUT_WIDTH}
           onPress={async () => {
             const granted = await requestVoicePermissions();
             if (granted) {
@@ -482,6 +493,7 @@ export function FlashcardSettingsModal({
         <Choice
           label="Typing"
           selected={inputMode === "typing"}
+          minWidth={INPUT_WIDTH}
           onPress={() => setInputMode("typing")}
           className="flex-1"
         />
@@ -490,6 +502,7 @@ export function FlashcardSettingsModal({
           <Choice
             label="Cloze"
             selected={inputMode === "cloze"}
+            minWidth={INPUT_WIDTH}
             onPress={() => setInputMode("cloze")}
             disabled={!hasKanjiEntries}
             className="flex-1"

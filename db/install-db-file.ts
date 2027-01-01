@@ -30,7 +30,23 @@ export class NotWholeError extends Error {
   }
 }
 
-/** Thrown before anything is downloaded, so that each new try costs nothing. */
+export class BrokenOffError extends Error {
+  constructor() {
+    super("The download broke off. Check your connection, then try again.");
+    this.name = "BrokenOffError";
+  }
+}
+
+/** The system says why in words of its own, such as "unexpected end of stream". They go to the log. */
+export function brokenOff(reason: unknown): BrokenOffError {
+  console.warn("[DB] A download broke off:", reason);
+  return new BrokenOffError();
+}
+
+/** Of Android, and of iOS, whose words are in the phone's language: errno 28, and Cocoa's for a full disk. */
+const IS_FULL = /ENOSPC|NSPOSIXErrorDomain Code=28\b|NSCocoaErrorDomain Code=640\b/;
+
+/** Mostly thrown before anything is downloaded, so that each new try costs nothing. */
 export class NoRoomError extends Error {
   readonly file: string;
 
@@ -90,7 +106,15 @@ export async function installDbFile(options: {
         .createDownloadResumable(url, downloadPath, {}, (data) =>
           onProgress?.(data.totalBytesWritten / data.totalBytesExpectedToWrite),
         )
-        .downloadAsync();
+        .downloadAsync()
+        .catch(async (err) => {
+          const reason = brokenOff(err);
+          // Something else can have taken the room meanwhile, which shows once the part that came is gone.
+          await remove(downloadPath);
+          const isFull =
+            IS_FULL.test(String(err)) || (await fileSystem.getFreeDiskStorageAsync()) < sizeBytes;
+          throw isFull ? new NoRoomError(label, sizeBytes) : reason;
+        });
       if (!answer || !isRefusal(answer.status)) return answer;
       // The page that says so has arrived, and stands where the file is to go.
       await remove(downloadPath);

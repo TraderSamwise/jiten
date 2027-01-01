@@ -364,6 +364,7 @@ describe("the backup's column lists", () => {
       "app_flags.*": "what this install has seeded and repaired",
       "sync_meta.*": "how far this install has synced",
       "primitive_note_assoc.*": "an index rebuilt from user_kanji_notes",
+      "built_in_lists.*": "written from lists for the cloud",
     };
     const db = createTestDb();
     const undecided: string[] = [];

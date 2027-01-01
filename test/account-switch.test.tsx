@@ -1052,11 +1052,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   it.each([
     ["Use Cloud Data", "Merge"],
     ["Merge", "Use Cloud Data"],
+    ["Merge", "Sign Out, Change Nothing"],
+    ["Delete and Use Cloud Data", "Sign Out, Change Nothing"],
   ])("acts once on a first sign-in's choice tapped twice (%s, %s)", async (first, second) => {
     await start(platform);
     const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
+    const isToBeDeleted = first.startsWith("Delete");
+    if (isToBeDeleted) fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+    await pass(1_000);
     const buttons = [first, second].map((name) => screen.getByRole("button", { name }));
     // In one go, so that the second tap comes before the dialog has gone.
     act(() => buttons.forEach((button) => button.click()));
@@ -1065,7 +1070,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(60_000);
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
     const isKept = (await rows(h.device)).includes(`lists ${name}`);
-    expect(isKept).toBe(first === "Merge");
+    expect(isKept).toBe(!isToBeDeleted);
     expect(h.alerts).toEqual([]);
   });
 
@@ -2859,6 +2864,91 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     expect(await rows(h.device)).toEqual(await rows(h.clouds.ann.db));
   });
 
+  describe("the place in a list, and its settings", () => {
+    const LISTS = ["default-jlpt-n5-kanji", "default-jlpt-n5-words", "own"];
+    const SET = {
+      ...{ flashcard_mode: "srs", front_faces: '["kana"]', back_faces: '["kanji"]' },
+      ...{ study_position: 2, configured: 1, auto_play_audio: 1, confusion_detection: 0 },
+      ...{ voice_mode: 1, typing_mode: 1, mnemonic_cloze: 1, new_per_session: 7 },
+      ...{ disable_flip_animation: 1, disable_swipe_animation: 1 },
+      ...{ learning_steps: "[1]", relearning_steps: "[2]" },
+    };
+    const columns = Object.keys(SET);
+    const settings = () =>
+      h.device.getAllAsync(
+        `SELECT ${columns.join(", ")} FROM lists WHERE id IN (?, ?, ?) ORDER BY id`,
+        LISTS,
+      );
+    const all = LISTS.map(() => SET);
+    const visitLists = async () => {
+      openLists(true);
+      await pass(5_000);
+      openLists(false);
+      await pass(100);
+    };
+    beforeEach(async () => {
+      h.useBuiltInLists = (await import("@/hooks/useBuiltInLists")).useBuiltInLists;
+      h.dictDb = {
+        getAllAsync: async (sql: string, [wanted]: any[]) => {
+          if (wanted !== 5) return [];
+          if (/^SELECT literal.*WHERE jlpt_level/s.test(sql))
+            return ["日", "人", "椅"].map((literal) => ({ literal }));
+          return /^SELECT id FROM entries/.test(sql) ? [{ id: 11 }, { id: 12 }, { id: 13 }] : [];
+        },
+      };
+      await start(platform);
+      setUser("ann");
+      await pass(20_000);
+      await visitLists();
+      await h.device.runAsync(TABLES.lists, ["own", "2026-01-01", "2026-01-01"]);
+      await h.device.runAsync(
+        `UPDATE lists SET ${columns.map((column) => `${column} = ?`).join(", ")}, updated_at = ?
+         WHERE id IN (?, ?, ?)`,
+        [...Object.values(SET), new Date().toISOString(), ...LISTS],
+      );
+      h.app.sync.markDirty();
+      await pass(60_000);
+      const inCloud = await h.clouds.ann.db.getAllAsync("SELECT id, place FROM built_in_lists");
+      expect(inCloud).toEqual([LISTS[0], LISTS[1]].map((id) => ({ id, place: 2 })));
+    });
+    afterEach(() => openLists(false));
+
+    it("stay with a sign-out, and come back after another account was here", async () => {
+      setUser(null);
+      await pass(5_000);
+      setUser("ann");
+      await pass(30_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+
+      setUser("ben");
+      await pass(60_000);
+      await visitLists();
+      const untouched = { study_position: 0, flashcard_mode: "add_order", configured: 0 };
+      expect(await settings()).toEqual(Array(2).fill(expect.objectContaining(untouched)));
+      expect(await foreign(h.clouds.ben.db, "ben")).toEqual([]);
+      setUser("ann");
+      await pass(60_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+      expect(await h.clouds.ben.db.getAllAsync("SELECT id FROM built_in_lists")).toEqual([]);
+    });
+
+    it("come to a new device", async () => {
+      setUser(null);
+      cleanup();
+      await pass(5_000);
+      await takeNewDevice();
+      vi.resetModules();
+      h.useBuiltInLists = (await import("@/hooks/useBuiltInLists")).useBuiltInLists;
+      await start(platform);
+      setUser("ann");
+      await pass(60_000);
+      await visitLists();
+      expect(await settings()).toEqual(all);
+    });
+  });
+
   describe("words studied in a built-in list on another device", () => {
     const N5 = "default-jlpt-n5-kanji";
     beforeEach(async () => {
@@ -3545,16 +3635,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     const name = await add(h.device, "ann");
     setUser("ann");
     await pass(3_000);
-    h.answer = false;
     fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
     await pass(3_000);
-    expect(h.questions).toEqual([expect.stringContaining("on this device are deleted")]);
+    screen.getByText(/on this device are deleted/);
     expect(await rows(h.device)).toEqual(inAll([name]));
-    expect(h.choice.visible).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByText(/on this device are deleted/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Merge" }));
     await pass(60_000);
     expect(h.choice.visible).toBe(false);
-    expect(h.questions).toHaveLength(1);
+    expect(h.questions).toEqual([]);
     expect(await rows(h.clouds.ann.db)).toEqual(expect.arrayContaining(inAll([name])));
   });
 
@@ -3687,7 +3777,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
   });
 
   describe("on a device from another instance of the sign-in service", () => {
-    const SYNCED = [...MUTABLE_TABLES, ...CLOUD_APPEND_TABLES];
+    // `built_in_lists` has only what a sync writes there from `lists`.
+    const MUTABLE = MUTABLE_TABLES.filter(({ name }) => name !== "built_in_lists");
+    const SYNCED = [...MUTABLE, ...CLOUD_APPEND_TABLES];
     const OLD = "2026-01-05T10:00:00.000Z";
     const LATER = "2026-01-06T10:00:00.000Z";
     let nodes = 0;
@@ -3827,7 +3919,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
         await pass(3_000);
         await fill("unsent", new Date().toISOString());
         await fill("deleted", OLD);
-        for (const { name } of MUTABLE_TABLES)
+        for (const { name } of MUTABLE)
           await h.device.runAsync(
             `UPDATE ${name} SET deleted_at = updated_at WHERE ${name === "user_kanji_notes" ? "literal" : "id"} = 'deleted'`,
           );
@@ -3886,6 +3978,8 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(3_000);
       expect([h.questions, h.choice.visible]).toEqual([[], true]);
       fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+      await pass(1_000);
+      fireEvent.click(screen.getByRole("button", { name: "Delete and Use Cloud Data" }));
       await pass(60_000);
       expect(await getDataOwner(h.device)).toBe("new-ben");
       expect(await h.device.getAllAsync(`SELECT 1 FROM ${kept}`)).toEqual([]);
@@ -4096,7 +4190,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await takeUp(first);
       await signIn("new-ann");
       const db = h.app.db as WrappedUserDb;
-      for (const { name } of MUTABLE_TABLES) {
+      for (const { name } of MUTABLE) {
         const key = name === "user_kanji_notes" ? "literal" : "id";
         const deletion = softDelete(db, name, `${key} = ?`, ["sent"]);
         await pass(100);
@@ -4105,9 +4199,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       h.app.sync.markDirty();
       await pass(60_000);
       const left = await held(first.device);
-      expect(left.filter((row) => / sent .* deleted$/.test(row))).toHaveLength(
-        MUTABLE_TABLES.length,
-      );
+      expect(left.filter((row) => / sent .* deleted$/.test(row))).toHaveLength(MUTABLE.length);
       cleanup();
       await pass(5_000);
       vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60_000);

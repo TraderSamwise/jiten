@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
+import { AnswerMark } from "@/components/AnswerMark";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { StepPage } from "@/components/rtk/StepPage";
@@ -130,12 +131,19 @@ export function ChoiceDrill({
             : choice.correct
               ? "border-green-500 bg-green-500/15"
               : "border-destructive bg-destructive/10";
+          // The answer wears the learner's own keyword, or the question and the answer would
+          // disagree about what this frame means.
+          const keywordOfChoice = choice.correct ? shownKeyword : choice.frame.keyword;
+          const text = prompt === "kanji" ? keywordOfChoice : choice.frame.literal;
           return (
             <Pressable
               key={choice.frame.literal}
               onPress={() => pick(choice)}
               disabled={answered}
-              className={`items-center rounded-xl border px-4 py-3 active:opacity-80 ${tone}`}
+              accessibilityLabel={
+                reveal ? `${text}, ${choice.correct ? "right" : "wrong"}` : undefined
+              }
+              className={`items-center rounded-xl border px-7 py-3 active:opacity-80 ${tone}`}
             >
               <Text
                 className={
@@ -144,14 +152,9 @@ export function ChoiceDrill({
                     : "text-4xl leading-tight text-foreground"
                 }
               >
-                {prompt === "kanji"
-                  ? // The answer wears the learner's own keyword, or the question
-                    // and the answer would disagree about what this frame means.
-                    choice.correct
-                    ? shownKeyword
-                    : choice.frame.keyword
-                  : choice.frame.literal}
+                {text}
               </Text>
+              {reveal && <AnswerMark isRight={choice.correct} />}
             </Pressable>
           );
         })}

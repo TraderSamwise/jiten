@@ -99,6 +99,7 @@ for (const name of [
   vi.doMock(`@/components/${name}`, () => ({ [name]: () => null }));
 vi.mock("@/components/AiConsent", () => ({ AiSettingsCard: () => null }));
 vi.mock("@/components/ui/text", async () => ({ Text: (await import("react-native")).Text }));
+vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
 vi.mock("@/components/ui/card", async () => {
   const { View } = await import("react-native");
@@ -127,6 +128,7 @@ import {
   setCourseVersion,
   sizeOfUpdate,
 } from "@/db/dict-download";
+import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { useFlagsStore } from "@/stores/flags";
 import { device, fileSystem, sqlite } from "./native-files";
@@ -746,6 +748,69 @@ function opensWithoutTheNetwork(
       await settle();
     });
 
+    it("says in plain words that there is no connection", async () => {
+      const real = fetch;
+      vi.stubGlobal("fetch", async () => {
+        throw new TypeError("Network request failed");
+      });
+      startApp();
+      await screen.findByText(
+        "Jiten could not reach its dictionary server. Check your connection, then tap Retry.",
+      );
+      expect(document.body.textContent).not.toMatch(/http|Network request/);
+      vi.stubGlobal("fetch", real);
+      fireEvent.click(screen.getByText("Retry"));
+      await screen.findByText(/^Download Dictionary/);
+    });
+
+    it("says in plain words that the download broke off, and begins it again", async () => {
+      const real = fetch;
+      const lost = async () => {
+        throw new Error("unexpected end of stream");
+      };
+      startApp();
+      await screen.findByText(/^Download Dictionary/);
+      device.whileDownloading = lost;
+      vi.stubGlobal("fetch", (url: string) => (url.endsWith(".json") ? real(url) : lost()));
+      fireEvent.click(screen.getByText(/^Download Dictionary/));
+      await screen.findByText("The download broke off. Check your connection, then try again.");
+      // All that is left of the reason.
+      expect(console.warn).toHaveBeenCalledWith(
+        "[DB] A download broke off:",
+        expect.objectContaining({ message: "unexpected end of stream" }),
+      );
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
+      fireEvent.click(screen.getByText("Retry"));
+      fireEvent.click(await screen.findByText(/^Download Dictionary/));
+      await waitFor(() => expect(isShown()).toBe(true));
+      await settle();
+    });
+
+    it("says so if nothing more arrives", async () => {
+      startApp();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      const real = fetch;
+      let arrive = () => {};
+      const wait = () => new Promise<void>((resolve) => (arrive = resolve));
+      device.whileDownloading = wait;
+      vi.stubGlobal("fetch", async (url: string) => {
+        await wait();
+        return real(url);
+      });
+      fakeTimers();
+      act(() => void shown.current.startDownload());
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.queryByText(/^Nothing has arrived/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
+      screen.getByText(/^Nothing has arrived for a while/);
+      device.whileDownloading = async () => {};
+      vi.stubGlobal("fetch", real);
+      await act(async () => arrive());
+      await waitFor(() => expect(isShown()).toBe(true));
+      await settle();
+    });
+
     it.each([
       ["the network never answers", SILENT],
       ["the answer never ends", ENDLESS],
@@ -1060,6 +1125,167 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     });
   });
 
+  describe("the full dictionary on mobile data, asked for with the button", () => {
+    const askForIt = () => act(async () => shown.current.fullDownload!.startNow());
+    const isHere = () => waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    beforeEach(async () => {
+      device.onWifi = false;
+      Object.assign(manifest, { strokes: 2, extended: 2 });
+      await AsyncStorage.multiRemove(["dict-db-full", "audio-db-version"]);
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("deferred"));
+    });
+
+    it("comes alone, and the other files go on waiting for Wi-Fi", async () => {
+      await comeBack();
+      expect(device.downloads).toEqual([]);
+      await askForIt();
+      await isHere();
+      await settle();
+      await comeBack();
+      expect(device.downloads).toEqual([FILES.full]);
+      expect(jobs()).toMatchObject({ audio: "deferred", strokes: "deferred" });
+      device.onWifi = true;
+      await comeBack();
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      expect(device.downloads).toEqual([FILES.full, FILES.audio, FILES.strokes, FILES.extended]);
+    });
+
+    it("leaves the course to come at once as well, if that is asked for", async () => {
+      await act(async () => useFlagsStore.setState({ account: ["rtk"] }));
+      await waitFor(() => expect(jobs().course).toBe("deferred"));
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      device.whileDownloading = () =>
+        device.downloads.at(-1) === FILES.full ? held : Promise.resolve();
+      await askForIt();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("downloading"));
+      await act(async () => shown.current.courseDownload!.startNow());
+      await waitFor(() => expect(shown.current.course).not.toBeNull());
+      expect(jobs()["full-dict"]).toBe("downloading");
+      await act(async () => release());
+      await isHere();
+      await settle();
+      expect(device.downloads).toEqual([FILES.full, FILES.course]);
+    });
+
+    it("is offered in Settings", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      cleanup();
+      start(<SettingsScreen />);
+      await waitFor(() => expect(shown.current.dictDb).not.toBeNull());
+      // The dictionaries of this file have one word, which makes each of them a small one.
+      act(() => shown.current.triggerBackgroundDownloads());
+      fireEvent.click(await screen.findByText(/^Download now/));
+      await isHere();
+    });
+
+    it("is tried again after a download that broke off, also on the return to the app", async () => {
+      const bytes = device.served[FILES.full];
+      device.served[FILES.full] = bytes.subarray(0, 5000);
+      await askForIt();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("error"));
+      device.served[FILES.full] = bytes;
+      await comeBack();
+      await isHere();
+      expect(device.downloads).toEqual([FILES.full, FILES.full]);
+    });
+
+    it("says why if there is no room for it, each time it is tried", async () => {
+      device.free = 0;
+      const full = () => shown.current.backgroundStatus.find(({ key }) => key === "full-dict")!;
+      await askForIt();
+      for (let i = 0; i < 2; i++) {
+        await waitFor(() => expect(full().reason).toMatch(/not enough room.*Full dictionary/));
+        await act(async () => shown.current.retryBackgroundDownloads());
+        await settle();
+      }
+      expect(device.alerts).toEqual([expect.stringMatching(/room for: Full dictionary/)]);
+      device.free = Infinity;
+      await act(async () => shown.current.retryBackgroundDownloads());
+      await isHere();
+      expect(full().reason).toBeUndefined();
+    });
+  });
+
+  describe("the full dictionary tried again beside a file that is on its way", () => {
+    /** Holds the downloads of a file until they are released. */
+    const hold = (...files: string[]) => {
+      const releases: Record<string, () => void> = {};
+      const held = Object.fromEntries(
+        files.map((file) => [file, new Promise<void>((resolve) => (releases[file] = resolve))]),
+      );
+      device.whileDownloading = async () => held[device.downloads.at(-1)!];
+      return releases;
+    };
+    /** Up to the moment in which it has failed and the recordings are on their way. */
+    const begin = async () => {
+      await AsyncStorage.multiRemove(["dict-db-full", "audio-db-version"]);
+      start();
+      await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+      act(() => shown.current.triggerBackgroundDownloads());
+      await waitFor(() =>
+        expect(jobs()).toMatchObject({ "full-dict": "error", audio: "downloading" }),
+      );
+    };
+    const again = () => act(async () => shown.current.retryBackgroundDownloads());
+    const isHere = () => waitFor(async () => expect((await labels()).dict).toBe("new full"));
+    const fullDownloads = () => device.downloads.filter((file) => file === FILES.full).length;
+
+    it("comes at once", async () => {
+      const bytes = device.served[FILES.full];
+      device.served[FILES.full] = bytes.subarray(0, 5000);
+      const release = hold(FILES.audio);
+      await begin();
+      device.served[FILES.full] = bytes;
+      await again();
+      await isHere();
+      expect(jobs().audio).toBe("downloading");
+      await act(async () => release[FILES.audio]());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      expect(device.downloads).toEqual([FILES.full, FILES.audio, FILES.full]);
+    });
+
+    it("comes once, though the next run began before it was there", async () => {
+      const bytes = device.served[FILES.full];
+      device.served[FILES.full] = bytes.subarray(0, 5000);
+      let release = hold(FILES.audio);
+      await begin();
+      const releaseAudio = release[FILES.audio];
+      device.served[FILES.full] = bytes;
+      release = hold(FILES.full);
+      await again();
+      await waitFor(() => expect(fullDownloads()).toBe(2));
+      // The next run has looked whether it is there, and asks for the network by now.
+      let answer = () => {};
+      device.askedForNetwork = new Promise((resolve) => (answer = resolve));
+      await act(async () => releaseAudio());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      await settle();
+      await act(async () => release[FILES.full]());
+      await isHere();
+      await act(async () => answer());
+      await settle();
+      expect(fullDownloads()).toBe(2);
+      expect(jobs()["full-dict"]).toBe("ready");
+      expect(shown.current.dictDb).not.toBeNull();
+    });
+
+    it("is not told to have no room once it had", async () => {
+      vi.spyOn(fileSystem, "getFreeDiskStorageAsync").mockResolvedValueOnce(0);
+      const release = hold(FILES.audio);
+      await begin();
+      await again();
+      await isHere();
+      await act(async () => release[FILES.audio]());
+      await waitFor(() => expect(jobs().extended).toBe("ready"));
+      await settle();
+      expect(device.alerts).toEqual([]);
+    });
+  });
+
   describe("before the network", () =>
     opensWithoutTheNetwork("old full", comeBack, () =>
       vi.spyOn(sqlite, "openDatabaseAsync").mockRejectedValueOnce(new Error("disk I/O error")),
@@ -1109,6 +1335,42 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     device.served[FILES.strokes] = whole;
     await comeBack();
     await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+  });
+
+  it.each([
+    ["leaves none", () => void (device.free = 0)],
+    [
+      "was enough for the system to fail",
+      () => {
+        throw new Error('Error Domain=NSPOSIXErrorDomain Code=28 "デバイスに空き領域がありません"');
+      },
+    ],
+  ])("says that there is no room if something else %s during the download", async (_, take) => {
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    device.whileDownloading = async () => take();
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus).toMatchObject({
+      state: "error",
+      message: expect.stringMatching(/^There is not enough room on this device for: Dictionary/),
+    });
+  });
+
+  it.each([
+    ["the first download", null, true],
+    ["an update beside the app", DICT_VERSION, false],
+  ])("counts only %s as one that the app must not be started anew in", async (_, version, is) => {
+    if (version) await setStored({ "dict-db-version": version });
+    else await AsyncStorage.removeItem("dict-db-version");
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    expect(isFirstDownloadRunning()).toBe(false);
+    const during: boolean[] = [];
+    device.whileDownloading = async () => void during.push(isFirstDownloadRunning());
+    await act(() => shown.current.startDownload());
+    expect([during[0], isFirstDownloadRunning()]).toEqual([is, false]);
   });
 
   it("offers the dictionary again after an error page came in its place", async () => {
@@ -1538,7 +1800,7 @@ describe("in a browser", () => {
         () => {
           throw new TypeError("Failed to fetch");
         },
-        /Failed to fetch/,
+        /^The download broke off/,
       ],
     ])("stores nothing if a part %s, and goes on there", async (_, answer, message) => {
       await AsyncStorage.removeItem("dict-db-version");

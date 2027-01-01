@@ -7,13 +7,9 @@ import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
+import { IS_SPARE_CARD, type PlacedWord, putInOrder } from "./list-order";
 import { isCourseList } from "./list-scope";
-import {
-  builtInListName,
-  IS_SPARE_CARD,
-  makeDefaultListId,
-  UNTOUCHED_DATE,
-} from "./seed-default-lists";
+import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -519,8 +515,7 @@ const getsCardsInSession = (listId: unknown) =>
 
 /**
  * Brings the words of these built-in lists into the order of the file, which the place in its row
- * is a number of. The dictionary here can have another. Words that the file lacks come last.
- * Without the casts SQLite looks through the whole file for each word: 36 s for 20,000.
+ * is a number of. The dictionary here can have another.
  */
 async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: any[]) {
   const inFile = new Map<unknown, any[]>([...listIds].map((id) => [id, []]));
@@ -529,23 +524,9 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
   const words = [...inFile].flatMap(([listId, entries]) =>
     entries
       .sort(inListOrder)
-      .map((entry, i) => [listId, entry.entry_id, entry.kanji_literal ?? "", i]),
+      .map((entry, i): PlacedWord => [listId, entry.entry_id, entry.kanji_literal ?? "", i]),
   );
-  await db.runAsync(
-    `WITH file AS (
-       SELECT CAST(json_extract(value, '$[0]') AS TEXT) AS list_id,
-         CAST(json_extract(value, '$[1]') AS INTEGER) AS entry_id,
-         json_extract(value, '$[2]') AS literal, MIN(json_extract(value, '$[3]')) AS place
-       FROM json_each(?) GROUP BY 1, 2, 3),
-     ordered AS (
-       SELECT e.id, ROW_NUMBER() OVER (PARTITION BY e.list_id
-         ORDER BY place IS NULL, place, COALESCE(e.position, -1), e.added_at, e.id) - 1 AS place
-       FROM list_entries e LEFT JOIN file ON file.list_id = e.list_id
-         AND file.entry_id = e.entry_id AND file.literal = COALESCE(e.kanji_literal, '')
-       WHERE e.list_id IN (SELECT list_id FROM file))
-     UPDATE list_entries SET position = ordered.place FROM ordered WHERE ordered.id = list_entries.id`,
-    [JSON.stringify(words)],
-  );
+  await putInOrder(db, words);
   // They were made in the order from before. The next session makes them anew.
   await db.runAsync(
     `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?)) AND ${IS_SPARE_CARD}`,

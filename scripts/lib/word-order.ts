@@ -2,10 +2,9 @@ import type Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
 import { parseCsvLine, readWordList, type ListedWord } from "./jlpt";
+import { readWordCounts } from "./word-frequency";
 
 const DATA = path.resolve(__dirname, "../../data");
-/** How often a word stands in the sentences of Tatoeba, by `scripts/build-word-counts.ts`. */
-export const COUNTS_PATH = path.join(DATA, "tatoeba-counts.csv");
 const SETS_PATH = path.join(DATA, "word-sets.csv");
 
 /** A count in everyday sentences weighs more than our ranking, which is mostly by novels. */
@@ -13,9 +12,6 @@ const WEIGHT_OF_COUNT = 2;
 
 const readRows = (file: string) =>
   fs.readFileSync(file, "utf8").trim().split("\n").slice(1).map(parseCsvLine);
-
-export const readCounts = () =>
-  new Map(readRows(COUNTS_PATH).map(([id, count]) => [Number(id), Number(count)]));
 
 /** Words that are learned together, such as the days of the week, in their own order. */
 export interface WordSet {
@@ -109,7 +105,7 @@ export function readGrammar(db: Database.Database): Set<number> {
  */
 export function setListRanks(db: Database.Database): void {
   const list = readWordList();
-  const data = { counts: readCounts(), sets: readSets(), grammar: readGrammar(db) };
+  const data = { counts: readWordCounts(), sets: readSets(), grammar: readGrammar(db) };
   const ranked = [5, 4, 3, 2, 1].flatMap((level) =>
     orderLevel(
       list.filter((word) => word.level === level),

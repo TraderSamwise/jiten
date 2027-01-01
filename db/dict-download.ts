@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import {
+  brokenOff,
   deleteDbFile,
   installDbFile,
   NotWholeError,
@@ -56,6 +57,8 @@ export interface BackgroundDownloadItem {
   label: string;
   state: "pending" | "deferred" | "downloading" | "importing" | "ready" | "error";
   progress: number; // 0-1
+  /** Why it failed, if the user can do something about it. */
+  reason?: string;
 }
 
 export type UpdateAction =
@@ -232,7 +235,7 @@ function dictionaryToFetch(manifest: DictManifest): { url: string; sizeBytes: nu
   };
 }
 
-const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
+export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
 /** Of what the first start waits for. */
 export const sizeToFetch = (manifest: DictManifest) =>
@@ -345,7 +348,10 @@ async function fetchBody(
   onBytes: (count: number) => void,
 ): Promise<Uint8Array[]> {
   const request = new AbortController();
-  const orStall = <T>(step: Promise<T>) => withLimit(step, STALL_LIMIT_MS, () => request.abort());
+  const orStall = <T>(step: Promise<T>) =>
+    withLimit(step, STALL_LIMIT_MS, () => request.abort()).catch((err) => {
+      throw brokenOff(err);
+    });
 
   const res = await askAgainIfRefused(async () => {
     const answer = await orStall(fetch(url, { signal: request.signal }));

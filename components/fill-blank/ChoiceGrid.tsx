@@ -1,6 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 
+import { AnswerMark } from "@/components/AnswerMark";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import type { FillBlankOption } from "@/lib/fill-blank";
@@ -79,6 +80,7 @@ export function ChoiceGrid({
               {option.reading}
             </Text>
             <Text className={`text-xl font-medium ${textClass(state)}`}>{option.surface}</Text>
+            {state !== "idle" && <AnswerMark isRight={state !== "wrong"} />}
           </Pressable>
         );
       })}

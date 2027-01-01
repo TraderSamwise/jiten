@@ -729,6 +729,7 @@ function ListDetailScreen() {
   );
 
   const [studyLoading, setStudyLoading] = useState(false);
+  const [footerHeight, setFooterHeight] = useState(0);
   function handleStudy() {
     if (!list?.configured) {
       setSetupMode(true);
@@ -792,7 +793,7 @@ function ListDetailScreen() {
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 8,
-          paddingBottom: 80,
+          paddingBottom: Math.max(80, footerHeight + 10),
         }}
         ListHeaderComponent={
           totalCount > 0 ? (
@@ -842,7 +843,10 @@ function ListDetailScreen() {
       />
 
       {/* Sticky study footer */}
-      <View className="absolute bottom-0 left-0 right-0 border-t border-border bg-background px-4 py-3">
+      <View
+        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background px-4 py-3"
+        onLayout={(e) => setFooterHeight(Math.ceil(e.nativeEvent.layout.height))}
+      >
         <View className="flex-row gap-2">
           <Button
             className="flex-1"
@@ -855,11 +859,9 @@ function ListDetailScreen() {
             }
             style={studyLoading ? { opacity: 1 } : undefined}
             aria-busy={studyLoading}
+            label={studyLabel}
           >
-            <Text className="font-medium text-base text-primary-foreground">{studyLabel}</Text>
-            {studyLoading && (
-              <ActivityIndicator size="small" className="text-primary-foreground ml-2" />
-            )}
+            {studyLoading && <ActivityIndicator size="small" className="text-primary-foreground" />}
           </Button>
           <Button
             className="flex-1"

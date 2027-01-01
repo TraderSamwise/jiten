@@ -109,39 +109,52 @@ export async function getCounter(
   return groupRows(rows)[0];
 }
 
-/**
- * Get all noun JMdict IDs that use a given counter.
- */
-export async function getNounsForCounter(
-  extDb: SQLiteDatabase,
-  counterId: number,
-): Promise<number[]> {
-  const rows = await extDb.getAllAsync<{ jmdict_id: number }>(
-    `SELECT jmdict_id FROM noun_counter_mappings WHERE counter_id = ? ORDER BY jmdict_id`,
-    [counterId],
+/** Dictionaries before version 33 do not say which counters go with a noun. */
+async function hasNounCounters(dictDb: SQLiteDatabase): Promise<boolean> {
+  const tables = await dictDb.getAllAsync(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'noun_counters'",
+    [],
   );
-  return rows.map((r) => r.jmdict_id);
+  return tables.length > 0;
 }
 
-/**
- * Get counters for a given word (noun→counter lookup).
- * Returns minimal counter info for display on word detail pages.
- */
-export async function getCountersForWord(
-  extDb: SQLiteDatabase,
-  jmdictId: number,
-): Promise<
-  { counterId: number; counterKanji: string; counterReading: string; counterGloss: string | null }[]
-> {
-  return extDb.getAllAsync(
-    `SELECT DISTINCT cr.counter_id AS counterId, cr.counter_kanji AS counterKanji,
-            cr.counter_reading AS counterReading, cr.counter_gloss AS counterGloss
-     FROM noun_counter_mappings ncm
-     JOIN counter_readings cr ON cr.counter_id = ncm.counter_id
-     WHERE ncm.jmdict_id = ?
-     ORDER BY cr.counter_id`,
-    [jmdictId],
+/** The ids of the nouns that are counted with a counter, the most common first, by a column of version 32. */
+export async function getNounsForCounter(
+  dictDb: SQLiteDatabase,
+  counterId: number,
+): Promise<number[]> {
+  if (!(await hasNounCounters(dictDb))) return [];
+  const rows = await dictDb.getAllAsync<{ id: number }>(
+    `SELECT e.id FROM noun_counters nc JOIN entries e ON e.id = nc.entry_id
+     WHERE nc.counter_id = ?
+     ORDER BY e.frequency DESC, e.id`,
+    [counterId],
   );
+  return rows.map(({ id }) => id);
+}
+
+export type CounterOfWord = Omit<CounterEntry, "readings">;
+
+/** The counters of a noun, the usual one first. Their names are in the extended data. */
+export async function getCountersForWord(
+  dictDb: SQLiteDatabase,
+  extDb: SQLiteDatabase,
+  entryId: number,
+): Promise<CounterOfWord[]> {
+  if (!(await hasNounCounters(dictDb))) return [];
+  const pairs = await dictDb.getAllAsync<{ counter_id: number }>(
+    "SELECT counter_id FROM noun_counters WHERE entry_id = ? ORDER BY place",
+    [entryId],
+  );
+  if (pairs.length === 0) return [];
+  const ids = pairs.map(({ counter_id }) => counter_id);
+  const counters = await extDb.getAllAsync<CounterOfWord>(
+    `SELECT DISTINCT counter_id AS counterId, counter_kanji AS counterKanji,
+            counter_reading AS counterReading, counter_gloss AS counterGloss
+     FROM counter_readings WHERE counter_id IN (${ids.map(() => "?").join(",")})`,
+    ids,
+  );
+  return counters.sort((a, b) => ids.indexOf(a.counterId) - ids.indexOf(b.counterId));
 }
 
 /**
