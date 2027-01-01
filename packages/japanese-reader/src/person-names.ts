@@ -91,18 +91,47 @@ export async function personsReadOn<T extends ListedName>(
     );
     if (person) persons.set(name, person);
   }
+  for (const [name, readings] of await readingsOfLongerWords(dictDb, [...persons.keys()])) {
+    const read = persons
+      .get(name)!
+      .kana.split(/[,、]\s*/)
+      .map((kana) => toHiragana(kana));
+    // 大英 is no たいえい, as 大英帝国 is だいえいていこく, and 猶一 no ゆういち, as 猶一層 is なおいっそう.
+    if (!readings.some((word) => read.some((kana) => word.startsWith(kana)))) persons.delete(name);
+  }
   return persons;
+}
+
+/** How the words of the dictionary are read that begin with each of `names`, for those with any. */
+async function readingsOfLongerWords(
+  dictDb: ReaderSqlDb,
+  names: readonly string[],
+): Promise<Map<string, string[]>> {
+  const readings = new Map<string, string[]>();
+  for (let i = 0; i < names.length; i += 100) {
+    const batch = names.slice(i, i + 100);
+    const rows = await dictDb.getAllAsync<{ text: string; kana: string }>(
+      `SELECT k.text, a.text AS kana FROM kanji k JOIN kana a ON a.entry_id = k.entry_id
+       WHERE ${batch.map(() => "(k.text > ? AND k.text < ?)").join(" OR ")}`,
+      batch.flatMap((name) => [name, `${name}\uffff`]),
+    );
+    for (const { text, kana } of rows) {
+      const name = text.slice(0, 2);
+      readings.set(name, [...(readings.get(name) ?? []), toHiragana(kana)]);
+    }
+  }
+  return readings;
 }
 
 /** The text around a tap, asked only where a name may be a person. */
 export type TextNear = () => string;
 
-/** What the page shows of `html`, without its readings, in one line. */
-export const shownText = (html: string): string =>
-  decodeHtmlEntities(html.replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>/g, "")).replace(
-    /\s/g,
-    "",
-  );
+/** What the page shows of `html`, without its readings. The place of a tap counts these characters. */
+export const textWithSpaces = (html: string): string =>
+  decodeHtmlEntities(html.replace(/<(r[tp])\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>/g, ""));
+
+/** The same in one line. */
+export const shownText = (html: string): string => textWithSpaces(html).replace(/\s/g, "");
 
 /**
  * Of what the page shows, the part near `line`, the text that a tap sends, where it stands nearest to `place`. Nothing if

@@ -98,6 +98,7 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
     ["read on as a surname", "|椀久は笑った。", "椀久", 5, "椀 (わん)"],
     ["seen today", "|秀実が笑った。", "秀実", 5, "秀実 ひでみ"],
     ["a number", "|六二が笑った。", "六二", 5, "六 (ろく)"],
+    ["the beginning of a word, 正精進", "|正精が笑った。", "正精", 5, "正 (せい)"],
     ["with a kanji behind", "|曹操軍が来た。", "曹操", 5, "曹 (そう)"],
     ["with a rare kanji behind", "|関羽𠀀が来た。", "関羽", 5, "関 (かん)"],
     ["with a rare kanji in front", "𠀀|関羽が来た。", "関羽", 5, "関 (かん)"],
@@ -133,6 +134,9 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
     // A place, and a name that people of today have.
     ["清洲", "きよす"],
     ["秀実", "ひでみ"],
+    // Words of the dictionary begin so, 大英帝国 and 猶一層.
+    ["大英", "だいえい"],
+    ["猶一", "なおいち"],
   ])("the page reads %s as %s", async (name, reading) => {
     const options = { includeNames: true, includeCounters: false };
     const found = await resolveFuriganaBatch([name], wrap(dict!), wrap(ext!), options);
