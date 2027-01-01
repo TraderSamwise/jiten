@@ -27,13 +27,17 @@ vi.mock("react-native", () => ({
   Image: () => null,
   ActivityIndicator: () => null,
   RefreshControl: () => null,
-  SectionList: ({ sections, renderItem, ListEmptyComponent }: any) => {
-    const items = sections.flatMap((section: any) => section.data);
-    if (items.length === 0) return ListEmptyComponent;
-    return items.map((item: any) => (
-      <div key={item.id} data-testid={item.id}>
-        {renderItem({ item })}
-      </div>
+  SectionList: ({ sections, renderItem, renderSectionHeader, ListEmptyComponent }: any) => {
+    if (sections.every((section: any) => section.data.length === 0)) return ListEmptyComponent;
+    return sections.map((section: any) => (
+      <section key={section.title}>
+        {renderSectionHeader({ section })}
+        {section.data.map((item: any) => (
+          <div key={item.id} data-testid={item.id}>
+            {renderItem({ item })}
+          </div>
+        ))}
+      </section>
     ));
   },
   Linking: { openURL: h.openURL },
@@ -128,6 +132,49 @@ describe.each(["web", "android", "ios"])("on %s", (os) => {
     await waitFor(async () => expect((await row()).deleted_at).not.toBeNull());
     await waitFor(() => expect(screen.queryByTestId("shared")).toBeNull());
     expect(h.sync.triggerSync).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps recent ones however old, and says how many and how one is kept for good", async () => {
+    for (const [id, source] of [
+      ["book", "aozora"],
+      ["shared", "article"],
+    ])
+      await add(id, source, 0);
+    await h.db.runAsync(
+      `UPDATE books SET char_offset = 1, created_at = '2026-01-01T00:00:00.000Z',
+         last_read_at = '2026-01-02T00:00:00.000Z'`,
+    );
+    render(library());
+    await screen.findByTestId("book");
+    expect(
+      screen.getByText(/^The ten last used are kept\. To keep one for good, .* Save\.$/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Articles"));
+    await screen.findByTestId("shared");
+    expect(await h.db.getAllAsync("SELECT id, char_offset FROM books ORDER BY id")).toEqual([
+      { id: "book", char_offset: 1 },
+      { id: "shared", char_offset: 1 },
+    ]);
+  });
+
+  it("keeps the ten last used of more that a sync has brought", async () => {
+    for (let i = 10; i < 23; i++) {
+      await add(`b${i}`, "aozora", 0);
+      await h.db.runAsync("UPDATE books SET created_at = ? WHERE id = ?", [
+        `2026-01-${i}T00:00:00.000Z`,
+        `b${i}`,
+      ]);
+    }
+    await add("mine", "import");
+    await h.db.runAsync("UPDATE books SET last_read_at = '2026-02-01' WHERE id = 'b10'");
+    render(library());
+    await screen.findByTestId("b10");
+    expect(screen.queryByTestId("b11")).toBeNull();
+    const left = await h.db.getAllAsync("SELECT id FROM books ORDER BY id");
+    expect(left.map(({ id }: { id: string }) => id)).toEqual([
+      ...["b10", ...Array.from({ length: 9 }, (_, i) => `b${14 + i}`)],
+      "mine",
+    ]);
   });
 
   it("shows an article that a sync brings", async () => {

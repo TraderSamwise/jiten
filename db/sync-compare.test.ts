@@ -11,7 +11,7 @@ import { createTestDb, withStatements } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, setBookSaved } from "@/lib/saved-books";
 import {
   seedDefaultBookIfNeeded,
   seedDefaultListsIfNeeded,
@@ -700,7 +700,6 @@ describe("books dropped to make room", () => {
 
   it.each([
     ["the cap on unsaved books", "aozora", () => capUnsaved(a, "books"), 10],
-    ["their age", "aozora", () => dropStaleUnsaved(a, now()), 0],
     [
       "a new article",
       "article",

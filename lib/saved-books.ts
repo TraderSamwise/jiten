@@ -250,15 +250,6 @@ export async function setBookSaved(db: WrappedUserDb, bookId: string, saved: 0 |
 /** When a book was added, or last opened if that was later. */
 const LAST_USED = "MAX(created_at, COALESCE(last_read_at, ''))";
 
-/** Drop unsaved books and articles that were last used before `cutoff`. */
-export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
-  await db.runAsync(
-    `DELETE FROM books WHERE saved = 0 AND ${LAST_USED} < ?
-     AND deleted_at IS NULL AND NOT ${UNSENT_REMOVAL}`,
-    [cutoff],
-  );
-}
-
 const MOST_UNSAVED = 10;
 type Kind = "books" | "articles";
 
