@@ -138,14 +138,14 @@ export function DictionaryHeader({ back, options, route }: NativeStackHeaderProp
           />
         ) : isIndex ? (
           <View className="flex-1 h-11 justify-center rounded-lg border border-border px-3">
-            <Text className="text-muted-foreground">Tap radicals to filter kanji</Text>
+            <Text className="text-muted-foreground">Tap radicals</Text>
           </View>
         ) : (
           <Pressable
             onPress={popToRoot}
             className="flex-1 h-11 justify-center rounded-lg border border-border px-3 active:opacity-70"
           >
-            <Text className="text-muted-foreground">Back to the radicals</Text>
+            <Text className="text-muted-foreground">Back to radicals</Text>
           </Pressable>
         )}
 

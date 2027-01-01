@@ -101,6 +101,14 @@ const pathOf = async (filename: string) => {
   return `${documentDirectory}SQLite/${filename}`;
 };
 
+/** Whether it is installed, or whole and still to be put in its place. */
+export async function isOnDisk(filename: string): Promise<boolean> {
+  const { getInfoAsync } = await import("expo-file-system/legacy");
+  const path = await pathOf(filename);
+  const files = await Promise.all([path, `${path}${READY_SUFFIX}`].map((uri) => getInfoAsync(uri)));
+  return files.some((file) => file.exists && file.size > 0);
+}
+
 /** By path. Nothing of it is lost if the app is killed: the next one goes on. */
 const finishing = new Map<string, Promise<void>>();
 

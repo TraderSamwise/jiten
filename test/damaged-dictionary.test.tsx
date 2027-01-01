@@ -6,7 +6,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, databases, openDatabases, openPage, settle } from "./real-pages";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
-import { knowErrorsOf, tellOfDamage } from "@/db/dictionary-errors";
+import { knowErrorsOf } from "@/db/dictionary-errors";
 import MarkedScreen from "@/app/(tabs)/lists/marked-for-review";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
@@ -29,7 +29,7 @@ beforeEach(async () => {
     throw new Error("Error: Error code 11: database disk image is malformed");
   };
   const { dictDb } = databases();
-  knowErrorsOf(Object.assign(dictDb, { getAllAsync: fail, getFirstAsync: fail }), tellOfDamage);
+  knowErrorsOf(Object.assign(dictDb, { getAllAsync: fail, getFirstAsync: fail }));
 });
 afterEach(() => {
   process.off("unhandledRejection", onRejection);
