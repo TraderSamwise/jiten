@@ -31,7 +31,9 @@ export function countRowsRead(server: Database.Database, turso: Client) {
       typeof statement === "string" ? { sql: statement, args: [] } : statement;
     if (!/^\s*(SELECT|WITH)/i.test(sql)) return;
     const from = new RegExp(`\\b(FROM|JOIN) (${TABLES})\\b(\\s+(?!WHERE)\\w+)?(\\s+WHERE)?`, "g");
-    const counting = sql.replace(from, (found, _from, _table, alias, where) => {
+    // The server counts a whole table without looking at its rows.
+    const looking = sql.replace(new RegExp(`COUNT\\(\\*\\) FROM (${TABLES})\\)`, "g"), "0)");
+    const counting = looking.replace(from, (found, _from, _table, alias, where) => {
       if (/JOIN|ORDER|GROUP|LIMIT/.test(`${_from}${alias ?? ""}`) || (!where && alias))
         throw new Error(`The rows of this cannot be counted: ${sql}`);
       return where ? `${found} visit() AND` : `${found} WHERE visit()`;
