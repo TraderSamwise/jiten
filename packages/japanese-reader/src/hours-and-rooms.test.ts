@@ -81,6 +81,12 @@ describe("the rules", () => {
     ["一種", "族による", true],
     ["二大", "将は", true],
     ["二大", "将軍", false],
+    ["一方", "面積は", false],
+    ["一方", "面々は", false],
+    ["一方", "面と向かって", false],
+    ["一大", "将棋ブーム", false],
+    ["三大", "将校", false],
+    ["三方", "面へ", true],
     ["二世", "代表", false],
     ["十分", "野外で", false],
   ])("%s before %s cuts a word: %s", (span, behind, cuts) => {
