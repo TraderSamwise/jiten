@@ -38,7 +38,7 @@ import { hasFuriganaActive, hasInjectedFuriganaActive } from "./furigana-active"
 import { furiganaReadingCandidates, type FuriganaReadingCandidate } from "./furigana-pins";
 import type { FuriganaMatchLevel, ReaderFuriganaRule } from "./furigana-types";
 import {
-  autoLookupWithOffset,
+  autoLookupInText,
   autoSelectionLookup,
   nameLookup,
   nameLookupWithOffset,
@@ -47,6 +47,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { NEAR, shownText, textAround } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
   LookupResult,
@@ -421,6 +422,8 @@ export function useJapaneseReader({
   const lastSliceIdRef = useRef(0);
   /** The slice last sent. Reports about any other are ignored; all are while this is null. */
   const sliceRef = useRef<PageSlice | null>(null);
+  /** What a book that is on the page whole shows, made once a name asks for it. */
+  const wholeTextRef = useRef<{ html: string; shown: string } | null>(null);
   /** What the document's own HTML holds, and so what it shows whenever it boots. */
   const bootSliceRef = useRef<PageSlice | null>(null);
   const documentReadyRef = useRef(false);
@@ -1695,6 +1698,23 @@ export function useJapaneseReader({
     readerViewRef.current?.focus();
   }, [clearPendingTapTooltip]);
 
+  /** The text of the book around `place`, where the tapped `line` is. Asked only where a name may be a person. */
+  const textNearTap = useCallback((line: string, place: number): string => {
+    const [model, slice] = [modelRef.current, sliceRef.current];
+    if (!slice) return "";
+    // A book with ruby of its own is on the page whole.
+    if (!model) {
+      if (wholeTextRef.current?.html !== slice.html)
+        wholeTextRef.current = { html: slice.html, shown: shownText(slice.html) };
+      const { shown } = wholeTextRef.current;
+      // Spaces and line breaks count in a place, and are not in this text.
+      return textAround(shown, line, (place / totalCharsRef.current) * shown.length);
+    }
+    const from = Math.max(0, place - line.length - NEAR);
+    const { text, charOffset } = sliceContent(model, from, place + line.length + NEAR - from);
+    return textAround(shownText(bookTextToHtml(text, formatRef.current)), line, place - charOffset);
+  }, []);
+
   const handleMessage = useCallback(
     async (data: string) => {
       try {
@@ -1750,9 +1770,11 @@ export function useJapaneseReader({
               found = names.length;
               setLookupResults(names);
             } else if (isAutoMode) {
+              const line = (msg.prefix || "") + text + (msg.suffix || "");
               const results = await autoSelectionLookup(text, dictDb!, extendedDb, {
                 prefix: msg.prefix || "",
                 suffix: msg.suffix || "",
+                textNear: () => textNearTap(line, msg.place),
               });
               found = results.length;
               setLookupResults(results);
@@ -1792,7 +1814,9 @@ export function useJapaneseReader({
                 ? await nameLookupWithOffset(text, tapOffset, extendedDb!, nameModeStarts)
                 : await nameLookup(text, extendedDb!)
               : isAutoMode
-                ? await autoLookupWithOffset(text, tapOffset, dictDb!, extendedDb)
+                ? await autoLookupInText(text, tapOffset, dictDb!, extendedDb, () =>
+                    textNearTap(text, msg.place),
+                  )
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
@@ -2010,6 +2034,7 @@ export function useJapaneseReader({
       scheduleTapTooltipFallback,
       settleForBootSlice,
       syncBookmarkHighlights,
+      textNearTap,
     ],
   );
 

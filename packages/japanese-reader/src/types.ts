@@ -70,6 +70,8 @@ export interface ReaderNameEntry {
   freq?: number | null;
   /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
   isPlace?: boolean;
+  /** Whether the text around speaks of this person again and again, 関羽. */
+  isInText?: boolean;
 }
 
 export interface ReaderLookupResult {
