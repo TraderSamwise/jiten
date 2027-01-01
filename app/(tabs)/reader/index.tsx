@@ -18,7 +18,7 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
-import { decodeText } from "@/lib/decode-text";
+import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
@@ -161,6 +161,10 @@ export default function LibraryScreen() {
       }
       const content = decodeText(bytes);
       if (!content.trim()) throw new Error("There is no text in this file.");
+      if (isNoText(content))
+        throw new Error(
+          "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
+        );
 
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
       const id = await addImported(userDb, title, content);
@@ -227,7 +231,7 @@ export default function LibraryScreen() {
         actions.push({
           label: "Save",
           icon: Bookmark,
-          color: "#3b82f6",
+          color: "#2563eb",
           onPress: () => handleSave(item.id),
         });
       }
@@ -245,7 +249,7 @@ export default function LibraryScreen() {
       actions.push({
         label: "Delete",
         icon: Trash2,
-        color: "#ef4444",
+        color: "#dc2626",
         onPress: () => handleDelete(item.id),
       });
 

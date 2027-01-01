@@ -36,9 +36,13 @@ module.exports = {
           foreground: "hsl(var(--card-foreground))",
         },
       },
-      // No one red can be read on the dark page and also carry white text.
+      // No one red can be read on the dark page and also carry white text. The others are the
+      // green, yellow and blue of the app where they are text: each can be read in both themes.
       textColor: {
         destructive: { DEFAULT: "hsl(var(--destructive-text))" },
+        success: "hsl(var(--success-text))",
+        warning: "hsl(var(--warning-text))",
+        link: "hsl(var(--link-text))",
       },
     },
   },

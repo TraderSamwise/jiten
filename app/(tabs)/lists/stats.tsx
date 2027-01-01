@@ -487,7 +487,7 @@ function StatsScreen() {
                       }}
                     >
                       <Text className="text-base text-foreground">{display}</Text>
-                      <Text className="text-xs text-red-400">
+                      <Text className="text-xs text-destructive">
                         {Math.round(l.accuracy * 100)}% ({l.totalAttempts} tries)
                       </Text>
                     </Pressable>

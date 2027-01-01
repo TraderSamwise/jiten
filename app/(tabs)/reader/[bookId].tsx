@@ -70,6 +70,8 @@ const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
 const ADVANCED_FADE_MS = 180;
+/** In percent of the book, for a screen reader. */
+const JUMP_STEP = 5;
 const LOOKUP_MODE_NAMES = { auto: "automatic", word: "words", name: "names" };
 
 /** Of what is drawn but not seen, once it has faded: no screen reader and no Tab key finds it. */
@@ -373,6 +375,36 @@ function JumpSlider({
     onJump(pct);
   };
 
+  const step = (by: number) => setPercent((now) => Math.max(0, Math.min(100, now + by)));
+  const jump = () => onJump(percent);
+  const actions: Record<string, () => void> = {
+    increment: () => step(JUMP_STEP),
+    decrement: () => step(-JUMP_STEP),
+    activate: jump,
+  };
+  // The book goes on to the left, as its pages do.
+  const keys: Record<string, () => void> = {
+    ArrowLeft: actions.increment,
+    ArrowRight: actions.decrement,
+    ArrowUp: actions.increment,
+    ArrowDown: actions.decrement,
+    Home: () => setPercent(0),
+    End: () => setPercent(100),
+    Enter: jump,
+    Escape: onDismiss,
+  };
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const press = keys[e.key];
+    if (!press) return;
+    // Enter would go on to the button in the book, which has the focus again, and open this anew.
+    e.preventDefault();
+    if (!(e.repeat && press === jump)) press();
+  };
+  // The button that opens it is in the book's own page, which it covers.
+  useEffect(() => {
+    if (Platform.OS === "web") (trackRef.current as unknown as HTMLElement).focus();
+  }, []);
+
   const bg = isDark ? "#1c1c1e" : "#f2f2f7";
   const trackBg = isDark ? "#3a3a3c" : "#d1d1d6";
   const fillColor = isDark ? "#0a84ff" : "#007aff";
@@ -431,6 +463,21 @@ function JumpSlider({
             });
           }}
           style={{ height: 36, justifyContent: "center" }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Place in the book"
+          accessibilityHint="Double-tap to go there"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={`${percent}%`}
+          // iOS has events of its own for these, and would list them by name.
+          accessibilityActions={
+            Platform.OS === "android" ? Object.keys(actions).map((name) => ({ name })) : undefined
+          }
+          onAccessibilityTap={jump}
+          {...(Platform.OS === "web" && { tabIndex: 0, onKeyDown: handleKeyDown })}
+          onAccessibilityAction={(e) => actions[e.nativeEvent.actionName]?.()}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
           onResponderGrant={handleTouchStart}
@@ -498,9 +545,14 @@ export default function BookReaderScreen() {
     readerHighlightExcludedListIdsAtom,
   );
   const allLists = useListsStore((state) => state.lists);
+  const areListsLoaded = useListsStore((state) => state.listsLoaded);
   const highlightableLists = useMemo(
     () => allLists.filter((list) => !list.isDefault && !list.id.startsWith("_")),
     [allLists],
+  );
+  // The reader marks words, and a list can be of kanji alone.
+  const hasWordsToMark = highlightableLists.some(
+    ({ entryCount = 0, kanjiCount = 0 }) => entryCount > kanjiCount,
   );
   const [readerCounterFurigana, setReaderCounterFurigana] = useAtom(readerCounterFuriganaAtom);
   const [readerNameFurigana, setReaderNameFurigana] = useAtom(readerNameFuriganaAtom);
@@ -872,7 +924,14 @@ export default function BookReaderScreen() {
                 if (nextHeight > 0) setReaderHeight(nextHeight);
               }}
             >
-              <ReaderView ref={readerViewRef} {...readerViewProps} />
+              {/* Not read out behind what covers it. */}
+              <View
+                style={{ flex: 1 }}
+                collapsable={false}
+                aria-hidden={showSettings || showJumpSlider}
+              >
+                <ReaderView ref={readerViewRef} {...readerViewProps} />
+              </View>
               {showSettings && (
                 <ScrollView
                   className="absolute left-0 right-0 top-0 px-4 py-3 border-b border-border bg-background gap-3"
@@ -1214,7 +1273,15 @@ export default function BookReaderScreen() {
                       className="gap-3"
                       labelClassName="font-medium"
                     />
-                    {draftSettings.readerBookmarkHighlights && highlightableLists.length > 0 && (
+                    {draftSettings.readerBookmarkHighlights &&
+                      areListsLoaded &&
+                      !hasWordsToMark && (
+                        <Text className="mt-3 text-xs text-muted-foreground">
+                          No words to mark yet: only those in your own lists are marked, not those
+                          in the default lists.
+                        </Text>
+                      )}
+                    {draftSettings.readerBookmarkHighlights && hasWordsToMark && (
                       <View className="mt-3 gap-2">
                         <Text className="text-xs text-muted-foreground">
                           Every list at once marks about a third of a page. Tap a list to leave it
@@ -1289,8 +1356,14 @@ export default function BookReaderScreen() {
               <JumpSlider
                 initialPercent={jumpPercent}
                 isDark={isDark}
-                onJump={jumpToPercent}
-                onDismiss={dismissJumpSlider}
+                onJump={(percent) => {
+                  void jumpToPercent(percent);
+                  readerViewRef.current?.focus();
+                }}
+                onDismiss={() => {
+                  dismissJumpSlider();
+                  readerViewRef.current?.focus();
+                }}
               />
             )}
 

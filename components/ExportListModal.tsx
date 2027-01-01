@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -56,9 +57,14 @@ export function ExportListModal({ visible, onClose, listId, listName }: ExportLi
 
       {/* Include study progress toggle */}
       <Text className="text-sm font-medium text-muted-foreground mb-2">Include study progress</Text>
-      <View className="flex-row gap-2 mb-1">
+      <View
+        role="group"
+        accessibilityLabel="Include study progress"
+        className="flex-row gap-2 mb-1"
+      >
         <Pressable
           onPress={() => setIncludeStudy(false)}
+          selected={!includeStudy}
           className={`flex-1 items-center rounded-lg border py-2 ${
             !includeStudy ? "border-primary bg-primary/10" : "border-border"
           }`}
@@ -73,6 +79,7 @@ export function ExportListModal({ visible, onClose, listId, listName }: ExportLi
         </Pressable>
         <Pressable
           onPress={() => setIncludeStudy(true)}
+          selected={includeStudy}
           className={`flex-1 items-center rounded-lg border py-2 ${
             includeStudy ? "border-primary bg-primary/10" : "border-border"
           }`}

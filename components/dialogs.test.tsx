@@ -217,6 +217,16 @@ describe.each(CASES)("$name", ({ name, dialog, actions, isClosable, isCentred })
     expect((await open(dialog)).getAttribute("aria-label")).toBe(name);
   });
 
+  it("has only buttons and fields with a name", async () => {
+    const shown = await open(dialog);
+    const pressable = [...shown.querySelectorAll('button, input, [tabindex="0"]')];
+    const nameless = pressable.filter((el) => {
+      const text = el.getAttribute("aria-label") ?? (el.matches("input") ? "" : el.textContent);
+      return !el.matches("button, input") || !/\p{L}{2}|\p{Lo}|\d/u.test(text ?? "");
+    });
+    expect(nameless.map((el) => el.outerHTML)).toEqual([]);
+  });
+
   it("has nothing pressable around its controls", async () => {
     const shown = await open(dialog);
     const all = [...shown.querySelectorAll(CONTROL)];
@@ -327,6 +337,44 @@ it("scrolls the lists of the bookmark menu, and not the button that adds one", a
   expect(scroller.contains(screen.getByText("New List..."))).toBe(false);
   const menu = around(scroller, shown).find((el) => (el as HTMLElement).style.maxHeight);
   expect(menu).toBeTruthy();
+});
+
+describe("says what is chosen", () => {
+  const chosen = () =>
+    [...document.querySelectorAll('[aria-pressed="true"]')].map((el) => el.textContent);
+
+  it("of the lists that a word is in, and names the field for a new one", async () => {
+    for (const id of ["in", "out"])
+      await db.runAsync(
+        `INSERT INTO lists (id, name, created_at, updated_at, configured) VALUES (?, ?, '', '', 1)`,
+        [id, `List ${id}`],
+      );
+    await db.runAsync(
+      `INSERT INTO list_entries (id, list_id, entry_id, added_at) VALUES ('e', 'in', 7, '')`,
+    );
+    await open(<BookmarkPopover {...always} entryId={7} />);
+    await screen.findByText("List in");
+    await vi.waitFor(() => expect(chosen()).toEqual(["List in"]));
+    fireEvent.click(screen.getByText("New List..."));
+    expect(screen.getByRole("textbox", { name: "List name" })).toBeTruthy();
+  });
+
+  it("of an export with progress", async () => {
+    await open(<ExportListModal {...always} listId="list" listName="Verbs" />);
+    const [before] = chosen();
+    fireEvent.click(screen.getByRole("button", { name: before === "Yes" ? "No" : "Yes" }));
+    expect(chosen()).toEqual([before === "Yes" ? "No" : "Yes"]);
+  });
+
+  it("of the readings of a word in a book", async () => {
+    const sheet = CASES.find(({ name }) => name === "Reading for this book")!.dialog;
+    await open(
+      React.cloneElement(sheet as React.ReactElement<{ pinnedReading: string }>, {
+        pinnedReading: "",
+      }),
+    );
+    expect(chosen()).toEqual(["No furigana"]);
+  });
 });
 
 it("lets go of the background of Games while a game opens, but not of Escape", async () => {
