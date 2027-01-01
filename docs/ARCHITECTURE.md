@@ -1983,6 +1983,7 @@ A list studied in order (`add_order`) has no schedule, only the learner's place 
 - **Words the dictionary lacks** are passed over, but the place moves only once a later word is passed
 - **The bars on the Lists page** are read again each time the page comes into view (`loadProgress()` in `stores/lists.ts`), and only they: the words of the lists need not be counted for that. A sync that brings rows loads everything
 - **Past the end the list is finished**, once no word to ask again is left. The session says so, and the list starts over only if the learner chooses it. `startOver()` looks once more whether anything is left to ask: another screen, a sync or a fuller dictionary can have changed that since. If words are left that the dictionary lacks, the session does not call the list finished, but it can be started over. Until 1 January 2027 it began again by itself, which looked as if all progress was lost
+- **Starting over can be taken back by another device**, in a [built-in list](#built-in-lists): if that one passed a word meanwhile without knowing of it, or changed the settings, the larger place wins on both, as for any two changes, and that is the one from before. Who started over does so again. A device that changed nothing follows. In the user's own list the later change wins
 - **The count begins anew with the round**, and the session says so beside the button. So "learned" is the place of this round, the same everywhere and on every device. The note also has how often the list was finished before, which only this device knows. Reset Progress forgets that (`resetPlace()`)
 - **How many words are left** (`readOrderProgress()`) is what the Study button and the statistics say: those after the place, and before it those to ask again. Words the dictionary lacks are among them
 - **The counter and the bar count showings.** A failed word comes back at the end of the batch, and that showing adds one to the total at once: 2 / 10 becomes 3 / 11. So the last card is always the last number
@@ -2069,9 +2070,15 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   `simple_run` on the row — it used to live in a screen ref, so a card answered once a
   session never graduated at all
 - **Continuous session**: no checkpoint screen — session flows until all pools and deque are exhausted
-- **Progress bar**: tracks only due cards (not new cards) — turns green when all due cards graduated
-  - Counter: `completedDueCards / totalDueAtStart (totalInList)`
-  - `simpleDueIdsRef` tracks which cards were due at start; `completedSrsIdsRef` tracks graduated due cards
+- **The top of a session** (`lib/session-progress.ts`, in FSRS too) counts the cards that are done for
+  today, "12 / 20 due · 3 / 10 new", as the Study button names them. Smart Review and Marked for
+  Review have only "3 / 10": their cards look new, but the learner knows the words
+  - The bar counts the right answers still needed: one for a card under review, three for a new one
+    here, and in FSRS as many as the scheduler asks (`fsrsStepsLeft()`): two with the default steps.
+    So it moves before the first new word is done. Here it goes back when a new word is failed. In
+    FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
+    where it was
+  - The bar and the number of due cards turn green once those are done, also while new ones are left
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.

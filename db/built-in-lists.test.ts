@@ -442,6 +442,44 @@ describe("a finished list", () => {
     expect(await passed(b, N5)).toEqual([1, 2]);
     for (const device of [a, b]) expect(await progress(device)).toMatchObject({ left: all - 2 });
   });
+
+  // The larger place wins where neither knew of the other, so a start over can be taken back.
+  it.each([
+    [
+      "was in the middle and passed a word",
+      4,
+      async (b: Device) => void (await study(b, N5, 1)),
+      5,
+    ],
+    [
+      "had started over too and passed a word",
+      100,
+      async (b: Device) => {
+        await startOver(getUserDrizzle(b.db), N5, async (rows) => rows);
+        await study(b, N5, 1);
+      },
+      1,
+    ],
+    ["only looked at the finished list", 100, async (b: Device) => void (await ask(b, N5, 1)), 0],
+  ])("is started over while the other device %s offline", async (_, before, onB, place) => {
+    const a = await addDevice(OLD);
+    const b = await addDevice(OLD);
+    for (const device of [a, b]) await visitLists(device);
+    await study(a, N5, before);
+    for (const device of [a, b]) await device.sync();
+    pass(1000);
+    await study(a, N5, 100);
+    await startOver(getUserDrizzle(a.db), N5, async (rows) => rows);
+    await a.sync();
+    pass(1000);
+    await onB(b);
+    for (const device of [b, a, b]) await device.sync();
+    for (const device of [a, b]) {
+      expect(await read(device.db, N5)).toMatchObject({ place });
+      expect(await passed(device, N5)).toEqual(WORDS.slice(0, place));
+      expect((await ask(device, N5, 1)).map(wordOf)).toEqual([WORDS[place]]);
+    }
+  });
 });
 
 it("keeps the place and the mode when the cards or another list are deleted in between", async () => {
