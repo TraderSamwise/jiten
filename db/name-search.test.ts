@@ -226,8 +226,8 @@ describe("whole names come first in letters", () => {
     // Typed long, it is only that.
     ["satou", ["佐藤"]],
     ["oota", ["太田"]],
-    // 広岡 is Hirooka.
-    ["hiroka", ["広香"]],
+    // 広岡 is Hirooka, and only on signs Hiroka.
+    ["hiroka", ["広香", "広岡"]],
     ["ouchi", ["大内"]],
     // A translation that is the text, also one of several or with a country, before a longer one.
     ["London", ["ロンドン", "ロンドーニョ"]],
@@ -270,6 +270,55 @@ describe("whole names come first in letters", () => {
     expect(await search(query, "all", 1)).toEqual([names[0]]);
     const [only] = await web.searchNames(withoutFts, query, 1);
     expect(only.kana).toBe(names[0]);
+  });
+});
+
+describe("letters as on signs and in passports", () => {
+  test.each([
+    ["shimbashi", ["新橋", "新橋通"]],
+    ["homma", ["本間"]],
+    ["junichi", ["純一", "純一郎"]],
+    ["hatchobori", ["八丁堀"]],
+    // One ん of two that there could be.
+    ["uzenyamabe", ["羽前山辺"]],
+    // What is read as typed stays before it, however few people have that name.
+    ["shinosaka", ["篠坂", "新大阪", "篠坂峠"]],
+    ["higashiosaka", ["東小坂", "東大阪"]],
+    ["shinya", ["シニヤ", "信也"]],
+    // So does an English name.
+    ["kenya", ["ケニア", "健也"]],
+  ])("%s", async (query, names) => {
+    open([
+      ["新橋", "しんばし", "Shinbashi"],
+      ["新橋通", "しんばしどおり", "Shinbashidoori"],
+      ["本間", "ほんま", "Honma", 90],
+      ["純一", "じゅんいち", "Jun'ichi", 80],
+      ["純一郎", "じゅんいちろう", "Jun'ichirou", 99],
+      ["八丁堀", "はっちょうぼり", "Hatchoubori"],
+      ["羽前山辺", "うぜんやまべ", "Uzen'yamabe"],
+      ["篠坂", "しのさか", "Shinosaka"],
+      ["篠坂峠", "しのさかとうげ", "Shinosakatouge"],
+      ["新大阪", "しんおおさか", "Shin'oosaka", 50],
+      ["東小坂", "ひがしおさか", "Higashiosaka"],
+      ["東大阪", "ひがしおおさか", "Higashioosaka", 50],
+      [null, "シニヤ", "Shinya"],
+      ["信也", "しんや", "Shin'ya", 70],
+      [null, "ケニア", "Kenya"],
+      ["健也", "けんや", "Ken'ya", 70],
+    ]);
+    expect(await search(query)).toEqual(names);
+  });
+
+  test("under places, one that is known does not go before what is read as typed", async () => {
+    open([["篠坂", "しのさか", "Shinosaka"]], { category: "place" });
+    const add = raw.prepare(
+      "INSERT INTO names (kanji, kana, translation, category) VALUES (?, ?, ?, 'place')",
+    );
+    add.run("新小坂", "しんおさか", "Shin'osaka");
+    add.run("新大阪", "しんおおさか", "Shin'oosaka");
+    add.run("新大阪駅", "しんおおさかえき", "Shin'oosaka Station");
+    raw.exec("INSERT INTO names_fts (names_fts) VALUES ('rebuild')");
+    expect((await search("shinosaka", "place")).slice(0, 3)).toEqual(["篠坂", "新大阪", "新小坂"]);
   });
 });
 

@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
+import { withSyllabicN } from "@/lib/syllabic-n";
 import type { NameEntry } from "./types";
 
 export type NameFilter = "all" | "person" | "place";
@@ -86,7 +87,8 @@ async function knownFirst(extDb: SQLiteDatabase, names: NameRow[]): Promise<Name
       0,
     );
   const weight = new Map(whole.map((name) => [name, weigh(name)]));
-  whole.sort((a, b) => weight.get(b)! - weight.get(a)!);
+  const isAsTyped = ({ place }: NameRow) => Number(place < AS_ON_SIGNS);
+  whole.sort((a, b) => isAsTyped(b) - isAsTyped(a) || weight.get(b)! - weight.get(a)!);
   return [...whole, ...names.filter((name) => !isWhole(name))];
 }
 
@@ -124,7 +126,7 @@ async function searchByPrefix(
        CASE
          WHEN kanji = ? OR kana IN (${marks}) THEN CASE WHEN ${uncounted} THEN 2 ELSE 0 END
          WHEN kana IN (?, ?) THEN 1
-         ELSE 3
+         ELSE 4
        END AS place
      FROM names
      WHERE (${sources.map(([column]) => `${column} >= ? AND ${column} < ?`).join(" OR ")}
@@ -148,11 +150,22 @@ async function searchByPrefix(
 const MOST_SPELLINGS = 250;
 
 /**
- * The names that lose their long vowels in most romaji: とうきょう for ときょ (Tokyo), and おおた
- * for おた (Ota). An お is part of a long vowel only after the first sign: ひろおか is Hirooka, and
- * nobody writes it Hiroka.
+ * What the text means if it is written as on signs and in passports: しんばし for shimbashi,
+ * じゅんいち for junichi, and はっち for hatchi. Without what it says as it is.
  */
-function withLongVowels(hiragana: string): string[] {
+function asOnSigns(romaji: string): string[] {
+  const asTyped = toHiragana(romaji);
+  return withSyllabicN(romaji.replace(/tch/g, "cch"))
+    .map((spelling) => toHiragana(spelling))
+    .filter((kana) => KANA.test(kana) && kana !== asTyped && !kana.startsWith("ん"));
+}
+
+/**
+ * The names that lose their long vowels in most romaji: とうきょう for ときょ (Tokyo), and おおた
+ * for おた (Ota). An お is part of a long vowel only after the first sign, as ひろおか is Hirooka.
+ * On signs it can be one `anywhere`: 東大阪 is Higashiosaka.
+ */
+function withLongVowels(hiragana: string, anywhere = false): string[] {
   let spellings = [""];
   const kana = [...hiragana];
   for (const [at, sign] of kana.entries()) {
@@ -161,7 +174,7 @@ function withLongVowels(hiragana: string): string[] {
     const endings = [""];
     if (/[ou]/.test(vowel ?? "") && !/[うおー]/.test(next)) endings.push("う");
     // Also before an う: おおうち, Ouchi.
-    if (vowel === "o" && at === 0 && !/[おー]/.test(next)) endings.push("お");
+    if (vowel === "o" && (at === 0 || anywhere) && !/[おー]/.test(next)) endings.push("お");
     spellings = spellings.flatMap((start) => endings.map((ending) => start + sign + ending));
     if (spellings.length > MOST_SPELLINGS) return [];
   }
@@ -172,7 +185,8 @@ function withLongVowels(hiragana: string): string[] {
  * English/romaji input:
  * 1. Convert to hiragana → prefix match on kana (fast, indexed)
  * 2. FTS5 MATCH on translation (with LIKE fallback)
- * 3. Merge + dedup: whole names, then whole translations, then the rest, each with kana first
+ * 3. What the text means if it is written as on signs
+ * 4. Merge + dedup: whole names, then whole translations, then whole names of 3, then the rest
  */
 async function searchEnglishRomaji(
   extDb: SQLiteDatabase,
@@ -205,13 +219,30 @@ async function searchEnglishRomaji(
     }
   }
 
-  return [...results.filter(isWhole), ...results.filter((name) => !isWhole(name))].slice(0, limit);
+  const signs = [hiragana, ...asOnSigns(input.toLowerCase())].filter((kana) => KANA.test(kana));
+  const last = signs.at(-1);
+  if (last) {
+    const spellings = [...signs, ...signs.flatMap((kana) => withLongVowels(kana, true))];
+    const names = await searchByPrefix(
+      extDb,
+      last,
+      limit,
+      categoryClause,
+      spellings.slice(0, MOST_SPELLINGS),
+    );
+    for (const name of names) {
+      if (seen.has(name.id)) continue;
+      results.push(isWhole(name) ? { ...name, place: AS_ON_SIGNS } : name);
+    }
+  }
+
+  return results.sort((a, b) => rankOf(a) - rankOf(b)).slice(0, limit);
 }
 
-/** 0 for a name that is the text, as in "Kōbe; Kobe" or "Sapporo (city)", and 3 for the others. */
+/** 0 for a name that is the text, as in "Kōbe; Kobe" or "Sapporo (city)", and 4 for the others. */
 const TRANSLATION_PLACE = `CASE
   WHEN instr('; ' || lower(translation) || ';', ?) OR instr('; ' || lower(translation), ?) THEN 0
-  ELSE 3
+  ELSE 4
 END AS place`;
 const asWholeTranslation = (input: string) => {
   const start = `; ${input.toLowerCase()}`;
@@ -290,11 +321,14 @@ interface NameRow {
   kana: string;
   name_type: string | null;
   translation: string | null;
-  /** Below 3 if it is the whole name that was searched for, and not only begins so. */
+  /** Below 4 if it is the whole name that was searched for, and not only begins so. 3 as on signs. */
   place: number;
 }
 
-const isWhole = ({ place }: NameRow) => place < 3;
+const isWhole = ({ place }: NameRow) => place < 4;
+const AS_ON_SIGNS = 3;
+/** Whole names as typed, whole names as on signs, and the rest. */
+const rankOf = ({ place }: NameRow) => Math.max(place, AS_ON_SIGNS - 1);
 
 /**
  * Exact name lookup for reader fallback: matches kanji = ? or kana = ? (or hiragana-converted).
