@@ -63,6 +63,7 @@ import {
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
+import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import { goesPastNoun } from "./noun-before-particle";
@@ -2078,6 +2079,13 @@ export function applyFuriganaToHtml(
               0,
               -1,
             ) ??
+            (mayBeReadByPlace(surface)
+              ? readingInPlace(
+                  surface,
+                  textOfLineBefore(html, at),
+                  textOfLineFrom(html, at).slice(surface.length),
+                )
+              : null) ??
             (entry.rareReading
               ? readingOfRareWordHere(
                   surface,

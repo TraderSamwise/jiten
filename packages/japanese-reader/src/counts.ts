@@ -157,9 +157,13 @@ const ANY_NUMBER =
 const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
 const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
 const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
+/** 何マイル and 数ペニー. Not 何トンボ and 何センチメンタル. */
+const UNITS =
+  "(?:キロ|ミリ|センチ(?!メンタル)|メートル|マイル|フィート|ヤード|インチ|エーカー|ヘクタール|グラム|トン(?![ボネカガ])|ポンド|オンス|リットル|" +
+  "カロリー|ワット|ボルト|ドル(?!フィン)|セント|ペニー|ペンス|ユーロ|ルーブル|パーセント|ページ|ブロック|[かカヵヶケ]国|区画|株(?!式))";
 /** Not 何色 なにいろ, 何国, 何語, 何等, 何家, 何町, 何話した and 数珠つなぎ. */
 const BEHIND_WHAT = new RegExp(
-  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首間条節片丈弾]|話(?!し(?!か)|さ[なずせれ]|せ|そう|す(?!べて)|っ))`,
+  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首間条節片丈弾]|話(?!し(?!か)|さ[なずせれ]|せ|そう|す(?!べて)|っ)|${UNITS})`,
 );
 /** 数 is すう before these too, 数町 and 数か国. */
 const BEHIND_SOME = /^[町国色型城児音石]/;
