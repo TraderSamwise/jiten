@@ -4,6 +4,24 @@ import { webPageFileToText } from "./web-page-file";
 const page = (body: string, head = "<title>駅</title><style>p { color: red }</style>") =>
   `<!DOCTYPE html>\n<html lang="ja">\n<head>${head}</head>\n<body>\n${body}\n</body>\n</html>\n`;
 
+const timeOf = (file: string) => {
+  const start = performance.now();
+  webPageFileToText(file);
+  return performance.now() - start;
+};
+
+/**
+ * Four times the page may take about four times as long. Code that starts again at each tag takes 16 times.
+ * A busy machine slows both pages, and what slows only one is gone in another try.
+ */
+function expectToGrowWith(pageOf: (times: number) => string) {
+  const [page, longer] = [pageOf(5_000), pageOf(20_000)];
+  const limit = 8 * Math.min(timeOf(page), timeOf(page), timeOf(page)) + 20;
+  let time = timeOf(longer);
+  for (let tries = 1; time > limit && tries < 4; tries++) time = Math.min(time, timeOf(longer));
+  expect(time).toBeLessThan(limit);
+}
+
 describe("webPageFileToText", () => {
   it("takes the text and the readings out of a page", () => {
     const html = page(
@@ -114,14 +132,15 @@ describe("webPageFileToText", () => {
     "<img ",
     "</",
     " \n",
-  ])("is quick with a page of %j again and again", (piece) => {
-    const start = performance.now();
-    webPageFileToText(`<html><body>${piece.repeat(200_000)}一</body></html>`);
-    webPageFileToText(`<html><div class="main_text">${"</div> ".repeat(200_000)}</html>`);
-    webPageFileToText(piece.repeat(200_000));
-    webPageFileToText(`<html><body>${piece.repeat(200_000)}></ruby></body></html>`);
-    webPageFileToText(`<html><body><ruby>${"駅の戸".repeat(200_000)}</ruby></body></html>`);
-    expect(performance.now() - start).toBeLessThan(2000);
+  ])("takes no longer for its size with more of %j", (piece) => {
+    expectToGrowWith((times) => `<html><body>${piece.repeat(times)}一</body></html>`);
+    expectToGrowWith((times) => piece.repeat(times));
+    expectToGrowWith((times) => `<html><body>${piece.repeat(times)}></ruby></body></html>`);
+  });
+
+  it("takes no longer for its size in a longer book of Aozora's, or a longer word", () => {
+    expectToGrowWith((times) => `<html><div class="main_text">${"</div> ".repeat(times)}</html>`);
+    expectToGrowWith((times) => `<html><body><ruby>${"駅の戸".repeat(times)}</ruby></body></html>`);
   });
 
   it.each([
@@ -131,14 +150,15 @@ describe("webPageFileToText", () => {
     ["another word and no end", "<ruby>駅<rt>えき<rb>の", ""],
     ["no end at all", "<ruby>駅<rt>えき", ""],
     ["only another kind of reading", "<ruby>駅<rtc>えき</rtc>", "</ruby>"],
-  ])("is quick with much text behind a reading with %s", (_what, before, after) => {
-    const start = performance.now();
-    const text = webPageFileToText(
-      `<html><body>${before}${"の戸が開く。<br>\n".repeat(50_000)}${after}</body></html>`,
-    );
-    expect(text.split("\n")).toHaveLength(50_000);
-    expect(performance.now() - start).toBeLessThan(2000);
-  });
+  ])(
+    "takes no longer for its size with more text behind a reading with %s",
+    (_what, before, after) => {
+      const pageOf = (lines: number) =>
+        `<html><body>${before}${"の戸が開く。<br>\n".repeat(lines)}${after}</body></html>`;
+      expect(webPageFileToText(pageOf(5_000)).split("\n")).toHaveLength(5_000);
+      expectToGrowWith(pageOf);
+    },
+  );
 
   it("reads a text that begins with very much room", () => {
     expect(webPageFileToText("\n".repeat(20_000_000)).length).toBe(20_000_000);

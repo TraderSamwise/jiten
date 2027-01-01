@@ -43,6 +43,10 @@ const FIELDS: Record<string, { empty: string; invalid?: string }> = {
 
 /** For what Clerk says in words of its own, or with the name of a parameter. The rest can be read. */
 const SENTENCES: Record<string, string> = {
+  form_password_incorrect:
+    'That password is not right. Try again, or tap "Forgot password?" to choose a new one.',
+  form_identifier_not_found:
+    "There is no account with this email address. Check how it is written, or sign up.",
   form_code_incorrect: WRONG_CODE,
   verification_expired: "That code has expired. Please have a new one sent.",
   verification_failed: "There were too many wrong codes. Please have a new one sent.",

@@ -31,6 +31,14 @@ written down, and for the first meanings of N5 to N3: run it before and after wi
 The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
 locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
 
+## An outdated search stops (2027-01-01)
+
+A browser runs one statement after the other, and without full-text search an English word takes several slow
+ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
+statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
+mode and when the page is left. The statement that is running ends first, as nothing can interrupt it there. What a
+search finds is the same.
+
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
 **From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see
@@ -960,14 +968,14 @@ while the first place went from 89.9% to 97.5% with short vowels and from 99.1% 
 - **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
   place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
 - **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
-- **おお before another お:** "ooka" does not give 大岡 (おおおか). "ouchi" does give 大内.
+- **おお before another お:** "ooka" gives 大岡 (おおおか) only since 2027-01-02, behind what is read おおか. "ouchi" gives 大内.
 - **A translation that begins with "Ō",** typed with its macron: SQLite takes "ō" and "Ō" for two letters, so "Ōishi"
   does not count as whole. "oishi" gives 大石.
 
 ### Tried and rejected
 
 - **"o" for おお anywhere in a name:** no more of the common names come first (99.1%), and "hiroka" gives 広岡,
-  which is written Hirooka.
+  which is written Hirooka. Behind 広香 it is found since 2027-01-02: see [the last section](#names-as-on-signs-and-in-passports-2027-01-02).
 
 ## A place that is also a surname is among both (2027-01-02)
 
@@ -1011,9 +1019,8 @@ It was made with the first set below, and the others only checked it. First plac
 | Busy stations                                 | 54     | 45              | 49    | 48           | 52    |
 | Other cities                                  | 50     | 44              | 49    | 44           | 49    |
 
-宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as both have a station. 琵琶湖
-is still after びわ湖. Of the others that are not first, 新大阪 "shinosaka", 新橋 "shimbashi" and 東大阪 "higashiosaka"
-are not found as they are written on signs, 武蔵小杉 is only there as 武蔵小杉駅, and 二子玉川 is read ふたごたまがわ in the data.
+宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as the data has 恵比須区. 琵琶湖
+is still after びわ湖. Those that were not found as they are written on signs, such as 新橋 "shimbashi", are found since the next section. 武蔵小杉 is only there as 武蔵小杉駅, and 二子玉川 is read ふたごたまがわ in the data.
 
 It is one more query, of at most 150 names by the index on kanji. The slowest searches take as long as before in Node: "s"
 81 ms, "k" 78 ms, "か" 17 ms.
@@ -1028,3 +1035,31 @@ data has no 神田駅. All of them are second, but for 河原町, which is third
   仙台, and 袋 before 池袋, as a short name begins many that have nothing to do with it. Leaving the first place alone unless the other
   has 1.5, two or three times as many did not bring them back.
 - **The number of the five kinds,** without their order: 72 of the 76, as 茨木 has a city and a station, and 茨城 only the prefecture.
+
+## Names as on signs and in passports (2027-01-02)
+
+Japan writes its stations, and people their own names, without the apostrophe and with m for ん before b, m and p. The search for
+names read only what was typed: "shimbashi" and "homma" gave nothing, and "junichi" began with 純一郎. The search for words has read ん
+both ways before, and `withSyllabicN()` in `lib/syllabic-n.ts` is now the one rule of both. The search for names also takes
+"tch" for っち, and お for おお anywhere in a name: 東大阪 is "higashiosaka", and 中央 "chuo".
+
+**What is read as typed stays before all of that,** with its long vowels as above, and so does an English name: "shinosaka" gives 篠坂 and then
+新大阪, also under "Places", and "hiroka" 広香 and then 広岡. So no name lost the first place to one of these in 21,681 searches with 7,227 texts under "All", "People" and "Places", but for
+奥武蔵自然遊歩道, which the data has twice and which has changed places with itself.
+
+How many are found, before and after, with letters as on signs, and how many are the first after:
+
+| Names                                       | Number | Found before | Found after | First after |
+| ------------------------------------------- | ------ | ------------ | ----------- | ----------- |
+| Common names of people, ん before b, m or p | 26     | 4%           | 100%        | 100%        |
+| The same, ん before a vowel or y            | 22     | 0%           | 100%        | 95%         |
+| Places with a station, ん before b, m or p  | 110    | 1%           | 100%        | 100%        |
+| The same, ん before a vowel or y            | 45     | 2%           | 98%         | 91%         |
+| The same, おお inside the name              | 102    | 4%           | 100%        | 78%         |
+
+It is one more query for letters, 0.1 to 0.2 ms in Node, and only where there is another reading: a single sign, such as "ka", which reads the most names, takes as long as before. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
+
+- **Accepted:** whole names push the last of those that only begin with the text out of the thirty: in 96 of the 21,681 searches.
+- **Not found:** texts of more than 30 letters, a few long names that would have hundreds of spellings, more of them since う is also tried before お for 中央, and "zu" for づ, 新飯塚 "shiniizuka".
+- **Tried and rejected:** おお anywhere on the same level as what is typed. Nine whole names lost the first place under "All", such as
+  瀬野 "seno" to 妹尾. The known places before what is read as typed, under "Places": 美濃 "mino" came after 箕面.

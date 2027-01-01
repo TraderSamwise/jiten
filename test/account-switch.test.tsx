@@ -493,6 +493,7 @@ async function start(platform: "web" | "native") {
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
   expect(isUp()).toBeTruthy();
 }
+const DELETED = expect.stringMatching(/^Your account is deleted/);
 /** Delete the account in the app's dialog. */
 async function deleteAccount() {
   fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
@@ -1568,7 +1569,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await inCloud()).toEqual(expect.arrayContaining(Object.keys(TABLES)));
       await deleteAccount();
       expect(h.user).toBeNull();
-      expect(h.alerts).toEqual([]);
+      expect(h.alerts).toEqual([DELETED]);
       expect(await inCloud()).toEqual([]);
       expect([...h.storage.keys()]).toEqual([]);
     });
@@ -1612,7 +1613,9 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await deleteAccount();
       expect(h.user).toBeNull();
       expect(h.alerts).toEqual(
-        failCommit ? [expect.stringContaining("the data on this device could not be cleared")] : [],
+        failCommit
+          ? [expect.stringContaining("the data on this device could not be cleared")]
+          : [DELETED],
       );
       expect(settings.get(aiAllowedUserIdsAtom)).toEqual(["zoe"]);
     });
@@ -1624,7 +1627,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(10);
       expect(files.size).toBe(1);
       await deleteAccount();
-      expect([h.alerts, files.size]).toEqual([[], 0]);
+      expect([h.alerts, files.size]).toEqual([[DELETED], 0]);
     });
 
     it("keeps the account if some of its rows are still in the cloud", async () => {
@@ -1816,7 +1819,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.device)).toEqual([...before, ...inAll([added])].sort());
       h.alerts = [];
       await deleteAccount();
-      expect(h.alerts).toEqual([]);
+      expect(h.alerts).toEqual([DELETED]);
       expect(h.user).toBeNull();
       expect(await inCloud()).toEqual([]);
       expect(await rows(h.device)).toEqual([]);
@@ -3502,7 +3505,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       if (request) expiresAt = request;
       else expire();
       await deleteAccount();
-      expect([h.user, expiresAt, h.alerts]).toEqual([null, null, []]);
+      expect([h.user, expiresAt, h.alerts]).toEqual([null, null, [DELETED]]);
       expect(await rows(h.device)).toEqual([]);
       expect(await rows(h.clouds.ann.db)).toEqual([]);
       expect(h.tokensAsked).toBe(2);

@@ -2031,7 +2031,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     start(<SettingsScreen />);
     await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
     act(() => shown.current.triggerBackgroundDownloads());
-    await screen.findByText("Downloaded once you are on Wi-Fi: Audio.");
+    await screen.findByText("Will be downloaded once you are on Wi-Fi: Audio.");
     expect(jobs().strokes).toBe("deferred");
     expect(screen.queryByText("Try again")).toBeNull();
     device.onWifi = true;
@@ -2674,7 +2674,7 @@ describe("in a browser", () => {
     await waitFor(() => expect(jobs().extended).toBe("ready"));
     expect(idb.values).toEqual(installed);
     expect((await labels()).strokes).toBe("old dictionary-strokes");
-    expect(device.alerts).toEqual([expect.stringContaining("Stroke data")]);
+    expect(device.alerts).toEqual([expect.stringContaining("Stroke order")]);
   });
 
   describe("when the browser fails to store a file though there is room", () => {
@@ -2978,6 +2978,16 @@ describe("in a browser", () => {
       expect(await AsyncStorage.getItem("audio-packs")).not.toBeNull();
       await deleteDownloadedData();
       expect([await AsyncStorage.getItem("audio-packs"), idb.values.size]).toEqual([null, 0]);
+    });
+
+    it("says nothing in Settings of a file that does not open beside the packs", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      idb.store("dictionary-audio", new Uint8Array(damagedBytes("schema")));
+      await setStored({ "audio-db-version": 1 });
+      start(<SettingsScreen />);
+      await waitFor(() => expect(jobs().audio).toBe("error"));
+      await waitFor(() => expect(shown.current.recordings).not.toBeNull());
+      expect(screen.queryByText(/Could not be loaded/)).toBeNull();
     });
 
     it("goes on with a file that is there from before until it is deleted", async () => {

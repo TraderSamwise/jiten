@@ -46,6 +46,7 @@ vi.mock("@clerk/backend", () => ({
   }),
 }));
 
+import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { resetQuotaState } from "@/api/_shared/rate-limit";
 import { app } from "./app";
 
@@ -56,13 +57,21 @@ const asked: string[] = [];
 /** The status the host answers a request with instead, if it matches. */
 let trouble: { request: RegExp; status: number } | null = null;
 
+/** What was told to Sentry. */
+const events: { fingerprint: string[]; message: string }[] = [];
+
 const host = async (address: string, { method, body }: { method: string; body?: string }) => {
   const url = new URL(address);
+  if (url.host === "sentry.example") {
+    events.push(JSON.parse(body!.split("\n")[2]));
+    return new Response();
+  }
   const [, name] = /^\/v1\/organizations\/org\/databases(?:\/([^/]+))?/.exec(url.pathname)!;
   const request = `${method} ${url.pathname.replace("/v1/organizations/org/databases", "")}`;
   asked.push(request);
   await new Promise((resolve) => setTimeout(resolve, 1));
   if (trouble?.request.test(request)) return new Response("trouble", { status: trouble.status });
+  if (method === "GET") return Response.json({ databases: [...databases.keys()] });
   if (!name) {
     const wanted = JSON.parse(body!) as { name: string; group: string; size_limit?: string };
     expect(wanted.group).toBe("group");
@@ -91,7 +100,7 @@ beforeEach(() => {
   h.users.clear();
   h.users.add("ann").add("ben");
   h.onLookUp = null;
-  asked.length = 0;
+  asked.length = events.length = 0;
   trouble = null;
   h.notes = new Database(":memory:");
   h.notesTrouble = null;
@@ -107,6 +116,7 @@ beforeEach(() => {
   vi.stubEnv("TURSO_QUOTA_DB_URL", "libsql://counters");
   vi.stubEnv("TURSO_QUOTA_DB_TOKEN", "key");
   vi.stubEnv("CLERK_WEBHOOK_SECRET", SECRET);
+  vi.stubEnv("EXPO_PUBLIC_SENTRY_DSN", "https://key@sentry.example/1");
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -187,12 +197,71 @@ describe("asking for access", () => {
 
   it.each([
     ["the token", /tokens$/, 500],
-    ["the database", /^POST $/, 500],
-  ])("fails if the host refuses %s, and works at the next try", async (_, request, status) => {
-    trouble = { request, status: 503 };
-    expect((await access("ann")).status).toBe(status);
-    trouble = null;
-    expect((await access("ann")).status).toBe(200);
+    ["the database", /^POST $/, 503],
+    ["another database", /^POST $/, 402],
+  ])(
+    "says that there is no sync now if the host refuses %s, and works at the next try",
+    async (_, request, status) => {
+      trouble = { request, status };
+      const answer = await access("ann");
+      expect(answer.status).toBe(503);
+      expect(await answer.json()).toEqual({ error: SYNC_UNAVAILABLE, code: "sync_unavailable" });
+      trouble = null;
+      expect((await access("ann")).status).toBe(200);
+    },
+  );
+
+  describe("once the plan has no more room", () => {
+    const told = () => events.map(({ fingerprint, message }) => [fingerprint[0], message]);
+    // Each topic is told once a day.
+    let day = Date.UTC(2027, 0, 1);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: (day += 24 * 60 * 60 * 1000) });
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("tells us once a day, however often somebody is refused", async () => {
+      trouble = { request: /^POST $/, status: 403 };
+      for (let i = 0; i < 10; i++) expect((await access(i % 2 ? "ann" : "ben")).status).toBe(503);
+      expect(told()).toHaveLength(1);
+      vi.setSystemTime((day += 24 * 60 * 60 * 1000));
+      await access("ann");
+      expect(told()).toHaveLength(2);
+    });
+    /** So many others, and then one for ann. */
+    const makeAfter = async (others: number) => {
+      databases.clear();
+      for (let i = 0; i < others; i++) databases.set(`other-${i}`, undefined);
+      expect((await access("ann")).status).toBe(200);
+    };
+
+    it("goes on with the databases that are there, and tells us of the first refusal", async () => {
+      await access("ben");
+      trouble = { request: /^POST $/, status: 403 };
+      expect((await access("ann")).status).toBe(503);
+      expect((await access("ben")).status).toBe(200);
+      expect(told()).toEqual([["no-database", "Turso gives no new database (403)"]]);
+    });
+
+    it("tells us before, at 70 databases and at each ten more", async () => {
+      await makeAfter(68);
+      expect(told()).toEqual([]);
+      await makeAfter(69);
+      await makeAfter(78);
+      await makeAfter(79);
+      expect(told().map(([topic]) => topic)).toEqual(["databases-70", "databases-80"]);
+      expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
+    });
+
+    it("gives access all the same if nobody can be told", async () => {
+      trouble = { request: /^GET /, status: 500 };
+      await makeAfter(80);
+      trouble = null;
+      vi.stubEnv("EXPO_PUBLIC_SENTRY_DSN", "");
+      await makeAfter(80);
+      expect(events).toEqual([]);
+      expect(log.join()).toContain("Turso has 80 databases or more");
+    });
   });
 
   it("names no user in the log", async () => {
@@ -357,7 +426,7 @@ describe("what the sign-in service says", () => {
     h.users.delete("ann");
     for (const status of [401, 429, 500]) {
       trouble = { request: /^DELETE/, status };
-      expect(await deleted()).toBe(500);
+      expect(await deleted()).toBe(503);
       expect(databases.size).toBe(1);
     }
     trouble = null;
@@ -399,7 +468,7 @@ describe("what the sign-in service says", () => {
 
   it("wants to hear it again if the host is out of reach", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("fetch failed")));
-    expect(await deleted()).toBe(500);
+    expect(await deleted()).toBe(503);
   });
 
   it("deletes nothing because the sign-in service does not know a user", async () => {

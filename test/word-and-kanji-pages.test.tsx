@@ -399,13 +399,53 @@ describe("a kanji page", () => {
     expect(cards()).toEqual(["國內よみ1"]);
   });
 
-  it("says that a kanji could not be loaded", async () => {
-    dict.exec("DROP TABLE kanji_characters");
+  it("says that a kanji could not be loaded, and loads it at another try", async () => {
+    addKanji("猫");
+    dict.exec("ALTER TABLE kanji_characters RENAME TO lost");
     await open(<KanjiDetail literal="猫" />);
-    expect(text()).toContain("This kanji could not be loaded.");
+    expect(text()).toMatch(/Could not be loaded: [^.]*this kanji/);
+    expect(text()).not.toContain("Loading");
+    dict.exec("ALTER TABLE lost RENAME TO kanji_characters");
+    fireEvent.click(screen.getByText("Try again"));
+    await settle();
+    expect(text()).not.toContain("Could not be loaded");
+    expect(text()).not.toContain("Loading");
+  });
+
+  it("does not say that it has no details on a kanji that the next dictionary fails to read", async () => {
+    addKanji("猫");
+    const view = await open(<KanjiDetail literal="犬" />);
+    expect(text()).toContain("The dictionary has no details on this kanji.");
+    dict.exec("ALTER TABLE kanji_characters RENAME TO lost");
+    h.databases = { ...h.databases, dictDb: adapter(dict) };
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(text()).toMatch(/Could not be loaded: [^.]*this kanji/);
+    expect(text()).not.toContain("no details");
   });
 
   describe("parts of it that cannot be loaded", () => {
+    it("are not named any more once another read of them got through", async () => {
+      addKanji("猫", "田");
+      addKanji("田");
+      const view = await open(<KanjiDetail literal="猫" />);
+      // The full dictionary fails once, for the components that the small one gave.
+      const full = adapter(dict);
+      const readAll = full.getAllAsync.bind(full) as (...args: unknown[]) => Promise<unknown[]>;
+      let failures = 1;
+      const isOfMeanings = (sql: string) => /FROM kanji_characters WHERE literal IN/.test(sql);
+      full.getAllAsync = (async (sql: string, ...rest: unknown[]) => {
+        if (isOfMeanings(sql) && failures-- > 0) throw new Error("disk I/O error");
+        return readAll(sql, ...rest);
+      }) as typeof full.getAllAsync;
+      h.databases = { ...h.databases, dictDb: full };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(failures).toBeLessThan(0);
+      expect(line()).toBeUndefined();
+      expect(section("Components")).toEqual(["田"]);
+    });
+
     const strokeFile = (db: Database.Database) => {
       db.exec(`CREATE TABLE kanji_strokes (literal TEXT, stroke_paths TEXT);
         INSERT INTO kanji_strokes VALUES ('猫', '[]')`);
@@ -729,7 +769,7 @@ describe("the top of a kanji page", () => {
     cleanup();
     dict.exec("UPDATE kanji_characters SET nanori = '[\"うるし\"]'");
     await open(<KanjiDetail literal="桼" />);
-    expect(text()).toContain("ReadingsNanoriうるし");
+    expect(text()).toContain("ReadingsIn namesうるし");
   });
 });
 
