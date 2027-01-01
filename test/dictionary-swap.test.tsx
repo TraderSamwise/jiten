@@ -11,6 +11,7 @@ import {
   openPage,
   openSmallDictionary,
   setCourse,
+  setFocused,
   settle,
   tellFromBook,
   type UserDb,
@@ -256,22 +257,63 @@ it("begins a session of its own if the new word is in a step that ends later", a
   expect(await expectSummaries()).toBe(2);
 });
 
-it("does not call a list finished if its last word could not be read", async () => {
+it.each(["srs", "simple_srs", "add_order"] as const)(
+  "says that a word is lacking until it was read, and then asks it (%s)",
+  async (mode) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    openSmallDictionary(1);
+    await open(mode);
+    for (let i = 0; i < 30 && !screen.queryByText("All done!"); i++)
+      await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
+    const end = () => [
+      text().includes("All done!"),
+      text().includes("1 card could not be shown"),
+      text().includes("List finished!"),
+    ];
+    expect(end()).toEqual([true, true, false]);
+    const read = db.getAllAsync;
+    db.getAllAsync = async () => {
+      throw new Error("disk I/O error");
+    };
+    await openFullDictionary();
+    expect(end()).toEqual([true, true, false]);
+    db.getAllAsync = read;
+    await openFullDictionary();
+    expect(end()).toEqual([false, false, false]);
+    expect(text()).toContain(mode === "add_order" ? "1 / 1" : "0 / 1 new");
+  },
+);
+
+it("asks a word that could not be read once the screen is come back to", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   openSmallDictionary(1);
-  await open("add_order");
-  for (let i = 0; i < 3; i++) await press(/^Pass/);
-  const end = () => [
-    text().includes("All done!"),
-    text().includes("1 card could not be shown"),
-    text().includes("List finished!"),
-  ];
-  expect(end()).toEqual([true, true, false]);
+  await open("srs");
+  while (!screen.queryByText("All done!"))
+    await press(screen.queryByText("Review Now") ? /^Review Now/ : /^(Pass|Good)/);
   const read = db.getAllAsync;
   db.getAllAsync = async () => {
     throw new Error("disk I/O error");
   };
   await openFullDictionary();
-  expect(end()).toEqual([true, true, false]);
   db.getAllAsync = read;
+  await act(async () => setFocused(true));
+  await settle();
+  expect(text()).toContain("0 / 1 new");
+});
+
+it("keeps the cards that it waits for if the queue could not be read", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  openSmallDictionary(1);
+  await open("srs");
+  for (let i = 0; i < 3; i++) await press(/^(Pass|Good)/);
+  expect(text()).toContain("3 cards waiting");
+  const read = db.getAllAsync;
+  db.getAllAsync = async () => {
+    throw new Error("disk I/O error");
+  };
+  await openFullDictionary();
+  db.getAllAsync = read;
+  expect(text()).toContain("3 cards waiting");
+  await press(/^Review Now/);
+  expect(screen.getAllByRole("button", { name: /^(Pass|Good)/ }).length).toBeGreaterThan(0);
 });

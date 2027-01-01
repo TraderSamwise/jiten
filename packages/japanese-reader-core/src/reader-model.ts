@@ -15,7 +15,7 @@ import {
   type Piece,
   type TextFormat,
 } from "./book-notation";
-import { keepBookMarkup } from "./html-text";
+import { decodeHtmlEntities, keepBookMarkup } from "./html-text";
 import { isInsidePair } from "./japanese-text";
 
 export type BookFormat = TextFormat | "html";
@@ -24,62 +24,101 @@ export interface TextModel {
   rawText: string;
   totalChars: number;
   format: BookFormat;
-  /** Of text: its lines that are not blank, by where each starts in the raw text and its place. */
-  lines: { index: number; place: number }[];
+  /**
+   * By where each starts in the raw text, and its place. Of text the lines that are not blank, and of
+   * markup those at which it can be cut, with the tags that are open there.
+   */
+  lines: { index: number; place: number; open?: string[] }[];
 }
 
 /**
- * Count visible characters in an HTML string.
- * Skips tags and <rt> content. Treats HTML entities as single characters.
+ * Goes through markup as the page counts it. `onCharacter` hears of each character that has a
+ * place, which those of a reading do not, and ends it with `true`.
  */
-export function visibleTextLength(html: string): number {
-  let count = 0;
-  let inTag = false;
-  let rtDepth = 0;
+function readMarkup(
+  html: string,
+  onCharacter: (index: number, end: number) => boolean | void,
+  onTag?: (tag: string, end: number) => void,
+): void {
+  let readings = 0;
   let i = 0;
-
   while (i < html.length) {
     const ch = html[i];
-
     if (ch === "<") {
-      if (html.startsWith("<rt>", i) || html.startsWith("<rt ", i)) {
-        rtDepth++;
-        const close = html.indexOf(">", i);
-        i = close >= 0 ? close + 1 : i + 1;
-        continue;
-      }
-      if (html.startsWith("</rt>", i)) {
-        rtDepth = Math.max(0, rtDepth - 1);
-        i += 5;
-        continue;
-      }
-      inTag = true;
-      i++;
+      const close = html.indexOf(">", i);
+      const end = close < 0 ? html.length : close + 1;
+      const tag = html.slice(i, end);
+      if (/^<rt[ >]/.test(tag)) readings++;
+      else if (tag === "</rt>") readings = Math.max(0, readings - 1);
+      onTag?.(tag, end);
+      i = end;
       continue;
     }
-
-    if (ch === ">") {
-      inTag = false;
-      i++;
-      continue;
+    let end = i + 1;
+    if (ch === "&") {
+      const semi = html.indexOf(";", i);
+      if (semi >= 0 && semi - i <= 8) end = semi + 1;
     }
-
-    if (!inTag && rtDepth === 0) {
-      if (ch === "&") {
-        const semi = html.indexOf(";", i);
-        if (semi >= 0 && semi - i <= 8) {
-          count++;
-          i = semi + 1;
-          continue;
-        }
-      }
-      count++;
-    }
-
-    i++;
+    if (ch !== ">" && readings === 0 && onCharacter(i, end)) return;
+    i = end;
   }
+}
 
+/** How many characters the page counts in markup: an entity is one, and a reading is none. */
+export function visibleTextLength(html: string): number {
+  let count = 0;
+  readMarkup(html, () => void count++);
   return count;
+}
+
+const VOID_TAGS = new Set(["br", "hr", "img"]);
+const ENDS_LINE = /^(?:<br\b|<\/(?:blockquote|div|h[1-6]|p)\b)/i;
+const CAN_BE_CUT = new Set(
+  "a b blockquote div em h1 h2 h3 h4 h5 h6 i p small span strong sub sup u".split(" "),
+);
+
+const nameOf = (tag: string) => /^<\/?\s*([a-z0-9]+)/i.exec(tag)?.[1].toLowerCase() ?? "";
+
+/** What is open at a cut is closed before it and opened after it, which a frame or a table would show. */
+const canBeCut = (tag: string) => CAN_BE_CUT.has(nameOf(tag)) && !/keigakomi|border/i.test(tag);
+
+/**
+ * The lines of markup at whose start it can be cut, so that the page shows nothing of the cut. The
+ * character before has to be one that shows: it tells the page that it has reached the end of what
+ * is loaded.
+ */
+function markupLines(html: string): { lines: TextModel["lines"]; totalChars: number } {
+  const lines: TextModel["lines"] = [];
+  const open: string[] = [];
+  let totalChars = 0;
+  let brackets = 0;
+  let last = "";
+  const isLastShown = () => /\S/.test(decodeHtmlEntities(last));
+  readMarkup(
+    html,
+    (index, end) => {
+      totalChars++;
+      last = brackets === 0 ? html.slice(index, end) : "";
+    },
+    (tag, index) => {
+      const name = nameOf(tag);
+      const isEnd = tag.startsWith("</");
+      if (name === "rp") brackets = isEnd ? Math.max(0, brackets - 1) : brackets + 1;
+      if (!VOID_TAGS.has(name)) {
+        const at = open.map(nameOf).lastIndexOf(name);
+        // A paragraph ends where the next one starts.
+        if (at >= 0 && (isEnd || name === "p")) open.splice(at, 1);
+        if (!isEnd) open.push(tag);
+        // It ends nothing, and no line.
+        else if (at < 0) return;
+      }
+      if (!ENDS_LINE.test(tag) || !isLastShown() || !open.every(canBeCut)) return;
+      // Of several with the same place the first, as where the page takes the text away.
+      if (lines[lines.length - 1]?.place === totalChars) return;
+      lines.push({ index, place: totalChars, open: [...open] });
+    },
+  );
+  return { lines: lines.filter(({ place }) => place < totalChars), totalChars };
 }
 
 /**
@@ -87,26 +126,22 @@ export function visibleTextLength(html: string): number {
  *
  * For text: splits by newline, filters blanks, and counts what the page shows.
  *
- * For "html" format: counts with visibleTextLength.
+ * For "html" format: counts as visibleTextLength does, and finds where it can be cut.
  */
 export function parseBookContent(text: string, format: BookFormat = "html"): TextModel {
+  if (format === "html") return { rawText: text, format, ...markupLines(text) };
+
   const lines: TextModel["lines"] = [];
   let totalChars = 0;
-  let rawText = text;
-
-  if (format !== "html") {
-    // Slicing takes a line break for one character, so it has to be one.
-    rawText = text.replace(/\r+\n/g, "\n");
-    let index = 0;
-    for (const line of rawText.split("\n")) {
-      if (line.trim() !== "") {
-        lines.push({ index, place: totalChars });
-        totalChars += shownLength(line, format);
-      }
-      index += line.length + 1;
+  // Slicing takes a line break for one character, so it has to be one.
+  const rawText = text.replace(/\r+\n/g, "\n");
+  let index = 0;
+  for (const line of rawText.split("\n")) {
+    if (line.trim() !== "") {
+      lines.push({ index, place: totalChars });
+      totalChars += shownLength(line, format);
     }
-  } else {
-    totalChars = visibleTextLength(text);
+    index += line.length + 1;
   }
 
   return { rawText, totalChars, format, lines };
@@ -122,9 +157,17 @@ export function shipsOwnRuby(source: string, rawContent: string): boolean {
   return source === "aozora" && RUBY_TAG.test(rawContent);
 }
 
-/** The markup of a book with ruby of its own, with one character for a line break, as on a page. */
+/**
+ * The markup of a book with ruby of its own, with one character for a line break, as on a page. A
+ * number there that stands for two, as of 𠮷, is written as them. Every other is the browser's to read.
+ */
 export function storedMarkup(rawContent: string): string {
-  return keepBookMarkup(rawContent).replace(/\r\n?/g, "\n");
+  return keepBookMarkup(rawContent)
+    .replace(/&#(?:x[\da-f]+|\d+);/gi, (number) => {
+      const character = decodeHtmlEntities(number);
+      return character.codePointAt(0)! > 0xffff ? character : number;
+    })
+    .replace(/\r\n?/g, "\n");
 }
 
 /**
@@ -191,7 +234,7 @@ function withLayout(model: TextModel, rawContent: string): TextModel {
 
 /** The text of a book as it is stored, in the form its places are counted in. */
 export function parseStoredBook(source: string, rawContent: string): TextModel {
-  // Aozora's own ruby goes to the page whole, which counts all but the readings,
+  // Aozora's own ruby is shown as markup, of which the page counts all but the readings,
   // and a line break as one character however it is written.
   if (shipsOwnRuby(source, rawContent))
     return parseBookContent(showAozoraMarkup(storedMarkup(rawContent)), "html");
@@ -252,57 +295,14 @@ export function rawIndexOf(model: TextModel, target: number): number {
   if (target <= 0) return 0;
   if (format !== "html") return textPlaceToRawIndex(model, target);
 
-  let visibleCount = 0;
-  let i = 0;
-
-  // Skip tags and <rt> content
-  let inTag = false;
-  let rtDepth = 0;
-
-  while (i < text.length) {
-    if (visibleCount >= target) return i;
-
-    const ch = text[i];
-
-    if (ch === "<") {
-      if (text.startsWith("<rt>", i) || text.startsWith("<rt ", i)) {
-        rtDepth++;
-        const close = text.indexOf(">", i);
-        i = close >= 0 ? close + 1 : i + 1;
-        continue;
-      }
-      if (text.startsWith("</rt>", i)) {
-        rtDepth = Math.max(0, rtDepth - 1);
-        i += 5;
-        continue;
-      }
-      inTag = true;
-      i++;
-      continue;
-    }
-
-    if (ch === ">") {
-      inTag = false;
-      i++;
-      continue;
-    }
-
-    if (!inTag && rtDepth === 0) {
-      if (ch === "&") {
-        const semi = text.indexOf(";", i);
-        if (semi >= 0 && semi - i <= 8) {
-          visibleCount++;
-          i = semi + 1;
-          continue;
-        }
-      }
-      visibleCount++;
-    }
-
-    i++;
-  }
-
-  return text.length;
+  let count = 0;
+  let found = text.length;
+  readMarkup(text, (_index, end) => {
+    if (++count < target) return false;
+    found = end;
+    return true;
+  });
+  return found;
 }
 
 /** How many characters the page shows of a line between two places in it. */
@@ -380,15 +380,20 @@ function cutAt(
   place: number,
   edge: "start" | "end",
   longest: number,
-): { index: number; place: number } {
+): TextModel["lines"][0] {
   const { rawText, format, totalChars } = model;
+  const textEnd = { index: rawText.length, place: totalChars };
   if (place <= 0) return { index: 0, place: 0 };
-  if (place >= totalChars) return { index: rawText.length, place: totalChars };
+  if (place >= totalChars) return textEnd;
+  if (format === "html") {
+    const number = lastLine(model, (line) => line.place <= place);
+    const line = model.lines[number] ?? { index: 0, place: 0 };
+    return edge === "start" || line.place === place ? line : (model.lines[number + 1] ?? textEnd);
+  }
 
   const index = rawIndexOf(model, place);
   if (isInsidePair(rawText, index))
     return cutAt(model, edge === "end" ? place + 1 : place - 1, edge, longest);
-  if (format === "html") return { index, place };
 
   const lineStart = rawText.lastIndexOf("\n", index - 1) + 1;
   const lineEnd = rawText.indexOf("\n", index);
@@ -431,10 +436,19 @@ function cutAt(
   return { index: lineStart + at, place };
 }
 
+/** A block that goes on. Only its first line was indented by itself. */
+const opened = (tags: string[] = []) =>
+  tags.map((tag) => tag.replace(/text-indent:[^;"]*;?/i, "")).join("");
+const closed = (tags: string[] = []) =>
+  tags
+    .map((tag) => `</${nameOf(tag)}>`)
+    .reverse()
+    .join("");
+
 /**
  * The `charBudget` characters of the book from `startVisibleChar`, and what is
  * around them where a cut would lose or add characters on the page, or break a
- * paragraph of up to `longest`. `charOffset` and `endChar` are where the slice
+ * paragraph of up to `longest`, or any line of markup. `charOffset` and `endChar` are where the slice
  * starts and ends.
  */
 export function sliceContent(
@@ -446,7 +460,7 @@ export function sliceContent(
   const start = cutAt(model, startVisibleChar, "start", longest);
   const end = cutAt(model, startVisibleChar + charBudget, "end", longest);
   return {
-    text: model.rawText.slice(start.index, end.index),
+    text: opened(start.open) + model.rawText.slice(start.index, end.index) + closed(end.open),
     charOffset: start.place,
     endChar: end.place,
   };
