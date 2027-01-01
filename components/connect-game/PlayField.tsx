@@ -11,6 +11,7 @@ import { measureInViewport } from "@/lib/viewport-position";
 import { getTargetReading } from "@/lib/typing-utils";
 import { kanjiSpellingOf } from "@/lib/word-spelling";
 import { evaluateSwipe } from "@/lib/connect-game/matcher";
+import { TOUCH_MARGIN } from "@/lib/connect-game/layout";
 import { applyMatch, handleInvalidSwipe } from "@/lib/connect-game/engine";
 
 interface RevealItem {
@@ -73,8 +74,8 @@ export function PlayField({ state, now, onStateChange, onMatch }: PlayFieldProps
         if (bubble.matched || bubble.expired || now < bubble.spawnedAt) continue;
         const bx = bubble.x * fieldSize.width;
         const by = bubble.y * fieldSize.height;
-        const hw = bubble.width / 2 + 8; // extra hitbox padding
-        const hh = bubble.height / 2 + 8;
+        const hw = bubble.width / 2 + TOUCH_MARGIN;
+        const hh = bubble.height / 2 + TOUCH_MARGIN;
         if (x >= bx - hw && x <= bx + hw && y >= by - hh && y <= by + hh) {
           return bubble;
         }

@@ -33,7 +33,7 @@ import {
   resumeGame,
 } from "@/lib/connect-game/engine";
 import { accuracyOf } from "@/lib/connect-game/scoring";
-import { saveGameScore, getHighScore } from "@/lib/game-scores";
+import { getHighScore, saveGameScore, scoredMode } from "@/lib/game-scores";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
 import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-session";
@@ -104,13 +104,14 @@ function ConnectGameScreen() {
 
   // ─── Load high score ───
 
-  const bestOf = `${listId} ${gameMode} ${speedPreset}`;
+  const scored = scoredMode(gameMode, timedDuration as TimedDuration);
+  const bestOf = `${listId} ${scored} ${speedPreset}`;
   const highScore = bestScore?.of === bestOf ? bestScore.score : null;
 
   useEffect(() => {
     if (!drizzleDb || !listId) return;
     let isCurrent = true;
-    getHighScore(drizzleDb, listId, "connect", gameMode, speedPreset)
+    getHighScore(drizzleDb, listId, "connect", scored, speedPreset)
       .catch((err) => {
         console.warn("could not read the best score:", err);
         return null;
@@ -119,7 +120,7 @@ function ConnectGameScreen() {
     return () => {
       isCurrent = false;
     };
-  }, [drizzleDb, listId, gameMode, speedPreset, bestOf, phase, gamesSaved]);
+  }, [drizzleDb, listId, scored, speedPreset, bestOf, phase, gamesSaved]);
 
   // ─── Practice ───
 
@@ -226,7 +227,7 @@ function ConnectGameScreen() {
       const record = accuracy !== null && {
         listId,
         gameType: "connect",
-        gameMode: state.mode,
+        gameMode: scoredMode(state.mode, state.timedDuration),
         speedPreset: state.speedPreset,
         score: state.score,
         matchesMade: state.matchesMade,
@@ -235,7 +236,8 @@ function ConnectGameScreen() {
         accuracy,
         durationMs: endTime - state.startedAt,
       };
-      await getHighScore(drizzleDb, listId, "connect", state.mode, state.speedPreset)
+      const mode = scoredMode(state.mode, state.timedDuration);
+      await getHighScore(drizzleDb, listId, "connect", mode, state.speedPreset)
         .then(setPrevBest)
         .catch((err) => console.warn("could not read the best score:", err));
       if (!record) return;
