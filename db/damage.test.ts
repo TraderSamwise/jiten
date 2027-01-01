@@ -328,7 +328,7 @@ describe("a database damaged by an earlier build", () => {
         if (isDamaged)
           await loseWords(worker, ["two-3", "one-7"], {
             ...KEY_INDEX,
-            idx_list_entries_list: "list_id",
+            idx_list_entries_list_position: "list_id, position",
           });
         // An edit of a word: if the index has lost it, the table has it twice after this.
         await worker.execAsync(
@@ -895,7 +895,6 @@ describe("the merge of words added twice, in a damaged database that was dismiss
 
     it.each([
       "sqlite_autoindex_list_entries_1",
-      "idx_list_entries_list",
       "idx_list_entries_list_position",
       "idx_list_entries_kanji",
       "idx_list_entries_updated",

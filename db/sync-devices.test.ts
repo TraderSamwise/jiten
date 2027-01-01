@@ -528,7 +528,7 @@ describe("setting up the server", () => {
 
   it("only ever sends statements that can run twice", () => {
     const repeatable =
-      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
+      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|DROP INDEX IF EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
     expect(USER_DB_MIGRATIONS.filter((sql) => !repeatable.test(sql))).toEqual([]);
   });
 

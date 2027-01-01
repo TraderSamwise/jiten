@@ -4,6 +4,7 @@ import { getUserDrizzle } from "@/db/drizzle";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
+  aroundDay,
   dayNumber,
   getDayShift,
   getDayStartISO,
@@ -97,13 +98,46 @@ export interface LeechCard {
   accuracy: number;
 }
 
+/**
+ * The few words of a list that were wrong often enough to be leeches, as JSON. An answer counts
+ * here as a review and as an event, so some are among them that are none, but none is missing.
+ */
+async function findMaybeLeeches(
+  userDb: WrappedUserDb,
+  listId: string,
+  minAttempts: number,
+  maxAccuracy: number,
+): Promise<string> {
+  const { clause, args } = answersOf(listId);
+  const rows = await userDb.getAllAsync<{ entry_id: number; kanji_literal: string | null }>(
+    `SELECT entry_id, kanji_literal FROM (
+       SELECT entry_id, kanji_literal, COUNT(*) AS given, SUM(correct = 0) AS wrong
+       FROM practice_events WHERE ${clause} AND NOT ${IS_HELPED} GROUP BY 1, 2
+       UNION ALL
+       SELECT card.entry_id, card.kanji_literal, 0, SUM(review.rating <= 1)
+       FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
+       WHERE card.deleted_at IS NULL AND card.${clause} GROUP BY card.id)
+     GROUP BY entry_id, kanji_literal HAVING SUM(wrong) >= ? * MAX(?, SUM(given))`,
+    [...args, ...args, 1 - maxAccuracy, minAttempts],
+  );
+  return JSON.stringify(rows.map((word) => [word.entry_id, word.kanji_literal ?? ""]));
+}
+
 export async function getLeechCards(
   userDb: WrappedUserDb,
   listId: string,
   minAttempts: number = 10,
   maxAccuracy: number = 0.5,
 ): Promise<LeechCard[]> {
-  const answers = answersWith({ list_id: listId });
+  const words = await findMaybeLeeches(userDb, listId, minAttempts, maxAccuracy);
+  // To find out which answers are there twice takes long, so only for these.
+  const answers = answersWith(
+    { list_id: listId },
+    {
+      sql: "SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)",
+      args: [words],
+    },
+  );
   return userDb.getAllAsync<LeechCard>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             COUNT(*) as totalAttempts,
@@ -370,20 +404,21 @@ export async function getTodaySummary(
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   // Summaries have no clock: they are in the cloud, and only their number is asked for here.
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
-  const params = [today, ...answers.args];
+  const params = [...aroundDay("reviewed_at", today).args, today, ...answers.args];
 
   const events = await userDb.getFirstAsync<Omit<DailyActivity, "day">>(
     `SELECT COUNT(*) as reviews, COALESCE(SUM(correct AND NOT ${IS_HELPED}), 0) as correct,
             COALESCE(SUM(${IS_HELPED}), 0) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}`,
+     WHERE ${aroundDay("reviewed_at", today).clause} AND ${dayExpr} = ? AND ${answers.clause}`,
     params,
   );
 
   const sess = await userDb.getFirstAsync<{ sessions: number }>(
     `SELECT COUNT(*) as sessions FROM practice_sessions
-     WHERE ${dayExprStarted} = ? AND ${answers.clause}`,
+     WHERE ${aroundDay("started_at", today).clause} AND ${dayExprStarted} = ?
+       AND ${answers.clause}`,
     params,
   );
 
@@ -400,6 +435,49 @@ export async function getTodaySummary(
 
 // ─── Streak ───
 
+/** The first and the last answer of a logical day, by one clock. */
+interface StudyDay {
+  shift: number | null;
+  first: string;
+  last: string;
+}
+
+/** Every clock that answers were given by, from one to the next, and last NULL for those without. */
+const CLOCKS = `clocks(shift) AS (
+       SELECT MIN(day_shift) FROM practice_events
+       UNION ALL
+       SELECT (SELECT MIN(day_shift) FROM practice_events WHERE day_shift > shift)
+       FROM clocks WHERE shift IS NOT NULL)`;
+
+/**
+ * The days with an answer in any list, before a time. For each clock that the learner had, it goes
+ * from the first answer of a day to the first after that day, which `idx_practice_events_clock`
+ * finds at once. So it takes as long as there are days, and not as long as there are answers.
+ */
+function readStudyDays(userDb: WrappedUserDb, before: string, resetHour: number) {
+  const midnight = "'%Y-%m-%dT%H:%M:%fZ'";
+  // At least the next time there can be. A date that cannot be read has no end, and where clocks
+  // go forward at the reset hour, SQLite gives one that is an hour too early.
+  const endOfDay = `MAX(first || ' ', COALESCE(CASE WHEN shift IS NULL
+      THEN strftime(${midnight}, ${sqlDayExpr("first", resetHour)}, '+1 day', '+${resetHour} hours', 'utc')
+      ELSE strftime(${midnight}, DATE(first, shift || ' minutes'), '+1 day', -shift || ' minutes')
+    END, ''))`;
+  const answersFrom = "FROM practice_events WHERE day_shift IS shift AND reviewed_at >=";
+  return userDb.getAllAsync<StudyDay>(
+    `WITH RECURSIVE ${CLOCKS},
+     days(shift, first) AS (
+       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} '') FROM clocks
+       UNION ALL
+       SELECT shift, (SELECT MIN(reviewed_at) ${answersFrom} ${endOfDay})
+       FROM days WHERE first < ?)
+     SELECT shift, first,
+       (SELECT reviewed_at ${answersFrom} first AND reviewed_at < MIN(?, ${endOfDay})
+          AND JULIANDAY(reviewed_at) IS NOT NULL ORDER BY reviewed_at DESC LIMIT 1) AS last
+     FROM days WHERE first < ? AND JULIANDAY(first) IS NOT NULL`,
+    [before, before, before],
+  );
+}
+
 export async function getCurrentStreak(
   userDb: WrappedUserDb,
   listId?: string | null,
@@ -409,18 +487,20 @@ export async function getCurrentStreak(
   const answers = listId ? answersOf(listId) : EVERY_LIST;
   // A clock that was ahead dated some after today: they count once their day is there.
   const tomorrow = getDayStartISO(shiftDay(getLogicalToday(resetHour), 1), resetHour);
-  const days = await userDb.getAllAsync<{ shift: number | null; first: string; last: string }>(
-    `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
-     FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
-     GROUP BY day_shift, ${sqlAnswerDay("reviewed_at", resetHour)}
-     HAVING JULIANDAY(MIN(reviewed_at)) IS NOT NULL`,
-    [tomorrow, ...answers.args],
-  );
+  const days = await (listId
+    ? userDb.getAllAsync<StudyDay>(
+        `SELECT day_shift as shift, MIN(reviewed_at) as first, MAX(reviewed_at) as last
+         FROM practice_events WHERE reviewed_at < ? AND ${answers.clause}
+         GROUP BY day_shift, ${sqlAnswerDay("reviewed_at", resetHour)}
+         HAVING JULIANDAY(MIN(reviewed_at)) IS NOT NULL`,
+        [tomorrow, ...answers.args],
+      )
+    : readStudyDays(userDb, tomorrow, resetHour));
 
   // Of every list: a clock that the learner had is one for all their answers.
   const clocks = days.some(({ shift }) => shift == null)
     ? await userDb.getAllAsync<{ shift: number }>(
-        "SELECT DISTINCT day_shift as shift FROM practice_events WHERE day_shift IS NOT NULL",
+        `WITH RECURSIVE ${CLOCKS} SELECT shift FROM clocks WHERE shift IS NOT NULL`,
       )
     : [];
   const clockHere = (time: number) => getDayShift(new Date(time), resetHour);
@@ -458,7 +538,7 @@ export async function getDayReviewEvents(
 ): Promise<DayReviewEvent[]> {
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
-  const params = [day, ...answers.args];
+  const near = aroundDay("reviewed_at", day);
   return userDb.getAllAsync<DayReviewEvent>(
     `SELECT entry_id as entryId, kanji_literal as kanjiLiteral,
             session_id as sessionId, practice_mode as practiceMode,
@@ -466,9 +546,9 @@ export async function getDayReviewEvents(
             ${ANSWER_MS} as responseMs, typed_answer as typedAnswer,
             reviewed_at as reviewedAt, day_shift as dayShift
      FROM practice_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}
+     WHERE ${near.clause} AND ${dayExpr} = ? AND ${answers.clause}
      ORDER BY reviewed_at ASC`,
-    params,
+    [...near.args, day, ...answers.args],
   );
 }
 
@@ -631,16 +711,16 @@ export async function getConfusionEventsForDay(
 ): Promise<ConfusionEventResult[]> {
   const dayExpr = sqlAnswerDay("confused_at", resetHour);
   const answers = answersOf(listId);
-  const params = [day, ...answers.args];
+  const near = aroundDay("confused_at", day);
   return userDb.getAllAsync<ConfusionEventResult>(
     `SELECT entry_id_a as entryIdA, kanji_literal_a as kanjiLiteralA,
             entry_id_b as entryIdB, kanji_literal_b as kanjiLiteralB,
             confusion_type as confusionType, list_id as listId,
             practice_mode as practiceMode, confused_at as confusedAt
      FROM confusion_events
-     WHERE ${dayExpr} = ? AND ${answers.clause}
+     WHERE ${near.clause} AND ${dayExpr} = ? AND ${answers.clause}
      ORDER BY confused_at ASC`,
-    params,
+    [...near.args, day, ...answers.args],
   );
 }
 
