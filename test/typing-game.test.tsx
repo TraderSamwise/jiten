@@ -535,11 +535,34 @@ describe("the time of a game", () => {
     expect(has(/^20 words\/min$/)).toBe(true);
     const { answers, session } = await times(bench);
     expect(answers[0]).toBe(4000);
+    expect(answers[1]).toBeGreaterThanOrEqual(2000);
     expect(answers[1]).toBeLessThan(2500);
     expect(session!.duration_ms).toBeLessThan(6500);
     // The sync finds a session by when it ended.
     expect(Date.parse(session!.started_at) + session!.duration_ms).toBe(Date.now());
   });
+});
+
+it("the clock goes on in a game that was closed and opened again while the app was away", async () => {
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const bench = await start(1);
+  await wait(3000);
+  await appIs("background");
+  await leaveStudy(); // as another window takes the databases
+  await wait(60_000);
+  await appIs("active");
+  await openScreen(TypingGameScreen);
+  await wait(5000);
+  await type(reading(1));
+  expect(has(/^1 word in 8s$/)).toBe(true);
+  const [answer] = await bench.db.getAllAsync<{ response_ms: number }>(
+    "SELECT response_ms FROM practice_events",
+  );
+  expect(answer.response_ms).toBeGreaterThanOrEqual(8000);
+  expect(answer.response_ms).toBeLessThan(8500);
 });
 
 describe("words that the dictionary lacks", () => {

@@ -132,7 +132,7 @@ function FillBlankScreen() {
     listId,
     practiceMode: "fill_blank_game",
     isDone: phase === "done",
-    playedMs: () => clock.now() - startTime,
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
   });
 
   const startGame = useSingleRun(async () => {

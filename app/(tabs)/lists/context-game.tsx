@@ -276,7 +276,7 @@ function ContextGameScreen() {
     listId,
     practiceMode: "context_game",
     isDone: phase === "done",
-    playedMs: () => clock.now() - startTime,
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
   });
 
   const startGame = useSingleRun(async () => {
@@ -295,8 +295,10 @@ function ContextGameScreen() {
     const playable = toPlayableEntries(ordered);
 
     if (playable.length === 0) {
-      if (entries.length === 0) return setStartError(describeKnown(0));
-      setStartError("None of these words are written with kanji, so there's nothing to read.");
+      const isPartKnown = entries.length > 0 && entries.length < entryIds.length;
+      const reason = `None of ${isPartKnown ? "those" : "these words"} are written with kanji, so there's nothing to read.`;
+      if (entries.length === 0) setStartError(describeKnown(0));
+      else setStartError(isPartKnown ? `${describeKnown(entries.length)} ${reason}` : reason);
       return;
     }
 
@@ -427,7 +429,7 @@ function ContextGameScreen() {
         resetHour: dayResetHour,
         correct: isCorrect,
         assisted: wasAssisted,
-        responseMs: clock.now() - waited - roundStartTime.current,
+        responseMs: Math.max(0, clock.now() - waited - roundStartTime.current),
         typedAnswer: evaluation.converted,
         sessionId: sessionRef.current?.id,
       }).catch(() => {});

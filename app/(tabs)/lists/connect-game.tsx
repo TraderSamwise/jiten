@@ -160,6 +160,7 @@ function ConnectGameScreen() {
     isDone: phase === "done",
     playedMs: () => {
       const { startedAt, pausedAt, pausedFor } = gameRef.current!;
+      if (phase === "done") return endedAt - startedAt;
       return (pausedFor.size > 0 ? pausedAt : Date.now()) - startedAt;
     },
   });

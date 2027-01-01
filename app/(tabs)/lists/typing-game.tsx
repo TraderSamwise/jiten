@@ -473,6 +473,14 @@ function TypingGameScreen() {
     if (gameKey) activeTypingGames.delete(gameKey);
   }, [gameKey]);
 
+  // Before the game is saved below, with this time. That of a saved one goes on.
+  const timedIndex = useRef(initialSnapshot?.currentWordIndex ?? -1);
+  useEffect(() => {
+    if (timedIndex.current === currentWordIndex) return;
+    timedIndex.current = currentWordIndex;
+    wordStartTime.current = clock.now();
+  }, [currentWordIndex, clock]);
+
   useEffect(() => {
     if (!gameKey || navigating) return;
 
@@ -527,7 +535,7 @@ function TypingGameScreen() {
     listId,
     practiceMode: "typing_game",
     isDone: phase === "done",
-    playedMs: () => clock.now() - startTime,
+    playedMs: () => (phase === "done" ? endTime : clock.now()) - startTime,
     isKept: true,
   });
 
@@ -590,11 +598,6 @@ function TypingGameScreen() {
       scrollRef.current?.scrollTo({ y: Math.max(0, wordScrollY - 8), animated: true });
     }
   }, [currentWordIndex, phase]);
-
-  // Reset per-word timer when advancing to a new word
-  useEffect(() => {
-    wordStartTime.current = clock.now();
-  }, [currentWordIndex, clock]);
 
   // ─── Start Game ───
 
@@ -716,7 +719,7 @@ function TypingGameScreen() {
     if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
 
     // Log practice event
-    const responseMs = clock.now() - waited - wordStartTime.current;
+    const responseMs = Math.max(0, clock.now() - waited - wordStartTime.current);
     announceAnswer(isCorrect, getTargetReading(currentEntry));
     const converted = confirmRomaji(raw);
     if (userDb && listId) {
