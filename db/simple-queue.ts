@@ -19,6 +19,7 @@ import { SRS_CARD_SELECT } from "./srs-card-columns";
 import type { SrsCardRow } from "./types";
 import type { WrappedUserDb } from "./user-db";
 import { cardsIn, singleList } from "@/lib/list-scope";
+import { isEphemeralListId } from "@/lib/smart-review";
 import {
   dateToSrsEpochDays,
   getEndOfLogicalDay,
@@ -181,7 +182,9 @@ export async function countSimpleCards(
     "SELECT new_per_session FROM lists WHERE id = ?",
     [listId],
   );
-  const newCap = resolveNewPerSession(list?.new_per_session);
+  const newCap = isEphemeralListId(listId)
+    ? UNLIMITED
+    : resolveNewPerSession(list?.new_per_session);
   const { dueRows } = await loadSimpleQueuePools({
     query: (sql, args) =>
       userDb.getAllAsync(`SELECT simpleN, simpleInterval FROM (${sql})`, args as string[]),
@@ -190,5 +193,9 @@ export async function countSimpleCards(
     newCap,
   });
   const unseen = await countNewWords(userDb, listId, "simple_srs");
-  return { due: dueRows.length, unseen, left: Math.min(unseen, newCap) };
+  return {
+    due: dueRows.length,
+    unseen,
+    left: newCap === UNLIMITED ? unseen : Math.min(unseen, newCap),
+  };
 }

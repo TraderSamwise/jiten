@@ -391,7 +391,8 @@ export function FlashcardSettingsModal({
 
       {mode !== "add_order" && (
         <Text className="mb-4 text-xs text-muted-foreground">
-          Hold &quot;Pass&quot; to rate a card as Easy, when you know it well.
+          Hold &quot;Pass&quot; to rate a card as Easy.
+          {mode === "srs" && " Cards in review have a button for it."}
         </Text>
       )}
 

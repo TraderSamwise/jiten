@@ -1989,7 +1989,8 @@ describe("a screen left open into the next day", () => {
 });
 
 describe("the numbers on a card", () => {
-  const BEGUN = "UPDATE srs_cards SET reps = 1, due = '2026-01-01T00:00:00.000Z', ";
+  const BEGUN =
+    "UPDATE srs_cards SET reps = 1, stability = 3, difficulty = 5, due = '2026-01-01T00:00:00.000Z', ";
   it.each([
     ["srs", "state = 1, scheduled_days = 0", null],
     ["srs", "state = 3, scheduled_days = 0, lapses = 1", "1 lapse"],
@@ -2007,7 +2008,16 @@ describe("the numbers on a card", () => {
     await openStudy();
     expect(shown()).toBe(1);
     const texts = screen.queryAllByText(/^[\d.]+(h|d|mo|y)( |$)|^\d lapses?$/);
-    expect([...new Set(texts.map((text) => text.textContent))]).toEqual(stats ? [stats] : []);
+    const inCorner = texts.filter((text) => text.closest('[data-testid="card"]'));
+    expect([...new Set(inCorner.map((text) => text.textContent))]).toEqual(stats ? [stats] : []);
+  });
+
+  it("have none after a mistake in the first steps of the simple mode", async () => {
+    await openBench({ mode: "simple_srs", words: 1 });
+    await openStudy();
+    await press(/^Pass/);
+    await press(/^Fail/);
+    expect([has("1 lapse"), has(/^8h/)]).toEqual([true, false]);
   });
 });
 

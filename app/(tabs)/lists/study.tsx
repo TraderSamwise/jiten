@@ -29,7 +29,7 @@ import { cardsIn, rtkReviewScope, singleList, type ListScope } from "@/lib/list-
 import { isRtkReviewList } from "@/lib/rtk-review";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { SRS_CARD_SELECT } from "@/db/srs-card-columns";
-import { resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
+import { INITIAL_INTERVAL, resolveNewPerSession, UNLIMITED } from "@/stores/simple-srs";
 import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
@@ -1229,9 +1229,10 @@ function getCardStats(srsCard: SrsCardRow | undefined, mode: FlashcardMode): str
   const isNew = mode === "srs" ? srsCard.state === 0 : srsCard.simpleStage == null;
   if (isNew) return null;
   const { simpleStage, simpleRelearning, simpleInterval, scheduledDays, lapses } = srsCard;
-  // In its first steps a card has no interval yet; the simple mode then holds the one to begin with.
-  const hasSimpleInterval = simpleStage === 1 || simpleRelearning === 1;
-  const days = mode === "srs" ? scheduledDays : hasSimpleInterval && simpleInterval;
+  // In its first steps a card has no interval yet; the simple mode then holds the one to begin with,
+  // also for a card that was failed in them and counts as relearning.
+  const isLapsed = simpleRelearning === 1 && (simpleInterval ?? 0) > INITIAL_INTERVAL;
+  const days = mode === "srs" ? scheduledDays : (simpleStage === 1 || isLapsed) && simpleInterval;
   const stats = [
     days ? formatInterval(days) : null,
     lapses > 0 ? `${lapses} lapse${lapses > 1 ? "s" : ""}` : null,

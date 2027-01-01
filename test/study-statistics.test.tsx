@@ -265,7 +265,7 @@ it("a flagged word that the dictionary lacks is called so, and not by its number
     "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('m', 29, 'l', ?)",
     [new Date().toISOString()],
   );
-  render(<MarkedForReviewScreen />);
+  const view = render(<MarkedForReviewScreen />);
   await settle();
   h.lookups.at(-1)!.answer([]);
   await settle();
@@ -273,6 +273,17 @@ it("a flagged word that the dictionary lacks is called so, and not by its number
   await settle();
   expect(text()).toContain("Unknown wordIt is not in the dictionary on this device.");
   expect(text()).not.toContain("#29");
+
+  // Another window has the dictionary as the next one comes.
+  h.dictDb = null;
+  await db.runAsync(
+    "INSERT INTO review_marks (id, entry_id, list_id, marked_at) VALUES ('n', 30, 'l', ?)",
+    [new Date().toISOString()],
+  );
+  view.rerender(<MarkedForReviewScreen />);
+  await settle();
+  expect(text()).toContain("…");
+  expect(text().split("Unknown word")).toHaveLength(2);
 });
 
 describe("the statistics screen", () => {

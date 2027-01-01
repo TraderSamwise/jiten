@@ -38,7 +38,7 @@ const CORRECT_MULTIPLIER = 1.9;
 const EASY_MULTIPLIER = 1.9 * 1.375; // 2.6125
 const MAX_INTERVAL = 365;
 const MIN_INTERVAL = 1 / 3; // 0.3333 days ≈ 8 hours
-const INITIAL_INTERVAL = 1 / 3; // 0.3333 days ≈ 8 hours
+export const INITIAL_INTERVAL = 1 / 3; // 0.3333 days ≈ 8 hours
 const REQUIRED_CORRECT = 3; // correct answers needed to graduate from learning
 
 /** Convert a JS Date to the app's day-based epoch (days since 2001-01-01). */
