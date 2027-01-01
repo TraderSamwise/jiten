@@ -139,7 +139,7 @@ const inCloud = () =>
 const meta = (key: string) =>
   server.prepare("SELECT value FROM sync_meta WHERE key = ?").pluck().get(key);
 const forgetMark = ({ db }: Device) =>
-  db.runAsync("DELETE FROM sync_meta WHERE key IN ('mark_in_cloud', 'pushes_in_cloud')");
+  db.runAsync("DELETE FROM sync_meta WHERE key = 'mark_in_cloud'");
 
 /** Counts requests, and how often the whole library was compared. */
 function counted() {
@@ -339,6 +339,50 @@ describe("a database that is still the same", () => {
     expect(count.requests).toBe(1);
   });
 
+  it("is not taken for lost by two tabs of a browser that sync for the first time at once", async () => {
+    for (let n = 0; n < 30; n++) {
+      newServer();
+      const a = await addDevice();
+      await saveNote(a, "水");
+      const late = (turns: number) =>
+        new Proxy(connect(server), {
+          get: (target, key) => async (statements: unknown) => {
+            for (let i = 0; i < turns; i++) await new Promise(setImmediate);
+            return Reflect.get(target, key)(statements);
+          },
+        }) as Client;
+      await Promise.all([a.sync(late(n % 5)), a.sync(late(n % 6))]);
+      await saveNote(a, "火");
+      await Promise.all([a.sync(late(n % 3)), a.sync(late(n % 4))]);
+      expect(await a.sync()).toMatchObject({ ok: true });
+      expect(Number(meta("push_version"))).toBeLessThan(1000);
+    }
+  });
+
+  it("is not taken for lost if the host answers from a copy that lags behind", async () => {
+    const a = await addDevice();
+    await saveNote(a, "水");
+    await a.sync();
+    const copy = server.serialize();
+    await saveNote(a, "火");
+    await a.sync();
+    const main = server;
+    newServer(copy);
+    const lagging = connect(server);
+    server = main;
+    const turso = connect(main);
+    const host = {
+      ...turso,
+      execute: lagging.execute,
+      batch: (statements, mode) => (mode === "write" ? turso : lagging).batch(statements, mode),
+    } as Client;
+    await saveNote(a, "木");
+    await a.sync(host);
+    expect(await a.sync()).toMatchObject({ ok: true });
+    expect(Number(meta("push_version"))).toBeLessThan(1000);
+    expect(await notes(a)).toEqual(inCloud().notes.map((row) => (row as any).literal));
+  });
+
   it("stays empty if its owner has emptied it", async () => {
     const [a, b] = [await addDevice(), await addDevice()];
     await fill(a);
@@ -353,7 +397,7 @@ describe("a database that is still the same", () => {
     await saveNote(a, "水");
     const full = withStatements(a.db, (db) => ({
       runAsync: async (sql, params) => {
-        if (/mark_in_cloud|pushes_in_cloud/.test(JSON.stringify(params)))
+        if (/mark_in_cloud/.test(JSON.stringify(params)))
           throw new Error("database or disk is full");
         return db.runAsync(sql, params);
       },

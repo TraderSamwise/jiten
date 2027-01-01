@@ -1141,6 +1141,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 The host can lose the database of an account, or somebody deletes it by hand. Then an empty one takes its place under the same name, or an older copy does. The devices still have everything, so each of them sends all of its data again (`db/lost-cloud.ts`, `db/lost-cloud.test.ts`).
 
 - **How a device knows.** It leaves a mark of its own in the server's `sync_meta`, `pushes_of:<random id>`, which counts the batches of it that changed something. Nobody else writes that mark. It comes with the answer that has `push_version`, so it costs no request. If it is missing, or has counted less than the device knows, something that it sent was lost. So was something if `push_version` is lower than at its last compare, or if a table or a column is missing. Then `beginAnew()` takes nothing as sent, sets up the tables, and the same sync goes on with a compare. Error reports tell of it.
+- **No false alarm.** No clock is asked. A push whose answer never came only makes the cloud's count higher than the one known. Two tabs of a browser share the note of the mark, which has its count in it, so they never mix up two marks. The host may answer a read from a copy that lags behind, so before a device believes in a loss it asks again as for a change, which only the main copy answers. Should it be wrong all the same, it sends everything once, which changes no row that the cloud has, and every device compares once.
 - **Why not one id for the database.** An older copy has the same id. And its version can be as high as before by the time a device comes back, if others have sent something since. That was tried: in random runs, practice sessions and edits stayed lost.
 - **The first time** a device has no mark there, which is so after the update that brought this, it leaves one and compares once, as the cloud may have been lost before. That does not raise the version, so it wakes no other device.
 - **Nothing is deleted for it.** A compare takes a missing row for one to send. What was marked as deleted goes back as deleted. A cleared practice history stays cleared, since the device takes the date of that to the new database. Of two places in a [built-in list](#built-in-lists) the larger one stays. If the sync breaks off, the next one begins anew again: what tells of the loss is forgotten last.
@@ -1436,30 +1437,29 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                      | Purpose                                                      |
-| ------------------------ | ------------------------------------------------------------ |
-| `last_sync_completed_at` | ISO timestamp of last successful sync                        |
-| `compared_at_version`    | The server's version when this device last knew all it holds |
-| `compared_at`            | When it last compared                                        |
-| `last_pushed_at`         | Edits since then go with the next push                       |
-| `last_pulled_at`         | When this device last held all that the server had           |
-| `last_seen_push_version` | As older builds use it, for a rollback                       |
-| `remote_schema_version`  | Last remote migration confirmed on the server                |
-| `columns_cache`          | Columns both sides have, by table (JSON)                     |
-| `sync_paused_until`      | No sync before that, after an account deletion began         |
-| `refused_rows`           | Versions of rows one side would not take (JSON)              |
-| `losing_pairs`           | Ids to delete with the next push (JSON)                      |
-| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`         |
-| `sync_dirty`             | `"1"` if unsaved changes exist since last sync               |
-| `removed_book:<id>`      | Taken out of the library, here or elsewhere                  |
-| `unsent_changes_queued`  | `queueUnsentChanges()` has run                               |
-| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet            |
-| `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes   |
-| `pushes_in_cloud`        | What that is known to have counted                           |
-| `last_change_stored`     | The mark of the last `writeForSure()`                        |
-| `sessions_cleared_until` | The server's date that this device last carried out          |
-| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent |
-| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when |
+| Key                      | Purpose                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `last_sync_completed_at` | ISO timestamp of last successful sync                                                            |
+| `compared_at_version`    | The server's version when this device last knew all it holds                                     |
+| `compared_at`            | When it last compared                                                                            |
+| `last_pushed_at`         | Edits since then go with the next push                                                           |
+| `last_pulled_at`         | When this device last held all that the server had                                               |
+| `last_seen_push_version` | As older builds use it, for a rollback                                                           |
+| `remote_schema_version`  | Last remote migration confirmed on the server                                                    |
+| `columns_cache`          | Columns both sides have, by table (JSON)                                                         |
+| `sync_paused_until`      | No sync before that, after an account deletion began                                             |
+| `refused_rows`           | Versions of rows one side would not take (JSON)                                                  |
+| `losing_pairs`           | Ids to delete with the next push (JSON)                                                          |
+| `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`                                             |
+| `sync_dirty`             | `"1"` if unsaved changes exist since last sync                                                   |
+| `removed_book:<id>`      | Taken out of the library, here or elsewhere                                                      |
+| `unsent_changes_queued`  | `queueUnsentChanges()` has run                                                                   |
+| `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet                                                |
+| `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
+| `last_change_stored`     | The mark of the last `writeForSure()`                                                            |
+| `sessions_cleared_until` | The server's date that this device last carried out                                              |
+| `sessions_cleared_here`  | When the practice history was cleared here, until it is sent                                     |
+| `sessions_added_here`    | Sessions from a backup or before the first sign-in, and when                                     |
 
 ### Background downloads and sync ordering
 

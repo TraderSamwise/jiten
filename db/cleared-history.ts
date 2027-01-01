@@ -77,9 +77,16 @@ export interface ServerState {
   fastBy: number;
 }
 
-export async function askServer(turso: Client, mark?: string): Promise<ServerState> {
+/** With `surely` it asks as for a change: the host may have copies to read from, which lag behind. */
+export async function askServer(
+  turso: Client,
+  mark?: string,
+  surely = false,
+): Promise<ServerState> {
   const askedAt = Date.now();
-  const row = (await turso.execute(readServer(mark))).rows[0];
+  const query = readServer(mark);
+  const answer = surely ? (await turso.batch([query], "write"))[0] : await turso.execute(query);
+  const [row] = answer.rows;
   const answeredAt = Date.now();
   const serverTime = Math.round(Number(row.now));
   return {

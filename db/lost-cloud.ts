@@ -21,10 +21,11 @@ import {
 import { COLUMNS_CACHE_KEY, prepareServer, SCHEMA_VERSION_KEY } from "./sync-schema";
 import type { WrappedUserDb } from "./user-db";
 
-/** Which mark in the cloud is this device's. Every cloud gets another one. */
+/**
+ * Which mark in the cloud is this device's, and after a space what it is known to have counted, if
+ * it is there. In one note, as two tabs of a browser can sync at once, each with its own mark.
+ */
 const MARK_KEY = "mark_in_cloud";
-/** What it is known to have counted there. */
-const PUSHES_KEY = "pushes_in_cloud";
 
 /** No device ever had a version this much higher, so older builds compare as well. */
 const VERSION_STEP = 1000;
@@ -39,8 +40,8 @@ export const countPush = (mark: string): InStatement => ({
 });
 
 /** What the cloud has counted, along with the note that it was sent: both, or it is sent again. */
-export const notePushes = (db: WrappedUserDb, pushes: number) =>
-  setSyncMeta(db, PUSHES_KEY, String(pushes));
+export const notePushes = (db: WrappedUserDb, mark: string, pushes: number) =>
+  setSyncMeta(db, MARK_KEY, `${mark} ${pushes}`);
 
 /** The cloud lacks what this device knows to have been there. */
 class LostCloudError extends Error {
@@ -51,14 +52,18 @@ class LostCloudError extends Error {
 }
 
 async function askCloud(db: WrappedUserDb, turso: Client) {
-  const mark = (await getSyncMeta(db, MARK_KEY)) ?? "";
-  const pushes = await getSyncMeta(db, PUSHES_KEY);
-  const compared = await getSyncMeta(db, COMPARED_VERSION_KEY);
-  const server = await askServer(turso, mark);
-  const isShort = pushes !== null && (server.pushes ?? -1) < Number(pushes);
-  // The version only ever rises. What is lost then can be what other devices had sent.
-  if (isShort || server.version < Number(compared ?? 0)) throw new LostCloudError();
-  return { server, mark, isMarked: pushes !== null };
+  const [mark, pushes] = ((await getSyncMeta(db, MARK_KEY)) ?? "").split(" ");
+  const compared = Number((await getSyncMeta(db, COMPARED_VERSION_KEY)) ?? 0);
+  const isShort = (server: ServerState) =>
+    (pushes !== undefined && (server.pushes ?? -1) < Number(pushes)) ||
+    // It only ever rises. What is lost then can be what other devices had sent.
+    server.version < compared;
+  let server = await askServer(turso, mark).catch((err) => {
+    if (!isLostCloud(err)) throw err;
+  });
+  if (!server || isShort(server)) server = await askServer(turso, mark, true);
+  if (isShort(server)) throw new LostCloudError();
+  return { server, mark, isMarked: pushes !== undefined };
 }
 
 /**
@@ -80,7 +85,7 @@ export async function meetCloud(
       args: [mark],
     });
     await writeForSure(db, async (tx) => {
-      await notePushes(tx, 0);
+      await notePushes(tx, mark, 0);
       // The cloud may have been lost before this device had a mark there.
       await tx.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
     });
@@ -142,7 +147,5 @@ export async function beginAnew(db: WrappedUserDb, turso: Client): Promise<void>
       MAX(?, COALESCE((SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'push_version'), 0)))`,
     args: [version],
   });
-  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?, ?)", [
-    ...[MARK_KEY, PUSHES_KEY, COMPARED_VERSION_KEY],
-  ]);
+  await db.runAsync("DELETE FROM sync_meta WHERE key IN (?, ?)", [MARK_KEY, COMPARED_VERSION_KEY]);
 }

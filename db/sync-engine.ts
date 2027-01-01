@@ -861,7 +861,7 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
-      if (pushed > 0) await notePushes(localDb, sent.pushes);
+      if (pushed > 0 && mark) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);
