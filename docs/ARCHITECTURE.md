@@ -497,7 +497,7 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 #### File import
 
 - Uses `DocumentPicker` (native) or file input (web) for `.txt` files
-- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused
+- Reads the bytes with `decodeText()` (`lib/decode-text.ts`): UTF-8, Shift_JIS, EUC-JP, JIS or UTF-16. A file without text is refused, and so is one that is no text, such as a PDF, an RTF, an EPUB or a picture
 - Saved as `raw_content` with `source: 'import'`. A file with the same name and text as a book already here opens that one (`addImported()` in `lib/saved-books.ts`)
 
 #### Personal ebook OCR import
@@ -839,7 +839,7 @@ A dialog in the middle of the window is a `Dialog`. It is never taller than the 
 - **The menu of the study screen** goes on web in the same step as the dialog comes, which gives the focus back to the gear too. On iOS that screen has an action sheet instead.
 - Only where no button closes the dialog is the background offered to a keyboard and a screen reader, as "Close".
 
-`components/dialogs.test.tsx` holds the dialogs that are components of their own to this; add a new one to its list. `test/study-keys.test.ts` looks at the name, the first focus and the background of the two that are part of the study screen, and `test/list-menu.test.tsx` at the menu of a list. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
+`components/dialogs.test.tsx` holds the dialogs that are components of their own to this, and to a name and a role for each of their controls; add a new one to its list. `test/study-keys.test.ts` looks at the name, the first focus and the background of the two that are part of the study screen, and `test/list-menu.test.tsx` at the menu of a list. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
 
 ### Key files
 
@@ -859,11 +859,12 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 - **A backdrop is `pressedBy="pointer"` too**, if something else closes what lies on it. If nothing does, it is a button named "Close", beside what lies on it and not around it.
 - **An icon by itself needs an `accessibilityLabel`**, and so does a sign such as "+" and every text field, as a placeholder goes away. The same control has the same name everywhere: "Back", "Close", "Bookmark", "Settings". `SwitchRow` names its switch after the text beside it, and `SegmentedControl` asks for a `label` of the whole.
 - **An error is `text-destructive`**, not a red of its own. It has 4.5 to 1 on the page, on a panel and on the navigation bar, in light and in dark, but not on the tint of a bookmark. `ErrorScreen` and `DbRecoveryScreen` draw themselves with colours of their own. In dark `text-destructive` is a lighter red than `bg-destructive` and `border-destructive` (see `textColor` in `tailwind.config.js`). `test/contrast.test.tsx` measures these pairs.
+- **Green, yellow and blue text is `text-success`, `text-warning` and `text-link`**, never `text-green-500` and the like, which have 1.9 to 3.7 to 1 on the light page. Grey is `text-muted-foreground` without an opacity, and a placeholder `placeholder:text-muted-foreground`. Each has 4.5 to 1 on the page, a panel and a study card, and the grey also on a chosen row. Icons, bars and borders can keep the brighter colours.
 - **What is drawn but not seen is still read out.** A browser reads transparent text, and Tab finds what has no opacity. iOS puts the name of a control together from all texts inside, hidden ones too. So a reading that only keeps its room is `aria-hidden`, on a `View`, or lies in a control with a label.
 - **Where a gesture takes the taps** (the study card), a button is `pressedBy="keys"` with `pressBesideGesture()` (`lib/beside-gesture.ts`) in place of `onPress`, which on a phone could answer the same tap of a finger once more. The gesture is a `pointerTap()`: on the web gesture-handler also takes Enter and Space for a tap, and would undo what the button did.
 - **A text field where a gesture takes the taps** goes into a `TapArea` (`components/ui/tap-area.tsx`) whose `onTap` calls `focusField()` from the same file, or a tap on it does what the gesture does. A button beside the field, which acts only once anyway, can keep its `onPress` in a `TapArea` of its own.
 - **The study card** has a button beside its text, "Show answer" or "Show question". VoiceOver and TalkBack offer the previous and the next card as actions of it, as a phone has no buttons for them. The cards beside the one in view are drawn, but only for the eye and the mouse.
-- **What comes up away from the focus is announced.** An error is an `AnnouncedText`, or a `LoadFailed`, which is built on it. `useResultsAnnouncement` tells how much a search found, and `announceAnswer` whether an answer was right. A page that lies under another tells its results once it is back on top, if no other page of the same search has told them. What an error is shown in must not come and go while the error stays, or it is told each time: then call `announce()` where the error happens, as `db/provider.tsx` does. All of them end in `announce()`: the phones have a call for it, and the web a live region outside of the pages.
+- **What comes up away from the focus is announced.** An error is an `AnnouncedText`, or a `LoadFailed`, which is built on it. `useResultsAnnouncement` tells how much a search found, with the reason for nothing in the same announcement, as on the website a second one takes the place of the first, and `announceAnswer` whether an answer was right. A page that lies under another tells its results once it is back on top, if no other page of the same search has told them. What an error is shown in must not come and go while the error stays, or it is told each time: then call `announce()` where the error happens, as `db/provider.tsx` does. The popup of a tapped word tells the word as the page has it, its reading and its first meaning. All of them end in `announce()`: the phones have a call for it, and the web a live region outside of the pages.
 - **Japanese is marked on the web by itself.** `Text` sets `lang="ja"` if all of its text is Japanese, and `Pressable` if its name is. A text that also has Latin letters stays in the language of the page, so give the Japanese in it a `Text` of its own.
 - **A link inside a text is a `TextLink`.** A `Text` with `onPress` cannot be reached with Tab.
 - **What a swipe offers, `SwipeableRow` also gives to the keyboard and screen readers.** On the web the buttons are always there and show while something in the row has the focus of the keyboard. On the phones each button in the row has them as accessibility actions.
@@ -2227,7 +2228,7 @@ There are two types of dictionary updates:
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), and 31, which [orders the word lists](#built-in-lists), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), and 32, which [says how common a word is](#jlpt-levels), are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2303,7 +2304,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 
 `kanji_characters.glyph_origin` is the "Glyph origin" of the English Wiktionary for the 3,000 kanji of the course, which every kanji page shows. Migration 25 asks for them, one page at a time, for about 13 minutes. Wiktionary turns some requests away; those are tried again, and if any stay without an answer the migration stops and names them, as they would be published as if there were none. Run it again then: what came is kept, as it is written there, in `.cache/wiktionary-glyph-sections.json`. So a change to `lib/wikitext.ts` asks for nothing again.
 
-`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. The server grounds its stories in the same text.
+`wikitextToPlain()` knows the templates by name. The text ends before a sentence with another one, or with a picture in the middle, since that would have a hole, and what follows can speak of it. In brackets such a hole only takes the brackets away. "Recorded in Shuowen as", with a picture, only loses the "as". Eight of the 3,000 texts ended early, four do since January 2027. The server grounds its stories in the same text.
 
 #### jiten-data public repo
 

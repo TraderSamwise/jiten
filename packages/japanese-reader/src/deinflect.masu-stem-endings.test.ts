@@ -204,9 +204,8 @@ describe("short causative passive", () => {
 });
 
 describe("left out on purpose, with the numbers in reader-lookup-decisions.md", () => {
-  it("～そう on a verb, ～なくちゃ and ～ん", () => {
+  it("～そう on a verb and ～なくちゃ", () => {
     expect(bases("勤まりそう")).not.toContain("勤まる");
     expect(bases("飲まなくちゃ")).not.toContain("飲む");
-    expect(bases("読まん")).not.toContain("読む");
   });
 });

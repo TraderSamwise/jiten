@@ -95,3 +95,10 @@ function isUtf8(bytes: Uint8Array): boolean {
 export function decodeText(bytes: Uint8Array): string {
   return decode(bytes).replace(/\r(?!\n)/g, "\n");
 }
+
+/**
+ * Whether what came out is no text: a PDF or an RTF, or a file with a NUL near its start, as EPUB,
+ * Word and pictures have. A text can have some at its very end.
+ */
+export const isNoText = (decoded: string): boolean =>
+  /^\s*(?:%PDF-|\{\\rtf)/.test(decoded) || /\0[^\0]/.test(decoded.slice(0, 1000));

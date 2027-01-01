@@ -14,6 +14,7 @@ const NOUN = /^(n|n-suf|n-pref|pn|num|adj-na|adj-no)$/;
 interface UsedWord {
   common: boolean;
   jlptLevel: number | null;
+  frequency?: number | null;
   kanji: readonly { text: string; common: boolean }[];
   senses: readonly { partOfSpeech?: readonly string[] | null; misc?: string | null }[];
 }
@@ -102,6 +103,19 @@ const KEEPS_ORDER: ReadonlySet<string> = new Set([
   "一一",
 ]);
 
+/**
+ * How common a word is, on the scale of the JLPT levels. For a word in kana it is the word's frequency, if the
+ * dictionary has that: 漢字 is N5 and 感じ N3, and かんじ is mostly 感じ. In kanji the furigana asks the level too,
+ * and the two have to agree.
+ */
+function commonness(entry: UsedWord, word: string): number {
+  return hasFrequency(entry, word) ? entry.frequency! / 100 : (entry.jlptLevel ?? 0);
+}
+
+function hasFrequency({ frequency }: UsedWord, word: string): boolean {
+  return frequency != null && !KANJI.test(word);
+}
+
 /** Evidence of how likely a page means a word, the strongest first. */
 export type Usage = readonly number[];
 
@@ -118,7 +132,7 @@ export function usageOf(entry: UsedWord, word: string): Usage | null {
     Number(entry.common),
     fitOf(entry, word),
     Number(KANJI.test(word) && entry.kanji[0]?.text === word),
-    Math.floor((entry.jlptLevel ?? 0) / 2),
+    hasFrequency(entry, word) ? commonness(entry, word) : Math.floor((entry.jlptLevel ?? 0) / 2),
     entry.senses.length,
   ];
 }
@@ -139,8 +153,8 @@ function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage
   if (word.length === 1 || KANJI.test(word) || !spelling || isVerbOrAdjective(entry)) return null;
   const tags = entry.senses[0]?.partOfSpeech;
   if (!tags?.some((tag) => NOUN.test(tag))) return null;
-  const level = RARER_THAN_LISTED.has(spelling.text) ? 0 : (entry.jlptLevel ?? 0);
-  return [Number(hasSuru && tags.includes("vs")), level];
+  const isMislisted = !hasFrequency(entry, word) && RARER_THAN_LISTED.has(spelling.text);
+  return [Number(hasSuru && tags.includes("vs")), isMislisted ? 0 : commonness(entry, word)];
 }
 
 /**
@@ -149,7 +163,7 @@ function nounInKanaUsage(entry: UsedWord, word: string, hasSuru: boolean): Usage
  */
 export function usageOfForm(entry: UsedWord, word: string): Usage | null {
   if (!isVerbOrAdjective(entry)) return null;
-  return [Number(entry.common), fitOf(entry, word), entry.jlptLevel ?? 0, entry.senses.length];
+  return [Number(entry.common), fitOf(entry, word), commonness(entry, word), entry.senses.length];
 }
 
 /** Whether an entry is first an affix, a counter or an expression, no word by itself. */
@@ -439,12 +453,12 @@ export function sortByScoreAndUse<T extends UsedWord>(
   const easiestNoun = new Map<number, number>();
   for (const entry of byUse) {
     if (isVerbOrAdjective(entry)) continue;
-    const level = Math.max(entry.jlptLevel ?? 0, easiestNoun.get(score(entry)) ?? 0);
+    const level = Math.max(commonness(entry, word), easiestNoun.get(score(entry)) ?? 0);
     easiestNoun.set(score(entry), level);
   }
   const goesFirst = (entry: T) =>
     isVerbOrAdjective(entry) &&
-    (entry.jlptLevel ?? 0) > (easiestNoun.get(score(entry)) ?? Number.POSITIVE_INFINITY);
+    commonness(entry, word) > (easiestNoun.get(score(entry)) ?? Number.POSITIVE_INFINITY);
   return byUse.sort((a, b) => score(b) - score(a) || Number(goesFirst(b)) - Number(goesFirst(a)));
 }
 

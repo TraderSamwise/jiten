@@ -62,6 +62,7 @@ function load(html: string) {
     told,
     text: document.getElementById("page")!.textContent,
     hasFurigana: document.getElementById("page")!.classList.contains("furigana-active"),
+    window: page.window,
     config: (page.window as unknown as { __READER_CONFIG__: object }).__READER_CONFIG__,
     styles,
   };
@@ -96,6 +97,50 @@ describe.each(PLACES)("on %s", (_, asGiven) => {
     const page = load(asGiven(pageOf({ hasFurigana: true, sliceId: 4 }, book)));
     expect(page.hasFurigana).toBe(true);
     expect(page.config).toMatchObject({ sliceId: 4, pageAnimations: true });
+  });
+});
+
+describe("the percentage below a book", () => {
+  const openBook = () => {
+    const { window, told } = load(pageOf({ totalChars: 900, loadedEndChar: 16 }));
+    const button = window.document.getElementById("page-num") as HTMLButtonElement;
+    told.length = 0;
+    return { window, told, button };
+  };
+
+  it("is a button with a name, and a tap on it opens the slider and does nothing else", () => {
+    const { told, button } = openBook();
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.getAttribute("aria-label")).toMatch(/go to another place$/i);
+    for (const type of ["touchstart", "touchend", "mousedown", "mouseup"])
+      button.dispatchEvent(new button.ownerDocument.defaultView!.Event(type, { bubbles: true }));
+    button.click();
+    expect(told).toEqual([{ type: "percentTap" }]);
+  });
+
+  it.each([
+    ["ArrowLeft", "btn-next"],
+    ["ArrowRight", "btn-prev"],
+  ])("leaves %s to turn the page while it has the focus", (key, other) => {
+    const { window, told, button } = openBook();
+    button.focus();
+    expect(window.document.activeElement).toBe(button);
+    const press = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    button.dispatchEvent(press);
+    // The script of the page took it, as it does a press of the arrow beside.
+    expect(press.defaultPrevented).toBe(true);
+    const byKey = told.splice(0);
+    window.document.getElementById(other)!.click();
+    expect(byKey).toEqual(told);
+    for (const rest of [" ", "Enter"]) {
+      const own = new window.KeyboardEvent("keydown", {
+        key: rest,
+        bubbles: true,
+        cancelable: true,
+      });
+      button.dispatchEvent(own);
+      expect(own.defaultPrevented).toBe(false);
+    }
   });
 });
 

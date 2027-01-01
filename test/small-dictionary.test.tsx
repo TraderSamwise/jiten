@@ -52,6 +52,16 @@ describe.each([
     expect(screen.queryByText("Try again")).toBeNull();
   });
 
+  it("tells a screen reader both as one", async () => {
+    setFull("deferred");
+    await find();
+    await settle(600);
+    const told = document.querySelector("[aria-live]")!.textContent;
+    expect(told).toMatch(
+      /^No results.*\. Only the most common words are here so far\. .* once you are on Wi-Fi\.$/,
+    );
+  });
+
   it("offers to try again a download that failed", async () => {
     setFull("error");
     const retry = (databases().retryBackgroundDownloads = vi.fn());

@@ -6,6 +6,7 @@ import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
@@ -393,7 +394,14 @@ export default function SearchScreen() {
   }[searchMode];
   const isSearchable =
     isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
-  useResultsAnnouncement(query, !isSearchable || isSearching || failed ? null : shownCount, TOLD);
+  const small = useSmallDictionary();
+  useResultsAnnouncement(
+    query,
+    !isSearchable || isSearching || failed ? null : shownCount,
+    TOLD,
+    // The small dictionary lacks no kanji.
+    searchMode === "normal" ? small?.text : undefined,
+  );
 
   const renderItem = useCallback(
     ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {

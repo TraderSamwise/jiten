@@ -342,8 +342,7 @@ export function FlashcardSettingsModal({
             value={learningStepsText}
             onChangeText={setLearningStepsText}
             placeholder="1m, 10m"
-            placeholderTextColor="#999"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground mb-3 placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -353,8 +352,7 @@ export function FlashcardSettingsModal({
             value={relearningStepsText}
             onChangeText={setRelearningStepsText}
             placeholder="10m"
-            placeholderTextColor="#999"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -369,9 +367,8 @@ export function FlashcardSettingsModal({
             value={newPerSessionText}
             onChangeText={setNewPerSessionText}
             placeholder={String(DEFAULT_NEW_PER_SESSION)}
-            placeholderTextColor="#999"
             keyboardType="number-pad"
-            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground"
+            className="border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
             autoCapitalize="none"
             autoCorrect={false}
           />
