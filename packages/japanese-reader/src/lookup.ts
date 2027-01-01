@@ -64,6 +64,7 @@ import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./fur
 import { tapInOldForms } from "./lookup-old-forms";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
+import { SPELLED_LIKE_PLACE } from "./place-names";
 import type { LookupResult, ReaderDictEntry } from "./types";
 import {
   frontOfKanji,
@@ -3908,12 +3909,16 @@ export async function autoSelectionLookup(
   // A drag over exactly 新宿 or 諸葛亮 says where the name ends, if no word is so long or goes on in kana, 明日|来る.
   const dragged = text.trim();
   const isOfWords = wordResults.some(
-    ({ matchedText }) => matchedText.length >= dragged.length || /[ぁ-ゖ]$/.test(matchedText),
+    ({ matchedText }) =>
+      matchedText.length >= dragged.length ||
+      (/[ぁ-ゖ]$/.test(matchedText) && !dragged.includes(matchedText)),
   );
-  if (/^\p{Script=Han}{2,}$/u.test(dragged) && !isOfWords) {
+  if (SPELLED_LIKE_PLACE.test(dragged) && !isOfWords) {
     const [name] = await nameLookup(dragged, extDb);
     const listed = name?.matchedText === dragged ? name.nameMatches?.[0] : undefined;
-    if (listed && nameMayOverrideShorterWord(dragged, listed.freq, listed.isPlace))
+    // 家の前 is a name too, and 自由が丘 a place.
+    const mayBeName = listed?.isPlace || !/[のが]/.test(dragged);
+    if (listed && mayBeName && nameMayOverrideShorterWord(dragged, listed.freq, listed.isPlace))
       return [name, ...wordResults.map(asWordLookupResult)];
   }
 

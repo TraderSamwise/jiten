@@ -39,7 +39,7 @@ describe("the second entry of a place", () => {
 
   it("says which of the readings it is", async () => {
     expect(await proven("新宿", [place("あらじゅく"), place("しんじゅく")])).toBe("しんじゅく");
-    expect(await proven("本町", [place("ほんまち"), place("ほんちょう")])).toBe("ほんちょう");
+    expect(await proven("本町", [place("ほんちょう"), place("ほんまち")])).toBeUndefined();
     expect(await proven("新宿", [place("あらじゅく")])).toBeUndefined();
     expect(await proven("青山", [place("あおやま")])).toBeUndefined();
   });
@@ -113,6 +113,10 @@ describe.skipIf(!hasBothDbs)("a place without a count", () => {
     ["諸葛亮", "諸葛亮 しょかつりょう, ジューガー・リャン"],
     ["波子", "波 (なみ)"],
     ["日本", "日本 (にほん)"],
+    ["虎ノ門", "虎ノ門 とらのもん"],
+    ["市ヶ谷", "市ヶ谷 いちがや"],
+    ["自由が丘", "自由が丘 じゆうがおか"],
+    ["家の前", "家 (いえ)"],
   ])("a drag over exactly %s is %s", async (name, expected) => {
     const around = { prefix: "昨日", suffix: "に行った。" };
     const found = await autoSelectionLookup(name, wrap(dict!), wrap(ext!), around);
@@ -127,7 +131,14 @@ describe.skipIf(!hasBothDbs)("a place without a count", () => {
   });
 
   it("is read so on the page with names, and not at all without", async () => {
-    const places = { 新宿: "しんじゅく", 池袋: "いけぶくろ", 向島: "むこうじま", 波子: "なみこ" };
+    const places = {
+      新宿: "しんじゅく",
+      池袋: "いけぶくろ",
+      向島: "むこうじま",
+      自由が丘: "じゆうがおか",
+      寿町: "ことぶきちょう",
+      波子: "なみこ",
+    };
     const asked = [...Object.keys(places)];
     const [withNames, without] = await Promise.all(
       [true, false].map((includeNames) =>

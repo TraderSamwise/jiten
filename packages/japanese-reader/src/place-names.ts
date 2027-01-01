@@ -24,10 +24,13 @@ interface ListedName {
 
 const isGivenName = ({ nameType }: ListedName) => /given|fem|masc/.test(nameType ?? "");
 
-/** Whether `name` can be proved a place: two kanji or more, listed as one, and no one was seen with it. */
+/** In two kanji or more, with the small words that stand in the names of places, 自由が丘 and 市ヶ谷. */
+export const SPELLED_LIKE_PLACE = /^\p{Script=Han}(?:[ヶケヵノのがツ]?\p{Script=Han})+$/u;
+
+/** Whether `name` can be proved a place: spelled like one, listed as one, and no one was seen with it. */
 function mayBePlace(name: string, listed: readonly ListedName[]): boolean {
   return (
-    /^[\p{Script=Han}ヶケノ]{2,}$/u.test(name) &&
+    SPELLED_LIKE_PLACE.test(name) &&
     listed.some(({ nameType }) => /place/.test(nameType ?? "")) &&
     !listed.some(({ freq }) => (freq ?? 0) > 0)
   );
@@ -55,15 +58,21 @@ export async function readingsOfPlaces(
       return proven;
     }
   }
+  const readWith = (name: string, kind: string, ending: string) =>
+    (readings.get(name + kind) ?? [])
+      .filter((kana) => kana.endsWith(ending))
+      .map((kana) => kana.slice(0, -ending.length));
   for (const [name, listed] of asked) {
+    // 寿町区 and 本町区 are no wards. They prove nothing, nor does 本町駅, which is read otherwise.
+    const asWard = name.endsWith("町") ? readWith(name, "区", "く") : [];
     for (const [kind, ending] of BEHIND_PLACE) {
       // 波子 is a woman, though はし is a station, and 今船 two words. With a city behind it a name stays, 熱海.
       if (kind === STATION && (name.startsWith("今") || listed.some(isGivenName))) continue;
-      const read = (readings.get(name + kind) ?? [])
-        .filter((kana) => kana.endsWith(ending))
-        .map((kana) => READ_BY_HAND.get(name) ?? kana.slice(0, -ending.length))
+      if (kind === "区" && asWard.length > 0) continue;
+      const read = readWith(name, kind, ending)
+        .map((kana) => READ_BY_HAND.get(name) ?? kana)
         .find((kana) => listed.some((other) => other.kana === kana));
-      if (!read) continue;
+      if (!read || (asWard.length > 0 && !asWard.includes(read))) continue;
       proven.set(name, read);
       break;
     }

@@ -3780,32 +3780,38 @@ several readings the page took the first.
 **The data proves a place itself**: it lists 新宿駅, 帯広市, 練馬区 and 愛知県 as well, and those nearly always have one reading (`readingsOfPlaces`). 8,211 names have such an entry, a city or ward before a station. It is
 asked only for a name of two kanji or more that is listed as a place and that nobody was seen with. The furigana, a tap and a drag ask the same function.
 
-| places of the data, alone in Xに行った。      |     n | read right, names on | now   |
-| --------------------------------------------- | ----: | -------------------: | ----- |
-| all of them                                   | 8,211 |                6,534 | 7,043 |
-| of it cities, wards and prefectures, no count |   449 |                  322 | 384   |
-| of it only stations, no count                 | 5,693 |                4,670 | 5,117 |
+| places of the data, alone in Xに行った。      |     n | read right, names on |   now |
+| --------------------------------------------- | ----: | -------------------: | ----: |
+| all of them                                   | 8,211 |                6,534 | 7,037 |
+| of it cities, wards and prefectures, no count |   449 |                  322 |   381 |
+| of it only stations, no count                 | 5,693 |                4,670 | 5,114 |
 
-511 are won and two lost, 岳南江尾 and 備中箕島, compounds whose end is another place. With names off no page of the 8,211 changes: what it shows of places then are words of the dictionary, 東京 and 渋谷.
+505 are won and two lost, 岳南江尾 and 備中箕島, compounds whose end is another place. With names off no page of the 8,211 changes: what it shows of places then are words of the dictionary, 東京 and 渋谷.
 
 **Brakes**, from every place without a count in the texts, 110 in Tatoeba and 907 in the books:
 
 - **No noun in front of it in kanji**, or 薬院 is a place in 施薬院 and 坂城 in 赤坂城. 昨日新宿に and 来月蔵王に are right, as `frontOnPage` knows an adverb.
 - **A station gives way to a given name**, 波子 なみこ and はし, **and to 今**, 今船に乗って. A city does not, 熱海 and 今治.
+- **区 proves nothing for a name in 町**: 寿町区 and 本町区 are no wards, and 寿町 in Yokohama is read otherwise. Where a station is read otherwise too, 本町駅 ほんまち, the name stays as it was. In all ten places of
+  the books 本町 is ほんちょう.
 - **向島 むこうじま by hand** (`READ_BY_HAND`): 向島駅 is むかいじま in Kyoto, and the stations of the quarter in Tokyo have other names.
 
 | a tap that changes | places | right | another thing read the same | wrong |
 | ------------------ | -----: | ----: | --------------------------: | ----: |
 | Tatoeba            |     31 |    30 |                           0 |     1 |
-| books              |    449 |   412 |                          15 |    22 |
+| books              |    439 |   398 |                          15 |    26 |
 | Chinese works      |     24 |     2 |                          12 |    10 |
 
 The wrong ones are a word or an older place in the same kanji, one to three times each: 大府, 時庭, 榎井, 生麦 as raw wheat and 上郡. Before the brakes 71 of 520 were wrong in the books.
+A reader who did not know which answer was which judged 178 of the changes, taps, drags and pages: 153 were better after the change, 24 before and one neither. Nine
+of the 24 are in the Chinese works, 関内 inside the barrier.
 
 **A drag over exactly a name is that name**, if no word is so long: 新宿, but also 田中, 高橋 and 諸葛亮, which had been 田 and 中. It asks what a tap asks (`nameMayOverrideShorterWord`), and the words stay below it. Of 5,000 drags over
-random kanji of the texts 212 change, nearly all of them names of people. Not where a word goes on in kana behind it, 明日来 in 明日来る.
+random kanji of the texts 212 change, nearly all of them names of people, and a few are compounds that the data has as names, 中央市場 and 今市場. 自由が丘 and 市ヶ谷 too. Not where a word goes on in kana behind it, 明日来 in 明日来る.
 
-**Still so:** 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
+**Accepted:** 下浦 is しもうら, and したうら in Miura. 大洗いをする has 大洗 on its 大. A drag over a counted name has the commoner person first, 福生 ふくお.
+
+**Still so:** 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
 ### A name gives way where its letters are other words
 
