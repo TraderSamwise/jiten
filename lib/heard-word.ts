@@ -17,7 +17,7 @@ export function plainSpelling(text: string): string {
   const numbered = text
     .normalize("NFKC")
     .replace(/[0-9][0-9,]*[万億]?/g, (run) => numberInKanji(run) ?? run);
-  return numbered.replace(/[\p{P}\p{Z}\s~]/gu, "");
+  return numbered.replace(/[^\P{P}%&]|[\p{Z}\s~]/gu, "");
 }
 
 /** Kana by their sound, as ショー may stand for しょう. Kanji stay as they are. */

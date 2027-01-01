@@ -277,22 +277,28 @@ function readEntry(raw: any, now: string): JitenExportEntry | null {
  * be read is an error, not a word less, and one listed twice is taken once.
  */
 export function parseListImport(json: string): JitenExportFile {
+  // As `saveBackupFile()` begins it. Not parsed for this, as one can be very large, or cut off.
+  if (
+    /^\uFEFF?\s*\{\s*"version"\s*:/.test(json) &&
+    !/[{,]\s*"format"\s*:\s*"jiten-list-v/.test(json)
+  )
+    throw new Error("This is a backup, not a list. Restore it in Settings, with Import Data.");
   let data: any;
   try {
     // Some editors save a byte order mark, which JSON does not allow.
     data = JSON.parse(json.replace(/^\uFEFF/, ""));
   } catch {
-    throw new Error("Invalid JSON file");
+    throw new Error("This is not a list from Jiten, or it is damaged.");
   }
 
   if (data?.format !== "jiten-list-v1" && data?.format !== "jiten-list-v2") {
-    throw new Error("Unrecognized file format");
+    throw new Error("This is not a list from Jiten.");
   }
   if (typeof data.list?.name !== "string" || !data.list.name.trim()) {
-    throw new Error("Missing list data");
+    throw new Error("This list is damaged: it has no name.");
   }
   if (!Array.isArray(data.entries)) {
-    throw new Error("Missing entries data");
+    throw new Error("This list is damaged: it has no words.");
   }
 
   const now = new Date().toISOString();

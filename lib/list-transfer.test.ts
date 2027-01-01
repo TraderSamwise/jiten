@@ -178,47 +178,64 @@ describe("parseListImport", () => {
 
   describe("invalid input", () => {
     test("rejects invalid JSON", () => {
-      expect(() => parseListImport("{not json")).toThrow("Invalid JSON file");
+      expect(() => parseListImport("{not json")).toThrow(/not a list from Jiten, or it is damaged/);
     });
 
     test("rejects empty string", () => {
-      expect(() => parseListImport("")).toThrow("Invalid JSON file");
+      expect(() => parseListImport("")).toThrow(/not a list from Jiten, or it is damaged/);
     });
 
     test("rejects wrong format identifier", () => {
       const data = validExport();
       (data as any).format = "unknown-v2";
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Unrecognized file format");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/not a list from Jiten/);
     });
 
     test("rejects missing format field", () => {
       const data = validExport();
       delete (data as any).format;
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Unrecognized file format");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/not a list from Jiten/);
+    });
+
+    test.each([
+      '{"version":1,"exportedAt":"2026","tables":{"lists":[]}}',
+      '\uFEFF{\n  "version": 1,\n  "tables": {',
+      '{"version":2,"exportedAt":"2027","data":{"lists":{"columns":[],"rows":[]}}}',
+      JSON.stringify({
+        version: 1,
+        tables: { books: [{ raw_content: '{"format":"jiten-list-v2"}' }] },
+      }),
+    ])("says where a backup belongs, whole or not: %s", (backup) => {
+      expect(() => parseListImport(backup)).toThrow(/backup.*Settings/);
+    });
+
+    test("takes a list that someone has given a version", () => {
+      const json = JSON.stringify({ version: 1, ...validExport() });
+      expect(parseListImport(json).entries).toHaveLength(2);
     });
 
     test("rejects missing list object", () => {
       const data = validExport();
       delete (data as any).list;
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Missing list data");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/list is damaged/);
     });
 
     test("rejects list without name", () => {
       const data = validExport();
       delete (data as any).list.name;
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Missing list data");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/list is damaged/);
     });
 
     test("rejects missing entries array", () => {
       const data = validExport();
       delete (data as any).entries;
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Missing entries data");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/list is damaged/);
     });
 
     test("rejects entries as non-array", () => {
       const data = validExport();
       (data as any).entries = "not an array";
-      expect(() => parseListImport(JSON.stringify(data))).toThrow("Missing entries data");
+      expect(() => parseListImport(JSON.stringify(data))).toThrow(/list is damaged/);
     });
   });
 });
@@ -450,7 +467,7 @@ describe("a list carried in a file", () => {
     for (const bad of [null, {}, { entryId: "abc" }, { kanjiLiteral: "" }]) {
       expect(() => entries({ entryId: 1 }, bad)).toThrow("Entry 2");
     }
-    expect(() => parseListImport("null")).toThrow("Unrecognized file format");
+    expect(() => parseListImport("null")).toThrow(/not a list from Jiten/);
   });
 
   test("settings that are missing or unknown get their defaults", async () => {

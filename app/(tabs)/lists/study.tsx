@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import {
   View,
   ActionSheetIOS,
+  KeyboardAvoidingView,
   Platform,
   Modal,
   TextInput,
   ActivityIndicator,
   AppState,
+  useWindowDimensions,
+  type PlatformIOSStatic,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { COLUMN_WIDTHS, useContainerWidth, useIsTablet } from "@/lib/use-container-width";
+import {
+  COLUMN_WIDTHS,
+  useContainerWidth,
+  useIsTablet,
+  remOfClasses,
+} from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -26,6 +34,9 @@ import { hasUnseenCards, loadSimpleQueuePools } from "@/db/simple-queue";
 import { addMissingCards, dropSpareCards, readLiveCard } from "@/db/missing-cards";
 import { allowMoreNewWords, readNewWordsLeft } from "@/db/new-words";
 import {
+  BACK_FONT_SIZES,
+  backLineHeight,
+  linesOfMeaning,
   accentOf,
   getFaceText,
   sidesOfWord,
@@ -97,7 +108,9 @@ import { useRecount } from "@/hooks/useRecount";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
-import { alert } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
+import { LoadFailed } from "@/components/LoadFailed";
 import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -225,6 +238,12 @@ function RatingFloat({
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
+
+/** What rating an earlier card again costs, as the schedule of each answer builds on those before. */
+const describeTakenBack = (answers: number) =>
+  answers === 1
+    ? "The answer after this one is taken back as well."
+    : `The ${answers} answers after this one are taken back as well.`;
 
 const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
 
@@ -494,6 +513,8 @@ function seen(opacity: 0 | 1) {
 
 const BASE_FONT_SIZE = 84;
 const MAX_ENGLISH_FONT_SIZE = 18;
+/** Less where the window or the keyboard leaves less. */
+const CARD_HEIGHT = 400;
 const MAX_KEYWORD_FONT_SIZE = 34;
 function scaledFontStyle(
   count: number,
@@ -523,6 +544,8 @@ function scaledFontStyle(
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
   item: QueueItem;
+  /** Of the card, which has less in a low window or above a keyboard. */
+  height: number;
   /** The one in view, and so the only one for the keys and screen readers. */
   isCurrent: boolean;
   /** What a screen reader on a phone can do with it besides turning it, by name. */
@@ -561,6 +584,7 @@ const StudyCardView = React.memo(
   React.forwardRef<StudyCardViewHandle, StudyCardViewProps>(function StudyCardView(
     {
       item,
+      height,
       isCurrent,
       otherActions,
       status,
@@ -585,6 +609,8 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
+    const isTablet = useIsTablet();
+    const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
     // course's keyword rather than hiding the face until they arrive.
@@ -890,20 +916,21 @@ const StudyCardView = React.memo(
     // --- Back content ---
     function renderBack() {
       // Back face uses fixed smaller sizes — no adjustsFontSizeToFit needed
-      const backKanjiSize = 28;
-      const backEnglishSize = MAX_ENGLISH_FONT_SIZE;
-
       function backFontStyle(face: CardFace) {
-        const size =
-          face === "english"
-            ? backEnglishSize
-            : face === "kana" || face === "keyword"
-              ? 22
-              : backKanjiSize;
-        return { fontSize: size, lineHeight: Math.round(size * 1.3), textAlign: "center" as const };
+        const fontSize = BACK_FONT_SIZES[face];
+        return { fontSize, lineHeight: backLineHeight(face), textAlign: "center" as const };
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
+      const lines = linesOfMeaning({
+        question: renderableBackFront,
+        answer: renderableBack,
+        height,
+        isLower: height < CARD_HEIGHT,
+        fontScale,
+        rem: remOfClasses(),
+        isTablet,
+      });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
@@ -917,12 +944,15 @@ const StudyCardView = React.memo(
           </View>
         );
       }
+      const questionLines = (face: CardFace) =>
+        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
       return (
         <View className="items-center justify-center flex-1">
-          {renderableBackFront[0] && renderBackFace(renderableBackFront[0])}
+          {renderableBackFront[0] &&
+            renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
             <View key={`front-${i}`} style={{ marginTop: 4 }}>
-              {renderBackFace(face)}
+              {renderBackFace(face, questionLines(face))}
             </View>
           ))}
           <View className="mt-6 items-center">
@@ -931,7 +961,7 @@ const StudyCardView = React.memo(
               renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
-                    ? 4
+                    ? lines.inAnswer
                     : renderableBack[0] === "keyword"
                       ? 2
                       : undefined,
@@ -939,7 +969,8 @@ const StudyCardView = React.memo(
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
                 {renderBackFace(face, {
-                  numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
+                  numberOfLines:
+                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
                 })}
               </View>
             ))}
@@ -1252,6 +1283,7 @@ function StudyScreen() {
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
   const isTablet = useIsTablet();
+  const [cardHeight, setCardHeight] = useState(CARD_HEIGHT);
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
@@ -1292,9 +1324,13 @@ function StudyScreen() {
   const isBrowsingHistory = currentCard?.status === "rated";
 
   const [loading, setLoading] = useState(true);
+  /** Why there is no card to show. */
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
   type SessionPhase = "studying" | "done" | "waiting";
   const [sessionPhase, setSessionPhase] = useState<SessionPhase>("studying");
+  /** Whether a card is on the page, and not a word of why there is none. */
+  const isAsking = sessionPhase === "studying" && !loading && !loadFailure;
   /**
    * Cards whose entry or kanji the installed dictionary does not have. They
    * cannot be shown, so a reload skips them rather than letting them fill the
@@ -1358,6 +1394,8 @@ function StudyScreen() {
   const returningRef = useRef(new Map<string, symbol>());
   /** Raised by each load of the queue, so that one overtaken or left sets no timers. */
   const loadsRef = useRef(0);
+  /** Whether the cards on the page have a schedule. In a mode of the other kind they cannot be rated. */
+  const areScheduledRef = useRef<boolean | null>(null);
   const isLoadingQueueRef = useRef(false);
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
@@ -1445,8 +1483,7 @@ function StudyScreen() {
   const gestureStartX = useSharedValue(0);
 
   // Voice recognition: enabled when voice mode is on, card is pending, not browsing history
-  const voiceEnabled =
-    !!list?.voiceMode && !revealed && !isBrowsingHistory && sessionPhase === "studying" && !loading;
+  const voiceEnabled = !!list?.voiceMode && !revealed && !isBrowsingHistory && isAsking;
 
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
@@ -1599,8 +1636,7 @@ function StudyScreen() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function handleKeyDown(e: KeyboardEvent) {
-      const isInView =
-        navigation.isFocused() && sessionPhase === "studying" && !loading && !navigating;
+      const isInView = navigation.isFocused() && isAsking && !navigating;
       const isTurned = cardsRef.current[cursor]?.flipped ?? false;
       if (!isStudyKey(e, { isInView, isTurned })) return;
 
@@ -1636,11 +1672,21 @@ function StudyScreen() {
     return () => document.removeEventListener("keydown", handleKeyDown, true);
   });
 
+  const [listReads, readListAgain] = useReducer((count: number) => count + 1, 0);
+  function tryAgain() {
+    setLoadFailure(null);
+    setLoading(true);
+    if (list) reloadQueue();
+    else readListAgain();
+  }
+
   // Fetch list from DB if not in store (e.g. direct navigation, hot-reload)
   useEffect(() => {
     if (storeList || !userDb || !listId) return;
+    let isCurrent = true;
     readList(userDb, listId)
       .then((parsed) => {
+        if (!isCurrent) return;
         if (parsed) {
           setLocalList(parsed);
           // Don't pollute the lists index with ephemeral _smart_/_marked_ lists,
@@ -1657,8 +1703,17 @@ function StudyScreen() {
           setListMissing(true);
         }
       })
-      .catch(() => setListMissing(true));
-  }, [userDb, listId, storeList]);
+      .catch((err) => {
+        if (!isCurrent) return;
+        console.error("could not read the list:", err);
+        const message = describeLoadFailure(err);
+        setLoadFailure(message);
+        if (message) setLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [userDb, listId, storeList, listReads]);
 
   // Start with today's marks for this list
   useEffect(() => {
@@ -1710,7 +1765,7 @@ function StudyScreen() {
     unresolvableIdsRef.current.clear();
     // Their count stays until a load says it anew, or they would seem to have been studied.
     haveWordsComeRef.current = hadLacking;
-    if (isLoadingQueueRef.current) loadQueue();
+    if (isLoadingQueueRef.current || loadFailure) loadQueue();
     else goOnWithNewWords();
   }, [dictDb]);
   useEffect(goOnWithNewWords, [sessionPhase]);
@@ -2090,17 +2145,21 @@ function StudyScreen() {
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
+    setLoadFailure(null);
     const load = ++loadsRef.current;
     // Overtaken by another load, or about to be, as another dictionary is there.
     const isStale = () => load !== loadsRef.current || dictDb !== dictDbRef.current;
     // If it fails, the page goes on with the cards that it has, and with those that it waits for.
     const replaceCards = () => {
       haveWordsComeRef.current = false;
+      areScheduledRef.current = sessionMode !== "add_order";
       clearAllTimers();
       setUnresolvableCount(unresolvableIdsRef.current.size);
       translateX.value = 0; // A card that came back during the load has moved it.
     };
     isLoadingQueueRef.current = true;
+    /** Whether the database has to come back first. */
+    let isPutOff = false;
     revealTimeRef.current = 0;
     // A screen left open overnight: what was new yesterday is not of today's allowance.
     const today = Date.parse(getDayStartISO(getLogicalToday(dayResetHour), dayResetHour));
@@ -2266,13 +2325,21 @@ function StudyScreen() {
         }
       }
     } catch (err) {
-      if (!isStale()) console.error("loadQueue error:", err);
+      if (isStale()) return;
+      console.error("loadQueue error:", err);
+      const message = describeLoadFailure(err);
+      const isGoingOn =
+        areScheduledRef.current === (sessionMode !== "add_order") &&
+        (sessionPhase !== "studying" || cardsRef.current.some((card) => card.status !== "rated"));
+      if (!isGoingOn) setLoadFailure(message);
+      else if (message) alert("Cards not loaded", message);
+      isPutOff = !isGoingOn && !message;
     } finally {
       // Another one may have begun meanwhile, which then ends it.
       if (!isStale()) {
         isLoadingQueueRef.current = false;
         isNewSessionRef.current = false;
-        setLoading(false);
+        setLoading(isPutOff);
       }
     }
   }
@@ -3183,6 +3250,11 @@ function StudyScreen() {
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
 
+    const later = cardsRef.current.slice(cursor + 1).filter((c) => c.status === "rated").length;
+    if (later > 0 && !(await confirm("Rate this card again?", describeTakenBack(later)))) return;
+    // The session may have been loaded anew behind the question.
+    if (cardsRef.current[cursor] !== card) return;
+
     const changedElsewhere = await findChangedElsewhere();
     if (changedElsewhere) {
       alert(
@@ -3321,6 +3393,7 @@ function StudyScreen() {
     if (displayItem.kind !== "entry") return;
     const { entry } = displayItem;
     const hearing = ++hearingRef.current;
+    const card = cardsRef.current[cursor];
     const isCorrect =
       isHeardAs(transcript, entry) ||
       (dictDb != null &&
@@ -3328,7 +3401,7 @@ function StudyScreen() {
           console.warn("could not look up what was heard:", err);
           return false;
         })));
-    if (hearing !== hearingRef.current) return;
+    if (hearing !== hearingRef.current || card !== cardsRef.current[cursor]) return;
 
     if (isCorrect) {
       setVoiceStatus("correct");
@@ -3522,6 +3595,21 @@ function StudyScreen() {
     );
   }
 
+  if (loadFailure) {
+    return (
+      <CustomHeaderScreen>
+        <View className="flex-row items-center px-4 py-2">
+          <Pressable onPress={navigateBack} className="p-2" accessibilityLabel="Close">
+            <X size={24} className="text-foreground" />
+          </Pressable>
+        </View>
+        <View className="flex-1 justify-center">
+          <LoadFailed message={loadFailure} onRetry={tryAgain} />
+        </View>
+      </CustomHeaderScreen>
+    );
+  }
+
   if (sessionPhase === "waiting") {
     return (
       <CustomHeaderScreen>
@@ -3688,10 +3776,24 @@ function StudyScreen() {
         />
       </View>
 
-      {/* Centered study stack: card + rating buttons */}
-      <View className="flex-1 justify-center">
+      {/* Centered study stack: card + rating buttons. Without an offset, as it is laid out from the
+          top of the window. Above a phone's keyboard the field is in view as it is. */}
+      <KeyboardAvoidingView
+        className="flex-1 justify-center"
+        // Not "height", which goes by the first layout and never settles once the window was turned.
+        behavior="padding"
+        enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
+      >
         <GestureDetector gesture={composedGesture}>
-          <View style={{ overflow: "hidden", paddingHorizontal: 16, height: 400 }}>
+          <View
+            style={{
+              overflow: "hidden",
+              paddingHorizontal: 16,
+              height: CARD_HEIGHT,
+              flexShrink: 1,
+            }}
+            onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
+          >
             <Animated.View
               style={[
                 rowStyle,
@@ -3720,6 +3822,7 @@ function StudyScreen() {
                     <StudyCardView
                       ref={isCursor ? cursorCardRef : null}
                       item={studyCard.item}
+                      height={cardHeight}
                       isCurrent={isCursor}
                       otherActions={otherActions}
                       status={studyCard.status}
@@ -3894,7 +3997,7 @@ function StudyScreen() {
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
 
       {/* Desktop navigation buttons */}
       {Platform.OS === "web" && (

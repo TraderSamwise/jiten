@@ -19,6 +19,7 @@ import {
   clearDictFull,
   fetchManifest,
   downloadDictionary,
+  downloadUpdate,
   downloadFullDictionary,
   downloadAudio,
   checkForUpdate,
@@ -188,15 +189,17 @@ export function useDictDb() {
 
 /**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
- * file (dictionary-full.db) vs the mini (dictionary.db).
+ * file (dictionary-full.db) vs the mini (dictionary.db). `onlyFull` is for a full one that is
+ * open already: the mini one in its place would have fewer words.
  */
-async function openDictDb(): Promise<SQLite.SQLiteDatabase> {
+async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS !== "web") {
     const full = await isDictFull();
     if (full) {
       try {
         return await openDbFile("dictionary-full.db");
       } catch (err) {
+        if (onlyFull) throw err;
         // Full DB missing or corrupt — clear flag and fall back to mini
         console.warn("[DB] Full DB open failed, falling back to mini:", err);
         await clearDictFull();
@@ -417,8 +420,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   }, [isDictOpening, releaseDictOpen]);
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
-  const openClaimedDict = useCallback(async (claim: DictOpen) => {
-    const db = knowErrorsOf(await openDictDb(), true);
+  const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
+    const db = knowErrorsOf(await openDictDb(onlyFull), true);
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -704,7 +707,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         if (untold.length > 0) alert("Download not stored", untold.join("\n"));
       }
       await tellOfNoRoom();
-      // An update meanwhile put a small one in the place of the full one.
+      // The full one can have been lost since this one looked.
       const lacksCourse =
         couldTakeCourse &&
         isCourseWanted() &&
@@ -1182,7 +1185,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       let openedOld = dictOpenRef.current;
       isReplacingDict.current = "update";
-      const download = downloadDictionary(
+      // Who has one open does not wait for the small one, which would take its place.
+      const isUpdate = dictDbRef.current !== null;
+      const download = (isUpdate ? downloadUpdate : downloadDictionary)(
         m,
         (progress) => setDownloadStatus({ state: "downloading", progress }),
         async (status) => {
@@ -1191,8 +1196,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
-      await (dictDbRef.current ? download : asFirstDownload(download));
+      await (isUpdate ? download : asFirstDownload(download));
       isStored = true;
+      if (isUpdate) updateBgItem("full-dict", { state: "ready", progress: 1 });
       setIsDictOutdated(false);
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 
@@ -1203,7 +1209,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       }
       setDownloadStatus({ state: "preparing" });
       opening = claimDictOpen();
-      const db = await openClaimedDict(opening);
+      const db = await openClaimedDict(opening, isUpdate);
       openRetryAttempt.current = 0;
 
       // After a fresh download, run client migrations if DICT_VERSION > base
@@ -1263,6 +1269,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     openClaimedDict,
     openedOldDict,
     releaseDictOpen,
+    updateBgItem,
   ]);
 
   return (

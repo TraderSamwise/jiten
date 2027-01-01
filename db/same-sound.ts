@@ -11,10 +11,13 @@ export async function isSaidLike(
   transcript: string,
   entry: DictEntry,
 ): Promise<boolean> {
+  const spelling = plainSpelling(transcript);
+  // The dictionary has Ｘ線 with a wide letter.
+  const wide = spelling.replace(/[!-~]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0));
   const rows = await dictDb.getAllAsync<{ text: string }>(
     `SELECT DISTINCT kana.text FROM kanji JOIN kana ON kana.entry_id = kanji.entry_id
-     WHERE kanji.text = ? AND kana.common = 1`,
-    [plainSpelling(transcript)],
+     WHERE kanji.text IN (?, ?) AND kana.common = 1`,
+    [spelling, wide],
   );
   const own = new Set(entry.kana.map((form) => soundOf(form.text)));
   return rows.some(({ text }) => own.has(soundOf(text)));

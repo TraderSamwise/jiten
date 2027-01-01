@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 /** A card answered aloud, on the real study screen. */
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   flip,
@@ -78,6 +79,31 @@ describe("a word said aloud", () => {
     await say("橋");
     expect(has("Correct!")).toBe(true);
     expect(warnings).toHaveBeenCalledOnce();
+  });
+
+  it("goes by what was heard last if the one before is still looked up", async () => {
+    const { reps } = await openAloud();
+    let find = (_isFound: boolean) => {};
+    lookUpSound((heard) =>
+      heard === "箸" ? new Promise((resolve) => (find = resolve)) : Promise.resolve(false),
+    );
+    await say("箸");
+    await say("犬");
+    expect(has("Heard: 犬")).toBe(true);
+    await act(async () => find(true));
+    await wait(2100);
+    expect(await reps()).toBe(0);
+  });
+
+  it("has no say any more once the page is left", async () => {
+    const { reps } = await openAloud();
+    let find = (_isFound: boolean) => {};
+    lookUpSound(() => new Promise((resolve) => (find = resolve)));
+    await say("箸");
+    await leaveStudy();
+    await act(async () => find(true));
+    await wait(2100);
+    expect(await reps()).toBe(0);
   });
 
   it("has no say any more once the learner has turned the card", async () => {

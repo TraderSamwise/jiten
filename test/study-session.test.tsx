@@ -36,6 +36,7 @@ import { singleList } from "@/lib/list-scope";
 
 import { getUserDrizzle } from "@/db/drizzle";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
+import * as confirmations from "@/lib/confirm";
 import { getLogicalToday } from "@/lib/day-boundary";
 import { dateToSrsEpochDays } from "@/stores/simple-srs";
 import { lessonListId } from "@/lib/rtk-graduate";
@@ -458,6 +459,7 @@ describe("a learning card whose step ends later in the study day", () => {
     await changeSettings("Simple SRS");
     release(new Error("disk I/O error"));
     await settle();
+    expect(alerts.mock.calls.flat().join()).toContain("could not be loaded: disk I/O error");
     expect(shown()).toBe(3);
   });
 
@@ -790,6 +792,59 @@ describe("going back", () => {
     expect(await logs(bench)).toEqual([`card1:${rating}`]);
     expect((await bench.card(1)).reps).toBe(4);
     expect(shown()).toBe(2);
+  });
+
+  it.each(["srs", "simple_srs", "add_order"] as const)(
+    "asks before later answers are taken back, and changes nothing if not (%s)",
+    async (mode) => {
+      const bench = await openBench({ mode, words: 6 });
+      await openStudy();
+      for (let i = 0; i < 4; i++) await press(/^Pass/);
+      const before = [await events(bench), await bench.cards()];
+      const asked = vi.mocked(window.confirm).mockClear().mockReturnValue(false);
+
+      await back(3);
+      expect(asked).not.toHaveBeenCalled();
+      await press(/^Fail/);
+      expect(asked).toHaveBeenCalledOnce();
+      expect(asked.mock.calls[0][0]).toContain("The 2 answers after this one are taken back");
+      expect([await events(bench), await bench.cards()]).toEqual(before);
+      expect(shown()).toBe(2);
+
+      asked.mockReturnValue(true);
+      await press(/^Fail/);
+      expect(await events(bench)).toEqual(["1:1", "2:0"]);
+      asked.mockClear();
+      await press("ChevronLeft"); // the last answer, as the one after it is to be given again
+      await press(/^Pass/);
+      expect(asked).not.toHaveBeenCalled();
+      expect(await events(bench)).toEqual(["1:1", "2:1"]);
+
+      await press(/^Pass/);
+      await back(2);
+      await press(/^Pass/);
+      expect(asked.mock.calls[0][0]).toContain("The answer after this one is taken back");
+    },
+  );
+
+  it("rates no other card if the session was loaded anew behind the question", async () => {
+    const bench = await openBench({ mode: "srs", words: 6 });
+    await openStudy();
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    await back(3);
+    const letThrough = bench.hold((sql) => /FROM srs_cards WHERE id IN/.test(sql));
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 9 WHERE id = 'card5'");
+    await comeBack(); // finds that an answer was given elsewhere, and reads which
+    let answer = (_: boolean) => {};
+    vi.spyOn(confirmations, "confirm").mockReturnValue(new Promise((done) => (answer = done)));
+    await press(/^Fail/);
+    letThrough();
+    await settle();
+    const before = await events(bench);
+    answer(true);
+    await settle();
+    expect(await events(bench)).toEqual(before);
+    expect(alerts).not.toHaveBeenCalled();
   });
 
   it("takes the timers of the undone answers away", async () => {

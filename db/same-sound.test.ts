@@ -12,8 +12,9 @@ describe("a transcript of another word", () => {
   db.exec(`
     CREATE TABLE kanji (entry_id INTEGER, text TEXT);
     CREATE TABLE kana (entry_id INTEGER, text TEXT, common INTEGER);
-    INSERT INTO kanji VALUES (1, '橋'), (2, '生'), (3, '生'), (4, '三日'), (5, '章');
-    INSERT INTO kana VALUES (1, 'はし', 1), (2, 'なま', 1), (3, 'き', 0), (4, 'みっか', 1), (5, 'しょう', 1);`);
+    INSERT INTO kanji VALUES (1, '橋'), (2, '生'), (3, '生'), (4, '三日'), (5, '章'), (6, '猫'), (7, 'Ｘ線');
+    INSERT INTO kana VALUES (1, 'はし', 1), (2, 'なま', 1), (3, 'き', 0), (4, 'みっか', 1), (5, 'しょう', 1),
+      (6, 'ねこ', 1), (7, 'エックスせん', 1);`);
   afterAll(() => db.close());
   const dictionary = {
     getAllAsync: async (sql: string, params: unknown[]) => db.prepare(sql).all(...params),
@@ -25,9 +26,10 @@ describe("a transcript of another word", () => {
     ["橋", word("はじ", "はし"), true],
     ["3日", word("みっか"), true],
     ["章", word("ショー"), true],
-    ["橋", word("はな"), false],
+    ["X線", word("エックスせん"), true],
+    ["猫", word("いぬ"), false],
     ["生", word("き"), false], // which is a rare reading of it
-    ["樹", word("き"), false],
+    ["橋が", word("はし"), false], // which is no word
     ["", word("はし"), false],
   ])("%s", async (heard, entry, isSame) => {
     expect(await isSaidLike(dictionary, heard, entry)).toBe(isSame);
