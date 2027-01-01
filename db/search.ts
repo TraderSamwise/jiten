@@ -869,6 +869,7 @@ interface GlossMatch {
 /**
  * The most common `limit` entries that `from` selects, and all others of `list`. The JLPT
  * lists are split by the level that orders this, so a limit alone would cut a whole list off.
+ * `commonFirst` looks at the other words only if the common ones are fewer than `limit`.
  */
 async function matchByFrequency(
   db: SQLite.SQLiteDatabase,
@@ -876,13 +877,22 @@ async function matchByFrequency(
   args: string[],
   limit: number,
   list?: Set<number>,
+  commonFirst = false,
 ): Promise<GlossMatch[]> {
   const level = (await columnsOfEntries(db)).has("jlpt_level") ? "e.jlpt_level" : "NULL";
+  const frequency = await frequencyOf(db);
   const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${level} AS jlpt_level,
-                         ${await frequencyOf(db)} AS frequency
+                         ${frequency} AS frequency
                   FROM ${from}`;
   const order = "ORDER BY frequency DESC, e.id";
-  const rows = await db.getAllAsync<GlossMatch>(`${select} ${order} LIMIT ?`, [...args, limit]);
+  const most = (where: string, by: string, count: number) =>
+    db.getAllAsync<GlossMatch>(`${select} ${where} ${by} LIMIT ?`, [...args, count]);
+  const rows = await most(commonFirst ? `AND ${frequency} >= ${COMMON}` : "", order, limit);
+  if (commonFirst && rows.length < limit) {
+    // All others have the frequency 0. In the order of their ids SQLite can stop at the limit.
+    const others = `AND ${frequency} < ${COMMON}`;
+    rows.push(...(await most(others, "ORDER BY e.id", limit - rows.length)));
+  }
   if (!list || rows.length < limit) return rows;
   const ofList = await db.getAllAsync<GlossMatch>(
     `${select} AND e.id IN (SELECT value FROM json_each(?)) ${order}`,
@@ -1060,6 +1070,9 @@ function glossColumn(text: string): string {
   return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
 }
 
+/** With so many texts, asking for the common words first is faster than going through all senses. */
+const MANY_TEXTS = 5;
+
 /** Entries that have, for each of `groups`, a sense with one of its texts, by frequency. */
 function matchGlosses(
   db: SQLite.SQLiteDatabase,
@@ -1067,13 +1080,16 @@ function matchGlosses(
   limit: number,
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
-  const conditions = groups.map(
-    (texts) =>
-      `e.id IN (SELECT s.entry_id FROM senses s
-                WHERE ${texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ")})`,
-  );
+  const commonFirst = groups.some((texts) => texts.length >= MANY_TEXTS);
+  const conditions = groups.map((texts) => {
+    const isInGlosses = texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ");
+    return commonFirst
+      ? `EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = e.id AND (${isInGlosses}))`
+      : `e.id IN (SELECT s.entry_id FROM senses s WHERE ${isInGlosses})`;
+  });
   const args = groups.flat().map((text) => `%${text}%`);
-  return matchByFrequency(db, `entries e WHERE ${conditions.join(" AND ")}`, args, limit, list);
+  const from = `entries e WHERE ${conditions.join(" AND ")}`;
+  return matchByFrequency(db, from, args, limit, list, commonFirst);
 }
 
 /** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */

@@ -39,6 +39,28 @@ statement whether the screen still waits for it (`isWanted`), and stops if not: 
 mode and when the page is left. `searchNames` does the same, also after a tap on another group. The statement
 that is running ends first, as nothing can interrupt it there. What a search finds is the same.
 
+## Synonyms are asked for the common words first (2027-01-01)
+
+Without full-text search one statement took most of the time of an English word: the one for its synonyms. For "dog" it
+looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Now it asks
+only for the common words, a tenth of all. If these are fewer than 200, a second statement goes through the others in the
+order of their ids and stops at the 200th: words that are not common all have the frequency 0, so that is their order.
+
+What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
+entry for entry, before and after. 371 and 252 synonym statements asked for the common words first; 209 and 150 of them
+needed the second statement.
+
+- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster where the word is
+  rare and nothing stops the second statement early.
+- **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
+  that have 13 texts or more. 200 words in all are there for 129 of them.
+
+### Tried and rejected
+
+- **`instr()` for `LIKE`:** the same rows in about three quarters of the time, which is too little.
+- **All words in the order of their frequency, in one statement:** it has to sort all of them first, and that alone took
+  longer than the common words now take.
+
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
 **From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see
@@ -690,14 +712,15 @@ Typing the 2,169 beginnings of words with a level that have kanji and end in kan
 show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
 looking for a verb or adjective that goes on in kana it was 262 and 21.
 
-Names, with dictionary 33: of 7,508 sentences of Tatoeba that begin with a kanji 45 show a name, found nothing
-before, and begin with that name. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in 明日雪が降る. The person in full
+Names, with dictionary 33: of 7,638 sentences of Tatoeba that begin with a kanji 46 show a name and begin with it. 45 of
+them found nothing before, and 項羽 only 項. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in
+明日雪が降る. It can also cut a name short, as 田中稔 in 田中稔子さんは. The person in full
 replaces a letter in 2 of 67,911 that begin with two kanji or more, 三島由紀夫 and 項羽, both rightly. No query of the
 sweep in Japanese shows a name, and of 8,505 texts in kana only ファト・フード, シリアン・コントロール and フスト・フード do.
 Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five for
 跨がる such as 跨がた. Without the rule on what follows it was 402. With か, ら and ね among the endings 64 of 6,025
 beginnings and wrong endings of words with two kanji or more showed a name, and 24 without them. Not cutting a name
-in katakana takes 7 of 350 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
+in katakana takes 7 of 351 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
 ヒルトン in ヒルトンホテルに.
 
 ### Time

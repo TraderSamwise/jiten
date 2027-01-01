@@ -1136,4 +1136,34 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(await searchListEntries(db, kana, list, extDb)).toContain(id);
     });
   });
+
+  describe.skipIf(mode === "FTS5")("A word with many synonyms", () => {
+    test.each([
+      ["walk", 1],
+      ["umbrella", 2],
+    ])("%s: the common words first, in %i statements", async (query, statements) => {
+      const asked: { sql: string; params: string[]; rows: unknown[] }[] = [];
+      const noted = {
+        getAllAsync: async (sql: string, params: string[] = []) => {
+          const rows = await db.getAllAsync(sql, params);
+          if (sql.includes("EXISTS")) asked.push({ sql, params, rows: [...rows] });
+          return rows;
+        },
+        getFirstAsync: (sql: string, params: string[] = []) => db.getFirstAsync(sql, params),
+      } as unknown as SQLiteDatabase;
+      await search(noted, query, 50, extDb);
+
+      expect(asked).toHaveLength(statements);
+      const [{ sql, params }] = asked;
+      expect(sql).toContain(">= 100 ORDER BY frequency DESC, e.id");
+      const all = await db.getAllAsync(sql.replace(">= 100", ">= 0"), params);
+      expect(all).toHaveLength(200);
+      expect(asked.flatMap(({ rows }) => rows)).toEqual(all);
+    });
+
+    test("only common words have a priority, so the others are in the order of their ids", async () => {
+      const others = "SELECT count(*) AS count FROM entries WHERE common = 0 AND priority <> 0";
+      expect(await db.getFirstAsync(others)).toEqual({ count: 0 });
+    });
+  });
 }); // end describe.each FTS5/LIKE
