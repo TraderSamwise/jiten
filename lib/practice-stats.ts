@@ -24,7 +24,22 @@ export const ANSWER_LIMIT_MS = 60_000;
 // Earlier builds stored a time below zero if the clock was set back meanwhile.
 const ANSWER_MS = `CASE WHEN response_ms >= 0 THEN MIN(response_ms, ${ANSWER_LIMIT_MS}) END`;
 /** Of a session, whose stored duration says how long its screen was open. */
-const SESSION_MS = `MAX(0, MIN(duration_ms, total_items * ${ANSWER_LIMIT_MS}))`;
+const SESSION_MS = `MAX(0, MIN(duration_ms, MAX(total_items, 1) * ${ANSWER_LIMIT_MS}))`;
+/** Right after help: practice, but in no accuracy, as typing what is shown proves nothing. */
+const IS_HELPED = "(correct = 1 AND COALESCE(assisted, 0) = 1)";
+
+/** Of the answers that say what the learner knows. Null without any. */
+export function accuracyOf({
+  answers,
+  helped,
+  correct,
+}: {
+  answers: number;
+  helped: number;
+  correct: number;
+}): number | null {
+  return answers > helped ? correct / (answers - helped) : null;
+}
 
 /** An answer's event is stored right after its review, and no card returns sooner than in a minute. */
 const EVENT_FOLLOWS_WITHIN = "+30 seconds";
@@ -49,10 +64,11 @@ export function answersWith(
     words ? `AND (${table}.entry_id, COALESCE(${table}.kanji_literal, '')) IN (${words.sql})` : "";
   // The "+" keeps SQLite off the other indexes: by the time there are only a few to look at.
   const sql = `
-    SELECT entry_id, kanji_literal, correct, reviewed_at FROM practice_events
+    SELECT entry_id, kanji_literal, correct, ${IS_HELPED} AS helped, reviewed_at
+    FROM practice_events
     WHERE ${where.join(" AND ")} ${among("practice_events")}
     UNION ALL
-    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), review.reviewed_at
+    SELECT card.entry_id, card.kanji_literal, MAX(review.rating > 1), 0, review.reviewed_at
     FROM srs_cards card JOIN review_logs review ON review.card_id = card.id
     WHERE card.deleted_at IS NULL AND ${where.map((is) => `card.${is}`).join(" AND ")}
       ${among("card")}
@@ -88,7 +104,7 @@ export async function getLeechCards(
             SUM(correct) as correctCount,
             CAST(SUM(correct) AS REAL) / COUNT(*) as accuracy
      FROM (${answers.sql})
-     WHERE ${isWordIn()}
+     WHERE ${isWordIn()} AND NOT helped
      GROUP BY entry_id, kanji_literal
      HAVING totalAttempts >= ? AND accuracy < ?
      ORDER BY accuracy ASC`,
@@ -124,8 +140,8 @@ export async function getEntryPracticeStats(
     lastPracticed: string | null;
   }>(
     `SELECT COUNT(*) as total,
-            SUM(correct) as correct,
-            CASE WHEN COUNT(*) > 0 THEN CAST(SUM(correct) AS REAL) / COUNT(*) ELSE 0 END as accuracy,
+            SUM(correct AND NOT helped) as correct,
+            COALESCE(CAST(SUM(correct AND NOT helped) AS REAL) / NULLIF(SUM(NOT helped), 0), 0) as accuracy,
             MAX(reviewed_at) as lastPracticed
      FROM (${answers.sql})`,
     [...answers.args],
@@ -138,7 +154,10 @@ export async function getEntryPracticeStats(
 export interface DailyActivity {
   day: string;
   reviews: number;
+  /** Without help. */
   correct: number;
+  /** Right after help. */
+  helped: number;
   timeMs: number;
 }
 
@@ -151,7 +170,8 @@ export async function getDailyActivity(
   const dayExpr = sqlAnswerDay("reviewed_at", resetHour);
   const answers = answersOf(listId);
   return userDb.getAllAsync<DailyActivity>(
-    `SELECT ${dayExpr} as day, COUNT(*) as reviews, SUM(correct) as correct,
+    `SELECT ${dayExpr} as day, COUNT(*) as reviews,
+            SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
      WHERE reviewed_at >= date('now', '-${resetHour} hours', '-' || ? || ' days') AND ${answers.clause}
@@ -179,13 +199,28 @@ export async function getRecentSessions(
   _resetHour: number = 0,
 ): Promise<SessionSummary[]> {
   const answers = answersOf(listId);
-  return userDb.getAllAsync<SessionSummary>(
+  const sessions = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
             started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions WHERE ${answers.clause} ORDER BY started_at DESC LIMIT ?`,
     [...answers.args, limit],
   );
+  if (sessions.length === 0) return sessions;
+
+  // Until January 2027 a summary counted answers after help as if they had been wrong.
+  const graded = await userDb.getAllAsync<{ sessionId: string; total: number; correct: number }>(
+    `SELECT session_id as sessionId, SUM(NOT ${IS_HELPED}) as total,
+            SUM(correct AND NOT ${IS_HELPED}) as correct
+     FROM practice_events WHERE session_id IN (SELECT value FROM json_each(?))
+     GROUP BY session_id HAVING SUM(${IS_HELPED}) > 0`,
+    [JSON.stringify(sessions.map((s) => s.sessionId))],
+  );
+  const gradedIn = new Map(graded.map((row) => [row.sessionId, row]));
+  return sessions.map((session) => {
+    const found = gradedIn.get(session.sessionId);
+    return found ? { ...session, totalItems: found.total, correctCount: found.correct } : session;
+  });
 }
 
 // ─── Top Confusion Pairs ───
@@ -308,7 +343,8 @@ export async function getCardStateDistribution(
 export interface TodaySummary {
   reviews: number;
   correct: number;
-  accuracy: number;
+  /** Null without an answer that says what the learner knows. */
+  accuracy: number | null;
   timeMs: number;
   sessions: number;
 }
@@ -325,8 +361,9 @@ export async function getTodaySummary(
   const dayExprStarted = sqlDayExpr("started_at", resetHour);
   const params = [today, ...answers.args];
 
-  const events = await userDb.getFirstAsync<{ reviews: number; correct: number; timeMs: number }>(
-    `SELECT COUNT(*) as reviews, COALESCE(SUM(correct), 0) as correct,
+  const events = await userDb.getFirstAsync<Omit<DailyActivity, "day">>(
+    `SELECT COUNT(*) as reviews, COALESCE(SUM(correct AND NOT ${IS_HELPED}), 0) as correct,
+            COALESCE(SUM(${IS_HELPED}), 0) as helped,
             COALESCE(SUM(${ANSWER_MS}), 0) as timeMs
      FROM practice_events
      WHERE ${dayExpr} = ? AND ${answers.clause}`,
@@ -344,7 +381,7 @@ export async function getTodaySummary(
   return {
     reviews,
     correct,
-    accuracy: reviews > 0 ? correct / reviews : 0,
+    accuracy: accuracyOf({ answers: reviews, helped: events?.helped ?? 0, correct }),
     timeMs: events?.timeMs ?? 0,
     sessions: sess?.sessions ?? 0,
   };
@@ -443,7 +480,10 @@ export interface DaySessionDetail {
   startedAt: string | null;
   durationMs: number | null;
   totalItems: number;
+  /** Without help. */
   correctCount: number;
+  /** Right after help. */
+  helpedCount: number;
   entries: DayEntryResult[];
 }
 
@@ -527,7 +567,8 @@ export async function getDaySessionsWithEvents(
       });
     }
 
-    const totalCorrect = sessEvents.filter((e) => e.correct).length;
+    const right = sessEvents.filter((e) => e.correct);
+    const helpedCount = right.filter((e) => e.assisted).length;
     // Its summary has no clock, so it goes by that of its answers.
     const [first] = sessEvents;
     const dayOf = (at: string) =>
@@ -542,7 +583,8 @@ export async function getDaySessionsWithEvents(
       startedAt: isBegunHere ? sessInfo.startedAt : sessEvents[0].reviewedAt,
       durationMs: sessInfo ? Math.round(sessInfo.durationMs * share) : null,
       totalItems: sessEvents.length,
-      correctCount: totalCorrect,
+      correctCount: right.length - helpedCount,
+      helpedCount,
       entries,
     });
   }
@@ -731,6 +773,8 @@ export function practiceModeLabel(mode: string): string {
       return "In Context";
     case "fill_blank_game":
       return "Fill Blank";
+    case "connect_game":
+      return "Connect";
     case "flashcard":
       return "Flashcard";
     case "typing_flashcard":

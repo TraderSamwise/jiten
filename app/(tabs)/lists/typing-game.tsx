@@ -78,11 +78,16 @@ import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import {
   deleteSessionAnswer,
   logPracticeEvent,
-  logSessionSummary,
   recordConfusion,
   takeBackConfusion,
   type RecordedConfusion,
 } from "@/lib/practice-logger";
+import {
+  beginGameSession,
+  countAnswer,
+  storeGameSession,
+  type GameSession,
+} from "@/lib/game-session";
 import { findReadingConfusion, findMeaningConfusion } from "@/lib/confused-words";
 import { useAnswerPause } from "@/hooks/useAnswerPause";
 import { useWordFilter } from "@/hooks/useWordFilter";
@@ -127,8 +132,7 @@ interface TypingGameSnapshot {
   shuffledQueue: number[];
   answers: string[];
   wordStartTime: number;
-  sessionId: string;
-  correctCountRef: number;
+  session: GameSession | null;
   sessionDirty: boolean;
 }
 
@@ -442,8 +446,7 @@ function TypingGameScreen() {
   const scrollOffset = useRef(0);
   const scrollViewHeight = useRef(0);
   const wordStartTime = useRef(initialSnapshot?.wordStartTime ?? 0);
-  const sessionIdRef = useRef(initialSnapshot?.sessionId ?? "");
-  const correctCountRef = useRef(initialSnapshot?.correctCountRef ?? 0);
+  const sessionRef = useRef(initialSnapshot?.session ?? null);
 
   // Floating coins rendered outside ScrollView to avoid clipping
   const [floatingCoins, setFloatingCoins] = useState<FloatingCoin[]>([]);
@@ -485,8 +488,7 @@ function TypingGameScreen() {
       shuffledQueue: [...shuffledQueue.current],
       answers: [...answers.current],
       wordStartTime: wordStartTime.current,
-      sessionId: sessionIdRef.current,
-      correctCountRef: correctCountRef.current,
+      session: sessionRef.current,
       sessionDirty: sessionDirtyRef.current,
     });
   }, [
@@ -599,19 +601,17 @@ function TypingGameScreen() {
     setCompletedTotal(total);
     setEndTime(Date.now());
     setPhase("done");
-    if (userDb && listId) {
-      logSessionSummary(drizzleDb!, {
-        sessionId: sessionIdRef.current,
-        listId,
-        practiceMode: "typing_game",
-        startedAt: new Date(startTime).toISOString(),
-        durationMs: Date.now() - startTime,
-        totalItems: total,
-        correctCount: correctCountRef.current,
-      })
-        .then(markDirty)
-        .catch(() => {});
-    }
+    storeSession();
+  }
+
+  /** Once, when the game is done or given up. */
+  function storeSession() {
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    if (!session || !drizzleDb || !listId) return;
+    storeGameSession(drizzleDb, session, { listId, practiceMode: "typing_game" })
+      .then((isStored) => isStored && markDirty())
+      .catch((err) => console.warn("could not store the session:", err));
   }
 
   async function startGame() {
@@ -630,9 +630,6 @@ function TypingGameScreen() {
     setCorrectCount(0);
     setAssistedCount(0);
     setIncorrectCount(0);
-    sessionIdRef.current = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
-    correctCountRef.current = 0;
-
     const { batch, queue } = await readNonEmptyBatch(entryIds);
     if (batch.length === 0) return;
     shuffledQueue.current = queue;
@@ -641,6 +638,7 @@ function TypingGameScreen() {
     setCurrentWordIndex(0);
     setTypedRomaji("");
     setStartTime(Date.now());
+    sessionRef.current = beginGameSession();
     // The first word keeps index 0, so the effect that times a word does not run.
     wordStartTime.current = Date.now();
     setEndTime(0);
@@ -676,23 +674,28 @@ function TypingGameScreen() {
 
   function advanceWord(raw: string, isCorrect: boolean, rest = "", waited = 0) {
     if (isAnswered) return;
-    const wasAssisted = autoFuriganaRevealed;
+    const { entry: currentEntry } = words[currentWordIndex];
+    // A word in kana shows no more with its reading above it.
+    const isReadingShown =
+      furiganaMode === "on" && getDisplayText(currentEntry) !== getTargetReading(currentEntry);
+    const wasAssisted = autoFuriganaRevealed || (isCorrect && isReadingShown);
     answers.current[currentWordIndex] = raw;
     const recording: Promise<RecordedConfusion | null>[] = [];
     confusions.current[currentWordIndex] = recording;
 
     if (isCorrect && !wasAssisted) {
       setCorrectCount((c) => c + 1);
-      correctCountRef.current++;
     } else if (isCorrect && wasAssisted) {
       setAssistedCount((c) => c + 1);
     } else {
       setIncorrectCount((c) => c + 1);
     }
 
+    const session = sessionRef.current;
+    if (session) countAnswer(session, { correct: isCorrect, assisted: wasAssisted });
+
     // Log practice event
     const responseMs = Date.now() - waited - wordStartTime.current;
-    const currentEntry = words[currentWordIndex].entry;
     announceAnswer(isCorrect, getTargetReading(currentEntry));
     const converted = confirmRomaji(raw);
     if (userDb && listId) {
@@ -709,7 +712,7 @@ function TypingGameScreen() {
         assisted: wasAssisted,
         responseMs,
         typedAnswer: converted,
-        sessionId: sessionIdRef.current,
+        sessionId: session?.id,
       }).catch(() => {});
 
       // Reading-based confusion detection on incorrect answers
@@ -935,14 +938,15 @@ function TypingGameScreen() {
     if (prevWord.completed) {
       if (prevWord.correct && !prevWord.assisted) {
         setCorrectCount((c) => c - 1);
-        correctCountRef.current--;
       } else if (prevWord.correct && prevWord.assisted) {
         setAssistedCount((c) => c - 1);
       } else {
         setIncorrectCount((c) => c - 1);
       }
-      if (drizzleDb) {
-        deleteSessionAnswer(drizzleDb, sessionIdRef.current, prevWord.entry.id).catch(() => {});
+      const session = sessionRef.current;
+      if (session) countAnswer(session, prevWord, -1);
+      if (drizzleDb && session) {
+        deleteSessionAnswer(drizzleDb, session.id, prevWord.entry.id).catch(() => {});
         for (const recorded of confusions.current[prevIndex] ?? []) {
           recorded
             .then((record) => record && takeBackConfusion(drizzleDb, record).finally(markDirty))
@@ -983,6 +987,7 @@ function TypingGameScreen() {
         <Pressable
           onPress={() => {
             clearSavedGame();
+            storeSession();
             setNavigating(true);
             setTimeout(() => goBack(), 100);
           }}
