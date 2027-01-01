@@ -38,6 +38,7 @@ export {
   selectionLookup,
   smartLookupWithOffset,
 } from "./lookup";
+export { numberInKanji } from "./numerals";
 export { useJapaneseReader } from "./use-japanese-reader";
 export type {
   ReaderBookRecord,

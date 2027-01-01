@@ -79,7 +79,7 @@ import { SessionCount } from "@/components/SessionCount";
 import { StudyStatisticsModal } from "@/components/StudyStatisticsModal";
 import { X, Settings, Info, Check, ChevronLeft, ChevronRight, Mic, Flag } from "@/lib/icons";
 import { useVoiceRecognition } from "@/lib/voice-recognition";
-import { toHiragana } from "wanakana";
+import { isHeardAs } from "@/lib/heard-word";
 import { PitchAccent, splitMorae } from "@/components/PitchAccent";
 import { playEntryAudio } from "@/lib/audio";
 import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
@@ -3314,11 +3314,7 @@ function StudyScreen() {
 
     // Voice recognition only works for word entries
     if (displayItem.kind !== "entry") return;
-    const heard = toHiragana(transcript, { passRomaji: true });
-    const readings = displayItem.entry.kana.map((k) => k.text);
-    const isCorrect = readings.some((r) => r === heard);
-
-    if (isCorrect) {
+    if (isHeardAs(transcript, displayItem.entry)) {
       setVoiceStatus("correct");
       setVoiceHeard(null);
       setPreSelectedRating("pass");

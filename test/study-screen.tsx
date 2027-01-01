@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
   /** Has each open screen told that it is in view again. */
   focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
+  /** Takes a transcript while the screen listens. */
+  hear: null as ((heard: string) => void) | null,
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   inKana: [] as number[],
@@ -174,7 +176,10 @@ vi.mock("@/lib/icons", () => {
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/voice-recognition", () => ({
-  useVoiceRecognition: () => ({ isListening: false }),
+  useVoiceRecognition: (asked: { enabled: boolean; onResult: (heard: string) => void }) => {
+    h.hear = asked.enabled ? asked.onResult : null;
+    return { isListening: asked.enabled };
+  },
   requestVoicePermissions: async () => true,
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
@@ -267,6 +272,14 @@ export function spellWords(spelling: Record<number, string>) {
 /** Words that the dictionary calls usually written in kana. */
 export function writeInKana(...ids: number[]) {
   h.inKana = ids;
+}
+
+/** What speech recognition made of the learner's words. */
+export async function say(transcript: string) {
+  if (!h.hear) throw new Error("the screen does not listen");
+  const hear = h.hear;
+  act(() => hear(transcript));
+  await settle();
 }
 
 /** Words that other words of the list have the meaning of, by the readings of those. */
