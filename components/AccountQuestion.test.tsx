@@ -11,6 +11,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("@/lib/confirm", () => ({ confirm: () => new Promise(() => {}) }));
 vi.stubGlobal("React", React);
 

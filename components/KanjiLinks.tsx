@@ -8,10 +8,10 @@ import { useTabRouter } from "@/lib/navigation";
 const CLASS = "text-4xl font-bold text-foreground";
 
 /** The heading of a word, in which each kanji leads to its own page. */
-export function KanjiLinks({ text }: { text: string }) {
+export function KanjiLinks({ text, selectable }: { text: string; selectable?: boolean }) {
   const tabRouter = useTabRouter();
   return (
-    <Text className={CLASS} {...japaneseLang(text)}>
+    <Text className={CLASS} selectable={selectable} {...japaneseLang(text)}>
       {[...text].map((ch, i) =>
         isKanji(ch) ? (
           <TextLink key={i} className={CLASS} onPress={() => tabRouter.pushKanji(ch)}>

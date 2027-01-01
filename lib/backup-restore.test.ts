@@ -789,7 +789,7 @@ describe("the words of a list that is not in the file", () => {
   const wordsOn = (db: TestDb) =>
     db.getAllAsync("SELECT id, list_id, entry_id FROM list_entries ORDER BY id");
 
-  it("come into a list of the same id, and how it was studied stays", async () => {
+  it("come into a list of their own, and how it was studied stays", async () => {
     const [old, fresh] = [device(), device()];
     for (const id of ["a", "b", "c"]) await add(old, id);
     await old.runAsync("UPDATE srs_cards SET simple_stage = 3 WHERE list_id = 'a'");
@@ -797,47 +797,27 @@ describe("the words of a list that is not in the file", () => {
     const result = await restore(fresh, without(await backupOf(old), "a", "b"));
     expect(result).toMatchObject({ failed: [], refusedRows: 0 });
     expect(result.recoveredLists).toEqual(["Recovered list", "Recovered list 2"]);
-    expect(await wordsOn(fresh)).toEqual(await wordsOn(old));
-    expect(await listsOn(fresh)).toMatchObject([
-      { id: "a", name: "Recovered list" },
-      { id: "b", name: "Recovered list 2" },
-      { id: "c", name: "c" },
+    expect(await wordsOn(fresh)).toEqual([
+      { id: "c", list_id: "c", entry_id: 1 },
+      { id: "recovered-a_", list_id: "recovered-a_", entry_id: 1 },
+      { id: "recovered-b_", list_id: "recovered-b_", entry_id: 1 },
     ]);
     expect(
-      await fresh.getAllAsync("SELECT flashcard_mode AS mode FROM lists ORDER BY id LIMIT 2"),
-    ).toEqual([{ mode: "simple_srs" }, { mode: "srs" }]);
+      await fresh.getAllAsync("SELECT id, name, flashcard_mode AS mode FROM lists ORDER BY id"),
+    ).toMatchObject([
+      { id: "c", name: "c" },
+      { id: "recovered-a_", name: "Recovered list", mode: "simple_srs" },
+      { id: "recovered-b_", name: "Recovered list 2", mode: "srs" },
+    ]);
     // A third one gets a name that is free.
     await add(old, "d");
     const again = await restore(fresh, without(await backupOf(old), "a", "b", "d"));
-    expect(again.recoveredLists).toEqual(["Recovered list 3"]);
-  });
-
-  it("are in the real list again once the cloud or another file brings it", async () => {
-    const [old, fresh, other] = [device(), device(), device()];
-    await add(old, "a");
-    const file = await backupOf(old);
-    const cloud = device();
-    await syncOk(old, cloud);
-    for (const db of [fresh, other]) await restore(db, without(file, "a"));
-    await syncOk(fresh, cloud);
-    await restore(other, file);
-    for (const db of [fresh, other]) {
-      expect(await listsOn(db)).toMatchObject([{ id: "a", name: "a" }]);
-      expect(await wordsOn(db)).toEqual(await wordsOn(old));
-    }
-    await syncOk(old, cloud);
-    expect(await listsOn(old)).toMatchObject([{ id: "a", name: "a" }]);
-  });
-
-  it("reach the other devices if no cloud has the list", async () => {
-    const [old, fresh, other] = [device(), device(), device()];
-    await add(old, "a");
-    const cloud = device();
-    await restore(fresh, without(await backupOf(old), "a"));
-    await syncOk(fresh, cloud);
-    await syncOk(other, cloud);
-    expect(await listsOn(other)).toMatchObject([{ id: "a", name: "Recovered list" }]);
-    expect(await wordsOn(other)).toEqual(await wordsOn(old));
+    expect(again.recoveredLists).toEqual([
+      "Recovered list",
+      "Recovered list 2",
+      "Recovered list 3",
+    ]);
+    expect(await listsOn(fresh)).toHaveLength(4);
   });
 
   // As Settings does it: with a sync before the restore, and one after.
@@ -847,7 +827,7 @@ describe("the words of a list that is not in the file", () => {
     await syncOk(db, cloud);
     return result;
   };
-  /** The list as its owner set it up. */
+  /** The list as its owner set it up, with a card that was answered twice and its reviews. */
   const addReal = async (db: TestDb) => {
     await add(db, "a");
     await db.runAsync(
@@ -860,137 +840,150 @@ describe("the words of a list that is not in the file", () => {
          VALUES (?, 'a', ?, ?, ?, ?)`,
         [`a${entry}`, entry, T0, entry, T0],
       );
+    await db.runAsync("UPDATE srs_cards SET reps = 2, simple_stage = 1");
+    for (const review of ["r1", "r2"])
+      await db.runAsync(
+        `INSERT INTO review_logs (id, card_id, rating, state, due, stability, difficulty,
+           elapsed_days, scheduled_days, reviewed_at) VALUES (?, 'a', 3, 2, ?, 0, 0, 0, 0, ?)`,
+        [review, T0, T0],
+      );
   };
-  const real = {
-    ...{ id: "a", name: "My list", flashcard_mode: "simple_srs" },
-    ...{ study_position: 1, new_per_session: 7, deleted_at: null },
-  };
-  const seen = async (db: TestDb) => [
-    await db.getAllAsync(
-      "SELECT id, name, flashcard_mode, study_position, new_per_session, deleted_at FROM lists",
+  /** What is there of a list. */
+  const seen = async (db: TestDb, id: string) => ({
+    list: await db.getAllAsync(
+      `SELECT name, study_position, new_per_session FROM lists
+       WHERE id = ? AND deleted_at IS NULL`,
+      [id],
     ),
-    await db.getAllAsync("SELECT entry_id FROM list_entries WHERE deleted_at IS NULL ORDER BY 1"),
-  ];
-  const whole = [[real], [1, 2, 3].map((entry_id) => ({ entry_id }))];
+    words: (
+      await db.getAllAsync<{ entry_id: number }>(
+        "SELECT entry_id FROM list_entries WHERE list_id = ? AND deleted_at IS NULL ORDER BY 1",
+        [id],
+      )
+    ).map((word) => word.entry_id),
+    reps: (
+      await db.getAllAsync<{ reps: number }>(
+        "SELECT reps FROM srs_cards WHERE list_id = ? AND deleted_at IS NULL",
+        [id],
+      )
+    ).map((card) => card.reps),
+  });
+  const nothing = { list: [], words: [], reps: [] };
+  const real = (reps = 2) => ({
+    list: [{ name: "My list", study_position: 1, new_per_session: 7 }],
+    words: [1, 2, 3],
+    reps: [reps],
+  });
+  const recovered = { list: [{ name: "Recovered list" }], words: [1, 2, 3], reps: [2] };
+  const change = async (db: TestDb, sql: string) => {
+    tick();
+    await db.runAsync(sql, [new Date().toISOString()]);
+  };
 
-  it.each(["the restore", "the real one"])(
-    "are in the real list on every device and in the cloud if %s comes first",
-    async (first) => {
+  it.each([
+    ["left alone", async () => {}],
+    ["deleted", (db: TestDb) => deleteList(db, "recovered-a_")],
+    [
+      "renamed and studied",
+      async (db: TestDb) => {
+        await change(db, "UPDATE lists SET name = 'Mine', updated_at = ?");
+        await change(db, "UPDATE srs_cards SET reps = 1, updated_at = ?");
+      },
+    ],
+  ])("leave the real list as it is when it comes, with theirs %s", async (_, use) => {
+    for (const where of ["only on a device that was offline", "in a cloud not reached before"]) {
       const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
       await addReal(owner);
       const file = without(await backupOf(owner), "a");
-      if (first === "the real one") await syncOk(owner, cloud);
-      const { recoveredLists } = await restoreSignedIn(fresh, cloud, file);
-      expect(recoveredLists).toHaveLength(first === "the restore" ? 1 : 0);
-      for (const db of [owner, fresh, third, owner]) await syncOk(db, cloud);
-      for (const db of [owner, fresh, third, cloud]) expect(await seen(db)).toEqual(whole);
-    },
-  );
-
-  it.each(["left alone", "studied and set up", "deleted"])(
-    "are in the real list once the whole file is restored, with the recovered one %s",
-    async (what) => {
-      const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
-      await addReal(owner);
-      const file = await backupOf(owner);
-      await restoreSignedIn(fresh, cloud, without(file, "a"));
-      tick();
-      const now = new Date().toISOString();
-      if (what === "studied and set up")
-        await fresh.runAsync(
-          "UPDATE lists SET study_position = 1, new_per_session = 30, updated_at = ?",
-          [now],
-        );
-      if (what === "deleted")
-        for (const table of ["lists", "list_entries"]) await softDelete(fresh, table, "1", []);
-      await restoreSignedIn(fresh, cloud, file);
-      await syncOk(third, cloud);
-      for (const db of [fresh, third, cloud]) expect(await seen(db)).toEqual(whole);
-    },
-  );
-
-  it.each(["only on another device", "in the cloud"])(
-    "come back with the real list %s, if the recovered one was deleted unused",
-    async (where) => {
-      const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
-      await addReal(owner);
-      const file = without(await backupOf(owner), "a");
-      if (where === "in the cloud") {
+      // Newer progress than that in the file.
+      await change(owner, "UPDATE srs_cards SET reps = 9, updated_at = ?");
+      if (where === "in a cloud not reached before") {
         await syncOk(owner, cloud);
-        await restore(fresh, file); // without a connection
+        expect((await restore(fresh, file)).recoveredLists).toEqual(["Recovered list"]);
       } else {
         await restoreSignedIn(fresh, cloud, file);
         await syncOk(third, cloud);
+        expect(await seen(third, "recovered-a_")).toMatchObject(recovered);
       }
       tick();
-      await deleteList(fresh, "a");
-      expect(await listsOn(fresh)).toEqual([]);
-      expect(await wordsOn(fresh)).toHaveLength(3);
+      await use(fresh);
+      const theirs = await seen(fresh, "recovered-a_");
       for (const db of [fresh, owner, third, fresh, owner]) await syncOk(db, cloud);
-      for (const db of [owner, fresh, third, cloud]) expect(await seen(db)).toEqual(whole);
-    },
-  );
-
-  it("go from every device with the recovered list, if there is no real one", async () => {
-    const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
-    await addReal(owner);
-    await restoreSignedIn(fresh, cloud, without(await backupOf(owner), "a"));
-    await syncOk(third, cloud);
-    expect(await listsOn(third)).toMatchObject([{ name: "Recovered list" }]);
-    tick();
-    await deleteList(fresh, "a");
-    for (const db of [fresh, third]) await syncOk(db, cloud);
-    for (const db of [fresh, third, cloud]) expect(await listsOn(db)).toEqual([]);
-  });
-
-  it.each([
-    ["renamed", "UPDATE lists SET name = 'Mine', updated_at = ?"],
-    ["given a word", "UPDATE list_entries SET position = 9, updated_at = ? WHERE entry_id = 2"],
-    ["studied", "UPDATE srs_cards SET reps = 5, updated_at = ?"],
-  ])("are deleted as those of any list once it was %s", async (_, use) => {
-    const [owner, fresh, cloud] = [device(), device(), device()];
-    await addReal(owner);
-    await syncOk(owner, cloud);
-    await restore(fresh, without(await backupOf(owner), "a"));
-    tick();
-    await fresh.runAsync(use, [new Date().toISOString()]);
-    tick();
-    await deleteList(fresh, "a");
-    for (const db of [fresh, owner]) await syncOk(db, cloud);
-    for (const db of [owner, fresh, cloud]) {
-      expect(await listsOn(db)).toEqual([]);
-      expect((await seen(db))[1]).toEqual([]);
+      for (const db of [owner, fresh, third, cloud]) {
+        expect(await seen(db, "a")).toEqual(real(9));
+        expect(await seen(db, "recovered-a_")).toEqual(theirs);
+      }
     }
   });
 
-  it("do not make an older file outdo the cloud, if nobody used the recovered list", async () => {
+  it("are told from the real ones by the compare, which knows an id by its ending", async () => {
     const [owner, fresh, cloud] = [device(), device(), device()];
-    await addReal(owner);
-    const file = await backupOf(owner);
-    tick();
-    await owner.runAsync("UPDATE lists SET name = 'Renamed since', updated_at = ?", [
-      new Date().toISOString(),
-    ]);
-    await syncOk(owner, cloud);
-    await restore(fresh, without(file, "a"));
-    await restore(fresh, file);
-    for (const db of [fresh, owner, fresh]) await syncOk(db, cloud);
-    for (const db of [owner, fresh, cloud])
-      expect(await listsOn(db)).toMatchObject([{ id: "a", name: "Renamed since" }]);
+    await add(owner, "a-long-id");
+    // Both have synced before, and then the cloud has only the one list and the device the other.
+    for (const db of [owner, fresh]) await syncOk(db, cloud);
+    for (const table of ["srs_cards", "list_entries", "lists"])
+      await fresh.runAsync(`DELETE FROM ${table} WHERE id = 'a-long-id'`);
+    vi.setSystemTime(Date.now() + 3_600_000); // Just after a sync they would be dated now.
+    await restore(fresh, without(await backupOf(owner), "a-long-id"));
+    for (const db of [fresh, owner]) await syncOk(db, cloud);
+    for (const db of [fresh, owner, cloud]) {
+      expect((await seen(db, "a-long-id")).words).toEqual([1]);
+      expect((await seen(db, "recovered-a-long-id_")).words).toEqual([1]);
+    }
   });
 
-  it("keep a name that the user gave it, and a spoilt table of lists is told as before", async () => {
-    const [old, fresh] = [device(), device()];
-    await add(old, "a");
-    const file = await backupOf(old);
-    await restore(fresh, without(file, "a"));
+  it("go everywhere with their list, and the same file brings them back", async () => {
+    const [owner, fresh, third, cloud] = [device(), device(), device(), device()];
+    await addReal(owner);
+    const file = without(await backupOf(owner), "a");
+    await restoreSignedIn(fresh, cloud, file);
+    await syncOk(third, cloud);
     tick();
-    await fresh.runAsync("UPDATE lists SET name = 'Mine', updated_at = ?", [
-      new Date().toISOString(),
+    await deleteList(third, "recovered-a_");
+    for (const db of [third, fresh]) await syncOk(db, cloud);
+    for (const db of [fresh, third, cloud]) expect(await seen(db, "recovered-a_")).toEqual(nothing);
+    const { recoveredLists } = await restoreSignedIn(fresh, cloud, file);
+    expect(recoveredLists).toEqual(["Recovered list"]);
+    await syncOk(third, cloud);
+    for (const db of [fresh, third, cloud])
+      expect(await seen(db, "recovered-a_")).toMatchObject(recovered);
+  });
+
+  it("stay beside the real list if the whole file comes later, each with its reviews", async () => {
+    const [owner, fresh] = [device(), device()];
+    await addReal(owner);
+    const file = await backupOf(owner);
+    await restore(fresh, without(file, "a"));
+    expect((await restore(fresh, file)).recoveredLists).toEqual([]);
+    expect(await seen(fresh, "a")).toEqual(real());
+    expect(await seen(fresh, "recovered-a_")).toMatchObject(recovered);
+    expect(await fresh.getAllAsync("SELECT id, card_id FROM review_logs ORDER BY id")).toEqual([
+      { id: "r1", card_id: "a" },
+      { id: "r2", card_id: "a" },
+      { id: "recovered-r1_", card_id: "recovered-a_" },
+      { id: "recovered-r2_", card_id: "recovered-a_" },
     ]);
+    // With the real list here, the damaged file is about that.
+    expect((await restore(fresh, without(file, "a"))).recoveredLists).toEqual([]);
+    expect(await listsOn(fresh)).toHaveLength(2);
+  });
+
+  it("keep what was done with them if the same file is restored again", async () => {
+    const [owner, fresh] = [device(), device()];
+    await addReal(owner);
+    const file = without(await backupOf(owner), "a");
     await restore(fresh, file);
-    expect(await listsOn(fresh)).toMatchObject([{ id: "a", name: "Mine" }]);
-    const spoilt = JSON.parse(file);
+    await change(fresh, "UPDATE lists SET name = 'Mine', updated_at = ?");
+    await change(fresh, "UPDATE srs_cards SET reps = 5, updated_at = ?");
+    expect((await restore(fresh, file)).recoveredLists).toEqual(["Mine"]);
+    expect(await listsOn(fresh)).toMatchObject([{ id: "recovered-a_", name: "Mine" }]);
+    expect((await seen(fresh, "recovered-a_")).reps).toEqual([5]);
+  });
+
+  it("make no list of a spoilt table of lists, which is told as before", async () => {
+    const old = device();
+    await add(old, "a");
+    const spoilt = JSON.parse(await backupOf(old));
     for (const lists of [5, {}, true]) {
       const result = await importBackup(
         device(),

@@ -2089,6 +2089,60 @@ describe("in a browser", () => {
     },
   );
 
+  /** After it the network is still gone. */
+  const breakOffFirst = async (stored: Record<string, number> = {}) => {
+    manifest.version = DICT_BASE_VERSION;
+    idb.values.clear();
+    for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
+    await setStored(stored);
+    start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+  };
+  const bringFromElsewhere = () => {
+    idb.store("dictionary", new Uint8Array(databaseBytes("brought")));
+    return setStored({ ...INSTALLED, "dict-db-version": DICT_BASE_VERSION });
+  };
+
+  it("opens what another window brought without a connection, and no longer calls it too old", async () => {
+    await breakOffFirst({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    expect(shown.current.isDictOutdated).toBe(true);
+    await bringFromElsewhere();
+    await act(() => shown.current.retryManifest());
+    expect(shown.current.downloadStatus.state).toBe("ready");
+    expect((await labels()).dict).toBe("brought");
+    expect(shown.current.isDictOutdated).toBe(false);
+  });
+
+  it("says why, and downloads nothing, if it cannot tell whether there is a dictionary", async () => {
+    const real = fetch;
+    await breakOffFirst();
+    await bringFromElsewhere();
+    vi.stubGlobal("fetch", real);
+    // Both for the look before the download and for the start that follows it.
+    const getItem = vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("no storage"));
+    await act(() => shown.current.retryManifest());
+    getItem.mockRestore();
+    expect(shown.current.downloadStatus).toMatchObject({ state: "error", message: "no storage" });
+    expect(device.downloads).toEqual([]);
+    await act(() => shown.current.retryManifest());
+    expect((await labels()).dict).toBe("brought");
+  });
+
+  it("names a file in the log that is found damaged as it is opened", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(
+      new Error("Error code 11: malformed database schema"),
+    );
+    await expect(loadWebDictDb()).rejects.toThrow(/malformed/);
+    expect(log).toHaveBeenCalledWith(
+      '[DB] The file "dictionary" is damaged.',
+      expect.arrayContaining([expect.stringMatching(/ read dictionary, \d+ bytes$/)]),
+    );
+  });
+
   it("reads a file in one piece while another window stores a newer one", async () => {
     const storeInTwo = (label: string) => {
       const bytes = new Uint8Array(databaseBytes(label));

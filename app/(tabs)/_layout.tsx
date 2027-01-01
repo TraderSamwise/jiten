@@ -10,6 +10,7 @@ import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { captureException } from "@/lib/sentry";
 import { webHeaderStyle } from "@/lib/navigation";
 import { markSessionNavigated } from "@/lib/session-navigation";
+import { LateLibraryNotice } from "@/components/LateLibraryNotice";
 import { SignedOutNotice } from "@/components/SignedOutNotice";
 import { SyncButton } from "@/components/SyncButton";
 import { useFeature } from "@/stores/flags";
@@ -53,6 +54,7 @@ export default function TabLayout() {
         // At the bottom either way. On the web the tabs are at the top.
         tabBar={(props) => (
           <>
+            {!isWeb && <LateLibraryNotice />}
             {!isWeb && <SignedOutNotice />}
             <BottomTabBar {...props} />
           </>
@@ -141,6 +143,7 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
+      {isWeb && <LateLibraryNotice />}
       {isWeb && <SignedOutNotice />}
       {isWeb && <SyncButton />}
     </View>

@@ -3,7 +3,7 @@ import { open } from "@op-engineering/op-sqlite";
 import type { DB } from "@op-engineering/op-sqlite";
 import { getFreeDiskStorageAsync } from "expo-file-system/legacy";
 import { wrapUserDb, type WrappedUserDb } from "./user-db";
-import { UserDbContext } from "./user-db-context";
+import { IsUserDbOpeningContext, UserDbContext } from "./user-db-context";
 import { waitForLastAccount } from "./last-account";
 import { migrateNative } from "./migrate-native";
 import { repairRatchetedIntervals } from "./simple-repair";
@@ -216,7 +216,9 @@ export function UserDatabaseProvider({
   );
   return (
     <UserDbContext.Provider value={state.userDb}>
-      <CoverApp cover={cover}>{children}</CoverApp>
+      <IsUserDbOpeningContext.Provider value={!state.isReady}>
+        <CoverApp cover={cover}>{children}</CoverApp>
+      </IsUserDbOpeningContext.Provider>
     </UserDbContext.Provider>
   );
 }

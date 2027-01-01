@@ -36,11 +36,17 @@ export function onDictionaryDamage(listener: (err: unknown) => void): () => void
   };
 }
 
+/** Which file it is, and what was done with the files before. Not for an error of another kind. */
+export function logDamage(file: string, err: unknown): void {
+  if (IS_DAMAGE.test(String(err)))
+    console.error(`[DB] The file "${file}" is damaged.`, [...fileWork]);
+}
+
 /**
- * Lets it be known where its errors come from. Of a damaged dictionary the user is told. Of any
- * damaged `file` the log says once which one it is, and what was done with the files before.
+ * Lets it be known where its errors come from. Of a damaged dictionary the user is told. Any
+ * damaged `file` is logged once.
  */
-export function knowErrorsOf(db: SQLiteDatabase, file = "dictionary"): SQLiteDatabase {
+export function knowErrorsOf(db: SQLiteDatabase, file: string): SQLiteDatabase {
   let isLogged = false;
   const methods = db as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   for (const name of METHODS) {
@@ -52,7 +58,7 @@ export function knowErrorsOf(db: SQLiteDatabase, file = "dictionary"): SQLiteDat
       } catch (err) {
         errors.add(Object(err));
         if (isDictionaryDamage(err)) {
-          if (!isLogged) console.error(`[DB] The file "${file}" is damaged.`, [...fileWork]);
+          if (!isLogged) logDamage(file, err);
           isLogged = true;
           if (file === "dictionary") tell?.(err);
         }

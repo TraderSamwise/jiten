@@ -7,3 +7,6 @@ export const UserDbContext = createContext<WrappedUserDb | null>(null);
 export function useUserDb(): WrappedUserDb | null {
   return useContext(UserDbContext);
 }
+
+/** Whether it may still open. Not so once an error is on the screen, or the user went on without it. */
+export const IsUserDbOpeningContext = createContext(false);
