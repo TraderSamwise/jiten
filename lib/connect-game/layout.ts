@@ -12,8 +12,6 @@ const GAP = 2 * TOUCH_MARGIN;
 /** Attempts at a random place for a bubble, and at a whole wave. */
 const PLACE_ATTEMPTS = 30;
 const WAVE_ATTEMPTS = 4;
-/** Between the places looked at once random ones were all taken (pixels). */
-const GRID = 8;
 /** Margin from field edges (normalized) */
 const EDGE_MARGIN = 0.05;
 /** The part of the field's height that new bubbles come up in, as a hand covers the rest. */
@@ -40,7 +38,7 @@ export function areTooClose(a: Box, b: Box, fieldWidth: number, fieldHeight: num
   );
 }
 
-/** A random place apart from all of these, or null if there is none. */
+/** A random place apart from all of these, or null if none of a few was. */
 function findPlace(taken: Box[], size: Size, fieldWidth: number, fieldHeight: number): Box | null {
   const halfW = (size.width / fieldWidth) * 0.5;
   const halfH = (size.height / fieldHeight) * 0.5;
@@ -56,11 +54,7 @@ function findPlace(taken: Box[], size: Size, fieldWidth: number, fieldHeight: nu
     const y = minY + Math.random() * (maxY - minY);
     if (isFree({ ...size, x, y })) return { ...size, x, y };
   }
-  const free: Box[] = [];
-  for (let x = minX; x <= maxX; x += GRID / fieldWidth)
-    for (let y = minY; y <= maxY; y += GRID / fieldHeight)
-      if (isFree({ ...size, x, y })) free.push({ ...size, x, y });
-  return free.length > 0 ? free[Math.floor(Math.random() * free.length)] : null;
+  return null;
 }
 
 /** Cuts what is left into parts of random size, and gives where each of them ends. */

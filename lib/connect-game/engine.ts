@@ -212,7 +212,7 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
   const words: PlacedWord[] = [];
   const shown = new Set(state.bubbles.filter(isUp).map((b) => b.text));
 
-  // 1. Pick entries and create all bubbles (all at time=now, no stagger yet)
+  // 1. Pick entries and create all bubbles that have room (all at time=now, no stagger yet)
   for (let i = 0; i < config.groupCount; i++) {
     let entryId = takeFreeEntry(state, shown);
     if (entryId === null) {
@@ -254,7 +254,7 @@ export function spawnWave(state: GameState, now: number): Bubble[] {
 
 /**
  * The size that the field is drawn in, which only the page knows, and which can change. If bubbles
- * are too close in it, the wave comes up anew.
+ * are too close or cut off in it, the wave comes up anew.
  */
 export function setFieldSize(state: GameState, width: number, height: number, time: number): void {
   // On the web a page under another has no size. It comes back with the one it had.
@@ -265,7 +265,9 @@ export function setFieldSize(state: GameState, width: number, height: number, ti
   const isClose = up.some((a, i) =>
     up.slice(i + 1).some((b) => areTooClose(a, b, state.fieldWidth, state.fieldHeight)),
   );
-  if (!isClose) return;
+  const isCutOff = ({ x, y, width: w, height: h }: Bubble) =>
+    Math.abs(x - 0.5) * width > (width - w) / 2 || Math.abs(y - 0.5) * height > (height - h) / 2;
+  if (!isClose && !up.some(isCutOff)) return;
   state.bubbles = state.bubbles.filter((bubble) => !isUp(bubble));
   state.entryQueue.unshift(...state.activeEntryIds);
   state.activeEntryIds.clear();

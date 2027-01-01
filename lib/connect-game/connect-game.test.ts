@@ -292,6 +292,9 @@ describe("the room between bubbles", () => {
     expect(close(state)).toBe(false);
     expect(wordsIn(state.bubbles)).toBeGreaterThan(1);
     expect(state.activeEntryIds.size).toBe(wordsIn(state.bubbles));
+    state.bubbles = [{ ...state.bubbles[0], x: 0.1, width: 224 }];
+    setFieldSize(state, 320, 480, 3000);
+    expect(state.bubbles.every((b) => b.x * 320 >= b.width / 2)).toBe(true);
     const all = [...state.entryQueue, ...state.activeEntryIds];
     expect([all.length, new Set(all).size]).toEqual([LONG.length, LONG.length]);
   });
