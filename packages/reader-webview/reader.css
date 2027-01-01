@@ -287,7 +287,8 @@ ruby.highlight {
   opacity: 0.8;
 }
 
-#page-controls button:disabled {
+#page-controls button:disabled,
+#page-controls button[aria-disabled="true"] {
   opacity: 0.15;
   cursor: default;
 }

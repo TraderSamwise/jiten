@@ -77,6 +77,8 @@ const READER_LOAD_STAGE_META: Record<ReaderLoadStage, { title: string; detail: s
 const READER_LOAD_STEP_DURATION_MS = 1000;
 /** What a reload or a crash of the page can lose. Pages turned faster are saved together. */
 const READ_PROGRESS_FLUSH_MS = 250;
+/** After so many pages a jump was meant, and its way back goes. */
+const TURNS_TO_READ_ON = 3;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
@@ -166,6 +168,11 @@ export interface UseJapaneseReaderResult {
   dismissJumpSlider: () => void;
   jumpPercent: number;
   jumpToPercent: (percent: number) => Promise<void>;
+  /** Where the book was read before a jump, in percent. Gone once some pages were turned since. */
+  wayBack: string | null;
+  goWayBack: () => Promise<void>;
+  /** Rises each time somebody tries to turn a page past the last one. */
+  timesPastEnd: number;
   createSettingsDraft: () => JapaneseReaderSettingsDraft;
   applySettingsDraft: (draft: JapaneseReaderSettingsDraft) => void;
   patchBook: (patch: Partial<ReaderBookRecord>) => void;
@@ -402,6 +409,14 @@ export function useJapaneseReader({
   const [copied, setCopied] = useState(false);
   const [lookupMode, setLookupMode] = useState<ReaderLookupMode>(initialLookupMode);
   const [showJumpSlider, setShowJumpSlider] = useState(false);
+  const [timesPastEnd, setTimesPastEnd] = useState(0);
+  /** The place that a jump left, and the pages turned since. */
+  const [left, showLeft] = useState<{ charOffset: number; turns: number } | null>(null);
+  const leftRef = useRef(left);
+  const setLeft = useCallback((next: typeof left) => {
+    leftRef.current = next;
+    showLeft(next);
+  }, []);
   const [hasSourceFurigana, setHasSourceFurigana] = useState(false);
   const [loadingState, setLoadingState] = useState<ReaderLoadingState>({
     runId: 0,
@@ -1446,6 +1461,7 @@ export function useJapaneseReader({
         };
         // Only with the document that shows it: until then the place is that of the page before.
         const takePlace = (charOffset: number, totalChars: number) => {
+          setLeft(null);
           scrollPosRef.current = charOffset;
           totalCharsRef.current = totalChars;
           wasSavedHereRef.current = false;
@@ -1578,6 +1594,7 @@ export function useJapaneseReader({
     clearBaseAndTransformCaches,
     dictDb,
     extendedDb,
+    setLeft,
     finishReaderLoad,
     furiganaPins,
     getRuleLevelsCacheKey,
@@ -1869,6 +1886,10 @@ export function useJapaneseReader({
           setShowLookupPopup(true);
         } else if (msg.type === "scroll") {
           if (msg.sliceId !== sliceRef.current?.id) return;
+          if (leftRef.current && msg.charOffset !== scrollPosRef.current) {
+            const turns = leftRef.current.turns + 1;
+            setLeft(turns < TURNS_TO_READ_ON ? { ...leftRef.current, turns } : null);
+          }
           scrollPosRef.current = msg.charOffset;
           const finished = isBookFinished({
             isLastPageOfWindow: !!msg.isLastPage,
@@ -1997,6 +2018,8 @@ export function useJapaneseReader({
         } else if (msg.type === "backPrefetchDone") {
           const slice = sliceRef.current;
           if (slice && msg.sliceId === slice.id) slice.backPrefetching = false;
+        } else if (msg.type === "pastEnd") {
+          if (msg.sliceId === sliceRef.current?.id) setTimesPastEnd((times) => times + 1);
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -2032,6 +2055,7 @@ export function useJapaneseReader({
       openFuriganaPinSheet,
       postReload,
       reloadAtChar,
+      setLeft,
       renderSliceHtml,
       scheduleReadingProgressFlush,
       scheduleTapTooltipFallback,
@@ -2139,15 +2163,12 @@ export function useJapaneseReader({
   const jumpPercent = useMemo(() => {
     const totalChars = totalCharsRef.current;
     if (totalChars <= 0) return 0;
-    return Math.round((scrollPosRef.current / totalChars) * 100);
+    const percent = Math.round((scrollPosRef.current / totalChars) * 100);
+    return pendingReadCompleteRef.current ? percent : Math.min(99, percent);
   }, [showJumpSlider, loadingState.runId]);
 
-  const jumpToPercent = useCallback(
-    async (percent: number) => {
-      setShowJumpSlider(false);
-      const totalChars = totalCharsRef.current;
-      if (totalChars <= 0) return;
-      const charOffset = Math.round((percent / 100) * totalChars);
+  const jumpTo = useCallback(
+    async (charOffset: number) => {
       if (modelRef.current) {
         // Where it was going may have been saved already, and it may fail.
         await reloadAtChar({ jumpTo: charOffset }).finally(() => scheduleReadingProgressFlush());
@@ -2160,6 +2181,28 @@ export function useJapaneseReader({
     },
     [newSlice, postReload, reloadAtChar, scheduleReadingProgressFlush],
   );
+
+  const jumpToPercent = useCallback(
+    async (percent: number) => {
+      setShowJumpSlider(false);
+      const totalChars = totalCharsRef.current;
+      if (totalChars <= 0) return;
+      // Of two jumps in a row, the first one left the place where the book was read.
+      const from = leftRef.current?.charOffset ?? scrollPosRef.current;
+      const charOffset = Math.round((percent / 100) * totalChars);
+      setLeft(charOffset === from ? null : { charOffset: from, turns: 0 });
+      await jumpTo(charOffset);
+    },
+    [jumpTo, setLeft],
+  );
+
+  const goWayBack = useCallback(async () => {
+    const to = leftRef.current?.charOffset;
+    setLeft(null);
+    if (to !== undefined) await jumpTo(to);
+  }, [jumpTo, setLeft]);
+
+  const wayBack = left && ((left.charOffset / totalCharsRef.current) * 100).toFixed(1);
 
   return {
     book,
@@ -2192,6 +2235,9 @@ export function useJapaneseReader({
     dismissJumpSlider: () => setShowJumpSlider(false),
     jumpPercent,
     jumpToPercent,
+    wayBack,
+    goWayBack,
+    timesPastEnd,
     createSettingsDraft,
     applySettingsDraft,
     patchBook: (patch) => setBook((prev) => (prev ? { ...prev, ...patch } : prev)),

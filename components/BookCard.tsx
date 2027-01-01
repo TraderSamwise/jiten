@@ -18,7 +18,8 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
   const progress = book.readComplete
     ? 100
     : book.totalChars > 0
-      ? Math.round((book.charOffset / book.totalChars) * 100)
+      ? // All of it only once the last page was reached.
+        Math.min(99, Math.round((book.charOffset / book.totalChars) * 100))
       : 0;
   const lastRead = book.lastReadAt ? new Date(book.lastReadAt).toLocaleDateString() : null;
 

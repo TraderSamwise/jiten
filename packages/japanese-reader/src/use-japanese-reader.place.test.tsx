@@ -242,6 +242,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** At the end of the book it can be pressed, and says so. */
+const isNextOff = () =>
+  document.querySelector("#btn-next")!.matches(":disabled, [aria-disabled=true]");
+
 const BOOKS = [
   ["with a text model", MODEL_BOOK],
   ["given to the page whole", RUBY_BOOK],
@@ -282,6 +286,55 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     },
   );
 
+  test("tells of each try to turn past the last page, and of no turn before it", async () => {
+    const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 2 - LINE });
+    const times = () => reader.hook.result.current.timesPastEnd;
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
+      reader.next();
+      await reader.settle();
+      expect(times()).toBe(0);
+    }
+    expect(shownText()).toContain(TEXT.at(-1));
+    reader.next();
+    await reader.settle();
+    expect(times()).toBe(1);
+    await act(async () => document.getElementById("btn-next")!.click());
+    await reader.settle();
+    expect(times()).toBe(2);
+    expect(shownText()).toContain(TEXT.at(-1));
+  });
+
+  test("offers the way back from a jump until three pages were turned since", async () => {
+    const reader = await open({ rawContent, charOffset: 700 });
+    const { result } = reader.hook;
+    const jump = async (percent: number) => {
+      await act(() => result.current.jumpToPercent(percent));
+      await reader.settle();
+    };
+    expect(result.current.wayBack).toBeNull();
+    await jump(30);
+    const percent = ((700 / TEXT.length) * 100).toFixed(1);
+    expect(result.current.wayBack).toBe(percent);
+    await jump(60);
+    reader.next();
+    await reader.settle();
+    reader.back();
+    await reader.settle();
+    expect(result.current.wayBack).toBe(percent);
+    await act(() => result.current.goWayBack());
+    await reader.settle();
+    expect(placeOf(firstLine())).toBe(700);
+    expect(result.current.wayBack).toBeNull();
+
+    await jump(30);
+    for (let turned = 1; turned <= 3; turned++) {
+      reader.next();
+      await reader.settle();
+      expect(result.current.wayBack).toBe(turned < 3 ? percent : null);
+    }
+    await reader.close();
+  });
+
   test("the first page is the first one, however it was reached", async () => {
     const reader = await open({ rawContent, charOffset: 0 });
     reader.back();
@@ -308,11 +361,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     "1: is finished by turning pages to its end, from line %i",
     async (line) => {
       const reader = await open({ rawContent, charOffset: TEXT.length - PAGE * 4 + LINE * line });
-      for (
-        let i = 0;
-        i < 4 && !document.querySelector<HTMLButtonElement>("#btn-next")!.disabled;
-        i++
-      ) {
+      for (let i = 0; i < 4 && !isNextOff(); i++) {
         document.getElementById("btn-next")!.click();
         await reader.settle();
       }
@@ -440,7 +489,7 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
     for (let i = 0; i < 4; i++) reader.next();
     await reader.settle();
     expect(shownText()).toContain(TEXT[LINE * 12 - 1]);
-    expect(document.querySelector<HTMLButtonElement>("#btn-next")!.disabled).toBe(true);
+    expect(isNextOff()).toBe(true);
   });
 
   test("7: a page turned before a reload is laid out turns from where it goes", async () => {
@@ -689,7 +738,7 @@ test("a download that ends in blank lines ends on the page with its last text", 
       charOffset: TEXT.length - PAGE * 2 - LINE * line,
     });
     const next = document.querySelector<HTMLButtonElement>("#btn-next")!;
-    for (let i = 0; i < 9 && !next.disabled; i++) {
+    for (let i = 0; i < 9 && !isNextOff(); i++) {
       expect(shownText()).not.toContain(TEXT.at(-1));
       next.click();
       await reader.settle();
