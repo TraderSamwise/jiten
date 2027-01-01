@@ -43,7 +43,7 @@ export function aozoraTitle(text: string): { title: string; author: string } | n
     (line) => JAPANESE.test(line) && (!ROLE.test(line) || PART.test(line)),
   );
   const author = named.pop();
-  if (!author || NO_NAME.test(author)) return null;
+  if (!title || !author || NO_NAME.test(author)) return null;
   // ハンス・クリスチャン・アンデルセン　Hans Christian Andersen
   return {
     title: [title, ...named].join(" "),

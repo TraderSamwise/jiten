@@ -329,7 +329,7 @@ const readPlace = (history?: { studyPosition?: unknown }) =>
  */
 export function parseListImport(json: string): JitenExportFile {
   // As `saveBackupFile()` begins it. Not parsed for this, as one can be very large, or cut off.
-  if (/^\uFEFF?\s*\{\s*"version"\s*:/.test(json))
+  if (/^\uFEFF?\s*\{\s*"version"\s*:/.test(json) && !json.includes('"jiten-list-v'))
     throw new Error("This is a backup, not a list. Restore it in Settings, with Import Data.");
   let data: any;
   try {

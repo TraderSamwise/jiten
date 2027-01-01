@@ -46,6 +46,7 @@ describe("aozoraTitle", () => {
     ["begins with its story", `一\n　駅の戸が開く。まだ暗い。\n\n${END}`],
     ["begins with what is said", `「早いね、」\n「もう六時です。」\n\n${END}`],
     ["names nothing", withLegend("")],
+    ["has only a note for a title", withLegend("［＃大見出し］", "試験太郎")],
     ["has more than names before the legend", withLegend(..."一二三四五六七")],
     ["has a paragraph before the legend", withLegend("山の駅", "戸が開く。".repeat(30))],
     ["only says that it is from Aozora", `戸が開く。\n青空文庫作成ファイル：\n`],
