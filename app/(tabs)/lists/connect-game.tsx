@@ -32,6 +32,7 @@ import {
   pauseGame,
   resumeGame,
 } from "@/lib/connect-game/engine";
+import { accuracyOf } from "@/lib/connect-game/scoring";
 import { saveGameScore, getHighScore } from "@/lib/game-scores";
 import { getUserDrizzle } from "@/db/drizzle";
 import { useSync } from "@/db/sync-provider";
@@ -78,8 +79,9 @@ function ConnectGameScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [endedAt, setEndedAt] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<WordFilterMode>("all");
-  const [highScore, setHighScore] = useState<number | null>(null);
-  const [prevBest, setPrevBest] = useState<number | null>(null);
+  const [bestScore, setBestScore] = useState<{ of: string; score: number | null } | null>(null);
+  const [prevBest, setPrevBest] = useState<number | null>();
+  const [gamesSaved, setGamesSaved] = useState(0);
   const gameRef = useRef<GameState | null>(null);
   const rafRef = useRef<number>(0);
   const lastTickRef = useRef(0);
@@ -96,12 +98,22 @@ function ConnectGameScreen() {
 
   // ─── Load high score ───
 
+  const bestOf = `${listId} ${gameMode} ${speedPreset}`;
+  const highScore = bestScore?.of === bestOf ? bestScore.score : null;
+
   useEffect(() => {
     if (!drizzleDb || !listId) return;
+    let isCurrent = true;
     getHighScore(drizzleDb, listId, "connect", gameMode, speedPreset)
-      .then(setHighScore)
-      .catch(() => {});
-  }, [drizzleDb, listId, gameMode, speedPreset, phase]);
+      .catch((err) => {
+        console.warn("could not read the best score:", err);
+        return null;
+      })
+      .then((score) => isCurrent && setBestScore({ of: bestOf, score }));
+    return () => {
+      isCurrent = false;
+    };
+  }, [drizzleDb, listId, gameMode, speedPreset, bestOf, phase, gamesSaved]);
 
   // ─── Game loop ───
 
@@ -157,15 +169,12 @@ function ConnectGameScreen() {
   // ─── Save score ───
 
   const saveScore = useCallback(
-    (state: GameState, endTime: number) => {
+    async (state: GameState, endTime: number) => {
+      setPrevBest(undefined);
       if (!drizzleDb || !listId) return;
-      const durationMs = endTime - state.startedAt;
-      const accuracy =
-        state.totalSwipes > 0
-          ? Math.round(((state.totalSwipes - state.invalidSwipes) / state.totalSwipes) * 100)
-          : 100;
-      setPrevBest(highScore);
-      saveGameScore(drizzleDb, {
+      const accuracy = accuracyOf(state);
+      // Before the wait, as a swipe that is under way can still change the state.
+      const record = accuracy !== null && {
         listId,
         gameType: "connect",
         gameMode: state.mode,
@@ -175,17 +184,23 @@ function ConnectGameScreen() {
         triplesMade: state.triplesMade,
         maxCombo: state.maxCombo,
         accuracy,
-        durationMs,
-      })
+        durationMs: endTime - state.startedAt,
+      };
+      await getHighScore(drizzleDb, listId, "connect", state.mode, state.speedPreset)
+        .then(setPrevBest)
+        .catch((err) => console.warn("could not read the best score:", err));
+      if (!record) return;
+      await saveGameScore(drizzleDb, record)
         .then(() => {
+          setGamesSaved((n) => n + 1);
           if (!sessionDirtyRef.current) {
             sessionDirtyRef.current = true;
             markDirty();
           }
         })
-        .catch(() => {});
+        .catch((err) => console.warn("could not store the score:", err));
     },
-    [drizzleDb, listId, highScore, markDirty],
+    [drizzleDb, listId, markDirty],
   );
 
   // ─── Pausing ───

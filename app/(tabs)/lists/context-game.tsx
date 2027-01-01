@@ -32,6 +32,7 @@ import {
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { RomajiHint } from "@/components/RomajiHint";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
@@ -674,6 +675,7 @@ function ContextGameScreen() {
                 labelClassName="text-base"
               />
             </View>
+            <RomajiHint />
 
             {!canPlay && (
               <Text className="text-sm text-destructive text-center mb-4">
