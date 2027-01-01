@@ -36,6 +36,7 @@ import { singleList } from "@/lib/list-scope";
 
 import { getUserDrizzle } from "@/db/drizzle";
 import { addEntryToList, removeEntryFromList } from "@/lib/quick-bookmark";
+import * as confirmations from "@/lib/confirm";
 import { getLogicalToday } from "@/lib/day-boundary";
 import { dateToSrsEpochDays } from "@/stores/simple-srs";
 import { lessonListId } from "@/lib/rtk-graduate";
@@ -824,6 +825,26 @@ describe("going back", () => {
       expect(asked.mock.calls[0][0]).toContain("The answer after this one is taken back");
     },
   );
+
+  it("rates no other card if the session was loaded anew behind the question", async () => {
+    const bench = await openBench({ mode: "srs", words: 6 });
+    await openStudy();
+    for (let i = 0; i < 3; i++) await press(/^Pass/);
+    await back(3);
+    const letThrough = bench.hold((sql) => /FROM srs_cards WHERE id IN/.test(sql));
+    await bench.db.runAsync("UPDATE srs_cards SET reps = 9 WHERE id = 'card5'");
+    await comeBack(); // finds that an answer was given elsewhere, and reads which
+    let answer = (_: boolean) => {};
+    vi.spyOn(confirmations, "confirm").mockReturnValue(new Promise((done) => (answer = done)));
+    await press(/^Fail/);
+    letThrough();
+    await settle();
+    const before = await events(bench);
+    answer(true);
+    await settle();
+    expect(await events(bench)).toEqual(before);
+    expect(alerts).not.toHaveBeenCalled();
+  });
 
   it("takes the timers of the undone answers away", async () => {
     const bench = await openBench({ mode: "srs", words: 4 });

@@ -228,8 +228,8 @@ function generateId(): string {
 /** What rating an earlier card again costs, as the schedule of each answer builds on those before. */
 const describeTakenBack = (answers: number) =>
   answers === 1
-    ? "The answer after this one is taken back as well, and its card comes again."
-    : `The ${answers} answers after this one are taken back as well, and their cards come again.`;
+    ? "The answer after this one is taken back as well."
+    : `The ${answers} answers after this one are taken back as well.`;
 
 const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
 
@@ -3185,6 +3185,8 @@ function StudyScreen() {
 
     const later = cardsRef.current.slice(cursor + 1).filter((c) => c.status === "rated").length;
     if (later > 0 && !(await confirm("Rate this card again?", describeTakenBack(later)))) return;
+    // The session may have been loaded anew behind the question.
+    if (cardsRef.current[cursor] !== card) return;
 
     const changedElsewhere = await findChangedElsewhere();
     if (changedElsewhere) {
