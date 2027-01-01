@@ -16,8 +16,8 @@ const NOT_ADDRESSES = ["inline", "eval", "wasm-eval", "data", "blob", "about", "
 
 /** No book or article asks for these, unless in the reader. The app does, or an extension of the browser. */
 const CHOSEN_BY_THE_APP = ["script-src", "script-src-elem", "worker-src", "frame-src"];
-/** Hosts that can be named anywhere. A book or the picture of an article can be on any other. */
 const WEBSITE = "jiten.tokyo";
+/** Hosts that can be named anywhere. A book or the picture of an article can be on any other. */
 const SERVICES = [
   ...[WEBSITE, "clerk.com", "clerk.accounts.dev", "cloudflare.com", "turso.io"],
   ...["sentry.io", "m3edge.workers.dev", "vercel.live", "vercel.com"],

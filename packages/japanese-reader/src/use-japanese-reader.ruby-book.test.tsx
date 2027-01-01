@@ -72,8 +72,8 @@ function pageText(html: string, { hidden }: { hidden: boolean }) {
   return root.textContent!;
 }
 
-const configOf = (html: string, field: string) =>
-  Number(new RegExp(`__READER_CONFIG__=\\{[^<]*?\\b${field}:([\\d.]+)`).exec(html)![1]);
+const configOf = (html: string, field: string): number =>
+  JSON.parse(/id="reader-config">(.*?)<\/script>/.exec(html)![1])[field];
 
 afterEach(cleanup);
 

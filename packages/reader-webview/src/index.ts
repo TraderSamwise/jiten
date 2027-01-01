@@ -37,6 +37,8 @@ declare const window: Window & {
 };
 
 (function () {
+  window.__READER_CONFIG__ = JSON.parse(document.getElementById("reader-config")!.textContent!);
+
   // Grab DOM refs
   state.contentEl = document.getElementById("content");
   state.pageEl = document.getElementById("page");

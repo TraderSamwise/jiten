@@ -44,6 +44,18 @@ export function generateReaderHtml(content: string, options: ReaderOptions): str
     .replace(/__FONT_SIZE__/g, String(fontSize))
     .replace(/__LINE_HEIGHT__/g, lineHeight);
 
+  // As data, which the reader's script reads: the website's content policy knows the scripts by
+  // their hashes, so none of them may change from page to page.
+  const config = JSON.stringify({
+    targetLocalChar,
+    sliceId,
+    sliceCharOffset,
+    loadedEndChar,
+    totalChars,
+    theme,
+    pageAnimations,
+  }).replace(/</g, "\\u003c");
+
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -60,6 +72,7 @@ export function generateReaderHtml(content: string, options: ReaderOptions): str
 ${css}</style>
 </head>
 <body>
+<script type="application/json" id="reader-config">${config}</script>
 <div id="raw" style="display:none">${content}</div>
 <div id="content"><div id="page"${hasFurigana ? ' class="furigana-active"' : ""}></div></div>
 <div id="page-controls" lang="en">
@@ -67,7 +80,6 @@ ${css}</style>
   <span id="page-num"></span>
   <button id="btn-prev" aria-label="Previous page">\u203A</button>
 </div>
-<script>window.__READER_CONFIG__={targetLocalChar:${targetLocalChar},sliceId:${sliceId},sliceCharOffset:${sliceCharOffset},loadedEndChar:${loadedEndChar},totalChars:${totalChars},theme:${JSON.stringify(theme)},pageAnimations:${pageAnimations}}</script>
 <script>${readerBundle}</script>
 </body>
 </html>`;
