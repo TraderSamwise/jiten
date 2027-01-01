@@ -370,6 +370,9 @@ export function closeExtendedDb() {
   h.databases = { ...h.databases, extendedDb: null };
 }
 
+/** What `useDatabase()` gives a page, for the test itself, which cannot call a hook. */
+export const databases = () => h.databases as any;
+
 /** Before a page opens: the small dictionary, which has every word but `lacking`. */
 export function openSmallDictionary(...lacking: number[]) {
   const small = dictionary();

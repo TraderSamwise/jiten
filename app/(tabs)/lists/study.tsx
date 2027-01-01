@@ -2057,14 +2057,13 @@ function StudyScreen() {
             return shown;
           },
         );
+        const progress =
+          items.length === 0 ? await readOrderProgress(getUserDrizzle(userDb), listId) : null;
         if (isStale()) return;
         setCards(items.map((item) => ({ item, status: "pending" as CardStatus, flipped: false })));
         setCursor(0);
         setUnresolvableCount(items.length === 0 ? lacking : 0);
-        if (items.length === 0) {
-          const { isBegun } = await readOrderProgress(getUserDrizzle(userDb), listId);
-          setCanStartOver(isBegun);
-        }
+        if (progress) setCanStartOver(progress.isBegun);
         if (items.length === 0) setSessionPhase("done");
         else setSessionPhase("studying");
       } else if (sessionMode === "simple_srs") {
