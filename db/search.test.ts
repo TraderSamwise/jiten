@@ -50,6 +50,9 @@ function createDictDb(): Database.Database {
       reading TEXT NOT NULL,
       pitch_number INTEGER NOT NULL
     );
+    CREATE TABLE kanji_characters (
+      literal TEXT PRIMARY KEY, readings_on TEXT, readings_kun TEXT, nanori TEXT
+    );
     CREATE VIRTUAL TABLE glosses_fts USING fts5(
       glosses, entry_id UNINDEXED, tokenize='porter unicode61'
     );
@@ -299,6 +302,48 @@ describe("searchDictionary on conjugated words", () => {
     }
     expect(await japanese("飲める")).toEqual(["飲める", "飲む"]);
     expect(await japanese("飲める", 1)).toEqual(["飲める"]);
+  });
+
+  describe("a text with no entry of its own", () => {
+    const shown = async (query: string, limit?: number) => {
+      const { japanese: entries, firstWord } = await searchDictionary(db, query, limit);
+      return { firstWord, words: entries.map(headword) };
+    };
+
+    test.each([
+      ["食べるのが好き", "食べる", "食べる"],
+      ["食べたから帰った", "食べた", "食べる"],
+      ["「高い。」と", "高い", "高い"],
+      ["のんだから", "のんだ", "飲む"],
+    ])("%s finds the word it begins with", async (query, firstWord, word) => {
+      const result = await shown(query);
+      expect(result.firstWord).toBe(firstWord);
+      expect(result.words[0]).toBe(word);
+    });
+
+    test("shows the word before longer entries if only a particle is left", async () => {
+      addWord(raw, 2200001, {
+        kanji: "猫",
+        kana: "ねこ",
+        romaji: "neko",
+        pos: ["n"],
+        glosses: ["cat"],
+      });
+      addWord(raw, 2200002, {
+        ...{ kanji: "猫が顔を洗う", kana: "ねこがかおをあらう", romaji: "nekogakaowoarau" },
+        ...{ pos: ["exp"], glosses: ["rain is coming"] },
+      });
+      const both = ["猫", "猫が顔を洗う"];
+      expect(await shown("猫が")).toEqual({ firstWord: "猫", words: both });
+      expect(await shown("猫が", 1)).toEqual({ firstWord: "猫", words: ["猫"] });
+      // Still being typed.
+      expect(await shown("猫が顔")).toEqual({ firstWord: undefined, words: ["猫が顔を洗う"] });
+      expect((await shown("猫")).firstWord).toBeUndefined();
+    });
+
+    test.each(["たかいえ", "がこう", "xyz"])("%s is no word with something after it", async (q) => {
+      expect(await shown(q)).toEqual({ firstWord: undefined, words: [] });
+    });
   });
 
   const verb = (kanji: string, kana: string, level: number, pos: string, meanings = 1): Word => ({

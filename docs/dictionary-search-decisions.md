@@ -425,3 +425,72 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   - Also above common whole matches, for verbs usually written in kana: した gives する, and by use
     kana reaches 82.8. But 11 plain kana queries are lost, among them いぬ 犬, いない 以内, として and
     によって, and while typing いた gives いる before 板.
+
+## A text with no entry of its own shows its first word (2027-01-01)
+
+A search took the text only as a whole. So 東京に行く and たべてください found nothing, and 猫が found nothing
+but the proverb 猫が顔を洗うと雨が降る.
+
+`findFirstWord()` in `db/search.ts` asks the reader for the word the text begins with, by `autoLookupWithOffset()` at
+its first character, with the 20 characters that the reader sends. So the search cuts no word and undoes no
+ending by itself. The entries of that word come first, and the page says so: "No entry for the whole text.
+Results for 東京:". A screen reader is told the same before the number of results.
+
+A list that has an entry for the text never changes. Otherwise it is not known if the text is complete, still
+being typed or misspelled, so it depends on what was found for the whole text:
+
+- **Nothing, and the text has kanji:** the first word.
+- **Nothing, and the text is in kana alone:** the first word if it has two letters or more and a particle,
+  ください or a punctuation mark comes behind it.
+- **Only longer entries, and the text has kanji:** the first word if no more than a particle or です is left, as
+  in 猫が, with 猫 before the proverb.
+- **Only longer entries, in kana alone:** no first word.
+
+### Results
+
+Right word first, and within the first five, in %, with `yarn sweep:search`, which gives the same figures with
+dictionaries 23 and 33:
+
+| Queries                          |   n | Before     | After        |
+| -------------------------------- | --: | ---------- | ------------ |
+| Inflected, as it is pasted       |  30 | 76.7, 76.7 | 100.0, 100.0 |
+| A word with what follows it      |  11 | 18.2, 18.2 | 100.0, 100.0 |
+| A sentence, its first word       |   6 | 0.0, 0.0   | 100.0, 100.0 |
+| Full width, half width and signs |  12 | 58.3, 75.0 | 75.0, 91.7   |
+| Slips in Japanese                |  18 | 16.7, 27.8 | 16.7, 27.8   |
+
+No other query changes, in English, romaji or Japanese.
+
+These queries are few and picked by hand, so the rule was also run on words drawn from dictionary 33:
+
+| Text                                                                  |     n | Shows a first word |
+| --------------------------------------------------------------------- | ----: | ------------------ |
+| Each beginning of 150 common and 150 rare words, in kana              | 1,257 | 0                  |
+| The same in kanji                                                     |   490 | 6                  |
+| A word of N5 to N3 in kanji with a particle or the rest of a sentence |   260 | 258                |
+| The same in kana                                                      |   300 | 270                |
+
+The 6 are a word and a particle themselves, such as 養子に of 養子に行く, and their list goes on with the longer
+entries. Of the 528 in the last two rows 21 begin with another entry than the word drawn, mostly one that is
+written or read the same: しっそう 失踪 and not 疾走.
+
+### Time
+
+Only a text without an entry of its own takes longer, by the one lookup: on a busy desktop 5 to 100 ms, and up
+to 190 for a whole sentence. Nothing was measured on a phone.
+
+### Not mended
+
+- **A sentence shows its first word alone.** 私は毎日日本語を勉強します gives 私.
+- **Names.** 田中さんは学生です finds nothing, as the names are searched in their own mode.
+- **A list number before the text,** as in "1. 猫が好き".
+- **Kana with longer entries:** ゆびが and バスの show only what begins like that.
+- **Spaces within a word.** 食 べ る shows 食.
+- **いってみたい** and the like in kana, as みたい is none of what may come behind a word there.
+
+### Tried and rejected
+
+- **The first word wherever only longer entries are found.** While a word is typed they are what is looked for: of
+  the beginnings of words in a sample 88 would have begun with another word, such as 待 before 待ち暮らす.
+- **The first word of any text in kana that finds nothing.** Most are misspelled words, and the cut is then
+  wrong: せんせえ would show 千. Of some 330 slips in words of N5 to N3 322 began with a wrong word, with the rule 26.

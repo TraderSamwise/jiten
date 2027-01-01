@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import {
+  autoLookupWithOffset,
   deinflect,
   entryAdmitsInflection,
   lookupExactJapaneseMany,
@@ -1255,12 +1256,73 @@ function assembleEntries(
   }));
 }
 
+// ─── A text with no entry of its own ───
+
+/** What the reader sends from a tap on. */
+const LENGTH_FROM_TAP = 20;
+
+const PARTICLE =
+  /^(?:[がをはにのとでもへやかなねよだ]|から|まで|より|には|では|とは|です|でした|だった)$/;
+
+/** What follows a word in kana. With any other letters a misspelling would be cut: せん|せえ. */
+const BEHIND_KANA =
+  /^(?:[、。，．！？!?\s]|[がをはにのともへでだ]|から|まで|より|じゃ|って|なら|ください)/;
+
+/**
+ * The word that `text` begins with, as the reader finds it, where `found` has nothing for the
+ * whole text. Beginnings of an entry count as something unless only a particle is left: 猫が.
+ */
+async function findFirstWord(
+  db: SQLite.SQLiteDatabase,
+  text: string,
+  found: DictEntry[],
+  extendedDb?: SQLite.SQLiteDatabase | null,
+): Promise<{ word: string; entryIds: number[] } | undefined> {
+  const isLonger = (entry: DictEntry) => {
+    const spellings = [...entry.kanji, ...entry.kana].map((spelling) => spelling.text);
+    return !spellings.includes(text) && spellings.some((spelling) => spelling.includes(text));
+  };
+  if (!found.every(isLonger)) return undefined;
+
+  const start = toFullWidth(text.slice(0, LENGTH_FROM_TAP));
+  const [result] = await autoLookupWithOffset(start, 0, db, extendedDb);
+  if (!result?.entries.length || result.matchStart) return undefined;
+  const word = text.slice(0, result.matchedText.length);
+  const rest = text.slice(word.length);
+  if (!hasJapanese(word)) return undefined;
+  const isInKana = !/\p{Script=Han}/u.test(text);
+  if (isInKana && (found.length > 0 || word.length < 2 || !BEHIND_KANA.test(rest)))
+    return undefined;
+  if (found.length > 0 && !PARTICLE.test(rest)) return undefined;
+  return { word, entryIds: result.entries.map((entry) => entry.id) };
+}
+
 // ─── Main search ───
 
 export async function searchDictionary(
   db: SQLite.SQLiteDatabase,
   query: string,
   limit: number = 50,
+  extendedDb?: SQLite.SQLiteDatabase | null,
+): Promise<SearchResults> {
+  const results = await searchWholeText(db, query, limit, extendedDb);
+  const text = normalizeQuery(query);
+  if (!isInJapanese(text)) return results;
+  const first = await findFirstWord(db, text, results.japanese, extendedDb);
+  if (!first) return results;
+  const entries = await getEntries(db, first.entryIds);
+  const others = results.japanese.filter((entry) => !first.entryIds.includes(entry.id));
+  return {
+    ...results,
+    japanese: [...entries, ...others].slice(0, limit),
+    firstWord: first.word,
+  };
+}
+
+async function searchWholeText(
+  db: SQLite.SQLiteDatabase,
+  query: string,
+  limit: number,
   extendedDb?: SQLite.SQLiteDatabase | null,
 ): Promise<SearchResults> {
   const trimmed = query.trim();
