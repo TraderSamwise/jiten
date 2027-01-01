@@ -106,8 +106,9 @@ it("says that a reading was not pinned, and not removed", async () => {
 
 it("says once why the page does not turn, if what comes after it cannot be read", async () => {
   getDefaultStore().set(readerNameFuriganaAtom, true);
-  // Readings that the first page has are not asked for again.
-  const text = "吾輩は猫である。\n".repeat(700) + "犬が来た。\n".repeat(500);
+  // Each line has a kanji of its own, as a reading that is known is not asked for again.
+  const line = (_: unknown, i: number) => `${String.fromCharCode(0x4e00 + i)}が来た。\n`;
+  const text = Array.from({ length: 2000 }, line).join("");
   await userDb.runAsync("UPDATE books SET raw_content = ?", [text]);
   await openPage(<BookScreen />, { bookId: "b" });
   const press = async () => {
