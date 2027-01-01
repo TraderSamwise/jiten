@@ -126,6 +126,23 @@ it("leaves it to the restore what to do with a table of an old file that is none
   expect(backup.history).toEqual({ review_logs: 2 });
 });
 
+it.each(["[,1]", "[1,,2]", "[1,]", "[,]"])("refuses a comma too many, as in %s", async (rows) => {
+  const text = `{"version":1,"tables":{"lists":${rows}}}`;
+  for (const most of [4, 5, 6, 7, 1000])
+    await expect(openBackup(slow(text, most).file), `${most}`).rejects.toThrow("damaged");
+});
+
+it("does not pass over that the file is another one by the time the history is wanted", async () => {
+  const tables = (count: number) => ({ review_logs: ANSWERS.slice(0, count) });
+  const text = (count: number) => JSON.stringify({ version: 1, tables: tables(count) });
+  let file = fileOfText(text(20));
+  const backup = await openBackup({ size: file.size, read: (...part) => file.read(...part) });
+  file = fileOfText(text(10).padEnd(file.size));
+  await expect(async () => {
+    for await (const _ of backup.historyOf("review_logs"));
+  }).rejects.toThrow("damaged");
+});
+
 it("says why a file could not be read", async () => {
   const read = async () => Promise.reject(new Error("The disk was removed."));
   await expect(openBackup({ size: 100, read })).rejects.toThrow("The disk was removed.");
