@@ -646,7 +646,7 @@ describe("whether an account needs a database in the cloud", () => {
       "a practice session",
       `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
          duration_ms, total_items, correct_count)
-       VALUES ('s', 's', '${N5}', 'flashcard', :at, 1, 1, 1)`,
+       VALUES ('s', 's', '${N5}', 'flashcard', :at, 0, 1, 1)`,
     ],
   ])("is so with %s of 1970", async (_, sql) => {
     const db = await fresh();
