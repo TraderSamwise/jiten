@@ -7,6 +7,7 @@ import {
   Platform,
   InteractionManager,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
@@ -14,6 +15,7 @@ import { useTabRouter } from "@/lib/navigation";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { cn } from "@/lib/utils";
 import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +72,44 @@ function listTitle(title: string, shown: number, total: number): string {
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
+
+/** At the size of the text that the labels are made for, `w-16` on a phone. */
+const LABEL_WIDTH = 56;
+/** Beyond that the readings would have no room left. */
+const MAX_LABEL_SCALE = 2;
+
+function ReadingRow({
+  label,
+  readings,
+  className,
+}: {
+  label: string;
+  readings: string[];
+  className?: string;
+}) {
+  const { fontScale } = useWindowDimensions();
+  if (readings.length === 0) return null;
+  const width = LABEL_WIDTH * Math.min(fontScale, MAX_LABEL_SCALE);
+  return (
+    <View className={cn("flex-row items-baseline gap-2", className)}>
+      <Text
+        className="text-xs text-muted-foreground w-16"
+        style={fontScale > 1 && { width }}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+      <View className="flex-1 flex-row flex-wrap">
+        {readings.map((reading, i) => (
+          <Text key={i} className="text-base text-foreground">
+            {reading}
+            {i < readings.length - 1 && "、 "}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 export function KanjiDetail({ literal }: KanjiDetailProps) {
   const { dictDb, strokesDb, course, isReady } = useDatabase();
@@ -439,7 +479,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           )}
         </View>
         {frame && (
-          <View className="flex-row gap-2 mt-3">
+          <View className="flex-row flex-wrap justify-center gap-2 mt-3">
             <Button
               variant="outline"
               size="sm"
@@ -530,51 +570,9 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {(kanji.readingsOn.length > 0 || kanji.readingsKun.length > 0 || kanji.nanori.length > 0) && (
         <Card className="mb-3">
           <Text className="text-sm font-medium text-muted-foreground mb-2">Readings</Text>
-          {kanji.readingsOn.length > 0 && (
-            <View className="flex-row items-baseline gap-2 mb-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                ON'yomi
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.readingsOn.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.readingsOn.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
-          {kanji.readingsKun.length > 0 && (
-            <View className="flex-row items-baseline gap-2 mb-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                KUN'yomi
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.readingsKun.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.readingsKun.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
-          {kanji.nanori.length > 0 && (
-            <View className="flex-row items-baseline gap-2">
-              <Text className="text-xs text-muted-foreground w-16" numberOfLines={1}>
-                Nanori
-              </Text>
-              <View className="flex-1 flex-row flex-wrap">
-                {kanji.nanori.map((r, i) => (
-                  <Text key={i} className="text-base text-foreground">
-                    {r}
-                    {i < kanji.nanori.length - 1 && "、 "}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          )}
+          <ReadingRow label="ON'yomi" readings={kanji.readingsOn} className="mb-2" />
+          <ReadingRow label="KUN'yomi" readings={kanji.readingsKun} className="mb-2" />
+          <ReadingRow label="Nanori" readings={kanji.nanori} />
         </Card>
       )}
 

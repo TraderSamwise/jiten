@@ -14,9 +14,10 @@ const buttonVariants = cva("flex-row items-center justify-center rounded-lg", {
       destructive: "bg-destructive",
     },
     size: {
-      default: "h-11 px-4 py-2",
-      sm: "h-9 px-3",
-      lg: "h-12 px-6",
+      // At least as tall as one line needs: a longer label gets a second one, and large text its room.
+      default: "min-h-11 px-4 py-1",
+      sm: "min-h-9 px-3 py-0.5",
+      lg: "min-h-12 px-6 py-1",
       icon: "h-10 w-10",
     },
   },
@@ -26,7 +27,7 @@ const buttonVariants = cva("flex-row items-center justify-center rounded-lg", {
   },
 });
 
-const buttonTextVariants = cva("font-medium", {
+const buttonTextVariants = cva("shrink text-center font-medium", {
   variants: {
     variant: {
       default: "text-primary-foreground",

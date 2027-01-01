@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
+import { Check, X } from "@/lib/icons";
 import type { FillBlankOption } from "@/lib/fill-blank";
 
 function choiceClass(state: "idle" | "correct" | "wrong" | "missed"): string {
@@ -79,6 +80,16 @@ export function ChoiceGrid({
               {option.reading}
             </Text>
             <Text className={`text-xl font-medium ${textClass(state)}`}>{option.surface}</Text>
+            {/* Beside the text, not in its row, so that nothing moves as it comes up. */}
+            {OUTCOMES[state] !== "" && (
+              <View className="absolute bottom-0 right-4 top-0 justify-center">
+                {state === "wrong" ? (
+                  <X size={20} className="text-destructive" />
+                ) : (
+                  <Check size={20} className="text-success" />
+                )}
+              </View>
+            )}
           </Pressable>
         );
       })}

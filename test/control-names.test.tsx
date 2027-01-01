@@ -376,8 +376,23 @@ it("the rating that Enter gives keeps its name, and the typed answer is told", a
   fireEvent.change(reading, { target: { value: "neko" } });
   await settle(100);
   expect(button("Pass").textContent).toBe("Pass \u21B5");
-  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right");
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right. 猫, ねこ, cat.");
   expect(button("Fail")).toBeTruthy();
+});
+
+it("the answer of a card is told as it turns, and not before or on the way back", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1");
+  await db.runAsync("DELETE FROM list_entries WHERE entry_id <> 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toBe("猫, ねこ, cat");
+  region.replaceChildren();
+  await pressKey(button("Show question"), " ");
+  expect(region.textContent).toBe("");
 });
 
 describe("a game does not tell the reading before it shows", () => {
