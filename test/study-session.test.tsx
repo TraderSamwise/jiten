@@ -792,6 +792,39 @@ describe("going back", () => {
     expect(shown()).toBe(2);
   });
 
+  it.each(["srs", "simple_srs", "add_order"] as const)(
+    "asks before later answers are taken back, and changes nothing if not (%s)",
+    async (mode) => {
+      const bench = await openBench({ mode, words: 6 });
+      await openStudy();
+      for (let i = 0; i < 4; i++) await press(/^Pass/);
+      const before = [await events(bench), await bench.cards()];
+      const asked = vi.mocked(window.confirm).mockClear().mockReturnValue(false);
+
+      await back(3);
+      expect(asked).not.toHaveBeenCalled();
+      await press(/^Fail/);
+      expect(asked).toHaveBeenCalledOnce();
+      expect(asked.mock.calls[0][0]).toContain("The 2 answers after this one are taken back");
+      expect([await events(bench), await bench.cards()]).toEqual(before);
+      expect(shown()).toBe(2);
+
+      asked.mockReturnValue(true);
+      await press(/^Fail/);
+      expect(await events(bench)).toEqual(["1:1", "2:0"]);
+      asked.mockClear();
+      await press("ChevronLeft"); // the last answer, as the one after it is to be given again
+      await press(/^Pass/);
+      expect(asked).not.toHaveBeenCalled();
+      expect(await events(bench)).toEqual(["1:1", "2:1"]);
+
+      await press(/^Pass/);
+      await back(2);
+      await press(/^Pass/);
+      expect(asked.mock.calls[0][0]).toContain("The answer after this one is taken back");
+    },
+  );
+
   it("takes the timers of the undone answers away", async () => {
     const bench = await openBench({ mode: "srs", words: 4 });
     await openStudy();

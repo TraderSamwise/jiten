@@ -96,7 +96,7 @@ import { useRecount } from "@/hooks/useRecount";
 import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { isElsewhereError, startsEdit } from "@/db/web-lock";
-import { alert } from "@/lib/confirm";
+import { alert, confirm } from "@/lib/confirm";
 import { describeAnswers, type GivenAnswer } from "@/lib/describe-answers";
 import { describeCount } from "@/lib/describe-count";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -224,6 +224,12 @@ function RatingFloat({
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
 }
+
+/** What rating an earlier card again costs, as the schedule of each answer builds on those before. */
+const describeTakenBack = (answers: number) =>
+  answers === 1
+    ? "The answer after this one is taken back as well, and its card comes again."
+    : `The ${answers} answers after this one are taken back as well, and their cards come again.`;
 
 const TWIN_TYPED = "Also right. Another word with this meaning is asked.";
 
@@ -3176,6 +3182,9 @@ function StudyScreen() {
     const card = cardsRef.current[cursor];
     // Not the card this render showed: a tap that landed before the next render.
     if (card !== cards[cursor] || card?.status !== "rated") return;
+
+    const later = cardsRef.current.slice(cursor + 1).filter((c) => c.status === "rated").length;
+    if (later > 0 && !(await confirm("Rate this card again?", describeTakenBack(later)))) return;
 
     const changedElsewhere = await findChangedElsewhere();
     if (changedElsewhere) {
