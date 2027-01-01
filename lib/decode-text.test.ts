@@ -23,11 +23,28 @@ describe("decodeText", () => {
     ["a line", "雨が降り出した。"],
     ["a list of words", "駅（えき）\n雨（あめ）\n"],
     ["English", "The station opens at six.\r\n"],
+    ["English with other characters", "It’s Émile’s café — at six.\n"],
+    ["words without kana", "経済\n中国\n"],
+    ["an English word list", "station 駅\nrain 雨\n"],
+    ["Greek and a sign", "α波とβ波⚠️の話。\n"],
   ])("reads UTF-16 without a byte order mark: %s", (_what, text) => {
     expect(decodeText(as("UTF16LE", text))).toBe(text);
     expect(decodeText(as("UTF16BE", text))).toBe(text);
     // Cut off in its last character.
     expect(decodeText(as("UTF16LE", text + "x").slice(0, -1))).toBe(text);
+  });
+
+  it.each([
+    "100円\n200円\n300円\n",
+    "りんご100円\nみかん200円\n",
+    "第100回",
+    "築100年",
+    "300万円",
+    "ﾘﾝｺﾞ100円",
+  ])("does not take digits before a kanji for UTF-16: %j", (text) => {
+    expect(decodeText(as("SJIS", text))).toBe(text);
+    // 円 alone is also two half-width letters of Shift_JIS.
+    if (!/^[築\d]+[円年]/.test(text)) expect(decodeText(as("EUCJP", text))).toBe(text);
   });
 
   it("drops a byte order mark", () => {

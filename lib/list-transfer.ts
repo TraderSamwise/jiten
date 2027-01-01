@@ -277,7 +277,7 @@ function readEntry(raw: any, now: string): JitenExportEntry | null {
  * be read is an error, not a word less, and one listed twice is taken once.
  */
 export function parseListImport(json: string): JitenExportFile {
-  // As `makeBackupFile()` begins it. Not parsed for this, as one can be very large, or cut off.
+  // As `saveBackupFile()` begins it. Not parsed for this, as one can be very large, or cut off.
   if (/^\uFEFF?\s*\{\s*"version"\s*:/.test(json))
     throw new Error("This is a backup, not a list. Restore it in Settings, with Import Data.");
   let data: any;

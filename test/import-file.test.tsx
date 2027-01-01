@@ -180,6 +180,23 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     ]);
   });
 
+  it.each([
+    ["別の人", 2],
+    ["試験太郎", 1],
+    ["", 1],
+  ])(
+    "gives its text to a book of that title by %j only if that can be its author",
+    async (author, count) => {
+      await h.db.runAsync(
+        `INSERT INTO books (id, title, author, source, created_at, updated_at)
+       VALUES ('old', '山の駅', ?, 'import', '', '')`,
+        [author],
+      );
+      await importFile(as("SJIS", AOZORA));
+      expect(await books()).toHaveLength(count);
+    },
+  );
+
   it("knows a name in the split letters of a Mac", async () => {
     await h.db.runAsync(
       `INSERT INTO books (id, title, source, raw_content, created_at, updated_at)
@@ -188,9 +205,12 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     );
     const named = (name: string) =>
       h.pick.mockResolvedValue({ canceled: false, assets: [{ uri: "file:x", name }] });
-    named("がくもん.txt".normalize("NFD"));
-    await importFile(utf8(TEXT));
-    expect(await books()).toHaveLength(1);
+    for (const form of ["NFD", "NFC"]) {
+      named("がくもん.txt".normalize(form));
+      await importFile(utf8(TEXT));
+      expect(await books()).toHaveLength(1);
+      cleanup();
+    }
     cleanup();
     h.push.mockClear();
     named("がっこう.txt".normalize("NFD"));
