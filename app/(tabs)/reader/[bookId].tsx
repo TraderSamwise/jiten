@@ -70,6 +70,7 @@ import { describeLoadFailure } from "@/lib/describe-failure";
 import { tellNotSaved } from "@/lib/not-saved";
 import { useFeature } from "@/stores/flags";
 import { describeMissingText, setBookSaved } from "@/lib/saved-books";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
@@ -678,6 +679,7 @@ export default function BookReaderScreen() {
   }, [bookmarkedIds, listIdsByKey, readerHighlightExcludedListIds]);
 
   const [showSettings, setShowSettings] = useState(false);
+  const settingsSide = useSidePadding("page", "px-4");
   const [showAdvancedReadingPatterns, setShowAdvancedReadingPatterns] = useState(false);
   const [advancedReadingPatternsHeight, setAdvancedReadingPatternsHeight] = useState(0);
   const [advancedReadingPatternsAnim] = useState(() => new Animated.Value(0));
@@ -1112,9 +1114,13 @@ export default function BookReaderScreen() {
               </View>
               {showSettings && (
                 <ScrollView
-                  className="absolute left-0 right-0 top-0 px-4 py-3 border-b border-border bg-background gap-3"
+                  className="absolute left-0 right-0 top-0 py-3 border-b border-border bg-background gap-3"
                   style={{ zIndex: 1000, elevation: 20, maxHeight: "100%" }}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
+                  contentContainerStyle={{
+                    gap: 12,
+                    paddingBottom: 16,
+                    paddingHorizontal: settingsSide,
+                  }}
                   showsVerticalScrollIndicator={false}
                 >
                   <View className="flex-row items-center justify-center gap-4">
@@ -1131,7 +1137,7 @@ export default function BookReaderScreen() {
                     >
                       <Text className="text-lg text-foreground">A-</Text>
                     </Pressable>
-                    <Text className="text-base text-foreground w-8 text-center">
+                    <Text className="text-base text-foreground min-w-8 text-center">
                       {draftSettings.fontSize}
                     </Text>
                     <Pressable

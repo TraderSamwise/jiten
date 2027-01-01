@@ -6,6 +6,7 @@ import { DialogBackground, DialogTitle } from "@/components/ui/dialog";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Check, Trash2, X } from "@/lib/icons";
+import { COLUMN_WIDTHS, useIsTablet } from "@/lib/use-container-width";
 import type { FuriganaReadingCandidate } from "@tradersamwise/jiten-reader-react-native";
 
 export interface FuriganaPinSheetProps {
@@ -56,6 +57,7 @@ export function FuriganaPinSheet({
   onClose,
 }: FuriganaPinSheetProps) {
   const insets = useSafeAreaInsets();
+  const isTablet = useIsTablet();
 
   return (
     <Modal
@@ -67,7 +69,10 @@ export function FuriganaPinSheet({
     >
       <View className="flex-1 justify-end">
         <View
-          style={{ paddingBottom: insets.bottom + 8 }}
+          style={{
+            paddingBottom: insets.bottom + 8,
+            ...(isTablet && { maxWidth: COLUMN_WIDTHS.form, width: "100%", alignSelf: "center" }),
+          }}
           className="z-10 max-h-[70%] rounded-t-2xl border-t border-border bg-background"
         >
           {/* A header, not a row. The rows below are a reading with its detail

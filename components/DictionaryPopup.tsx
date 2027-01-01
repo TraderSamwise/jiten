@@ -36,6 +36,7 @@ import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
 import { formatNameTypes } from "@/lib/sense-tags";
 import { SignInButton } from "@/components/SignInButton";
 import { useIsSignedOut } from "@/lib/auth";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -321,6 +322,7 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const side = useSidePadding("list", "px-4");
   const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
@@ -1183,8 +1185,8 @@ export function DictionaryPopup({
         ]}
       >
         <View
-          className="bg-background border-t border-border rounded-t-2xl px-4 pt-3"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          className="bg-background border-t border-border rounded-t-2xl pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: side }}
         >
           {renderContent()}
         </View>
