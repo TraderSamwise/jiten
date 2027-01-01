@@ -635,7 +635,7 @@ wrong word to another. By the frequency of the words in Tatoeba, 362 readings ar
 - The right word may go from second to third, where the first one was wrong before: おく 奥, after 置く and now 億, から 殻, after the particle
   and now 空, けん 券, after 兼 and now 剣.
 - 棟, 射精, 部隊 and 殊勝 are listed as easier than 胸, 写生, 舞台 and 首相, and are far rarer. They count as having no level
-  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, so this belongs into the next dictionary.
+  (`RARER_THAN_LISTED`). The levels come in part from a list of frequencies, and version 30 of the dictionary has them right, so this can go once phones have that.
 
 **Not mended:** もの 物, うち 内, もっとも 最も and とる 取る lose by points, for reasons given above, and 火 and 日 share a level.
 奇怪 has the level of 機械 and is second for きかい, after 機会. 神 is third for かみ, after 紙 and 髪.
@@ -1140,6 +1140,26 @@ of them, and neither Tatoeba nor the books have such text. Count on the kind of 
 かた stays in 赤い方を押す, 実家の方へ, こっちの方ですか, 好きな方にする and 食べる方が多い. 彼は彼女の方に歩み寄った is ほう now.
 
 Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
+
+### 狭すぎる, 言わざる and 行っちゃった are forms
+
+No rule undid ～すぎる behind an adjective, nor ～ざる, so the lone kanji was read: 狭 さ, 暑 しょ, 言 げん, 断 だん (JTN-294). ～ちゃう had rules, but they came to 行って as a form in う only, and
+行っちゃった was 行う. ～ちゃ, ～ちゃえ and ～ちまう had none.
+
+In the 6,822 lines of Tatoeba and the books with such an ending 178 places changed before すぎる, 191 before ざる and 191 before ちゃ and ちま. A reader who did not know the answers judged 100 of them: of
+70 that changed 68 are right, and the other two, 入らざる and 行欲せざる, were wrong before. Of 200 sentences written for it, a quarter of them notices, web pages and mails, 153 were right and 196 are,
+and none was lost. Many had no reading at all before, 思わざる and 聞いちゃ. In the whole of Bocchan 77 taps change, all better but the four on 入らざる.
+
+- **高すぎる is an entry** and is found as one word, and 狭すぎる is now too, so a tap on its すぎる answers 狭い. 難しすぎる stays two, 難し and すぎる.
+- **不安すぎる is 不安 and すぎる.** 安すぎる is no word inside a listed compound, for a tap, a mark and the furigana, common or not, 意味深すぎる. A first version took 安い out of it, and of 1,000 such
+  adjectives 135 had another answer, nearly all wrong. None of the sentences that were counted had one: try a rule on the whole class of words that it can touch.
+- **Left out by name** are words with a rare adjective beside them, 面倒い, 微妙い, 夏い, those that are mostly な-adjectives, 上手, 意地悪 and 気軽, and 難, which is mostly にくい.
+- **過ぎる keeps its own reading** behind 狭, and 通過ぎる is not the noun 通い.
+- **笑わざるを得ない** is 笑わ and the phrase ざるを得ない, also for a mark. A saved 笑う is not marked there, as before.
+- **～ちゃ alone** needs a kanji in front, and a whole stem where nothing but て was lost: 光ちゃん is no 光る. Before ん it is ちゃん and ちゃんと.
+
+**Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
+A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
 ### A lone kanji is the word it is the usual spelling of
 

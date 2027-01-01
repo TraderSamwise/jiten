@@ -4,7 +4,8 @@ import * as path from "path";
 import { describe, expect, it } from "vitest";
 
 import { COST_STEPS, FORMS_BY_COST } from "../packages/japanese-reader/src/word-costs";
-import { makeWordCosts, sumOf } from "./build-word-costs";
+import { makeWordCosts } from "./build-word-costs";
+import { sumOf } from "./lib/tatoeba";
 
 const costsOf = (...sentences: string[]) => {
   const table = makeWordCosts(
