@@ -1,13 +1,24 @@
 /**
  * expo-file-system and expo-sqlite as they are on a phone, on real files in `device.root`.
+ * `__mocks__/` at the root has them for `vi.mock()`.
  */
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import Database from "better-sqlite3";
 
+let root = "";
+/** Of the file system. An import of it sees each new value. */
+export let documentDirectory = "";
+
 export const device = {
-  root: "",
+  get root() {
+    return root;
+  },
+  set root(folder) {
+    root = folder;
+    documentDirectory = `${pathToFileURL(folder).href}/`;
+  },
   onWifi: true,
   /** Until then nobody can say whether it is. */
   askedForNetwork: Promise.resolve(),
@@ -28,9 +39,6 @@ export const device = {
 const local = (uri: string) => fileURLToPath(uri);
 export const fileSystem = {
   EncodingType: { Base64: "base64" },
-  get documentDirectory() {
-    return `${pathToFileURL(device.root).href}/`;
-  },
   makeDirectoryAsync: async (uri: string) => void fs.mkdirSync(local(uri), { recursive: true }),
   getInfoAsync: async (uri: string) => {
     const file = fs.statSync(local(uri), { throwIfNoEntry: false });

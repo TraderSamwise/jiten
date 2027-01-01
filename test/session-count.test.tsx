@@ -100,7 +100,6 @@ describe("the top of a first session", () => {
     await press(/^Review Now/);
     expect(top()).toEqual(["0 / 2 new", 50]);
     await press(PASS);
-    await press(/^Review Now/);
     expect(top()).toEqual(["1 / 2 new", 75]);
   });
 
@@ -146,7 +145,6 @@ it("waits with the bar at a wrong answer to a new word in FSRS, also with three 
   await press(/^Review Now/);
   expect(top()).toEqual(["0 / 2 new", 25]); // FSRS passes over one of the three
   await press(PASS);
-  await press(/^Review Now/);
   expect(top()).toEqual(["0 / 2 new", 50]);
 });
 

@@ -286,11 +286,12 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 - Halfwidth punctuation → fullwidth (for vertical text consistency)
 - `hasAozoraMarkup()` detects format; `plainTextToHtml()` wraps plain text in `<p>` tags
 - Both converters escape the book's text, so `&amp;` or `<b>` in it is shown as written
-- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed, so that the app can add its readings. `noteFormatting()` first adds the notes Aozora's text would have on its dots, side lines, indents and text at the end of a line. Notes are not counted, so its length and places are what they are without them, which `withLayout()` makes sure of
+- `aozoraXhtmlToText()` turns an Aozora download that has no `<ruby>` into Aozora's own text notation before it is parsed, so that the app can add its readings. `noteFormatting()` first adds the notes Aozora's text would have on its dots, side lines, indents, pictures and text at the end of a line. Notes are not counted, so its length and places are what they are without them, which `withLayout()` makes sure of
 - A block in an imported text, `［＃ここから２字下げ］` to `［＃ここで字下げ終わり］`, has its note put on each of its lines by `noteBlockLines()` when the book is opened, as `noteFormatting()` does for a download, so a slice can start anywhere in it. The next block of its kind ends it, and one that never ends is none. Stored text, lengths and places stay as they are
 - A line that is all a heading, `［＃「第一章」は大見出し］` or between a pair of notes, is a `<p>` with the class a download's `<h3>` to `<h5>` has. It stays a `<p>`, as highlights, bookmarks and readings go by that tag
 - `［＃地付き］` and `［＃地から２字上げ］` put what follows at the end of a line of its own, as Aozora's markup does
 - A gaiji, `※［＃「目＋爭」、第3水準1-88-85］`, is shown as the character its note names, by its code in Unicode or JIS X 0213 (`gaiji.ts`, with a table made by `scripts/build-gaiji-table.py`), and as `※` if it names none. Other notes are not shown
+- **A picture** has words in its place, as no book here comes with its pictures: `[picture]`, or `[picture: 鼻の略図]` if the book says what it shows. That is in the note of a text, `［＃鼻の略図（fig1.png、横320×縦240）入る］` or `［＃「鼻の略図」のキャプション付きの図（…）入る］`, and in the `alt` of a download's `<img>`. The stylesheet draws the words (`.picture`), so they are no text of the page: lengths and places of books that are already here stay, nothing is looked up in them, and a screen reader has them as the name of an image. Shared articles lose the pictures in their text when they are imported, and have no words for them
 - Only an Aozora download with `<ruby>` is shown as markup, reduced by `keepBookMarkup()`, with its gaiji and notes treated the same by `showAozoraMarkup()`; from any other source tags are text. The blank lines it ends in are taken off, or they would be a page to turn to after the book is read; their line breaks stay in the text, as places count them
 - An indent, noted as `［＃３字下げ］` or a block of a download (`jisage`, `chitsuki`, `burasage`), runs along the line and takes at most half of it. Aozora's markup has it as `margin-left`, for lines that run across. Here that would be blank space beside the block, so `turnBlocks()` turns it
 
@@ -303,6 +304,7 @@ Handles format-aware text measurement and slicing for streaming pagination:
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 1,000 characters whole (a longer one is cut between sentences)
+- An Aozora download with `<ruby>` is cut as the markup it is, and keeps its own readings and its own count of places. `markupLines()` finds where that can be done without the page showing it: where a line ends with a character that is seen, outside frames, tables and lists. A block that goes on is closed and opened again. What stands between two lines without a place, such as a picture or a blank line, belongs to the piece after it, and `replaceOffscreenContent()` in the page takes it away with that. So a line is never broken, and a slice can be as long as the longest line, 10,000 characters in 吾輩は猫である. Until JTN-328 such a book went to the page whole, and turning a page took longer the further on it was
 - `calcCharsPerPage()` estimates viewport capacity from font size and furigana toggle
 - `calcTotalPages()` derives total pages for the progress bar
 
@@ -650,6 +652,10 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
+
+## Classes on components from packages
+
+On the website NativeWind gives `className` only to the components it knows: those of React Native and the icons in `lib/icons.ts`. Any other, such as `Animated.View` or the `ScrollView` of `react-native-gesture-handler`, drops its classes there without a word, while phones show them. So put the classes on a plain `View` around or inside it, and only `style` on the component itself. `Link` of Expo Router takes classes on its own.
 
 ## Virtualized Lists (FlashList)
 
@@ -1168,7 +1174,7 @@ A date says when a row was edited, not when it reached the server, so no record 
 - **A clock that was set back.** While it is behind `last_pushed_at`, or behind `compared_at`, what is edited looks as if it had been sent, or found by the compare. Each `markDirty()`, each answer in a study session, and each try of a sync before it asks for a connection, looks for that (`noteClockSetBack()`), and clears `compared_at_version` and a `compared_at` in the future, and drops what an earlier compare left in memory. So the next sync to get through compares, even once the clock has caught up, and until then an account switch warns (`hasUnsentChanges()`). After one sync that got through, `last_pushed_at` is right again. A hard sync does not go by any of this: it [always compares first](#hard-sync-componentshardsyncmodaltsx). **Not covered:** an edit that is not noted, and one made while a sync runs that then gets through, if by its date it is more than five minutes older than the start of the upload: the end of that sync takes the note away. The latter also has no warning if the clock went back during that sync. An edit is not noted if the app was closed between the two writes, or if the device had no room for the note. Such an edit stays on the device until the next compare, which news from another device or a hard sync brings. An account switch before that does not know of it, and then it is lost for good. The same goes for a practice session that ended, by the slow clock, more than five minutes before the last sync to get through: sessions are only sent by date, so no compare finds it, and only a hard sync still sends it.
 - **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. If a book removed elsewhere is dropped here after a download that was cut off, a try that goes on with the earlier compare can bring it back under Recent, at the place the other device had. Nothing is lost, so this is left as it is. The starter book does not until it is changed, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
 - **Rows removed outright**, not marked deleted, look as if they had been missed. Any new code that deletes rows of a synced table has to be covered in `db/sync-compare.test.ts`.
-- **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on a build before `sessions_cleared_until` would return from another device. Only a hard sync sends them all, as it deletes them next. See [Cleared practice history](#cleared-practice-history).
+- **Practice sessions** have no deleted state. They are pulled by compare but only pushed by date, or a history cleared on a build before `sessions_cleared_until` would return from another device. Only a hard sync, which deletes them next, and a device that has not sent anything yet go by the compare, and send those that the cloud lacks. What came from the cloud is not sent back, but for what a device that was away had fetched before its upload broke off. See [Cleared practice history](#cleared-practice-history).
 - **Older builds** use dates. They can still replace a newer row; a device that has it finds the difference and sends it again. One that syncs between two batches of a push misses the rest until it is updated, as it misses any row that arrives later than its date.
 
 #### A cloud that was lost
@@ -1325,6 +1331,12 @@ Once per install, before a sync, `queueUnsentChanges()` sends old practice sessi
 Settings exports the user tables to one JSON file and restores it; the recovery screen exports the same file from a database that may be damaged. `lib/data-backup.test.ts` fails when a schema column is neither backed up nor listed there with a reason.
 
 The file of a large collection has over a hundred million characters, which as one string can be more than a phone has memory for. So `jsonPieces()` makes it a million characters at a time, without indentation, and `saveAndShareFile()` writes each piece before it takes the next. A phone writes under another name and gives the file its own only when it is whole; a browser starts the download only then. An export that fails says why, and so does one cancelled in the share sheet of iOS. Android and browsers do not tell. `.jiten` files are written the same way.
+
+**A file is read in pieces too** (`lib/backup-reader.ts`), on a phone through a file handle and in a browser as parts of the blob. As one string a phone could not hold it: the engine allows 268 million characters, which an account of five years reaches, and the rows come on top. With 160,000 answers, a file of 101 MB, a restore needs 31 MB of memory instead of 311.
+
+- **Once to the end before anything is written.** So a file that is cut off or damaged is refused, and changes nothing. All tables but the history stay in memory then, as lists, words and cards are looked at together. `review_logs` and `practice_events`, three quarters of the file, are only counted, and read again from their place in the file as it is their turn, within the transaction.
+- **Two layouts.** Version 1 has each row as an object, and was indented until December 2026. Version 2 names the columns of a table once, which halves the file, and says how many rows each table has. The app reads both and writes version 1. `test/fixtures/backups/` has a file of each time, written by the app of that time.
+- **A file of a newer app** says so, by its version, and asks for an update of the app. Builds before this check only say "Invalid backup file format" to version 2, and change nothing either.
 
 A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 
@@ -1551,6 +1563,8 @@ Audio, strokes and extended data are each opened once and stay open until the fi
 After an update of the dictionary, as at a start, the installed audio, strokes and extended files are opened first (`initInstalledOptionalData()`), whether or not newer ones can be downloaded.
 
 A download that arrived whole and could not be stored in the browser is not tried again in that tab if there is no room or no memory for it (`db/not-stored.ts`). For any other reason, such as Safari cutting a page in the background off from its storage, there is a second try on the next return. Once no more tries follow, the user is told at the end of the first run that ends with the page in view. The note is in `sessionStorage`, as a browser short of memory drops a page in the background and loads it again on the return.
+
+**No file fails without a word.** Each has its state in `backgroundStatus`, and who needs it says so: the search, the names and the counters, the course. Of the recordings and the strokes no page says anything, so Settings does (`FailedDownloadsNote`). If a run itself breaks off, as when a look at what is there fails, whatever was still on its way counts as failed, and the next return to the app tries again. So does all that is missing if the list of the files does not come.
 
 "Reset Dictionary" (`deleteDownloadedData()`) forgets the versions first and then deletes the files, also those that are open, which `deleteDatabaseAsync()` refuses. Their space is free once they are closed: on iOS as the app restarts, on Android only as its process ends, since expo-sqlite does not close them there.
 
@@ -1909,6 +1923,12 @@ implementation.
   session, and `twin` says what the input is of one. Its letters are not wrong, and the whole of it
   empties the field with a line that says so. Nothing is stored. チョコ on the way to チョコレート
   could be either, so only Enter tells. An Enter right after the line takes it away, and is no hint.
+- **The typing game has twins too: words with the same spelling.** It shows 人気 and no meaning, so にんき is
+  no mistake where ひとけ is asked. `readOtherReadings()` (`db/same-spelling.ts`) reads them with each page:
+  those of the list, and of the rest of the dictionary the common ones, or さん would do for 山. Who types
+  right on, as after an answer that was taken, is told as well, and the letters after that are dropped
+  until half a second passes without one, as they were meant for the next word. Backspace goes to the word
+  before only once the line is gone. Read in Context has none: there the sentence decides.
 - **Romaji is read as an input method reads it.** A last single `n` is ん after that pause, with
   Enter, or before a consonant other than n and y; `nn` is ん at once. The romaji on a word page
   is not always accepted: `sannin` is さんいん (山陰), not さんにん (三人), and `paasento` is
@@ -2022,8 +2042,11 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 
 ### Practice statistics (`lib/practice-stats.ts`)
 
-- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store a summary only when they are finished
-- **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by the day they began
+- **A session's summary** (`practice_sessions`) is stored when the session is done, and also when the study screen is left with at least one answer given. An app that is closed or killed on the study screen stores none, and neither does one whose database refuses the write as the screen is left. The answers themselves are stored one by one, so those are never lost. The games store theirs when they are finished, given up or left (`lib/game-session.ts`). A typing game that is left without X stores none yet, as it goes on when it is opened again, and no game does whose app is closed or page reloaded meanwhile
+- **The clock of a game stands still** (`lib/game-clock.ts`) while the app is in the background, another page is in front or the game is left. Connect pauses for the same. So a session's `started_at` is not when it began but the time it ended less the time it was played, as the sync goes by the sum of the two
+- **The Connect game** stores an answer for each word: right as it is matched, wrong as it runs out. What is still up at the end is neither, and so is what runs out before the first swipe, when nobody is playing yet. An ordinary game of 90 seconds has about 23. The time of an answer is that since the one before, as several words are up at once
+- **Right after help** (`assisted`, such as with the reading shown) is practice: it counts for the reviews, the streak, the calendar and the time. It is in no accuracy, neither as right nor as wrong, since typing what is shown proves nothing. A mistake is one with help too. The summary of a session leaves such answers out of `total_items`, which the cloud has no other way to know. Summaries from before January 2027 counted them as if they had been wrong, so `getRecentSessions()` takes the numbers from the answers where there are any
+- **A session that crosses the reset hour** is in the review of both days. Each shows the answers given on it and that part of the duration which matches its share of the answers. The daily totals go by answer, and only the number of sessions by their `started_at`
 - **Every answer is an event** (`practice_events`), of a kanji too since 29 December 2026. Kanji all have the `entry_id` 0, so tell words apart by `entry_id` and `kanji_literal` together (`isWordIn()` in `lib/list-scope.ts`)
 - **An FSRS answer is stored twice,** as a review (`review_logs`) and as an event. `answersWith()` counts it once: all events, and those reviews that no event of the same word follows within 30 seconds. The app stores the event right after the review, and no learning step is shorter than a minute. Reviews without an event are the answers from before March 2026, those to kanji from before 29 December 2026, those that came with an imported list, and the "Again" that adding a mixed-up word to the reviews writes, which nothing tells from an answer
 - **Smart Review** ranks the flagged words by their flags and by the wrong answers that `answersWith()` finds, so those of every mode count, simple SRS too. It gives the flagged words along, since choosing them from all answers afterwards takes over ten times as long
@@ -2033,9 +2056,13 @@ Rating an earlier card again (`reRateCard()` in `app/(tabs)/lists/study.tsx`) gi
 - **Leeches** are words that are in the list now. The history of a removed word stays, but does not make it a leech
 - **New cards:** opening an FSRS session gives every word a card, so a card in state 0 counts as new, like a word without one
 - **Reset Progress** (below the statistics of a list) resets the schedule of the list's cards, or the place in a list studied in order. Events, reviews and session summaries stay, as they do for a deleted list, and so do the streak, the activity and the leeches. No scheduler reads the reviews
-- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
+- **One answer counts as 60 seconds at most** (`ANSWER_LIMIT_MS`), and a session as 60 seconds for each answer. Those after help are in no summary, so they are counted from the answers on the device. On another one a session of nothing else has no limit, and a mixed one can show less time than it took. A card turned over and answered 8 hours later counted as 8 hours of practice. The limit applies as the statistics are read, so it also corrects what is already stored, and `response_ms` and `duration_ms` keep what was measured (the sync needs the latter to tell when a session ended)
 - **No time below zero.** If the clock is set back while a card is open, the answer is stored without a time and a session lasts 0 at least. Rows stored below zero before that count as 0 when they are read
 - **Why 60.** Answer times never leave the device, so there is no set of real ones to measure, and the limit follows from what an answer consists of. For flashcards the time runs only from turning the card over to rating it. For typing it runs from the question: of the 22,575 readings in `data/jlpt-words.csv` the median has 4 kana, 99% have at most 9 and the longest has 22, which is 22 seconds at a slow one kana a second. The slowest is writing a kanji: of the 3,165 in `data/rtk-primitives.json` the median has 11 strokes, 99% have at most 21 and the longest has 29, so 21 to 29 seconds at one stroke a second. 60 seconds leaves twice that for recalling it, and an answer left lying costs a minute, not a day
+
+### Due cards on the Lists page (`db/due-counts.ts`)
+
+`countDueByList()` counts for all lists in one query, each in its own mode, and gives the number that the session of the list would show at its top. Only cards whose word the installed dictionary lacks are counted too, here and on the Study button, and the session leaves them out. `useDueCounts()` asks it at each visit to the page, after a sync and as a study day begins. A list studied in order has no due cards, and neither has a lesson of the course with no mode chosen yet: its cards are due in the Review of the course.
 
 ### Simple SRS (`stores/simple-srs.ts`)
 
@@ -2156,6 +2183,9 @@ study days: [simple-srs-decisions.md](simple-srs-decisions.md#fsrs-counts-study-
 - A card in a learning step comes back on a timer, behind the card in view. When nothing else is
   left the screen waits for it. That holds for a card just answered and for one that a load of the
   queue finds in its step: a list opened again, a changed setting, "Continue Studying"
+- **"Review Now" on that screen** brings the next card and all that are due within 20 minutes of it
+  (`REVIEW_AHEAD_MS`), in the order they are due. Later ones, those whose step ends after the study
+  day and cards under review stay where they are. Cards that cannot be read go on waiting. See [simple-srs-decisions.md](simple-srs-decisions.md)
 - **A session waits only for its own study day.** A card whose step ends after the reset hour still
   comes back while the session goes on, but does not keep it from ending. Once it has ended the
   card is due when a session is next begun

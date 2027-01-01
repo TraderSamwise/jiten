@@ -12,6 +12,9 @@ import { createTestDb } from "./test-db";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types";
 
+/** What an effect of the focus gives, for when the page loses it. */
+type Leave = void | (() => void);
+
 const h = vi.hoisted(() => ({
   /** Words whose recordings the study page wanted to have before they play. */
   prepared: [] as number[],
@@ -21,13 +24,14 @@ const h = vi.hoisted(() => ({
   markDirty: () => {},
   noteClock: () => {},
   /** Has each open screen told that it is in view again. */
-  focused: new Set<() => void>(),
+  focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   inKana: [] as number[],
   similar: {} as Record<string, string>,
   twins: {} as Record<number, string[]>,
+  otherReadings: {} as Record<number, string[]>,
   /** The words asked about in each look for twins. */
   twinLooks: [] as number[][],
   /** Of the dictionary, by all lookups. */
@@ -43,10 +47,10 @@ vi.mock("react-native", async () => {
   type Props = Record<string, any>;
   // The study row is moved by translateX and its cards placed by left, so the
   // two together say which card is in view.
-  const box = ({ children, style }: Props) => {
+  const box = ({ children, className, style }: Props) => {
     const flat = Object.assign({}, ...[style].flat(3).filter(Boolean));
     const x = flat.transform?.find?.((t: Props) => "translateX" in t)?.translateX;
-    return React.createElement("div", { "data-x": x, "data-left": flat.left }, children);
+    return React.createElement("div", { className, "data-x": x, "data-left": flat.left }, children);
   };
   const { AppState } = await vi.importActual<Props>("./__mocks__/react-native");
   return {
@@ -133,11 +137,13 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
   useNavigation: () => ({ isFocused: () => true }),
-  useFocusEffect: (effect: () => void) =>
+  useFocusEffect: (effect: () => Leave) =>
     useEffect(() => {
-      effect();
-      h.focused.add(effect);
-      return () => void h.focused.delete(effect);
+      h.focused.set(effect, effect());
+      return () => {
+        h.focused.get(effect)?.();
+        h.focused.delete(effect);
+      };
     }, [effect]),
   usePathname: () => "/lists/study",
 }));
@@ -185,11 +191,18 @@ vi.mock("@/db/search", () => ({
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
 }));
+vi.mock("@/db/known-ids", () => ({
+  keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
+}));
 vi.mock("@/db/same-meaning", () => ({
   readTwinReadings: async (_db: unknown, ids: number[]) => {
     h.twinLooks.push(ids);
     return new Map(ids.filter((id) => id in h.twins).map((id) => [id, h.twins[id]]));
   },
+}));
+vi.mock("@/db/same-spelling", () => ({
+  readOtherReadings: async () =>
+    new Map(Object.entries(h.otherReadings).map(([id, readings]) => [Number(id), readings])),
 }));
 vi.mock("@/db/kanji-search", () => ({
   getKanjiBatchAsync: async (_db: unknown, literals: string[]) =>
@@ -259,6 +272,10 @@ export function writeInKana(...ids: number[]) {
 export function giveTwins(twins: Record<number, string[]>) {
   h.twins = twins;
 }
+/** How words that are spelled the same are read. */
+export function giveOtherReadings(readings: Record<number, string[]>) {
+  h.otherReadings = readings;
+}
 export const twinLooks = () => h.twinLooks;
 
 /** Words the installed dictionary does not have. */
@@ -304,7 +321,7 @@ export interface StudyBench {
   /** Refuses the writes this returns true for. */
   refuse: (when: ((sql: string) => boolean) | null) => void;
   /** Keeps the statements this returns true for waiting, until the result is called. */
-  hold: (when: (sql: string) => boolean) => () => void;
+  hold: (when: (sql: string) => boolean) => (failure?: Error) => void;
   cards: () => Promise<SrsCardRow[]>;
   card: (word: number) => Promise<SrsCardRow>;
 }
@@ -390,11 +407,15 @@ export async function openBench(options: {
       refused = when;
     },
     hold: (when) => {
-      let letThrough = () => {};
-      held = { when, until: new Promise((resolve) => (letThrough = resolve)) };
-      return () => {
+      let end = (_failure?: Error) => {};
+      const until = new Promise<void>((resolve, reject) => {
+        end = (failure) => (failure ? reject(failure) : resolve());
+      });
+      until.catch(() => {});
+      held = { when, until };
+      return (failure) => {
         held = null;
-        letThrough();
+        end(failure);
       };
     },
     cards,
@@ -434,10 +455,32 @@ export const openStudy = () => openScreen(StudyScreen);
 
 /** The learner comes back to the tab of this session from one where another was open. */
 export async function comeBack() {
-  await act(async () => h.focused.forEach((effect) => effect()));
+  await act(async () => {
+    for (const effect of [...h.focused.keys()]) h.focused.set(effect, effect());
+  });
   await settle();
   lookedAt = Date.now();
 }
+
+/** Another page opens over this one, which stays as it is. */
+export async function coverPage() {
+  await act(async () => {
+    for (const [effect, leave] of [...h.focused]) {
+      leave?.();
+      h.focused.set(effect, undefined);
+    }
+  });
+}
+
+/** Another window takes the user's database, or hands it back. */
+export async function holdUserDb(held: boolean) {
+  const db = h.userDb ?? takenDb;
+  takenDb = held ? null : db;
+  h.userDb = held ? db : null;
+  redraw();
+  await settle();
+}
+let takenDb: unknown = null;
 
 export async function leaveStudy() {
   h.spelling = {};
@@ -445,6 +488,7 @@ export async function leaveStudy() {
   h.missing = [];
   h.inKana = [];
   h.twins = {};
+  h.otherReadings = {};
   h.twinLooks = [];
   h.kanji = [];
   h.dictDb = {};

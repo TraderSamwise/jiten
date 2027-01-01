@@ -131,7 +131,19 @@ vi.mock("expo-router", () => {
     useGlobalSearchParams: () => h.params,
     usePathname: () => "/",
     useSegments: () => ["(tabs)"],
-    useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
+    useFocusEffect: (effect: React.EffectCallback) =>
+      React.useEffect(() => {
+        let leave = effect();
+        const comeBack = () => {
+          leave?.();
+          leave = effect();
+        };
+        h.onFocus.add(comeBack);
+        return () => {
+          h.onFocus.delete(comeBack);
+          leave?.();
+        };
+      }, [effect]),
     Stack: { Screen: () => null },
     HeaderRight: () => {
       const [header, setHeader] = React.useState<React.ReactNode>(null);

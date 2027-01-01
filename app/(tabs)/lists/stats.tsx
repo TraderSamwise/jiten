@@ -311,7 +311,7 @@ function StatsScreen() {
                 </View>
                 <View className="w-1/2 mb-3">
                   <Text className="text-2xl font-bold text-foreground">
-                    {todaySummary && todaySummary.reviews > 0
+                    {todaySummary?.accuracy != null
                       ? `${Math.round(todaySummary.accuracy * 100)}%`
                       : "—"}
                   </Text>
@@ -442,7 +442,9 @@ function StatsScreen() {
               <View className="gap-2">
                 {sessions.map((s, i) => {
                   const accuracy =
-                    s.totalItems > 0 ? Math.round((s.correctCount / s.totalItems) * 100) : 0;
+                    s.totalItems > 0
+                      ? `${Math.round((s.correctCount / s.totalItems) * 100)}%`
+                      : "—";
                   return (
                     <View key={`${s.sessionId}-${i}`} className="flex-row items-center gap-3">
                       <View className="w-20">
@@ -455,7 +457,7 @@ function StatsScreen() {
                           {practiceModeLabel(s.practiceMode)}
                         </Text>
                       </View>
-                      <Text className="text-sm text-foreground flex-1 text-right">{accuracy}%</Text>
+                      <Text className="text-sm text-foreground flex-1 text-right">{accuracy}</Text>
                       <Text className="text-xs text-muted-foreground w-10 text-right">
                         {formatDuration(s.durationMs)}
                       </Text>

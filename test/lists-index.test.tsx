@@ -13,11 +13,14 @@ const h = vi.hoisted(() => ({
   push: (_path: string) => {},
   syncWithChoice: async (_choice: string) => {},
   choose: null as ((choice: string) => void) | null,
+  syncStatus: "idle",
 }));
 
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    AppState,
     View: Box,
     ScrollView: ({
       children,
@@ -112,7 +115,7 @@ vi.mock("@/db/sync-provider", () => ({
     triggerSync() {},
     markDirty() {},
     isDirty: true,
-    syncStatus: "idle",
+    syncStatus: h.syncStatus,
     syncWithChoice: (choice: string) => h.syncWithChoice(choice),
     withoutSync: (task: () => Promise<unknown>) => task(),
   }),
@@ -141,6 +144,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  h.syncStatus = "idle";
   vi.restoreAllMocks();
 });
 
@@ -260,4 +264,23 @@ it("says only once that the storage is full", async () => {
   await act(async () => h.choose!("merge"));
   await settle();
   expect(alerts).toHaveBeenCalledOnce();
+});
+
+it("counts the due cards again when someone without an account pulls the page down", async () => {
+  h.syncStatus = "disabled";
+  await h.userDb.runAsync("UPDATE lists SET flashcard_mode = 'srs'");
+  await h.userDb.runAsync(
+    `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+       scheduled_days, reps, lapses, state, created_at, updated_at)
+     VALUES ('c', 1, 'l', ?, 1, 1, 1, 1, 1, 0, 2, '', '')`,
+    [AT],
+  );
+  cleanup();
+  render(<ListsIndexScreen />);
+  await settle();
+  expect(screen.queryByText("1 due")).not.toBeNull();
+  await h.userDb.runAsync("DELETE FROM srs_cards");
+  fireEvent.click(screen.getByText("refresh"));
+  await settle();
+  expect(screen.queryByText("1 due")).toBeNull();
 });
