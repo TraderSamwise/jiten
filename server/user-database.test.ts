@@ -57,6 +57,8 @@ const asked: string[] = [];
 /** Of each database this month. */
 let rowsRead = 0;
 let usageField = "usage";
+/** What becomes of a request for a deletion on its way. */
+let hostTrouble: (() => Promise<void>) | null = null;
 /** Until then the host does not say it. */
 let usageTrouble: Promise<void> | null = null;
 /** Until then the host is at work on a new one. */
@@ -77,6 +79,7 @@ const host = async (address: string, { method, body }: { method: string; body?: 
   const request = `${method} ${url.pathname.replace("/v1/organizations/org/databases", "")}`;
   asked.push(request);
   await new Promise((resolve) => setTimeout(resolve, 1));
+  if (method === "DELETE") await hostTrouble?.();
   if (trouble?.request.test(request)) return new Response("trouble", { status: trouble.status });
   if (url.pathname.endsWith("/usage")) {
     await usageTrouble;
@@ -119,7 +122,7 @@ beforeEach(() => {
   h.users.add("ann").add("ben");
   h.onLookUp = null;
   asked.length = events.length = 0;
-  trouble = making = usageTrouble = null;
+  trouble = making = usageTrouble = hostTrouble = null;
   rowsRead = 0;
   usageField = "usage";
   h.notes = new Database(":memory:");
@@ -570,7 +573,9 @@ describe("what the sign-in service says", () => {
       expect(await deleted()).toBe(503);
       expect(databases.size).toBe(1);
     }
-    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/not be deleted/)]);
+    expect(events.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/still has data here\. Turso answered 401$/),
+    ]);
     trouble = null;
     expect(await deleted()).toBe(200);
     expect(databases.size).toBe(0);
@@ -611,6 +616,25 @@ describe("what the sign-in service says", () => {
   it("wants to hear it again if the host is out of reach", async () => {
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("fetch failed")));
     expect(await deleted()).toBe(503);
+  });
+
+  it.each([
+    ["Turso answered 403", () => (trouble = { request: /^DELETE/, status: 403 })],
+    [
+      "Turso did not answer",
+      () => (hostTrouble = () => Promise.reject(new TypeError("fetch failed"))),
+    ],
+    ["Turso took too long", () => (hostTrouble = () => new Promise(() => {}))],
+    ["The note of its size limit stays", () => (h.notesTrouble = "refuses")],
+    ["Missing TURSO_API_TOKEN", () => vi.stubEnv("TURSO_API_TOKEN", "")],
+  ])("tells us if a deletion fails, and why (%s)", async (why, begin) => {
+    await access("ann");
+    const now = vi.spyOn(Date.prototype, "toISOString").mockReturnValue(`${why}, a day of its own`);
+    begin();
+    expect(await deleted()).toBeGreaterThanOrEqual(500);
+    now.mockRestore();
+    expect(events.map(({ message }) => message)).toEqual([expect.stringContaining(why)]);
+    expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
   });
 
   it("deletes nothing because the sign-in service does not know a user", async () => {
