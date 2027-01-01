@@ -20,7 +20,7 @@ import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { attemptBackup, importBackup } from "@/lib/data-backup";
 import { importArticle } from "@/lib/article-import";
-import { addDownloaded, setBookSaved } from "@/lib/saved-books";
+import { addDownloaded, addImported, setBookSaved } from "@/lib/saved-books";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
@@ -236,6 +236,26 @@ describe("two devices, one account", () => {
     await importListToDb(a.db, file as unknown as Parameters<typeof importListToDb>[1], true);
     await settle();
     expect(await count(b, "srs_cards")).toBe(1);
+  });
+
+  it("brings a text that was imported again to who lacks it too, under the old date", async () => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    for (const { db } of [a, b])
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', 2, 4, ?, ?)`,
+        [at, at],
+      );
+    await syncOn(a);
+    await syncOn(b);
+    expect(await addImported(a.db, "B", "本文。。")).toBe("b");
+    await syncOn(a);
+    await syncOn(b);
+    for (const { db } of [a, b])
+      expect(
+        await db.getAllAsync("SELECT id, raw_content, char_offset, updated_at FROM books"),
+      ).toEqual([{ id: "b", raw_content: "本文。。", char_offset: 2, updated_at: at }]);
   });
 
   it("removes a book from every library", async () => {
