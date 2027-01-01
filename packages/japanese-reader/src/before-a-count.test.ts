@@ -6,6 +6,8 @@ import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-
 import type { ReaderSqlDb } from "./backend";
 import { nameBeforeNumeral } from "./before-a-count";
 import { isSaidAsCounted } from "./counts";
+import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
+import { defaultReaderFuriganaSettings } from "./furigana-types";
 import { autoLookupInText, autoSelectionLookup, smartLookupWithOffset } from "./lookup";
 import type { LookupResult } from "./types";
 
@@ -87,6 +89,11 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["片岡八郎は", "片岡", ["片岡 かたおか", "八郎 はちろう"]],
     // 小平二 is a given name.
     ["小平二冊の本", "小平", ["小平 こだいら", "二冊 (にさつ)"]],
+    // 三木三 is a given name, and 志保三 a woman's.
+    ["三木三郎は", "三木三郎", ["三木 みき", "木 (もく)", "三郎 (さぶろう)"]],
+    ["志保三十六、", "志保", ["志保 しほ", "三十 (さんじゅう)", "十六 (じゅうろく)"]],
+    // Nobody else was seen with the whole.
+    ["鈴木一は", "鈴木", ["鈴木 すずき", "一 (いち)", "は (は)"]],
     // Proved by the text.
     ["関羽一人が来た。", "関羽", ["関羽 かんう", "一人 (ひとり)"]],
     ["曹操三人が来た。", "曹操", ["曹操 そうそう", "三人 (さんにん)"]],
@@ -158,5 +165,80 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     expect(show((await smartLookupWithOffset(text, 0, wrap(raw[0]), wrap(raw[1])))[0])).toBe(
       expected,
     );
+  });
+});
+
+describe.skipIf(!hasBothDbs)("the page with names", () => {
+  const every = { all: true as const, chars: new Set<string>() };
+  const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
+  const read = async (text: string) => {
+    const html = `<p>${text}</p>`;
+    const surfaces = extractSurfacesFromHtml(html, every);
+    const options = { includeNames: true, includeCounters: true };
+    const found = await resolveFuriganaBatch(surfaces, wrap(raw[0]), wrap(raw[1]), options);
+    const painted = applyFuriganaToHtml(html, new Map(Object.entries(found)), every, {
+      ...defaultReaderFuriganaSettings,
+      sourceDefault: true,
+      showNames: true,
+      showCounters: true,
+      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
+    });
+    const plain = painted.replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "$1[$2]");
+    return plain.replace(/<[^>]*>/g, "");
+  };
+
+  it.each([
+    "田中[たなか]一人[ひとり]が",
+    "佐藤[さとう]三名[さんめい]が",
+    // 井上一, 鈴木一 and 小野一 are persons of the data, and 安井一 is a place.
+    "井上[いのうえ]一郎[いちろう]は",
+    "鈴木[すずき]一行[いっこう]は",
+    "小野[おの]一行[いっこう]は",
+    "安井[やすい]一行[いっこう]は",
+    // 小山 is a word to the page, and 小山三 こさんざ.
+    "小山[こやま]三郎[さぶろう]は",
+    "三木[みき]三郎[さぶろう]は",
+    "丁[ちょう]二郎[じろう]は",
+    // 五郎 is no surname, and 五郎一 begins as it does.
+    "五郎[ごろう]一行[いっこう]は",
+    "朝倉[あさくら]一五〇[ひゃくごじゅう]の",
+    "志保[しほ]三十六[さんじゅうろく]、",
+    // 国二, 兵三, 挙一, 明三 and 正八 are given names in the data.
+    "国[くに]二十二[にじゅうに]の",
+    "兵[へい]三万[さんまん]を",
+    "挙[きょ]一男[いちなん]二女[にじょ]",
+    "明[みょう]三日[みっか]に",
+    "正[せい]八時[はちじ]に",
+    "中央[ちゅうおう]一部[いちぶ]の",
+  ])("ends a name before the numeral of what follows, %s", async (page) => {
+    expect(await read(page.replace(/\[.*?\]/g, ""))).toBe(page);
+  });
+
+  it.each([
+    "鈴木一[すずきはじめ]は",
+    "鈴木一[すずきはじめ]さんは",
+    "井上一[いのうえはじめ]も",
+    "斎藤[さいとう]道三[みちぞう]は",
+    // No 三一 either.
+    "道三[みちぞう]一行[いっこう]は",
+    "角三[かくぞう]は",
+    "甚六[じんろく]三人[さんにん]が",
+    // A surname itself.
+    "金田一[きんだいち]本人[ほんにん]が",
+    "金田一[きんだいち]春子[はるこ]は",
+    // 伝 alone is つて.
+    "伝七[でんしち]郎[ろう]は",
+    "百八[ひゃくはち]の星[ほし]",
+    "不二三[ふじぞう]郎[ろう]が",
+    // 喜久 is no surname, and きくぞう does not begin as よしひさ.
+    "喜久三[きくぞう]平[ひら]が",
+    "徳一[とくいち]君[くん]は",
+    "鈴木一[すずきはじめ]",
+    "鈴木一[すずきはじめ]曰[いわ]く",
+    "鈴木一[すずきはじめ]氏[し]は",
+    // 博士 crosses the edge of 一博, a given name.
+    "鈴木一[すずきはじめ]博士[はかせ]は",
+  ])("leaves a name its own numeral, %s", async (page) => {
+    expect(await read(page.replace(/\[.*?\]/g, ""))).toBe(page);
   });
 });

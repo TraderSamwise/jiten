@@ -3941,21 +3941,11 @@ async function isNameAcrossWords(
   );
 }
 
-/**
- * Whether `name` ends in a numeral that is not its own and hides the surname: 鈴木一, somebody nobody else was seen with,
- * hides 鈴木, and 小平二 hides 小平 in 小平二冊. The given names 保己一 and 久仁一 stay whole.
- */
-async function hidesSurname(
-  name: string,
-  start: number,
-  text: string,
-  extDb: ReaderSqlDb,
-): Promise<boolean> {
+/** Whether `name` is a whole person whom nobody else was seen with, 鈴木一, and who hides the surname, 鈴木. */
+async function hidesSurname(name: string, extDb: ReaderSqlDb): Promise<boolean> {
   if (!/^\p{Script=Han}{2,}[一二三四五六七八九十百千万]$/u.test(name)) return false;
   const [whole] = await lookupExactName(extDb, name);
-  // 金田一 is a surname itself, also in 金田一本人.
-  if (!whole || /surname/.test(whole.nameType ?? "")) return false;
-  if (whole.nameType !== "person" && !countAt(text, start + name.length - 1)) return false;
+  if (whole?.nameType !== "person") return false;
   const [surname] = await lookupExactName(extDb, name.slice(0, -1));
   return (surname?.freq ?? 0) > 0 && /surname/.test(surname.nameType ?? "");
 }
@@ -4012,7 +4002,7 @@ async function autoTapOnce(
           extDb,
           okuriganaStarts,
           async (name, start) =>
-            (await hidesSurname(name, start, text, extDb)) ||
+            (await hidesSurname(name, extDb)) ||
             (await isNameCutOnPage(text.slice(0, start), name, text.slice(start), dictDb, extDb)),
         )
       : Promise.resolve([]),

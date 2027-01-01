@@ -45,6 +45,8 @@ export interface FuriganaEntry {
   isNameSeenOften?: boolean;
   /** A name that can be a given name, 颯太, and not only a surname or a place. */
   isGivenName?: boolean;
+  /** Whether it can be a surname, 井上, whatever else it is: 清水 is a word too. */
+  isSurname?: boolean;
   isCounter?: boolean;
   /** A count that the dictionary has as a word, 六人. It does not give way to 人出 in 六人出て. */
   isCountedWord?: boolean;
