@@ -1518,6 +1518,41 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.close();
   });
 
+  test("is asked for again by the next press, if the dictionary failed as it was rendered", async () => {
+    let isBroken = false;
+    const answer = async () => {
+      if (isBroken) throw new Error("disk I/O error");
+      return [];
+    };
+    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+    const reader = await open(
+      { rawContent, source: "import", totalChars: 0 },
+      { backend: { dictDb } },
+    );
+    await act(async () => reader.repaint());
+    await reader.settle();
+    const { state } = await import("../../reader-webview/src/state");
+    const press = async () => {
+      reader.next();
+      await reader.settle();
+    };
+    const end = state.loadedEndChar;
+    isBroken = true;
+    for (let pressed = 0; pressed < 10; pressed++) await press();
+    expect(state.loadedEndChar).toBe(end);
+    const last = shownText();
+    isBroken = false;
+    await press();
+    expect(state.loadedEndChar).toBeGreaterThan(end);
+    // The page fills up, and the next one can be turned to.
+    expect(shownText().startsWith(last)).toBe(true);
+    await press();
+    expect(shownText().startsWith(last)).toBe(false);
+    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
+    await reader.close();
+  });
+
   describe("lets go of pages that were read long ago", () => {
     /** Turns `count` pages, and gives what each showed. What is let go of goes after the turn. */
     async function read(
