@@ -282,7 +282,7 @@ describe.skipIf(!hasBothDbs)("a name that is a number and a counter", () => {
     ["四宮さんだ。", "四宮 しのみや"],
     ["千代さんだ。", "千代 ちよ"],
     ["十勝へ。", "十勝 とかち"],
-    ["二戸へ。", "二戸 にと"],
+    ["二戸へ。", "二戸 にのへ"],
   ])("%s has the name", async (text, expected) => {
     expect((await rubies(text))[0]).toBe(expected);
   });

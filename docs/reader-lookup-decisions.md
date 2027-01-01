@@ -3997,21 +3997,55 @@ random kanji of the texts 212 change, nearly all of them names of people, and a 
 
 **Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
+### A place that is a rare word or a few people too, 上野 and 西宮
+
+2027-01-01, JTN-294. The rule above leaves out a name that anyone was seen with, and a word of the dictionary wins over every name. So 上野 had こうずけ on the page and on a tap, the old province, 上田 じょうでん, 河内 ハノイ and
+岩国 いわこく, with names and without, and 西宮 had にしみや with names on. 渋谷, 品川, 千葉, 福島, 長野, 秋田 and 目黒 were right. Of the 865 names that a city, a ward or a prefecture proves, 112 were read otherwise
+with names on. What the texts say was looked up for each of the 112.
+
+- **23 places go before the word in their kanji** (`PLACE_OVER_WORD`), on the page, a tap and a drag, with names and without. They are those that the texts hardly ever have as the word, and stations like 三宮, 鶯谷 and
+  水道橋. Some only before certain words (`ONLY_BEFORE`): 上野国 is still こうずけ, 宮城前 きゅうじょう and 春日の候 しゅんじつ, and 大分 and 三重 are the place in 大分に行く, 大分で生まれた and 三重に住む, and not in
+  大分からかわれた, 三重ではない and 三重に行われた. The texts have one such place for 大分 and none for 三重, so these two rest on written sentences.
+- **A city proves its name where at most 16 people were seen with it** (`SELDOM_A_PERSON`), 尼崎, 米子, 福生 and 吹田. A station does not, and neither does 区, as 上地区 is 上 and 地区. 亀岡, 小浜 and 国分, which more people have,
+  and five wards are read by hand.
+- **Before a title it is the person**, if people are clearly called so: 西宮さん にしみや, 国分さん こくぶん, and 亀岡さん かめおか, 21 to 16.
+
+| places alone in Xに行った。 | n     | right, names on | now   | right, names off | now   |
+| --------------------------- | ----- | --------------- | ----- | ---------------- | ----- |
+| cities, wards, prefectures  | 865   | 753             | 815   | 322              | 341   |
+| only stations               | 5,578 | 5,000           | 5,008 | 1,687            | 1,715 |
+
+None was lost. In the texts 299 places change, mostly 河内, 上野, 安土, 上田, 烏丸 and 厚木, and nearly all are better. Worse are 春日 in a month of spring, 大洲観音 おおす, which was たいしゅう, 鞍馬 the gymnasts' horse, 宮城等を周覧,
+and 向日 and 湖西 in Chinese verse. Of 12,000 other lines 13 change, all to the place.
+
+170 sentences that a reader wrote who had not seen the code, 90 with a place, 30 with a person, 30 with a word and 20 with more kanji beside the place: 57 were right on the page with names on and 157 are now, and 43 and 141 on a tap. Of
+the 90 places 86 are right, and none was. Without names it is 39 and 97: a name that is no word is not shown there.
+
+**Accepted:** 武生 as a given name and 米子 as a woman are the cities, and so is a surname without a title, 担当の松阪. 茅野さん is ちの, as 12 and 13 people say. 都城 as a capital of China is みやこのじょう, 宮城の一部 in a book of the war みやぎ,
+ローマの水道橋 すいどうばし, and a field is no more じょうでん or げでん. 三重にある and 三重では without a comma stay
+さんじゅう, and 大分の, 大分は, 大分が and 大分と だいぶ. 三重から通した糸 and 大分ではしゃいだ are the places.
+
+**Left as they are**, as the texts mean the word or the person: 高山, 平野, 川口, 青梅, 国立, 取手, 中原, 南国, 北上, 日向, 上京, 御所, 中間, 出水 and 三次; 古河, as 古河財閥 and most people are ふるかわ; 熊谷, 三田, 竹田, 麻生, 角田, 長田, 柏原, 八代 and 新城; 豊島, which is mostly a person,
+とよしま, and 秦野, as 秦野屋 はたのや is a merchant in 89 of 92.
+
+**Rejected: every uncommon word gives way to a name that many people have.** 洋行, 山上, 正子 and 和人 are the words in the texts.
+
 ### 戦い|で is no そよいで, and 雪|がない no すすがない
 
-2027-01-01, JTN-294. A noun that everybody knows had the reading of a verb that hardly anybody writes, where a particle makes it look like a form of it: 戦ぐ そよぐ, 雪ぐ すすぐ, 愛でる めでる, 侍る はべる, 扱く こく, 料る りょうる, 恋う, 空く すく.
+2027-01-01, JTN-294. A noun that everybody knows had the reading of a verb that hardly anybody writes, where a particle makes it look like a form of it: 戦ぐ そよぐ, 雪ぐ すすぐ, 愛でる めでる, 侍る はべる, 扱ぐ こぐ, 料る りょうる, 恋う, 空く すく.
 
 **Found by trying all of them**: the 930 common nouns that share their kanji with a verb or an adjective, each before 55 particles and endings. 2,625 of these 51,150 pairs had another reading than the noun alone. Most are right,
 急|がない and 帰|って, and what was left was looked up in Tatoeba and the books.
 
-- **Always the noun** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
-  Not in 愛でる and 愛でながら, nor in 草が戦いでいる, 風に戦いで and 枕もとに侍って.
-- **曲, 点 and 骨折 before って only behind この, その, の or an adjective**, この曲って. In 29 places of the books 曲って is まがって.
+- **The noun anywhere** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
+- **曲, 点 and 骨折 before って only behind この, あんな, 好きな, モーツァルトの and 気に入る**, この曲って. In 28 places of the books 曲って is まがって.
+- **The verb stays** behind を, 花を愛で、, 龍を象って作る and 恥を雪がなければ, in 愛でる, 愛でながら and 愛でぬ, in 草が戦いでいる and 風に戦いで, in 枕もとに侍って, and where って goes on as a verb does, 顔が熱ってきた and 曲っている.
 
-Of 192 lines of the texts with one of these 89 places change on the page, all to the noun, and a tap with them. Of 150 sentences that a reader wrote who had not seen the code 130
-were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
+Of 192 lines of the texts with one of these 88 places change on the page. 87 are the noun, and one is not, ゆらめき戦いで、. A tap had the noun in most of them before, and has it in all now. Of 150 sentences that a reader wrote who
+had not seen the code 130 were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
 
-**Still so:** 例がない is ためしがない, as the dictionary has that as one word, and 氷って, 番って and 足って are verbs also where somebody asks what the noun is.
+**Accepted:** 葉が戦いだ and 頬が熱って without more, a rare verb, are the noun now. **Still so:** 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the noun is, and
+so are 雪がなきゃ and 熱がなきゃ.
 
 ### A person without a count is proved by the text, 関羽 and 曹操
 

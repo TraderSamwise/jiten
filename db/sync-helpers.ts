@@ -2,7 +2,7 @@ import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
-import { KNOWN_VERSIONS, noteDeletedLists } from "./built-in-lists";
+import { KNOWN_VERSIONS, noteDeletedLists, ROWS_OF } from "./built-in-lists";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
@@ -182,7 +182,7 @@ const ONLY_HERE = {
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}', '${ROWS_OF}')
     OR key LIKE '${KNOWN_VERSIONS}%'`,
 };
 

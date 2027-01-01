@@ -11,6 +11,7 @@ import {
   computeAutoNameConfidence,
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
+  PROFESSION,
   TITLE_BEHIND_NAME,
   type AutoNameNameCandidate,
   type AutoNameWordCandidate,
@@ -59,7 +60,7 @@ import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import { goesPastNoun } from "./noun-before-particle";
-import { readingsOfPlaces } from "./place-names";
+import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { dependsOnPlace, isNoFormHere } from "./form-in-place";
@@ -1294,9 +1295,12 @@ export async function resolveFuriganaBatch(
       }
     }
 
-    const nameMatches = shouldConsiderNameFuriganaSurface(surface)
-      ? (nameLookupMap.get(surface) ?? [])
-      : [];
+    // Its reading is set where it is painted, with what stands behind it.
+    const isPlaceOverWord = !!bestWordMatch && placeOverWord(surface, "") !== null;
+    const nameMatches =
+      shouldConsiderNameFuriganaSurface(surface) && !isPlaceOverWord
+        ? (nameLookupMap.get(surface) ?? [])
+        : [];
     const bestNameMatch = pickBestNameMatch(surface, nameMatches);
     const bestNameScore = bestNameMatch ? scoreFuriganaNameMatch(surface, bestNameMatch) : null;
     const nameConfidence =
@@ -1354,6 +1358,12 @@ export async function resolveFuriganaBatch(
         if (!beginsWithVagueNumber(surface)) entry.asCount = countOfName.kanaForm;
         const sightings = nameMatches.map(({ freq }) => freq ?? 0);
         if (!nameMayOverrideCount(Math.max(...sightings))) entry.isRatherCount = true;
+      }
+      if (bestNameMatch.isPlace) {
+        const people = nameMatches.map((match) => ({ ...match, isPlace: false }));
+        const person = pickBestNameMatch(surface, people);
+        if (isOtherwiseAPerson(person?.freq ?? 0, bestNameMatch.freq ?? 0))
+          entry.asPerson = person?.kanaForm;
       }
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
@@ -2027,6 +2037,8 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            placeOverWord(surface, textBehind) ??
+            (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2326,7 +2338,6 @@ const END_OF_NAME =
 const BEHIND_GIVEN_NAME = /^(?:ったら|って(?![るたてき来行]|な[いか]|い[るたてま]))/;
 const PLACE = /^(?:.{2,}(?=[市区町村県駅川山]$)|.(?=[市区駅]$))/u;
 
-const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
 /** 様 as a title, and not in 何本様々 and 二品さまざま. Guests are counted with it too: 三社様 and 四軒様 are no people, as 七世様 is. */
 const PERSON_WITH_SAMA = /^[^名組社人軒校店席室件](?:様(?![々子式相態変])|さま(?![ざよた]))/;
 
