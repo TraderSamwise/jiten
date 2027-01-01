@@ -305,29 +305,38 @@ const ENDS_IN_STEM = /[いきぎしじちひびみりえけげせぜてでねへ
 /** しょうゆ and らっきょう, and not 海水に. */
 const MAY_BE_NOUN_IN_KANA = /[ぁ-ゖ](?<![をにでともはがへて])$/;
 
-/**
- * How a rare word that gives way to a form of a common one, `givesWayToForm`, is read where it is meant after all, or null.
- * `rare` is its reading over the kanji: a suffix is meant right behind a noun, 山|越え, 予約|済み and 30％|超え.
- */
+/** Rare words that give way to a form of a common one, `givesWayToForm`, and where each is meant after all. */
+const RARE_WORDS: ReadonlyMap<string, (before: string, behind: string) => boolean> = new Map([
+  // 出ずる, いずる, has no でる in it.
+  ["出ず", (_: string, behind: string) => /^[るれ]/.test(behind)],
+  // 弾き返す and そろばんを弾き are はじく, and 何度も弾きかえた is not.
+  [
+    "弾き",
+    (before: string, behind: string) =>
+      /^(?:[落返飛取]|かえ[さしすせそ]|とば)/.test(behind) || /(?:そろばん|算盤)を$/.test(before),
+  ],
+  // まぬがれ難し is がたし behind a verb. 難し in 難しすぎる is not.
+  [
+    "難し",
+    (before: string, behind: string) =>
+      ENDS_IN_STEM.test(before) && !/^[すいくさかそげみめけ過]/.test(behind),
+  ],
+]);
+
+export const mayBeRareWord = (word: string) => RARE_WORDS.has(word);
+
+/** How such a word is read where it is meant after all, or null. A suffix is right behind a noun: 山|越え and 30％|超え. */
 export function readingOfRareWordHere(
   word: string,
   rare: string,
   before: string,
   behind: string,
 ): string | null {
-  // 出ずる, いずる, has no でる in it.
-  if (word === "出ず") return /^[るれ]/.test(behind) ? rare : null;
-  // 弾き返す and そろばんを弾き are はじく.
-  if (word === "弾き")
-    return /^(?:[落返飛取]|かえ|とば)/.test(behind) || /(?:そろばん|算盤)を$/.test(before)
-      ? rare
-      : null;
-  // まぬがれ難し is がたし behind a verb. 難し in 難しすぎる is not.
-  if (word === "難し")
-    return ENDS_IN_STEM.test(before) && !/^[すいくさかそげみ過]/.test(behind) ? "がた" : null;
-  const isBehindNoun =
-    ENDS_IN_NOUN.test(before) || (word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before));
-  return isBehindNoun ? rare : null;
+  const isHere = RARE_WORDS.get(word);
+  if (isHere) return isHere(before, behind) ? (word === "難し" ? "がた" : rare) : null;
+  // しょうゆ漬け, but not よく漬け、.
+  const isBehindKana = word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before) && !/^、/.test(behind);
+  return ENDS_IN_NOUN.test(before) || isBehindKana ? rare : null;
 }
 
 /** Nothing but particles, a plural, or の and a word all in kanji. */

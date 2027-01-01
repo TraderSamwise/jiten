@@ -1104,6 +1104,32 @@ one changed, 目をつむって, which had めをつぶ. Of the 2,000 most frequ
 others behind a noun in kana, いちご尽くし and へい伝い, 湾を出ず でず (2), and 弾ける ひける for what bursts, 花火, バブル and 笑顔 (1). Where the furigana is hidden a saved word
 that gave way, 正しく まさしく or 越え ごえ, is still marked on the common one.
 
+### 方 is ほう where a side is meant
+
+方 alone had かた over it everywhere, and it was the word most often wrong in Tatoeba, in 397 places (JTN-294). Nothing in the dictionary tells ほう from かた: both are N5
+and own the kanji. What stands around it does, and it takes both sides (`hou-or-kata.ts`), counted on the 778 places where the index of Tatoeba has one of them:
+
+| in front                           | behind         | ほう | かた |
+| ---------------------------------- | -------------- | ---: | ---: |
+| の                                 | が, に, へ, を |  285 |   10 |
+| た, ない, the plain form of a verb | が             |  236 |    2 |
+| the stem of a verb, 弾き方         | anything       |    2 |   68 |
+| という, たい                       | anything       |    2 |   15 |
+
+- **Behind の it is ほう, but not behind a person**, 担当の方, 近眼の方, nor before what is said of one, 方がお見えになる. 女の方が男より is ほう.
+- **Behind a verb or an adjective it is ほう before が, に and へ** and where somebody looks or goes there, 音の来る方を見た. In い the verbs are named, 笑い方, and the adjectives
+  said of people, いい方です.
+- **その方 and この方** are listed with both readings, そのかた first. They are そのほう before が, へ, から and より. あの方 is always a person.
+
+Of the 778 places 385 were won and 20 lost. By reading, most of the 20 are ほう and the index is wrong, 審判の方を睨む. On 200 places of the books that had not been seen before, the rule was right in
+184, 79 of 80 behind の and 105 of 120 elsewhere. All 200 had かた before, and most are ほう. What it missed there and could be told was added since. On the pages of Tatoeba and the
+books 795 and 2,161 places are ほう now, and 533 and 1,218 stay かた. In 1,000 lines without 方 nothing changed.
+
+**Accepted, by name:** it stays かた behind a plain verb before は, で and です, where either can be meant, 死ぬ方は and 役に立つ方です, and in 若い方 where a person is as likely.
+彼は彼女の方に歩み寄った is ほう now.
+
+Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -1204,7 +1230,7 @@ Taps alone, where the furigana had the new reading before:
 - One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24) and 面 おもて (46). 元 also lost 2 for another
   entry that is read もと.
 
-**Not mended.** 方 stays かた: ほう is meant in 414 places and かた in 192, but both are N5 and own the kanji.
+方 was not mended here, see "方 is ほう where a side is meant".
 No more tells 札 さつ, 度 ど, 値 ね and 側 がわ from ふだ, たび, あたい and そば. After a number 時, 年, 人 and 日 are じ, ねん, にん and にち, which counters shown mend and a
 lone kanji cannot. 的 has てき over it, also for まと. 骸, 蛤 and 肆 have から, かえる and し over them.
 

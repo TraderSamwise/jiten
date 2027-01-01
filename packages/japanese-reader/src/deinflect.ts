@@ -449,6 +449,9 @@ const RULES: DeinflectRule[] = [
   { from: "くて", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "te-form" },
   { from: "く", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "adverbial" },
   { from: "ければ", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "conditional" },
+  { from: "けりゃ", to: "い", typeIn: RAW, typeOut: ADJ, reason: "conditional" },
+  // 難しめ, "on the difficult side". 高め and 長め are listed.
+  { from: "しめ", to: "しい", typeIn: RAW, typeOut: ADJ, reason: "tendency" },
   { from: "かろう", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "volitional" },
   { from: "さ", to: "い", typeIn: ADJ, typeOut: ADJ, reason: "nominalization" },
   // 恥ずかしそう "looks embarrassed". Shares its ending with the godan
