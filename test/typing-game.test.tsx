@@ -432,6 +432,7 @@ describe("the reading of another word with the same spelling", () => {
     expect(await events(bench)).toEqual([`${first}:1`]);
     await back(0);
     expect(await events(bench)).toEqual([]);
+    await type(""); // has the answer of before
     for (const id of [first, second]) await type(reading(id));
     expect(await events(bench)).toEqual([`${first}:1`, `${second}:1`]);
   });
