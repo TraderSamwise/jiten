@@ -1116,26 +1116,28 @@ and own the kanji. What stands around it does, and it takes both sides (`hou-or-
 | the stem of a verb, 弾き方         | anything       |    2 |   68 |
 | という, たい                       | anything       |    2 |   15 |
 
-- **Behind の it is ほう, but not behind a person**, 担当の方, カナダの方ですか, 五人の方, お急ぎの方, nor before what is said of one, 方がお見えになる. A direction or a comparison makes it
-  ほう there too, 先生の方を見た, 日本の方が大きい. こちらの方は is a person, こちらの方が安い is not.
-- **Behind a verb or an adjective it is ほう before が, に and へ**, and where somebody looks or goes there, 音の来る方を見た. Not where somebody does something, 方が教えてくれた, 方に手紙を書く,
-  nor behind what is said politely, 障害のある方が. In い the verbs are named, 笑い方, and the adjectives said of people, いい方です.
-- **その方 and この方** are listed with both readings, そのかた first. They are そのほう before が, へ, から and より, and not in その方が亡くなった. あの方 is always a person.
+- **Behind の it is ほう, but not behind a person the rule names**, 担当の方, カナダの方ですか, 初心者の方, お忘れの方, nor before what is said of one, 方がお見えになる. A direction or a comparison
+  makes it ほう there too, 先生の方を見た, 日本の方が大きい, and nothing does behind 多くの and すべての. こちらの方は is a person, こちらの方が安い is not.
+- **Behind a verb it is ほう before が, に and へ**, and where somebody looks or goes there, 音の来る方を見た. Not where somebody does something, 方が教えてくれた, 方に手紙を書く, nor behind what is
+  said politely, 障害のある方に. 方が多い alone is no comparison, 悩んでいる方が多い, nor is a heading a direction, もっと知りたい方へ.
+- **Behind an adjective** it is ほう before が and へ, or where it measures, 値段の高い方です. 詳しい方に and 楽しい方です are persons. In い the verbs are named, 笑い方.
+- **その方 and この方** are listed with both readings, そのかた first. They are そのほう before が, へ, から and より, and not in その方が亡くなった. あの方 is always a person, and そういう方 and
+  あなたのような方 are but for そういう方がいい.
 - **A tap has 15 characters in front**, so the page looks no further back.
 
-Of the 778 places 384 were won and 16 lost. By reading, most of the 16 are ほう and the index is wrong, 審判の方を睨む. On 200 places of the books that had not been seen before, the rule was right in
-184, 79 of 80 behind の and 105 of 120 elsewhere. All 200 had かた before, and most are ほう. On the pages of Tatoeba and the books 739 and 2,170 places are ほう now, and 592 and 1,208 stay かた.
-Read one by one, 4 of the 739 are wrong. In 1,000 lines without 方 nothing changed.
-A reader who did not know the answers then judged 100 places of modern books no rule was made on: of 70 that changed 68 are right, one can be either and one was a person; of 30 that stay かた 7 are
-ほう, 殺した方は.
+Of the 778 places 383 were won and 16 lost. By reading, most of the 16 are ほう and the index is wrong, 審判の方を睨む. On the pages of Tatoeba and the books 736 and 2,137 places are ほう now, and 593 and 1,240 stay かた.
+Read one by one, 4 of those in Tatoeba are wrong. In 1,000 lines without 方 nothing changed but the １ of one, which depends on how the run is split.
 
-**What a first rule got wrong:** it took ほう behind every の but a few named persons, and 65 more of the changed places in Tatoeba were persons, カナダの方ですか, 多くの方が. The counts on the 778 places did
-not show it, since the index marks few of those. Read what changes, not only what is indexed.
+Two readers who did not know the answers judged it as well. Of 70 changed places in modern books no rule was made on, 68 were right and one was a person. Of 200 sentences written for it, 60 of them
+notices, web pages and mails, 193 were right, where かた alone is right in 94.
 
-**Accepted, by name:** it stays かた behind a plain verb before は, で and です, where either can be meant, 死ぬ方は and 役に立つ方です, and in 若い方 where a person is as likely.
-最初の方でした and 私を遣わされた方が, persons, are ほう, and 整った方で, "rather", is かた. 彼は彼女の方に歩み寄った is ほう now.
+**What the first rules got wrong:** they took ほう behind every の but a few named persons, and read 16 of the 45 かた in those notices as ほう. The 778 places did not show it, since the index marks few
+of them, and neither Tatoeba nor the books have such text. Count on the kind of text a rule can break, not only on the kind it mends.
 
-Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. しけりゃ and しめ are undone behind few words only: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
+**Accepted, by name:** it stays かた behind a plain verb before は, で and です, where either can be meant, 死ぬ方は and 役に立つ方です, and in 若い方です, 整った方で and 大勢の方が楽しい.
+最初の方でした, 私を遣わされた方が and こちらの方が、今度来る三浦先生です, persons, are ほう. 彼は彼女の方に歩み寄った is ほう now.
+
+Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
 
 ### A lone kanji is the word it is the usual spelling of
 
