@@ -114,6 +114,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const noted = () => h.notes!.prepare("SELECT name FROM database_size_limits").pluck().all();
+
 const access = (user: string) =>
   app.request("/api/turso-token", {
     method: "POST",
@@ -241,8 +243,8 @@ describe("the size limit of a database", () => {
     asked.length = 0;
     expect((await (await restart())("ann")).status).toBe(200);
     expect(told()).toHaveLength(1);
-    const noted = h.notes!.prepare("SELECT size_limit FROM database_size_limits").pluck().all();
-    expect(noted).toEqual([LIMIT]);
+    const limits = h.notes!.prepare("SELECT size_limit FROM database_size_limits").pluck().all();
+    expect(limits).toEqual([LIMIT]);
   });
 
   it("does not stand in the way of a token if the host refuses it, and is tried again", async () => {
@@ -288,7 +290,7 @@ describe("the size limit of a database", () => {
     await access("ann");
     const { deleteDatabase } = await import("./lib/user-database");
     await deleteDatabase("ann");
-    expect(h.notes!.prepare("SELECT * FROM database_size_limits").all()).toEqual([]);
+    expect(noted()).toEqual([]);
   });
 });
 
@@ -361,6 +363,38 @@ describe("what the sign-in service says", () => {
     trouble = null;
     expect(await deleted()).toBe(200);
     expect(databases.size).toBe(0);
+  });
+
+  it.each(["refuses", "hangs"] as const)(
+    "wants to hear it again if the notes' database %s, and leaves no note then",
+    async (how) => {
+      await created();
+      const [name] = databases.keys();
+      h.users.delete("ann");
+      h.notesTrouble = how;
+      expect(await deleted()).toBe(503);
+      expect(log.join()).toContain(`Could not forget the size limit of ${name}`);
+      h.notesTrouble = null;
+      expect(noted()).toEqual([name]);
+      expect(await deleted()).toBe(200);
+      expect([databases.size, noted()]).toEqual([0, []]);
+    },
+  );
+
+  it("leaves no note of an account that goes while its database is made", async () => {
+    await access("ben");
+    const [ben] = databases.keys();
+    let lookUps = 0;
+    h.onLookUp = () => {
+      if (++lookUps !== 2) return;
+      h.users.delete("ann");
+      h.notesTrouble = "refuses";
+    };
+    expect(await created()).toBe(503);
+    h.notesTrouble = null;
+    // Clerk says it again, and no longer knows the user.
+    expect(await created()).toBe(200);
+    expect([[...databases.keys()], noted()]).toEqual([[ben], [ben]]);
   });
 
   it("wants to hear it again if the host is out of reach", async () => {
