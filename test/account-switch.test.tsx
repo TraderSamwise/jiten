@@ -1061,6 +1061,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(3_000);
     const isToBeDeleted = first.startsWith("Delete");
     if (isToBeDeleted) fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+    await pass(1_000);
     const buttons = [first, second].map((name) => screen.getByRole("button", { name }));
     // In one go, so that the second tap comes before the dialog has gone.
     act(() => buttons.forEach((button) => button.click()));
@@ -3890,6 +3891,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await pass(3_000);
       expect([h.questions, h.choice.visible]).toEqual([[], true]);
       fireEvent.click(screen.getByRole("button", { name: "Use Cloud Data" }));
+      await pass(1_000);
       fireEvent.click(screen.getByRole("button", { name: "Delete and Use Cloud Data" }));
       await pass(60_000);
       expect(await getDataOwner(h.device)).toBe("new-ben");

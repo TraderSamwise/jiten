@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { BackHandler, Platform, View } from "react-native";
 import { AccountPage } from "@/components/AccountPage";
 import { Button } from "@/components/ui/button";
 import type { FirstSyncAnswer } from "@/db/sync-provider";
@@ -10,9 +10,28 @@ interface FirstSyncQuestionProps {
   error: string | null;
 }
 
+/** The button that deletes lies about where the finger was for the one that leads to it. */
+const NO_SECOND_TAP_MS = 700;
+
 /** A new account's cloud is empty, so one wrong tap could take all there is: it asks twice. */
 export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
   const [isDeleting, setIsDeleting] = useState(false);
+  const [canDelete, setCanDelete] = useState(false);
+  useEffect(() => {
+    if (!isDeleting) return;
+    const timer = setTimeout(() => setCanDelete(true), NO_SECOND_TAP_MS);
+    const back = () => {
+      setIsDeleting(false);
+      return true;
+    };
+    const button =
+      Platform.OS === "android" ? BackHandler.addEventListener("hardwareBackPress", back) : null;
+    return () => {
+      clearTimeout(timer);
+      setCanDelete(false);
+      button?.remove();
+    };
+  }, [isDeleting]);
   // A second tap can come before the question has gone, and undo what the first one chose.
   const isAnswered = useRef(false);
   const answer = (choice: FirstSyncAnswer) => () => {
@@ -38,6 +57,7 @@ export function FirstSyncQuestion({ onChoice, error }: FirstSyncQuestionProps) {
             className="mt-4"
             label="Delete and Use Cloud Data"
             variant="destructive"
+            disabled={!canDelete}
             onPress={answer("use-cloud")}
           />
         </View>

@@ -454,8 +454,11 @@ export function SyncProvider({
         if (!mountedRef.current) return;
         captureException(err, { tags: { type: "account_switch" } });
         const reason = err instanceof Error ? err.message : String(err);
+        const noAnswer = "there was no answer. Check your connection.";
         setSwitchError(
-          proceed ? `The data could not be cleared: ${reason}` : `Could not sign out: ${reason}`,
+          proceed
+            ? `The data could not be cleared: ${reason}`
+            : `Could not sign out: ${isNetworkError(err) ? noAnswer : reason}`,
         );
         setAccountChecks((n) => n + 1);
       }
@@ -483,6 +486,14 @@ export function SyncProvider({
         if (!mountedRef.current) return;
         if (!isNetworkError((err as Error).cause))
           captureException(err, { tags: { type: "first_sync_choice" } });
+        // What failed came after the answer was carried out, so it must not be asked again.
+        if ((await getDataOwner(userDb).catch(() => null)) === userId) {
+          if (!mountedRef.current) return;
+          setSettledDb(userDb);
+          setAnswering(null);
+          return;
+        }
+        if (!mountedRef.current) return;
         const reason = err instanceof Error ? err.message : String(err);
         setSwitchError(`That did not work: ${reason}`);
         setNeedsFirstSyncChoice(true);
