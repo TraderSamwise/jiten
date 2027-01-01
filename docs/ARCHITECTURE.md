@@ -1200,10 +1200,10 @@ So a push with such rows has the cloud note which of them it takes (`leaveReceip
 - **Why the cloud has to say it.** If it has something newer than what was sent, that can be from a device that had seen it, or the push never arrived and the other device knows nothing of it. In the second case the size has to be sent again. The rows look the same in both.
 - **Noted before the rows are written**, as two devices can give a version the same date. Only what is newer than what the cloud has is taken.
 - **What was noted stays**, as it stays true, when another upload comes: the next batch, one from a second tab or from a phone with the same mark, or an earlier one that arrives late. Each sync downloads the notes, so the cloud keeps the last 30. What is not among them is sent again, as without them.
-- **A size goes back to the version that arrived.** Each try dates the book 1 ms later. If the first one arrived and the next did not, the book here would be ahead of the cloud, and a size that another device chose then could have the very same date and never come. So the date is set back (`DATED_FOR_SIZE_KEY`), unless a page was read in between.
+- **A book that was dated since** the version that arrived is dated 1 ms later once more. Each try for a new size dates the book, and a download that comes meanwhile does too, but leaves the size alone. So the book here can have the very date of a row in the cloud with a size that another device chose, and a compare, which goes by the date, would never find it. Dated anew it is found, and takes the size that the cloud has. A page that was read stays.
 - **Two phones with the same mark**, as one was set up from the backup of the other, read each other's notes. So that of a list has a number made from what it says (`readContents()`), and counts only if the version with that date says the same here. That of a size has the time at which it was chosen.
 - **No other device is woken.** The note comes before the changes are counted, so it raises no version.
-- **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived; the one after it knows better.
+- **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived. The one after it knows better, and a size that another device chose meanwhile stays.
 
 #### A cloud that was lost
 

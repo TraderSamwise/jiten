@@ -291,6 +291,64 @@ describe("a letter size", () => {
     await expectAll({ place: 0, size: 25 }, phone, tablet);
   });
 
+  it("gives way though the later one came in a sync that was then cut off", async () => {
+    let arrive = () => {};
+    const turso = connect(server);
+    const slow = Object.assign(Object.create(turso), {
+      migrate: async (...sent: Parameters<Client["migrate"]>) => {
+        arrive = () => void turso.migrate(...sent);
+        throw new TypeError("Network request timed out");
+      },
+    });
+    await choose(tablet, 24);
+    expect(await syncOn(tablet, slow)).toMatchObject({ ok: false });
+    // So that the next one compares.
+    await addNote(phone);
+    await syncAll(phone);
+    let [hasArrived, hasPulled] = [false, false];
+    const cut = Object.assign(Object.create(turso), {
+      execute: async (statement: Parameters<Client["execute"]>[0]) => {
+        if (hasPulled) throw new TypeError("Network request failed");
+        const result = await turso.execute(statement);
+        const sql = JSON.stringify(statement);
+        if (/:taken/.test(sql) && !hasArrived) {
+          // Too late for this sync, which has just asked what had arrived.
+          hasArrived = true;
+          arrive();
+          await syncAll(phone);
+          await choose(phone, 25);
+          await syncAll(phone);
+        }
+        hasPulled = /title.* FROM books WHERE id IN/.test(sql);
+        return result;
+      },
+    });
+    expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
+    expect(hasPulled).toBe(true);
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: 0, size: 25 }, phone, tablet);
+  });
+
+  it("gives way though a page was read just when the book was being dated for it", async () => {
+    await choose(tablet, 24);
+    const { runAsync } = tablet;
+    let hasRead = false;
+    const reading = vi.spyOn(tablet, "runAsync").mockImplementation(async (sql, params) => {
+      if (/^UPDATE books SET updated_at/.test(sql) && !hasRead) {
+        hasRead = true;
+        await readTo(tablet, 5);
+      }
+      return runAsync.call(tablet, sql, params);
+    });
+    await arrivesLate();
+    reading.mockRestore();
+    expect(hasRead).toBe(true);
+    await syncAll(phone);
+    await choose(phone, 25);
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 5, size: 25 }, phone, tablet);
+  });
+
   it("is sent if it was chosen after such an upload", async () => {
     await choose(tablet, 26);
     expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
