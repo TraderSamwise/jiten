@@ -190,23 +190,20 @@ interface DatabaseUsage {
   database?: Partial<Record<"usage" | "total", { rows_read?: number }>>;
 }
 
-/** Whether more was read of it this month than one account may. False if the host does not say so in time. */
-async function isUsedUp(name: string): Promise<boolean> {
+/** How many rows of it were read this month. Null if there is no such database, or the host does not say so in time. */
+async function rowsReadOf(name: string): Promise<number | null> {
   try {
-    const response = await withLimit(askHost("GET", `/${name}/usage`, [404]), USAGE_TIMEOUT_MS);
-    if (response.status === 404) return false;
-    const { database } = (await response.json()) as DatabaseUsage;
-    const read = (database?.usage ?? database?.total)?.rows_read;
-    if (typeof read !== "number") {
-      await warnLead("rows-read-unknown", "The host's answer does not say how many rows were read");
-      return false;
-    }
-    if (read <= rowsReadLimit()) return false;
-    console.warn(`[user-database] ${read} rows of ${name} were read this month`);
-    return true;
+    const answer = askHost("GET", `/${name}/usage`, [404]).then((response) =>
+      response.ok ? (response.json() as Promise<DatabaseUsage>) : null,
+    );
+    const usage = await withLimit(answer, USAGE_TIMEOUT_MS);
+    if (!usage) return null;
+    const read = (usage.database?.usage ?? usage.database?.total)?.rows_read;
+    if (typeof read !== "number") throw new Error("The answer has no such number");
+    return read;
   } catch (err) {
     console.error(`[user-database] Could not read how much ${name} was used:`, err);
-    return false;
+    return null;
   }
 }
 
@@ -218,14 +215,18 @@ export async function accessTo(
   const name = nameOf(userId);
   const path = `/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
   const noted = isLimited(name);
-  const usedUp = isUsedUp(name);
+  const rowsRead = rowsReadOf(name);
   let response = await askHost("POST", path, [404]);
   if (response.status === 404) {
     if (mustExist) throw new ApiError(404, "There is no database yet.", NO_DATABASE_CODE);
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {
-    if (await usedUp) {
+    const read = await rowsRead;
+    if (read === null) {
+      await warnLead("rows-read-unknown", "The host does not say how many rows were read");
+    } else if (read > rowsReadLimit()) {
+      console.warn(`[user-database] ${read} rows of ${name} were read this month`);
       await warnLead("rows-read", "An account has read as many rows as it may this month");
       throw unavailable();
     }

@@ -366,30 +366,37 @@ describe("the rows that were read of a database this month", () => {
     expect((await access("ann")).status).toBe(503);
   });
 
-  it("stand in nobody's way if the host does not say them, or not in time", async () => {
-    trouble = { request: /^GET .*\/usage$/, status: 500 };
-    expect((await access("ann")).status).toBe(200);
-    trouble = null;
-    rowsRead = 1e9;
-    usageTrouble = new Promise(() => {});
-    const from = Date.now();
-    expect((await access("ann")).status).toBe(200);
-    expect(Date.now() - from).toBeLessThan(2_500);
-  });
-
-  it("are found where the host's documentation has them, and we hear of it if they are in neither place", async () => {
-    rowsRead = 1e9;
+  it("are found where the host's documentation has them too", async () => {
+    rowsRead = 50_000_001;
     usageField = "total";
     expect((await access("ann")).status).toBe(503);
-    events.length = 0;
-    usageField = "other";
-    expect((await access("ann")).status).toBe(200);
+  });
+
+  it.each([
+    ["fails", () => (trouble = { request: /usage$/, status: 500 })],
+    ["knows no such question", () => (trouble = { request: /usage$/, status: 404 })],
+    ["answers something else", () => (usageField = "other")],
+    ["takes too long", () => (usageTrouble = new Promise(() => {}))],
+  ])("stand in nobody's way if the host %s, and we hear of it once", async (_, begin) => {
+    vi.resetModules();
+    const { app: another } = await import("./app");
+    rowsRead = 1e9;
+    begin();
+    const from = Date.now();
+    const headers = { Authorization: "Bearer ann" };
+    for (let time = 0; time < 2; time++) {
+      const answer = await another.request("/api/turso-token", { method: "POST", headers });
+      expect(answer.status).toBe(200);
+    }
+    expect(Date.now() - from).toBeLessThan(4_500);
     expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/does not say/)]);
+    expect(JSON.stringify(events)).not.toMatch(/ann|user-/);
   });
 
   it("do not count for an account that has none yet", async () => {
     rowsRead = 1e9;
     expect((await access("ben")).status).toBe(200);
+    expect(events).toEqual([]);
   });
 });
 
