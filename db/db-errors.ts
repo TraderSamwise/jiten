@@ -22,11 +22,24 @@ export function isStorageFullError(err: unknown): boolean {
 }
 
 /** Says nothing of the data here, as a hard sync may be about to clear it, or have done so. */
-export const SERVER_FULL_MESSAGE = "The sync server is full.";
+const SERVER_FULL_MESSAGE =
+  "Your space in the cloud is full, so nothing new can be stored there. Please write to us: the address is on the support page.";
 
 /** SQLite words it as it does for a full device, and then the user would clear the wrong one. */
 export const isServerFullError = (err: unknown) =>
-  isStorageFullError(err) && err instanceof Error && err.name.startsWith("Libsql");
+  err instanceof Error &&
+  err.name.startsWith("Libsql") &&
+  (isStorageFullError(err) || (err as { code?: unknown }).code === "SQLITE_FULL");
+
+const SERVER_BLOCKED_MESSAGE =
+  "The cloud accepts no changes at the moment. If this lasts, please write to us: the address is on the support page.";
+
+/** What the user is told if the cloud takes nothing new from them, or null for any other error. */
+export function serverRefusalMessage(err: unknown): string | null {
+  if (isServerFullError(err)) return SERVER_FULL_MESSAGE;
+  // The host's word for a database that it has closed for writing.
+  return (err as { code?: unknown } | null)?.code === "BLOCKED" ? SERVER_BLOCKED_MESSAGE : null;
+}
 
 /** SQLite met a page that makes no sense. Also as the cause of Drizzle's error around it. */
 export function isDamageError(err: unknown): boolean {

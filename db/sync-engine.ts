@@ -4,7 +4,7 @@ import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
-import { isServerFullError, SERVER_FULL_MESSAGE } from "./db-errors";
+import { serverRefusalMessage } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare, type Difference } from "./sync-compare";
@@ -879,13 +879,12 @@ export async function sync(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
-    const isServerFull = isServerFullError(err);
-    const errorMsg = isServerFull ? SERVER_FULL_MESSAGE : reason;
+    const refusal = serverRefusalMessage(err);
     // It can still be read from, and the texts of new books come after the push that failed.
-    if (isServerFull) await pullLargeColumns(localDb, turso).catch(() => {});
+    if (refusal) await pullLargeColumns(localDb, turso).catch(() => {});
     if (!isNetworkError(err)) {
       captureException(err, { tags: { type: "sync" } });
     }
-    return { ok: false, error: errorMsg, pulled: 0, pushed: 0 };
+    return { ok: false, error: refusal ?? reason, pulled: 0, pushed: 0 };
   }
 }
