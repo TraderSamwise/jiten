@@ -279,6 +279,14 @@ export function textWalker(root: Node): TreeWalker {
   return walkerSkipping(root, NOT_TEXT);
 }
 
+/** How many characters of a part the reader sees. */
+export function shownLength(part: Node): number {
+  const walker = textWalker(part);
+  let length = 0;
+  while (walker.nextNode()) length += walker.currentNode.textContent!.length;
+  return length;
+}
+
 /**
  * The characters a place in the book counts. `<rp>` is among them, because
  * every place saved so far counted it.
@@ -333,6 +341,16 @@ export function placeToChar(place: number): { node: Node; offset: number } | nul
 
 function charBefore(end: { node: Node; offset: number } | null) {
   return end && { node: end.node, offset: end.offset - 1 };
+}
+
+/** The place of a character that is known by where it is in the text that shows. */
+export function placeOfChar(absOffset: number): number {
+  const at = absoluteToChar(absOffset);
+  const walker = placeWalker();
+  let place = state.sliceCharOffset;
+  while (at && walker.nextNode() && walker.currentNode !== at.node)
+    place += walker.currentNode.textContent!.length;
+  return place + (at?.offset ?? 0);
 }
 
 /** How many characters the page holds, counted as a place counts them. */

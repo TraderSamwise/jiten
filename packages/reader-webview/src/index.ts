@@ -3,6 +3,7 @@ import { isJapanese } from "./japanese";
 import { guessWordLength, guessWordStart } from "./japanese";
 import {
   nodeOffsetToAbsolute,
+  placeOfChar,
   getTextFromPosition,
   getTextBeforePosition,
   isOnVisiblePage,
@@ -13,7 +14,6 @@ import {
   holdPlace,
   layOutOnNextFrame,
   setupContent,
-  setLoadedEnd,
   updateSizing,
   nextPage,
   prevPage,
@@ -145,7 +145,7 @@ declare const window: Window & {
         text: text,
         tapOffset: tapOffset,
         // Where in the book the character is.
-        place: state.lastTapCharOffset,
+        place: placeOfChar(state.lastTapCharOffset - state.sliceCharOffset),
         run: run ? run.run : null,
         runOffset: run ? run.offset : null,
         x: e.clientX,
@@ -161,6 +161,7 @@ declare const window: Window & {
   state.sliceId = window.__READER_CONFIG__.sliceId;
   state.sliceCharOffset = window.__READER_CONFIG__.sliceCharOffset || 0;
   state.totalChars = window.__READER_CONFIG__.totalChars || 0;
+  state.loadedEndChar = window.__READER_CONFIG__.loadedEndChar || 0;
   state.pageAnimations = window.__READER_CONFIG__.pageAnimations !== false;
   const targetLocalChar = window.__READER_CONFIG__.targetLocalChar || 0;
 
@@ -170,7 +171,6 @@ declare const window: Window & {
 
   // Initial setup
   setupContent();
-  setLoadedEnd(window.__READER_CONFIG__.loadedEndChar);
   updateSizing();
   layOutOnNextFrame();
 
