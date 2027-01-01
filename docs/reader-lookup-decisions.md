@@ -5359,6 +5359,16 @@ remainder that asks which of them are saved. The reader holds the analysis
 against the HTML it was taken from, so a toggle repaints without re-reading.
 A test counts the queries: zero after the first pass.
 
+**Text that arrives is read alone** (JTN-328). A page grows by a piece every few turns, and each time all of it was
+read again. `analysePage` keeps what was read by stretch of text and asks the dictionary only about the others. It does
+not go piece by piece, though four samples gave the same marks that way: equal stretches are judged together over the
+page, by the readings shown over them, by what stands in front of them, and a greeting by what is behind it. So each is
+kept with those three (`settingOf`), and read again where one of them has changed. A word across the seam of two pieces
+needs no rule, as its stretch is a new one once both are there.
+
+Over all of 吾輩は猫である, as a download and as a text file, 112 pages were compared with a fresh reading: 5,592 marks,
+all at the same places and for the same entries. Only the list of reasons names an entry fewer times in 13 of them.
+
 That left the part the user was actually looking at. The button could not
 change until the write had landed — a MAX(position), two INSERTs, and on the
 way out two UPDATEs and a SELECT — so the stores now move first and an undo
