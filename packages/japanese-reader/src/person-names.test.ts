@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
+import { resolveFuriganaBatch } from "./furigana";
 import { autoLookupInText, autoLookupWithOffset, autoSelectionLookup } from "./lookup";
 import { isReadOn, shownText, textAround } from "./person-names";
 import type { LookupResult } from "./types";
@@ -117,5 +118,26 @@ describe.skipIf(!hasBothDbs)("a person of whom a text speaks", () => {
       autoSelectionLookup("関羽", wrap(dict!), wrap(ext!), { ...around, ...options });
     expect(show((await drag({ textNear }))[0])).toBe("関羽 かんう");
     expect(show((await drag({}))[0])).toBe("関 (かん)");
+  });
+
+  it.each([
+    // A surname, a given name and a woman's name are in the data too, and come first there.
+    ["関羽", "かんう"],
+    ["智深", "ちしん"],
+    ["武王", "ぶおう"],
+    ["晏子", "あんし"],
+    // No more than a given name beside a woman's.
+    ["静葉", "しずは"],
+    // A place, and a name that people of today have.
+    ["清洲", "きよす"],
+    ["秀実", "ひでみ"],
+  ])("the page reads %s as %s", async (name, reading) => {
+    const options = { includeNames: true, includeCounters: false };
+    const found = await resolveFuriganaBatch([name], wrap(dict!), wrap(ext!), options);
+    expect(found[name]?.reading).toBe(reading);
+  });
+
+  it("a tap leaves a woman's name too", async () => {
+    expect(await tap("|静葉が笑った。", "静葉", 5)).toBe("静 (せい)");
   });
 });

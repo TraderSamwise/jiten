@@ -55,6 +55,7 @@ import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import { personsReadOn } from "./person-names";
 import { readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
@@ -1097,6 +1098,16 @@ export async function resolveFuriganaBatch(
     readCounts(counts, dictDb, extendedDb),
   ]);
 
+  const ownNames = [...nameLookupMap].map(([surface, matches]) => {
+    const own = matches.filter(({ kanjiForm }) => kanjiForm === surface);
+    return [surface, own.map((match) => ({ ...match, kana: match.kanaForm }))] as const;
+  });
+  // Where the data has one entry only, there is nothing to choose.
+  const persons = await personsReadOn(
+    dictDb,
+    new Map(ownNames.filter(([, own]) => own.length > 1)),
+  );
+
   const possibleCounts = [...nameLookupMap.keys()].flatMap((name) => countLikeName(name) ?? []);
   const namesAsCounts = await batchLookupCounters(extendedDb, possibleCounts).catch((error) =>
     withoutCounts("names that can be counts", error, new Map<string, CounterMatch>()),
@@ -1329,7 +1340,8 @@ export async function resolveFuriganaBatch(
         : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
           (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
     const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
-    const chosen = useName ? bestNameMatch : bestWordMatch?.match;
+    const nameShown = persons.get(surface) ?? bestNameMatch;
+    const chosen = useName ? nameShown : bestWordMatch?.match;
     if (!chosen) continue;
 
     const { kanjiPart, reading, kanjiPartLen } = stripOkurigana(chosen.kanjiForm, chosen.kanaForm);
@@ -1354,8 +1366,7 @@ export async function resolveFuriganaBatch(
       const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
       // Many given names of today are listed without a class, 颯太.
-      if (/given|fem|masc|person|unclass/.test(bestNameMatch.nameType ?? ""))
-        entry.isGivenName = true;
+      if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
       entry.wordJlpt =
         bestWordMatch.match.jlptLevel ?? resolveLexicalSuffixJlpt(surface, lookupMap) ?? undefined;
