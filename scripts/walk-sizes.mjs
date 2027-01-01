@@ -1,6 +1,6 @@
 /**
  * Opens the pages of the app at the sizes of an iPad, of a split screen and of a low window, and
- * fails if something is wider than its column or sticks out of its box. The tests cannot see
+ * fails if something is wider than its column, sticks out of its box or cannot be reached. The tests cannot see
  * that, as jsdom lays nothing out. Nothing is asked of a live service.
  *
  *   EXPO_NO_DOTENV=1 EXPO_PUBLIC_DICT_MANIFEST_URL=http://localhost:8790/dict/dict-manifest.json \
@@ -70,6 +70,13 @@ const PAGES = [
   ["connect game", `/lists/connect-game?listId=${LIST}`, 500],
   ["games", `/lists/${LIST}`, 500, button("Games"), "[role=dialog]"],
   ["bookmark", "/dictionary/word/1326980", 256, openNewList, "[role=dialog]"],
+];
+
+/** Pages that need some height, and what has to be in reach there in a window of 600 by 480. */
+const LOW_PAGES = [
+  ["study", `/lists/study?listId=${LIST}`, ["Close", "Study menu", "Fail", "Pass"]],
+  ["typing game", `/lists/typing-game?listId=${LIST}`, ["Close", "Start"]],
+  ["connect game", `/lists/connect-game?listId=${LIST}`, ["Close", "Timed", "Start"]],
 ];
 
 async function openNewList(page) {
@@ -170,7 +177,21 @@ for (const [name, address, most, act, within = "body"] of PAGES) {
     await page.screenshot({ path: path.join(values.pictures, `${name}-${width}x${height}.png`) });
   }
 }
+await page.setViewportSize({ width: 600, height: 480 });
+for (const [name, address, names] of LOW_PAGES) {
+  await open(address);
+  await page.waitForTimeout(3500);
+  for (const label of names) {
+    // A trial scrolls it into view and asks whether anything else would take the tap.
+    const tap = page.getByRole("button", { name: label, exact: true }).first();
+    const fault = await tap.click({ trial: true, timeout: 2000 }).catch(() => true);
+    if (fault) faults.push(`${name} at 600x480: ${label} is out of reach`);
+  }
+  if (values.pictures)
+    await page.screenshot({ path: path.join(values.pictures, `${name}-low.png`) });
+}
 await context.close();
 server.close();
-console.log(faults.join("\n") || `${PAGES.length} pages at ${SIZES.length} sizes: nothing wrong`);
+const walked = `${PAGES.length} pages at ${SIZES.length} sizes and ${LOW_PAGES.length} low ones`;
+console.log(faults.join("\n") || `${walked}: nothing wrong`);
 process.exitCode = faults.length ? 1 : 0;

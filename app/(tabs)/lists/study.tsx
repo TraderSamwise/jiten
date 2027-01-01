@@ -2,15 +2,18 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import {
   View,
   ActionSheetIOS,
+  KeyboardAvoidingView,
   Platform,
   Modal,
   TextInput,
   ActivityIndicator,
   AppState,
+  useWindowDimensions,
+  type PlatformIOSStatic,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
-import { useContainerWidth } from "@/lib/use-container-width";
+import { useContainerWidth, useIsTablet } from "@/lib/use-container-width";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { useMnemonicData } from "@/hooks/useMnemonicData";
@@ -493,6 +496,11 @@ function seen(opacity: 0 | 1) {
 
 const BASE_FONT_SIZE = 84;
 const MAX_ENGLISH_FONT_SIZE = 18;
+/** Less where the window or the keyboard leaves less. */
+const CARD_HEIGHT = 400;
+/** The padding of the back, and the line between what was asked and the answer. */
+const BACK_MARGINS = 32 + 41;
+const isPad = Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad;
 const MAX_KEYWORD_FONT_SIZE = 34;
 function scaledFontStyle(
   count: number,
@@ -522,6 +530,8 @@ function scaledFontStyle(
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
   item: QueueItem;
+  /** Of the card, which has less in a low window or above a keyboard. */
+  height: number;
   /** The one in view, and so the only one for the keys and screen readers. */
   isCurrent: boolean;
   /** What a screen reader on a phone can do with it besides turning it, by name. */
@@ -560,6 +570,7 @@ const StudyCardView = React.memo(
   React.forwardRef<StudyCardViewHandle, StudyCardViewProps>(function StudyCardView(
     {
       item,
+      height,
       isCurrent,
       otherActions,
       status,
@@ -584,6 +595,8 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
+    const isTablet = useIsTablet();
+    const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
     // course's keyword rather than hiding the face until they arrive.
@@ -903,6 +916,11 @@ const StudyCardView = React.memo(
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
+      const otherFaces = renderableBackFront.length + renderableBack.length - 1;
+      const room = height - BACK_MARGINS - otherFaces * backKanjiSize * 1.5 * fontScale;
+      const fitting = Math.max(1, Math.floor(room / (backEnglishSize * 1.3 * fontScale)));
+      const isAlone = ![...renderableBackFront, ...renderableBack].includes("mnemonic");
+      const englishLines = isTablet && isAlone ? fitting : Math.min(4, fitting);
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
       function renderBackFace(face: CardFace, opts?: Parameters<typeof renderFaceContent>[2]) {
@@ -930,7 +948,7 @@ const StudyCardView = React.memo(
               renderBackFace(renderableBack[0], {
                 numberOfLines:
                   renderableBack[0] === "english"
-                    ? 4
+                    ? englishLines
                     : renderableBack[0] === "keyword"
                       ? 2
                       : undefined,
@@ -938,7 +956,8 @@ const StudyCardView = React.memo(
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
                 {renderBackFace(face, {
-                  numberOfLines: face === "english" ? 4 : face === "keyword" ? 2 : undefined,
+                  numberOfLines:
+                    face === "english" ? englishLines : face === "keyword" ? 2 : undefined,
                 })}
               </View>
             ))}
@@ -1250,6 +1269,8 @@ function StudyScreen() {
   const navigateBack = useSafeGoBack(fromLearn ? "/learn/rtk" : "/lists");
   const insets = useSafeAreaInsets();
   const clampedWidth = useContainerWidth();
+  const isTablet = useIsTablet();
+  const [cardHeight, setCardHeight] = useState(CARD_HEIGHT);
   const { webBgStyle } = useWebBackdrop();
   const { dictDb, recordings, course } = useDatabase();
   const userDb = useUserDb();
@@ -3675,10 +3696,23 @@ function StudyScreen() {
         />
       </View>
 
-      {/* Centered study stack: card + rating buttons */}
-      <View className="flex-1 justify-center">
+      {/* Centered study stack: card + rating buttons. Without an offset, as it is laid out from the
+          top of the window. Above a phone's keyboard the field is in view as it is. */}
+      <KeyboardAvoidingView
+        className="flex-1 justify-center"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        enabled={isTablet || isPad}
+      >
         <GestureDetector gesture={composedGesture}>
-          <View style={{ overflow: "hidden", paddingHorizontal: 16, height: 400 }}>
+          <View
+            style={{
+              overflow: "hidden",
+              paddingHorizontal: 16,
+              height: CARD_HEIGHT,
+              flexShrink: 1,
+            }}
+            onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
+          >
             <Animated.View
               style={[
                 rowStyle,
@@ -3707,6 +3741,7 @@ function StudyScreen() {
                     <StudyCardView
                       ref={isCursor ? cursorCardRef : null}
                       item={studyCard.item}
+                      height={cardHeight}
                       isCurrent={isCursor}
                       otherActions={otherActions}
                       status={studyCard.status}
@@ -3881,7 +3916,7 @@ function StudyScreen() {
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoidingView>
 
       {/* Desktop navigation buttons */}
       {Platform.OS === "web" && (

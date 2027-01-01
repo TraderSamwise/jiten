@@ -645,45 +645,42 @@ function ContextGameScreen() {
       )}
 
       {phase === "select" && (
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-          <GameSelectScreen
-            title="Read in Context"
-            subtitle="Type the reading of the highlighted word"
-            wordFilter={wordFilter}
-            selectedFilter={selectedFilter}
-            onFilterChange={setSelectedFilter}
-            onStart={startGame}
-            disabled={!canPlay}
-          >
-            <View className="gap-3 mb-6">
-              <SwitchRow
-                label="Show translation"
-                value={showEnglish}
-                onValueChange={setShowEnglish}
-                labelClassName="text-base"
-              />
-              <SwitchRow
-                label="Audio on complete"
-                value={playAudio}
-                onValueChange={setPlayAudio}
-                labelClassName="text-base"
-              />
-            </View>
-            <RomajiHint />
+        <GameSelectScreen
+          title="Read in Context"
+          subtitle="Type the reading of the highlighted word"
+          wordFilter={wordFilter}
+          selectedFilter={selectedFilter}
+          onFilterChange={setSelectedFilter}
+          onStart={startGame}
+          disabled={!canPlay}
+        >
+          <View className="gap-3 mb-6">
+            <SwitchRow
+              label="Show translation"
+              value={showEnglish}
+              onValueChange={setShowEnglish}
+              labelClassName="text-base"
+            />
+            <SwitchRow
+              label="Audio on complete"
+              value={playAudio}
+              onValueChange={setPlayAudio}
+              labelClassName="text-base"
+            />
+          </View>
+          <RomajiHint />
 
-            {!canPlay && (
-              <Text className="text-sm text-destructive text-center mb-4">
-                Sentences are generated fresh each round, so this game needs you signed in and
-                online.
-              </Text>
-            )}
-            {startError && (
-              <AnnouncedText className="text-sm text-destructive text-center mb-4">
-                {startError}
-              </AnnouncedText>
-            )}
-          </GameSelectScreen>
-        </ScrollView>
+          {!canPlay && (
+            <Text className="text-sm text-destructive text-center mb-4">
+              Sentences are generated fresh each round, so this game needs you signed in and online.
+            </Text>
+          )}
+          {startError && (
+            <AnnouncedText className="text-sm text-destructive text-center mb-4">
+              {startError}
+            </AnnouncedText>
+          )}
+        </GameSelectScreen>
       )}
 
       {phase === "loading" && (

@@ -1,5 +1,5 @@
 import React from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { accuracyOf } from "@/lib/connect-game/scoring";
@@ -31,7 +31,15 @@ export function GameOverScreen({
   const isNewHighScore = previousBest !== undefined && state.score > (previousBest ?? 0);
 
   return (
-    <View className="flex-1 justify-center" style={{ paddingHorizontal: side }}>
+    <ScrollView
+      contentContainerStyle={{
+        flexGrow: 1,
+        justifyContent: "center",
+        paddingHorizontal: side,
+        paddingVertical: 16,
+      }}
+      alwaysBounceVertical={false}
+    >
       <Text className="text-3xl font-bold text-foreground text-center mb-2">Game Over</Text>
 
       {state.mode === "timed" ? (
@@ -94,6 +102,6 @@ export function GameOverScreen({
         <Button label="Play Again" onPress={onPlayAgain} />
         <Button label="Return to List" variant="outline" onPress={onReturn} />
       </View>
-    </View>
+    </ScrollView>
   );
 }
