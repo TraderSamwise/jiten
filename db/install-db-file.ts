@@ -36,7 +36,9 @@ async function requireSound(filename: string): Promise<void> {
     if (row?.quick_check === "ok") return;
     console.warn(`[DB] ${filename} is damaged:`, row?.quick_check);
   } catch (err) {
-    if (!isDamage(err)) throw err;
+    // The last two come of damage too: to the first page, or to the tables of a search index.
+    const isOther = !/unsupported file format|vtable constructor failed/i.test(String(err));
+    if (!isDamage(err) && isOther) throw err;
     console.warn(`[DB] ${filename} is damaged:`, err);
   } finally {
     await db.closeAsync();
@@ -45,16 +47,20 @@ async function requireSound(filename: string): Promise<void> {
 }
 
 export class NotWholeError extends Error {
-  constructor() {
-    super(
-      "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
-    );
+  constructor(
+    message = "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
+  ) {
+    super(message);
     this.name = "NotWholeError";
   }
 }
 
-/** Of the right size. Another try mostly brings the same. */
-export class DamagedDownloadError extends NotWholeError {}
+/** Of the right size, and damaged inside. */
+export class DamagedDownloadError extends NotWholeError {
+  constructor(message = "The download arrived damaged. Please try again, now or later.") {
+    super(message);
+  }
+}
 
 export class BrokenOffError extends Error {
   constructor() {

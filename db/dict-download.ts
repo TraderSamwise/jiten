@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
+import { forgetDamagedArrivals } from "./damaged-downloads";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
@@ -192,6 +193,7 @@ async function dropFullDictionary(): Promise<void> {
 
 /** Everything that was downloaded, and nothing of the user's. The app has to start again then. */
 export async function deleteDownloadedData(): Promise<void> {
+  await forgetDamagedArrivals();
   // First, so that no start takes what is half deleted for installed.
   await AsyncStorage.multiRemove([
     VERSION_KEY,

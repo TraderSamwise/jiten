@@ -1240,16 +1240,35 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(await labels()).toMatchObject(each((part) => `new ${part}`));
     });
 
-    it("is not fetched at each return to the app, only once more on Try again", async () => {
+    it("is fetched twice at most however often the app starts, and Settings says why", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
       device.served[FILES.strokes] = damagedBytes();
       manifest.strokes = 2;
-      await begin();
-      for (let i = 0; i < 3; i++) await comeBack();
-      expect(jobs().strokes).toBe("error");
-      expect(device.downloads).toEqual([FILES.strokes]);
-      await act(async () => shown.current.retryBackgroundDownloads());
-      await settle();
+      for (let i = 0; i < 4; i++) {
+        cleanup();
+        await begin();
+        await comeBack();
+      }
+      expect(await labels()).toMatchObject({ strokes: "old strokes" });
       expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      cleanup();
+      start(<SettingsScreen />);
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await screen.findByText(
+        /Stroke data: It arrived damaged twice, so it is not downloaded again/,
+      );
+
+      // The user can have it once more, and a newer one comes by itself.
+      fireEvent.click(screen.getByText("Try again"));
+      await waitFor(() => expect(device.downloads).toHaveLength(3));
+      await settle();
+      device.served[FILES.strokes] = databaseBytes("newest strokes");
+      manifest.strokes = 3;
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).strokes).toBe("newest strokes"));
+      expect(device.downloads).toHaveLength(4);
     });
 
     it("is fetched anew though an update of the dictionary is on offer", async () => {
@@ -1287,7 +1306,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       await act(() => shown.current.startDownload());
       expect(shown.current.downloadStatus).toMatchObject({
         state: "error",
-        message: expect.stringMatching(/did not arrive whole/),
+        message: expect.stringMatching(/arrived damaged/),
       });
       expect(await getStoredDictVersion()).toBeNull();
     });
@@ -1326,7 +1345,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         /did not arrive whole/,
       ],
       ["finds no room", () => void (device.free = 0), /not enough room .*Full dictionary/],
-      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /did not arrive whole/],
+      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /arrived damaged/],
       [
         "is still under way",
         () => void (device.whileDownloading = () => new Promise(() => {})),
