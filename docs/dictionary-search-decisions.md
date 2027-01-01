@@ -903,7 +903,7 @@ It was made with the first set below, and the others only checked it. First plac
 
 宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as both have a station, and
 琵琶湖 is still after びわ湖. Of the others that are not first, 新大阪 "shinosaka", 新橋 "shimbashi" and 東大阪 "higashiosaka"
-are not found as they are written on signs, 武蔵小杉 is only there as a station, and 二子玉川 in letters too.
+are not found as they are written on signs, 武蔵小杉 is only there as 武蔵小杉駅, and 二子玉川 is read ふたごたまがわ in the data.
 
 It is one more query, of at most 150 names by the index on kanji. The slowest searches take as long as before in Node: "s"
 81 ms, "k" 78 ms, "か" 17 ms.
