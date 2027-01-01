@@ -75,11 +75,12 @@ export const hasNewSize = async (db: WrappedUserDb, at = ""): Promise<boolean> =
 export const booksSince = (db: WrappedUserDb, since: string): Promise<SizedBook[]> =>
   readBooks(db, "updated_at >= ?", [since]);
 
-async function readUnsure(db: WrappedUserDb): Promise<Set<string>> {
-  const rows = await db.getAllAsync<{ key: string }>(
-    `SELECT key FROM sync_meta WHERE key LIKE '${SIZE_UNSURE_KEY}%'`,
+/** The unsure books, each with the version that arrived. */
+async function readUnsure(db: WrappedUserDb): Promise<Map<string, string>> {
+  const rows = await db.getAllAsync<{ key: string; value: string }>(
+    `SELECT key, value FROM sync_meta WHERE key LIKE '${SIZE_UNSURE_KEY}%'`,
   );
-  return new Set(rows.map(({ key }) => key.slice(SIZE_UNSURE_KEY.length)));
+  return new Map(rows.map(({ key, value }) => [key.slice(SIZE_UNSURE_KEY.length), value]));
 }
 
 interface Settling {
@@ -137,12 +138,12 @@ export async function settleLetterSizes(
     for (const row of rows) {
       const { id, size, updatedAt, chosenAt } = books.get(String(row.id))!;
       const [theirSize, theirs] = [Number(row.font_size), String(row.updated_at)];
-      const isLate = theirs < (versionThere(id) ?? "");
+      const isLate = [versionThere(id), unsure.get(id)].some((at) => at && theirs < at);
       // What is chosen elsewhere from now on is dated after this, so its date tells.
       if (unsure.has(id) && theirs >= updatedAt && !isLate) sure.add(id);
       if (theirs > updatedAt) newer.push(id);
       else if (chosenAt || theirSize === size || isLate) continue;
-      else if (isFirst)
+      else if (isFirst && !unsure.has(id))
         isNoted =
           (await ifRoom(() => setSyncMeta(db, LETTER_SIZE_KEY + id, new Date().toISOString()))) &&
           isNoted;
@@ -151,13 +152,15 @@ export async function settleLetterSizes(
         await ifRoom(() =>
           db.runAsync(
             `UPDATE books SET font_size = ?, updated_at = ${NEXT_VERSION}
-             WHERE id = ? AND NOT ${HAS_NEW_SIZE}`,
-            [theirSize, id],
+             WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE}`,
+            [theirSize, id, size],
           ),
         );
       else if (unsure.has(id)) {
-        const take = `UPDATE books SET font_size = ? WHERE id = ? AND NOT ${HAS_NEW_SIZE}`;
-        if (!(await ifRoom(() => db.runAsync(take, [theirSize, id])))) sure.delete(id);
+        // Not if another window has taken a later one meanwhile.
+        const take = `UPDATE books SET font_size = ?
+          WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE}`;
+        if (!(await ifRoom(() => db.runAsync(take, [theirSize, id, size])))) sure.delete(id);
       }
     }
     if (newer.length > 0 && !(await ifRoom(() => pull(newer)))) continue;
@@ -184,7 +187,7 @@ export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<vo
     const book = noted.get(key);
     if (!book || book.chosenAt !== chosenAt) continue;
     // By a later try, or a download that left the size alone. Noted first, as the app can be ended.
-    if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, "1");
+    if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, at);
     await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       ...[LETTER_SIZE_KEY + key, chosenAt!],
     ]);

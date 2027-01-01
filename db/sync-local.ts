@@ -20,6 +20,7 @@ export const LETTER_SIZE_KEY = "letter_size:";
 /**
  * `sync_meta` key for a book whose letter size got there, as this device learned, but which was
  * dated here since. By its date nobody can tell whether another device chose one after that.
+ * It holds the version that got there.
  */
 export const SIZE_UNSURE_KEY = "letter_size_unsure:";
 /** `sync_meta` key: this build has noted each size here that the cloud did not have. */
