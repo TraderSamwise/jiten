@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   most: 0,
   files: new Map<string, string>(),
   failPlayer: false,
+  canDecode: true,
 }));
 vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
 vi.mock("@/lib/audio-player", async () => await import("./audio-player.native"));
@@ -24,6 +25,9 @@ const fakes: Record<string, unknown> = {
         },
         // This alone lets it play on, on iOS and Android.
         remove() {},
+        get currentStatus() {
+          return { isLoaded: h.canDecode };
+        },
         release: () => void h.sounding.delete(uri),
       };
     },
@@ -62,6 +66,7 @@ const inFile = (id: number) => btoa(String.fromCharCode(id));
 beforeEach(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   h.failPlayer = false;
+  h.canDecode = true;
   await playEntryAudio(db, 8);
   h.most = 0;
 });
@@ -105,4 +110,17 @@ it("goes on after a word without sound and one that fails", async () => {
   expect(await playEntryAudio(db, 3)).toBe(true);
   await wait(5);
   expect([...h.files.values()]).toEqual([inFile(3)]);
+});
+
+it("says so if the player never loads what it is given, unless another word was tapped", async () => {
+  vi.useFakeTimers();
+  h.canDecode = false;
+  const failed = vi.fn();
+  const first = playEntryAudio(db, 2, () => failed("first"));
+  await vi.advanceTimersByTimeAsync(1000);
+  const second = playEntryAudio(db, 3, () => failed("second"));
+  await vi.advanceTimersByTimeAsync(4000);
+  vi.useRealTimers();
+  await Promise.all([first, second]);
+  expect(failed.mock.calls).toEqual([["second"]]);
 });

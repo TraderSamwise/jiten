@@ -1674,6 +1674,8 @@ export function useJapaneseReader({
 
   const handleMessage = useCallback(
     async (data: string) => {
+      /** Once a popup waits for what is looked up. */
+      let endLookup = () => {};
       try {
         const msg = JSON.parse(data);
 
@@ -1707,6 +1709,13 @@ export function useJapaneseReader({
           if (isNameMode && !extendedDb) return;
           if ((currentLookupMode === "word" || isAutoMode) && !dictDb) return;
 
+          endLookup = () => {
+            // Another tap has taken its place.
+            if (highlightPlacementRequestRef.current !== placementId) return;
+            setLookupResults([]);
+            setLookupLoading(false);
+            setLookupError("The look-up failed. Please try again.");
+          };
           setLookupResults([]);
           setLookupLoading(true);
           setLookupError(null);
@@ -1777,6 +1786,7 @@ export function useJapaneseReader({
                 : await smartLookupWithOffset(text, tapOffset, dictDb!, extendedDb);
 
             setLookupResults(results);
+            endLookup = () => setLookupLoading(false);
             appendBookmarkedWordsInSpan(
               placementId,
               tapOffset,
@@ -1981,7 +1991,10 @@ export function useJapaneseReader({
           }
           void syncBookmarkHighlights();
         }
-      } catch {}
+      } catch (err) {
+        console.warn("[reader] could not handle a message of the page", err);
+        endLookup();
+      }
     },
     [
       appendBookmarkedWordsInSpan,

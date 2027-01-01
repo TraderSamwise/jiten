@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
+import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 
 // Cache the lazy-load result so we only attempt once.
@@ -65,12 +66,25 @@ export function isVoiceRecognitionAvailable(): boolean {
   return getModule() != null;
 }
 
+/** What another try does not change. */
+const REASONS: Record<string, string> = {
+  "not-allowed": "Jiten may not use the microphone. Allow it in the settings of your phone.",
+  "service-not-allowed": "Speech recognition is switched off on this phone.",
+  "language-not-supported": "This phone does not recognize spoken Japanese.",
+};
+/** Of these one comes whenever nobody speaks for a while. */
+const SILENCE = new Set(["no-speech", "speech-timeout", "aborted"]);
+const MAX_FAILURES = 5;
+
 /**
  * React hook for voice recognition in components.
  *
  * When `enabled` is true, starts listening and calls `onResult` with each
  * recognized transcript. Auto-restarts after each utterance ends.
  * Cleans up on unmount or when `enabled` flips to false.
+ *
+ * Where trying again is of no use it says why, once, and stays quiet until the screen is
+ * opened again: `enabled` turns true with every card.
  *
  * Safe to call even if the native module isn't installed — just returns
  * isListening: false and never fires.
@@ -81,6 +95,8 @@ export function useVoiceRecognition(options: {
 }): { isListening: boolean } {
   const { enabled, onResult } = options;
   const [isListening, setIsListening] = useState(false);
+  const failures = useRef(0);
+  const hasGivenUp = useRef(false);
   const enabledRef = useRef(enabled);
   const onResultRef = useRef(onResult);
   useEffect(() => {
@@ -89,9 +105,19 @@ export function useVoiceRecognition(options: {
   });
 
   const startListening = useCallback(() => {
-    if (!enabledRef.current) return;
+    if (!enabledRef.current || hasGivenUp.current) return;
     startVoiceListening("ja-JP");
   }, []);
+  /** One for an error and the end that follows it, or each round would start two more. */
+  const restart = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const startAgainIn = useCallback(
+    (ms: number) => {
+      clearTimeout(restart.current);
+      restart.current = setTimeout(startListening, ms);
+    },
+    [startListening],
+  );
+  useEffect(() => () => clearTimeout(restart.current), []);
 
   useEffect(() => {
     const emitter = getEmitter();
@@ -103,21 +129,36 @@ export function useVoiceRecognition(options: {
       }),
       emitter.addListener("result", (ev: { results?: { transcript?: string }[] }) => {
         if (!enabledRef.current) return;
+        failures.current = 0;
         const transcript = ev.results?.[0]?.transcript;
         if (transcript) onResultRef.current(transcript);
       }),
       emitter.addListener("end", () => {
         setIsListening(false);
-        if (enabledRef.current) setTimeout(startListening, 300);
+        if (enabledRef.current) startAgainIn(300);
       }),
-      emitter.addListener("error", () => {
-        setIsListening(false);
-        if (enabledRef.current) setTimeout(startListening, 500);
-      }),
+      emitter.addListener(
+        "error",
+        ({ error = "", message }: { error?: string; message?: string }) => {
+          setIsListening(false);
+          if (!enabledRef.current || hasGivenUp.current) return;
+          if (SILENCE.has(error)) failures.current = 0;
+          else if (REASONS[error] || ++failures.current >= MAX_FAILURES) {
+            console.warn("[Voice] gave up:", error, message);
+            hasGivenUp.current = true;
+            const reason =
+              REASONS[error] ??
+              "Speech recognition does not work right now. It may need a connection to the internet.";
+            alert("Voice mode has stopped", `${reason} To go on, tap the card to see the answer.`);
+            return;
+          }
+          startAgainIn(500);
+        },
+      ),
     ];
 
     return () => subs.forEach((s) => s.remove());
-  }, [startListening]);
+  }, [startAgainIn]);
 
   useEffect(() => {
     if (!getModule()) return;

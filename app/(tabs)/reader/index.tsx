@@ -18,6 +18,7 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
+import { tellNotSaved } from "@/lib/not-saved";
 import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
@@ -183,14 +184,22 @@ export default function LibraryScreen() {
     if (!userDb) return;
     const ok = await confirm("Delete book", "Are you sure?");
     if (!ok) return;
-    await softDelete(userDb, "books", "id = ?", [bookId]);
+    try {
+      await softDelete(userDb, "books", "id = ?", [bookId]);
+    } catch (err) {
+      return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err);
+    }
     setBooks((prev) => prev.filter((b) => b.id !== bookId));
     triggerSync();
   }
 
   async function handleSave(bookId: string) {
     if (!userDb) return;
-    await setBookSaved(userDb, bookId, 1);
+    try {
+      await setBookSaved(userDb, bookId, 1);
+    } catch (err) {
+      return tellNotSaved("Book not saved", "Nothing was changed. Please try again.", err);
+    }
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 1 } : b)));
     triggerSync();
   }

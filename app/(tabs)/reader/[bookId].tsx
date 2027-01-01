@@ -66,6 +66,7 @@ import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
 import { confirm } from "@/lib/confirm";
+import { tellNotSaved } from "@/lib/not-saved";
 import { setBookSaved } from "@/lib/saved-books";
 
 const TOOLBAR_GAP = 24;
@@ -801,9 +802,9 @@ export default function BookReaderScreen() {
       const run = furiganaPinTarget?.run;
       closeFuriganaPinSheet();
       if (!run) return;
-      setFuriganaPin(run, reading).catch((err) => {
-        console.error("[reader] could not pin a reading", err);
-      });
+      setFuriganaPin(run, reading).catch((err) =>
+        tellNotSaved("Reading not saved", "Nothing was changed. Please try again.", err),
+      );
     },
     [closeFuriganaPinSheet, furiganaPinTarget?.run, setFuriganaPin],
   );
@@ -821,7 +822,7 @@ export default function BookReaderScreen() {
     try {
       await clearAllFuriganaPins();
     } catch (err) {
-      console.error("[reader] could not clear the pinned readings", err);
+      tellNotSaved("Readings not cleared", "Nothing was changed. Please try again.", err);
     }
   }, [clearAllFuriganaPins]);
 
@@ -829,9 +830,9 @@ export default function BookReaderScreen() {
     const run = furiganaPinTarget?.run;
     closeFuriganaPinSheet();
     if (!run) return;
-    clearFuriganaPin(run).catch((err) => {
-      console.error("[reader] could not remove a pinned reading", err);
-    });
+    clearFuriganaPin(run).catch((err) =>
+      tellNotSaved("Reading not removed", "Nothing was changed. Please try again.", err),
+    );
   }, [clearFuriganaPin, closeFuriganaPinSheet, furiganaPinTarget?.run]);
 
   const openSettings = useCallback(() => {
