@@ -145,7 +145,7 @@ export function useIsAccountConfirmed(): boolean {
 /**
  * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
  * the end. An answer without a client looks the same on a phone, so this goes by the settings of
- * the instance, which come with every answer.
+ * the instance, which Clerk asks for at the same time.
  */
 export function useIsSignedOut(): boolean {
   if (LOCAL_MODE) return false;

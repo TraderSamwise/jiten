@@ -164,6 +164,14 @@ describe("a sign-in", () => {
     expect(app.count(NOTICE)).toBe(1);
   });
 
+  it("stays closed in the tabs below too, after a start at the root", async () => {
+    app = await openExpired("/");
+    await app.press("Close");
+    await app.follow((router) => router.dismissAll());
+    await app.press("Lists");
+    expect([app.openTab, app.shows(NOTICE)]).toEqual(["Lists", false]);
+  });
+
   it("does not show the notice beside a book", async () => {
     app = await openExpired("/reader");
     await app.follow((router) => router.push("/reader/b"));

@@ -53,10 +53,10 @@ function useHasLeft() {
  */
 export function SignedOutNotice() {
   const hasLeft = useHasLeft();
-  const [isClosed, setIsClosed] = useState(wasClosed);
+  const [isClosed, setIsClosed] = useState(false);
   const router = useRouter();
   const segments = useSegments() as string[];
-  // A start at "/" has expo-router put other tabs below, which are never on the screen.
+  // A start at "/" has expo-router put other tabs below the ones in use.
   const isOnScreen = useIsFocused();
   const insets = useSafeAreaInsets();
   const { backgroundStatus } = useDatabase();
@@ -70,6 +70,7 @@ export function SignedOutNotice() {
     hasLeft &&
     isOnScreen &&
     !isClosed &&
+    !wasClosed() && // Or in the tabs below, after a start at "/".
     !isUnderBanner &&
     segments[0] === "(tabs)" &&
     segments.length === 2;
