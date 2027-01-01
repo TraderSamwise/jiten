@@ -131,7 +131,7 @@ describe("the percentage below a book", () => {
     expect(press.defaultPrevented).toBe(true);
     const byKey = told.splice(0);
     window.document.getElementById(other)!.click();
-    expect(byKey).toEqual(told);
+    expect(byKey).toEqual([{ type: "key", key }, ...told]);
     for (const rest of [" ", "Enter"]) {
       const own = new window.KeyboardEvent("keydown", {
         key: rest,
@@ -142,6 +142,13 @@ describe("the percentage below a book", () => {
       expect(own.defaultPrevented).toBe(false);
     }
   });
+});
+
+it("tells the app of Escape, and turns no page", () => {
+  const { window, told } = load(pageOf({}));
+  const before = told.length;
+  window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  expect(told.slice(before)).toEqual([{ type: "key", key: "Escape" }]);
 });
 
 describe("the website's content policy", () => {

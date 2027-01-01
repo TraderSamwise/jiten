@@ -9,8 +9,9 @@ import {
   ScrollView,
   GestureResponderEvent,
   LayoutChangeEvent,
+  useWindowDimensions,
 } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { useColorScheme } from "nativewind";
 import { useAtom } from "jotai";
@@ -607,9 +608,12 @@ function EndOfBook({ times }: { times: number }) {
   );
 }
 
+const isDialogOpen = () => document.querySelector("[aria-modal=true]") !== null;
+
 export default function BookReaderScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const goBack = useSafeGoBack("/reader");
+  const navigation = useNavigation();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
   const userDb = useUserDb();
@@ -763,6 +767,7 @@ export default function BookReaderScreen() {
     showLookupPopup,
     closeLookupPopup,
     copyTooltip,
+    clearCopyTooltip,
     copied,
     handleCopy,
     showJumpSlider,
@@ -788,6 +793,23 @@ export default function BookReaderScreen() {
     if (wayBack !== null)
       return announce(`A button at the foot of the page goes back to ${wayBack}%`);
   }, [wayBack]);
+
+  const {
+    explanation: sentenceExplanation,
+    explain: handleExplainText,
+    close: closeExplanation,
+  } = useSentenceExplanation({ getToken, bookTitle: book?.title ?? null });
+
+  const isPopupOpen = showLookupPopup || copyTooltip !== null;
+  const closePopup = useCallback(() => {
+    if (!isPopupOpen) return;
+    closeExplanation();
+    closeLookupPopup();
+  }, [closeExplanation, closeLookupPopup, isPopupOpen]);
+
+  // The word it was beside is somewhere else by then.
+  const { width, height } = useWindowDimensions();
+  useEffect(clearCopyTooltip, [width, height]);
 
   // Not from behind another tab, which it would take the user out of.
   useFocusEffect(
@@ -835,9 +857,10 @@ export default function BookReaderScreen() {
   }, [clearFuriganaPin, closeFuriganaPinSheet, furiganaPinTarget?.run]);
 
   const openSettings = useCallback(() => {
+    closePopup();
     setDraftSettings(createSettingsDraft());
     setShowSettings(true);
-  }, [createSettingsDraft]);
+  }, [closePopup, createSettingsDraft]);
 
   const saveSettings = useCallback(() => {
     setShowSettings(false);
@@ -856,6 +879,41 @@ export default function BookReaderScreen() {
     (settingsTitleRef.current as unknown as HTMLElement).focus();
     return () => readerViewRef.current?.focus();
   }, [readerViewRef, showSettings]);
+
+  /** Escape, pressed in the book or beside it. Dialogs and the slider take it themselves. */
+  const handleEscape = useCallback(() => {
+    if (showSettings) cancelSettings();
+    else closePopup();
+  }, [cancelSettings, closePopup, showSettings]);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "web") return;
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape" && !e.defaultPrevented && !isDialogOpen()) handleEscape();
+      };
+      document.addEventListener("keydown", handleKeyDown);
+      return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [handleEscape]),
+  );
+
+  const screenRef = useRef<View>(null);
+  const passToReader = readerViewProps?.onMessage;
+  const handleBookMessage = useCallback(
+    (data: string) => {
+      passToReader?.(data);
+      const { type, key } = JSON.parse(data);
+      if (type === "key") {
+        if (key === "Escape") handleEscape();
+        else closePopup();
+      } else if (type === "ready" && Platform.OS === "web") {
+        // Its keys turn the pages. Not from a button that has the focus already.
+        const screen = screenRef.current as unknown as HTMLElement;
+        const isTaken = isDialogOpen() || screen.contains(document.activeElement);
+        if (navigation.isFocused() && !isTaken) readerViewRef.current?.focus();
+      }
+    },
+    [closePopup, handleEscape, navigation, passToReader, readerViewRef],
+  );
 
   const toggleSettings = useCallback(() => {
     if (showSettings) {
@@ -919,17 +977,6 @@ export default function BookReaderScreen() {
     [readerViewRef],
   );
 
-  const {
-    explanation: sentenceExplanation,
-    explain: handleExplainText,
-    close: closeExplanation,
-  } = useSentenceExplanation({ getToken, bookTitle: book?.title ?? null });
-
-  const handleCloseLookupPopup = useCallback(() => {
-    closeExplanation();
-    closeLookupPopup();
-  }, [closeExplanation, closeLookupPopup]);
-
   const handleLookupPopupTopChange = useCallback((top: number) => {
     if (top <= 0) return;
     setLookupPopupTop((prev) => (Math.abs(prev - top) < 1 ? prev : top));
@@ -944,7 +991,7 @@ export default function BookReaderScreen() {
       : sentenceExplanation;
 
   return (
-    <CustomHeaderScreen webTop={15}>
+    <CustomHeaderScreen ref={screenRef} webTop={15}>
       <View
         className="flex-row items-center px-2 pb-2 border-b border-border bg-background"
         style={webBgStyle}
@@ -1029,7 +1076,11 @@ export default function BookReaderScreen() {
                 collapsable={false}
                 aria-hidden={showSettings || showJumpSlider}
               >
-                <ReaderView ref={readerViewRef} {...readerViewProps} />
+                <ReaderView
+                  ref={readerViewRef}
+                  {...readerViewProps}
+                  onMessage={handleBookMessage}
+                />
               </View>
               {showSettings && (
                 <ScrollView
@@ -1494,7 +1545,7 @@ export default function BookReaderScreen() {
               errorMessage={lookupError}
               query={lookupQuery}
               explanation={visibleSentenceExplanation}
-              onClose={handleCloseLookupPopup}
+              onClose={closePopup}
               onPanelTopChange={handleLookupPopupTopChange}
               results={lookupResults}
             />
