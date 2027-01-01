@@ -23,6 +23,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { GameTally } from "@/components/GameTally";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -892,13 +893,7 @@ function ContextGameScreen() {
               )}
               <Text className="text-2xl font-semibold text-muted-foreground">/{total}</Text>
             </View>
-            <View className="flex-row items-center gap-3">
-              <Text className="text-sm text-success">{correctCount} correct</Text>
-              {assistedCount > 0 && (
-                <Text className="text-sm text-warning">{assistedCount} assisted</Text>
-              )}
-              <Text className="text-sm text-destructive">{incorrectCount} wrong</Text>
-            </View>
+            <GameTally correct={correctCount} assisted={assistedCount} wrong={incorrectCount} />
             {/* Set whenever a batch was dropped, so a short round is never unexplained */}
             {sentences.error && (
               <Text className="text-sm text-warning text-center mt-2">

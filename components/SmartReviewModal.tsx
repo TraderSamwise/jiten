@@ -88,11 +88,8 @@ export function SmartReviewModal({ visible, onClose, sourceList }: SmartReviewMo
             onPress={handleStart}
             disabled={disabled}
             style={starting ? { opacity: 1 } : undefined}
-          >
-            <Text className="font-medium text-base text-primary-foreground">
-              {starting ? "Starting…" : "Start"}
-            </Text>
-          </Button>
+            label={starting ? "Starting…" : "Start"}
+          />
         </View>
       }
     >

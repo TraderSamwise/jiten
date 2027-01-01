@@ -136,6 +136,7 @@ export function setupMouseHandlers(): void {
             JSON.stringify({
               type: "selection",
               ...selected,
+              place: state.sliceCharOffset + lo,
               startX: mouseStartX,
               startY: mouseStartY,
               selectionX: bounds?.centerX,
