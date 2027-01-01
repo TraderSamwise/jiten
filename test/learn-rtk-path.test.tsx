@@ -51,7 +51,10 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => userDb }));
 vi.mock("jotai", () => ({ useAtomValue: () => 3 }));
 vi.mock("@/stores/settings", () => ({ dayResetHourAtom: {} }));
 
+vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: [] }) }));
+
 vi.mock("react-native", async () => ({
+  Platform: { OS: "ios" },
   AppState: (await vi.importActual<any>("./__mocks__/react-native")).AppState,
   ActivityIndicator: () => <span>spinner</span>,
   Pressable: ({
@@ -365,9 +368,9 @@ describe("the quick way on", () => {
     expect(screen.getByText(/4 of 12 crowns/)).toBeTruthy();
   });
 
-  it("says the dictionary is missing rather than drawing an empty path", () => {
+  it("says that the course is on its way rather than drawing an empty path", () => {
     h.path = { summary: null, unavailable: true };
     render(<RtkScreen />);
-    expect(screen.getByText(/needs the dictionary/)).toBeTruthy();
+    expect(screen.getByText("The course is being downloaded.")).toBeTruthy();
   });
 });

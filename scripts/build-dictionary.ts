@@ -16,8 +16,9 @@ import { buildAudioTable } from "./audio/build-audio-table";
 import { DICT_VERSION } from "../db/dict-version";
 import { downloadFile, CACHE_DIR as SHARED_CACHE_DIR } from "./lib/download";
 import { downloadJlptCsvs, loadJlptVocab, JLPT_LEVELS } from "./lib/jlpt";
+import { createEmptyCourseTables } from "./lib/build-course";
 import { buildMiniDb } from "./lib/build-mini";
-import { moveAudioToOwnFile } from "./lib/audio-file";
+import { audioVersionAfter, moveAudioToOwnFile } from "./lib/audio-file";
 
 const KANJIUM_URL =
   "https://raw.githubusercontent.com/mifunetoshiro/kanjium/master/data/source_files/raw/accents.txt";
@@ -45,9 +46,9 @@ async function getJmdictUrl(): Promise<string> {
 
 const OUT_DIR = path.resolve(__dirname, "..", "assets");
 const DB_PATH = path.join(OUT_DIR, "dictionary.db");
-// Strokes tier version — bump when the strokes DB contents change (e.g. RTK
-// primitive tables) so clients re-download. Mirrors the committed manifest.
-const STROKES_VERSION = 3;
+// Strokes tier version — bump when the strokes DB contents change so clients
+// re-download. Mirrors the published manifest.
+const STROKES_VERSION = 4;
 const CACHE_DIR = SHARED_CACHE_DIR;
 
 /** The last step of dict-migrations/ whose result this build contains; `yarn migrate:dict` runs the rest. */
@@ -142,13 +143,6 @@ function loadPitchAccents(
   return map;
 }
 
-/** build-strokes-primitives.mjs needs it, long after the dictionary has been replaced. */
-async function requireSqlite3(): Promise<void> {
-  const { spawnSync } = await import("child_process");
-  if (spawnSync("sqlite3", ["--version"]).status === 0) return;
-  throw new Error("the `sqlite3` command is not on PATH. Install it first; nothing was changed.");
-}
-
 async function confirmFullBuild(): Promise<void> {
   if (process.argv.includes("--force")) return;
   const readline = await import("readline");
@@ -170,7 +164,6 @@ async function confirmFullBuild(): Promise<void> {
 }
 
 async function main() {
-  await requireSqlite3();
   await confirmFullBuild();
   console.log("Building dictionary database...\n");
 
@@ -411,7 +404,7 @@ async function main() {
   console.log("\n20. Splitting audio into separate database...");
   const AUDIO_DB_PATH = path.join(OUT_DIR, "dictionary-audio.db");
   const mainDb = new Database(DB_PATH);
-  moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
+  const hasNewAudio = moveAudioToOwnFile(mainDb, AUDIO_DB_PATH);
   mainDb.exec("VACUUM");
   mainDb.close();
 
@@ -447,24 +440,13 @@ async function main() {
     }
   });
   insertAllStrokes();
+  // The course has its own file, which a rebuild leaves alone (scripts/build-course.ts).
+  createEmptyCourseTables(strokesDb);
 
   strokesDb.exec("VACUUM");
   strokesDb.close();
 
-  // Fold RTK primitive tables into the strokes tier (single source of truth:
-  // the same script used by `yarn build:strokes-primitives`).
-  const { execFileSync, execSync } = await import("child_process");
-  execFileSync("node", ["scripts/kanji/build-strokes-primitives.mjs"], {
-    stdio: "inherit",
-    env: { ...process.env, STROKES_DB: STROKES_DB_PATH },
-  });
-  // Precompute the RTK keyword->synonym map into the same strokes tier. Must run
-  // BEFORE the statSync below so strokes.sizeBytes counts the synonyms too.
-  execFileSync("node", ["scripts/kanji/build-keyword-synonyms.mjs"], {
-    stdio: "inherit",
-    env: { ...process.env, STROKES_DB: STROKES_DB_PATH },
-  });
-
+  const { execSync } = await import("child_process");
   const strokesStats = fs.statSync(STROKES_DB_PATH);
   console.log(
     `  Strokes DB: ${(strokesStats.size / 1024 / 1024).toFixed(1)} MB (${strokeCount} kanji)`,
@@ -482,12 +464,19 @@ async function main() {
   // Write manifest JSON for on-demand download
   // DB download URLs are derived at runtime from the manifest URL (sibling files)
   const manifestPath = path.join(OUT_DIR, "dict-manifest.json");
+  const before = fs.existsSync(manifestPath)
+    ? JSON.parse(fs.readFileSync(manifestPath, "utf-8"))
+    : { version: DICT_VERSION };
   const manifest = {
     version: LAST_STEP_CONTAINED,
     sizeBytes: coreStats.size,
     compressedSizeBytes: compressedSize,
     miniSizeBytes: miniResult.sizeBytes,
     miniCompressedSizeBytes: miniResult.compressedSizeBytes,
+    audioVersion: audioVersionAfter(
+      { ...before, version: Math.max(DICT_VERSION, before.version) },
+      hasNewAudio,
+    ),
     audioSizeBytes: audioStats.size,
     strokes: {
       version: STROKES_VERSION,
@@ -497,7 +486,7 @@ async function main() {
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
   console.log(`Manifest: ${manifestPath}`);
   console.log(
-    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, it brings it to ${DICT_VERSION}.`,
+    `\n⚠️  Not finished: this is version ${LAST_STEP_CONTAINED}. Run \`yarn migrate:dict\` now, for the steps after it.`,
   );
 }
 

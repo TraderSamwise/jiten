@@ -13,6 +13,9 @@ import type { WrappedUserDb } from "@/db/user-db";
 import type { DictEntry, FlashcardMode, SrsCardRow, WordList } from "@/db/types";
 
 const h = vi.hoisted(() => ({
+  /** Words whose recordings the study page wanted to have before they play. */
+  prepared: [] as number[],
+  recordings: { prepare: (id: number) => void h.prepared.push(id) },
   userDb: null as unknown,
   listId: "list" as string | undefined,
   markDirty: () => {},
@@ -169,7 +172,7 @@ vi.mock("@/lib/voice-recognition", () => ({
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ dictDb: h.dictDb, audioDb: null, strokesDb: null }),
+  useDatabase: () => ({ dictDb: h.dictDb, recordings: h.recordings, strokesDb: null }),
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
@@ -482,6 +485,7 @@ export function tap(label: string | RegExp) {
 
 /** The words that were looked up since the last call. */
 export const wordsOpened = () => h.opened.splice(0);
+export const wordsPrepared = () => h.prepared.splice(0);
 
 /** Long enough that a tap on the card in view is not taken for the last one's double. */
 export async function look() {

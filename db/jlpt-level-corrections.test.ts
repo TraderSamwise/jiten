@@ -22,7 +22,7 @@ const LIST = readData("jlpt-words.csv");
 /** Level by entry, as the list in the repository has it. */
 const LISTED = new Map(LIST.map(([id, , , level]) => [Number(id), Number(level)]));
 
-/** Words whose level is that of the list only from dictionary 28 on. Goes with that version. */
+/** Words whose level is that of the list only from the dictionary after 29 on. Goes with that version. */
 const NOT_YET = new Set(readData("jlpt-audit-frequency.csv").map(([id]) => Number(id)));
 const isAsListed = (id: number, level?: number) => NOT_YET.has(id) || LISTED.get(id) === level;
 

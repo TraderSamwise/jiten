@@ -10,7 +10,7 @@
     <nav><a href="/">Jiten</a> <a href="/support">Support</a></nav>
     <main>
       <h1>Privacy policy</h1>
-      <p class="quiet">Last updated: 31 December 2026</p>
+      <p class="quiet">Last updated: 1 January 2027</p>
       <p>
         Jiten is a Japanese dictionary, reader and flashcard app. This policy is for the app and for
         jiten.tokyo.
@@ -30,12 +30,18 @@
         dictionary is there too, so searches in it run on your device. A backup of your device, such
         as iCloud, can include this data.
       </p>
+      <p>
+        On the website the address of a page shows what is open, such as a word, a list or the words
+        of a search. Our server gets this address only when it is loaded, for example if you reload
+        the page or open it from a bookmark.
+      </p>
 
       <h2>What an account adds</h2>
       <p>
         Our sign-in service Clerk keeps your email address and password. For each device or browser
         you sign in on, it keeps when you signed in and last used Jiten, and can keep the internet
-        address, the city and country that belong to it, the kind of device and the browser.
+        address, the city and country that belong to it, the kind of device and the browser. It also
+        keeps when you made your account, and which trial features are switched on for it.
       </p>
       <p>A cloud database keeps a copy of:</p>
       <ul>
@@ -43,9 +49,10 @@
         <li>a summary of each practice session, and the words you mix up;</li>
         <li>your course progress and kanji notes;</li>
         <li>
-          the books and articles you saved to your library, with their text, your place in them and
-          the readings you corrected.
+          the books and articles you saved to your library, with their text, title, author and web
+          addresses, and your place in them;
         </li>
+        <li>the readings you corrected, also in books that you did not save.</li>
       </ul>
       <p>
         It has no copy of your single reviews and answers, game scores, words marked for review,
@@ -58,6 +65,11 @@
         over a day, for sync access over ten minutes. On the website it also counts requests to book
         sites, by a scrambled form of your internet address that changes every day. The address
         itself is not stored.
+      </p>
+      <p>
+        In its first three days an account has a lower limit for AI. So when you use AI, our server
+        asks Clerk when the account was made. The cloud copy of an account can hold up to 500 MB.
+        Our server keeps a note of this limit, which is deleted with your account.
       </p>
 
       <h2>AI features</h2>
@@ -93,18 +105,29 @@
           no account.
         </dd>
         <dt>Turso</dt>
-        <dd>The cloud database: the copy of your study data, and the counts of requests.</dd>
+        <dd>
+          The cloud database: the copy of your study data, the counts of requests and the note of
+          the size limit.
+        </dd>
         <dt>Vercel</dt>
         <dd>
           Our website and server run there. Its logs can have the web address of a request, with the
-          words of a book search in it, and the id of your account.
+          words of a search in it, and a name made from the id of your account. If something fails,
+          they can also have the kanji of a story, or an error message from another service.
         </dd>
         <dt>OpenAI</dt>
         <dd>AI features, if you allow them: the text listed above, sent by our server.</dd>
+        <dt>GitHub</dt>
+        <dd>
+          The app on a phone downloads the dictionary and the recordings of words from there. When
+          it starts, it asks there for newer ones. It takes whole files, so GitHub does not learn
+          which words you look up.
+        </dd>
         <dt>Cloudflare</dt>
         <dd>
-          The dictionary files are downloaded from there. On the website it also checks that whoever
-          signs up is not a bot.
+          The website downloads the dictionary from there. It also fetches the recording of a word
+          as you play it, or shortly before in study and games, together with those of some 15 other
+          words. Cloudflare also checks that whoever signs up on the website is not a bot.
         </dd>
         <dt>Expo</dt>
         <dd>
@@ -126,8 +149,9 @@
           novels, it receives the words you type. A search of Aozora Bunko runs on your device, in a
           list downloaded from there. The app asks these sites directly. The website asks them
           through our server, so they see the kind of your browser, but not your internet address. A
-          few books of Aozora Bunko lie on other sites, which your browser asks directly. The
-          picture of an article comes from the site of the article.
+          few books of Aozora Bunko lie on other sites, which your browser asks directly. Your
+          device asks for the picture of an article at the address that the article gives for it,
+          which can be on another site.
         </dd>
         <dt>Apple or Google</dt>
         <dd>
@@ -135,7 +159,11 @@
           which can send the recording to its maker. Jiten receives the text, not the recording.
         </dd>
         <dt>Other apps and sites</dt>
-        <dd>If you open a word or a text in one of them, it receives that word or text.</dd>
+        <dd>
+          If you open a word or a text in one of them, it receives that word or text. Google
+          Translate only opens, without the text. For Claude and ChatGPT, Jiten copies the text and
+          the title of the book, for you to paste there.
+        </dd>
         <dt>Us</dt>
         <dd>If you write to us, we receive your email address and what you write.</dd>
       </dl>

@@ -1072,10 +1072,74 @@ Measured on all 991 sentences of Tatoeba and the books that the rules can reach:
 感染 15, 指示 14 and 消す 7. Of 3,150 taps there 221 changed. In 1,100 other sentences, 400 of them with another verb in す, nothing did.
 
 **Accepted, by name:** 風邪を感染した and 伝染しちゃう are かんせん and でんせん, also where a novel means うつす, as nothing in the form tells. A drag over exactly
-指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb. The marks of saved words do not know the rule: a saved 指し示す is marked on 指示した, and 脱出 not on 脱出すべき.
+指示す of 指示すべき answers 指し示す. In old prose a tap on せる of 感染せる answers 競る, and せんと of 描写せんとする 遷都, where it was the wrong verb.
 
 **Left as it is:** 産出した うみだした, 突出しすぎ つきだしすぎ, 説明しだした ときあかしだした, where 説明し is listed for the noun 説き明かし, and 雪がない すすがない, a form
 of 雪ぐ.
+
+### いい天気 has the kana of the page, and 降って is ふって
+
+The second part of what the comparison with the index of Tatoeba found (JTN-294).
+
+- **Of the readings of an entry the page has the one with its own kana** (`readingAsWritten`). いい天気 is listed under よいてんき and 調子がよい under ちょうしがいい, and
+  the first reading was printed over both. Without such kana, 良い天気, the first stays. いい has no forms, so とても良く, which had いく, is よく. The pop-up of a
+  tap asks the same function for the reading beside the spelling it shows. ひと度 is ひとたび now, not いちど, and 行かなくちゃ no longer いかなくては.
+- **A listed word that is not common gives way to a form of a common one, if it is a suffix, a prefix, an adverb or of an old class, or a verb in a spelling that is
+  not its own** (`givesWayToForm`): 降って くだって, 正しく まさしく, 愛し はし, 並べて なべて, 越え ごえ, 若く しく for 如く. 下って is くだって either way.
+- **A noun stays, and so does a verb in its own spelling.** With every rare entry giving way, which was tried on all 87,756 spellings with kana and kanji of the
+  dictionary, 千切り せんぎり became ちぎり, 陥れる おちいれる, 供する ともする, 放っとく はなっとく and 役立たず やくだたず. By hand 弾き is ひき, not はじき, and 弾ける ひける,
+  which it is in 18 of 19 places of Tatoeba. 辛く stays つらく: からく won 3 places and lost 3.
+- **Where the rare word is meant after all it keeps its reading** (`readingOfRareWordHere`): a suffix right behind a noun, 山越え, 予約済み, 30％超え and しょうゆ漬け,
+  出ず before る, 弾き before 返す and 落とす, and 難し behind a verb, まぬがれ難し. In 難しすぎる it is むずかし.
+- **脱出せざるをえない** has だっしゅつ. No verb in す has せざる.
+- **The marks of saved words know 指示した too.** Where the furigana is hidden a saved 指し示す was marked on it. A saved 脱出 is marked on 脱出すべき now, and was
+  not, shown or hidden.
+
+Measured by the spellings that change, 1,820 of 87,756, and the 5,878 sentences and lines of Tatoeba and the books that have one: the furigana changed in 778 places of
+Tatoeba and 744 of the books, most of all 方がよい 136, 打ち 111, 難し 64, 正しく 83, 降って 63, 並べて 50, いい天気 43, 弾き and 弾ける 42, 越え 30 and 愛し 30. Of 1,000 other lines
+one changed, 目をつむって, which had めをつぶ. Of the 2,000 most frequent spellings of the books 15 have another reading, 打ち, 越え, 愛し, 避け, 建て, 降って, 並べて, 正しく, 伝い,
+止し, 難し, 出づ, 済み, 超え and 江に, and each is the usual one now.
+
+**Accepted, by name:** 正しく is ただしく where old prose means まさしく, 正しく妻の声, 10 of 44 places in the books. So are 山を降って ふって (2), 甘く あまく for うまく (2), ひよどり越え こえ (4) and
+others behind a noun in kana, いちご尽くし and へい伝い, 湾を出ず でず (2), and 弾ける ひける for what bursts, 花火, バブル and 笑顔 (1). Where the furigana is hidden a saved word
+that gave way, 正しく まさしく or 越え ごえ, is still marked on the common one.
+
+### 方 is ほう where a side is meant
+
+方 alone had かた over it everywhere, and it was the word most often wrong in Tatoeba, in 397 places (JTN-294). Nothing in the dictionary tells ほう from かた: both are N5
+and own the kanji. What stands around it does, and it takes both sides (`hou-or-kata.ts`), counted on the 778 places where the index of Tatoeba has one of them:
+
+| in front                           | behind         | ほう | かた |
+| ---------------------------------- | -------------- | ---: | ---: |
+| の                                 | が, に, へ, を |  285 |   10 |
+| た, ない, the plain form of a verb | が             |  236 |    2 |
+| the stem of a verb, 弾き方         | anything       |    2 |   68 |
+| という, たい                       | anything       |    2 |   15 |
+
+- **Behind の it is ほう, but not behind a person the rule names**, 担当の方, カナダの方ですか, 初心者の方, お忘れの方, nor before what is said of one, 方がお見えになる. A direction or a comparison
+  makes it ほう there too, 先生の方を見た, 日本の方が大きい, and nothing does behind 多くの and すべての. こちらの方は is a person, こちらの方が安い is not.
+- **Behind a verb it is ほう before が, に and へ**, and where somebody looks or goes there, 音の来る方を見た. Not where somebody does something, 方が教えてくれた, 方に手紙を書く, nor behind what is
+  said politely, 障害のある方に. 方が多い alone is no comparison, 悩んでいる方が多い, nor is a heading a direction, もっと知りたい方へ.
+- **Behind an adjective** it is ほう before が and へ, or where it measures, 値段の高い方です. 詳しい方に and 楽しい方です are persons. In い the verbs are named, 笑い方.
+- **その方 and この方** are listed with both readings, そのかた first. They are そのほう before が, へ, から and より, and not in その方が亡くなった. あの方 is always a person, and そういう方 and
+  あなたのような方 are but for そういう方がいい.
+- **A tap has 15 characters in front**, so the page looks no further back.
+
+Of the 778 places 383 were won and 16 lost. By reading, most of the 16 are ほう and the index is wrong, 審判の方を睨む. On the pages of Tatoeba and the books 736 and 2,137 places are ほう now, and 593 and 1,240 stay かた.
+Read one by one, 4 of those in Tatoeba are wrong. In 1,000 lines without 方 nothing changed but the １ of one, which depends on how the run is split.
+
+Two readers who did not know the answers judged it as well. Of 100 places in modern books no rule was made on, 68 are ほう now and all are right; of the 32 that stay かた 7 are
+ほう, 殺した方は, and 3 can be either. Of 200 sentences written for it, 60 of them
+notices, web pages and mails, 193 were right before the last cases were added, where かた alone is right in 94.
+
+**What the first rules got wrong:** they took ほう behind every の but a few named persons, and read 16 of the 45 かた in those notices as ほう. The 778 places did not show it, since the index marks few
+of them, and neither Tatoeba nor the books have such text. Count on the kind of text a rule can break, not only on the kind it mends.
+
+**Accepted, by name:** it stays かた behind a plain verb before は, で and です, where either can be meant, 死ぬ方は and 役に立つ方です, and in 若い方です, 整った方で and 大勢の方が楽しい.
+最初の方でした, 私を遣わされた方が and こちらの方が、今度来る三浦先生です, persons, are ほう, and so are persons behind た and ている before が, 本を書いた方が話した, 足の悪い方に and 受付の方に.
+かた stays in 赤い方を押す, 実家の方へ, こっちの方ですか, 好きな方にする and 食べる方が多い. 彼は彼女の方に歩み寄った is ほう now.
+
+Mended with it: 難しめ and 難しけりゃ, よく漬け、 つけ, and 弾きかえた ひき. けりゃ is undone behind し only and しめ behind few words: 行けりゃ and 怠けりゃ are verbs, and so are 卑しめ and 辱しめ.
 
 ### A lone kanji is the word it is the usual spelling of
 
@@ -1177,7 +1241,7 @@ Taps alone, where the furigana had the new reading before:
 - One lost each: 件 くだん (150 won), 性 さが (10), 逆 さか (12), 兵 つわもの (4), 類 たぐい (24) and 面 おもて (46). 元 also lost 2 for another
   entry that is read もと.
 
-**Not mended.** 方 stays かた: ほう is meant in 414 places and かた in 192, but both are N5 and own the kanji.
+方 was not mended here, see "方 is ほう where a side is meant".
 No more tells 札 さつ, 度 ど, 値 ね and 側 がわ from ふだ, たび, あたい and そば. After a number 時, 年, 人 and 日 are じ, ねん, にん and にち, which counters shown mend and a
 lone kanji cannot. 的 has てき over it, also for まと. 骸, 蛤 and 肆 have から, かえる and し over them.
 
@@ -2462,6 +2526,36 @@ says something the tap walk could not.
 negative rules above would have spoken over an entry on a drag. It has one now,
 as do `findFirstWord` and `findBoundaryWord`.
 
+### A drag over one kana answers what a tap on it does
+
+2026-12-31, JTN-298. A drag over に alone mostly answered ぬ "not". One kana was no selection of its own, see above, so the walk joined it to the letters around it, longest first: りんご|は was 語派, 高い|が 衣蛾,
+りんご|や 五夜, 行きます|か すか, 静か|な かな and 一人|も|いない もう. Where nothing longer was found the endings were undone, and に is a stem of ぬ.
+
+A tap on the same letter had the right word in all 33 sentences tried, so the drag asks it, the automatic tap in automatic mode and the other in word mode (`oneKanaInItsLine`). It has the ten characters
+on either side that the page sends, where a tap has 15 and 20. A kana inside a word gives the whole word, 食べた for its た, or the name, メアリー. Taps are as they were, and so are a drag over a kanji, over
+two letters, over ー, ゝ or half-width kana, and in name mode.
+
+| a kana dragged alone, automatic mode                                  | places | right or as the tap, before |    now |
+| --------------------------------------------------------------------- | -----: | --------------------------: | -----: |
+| a word of one kana in Tatoeba's index, that word is first             | 14,156 |                       8,699 | 12,884 |
+| of it に                                                              |  1,640 |                          32 |  1,448 |
+| of it か                                                              |    314 |                          15 |    265 |
+| any kana of Tatoeba and the books inside a longer word, as on the tap | 14,063 |                      12,526 | 14,056 |
+| any kana that is a word by itself, as on the tap                      |  3,459 |                       2,257 |  3,458 |
+| any kana inside a name, as on the tap                                 |    119 |                           0 |    119 |
+
+No tap changed in any of them. A larger count before names were asked, 37,748 words of the index, had the same shares, 61 and 91 %. What the index has as one kana and the drag has not is mostly a longer
+expression that a tap has too, では, それは and ですか.
+
+**Lost**, 10 of the 14,156, where the tap itself is wrong or has a phrase, and the drag had the bare kana. These and others found elsewhere:
+
+- The tap's own mistakes: 学校へ行こう is 並行 for へ, the commonest, あなたがしなくちゃ 餓死 for が, 私たちは良い友達 たちが良い for は, 上へ上がる 経上がる for へ, and in names １０人目の子供 目の子 and どういうものかを理解 かを理.
+- Phrases: なぞを解く for を, 骨の折れる for の, 右へ曲がる for へ.
+
+**Still wrong, as before:** いいですね and きれいですね are 脛 for ね, as on the tap.
+
+A drag over one kana takes 14 ms on average and 126 queries, 7 ms and 103 before, on a busy machine.
+
 ### A drag does not inflect what never inflects
 
 The tap asks whether an entry can be the part of speech its deinflection needs
@@ -3734,6 +3828,47 @@ takes the longer word. That is so in 11 of the 1,006 places, with 厭ふ, 労ふ
 - **し for 正し, 著し, 激し, 愛し and 若し:** they are 正す, 著す, 激す, 愛す and もし.
 - **A form without its place**, in the split that finds the marks: 敵ふ of 敵う took ふ from 敵ふたり, and ふたり lost its mark. So did 新しい in 記憶に新しい, as the parts of a phrase were
   asked for without what follows, 新し|い. The sum of all marks had grown and hid it; only the places that lost one showed it. Now no sentence of Tatoeba loses one.
+
+### A place is proved by its second entry, 新宿 by 新宿駅
+
+2026-12-31, JTN-313. A tap split 新宿, 池袋, 帯広 and 釧路 into single kanji, and with names on the page read あらじゅく and いけふくろ. The counts of `name_freq` are of people, so nobody was seen with these, and of
+several readings the page took the first.
+
+**The data proves a place itself**: it lists 新宿駅, 帯広市, 練馬区 and 愛知県 as well, and those nearly always have one reading (`readingsOfPlaces`). 8,211 names have such an entry, a city or ward before a station. It is
+asked only for a name of two kanji or more that is listed as a place and that nobody was seen with. The furigana, a tap and a drag ask the same function.
+
+| places of the data, alone in Xに行った。      |     n | read right, names on |   now |
+| --------------------------------------------- | ----: | -------------------: | ----: |
+| all of them                                   | 8,211 |                6,534 | 7,037 |
+| of it cities, wards and prefectures, no count |   449 |                  322 |   381 |
+| of it only stations, no count                 | 5,693 |                4,670 | 5,114 |
+
+505 are won and two lost, 岳南江尾 and 備中箕島, compounds whose end is another place. With names off no page of the 8,211 changes: what it shows of places then are words of the dictionary, 東京 and 渋谷.
+
+**Brakes**, from every place without a count in the texts, 110 in Tatoeba and 907 in the books:
+
+- **No noun in front of it in kanji**, or 薬院 is a place in 施薬院 and 坂城 in 赤坂城. 昨日新宿に and 来月蔵王に are right, as `frontOnPage` knows an adverb.
+- **A station gives way to a given name**, 波子 なみこ and はし, **and to 今**, 今船に乗って. A city does not, 熱海 and 今治.
+- **区 proves nothing for a name in 町**: 寿町区 and 本町区 are no wards, and 寿町 in Yokohama is read otherwise. Where a station is read otherwise too, 本町駅 ほんまち, the name stays as it was. In all ten places of
+  the books it is ほんちょう, a street of Edo.
+- **向島 むこうじま by hand** (`READ_BY_HAND`): 向島駅 is むかいじま in Kyoto, and the stations of the quarter in Tokyo have other names.
+
+| a tap that changes | places | right | another thing read the same | wrong |
+| ------------------ | -----: | ----: | --------------------------: | ----: |
+| Tatoeba            |     31 |    30 |                           0 |     1 |
+| books              |    439 |   398 |                          15 |    26 |
+| Chinese works      |     24 |     2 |                          12 |    10 |
+
+The wrong ones are a word or an older place in the same kanji, one to three times each: 大府, 時庭, 榎井, 生麦 as raw wheat and 上郡. Before the brakes 71 of 520 were wrong in the books.
+A reader who did not know which answer was which judged 178 of the changes, taps, drags and pages: 153 were better after the change, 24 before and one neither. Eleven of the 24 are in the Chinese works, 関内
+inside the barrier.
+
+**A drag over exactly a name is that name**, if no word is so long: 新宿, but also 田中, 高橋 and 諸葛亮, which had been 田 and 中. It asks what a tap asks (`nameMayOverrideShorterWord`), and the words stay below it. Of 5,000 drags over
+random kanji of the texts 212 change, nearly all of them names of people, and a few are compounds that the data has as names, 中央市場 and 今市場. 自由が丘 too, as its station proves it. Not where a word goes on in kana behind it, 明日来 in 明日来る.
+
+**Accepted:** 栄町 えいまち and 東町 あずまちょう on the page stay as they were. 下浦 is しもうら, and したうら in Miura. 大洗いをする has 大洗 on its 大. A drag over a counted name has the commoner person first, 福生 ふくお.
+
+**Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
 ### A name gives way where its letters are other words
 
@@ -6747,7 +6882,7 @@ Behind kana it is とおり, 言った通り and 次の通り, but for 見かけ
 So the rule asks no dictionary (`readingBehindNoun`), and the furigana, a tap and a drag ask the same:
 
 - **通り is どおり** behind a kanji, but not a number or 全, nor 今, a day or its time, 毎日 and 今朝, and behind katakana, a noun in り, み, き or け as 段取り, 見かけ, 言いつけ and 決まり. It stays とおり in a form
-  of 通る, 審査通りやすい and 通りそう, and as the street behind other times and adverbs, 先週通りで and 突然通りに出た.
+  of 通る, 審査通りやすい and 通りそう, and as the street behind other times and adverbs, 先週通りで, 突然通りに出た and 突然通りへ飛び出した.
 - **振り is ぶり** behind a length of time, 半年振り and 久振り. Behind two kanji or a stem, 混雑振り, 語り振り and はたらき振り, only if a particle follows, as しっかり振り、 and 塩胡椒振り、 are 振る. What is swung or
   given mostly stays ふり, 首振り, バット振り, 竹刀振り and 番号振り.
 
@@ -6757,7 +6892,7 @@ they could think of: 94 change, 92 of them rightly, and two not as they had it, 
 **Accepted, by name**, wrong now and right before. None of them is in the texts:
 
 - 通る or 振る with its particle dropped before a pause, は or を: 一次審査通り、次は面接, 審査通りはした and 塩を半分振り、裏返す, where 分 looks like minutes.
-- The street behind a time that is not on the list, or with へ: 日曜日通りで, 当日通りは, 夕方通りは, 皆通りに and 突然通りへ飛び出した. So is 路地を抜け通りに出た.
+- The street behind a time that is not on the list, 日曜日通りで, 当日通りは and 皆通りに, before は, 夕方通りは, or before へ and another verb than 出る and 飛ぶ, 先週通りへ行った. So is 路地を抜け通りに出た.
 - What is swung, given or danced and is not on the list: 役割振りを, 前後振りで, 筋力振りの, 右腕振り and 本番振りが.
 
 **Left:** 食べ振り, 慌て振り, 舞い振り and スター振り are ふり, 教え通り, 仰せ通り and 見積もり通り とおり, as in 昨日通りの手順 and 先週通りで.

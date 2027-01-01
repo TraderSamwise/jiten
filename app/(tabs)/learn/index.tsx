@@ -6,6 +6,7 @@ import { PressableCard } from "@/components/ui/card";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { ChevronRight, GraduationCap } from "@/lib/icons";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { useRtkPath } from "@/hooks/useRtkPath";
 
 /**
@@ -54,9 +55,7 @@ export default function LearnHome() {
       </PressableCard>
 
       {unavailable ? (
-        <Text className="mt-3 text-sm text-muted-foreground">
-          The course needs the dictionary to be downloaded.
-        </Text>
+        <CourseNotReady />
       ) : next ? (
         <Pressable
           onPress={() => go(`/learn/node?unit=${next.unit}&node=${next.node}`)}

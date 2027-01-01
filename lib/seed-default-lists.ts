@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { Frames } from "@/db/course";
+import { listLevelIn } from "@/db/kanji-search";
 import { writeForSure } from "@/db/sync-local";
 import type { WrappedUserDb } from "@/db/user-db";
 import { isUpToDate } from "@/db/user-migrations";
@@ -92,13 +93,18 @@ const NAMED = "is_default = 1 AND name IN (SELECT value FROM json_each(?))";
 const HAS_FIXED_ID = "id = 'default-' || replace(lower(name), ' ', '-')";
 
 /**
- * Take the words out of these lists. The list itself stays, with its settings, its
- * cards and the user's place, unless its id is from before they were fixed. One the
- * user deleted is made anew, without the place, and dated so that a backup's wins.
+ * Make room for these lists. One that is there stays, with its settings, its cards, the user's
+ * place and its words, as the place is a number of them. One the user deleted is made anew,
+ * without the place, and dated so that a backup's wins. One with an id from before they were
+ * fixed goes. A lesson not begun here is filled anew: the course can have put some kanji in it
+ * before the others, and its order never changes.
  */
 async function clearDefaultLists(userDb: WrappedUserDb, names: string): Promise<void> {
   await userDb.runAsync(
-    `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})`,
+    `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})
+       AND (deleted_at IS NOT NULL OR list_id IN (
+         SELECT id FROM lists WHERE deleted_at IS NOT NULL OR NOT ${HAS_FIXED_ID}
+           OR (study_position = 0 AND name LIKE 'RTK Lesson %')))`,
     [names],
   );
   await userDb.runAsync(
@@ -115,10 +121,11 @@ interface ListContents {
 }
 
 /**
- * Whole or not at all, or a list cut short would pass for complete. In few statements: each
- * goes to and from a worker on web, and the page is busy with the first downloads meanwhile.
+ * Makes these lists, and adds at the end of those that are there what they lack. Whole or not at
+ * all, or a list cut short would pass for complete. In few statements: each goes to and from a
+ * worker on web, and the page is busy with the first downloads meanwhile.
  */
-async function replaceLists(
+async function makeLists(
   userDb: WrappedUserDb,
   flagKey: string,
   cleared: string[],
@@ -141,10 +148,18 @@ async function replaceLists(
       [now, now, JSON.stringify(heads)],
     );
     await tx.runAsync(
-      `INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
-       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'),
-         json_extract(value, '$[3]'), json_extract(value, '$[4]'), ? FROM json_each(?)`,
-      [now, JSON.stringify(entries)],
+      `WITH there AS (
+         SELECT list_id, MAX(COALESCE(position, -1)) + 1 AS words FROM list_entries GROUP BY list_id),
+       wanted AS (
+         SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS list_id,
+           json_extract(value, '$[2]') AS entry_id, json_extract(value, '$[3]') AS kanji_literal,
+           json_extract(value, '$[4]') AS place FROM json_each(?))
+       INSERT OR IGNORE INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+       SELECT id, list_id, entry_id, kanji_literal, COALESCE(words, 0) + place, ?
+       FROM wanted LEFT JOIN there USING (list_id)
+       WHERE words IS NULL OR (list_id, entry_id, COALESCE(kanji_literal, '')) NOT IN (
+         SELECT list_id, entry_id, COALESCE(kanji_literal, '') FROM list_entries)`,
+      [JSON.stringify(entries), now],
     );
     await tx.runAsync("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, '1')", [flagKey]);
   });
@@ -202,7 +217,7 @@ async function seedDefaultLists(
     onMaking?.();
     // Also those without kanji: JLPT levels changed in v18
     const names = KANJI_LIST_DEFS.map((def) => def.name);
-    await replaceLists(userDb, FLAG_KEY, names, await readKanjiLists(dictDb));
+    await makeLists(userDb, FLAG_KEY, names, await readKanjiLists(dictDb));
     // With no such kanji in the dictionary there is nothing to remake.
     seeded = !kanjiFlag || (await haveLists(userDb, KANJI_LIST_DEFS));
   }
@@ -216,7 +231,7 @@ async function seedDefaultLists(
     onMaking?.();
     // Also those without words: JLPT levels changed in v19
     const names = VOCAB_LIST_DEFS.map((def) => def.name);
-    await replaceLists(userDb, VOCAB_FLAG_KEY, names, await readVocabLists(dictDb));
+    await makeLists(userDb, VOCAB_FLAG_KEY, names, await readVocabLists(dictDb));
     seeded ||= !vocabFlag || (await haveLists(userDb, VOCAB_LIST_DEFS));
   }
 
@@ -226,16 +241,19 @@ async function seedDefaultLists(
   return seeded;
 }
 
-const readKanjiLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
-  Promise.all(
+async function readKanjiLists(dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> {
+  const level = await listLevelIn(dictDb);
+  return Promise.all(
     KANJI_LIST_DEFS.map(async ({ name, column, value }) => ({
       name,
       rows: await dictDb.getAllAsync<{ literal: string }>(
-        `SELECT literal FROM kanji_characters WHERE ${column} = ? ORDER BY frequency_rank IS NULL, frequency_rank`,
+        `SELECT literal FROM kanji_characters WHERE ${column === "grade" ? column : level} = ?
+         ORDER BY frequency_rank IS NULL, frequency_rank`,
         [value],
       ),
     })),
   );
+}
 
 const readVocabLists = (dictDb: SQLite.SQLiteDatabase): Promise<ListContents[]> =>
   Promise.all(
@@ -315,6 +333,6 @@ export async function seedRtkLessonsIfNeeded(
   onMaking?.();
 
   const names = lists.map(({ name }) => name);
-  await replaceLists(userDb, RTK_FLAG_KEY, names, lists);
+  await makeLists(userDb, RTK_FLAG_KEY, names, lists);
   return true;
 }

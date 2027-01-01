@@ -16,8 +16,20 @@
  * Used by:
  *   - db/dict-download.ts       (compares DICT_BASE_VERSION against manifest)
  *   - db/dict-client-migrations  (applies migrations from base → DICT_VERSION)
- *   - scripts/build-dictionary.ts (names it as the version that `yarn migrate:dict` leads to)
+ *   - scripts/build-dictionary.ts (gives new audio a version above it)
+ *   - scripts/publish-dict.mjs   (refuses a dictionary below the base version)
  *   - scripts/check-dict-version.sh (compares base version against published)
  */
 export const DICT_BASE_VERSION = 23;
 export const DICT_VERSION = 27;
+
+/**
+ * The audio from before it had a version of its own, and that of a manifest that names none.
+ * Apps from then store the dictionary's version with it, so changed audio takes a number above
+ * those of the audio and of every dictionary published before it.
+ */
+export const FIRST_AUDIO_VERSION = 23;
+
+/** For changed audio. */
+export const nextAudioVersion = (published: { version: number; audioVersion?: number }): number =>
+  Math.max(published.version, published.audioVersion ?? FIRST_AUDIO_VERSION) + 1;

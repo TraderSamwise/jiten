@@ -46,6 +46,7 @@ import { useUserDb } from "@/db/user-provider";
 import { useContextSentences, toPlayableEntries } from "@/hooks/useContextSentences";
 import { useWordFilter } from "@/hooks/useWordFilter";
 import { playEntryAudio } from "@/lib/audio";
+import { usePrepareRecordings } from "@/hooks/usePrepareRecordings";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { X, Settings, ChevronLeft, ChevronRight } from "@/lib/icons";
@@ -107,7 +108,7 @@ function ContextGameScreen() {
   const goBack = useSafeGoBack("/lists");
   const insets = useSafeAreaInsets();
   const { webBgStyle } = useWebBackdrop();
-  const { dictDb, audioDb } = useDatabase();
+  const { dictDb, recordings } = useDatabase();
   const userDb = useUserDb();
   const drizzleDb = useMemo(() => (userDb ? getUserDrizzle(userDb) : null), [userDb]);
   const { markDirty } = useSync();
@@ -167,6 +168,7 @@ function ContextGameScreen() {
   revealedRef.current = revealed;
 
   const round = sentences.rounds[currentIndex];
+  usePrepareRecordings(playAudio, [round?.entry.id, sentences.rounds[currentIndex + 1]?.entry.id]);
   const canPlay = isSignedIn && !!env.API_BASE_URL;
   const currentAnswer = answers[currentIndex] ?? null;
   const answeredThisRound = currentAnswer !== null;
@@ -430,7 +432,7 @@ function ContextGameScreen() {
       }).catch(() => {});
     }
 
-    if (playAudio && audioDb) playEntryAudio(audioDb, round.entry.id);
+    if (playAudio && recordings) playEntryAudio(recordings, round.entry.id);
 
     scheduleAdvance(answerIndex);
   }

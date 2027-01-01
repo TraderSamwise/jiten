@@ -23,6 +23,7 @@ import {
   fullSpelling,
   isByFullSpelling,
   isNounInstead,
+  nounBeforeSuru,
   nounsEndingIn,
   withoutShortRivals,
 } from "./short-okurigana";
@@ -36,6 +37,7 @@ import {
   entryInflects,
   isClearlyFormOf,
   isPhraseAsWritten,
+  isRatherNoun,
 } from "./usage";
 import {
   isGreeting,
@@ -1074,6 +1076,13 @@ export async function analyseHtmlForBookmarks(
         .map(({ entryId }) => entries.get(entryId)!),
     }));
 
+  /** 指示した is 指示 with する, and no form of 指示す, as on the page. */
+  const isNounWithSuru = (verb: string, onPage: string) => {
+    const noun = nounBeforeSuru(verb, onPage);
+    const verbs = noun ? entriesOf(verb) : [];
+    return noun !== null && verbs.length > 0 && isRatherNoun(verb, verbs, noun, entriesOf(noun));
+  };
+
   // ここに is none, but stays in one piece here, or 本がここに is cut into がこ 餓虎, こ and に.
   const isWord = (surface: string, before: string, after: string): boolean => {
     // Nor is いるか in 人がいるか, which else is cut into がい 害 and るか.
@@ -1088,7 +1097,10 @@ export async function analyseHtmlForBookmarks(
       isSeveralWordsHere(surface, before, after)
     )
       return false;
-    return readingsOf(surface).some((candidate) => {
+    const possible = readingsOf(surface).filter(
+      ({ word }) => !isNounWithSuru(word, surface + after),
+    );
+    return possible.some((candidate) => {
       if (candidate.entries.length === 0) return false;
       if (isNoFormHere(candidate, surface, before, surface + after)) return false;
       if (!fullSpelling(candidate.word)) return true;
@@ -1106,6 +1118,7 @@ export async function analyseHtmlForBookmarks(
       .filter(
         (candidate) =>
           isNoFormHere(candidate, surface, before, onPage) ||
+          isNounWithSuru(candidate.word, onPage) ||
           (fullSpelling(candidate.word) !== null &&
             (isNounInstead(candidate, before, onPage) ||
               nounsEndingIn(candidate.word, before, onPage).some((noun) => isWord(noun, "", "")))),

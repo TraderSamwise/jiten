@@ -249,7 +249,7 @@ const FORM_OF_TORU =
 /** Behind these 通り is the street, if somebody is on it or comes out to it: 先週通りで and 突然通りに出た, but 昨年通りに. */
 const TIME_OR_ADVERB =
   /(?:[先今来毎][週月年]|去年|昨年|最近|夜中|午[前後]|夕方|当時|この前|突然|結局|一歩|全員|彼女?)$/;
-const ON_THE_STREET = /^(?:[でを]|に[出飛])/;
+const ON_THE_STREET = /^(?:[でを]|[にへ][出飛])/;
 
 const LENGTH_BEFORE_BURI =
   /(?:[0-9０-９〇一二三四五六七八九十百千何数半ヵヶカケか](?:日|月|年|週間?|時間|分|年間)|久)$/;
@@ -297,6 +297,47 @@ export function readingBehindNoun(
 ): string | null {
   const voiced = VOICED_BEHIND_NOUN.get(word);
   return voiced?.isHere(before(), behind) ? voiced.reading : null;
+}
+
+/** With the units of 30％超え and 30℃超え. */
+const ENDS_IN_NOUN = /[々\p{Script=Han}ァ-ヶーA-Za-zＡ-Ｚａ-ｚ0-9０-９%％℃°\u3380-\u33df]$/u;
+const ENDS_IN_STEM = /[いきぎしじちひびみりえけげせぜてでねへべめれ]$/;
+/** しょうゆ and らっきょう, and not 海水に. */
+const MAY_BE_NOUN_IN_KANA = /[ぁ-ゖ](?<![をにでともはがへて])$/;
+
+/** Rare words that give way to a form of a common one, `givesWayToForm`, and where each is meant after all. */
+const RARE_WORDS: ReadonlyMap<string, (before: string, behind: string) => boolean> = new Map([
+  // 出ずる, いずる, has no でる in it.
+  ["出ず", (_: string, behind: string) => /^[るれ]/.test(behind)],
+  // 弾き返す and そろばんを弾き are はじく, and 何度も弾きかえた is not.
+  [
+    "弾き",
+    (before: string, behind: string) =>
+      /^(?:[落返飛取]|かえ[さしすせそ]|とば)/.test(behind) || /(?:そろばん|算盤)を$/.test(before),
+  ],
+  // まぬがれ難し is がたし behind a verb. 難し in 難しすぎる is not.
+  [
+    "難し",
+    (before: string, behind: string) =>
+      ENDS_IN_STEM.test(before) && !/^[すいくさかそげみめけ過]/.test(behind),
+  ],
+]);
+
+export const mayBeRareWord = (word: string) => RARE_WORDS.has(word);
+
+/** How such a word is read where it is meant after all, or null. A suffix is right behind a noun: 山|越え and 30％|超え. */
+export function readingOfRareWordHere(
+  word: string,
+  rare: string,
+  before: string,
+  behind: string,
+): string | null {
+  const isHere = RARE_WORDS.get(word);
+  if (isHere) return isHere(before, behind) ? (word === "難し" ? "がた" : rare) : null;
+  // しょうゆ漬け and らっきょう漬け、, but not よく漬け、.
+  const isVerb = /(?:(?<!にんに)く|っくり)$/.test(before) && behind.startsWith("、");
+  const isBehindKana = word === "漬け" && MAY_BE_NOUN_IN_KANA.test(before) && !isVerb;
+  return ENDS_IN_NOUN.test(before) || isBehindKana ? rare : null;
 }
 
 /** Nothing but particles, a plural, or の and a word all in kanji. */

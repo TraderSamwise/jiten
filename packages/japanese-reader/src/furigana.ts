@@ -1,4 +1,10 @@
-import { characterAt, inNewForms, isKanji, wordInNewForms } from "@tradersamwise/jiten-reader-core";
+import {
+  characterAt,
+  inNewForms,
+  isKanji,
+  readingAsWritten,
+  wordInNewForms,
+} from "@tradersamwise/jiten-reader-core";
 import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
@@ -46,8 +52,10 @@ import {
 } from "./numerals";
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
+import { readingOfHou } from "./hou-or-kata";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import { readingsOfPlaces } from "./place-names";
 import type { ReaderDictEntry } from "./types";
 import { hasNameFreqColumn } from "./ext-columns";
 import { dependsOnPlace, isNoFormHere } from "./form-in-place";
@@ -62,9 +70,11 @@ import {
   frontOfKanji,
   isNameAndKun,
   kindOfFront,
+  mayBeRareWord,
   mayBeSuffixAndMore,
   readingAsSuffix,
   readingBehindNoun,
+  readingOfRareWordHere,
   suffixOfKanji,
   type FrontKind,
 } from "./suffix-behind-noun";
@@ -72,6 +82,8 @@ import {
   bareKunReadings,
   commonerFirst,
   compareUsage,
+  givesWayToForm,
+  isSuffix,
   isTail,
   nounReadingUsage,
   takesEnding,
@@ -231,6 +243,12 @@ export function readingOfForm(surface: string, kanjiForm: string, kanaForm: stri
   return stem + surface.slice(kanjiPart.length);
 }
 
+/** Whether `surface` is read alike as the entry `listed` and as a form of `word`, as far as that can be told. */
+function mayBeReadAlike(surface: string, listed: DictMatch, word: DictMatch): boolean {
+  const asForm = readingOfForm(surface, word.kanjiForm, word.kanaForm);
+  return asForm === null || toHiragana(asForm) === toHiragana(listed.kanaForm);
+}
+
 // ─── Batch dictionary lookup ───
 
 const BATCH_SIZE = 500;
@@ -250,6 +268,9 @@ export interface DictMatch {
    */
   commonForm: boolean;
   headsEntry: boolean;
+  /** See `givesWayToForm`, and whether `readingOfRareWordHere` may still have it. */
+  givesWay: boolean;
+  mayBeMeant: boolean;
   jlptLevel: number | null;
   irregularReading: boolean;
   /** Null for a noun, see `usageOf`. */
@@ -295,6 +316,8 @@ export interface NameMatch {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq: number | null;
+  /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
+  isPlace?: boolean;
 }
 
 export interface ResolveFuriganaBatchOptions {
@@ -527,7 +550,7 @@ async function batchLookup(
   const typeMaskOf = (id: number) =>
     posTagsToTypeMask((entrySenses.get(id) ?? []).flatMap(({ partOfSpeech }) => partOfSpeech));
 
-  const bestMatchOf = (word: string, ids: number[]): DictMatch | null => {
+  const bestMatchOf = (word: string, ids: number[], isInflected = false): DictMatch | null => {
     let bestMatch: DictMatch | null = null;
     let bestRank = -1;
     let bestNoun: { match: DictMatch; usage: Usage } | null = null;
@@ -535,7 +558,7 @@ async function batchLookup(
       !!usage && !!best && compareUsage(usage, best) > 0;
 
     for (const id of ids) {
-      const kana = entryKana.get(id)?.[0];
+      const kana = readingAsWritten(word, entryKana.get(id) ?? [], isInflected);
       if (!kana) continue;
       const common = entryCommon.get(id) ?? false;
       const kanjiTexts = entryKanji.get(id) ?? [];
@@ -558,6 +581,8 @@ async function batchLookup(
         common,
         commonForm: commonForms.has(`${id}\u0000${kanjiForm}`),
         headsEntry,
+        givesWay: givesWayToForm(spelledAs(id), word),
+        mayBeMeant: isSuffix(spelledAs(id)) || mayBeRareWord(word),
         jlptLevel: entryJlpt.get(id) ?? null,
         irregularReading: entryIrregular.get(id) ?? false,
         usage,
@@ -596,7 +621,10 @@ async function batchLookup(
       const isNoun = (id: number) =>
         candidate.reasons.includes(SURU_NOUN_REASON) && typeMaskOf(id) === 0;
       const taking = ids.filter((id) => takesEnding(typeMaskOf(id), candidate) || isNoun(id));
-      return onPage(taking.length === ids.length ? best : bestMatchOf(word, taking));
+      // 人がいく is no form of 人がいい, which has none.
+      const isPlain = candidate.reasons.length === 0 || !/(?<!い)い$/.test(word);
+      const isAsListed = isPlain && taking.length === ids.length;
+      return onPage(isAsListed ? best : bestMatchOf(word, taking, !isPlain));
     };
     const withSuru = () => {
       const isSuru = (id: number) =>
@@ -690,6 +718,14 @@ async function batchLookupNames(
       }
     }
   }
+
+  const spelledSo = [...result].map(([surface, matches]) => {
+    const own = matches.filter(({ kanjiForm }) => kanjiForm === surface);
+    return [surface, own.map((match) => ({ ...match, kana: match.kanaForm }))] as const;
+  });
+  for (const [surface, reading] of await readingsOfPlaces(extDb, new Map(spelledSo)))
+    for (const match of result.get(surface) ?? [])
+      if (match.kanjiForm === surface && match.kanaForm === reading) match.isPlace = true;
 
   return result;
 }
@@ -805,6 +841,8 @@ export function isExactRareForm(
  * between different spellings is left to the score exactly as before.
  */
 export function pickBestNameMatch(surface: string, matches: NameMatch[]): NameMatch | null {
+  const place = matches.find(({ isPlace }) => isPlace);
+  if (place) return place;
   let best: NameMatch | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const match of matches) {
@@ -1112,6 +1150,28 @@ export async function resolveFuriganaBatch(
     const deinflected = commonerFirst(possible, ({ found, entryMask }) =>
       (found.typeMask & entryMask) !== 0 ? found.formUsage : null,
     );
+    // 降って is of 降る, and not くだって. 下って is read alike as both, and stays the entry.
+    const listedSo = deinflected.find(({ reasons }) => reasons.length === 0)?.found;
+    const ofCommonWord = listedSo?.givesWay
+      ? deinflected.filter(
+          ({ reasons, found, isForm, guessed }) =>
+            reasons.length > 0 &&
+            !reasons.includes("imperative") &&
+            !guessed &&
+            isForm &&
+            found.typeMask !== 0 &&
+            found.common &&
+            found.commonForm,
+        )
+      : [];
+    const gaveWay =
+      ofCommonWord.length > 0 &&
+      !ofCommonWord.some(({ found }) => mayBeReadAlike(surface, listedSo!, found))
+        ? listedSo
+        : undefined;
+    const meantHere = gaveWay
+      ? deinflected.filter(({ reasons }) => reasons.length > 0)
+      : deinflected;
     let bestWordMatch: {
       match: DictMatch;
       score: number;
@@ -1123,7 +1183,7 @@ export async function resolveFuriganaBatch(
     // entry, and must not be answered with 弛む because 弛む is commoner.
     for (const pass of [false, true]) {
       if (bestWordMatch) break;
-      for (const { word, guessed, found } of deinflected) {
+      for (const { word, guessed, found } of meantHere) {
         if (guessed !== pass) continue;
         // 空でき is mostly 空で and きらきら, not the stem of 空できる.
         const isAsWritten = surface === word || surface === `${word}でき`;
@@ -1300,6 +1360,10 @@ export async function resolveFuriganaBatch(
       if (bestWordMatch.match.irregularReading) entry.irregularReading = true;
     }
     if (isCommonWord) entry.isCommonWord = true;
+    if (gaveWay?.mayBeMeant) {
+      const { kanjiPart, reading } = stripOkurigana(gaveWay.kanjiForm, gaveWay.kanaForm);
+      if (kanjiPart === entry.kanjiPart) entry.rareReading = reading;
+    }
     const verbInSu = surface.replace(/せ$/, "す");
     const spelledSo = lookupMap.get(verbInSu);
     if (spelledSo && isNounWithSuru(verbInSu, `${verbInSu}べ`, spelledSo))
@@ -1951,10 +2015,25 @@ export function applyFuriganaToHtml(
             (surface === "何" ? readingOfWhat(before, textBehind, furiganaMap) : null) ??
             numberBeforeCounter(surface, textBehind) ??
             readingOfThis(surface, textBehind) ??
+            (surface.endsWith("方")
+              ? readingOfHou(
+                  surface,
+                  textOfLineBefore(html, at),
+                  textOfLineFrom(html, at).slice(surface.length),
+                )
+              : null) ??
             readingBehindNoun(surface, () => textOfLineBefore(html, at), textBehind)?.slice(
               0,
               -1,
             ) ??
+            (entry.rareReading
+              ? readingOfRareWordHere(
+                  surface,
+                  entry.rareReading,
+                  textOfLineBefore(html, at),
+                  textBehind,
+                )
+              : null) ??
             entry.reading;
           out += withReading(baseText, reading);
           if (isLone && surfaceChars.length === 1)

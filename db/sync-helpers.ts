@@ -170,7 +170,7 @@ async function clearTables(
 /**
  * Rows of synced tables that the cloud has no copy of. Default lists are kept for
  * their settings and the user's place, which studying one without words resets.
- * Their words are replaced once a page needs them. `lists` is cleared before `list_entries`.
+ * What they lack is added once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
  */
 const ONLY_HERE = {

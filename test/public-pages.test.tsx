@@ -70,7 +70,7 @@ describe("the policy", () => {
   const ios = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp.ios!;
 
   it("names every service that gets data", () => {
-    const services = "Clerk Turso Vercel OpenAI Cloudflare Sentry Expo Aozora Apple Google";
+    const services = "Clerk Turso Vercel OpenAI GitHub Cloudflare Sentry Expo Aozora Apple Google";
     for (const name of services.split(" ")) expect(text).toContain(name);
   });
 

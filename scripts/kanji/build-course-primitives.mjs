@@ -1,15 +1,11 @@
 /**
- * Augment a dictionary-strokes.db with RTK primitive tables from
- * data/rtk-primitives.json.
+ * Augment a dictionary-course.db with RTK primitive tables from
+ * data/rtk-primitives.json. Idempotent: DROP+CREATE, safe to re-run.
  *
- * The primitive dataset is small and kanji-scoped, so it rides along in the
- * existing (small, kanji-focused) strokes download tier rather than a new tier
- * or the 120MB main dict. Idempotent: DROP+CREATE, safe to re-run.
+ * Usage: yarn build:course-primitives   (COURSE_DB overrides the target path)
  *
- * Usage: yarn build:strokes-primitives   (STROKES_DB overrides the target path)
- *
- * IMPORTANT: after running this, the strokes DB and dict-manifest.json must be
- * published together (strokes.version bumped) — never publish the manifest bump
+ * IMPORTANT: after running this, the course DB and dict-manifest.json must be
+ * published together (course.version bumped) — never publish the manifest bump
  * without the rebuilt DB, or clients stamp the new version off the old file.
  */
 import { execFileSync } from "child_process";
@@ -20,15 +16,15 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
 const DATA_PATH = path.join(PROJECT_ROOT, "data", "rtk-primitives.json");
-const STROKES_DB =
-  process.env.STROKES_DB || path.join(PROJECT_ROOT, "assets", "dictionary-strokes.db");
+const COURSE_DB =
+  process.env.COURSE_DB || path.join(PROJECT_ROOT, "assets", "dictionary-course.db");
 
 if (!fs.existsSync(DATA_PATH)) {
   console.error(`Missing ${DATA_PATH} — run \`yarn build:rtk\` first.`);
   process.exit(1);
 }
-if (!fs.existsSync(STROKES_DB)) {
-  console.error(`Strokes DB not found at: ${STROKES_DB}\nSet STROKES_DB to override.`);
+if (!fs.existsSync(COURSE_DB)) {
+  console.error(`Course DB not found at: ${COURSE_DB}\nSet COURSE_DB to override.`);
   process.exit(1);
 }
 
@@ -97,7 +93,7 @@ stmts.push("COMMIT;");
 stmts.push("VACUUM;"); // compact after augmentation so callers ship a tight DB
 
 try {
-  execFileSync("sqlite3", [STROKES_DB], { input: stmts.join("\n"), maxBuffer: 256 * 1024 * 1024 });
+  execFileSync("sqlite3", [COURSE_DB], { input: stmts.join("\n"), maxBuffer: 256 * 1024 * 1024 });
 } catch (err) {
   if (err.code === "ENOENT") {
     console.error("`sqlite3` CLI not found on PATH — install it to run this build step.");
@@ -112,7 +108,7 @@ const check = execFileSync(
   [
     "-json",
     "-readonly",
-    STROKES_DB,
+    COURSE_DB,
     "SELECT keyword FROM kanji_primitives WHERE literal='宣' ORDER BY position",
   ],
   { encoding: "utf8" },
@@ -133,7 +129,7 @@ if (aposEntry) {
   const [aid, ap] = aposEntry;
   const raw = execFileSync(
     "sqlite3",
-    ["-json", "-readonly", STROKES_DB, `SELECT keyword FROM primitives WHERE id=${Number(aid)}`],
+    ["-json", "-readonly", COURSE_DB, `SELECT keyword FROM primitives WHERE id=${Number(aid)}`],
     { encoding: "utf8" },
   ).trim();
   const got = raw ? JSON.parse(raw)[0]?.keyword : null;
@@ -146,5 +142,5 @@ if (aposEntry) {
 }
 
 console.log(
-  `Augmented ${path.basename(STROKES_DB)}: ${kpRows.length} component rows, ${prRows.length} primitives\n  宣 -> ${sen}`,
+  `Augmented ${path.basename(COURSE_DB)}: ${kpRows.length} component rows, ${prRows.length} primitives\n  宣 -> ${sen}`,
 );

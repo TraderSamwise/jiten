@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { runClientDictMigrations } from "./dict-client-migrations";
-import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
+import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import {
   deleteDbFile,
   installDbFile,
@@ -12,6 +12,7 @@ import {
 import { forgetNotStored, NotStoredError } from "./not-stored";
 import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./web-lock";
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+import type { AudioPacks } from "@/lib/audio-packs";
 import { partsOf } from "@/lib/file-parts";
 import { withLimit } from "@/lib/with-limit";
 
@@ -24,13 +25,8 @@ export type DownloadStatus =
   | { state: "ready"; opensAtNextStart?: boolean }
   | { state: "error"; message: string; update?: DictManifest };
 
-export interface ExtendedManifest {
-  version: number;
-  sizeBytes: number;
-  url?: string; // derived from manifest base if absent
-}
-
-export interface StrokesManifest {
+/** Of a file with a version of its own. */
+export interface PartManifest {
   version: number;
   sizeBytes: number;
   url?: string; // derived from manifest base if absent
@@ -44,10 +40,15 @@ export interface DictManifest {
   compressedSizeBytes?: number;
   miniSizeBytes?: number;
   miniCompressedSizeBytes?: number;
+  audioVersion?: number;
   audioSizeBytes?: number;
   audioUrl?: string;
-  strokes?: StrokesManifest;
-  extended?: ExtendedManifest;
+  /** The same recordings in packs, on the website's host. A page then takes only what it plays. */
+  audioPacks?: AudioPacks;
+  strokes?: PartManifest;
+  extended?: PartManifest;
+  /** For the flag `rtk`. */
+  course?: PartManifest;
 }
 
 export interface BackgroundDownloadItem {
@@ -68,10 +69,10 @@ const FULL_DB_KEY = "dict-db-full";
 const DB_NAME = "dictionary.db";
 const FULL_DB_NAME = "dictionary-full.db";
 const AUDIO_VERSION_KEY = "audio-db-version";
-/** Earlier builds kept DICT_VERSION here: up to 25, all of them for the audio published as 23. */
+/** Earlier builds kept DICT_VERSION here: up to 25, all of them for the first audio. */
 const OLD_AUDIO_VERSION_KEY = "dict-audio-version";
-const OLD_AUDIO_PUBLISHED = 23;
 const AUDIO_DB_NAME = "dictionary-audio.db";
+const AUDIO_PACKS_KEY = "audio-packs";
 
 import { env } from "@/lib/env";
 
@@ -138,14 +139,9 @@ export async function fetchManifest(): Promise<DictManifest> {
     data.audioUrl = `${base}/dictionary-audio.db`;
   }
 
-  // Derive strokes DB URL from manifest base
-  if (data.strokes && !data.strokes.url) {
-    data.strokes.url = `${base}/dictionary-strokes.db`;
-  }
-
-  // Derive extended DB URL from manifest base
-  if (data.extended && !data.extended.url) {
-    data.extended.url = `${base}/dictionary-extended.db`;
+  for (const part of ["strokes", "extended", "course"] as const) {
+    const info = data[part];
+    if (info && !info.url) info.url = `${base}/dictionary-${part}.db`;
   }
 
   return data;
@@ -184,15 +180,16 @@ export async function deleteDownloadedData(): Promise<void> {
     FULL_DB_KEY,
     AUDIO_VERSION_KEY,
     OLD_AUDIO_VERSION_KEY,
-    EXT_VERSION_KEY,
-    STROKES_VERSION_KEY,
+    AUDIO_PACKS_KEY,
+    ...Object.values(PARTS).map(({ versionKey }) => versionKey),
   ]);
   if (Platform.OS === "web") {
     forgetNotStored();
     return changeStored((store) => store.clear());
   }
   const failed: string[] = [];
-  for (const name of [DB_NAME, FULL_DB_NAME, AUDIO_DB_NAME, EXT_DB_NAME, STROKES_DB_NAME]) {
+  const parts = Object.values(PARTS).map(({ filename }) => filename);
+  for (const name of [DB_NAME, FULL_DB_NAME, AUDIO_DB_NAME, ...parts]) {
     await deleteDbFile(name).catch((err) => {
       console.warn(`[DB] Could not delete ${name}:`, err);
       failed.push(name);
@@ -235,8 +232,23 @@ function dictionaryToFetch(manifest: DictManifest): { url: string; sizeBytes: nu
   };
 }
 
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
+
+/** Of what the first start waits for. */
 export const sizeToFetch = (manifest: DictManifest) =>
-  `${(dictionaryToFetch(manifest).sizeBytes / 1024 / 1024).toFixed(0)} MB`;
+  megabytes(dictionaryToFetch(manifest).sizeBytes);
+
+/** Of all that an accepted update brings: the small dictionary, the full one, and newer audio. */
+export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
+  // The website with packs never takes another file with all recordings.
+  const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
+  const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  return megabytes(
+    dictionaryToFetch(manifest).sizeBytes +
+      manifest.sizeBytes +
+      (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0),
+  );
+}
 
 /** Until it is whole and stored, the installed one and its version stay as they are. */
 export async function downloadDictionary(
@@ -608,12 +620,14 @@ export async function getAudioVersion(): Promise<number | null> {
   const v = await AsyncStorage.getItem(AUDIO_VERSION_KEY);
   if (v !== null) return parseInt(v, 10);
   const old = await AsyncStorage.getItem(OLD_AUDIO_VERSION_KEY);
-  return old === null ? null : Math.min(parseInt(old, 10), OLD_AUDIO_PUBLISHED);
+  return old === null ? null : Math.min(parseInt(old, 10), FIRST_AUDIO_VERSION);
 }
 
-export async function isAudioReady(version: number): Promise<boolean> {
+const publishedAudio = (manifest: DictManifest) => manifest.audioVersion ?? FIRST_AUDIO_VERSION;
+
+export async function isAudioReady(manifest: DictManifest): Promise<boolean> {
   const installed = await getAudioVersion();
-  if (installed === null || installed < version) return false;
+  if (installed === null || installed < publishedAudio(manifest)) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
 
@@ -642,7 +656,7 @@ export async function downloadAudio(
     });
   }
 
-  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(manifest.version));
+  await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(publishedAudio(manifest)));
 }
 
 /** Load audio DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
@@ -650,102 +664,142 @@ export async function loadWebAudioDb(): Promise<import("expo-sqlite").SQLiteData
   return openStoredWebDb("dictionary-audio", "audio");
 }
 
-// ─── Extended DB support ───
+/** Also one that has lost its version or does not open, which takes as much room. */
+export const hasStoredAudio = async (): Promise<boolean> =>
+  Platform.OS === "web" && webDbBytesExist("dictionary-audio");
 
-const EXT_VERSION_KEY = "ext-db-version";
-const EXT_DB_NAME = "dictionary-extended.db";
-
-export async function isExtendedReady(version: number): Promise<boolean> {
-  const v = await AsyncStorage.getItem(EXT_VERSION_KEY);
-  if (v === null || parseInt(v, 10) < version) return false;
-  return hasStoredDbPayload("dictionary-extended", EXT_DB_NAME);
+/** The file with all recordings, on the website. If that fails, it stays as it was. */
+export async function removeAudio(): Promise<void> {
+  await changeStored((store) => {
+    store.delete("dictionary-audio");
+    store.delete(IDBKeyRange.bound("dictionary-audio:", "dictionary-audio:\uffff"));
+  });
+  await AsyncStorage.multiRemove([AUDIO_VERSION_KEY, OLD_AUDIO_VERSION_KEY]);
 }
 
-export async function hasInstalledExtendedDb(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(EXT_VERSION_KEY);
-  if (v === null) return false;
-  return hasStoredDbPayload("dictionary-extended", EXT_DB_NAME);
+// ─── The recordings in packs, on the website ───
+
+const PACK_KEY = "audio-pack:";
+
+/** Those of the last visit too, as what was played works without a connection. */
+export async function knownAudioPacks(): Promise<AudioPacks | null> {
+  if (Platform.OS !== "web") return null;
+  const known = await AsyncStorage.getItem(AUDIO_PACKS_KEY);
+  return known ? JSON.parse(known) : null;
 }
 
-export async function downloadExtendedDb(
-  url: string,
-  sizeBytes: number,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  if (Platform.OS === "web") {
-    const chunks = await fetchChunks("Extended data", url, sizeBytes, onProgress);
-    await storeDbBytes(chunks, "dictionary-extended");
-  } else {
-    await installDbFile({
-      label: "Extended data",
-      url,
-      sizeBytes,
-      filename: EXT_DB_NAME,
-      onProgress,
+/** Other recordings have another address, and those that were kept would never be asked for. */
+export async function rememberAudioPacks(packs: AudioPacks | null): Promise<void> {
+  const before = await knownAudioPacks();
+  if (before?.url === packs?.url) return;
+  if (packs) await AsyncStorage.setItem(AUDIO_PACKS_KEY, JSON.stringify(packs));
+  else await AsyncStorage.removeItem(AUDIO_PACKS_KEY);
+  if (before)
+    await changeStored((store) => store.delete(IDBKeyRange.bound(PACK_KEY, `${PACK_KEY}\uffff`)));
+}
+
+export async function storedAudioPack(address: string): Promise<ArrayBuffer | null> {
+  const db = await openIdb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(PACK_KEY + address);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
     });
+  } finally {
+    db.close();
   }
 }
 
-export async function setExtendedVersion(version: number): Promise<void> {
-  await AsyncStorage.setItem(EXT_VERSION_KEY, String(version));
+export const storeAudioPack = (address: string, pack: ArrayBuffer) =>
+  changeStored((store) => store.put(pack, PACK_KEY + address));
+
+// ─── The files with a version of their own ───
+
+const PARTS = {
+  strokes: {
+    label: "Stroke data",
+    versionKey: "strokes-db-version",
+    storageKey: "dictionary-strokes",
+    filename: "dictionary-strokes.db",
+  },
+  extended: {
+    label: "Extended data",
+    versionKey: "ext-db-version",
+    storageKey: "dictionary-extended",
+    filename: "dictionary-extended.db",
+  },
+  course: {
+    label: "Course",
+    versionKey: "course-db-version",
+    storageKey: "dictionary-course",
+    filename: "dictionary-course.db",
+  },
+};
+
+function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyof typeof PARTS]) {
+  const isStored = async (isGood: (version: number) => boolean) => {
+    const version = await AsyncStorage.getItem(versionKey);
+    return version !== null && isGood(parseInt(version, 10))
+      ? hasStoredDbPayload(storageKey, filename)
+      : false;
+  };
+  return {
+    isReady: (version: number) => isStored((installed) => installed >= version),
+    isInstalled: () => isStored(() => true),
+    /** `setVersion()` afterwards makes it count. */
+    async download(
+      url: string,
+      sizeBytes: number,
+      onProgress?: (progress: number) => void,
+    ): Promise<void> {
+      if (Platform.OS === "web") {
+        await storeDbBytes(await fetchChunks(label, url, sizeBytes, onProgress), storageKey);
+      } else {
+        await installDbFile({ label, url, sizeBytes, filename, onProgress });
+      }
+    },
+    setVersion: (version: number) => AsyncStorage.setItem(versionKey, String(version)),
+    async open(): Promise<import("expo-sqlite").SQLiteDatabase> {
+      if (Platform.OS !== "web") return openDbFile(filename);
+      const db = await openStoredWebDb(storageKey, label);
+      if (!db) throw new Error(`${label} missing`);
+      return db;
+    },
+    /** The version first, so that what is half deleted does not count as installed. */
+    async remove(): Promise<void> {
+      await AsyncStorage.removeItem(versionKey);
+      if (Platform.OS !== "web") return deleteDbFile(filename);
+      if (!(await webDbBytesExist(storageKey))) return;
+      await changeStored((store) =>
+        store.delete(IDBKeyRange.bound(`${storageKey}:`, `${storageKey}:\uffff`)),
+      );
+    },
+  };
 }
 
-/** Load extended DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
-export async function loadWebExtendedDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  return openStoredWebDb("dictionary-extended", "extended");
-}
+export const {
+  isReady: isStrokesReady,
+  isInstalled: hasInstalledStrokesDb,
+  download: downloadStrokesDb,
+  setVersion: setStrokesVersion,
+  open: openStrokesDb,
+} = handle(PARTS.strokes);
 
-// ─── Strokes DB support ───
+export const {
+  isReady: isExtendedReady,
+  isInstalled: hasInstalledExtendedDb,
+  download: downloadExtendedDb,
+  setVersion: setExtendedVersion,
+  open: openExtendedDb,
+} = handle(PARTS.extended);
 
-const STROKES_VERSION_KEY = "strokes-db-version";
-const STROKES_DB_NAME = "dictionary-strokes.db";
-
-export async function isStrokesReady(version: number): Promise<boolean> {
-  const v = await AsyncStorage.getItem(STROKES_VERSION_KEY);
-  if (v === null || parseInt(v, 10) < version) return false;
-  return hasStoredDbPayload("dictionary-strokes", STROKES_DB_NAME);
-}
-
-export async function hasInstalledStrokesDb(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(STROKES_VERSION_KEY);
-  if (v === null) return false;
-  return hasStoredDbPayload("dictionary-strokes", STROKES_DB_NAME);
-}
-
-export async function downloadStrokesDb(
-  url: string,
-  sizeBytes: number,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  if (Platform.OS === "web") {
-    const chunks = await fetchChunks("Stroke data", url, sizeBytes, onProgress);
-    await storeDbBytes(chunks, "dictionary-strokes");
-  } else {
-    await installDbFile({
-      label: "Stroke data",
-      url,
-      sizeBytes,
-      filename: STROKES_DB_NAME,
-      onProgress,
-    });
-  }
-}
-
-export async function setStrokesVersion(version: number): Promise<void> {
-  await AsyncStorage.setItem(STROKES_VERSION_KEY, String(version));
-}
-
-/** Open the strokes database. */
-export async function openStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase> {
-  if (Platform.OS === "web") {
-    const db = await loadWebStrokesDb();
-    if (!db) throw new Error("Strokes data missing");
-    return db;
-  }
-  return openDbFile(STROKES_DB_NAME);
-}
-
-/** Load strokes DB bytes from IndexedDB and return an in-memory SQLiteDatabase. */
-export async function loadWebStrokesDb(): Promise<import("expo-sqlite").SQLiteDatabase | null> {
-  return openStoredWebDb("dictionary-strokes", "strokes");
-}
+export const {
+  isReady: isCourseReady,
+  isInstalled: hasInstalledCourseDb,
+  download: downloadCourseDb,
+  setVersion: setCourseVersion,
+  open: openCourseDb,
+  remove: removeCourseDb,
+} = handle(PARTS.course);

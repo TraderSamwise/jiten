@@ -3,7 +3,7 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { Card } from "@/components/ui/card";
-import { DataNotReady } from "@/components/DataNotReady";
+import { CourseNotReady } from "@/components/CourseNotReady";
 import { LoadFailed } from "@/components/LoadFailed";
 import { PrimitiveGlyph } from "@/components/PrimitiveGlyph";
 import type { Frames } from "@/db/course";
@@ -44,14 +44,13 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   useEffect(() => {
     if (!isReady) return;
     // It downloads in the background.
-    const courseDb = course?.db;
-    if (!courseDb) {
+    if (!course) {
       setStatus("no-tier");
       return;
     }
     let cancelled = false;
     setStatus("loading");
-    getPrimitiveAsync(courseDb, primitiveId)
+    getPrimitiveAsync(course.db, primitiveId)
       .then(async (prim) => {
         if (cancelled) return;
         if (!prim) {
@@ -60,7 +59,7 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
         }
         setPrimitive(prim);
         try {
-          const literals = await getKanjiUsingPrimitiveAsync(courseDb, primitiveId);
+          const literals = await getKanjiUsingPrimitiveAsync(course.db, primitiveId);
           if (cancelled) return;
           const list =
             dictDb && literals.length > 0 ? await getKanjiBatchAsync(dictDb, literals) : [];
@@ -93,7 +92,7 @@ export function PrimitiveDetail({ primitiveId }: PrimitiveDetailProps) {
   if (status === "no-tier") {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <DataNotReady what="This page" file="strokes" />
+        <CourseNotReady />
       </View>
     );
   }

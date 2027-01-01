@@ -133,12 +133,14 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     "frequency_rank",
     "jlpt_old",
     "jlpt_level",
+    "jlpt_list_level",
     "readings_on",
     "readings_kun",
     "meanings",
     "nanori",
     "radical_classical",
     "radical_nelson",
+    // The heisig columns are empty, but apps from before the course had its own file ask for them.
     "heisig_index",
     "unicode_codepoint",
     "stroke_paths",
@@ -165,6 +167,7 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
       frequency_rank INTEGER,
       jlpt_old INTEGER,
       jlpt_level INTEGER,
+      jlpt_list_level INTEGER,
       readings_on TEXT,
       readings_kun TEXT,
       meanings TEXT,
@@ -207,8 +210,6 @@ export function buildMiniDb(fullDbPath: string, miniDbPath: string): MiniBuildRe
     CREATE INDEX idx_kc_frequency ON kanji_characters(frequency_rank);
     CREATE INDEX idx_kc_stroke_count ON kanji_characters(stroke_count);
     CREATE INDEX idx_kc_radical ON kanji_characters(radical_classical);
-    CREATE INDEX idx_kc_heisig ON kanji_characters(heisig_index);
-    CREATE INDEX idx_kc_heisig_lesson ON kanji_characters(heisig_lesson, heisig_index);
     CREATE INDEX idx_kr_radical ON kanji_radicals(radical);
     CREATE INDEX idx_ks_literal_rank ON kanji_similarity(literal, rank);
   `);

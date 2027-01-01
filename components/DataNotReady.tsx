@@ -6,7 +6,7 @@ import { whyNotStored } from "@/db/not-stored";
 import { useDatabase } from "@/db/provider";
 
 /** In the place of what needs a file that is downloaded in the background. */
-export function DataNotReady({ what, file }: { what: string; file: "strokes" | "extended" }) {
+export function DataNotReady({ what, file }: { what: string; file: "extended" }) {
   const { backgroundStatus, retryBackgroundDownloads } = useDatabase();
   const hasFailed = backgroundStatus.some(({ key, state }) => key === file && state === "error");
   // The browser cannot store it, so it is not downloaded again in this tab.

@@ -21,6 +21,10 @@ const dictDownloadMocks = vi.hoisted(() => ({
   downloadDictionary: vi.fn(),
   downloadFullDictionary: vi.fn(),
   downloadAudio: vi.fn(),
+  knownAudioPacks: vi.fn(async (): Promise<{ url: string; count: number } | null> => null),
+  rememberAudioPacks: vi.fn(async () => {}),
+  removeAudio: vi.fn(),
+  hasStoredAudio: vi.fn(async () => false),
   checkForUpdate: vi.fn(),
   getStoredDictVersion: vi.fn(),
   setLocalVersion: vi.fn(),
@@ -32,6 +36,12 @@ const dictDownloadMocks = vi.hoisted(() => ({
   downloadStrokesDb: vi.fn(),
   setStrokesVersion: vi.fn(),
   openStrokesDb: vi.fn(),
+  isCourseReady: vi.fn(),
+  hasInstalledCourseDb: vi.fn(),
+  downloadCourseDb: vi.fn(),
+  setCourseVersion: vi.fn(),
+  openCourseDb: vi.fn(),
+  removeCourseDb: vi.fn(async () => {}),
 }));
 
 const extendedDownloadMocks = vi.hoisted(() => ({
@@ -50,6 +60,7 @@ const app = vi.hoisted(() => ({ changesTo: (_state: string) => {} }));
 
 const webLockMocks = vi.hoisted(() => ({
   release: () => {},
+  handOvers: 0,
   onOffered: (_take: () => void) => {},
 }));
 
@@ -72,13 +83,19 @@ vi.mock("react-native", async () => {
 });
 
 vi.mock("./dict-download", () => dictDownloadMocks);
-vi.mock("./extended-download", () => extendedDownloadMocks);
-vi.mock("./extended-db", () => extendedDbMocks);
+vi.mock("./extended-download", () => ({ ...extendedDownloadMocks, ...extendedDbMocks }));
 vi.mock("./web-lock", async (importActual) => ({
   ...(await importActual<typeof import("./web-lock")>()),
   onReleaseRequested: (callback: () => void) => {
-    webLockMocks.release = callback;
+    webLockMocks.release = () => {
+      webLockMocks.handOvers++;
+      callback();
+    };
     return () => {};
+  },
+  watchHandOver: () => {
+    const seen = webLockMocks.handOvers;
+    return () => webLockMocks.handOvers !== seen;
   },
   onDatabaseOffered: (take: () => void) => {
     webLockMocks.onOffered(take);
@@ -116,6 +133,8 @@ describe("DatabaseProvider", () => {
     dictDownloadMocks.loadWebDictDb.mockResolvedValue(mockOpenDictDb);
     dictDownloadMocks.loadWebAudioDb.mockResolvedValue(mockAudioDb);
     dictDownloadMocks.hasInstalledAudioDb.mockResolvedValue(true);
+    dictDownloadMocks.hasStoredAudio.mockResolvedValue(false);
+    dictDownloadMocks.knownAudioPacks.mockResolvedValue(null);
     dictDownloadMocks.hasInstalledStrokesDb.mockResolvedValue(true);
     extendedDownloadMocks.hasInstalledExtendedDb.mockResolvedValue(true);
     dictDownloadMocks.openStrokesDb.mockResolvedValue(mockStrokesDb);
@@ -469,6 +488,27 @@ describe("DatabaseProvider", () => {
       await returnToTab();
       await waitFor(() => expect(finishOpens).toHaveLength(2));
       await act(async () => finishAudio());
+    });
+
+    it("plays from no pack while the file with all recordings is opened again", async () => {
+      dictDownloadMocks.knownAudioPacks.mockResolvedValue({ url: "packs", count: 1 });
+      dictDownloadMocks.hasStoredAudio.mockResolvedValue(true);
+      const opens: (() => void)[] = [];
+      dictDownloadMocks.loadWebAudioDb.mockImplementation(
+        () => new Promise((resolve) => opens.push(() => resolve(mockAudioDb))),
+      );
+      const { result } = await mountOpening();
+      await act(async () => finishOpens[0]());
+      await waitFor(() => expect(opens).toHaveLength(1));
+      act(() => webLockMocks.release());
+      await returnToTab();
+      await waitFor(() => expect(finishOpens).toHaveLength(2));
+      await act(async () => finishOpens[1]());
+      await waitFor(() => expect(opens).toHaveLength(2));
+      await act(async () => opens[0]());
+      expect([result.current.dictDb === null, result.current.recordings]).toEqual([false, null]);
+      await act(async () => opens[1]());
+      await waitFor(() => expect(result.current.recordings?.isFetched).toBe(false));
     });
 
     it("shows no error for optional data that failed because another window took it", async () => {

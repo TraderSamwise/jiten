@@ -8,10 +8,12 @@ import {
   countRequest,
   getEndpointCost,
   getUtcDay,
+  GlobalQuotaExceededError,
   giveBackDailyQuota,
   rateLimitHeaders,
   type ApiQuotaEndpoint,
 } from "../../api/_shared/rate-limit";
+import { isNewAccount } from "../lib/account-age";
 import type { AppVariables } from "../types";
 
 // Consume the caller's daily quota for an endpoint and emit the X-RateLimit-*
@@ -22,22 +24,31 @@ import type { AppVariables } from "../types";
 // service-wide counter last: it is a shared budget, so a request that the caller's own limits
 // already refuse must not spend any of it.
 //
-// What OpenAI turned away is given back for the day, but still counts within the minute.
+// What OpenAI or the service-wide limit turned away is given back for the day, but still counts
+// within the minute.
 export const rateLimit =
   (endpoint: ApiQuotaEndpoint): MiddlewareHandler<{ Variables: AppVariables }> =>
   async (c, next) => {
     await countRequest("ai", c.get("userId"), getEndpointCost(endpoint));
-    const quota = await consumeDailyUserQuota(c.get("userId"), endpoint);
+    const isNew = await isNewAccount(c.get("userId"));
+    const quota = await consumeDailyUserQuota(c.get("userId"), endpoint, isNew);
     for (const [k, v] of Object.entries(rateLimitHeaders(quota))) c.header(k, v);
-    await consumeGlobalDailyQuota(getEndpointCost(endpoint));
-    await next();
-    if (!(c.error instanceof OpenAiRefusedError)) return;
+    const giveBack = async (countedFor: "user" | "all") => {
+      try {
+        await giveBackDailyQuota(c.get("userId"), quota, countedFor);
+        c.header("X-RateLimit-Remaining", String(quota.remaining + quota.cost));
+      } catch (err) {
+        console.error("[quota] Could not give back what a refused request cost:", err);
+      }
+    };
     try {
-      await giveBackDailyQuota(c.get("userId"), quota);
-      c.header("X-RateLimit-Remaining", String(quota.remaining + quota.cost));
+      await consumeGlobalDailyQuota(getEndpointCost(endpoint));
     } catch (err) {
-      console.error("[quota] Could not give back what a refused request cost:", err);
+      if (err instanceof GlobalQuotaExceededError) await giveBack("user");
+      throw err;
     }
+    await next();
+    if (c.error instanceof OpenAiRefusedError) await giveBack("all");
   };
 
 /** For the sync's token. Runs after authMiddleware. */

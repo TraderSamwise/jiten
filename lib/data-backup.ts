@@ -7,6 +7,7 @@ import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
+import { isCourseList } from "./list-scope";
 import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -505,6 +506,54 @@ async function syncState(db: WrappedUserDb, now: string) {
 }
 
 /**
+ * New cards are asked in the order in which they were made. A session gives every word of these
+ * lists one that lacks it, in the order of the list. It does not for a lesson of the course.
+ */
+const getsCardsInSession = (listId: unknown) =>
+  typeof listId === "string" && !!builtInListName(listId) && !isCourseList(listId);
+
+/**
+ * Brings the words of these built-in lists into the order of the file, which the place in its row
+ * is a number of. The dictionary here can have another. Words that the file lacks come last.
+ * Without the casts SQLite looks through the whole file for each word: 36 s for 20,000.
+ */
+async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: any[]) {
+  const inFile = new Map<unknown, any[]>([...listIds].map((id) => [id, []]));
+  for (const row of rows)
+    if (isRow(row) && row.deleted_at == null) inFile.get(row.list_id)?.push(row);
+  const words = [...inFile].flatMap(([listId, entries]) =>
+    entries
+      .sort(inListOrder)
+      .map((entry, i) => [listId, entry.entry_id, entry.kanji_literal ?? "", i]),
+  );
+  await db.runAsync(
+    `WITH file AS (
+       SELECT CAST(json_extract(value, '$[0]') AS TEXT) AS list_id,
+         CAST(json_extract(value, '$[1]') AS INTEGER) AS entry_id,
+         json_extract(value, '$[2]') AS literal, MIN(json_extract(value, '$[3]')) AS place
+       FROM json_each(?) GROUP BY 1, 2, 3),
+     ordered AS (
+       SELECT e.id, ROW_NUMBER() OVER (PARTITION BY e.list_id
+         ORDER BY place IS NULL, place, COALESCE(e.position, -1), e.added_at, e.id) - 1 AS place
+       FROM list_entries e LEFT JOIN file ON file.list_id = e.list_id
+         AND file.entry_id = e.entry_id AND file.literal = COALESCE(e.kanji_literal, '')
+       WHERE e.list_id IN (SELECT list_id FROM file))
+     UPDATE list_entries SET position = ordered.place FROM ordered WHERE ordered.id = list_entries.id`,
+    [JSON.stringify(words)],
+  );
+  // They were made in the order from before. The next session makes them anew.
+  await db.runAsync(
+    `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?))
+       AND updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`,
+    [JSON.stringify([...listIds].filter(getsCardsInSession))],
+  );
+}
+
+/** Dated 1970, a card without progress was made by the app, and stays where it is. */
+const isSpareCard = (row: any) =>
+  row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
+
+/**
  * What to do with a backed-up row: the row to write, `revive` this device's own
  * deleted copy, or `keep` this device's as it is.
  *
@@ -515,11 +564,9 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  // Dated 1970, a card without progress was made by the app, and stays here.
-  const isSpareCard =
-    row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
   const untouched =
-    isSpareCard || (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
+    isSpareCard(row) ||
+    (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 
@@ -611,6 +658,24 @@ function withListsOfCards(tables: Record<string, any[]>): Record<string, any[]> 
   return added.length > 0 ? { ...tables, lists: [...lists, ...added] } : tables;
 }
 
+/** Files from before July 2026 do not say where a word stands: it was by date, then as in the file. */
+function withPositions(tables: Record<string, any[]>): Record<string, any[]> {
+  if (!Array.isArray(tables.list_entries)) return tables;
+  const lacking = tables.list_entries.filter(
+    (entry) => isRow(entry) && entry.position == null && builtInListName(entry.list_id),
+  );
+  const words = new Map<unknown, number>();
+  const places = new Map<unknown, number>();
+  for (const entry of lacking.sort((a, b) => compare(a.added_at, b.added_at))) {
+    const place = words.get(entry.list_id) ?? 0;
+    words.set(entry.list_id, place + 1);
+    places.set(entry, place);
+  }
+  const placed = (entry: any) =>
+    places.has(entry) ? { ...entry, position: places.get(entry) } : entry;
+  return { ...tables, list_entries: tables.list_entries.map(placed) };
+}
+
 /** The places in built-in lists that a file from a doubled device holds, counted in words. */
 function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]> {
   const { lists, list_entries, practice_events } = tables;
@@ -624,13 +689,9 @@ function withPlacesInWords(tables: Record<string, any[]>): Record<string, any[]>
   for (const { id, study_position } of started) {
     const entries = inList.get(id)!;
     if (new Set(entries.map(wordOf)).size === entries.length) continue;
-    const order = (a: any, b: any) =>
-      (a.position ?? -1) - (b.position ?? -1) ||
-      compare(a.added_at, b.added_at) ||
-      compare(a.id, b.id);
     const answers = Array.isArray(practice_events) ? practice_events : [];
     const here = answers.filter((answer) => answer?.list_id === id);
-    places.set(id, countInWords(entries.sort(order), study_position, here));
+    places.set(id, countInWords(entries.sort(inListOrder), study_position, here));
   }
   const counted = (list: any) =>
     places.has(list?.id) ? { ...list, study_position: places.get(list.id) } : list;
@@ -648,20 +709,34 @@ function withOwnSessionIds(tables: Record<string, any[]>): Record<string, any[]>
 
 const compare = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1);
 
+const inListOrder = (a: any, b: any) =>
+  (a.position ?? -1) - (b.position ?? -1) || compare(a.added_at, b.added_at) || compare(a.id, b.id);
+
 const wordInList = (entry: any) => JSON.stringify([entry.list_id, wordOf(entry)]);
 
 /** The built-in lists here and the entry of each of their words, a live one if there is one. */
 async function readBuiltInWords(db: WrappedUserDb) {
   const lists = await db.getAllAsync<{ id: string }>("SELECT id FROM lists WHERE is_default = 1");
-  const entries = await db.getAllAsync<{ id: string; live: number }>(
-    `SELECT id, list_id, entry_id, kanji_literal, deleted_at IS NULL AS live FROM list_entries
+  const entries = await db.getAllAsync<{
+    id: string;
+    list_id: string;
+    position: number | null;
+    live: number;
+  }>(
+    `SELECT id, list_id, entry_id, kanji_literal, position, deleted_at IS NULL AS live
+     FROM list_entries
      WHERE list_id IN (SELECT id FROM lists WHERE is_default = 1) ORDER BY live`,
   );
+  /** The first place behind the words of each list. */
+  const ends = new Map<unknown, number>();
+  for (const { list_id, position } of entries)
+    ends.set(list_id, Math.max(ends.get(list_id) ?? 0, (position ?? -1) + 1));
   return {
     lists: new Set<unknown>(lists.map((list) => list.id)),
     words: new Map(
       entries.map((entry) => [wordInList(entry), { id: entry.id, live: !!entry.live }]),
     ),
+    ends,
   };
 }
 
@@ -681,7 +756,7 @@ export async function importBackup(
   }
 
   const tables = withOwnSessionIds(
-    withPlacesInWords(withListsOfCards(withFixedListIds(data.tables))),
+    withPlacesInWords(withPositions(withListsOfCards(withFixedListIds(data.tables)))),
   );
 
   // Count total rows across all tables for progress tracking
@@ -761,6 +836,8 @@ async function restoreTables(
     refusedRows: 0,
   };
   let processedRows = 0;
+  /** Built-in lists whose place is that of the file now. */
+  const placedByFile = new Set<unknown>();
   const now = new Date().toISOString();
   const synced = await syncState(db, now);
 
@@ -843,6 +920,7 @@ async function restoreTables(
         const { columns, values } = asWritten(row);
         await db.runAsync(upsert(columns), values);
         written++;
+        if (tableName === "lists" && row.is_default) placedByFile.add(row[pk]);
       };
 
       const resolve = (row: any) => {
@@ -870,6 +948,11 @@ async function restoreTables(
             [shared && deleted < now ? now : shift(deleted, 1), row[pk]],
           );
           written++;
+          // Its words went with it, and its place counts also those that the file lacks.
+          if (tableName === "lists" && row.is_default) {
+            const words = "UPDATE list_entries SET deleted_at = NULL WHERE list_id = ?";
+            written += (await db.runAsync(words, [row[pk]])).changes;
+          }
         } else {
           kept++;
         }
@@ -888,8 +971,11 @@ async function restoreTables(
       const underOwnId = (row: any, words: Map<string, { id: string; live: boolean }>) => {
         const here = words.get(wordInList(row));
         if (row.deleted_at != null || here?.live) return "keep";
+        // Where the place is not that of the file, a word in the midst of the list would shift it.
+        const end = placedByFile.has(row.list_id) ? 0 : (builtIn?.ends.get(row.list_id) ?? 0);
+        const position = end + (Number(row.position) || 0);
         // Not the file's id: a sync can have brought that word already, under the list's old id.
-        return { ...row, id: here?.id ?? generateId() };
+        return { ...row, id: here?.id ?? generateId(), position };
       };
       const restoreBuiltInWord = async (row: any, words: Map<string, any>) => {
         const own = underOwnId(row, words);
@@ -958,8 +1044,10 @@ async function restoreTables(
           const values = together.flatMap((each) => each.values);
           await db.runAsync(upsert(together[0].columns, together.length), values);
           written += together.length;
-          for (const { word, own } of together)
+          for (const { row, word, own } of together) {
             if (word) builtIn?.words.set(word, { id: own.id, live: true });
+            if (tableName === "lists" && row.is_default) placedByFile.add(row[pk]);
+          }
         } catch (err) {
           if (endsRestore(err)) throw err;
           // A refused statement leaves none of them behind.
@@ -1001,6 +1089,8 @@ async function restoreTables(
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id))
+          continue;
         if (cards && !cards.has(row.card_id)) {
           rowErrors.push(`No card for review ${row.id}`);
           continue;
@@ -1008,6 +1098,8 @@ async function restoreTables(
         await attempt(() => add(row));
       }
       await writeWaiting();
+      if (tableName === "list_entries" && placedByFile.size > 0)
+        await takeOrderOfFile(db, placedByFile, rows);
 
       result.refusedRows += rowErrors.length;
       // Every row failed, so the table did: report it as before, with the

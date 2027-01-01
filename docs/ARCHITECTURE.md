@@ -483,6 +483,8 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `importArticle()` opens the copy already here if the address and text are the same. It stores the whole address of the picture, which a page can give without the site
 - Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books. Only saved ones sync
 - The library has its Books/Articles switch on iOS, where articles are shared, and on any other platform once a sync has brought one
+- The address of an article is kept, and opened with "Open", only if it is `http` or `https` (`webAddress()` in `lib/web-address.ts`). The same goes for its picture
+- On iOS, which has the share extension, an article is stored at once. On the website and on Android `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
 - `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text. Of 58 other pages it asked about one, a dictionary's page saying that it has no such entry; but only 12 of the 58 were that short, so how often it asks about a short article is not known. Three of the 4 missed pages do say what they are in `<title>`: two of them share another title (`og:title`), and one is in French. Those two, and the password field that all 4 have, are visible only to the script in the page, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
 - expo-router keeps `import-article` open and only changes its parameters if another article is shared meanwhile, so the screen starts afresh for each link. One that still waits for an answer or a write finishes without navigating
 
@@ -590,7 +592,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
 
-**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry.
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -723,7 +725,9 @@ The JLPT, school grade and RTK lists are made on the device from its dictionary,
 
 The lists of one kind are written in one transaction with their flag, so a failure or a page closed halfway leaves what was there. It takes few statements, and the dictionary is asked for all lists of a kind at once: on web each statement goes to the worker and back several times, and on a first visit, with the page busy with its downloads, 400 of them one after another took 8 to 13 s. The small dictionary has all it needs, so it does not wait for the full one.
 
-Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and a study session goes by the ids of these rows, which a remake changes. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
+Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and the page would give way to "Preparing" meanwhile, with the study session in it. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
+
+**The words of a list keep their order.** The place in a list is a number of words, and a new dictionary can have them in another order. So where a list is made that has words already, as after a refresh from the cloud, they stay as they are, with their ids, and only the missing ones are added, at the end. A restored backup that brings the place brings its order with it (`takeOrderOfFile()`), and words that the file lacks come last. If the place here is the newer one, the order here stays too, and what only the file has goes to the end. New cards are asked in the order in which they were made, and a session makes those that a list lacks. So a restore brings no cards without progress for these lists, and drops those made here where it takes the order of the file. Lessons of the course are left out of that, as a session does not complete them. A lesson of the course that was not begun here is filled anew, as the Learn page can have put some of its kanji in it before. Without this, somebody who had studied 100 words of a list met 90 of them again after a refresh with the words in the opposite order, and 90 others were passed over (`lib/list-order.test.ts`). A list that was deleted with all others, and one on another device, goes by the dictionary: the place does not sync.
 
 **What the user studies in a JLPT list stays in it.** The levels of words and kanji change with the dictionary, so a device can make a list without a word that has its card there, from another device or from before. `addStudiedWords()` (`lib/studied-words.ts`) adds such words at the end of the ten JLPT lists. Reviews go by the cards and would ask the word all the same, but the page of the list, the games and the numbers go by its words.
 
@@ -914,20 +918,20 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
 
-- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use. The referrer is the origin alone, also for our own server, since the address of a page can have [the words of a search](#how-its-solved).
 - Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The proxy sends a policy of its own (`server/routes/proxy.ts`).
 
 What the content policy allows, and for what:
 
-| Source                                                                                          | Needed by                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'unsafe-inline'` for scripts and styles                                                        | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline                                                                                                                     |
-| `'wasm-unsafe-eval'`                                                                            | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                                                                                                                                                   |
-| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                                     | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                                                                                                                                          |
-| `challenges.cloudflare.com`, for scripts and frames                                             | Clerk's captcha on sign-up                                                                                                                                                                                                                                       |
-| `blob:` for workers, media and requests                                                         | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                                                                                                                                                  |
-| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `dict.jiten.tokyo`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`: the first of the two today, the second once the files are there [in parts](#background-downloads-and-sync-ordering)), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it |
-| `https:` for images                                                                             | The picture of an imported article, which can be on any site                                                                                                                                                                                                     |
+| Source                                                                                          | Needed by                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'unsafe-inline'` for scripts and styles                                                        | The reader. Its page is a `srcDoc`, which goes by the policy of the page around it, and holds its script, its settings and its styles inline                                                                                |
+| `'wasm-unsafe-eval'`                                                                            | SQLite. Its worker goes by the policy sent with the worker's own file, so `/_expo/*` has to get the policy too                                                                                                              |
+| `clerk.jiten.tokyo`, `*.clerk.accounts.dev`                                                     | Clerk, which loads its script from its own host: the first for the live site, the second for a test key                                                                                                                     |
+| `challenges.cloudflare.com`, for scripts and frames                                             | Clerk's captcha on sign-up                                                                                                                                                                                                  |
+| `blob:` for workers, media and requests                                                         | Clerk's timer, word audio, and a file that the user picks to import, which is read with `fetch`                                                                                                                             |
+| `*.turso.io`, `jiten-dict.m3edge.workers.dev`, `dict.jiten.tokyo`, `*.sentry.io`, `jiten.tokyo` | Sync, the dictionary files (the host of `EXPO_PUBLIC_DICT_MANIFEST_URL`: the second today, [in parts](#the-websites-host), and the first for a way back), error reports, and the API as `EXPO_PUBLIC_API_BASE_URL` names it |
+| `https:` for images                                                                             | The picture of an imported article, which can be on any site                                                                                                                                                                |
 
 A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` is sent: only the synchronous calls of `expo-sqlite` need them, which the app does not use on the web.
 
@@ -974,7 +978,7 @@ The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA`
 
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, corrected readings, summaries of practice sessions, mixed-up words, course progress, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 
@@ -991,7 +995,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 ### Authentication (`lib/auth.tsx`)
 
-Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
+Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
@@ -1020,7 +1024,7 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 #### Without the course (`rtk`)
 
-`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives. It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
+`useDatabase().course` (`db/course.ts`) has all that the course says of a kanji: number, keyword, lesson and primitives, from [a file of its own](#the-course-file). It is null without the flag, and nothing else gives these, so a page that reads them from there shows none. Besides that:
 
 - The Learn tab is gone, as the course is all it holds, and its pages open the dictionary. A primitive's page opens the start of its tab, and a page of a course list the Lists page.
 - The lessons are left out of the lists and not made. What was stored of them stays, and syncs.
@@ -1035,28 +1039,30 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for 7 days, and the database it is for. As a rule that is one request to the host.
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is one request to the host.
 - **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
 - **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
 - **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The app has emptied it before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
 - **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 500 or 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The token waits 0.3 seconds at most to read that, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
 - **What remains.** An empty database, if the account is deleted while its database is made and the look-up after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. On paid plans the host can restore a deleted database for up to five days.
 
 `server/user-database.test.ts` plays the host and Clerk.
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                      |
-| ---------------------- | ------------------------------------------------------------ |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
-| `TURSO_ORG`            | Turso organization slug                                      |
-| `TURSO_GROUP`          | Database group name (cluster)                                |
-| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
+| Variable               | Purpose                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                    |
+| `TURSO_ORG`            | Turso organization slug                                                                                                                                                                                                                                         |
+| `TURSO_GROUP`          | Database group name (cluster)                                                                                                                                                                                                                                   |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                    |
+| `CLERK_JWT_KEY`        | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                     |
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. The token lasts 7 days. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. Clerk gives the session token of whoever is signed in at that moment, so its `sub` has to be the account that the access is for, before the request and once more before the answer is stored. `getToken()` of `useAuth()` gives no token of another account either, and `accountDeletion()` does not go on with one. The token lasts a day. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
 `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
@@ -1244,7 +1250,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Dates.** Within a minute of a sync that left this device with all the cloud had, a written row is dated now, because devices on a build before the compare only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices on such a build that have already synced past its date.
 - **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side. In a backup so does a card dated `UNTOUCHED_DATE` that has no progress.
-- **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays as it is, one that is missing is added under a new id, as a sync may have brought the file's id under the list's old one, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
+- **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays, in the order of the file if the place comes from there, one that is missing is added under a new id, as a sync may have brought the file's id under the list's old one, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
 - **Built-in lists deleted in the file** stay on a device that has them. The app deletes them only all together (Delete Data), and makes them anew on the next visit to Lists or to one of them. A deletion from a file would not be followed by that, as the seeding flags here are set, so they would be gone for good.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
 - **Cleared practice history** comes back on every device, as far as the file has it. See [Cleared practice history](#cleared-practice-history).
@@ -1416,15 +1422,24 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
-2. **Audio** — word pronunciation MP3s (~190MB). It has the version of the published dictionary (`manifest.version`), not `DICT_VERSION`, which also rises for migrations on the device. Builds before JTN-140 stored the latter, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Installed audio is not replaced while an update of the dictionary is on offer, since the two belong together.
-3. **Strokes** — kanji stroke order data (~10MB)
-4. **Extended** — synonyms and names (~110MB)
+2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
+3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
+
+   **On the website a page fetches only the recordings that it plays**, once its manifest has `audioPacks` (`lib/recordings.ts`): a pack of about 16 words, 127 KB, which stays in IndexedDB. The file with all of them, 198 MB, came with every first visit before and was copied into memory at each start.
+   - **Who has a recording** the dictionary says: the common words, and no others.
+   - **What plays by itself** in study and games is fetched for the word in view and the next one (`usePrepareRecordings()`), as the sound would come late.
+   - **Without a connection** what was played before still plays. For the rest the button shows a crossed-out speaker each time, and a dialog says why once, until a pack could be fetched again. What plays by itself stays silent, also if it comes after more than two seconds, when the next word may be there.
+   - **Whoever has the whole file** goes on with it, though no newer one is fetched, and can delete it in Settings, also if it does not open. Until it is known whether that is there, no pack is fetched.
+   - **Another address** for the packs means other recordings, and those that were kept are dropped. Without `audioPacks` in the manifest the whole file is fetched as before.
+
+4. **Strokes** — kanji stroke order data (~10MB)
+5. **Extended** — synonyms and names (~110MB)
 
 On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
 
 On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
 
-**A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since the host meant for the website takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
+**A file in parts, on web.** A manifest can give an address that ends in `#parts=26214400`. The file is then cut after so many bytes each, and lies there as `<address>.0`, `<address>.1` and so on, since [the website's host](#the-websites-host) takes none over 25 MiB. `partsOf()` in `lib/file-parts.ts` reads that, and `fetchChunks()` joins them.
 
 - Each part has to have exactly its length, and the whole has to pass the check of any other file (below). A missing or cut part never passes.
 - If one fails, those before it stay in memory, and the next try goes on at that part, unless another download of it, or of the other dictionary (small or full), ran meanwhile. A reload starts over, unless the browser still has them in its own cache.
@@ -1529,7 +1544,7 @@ Available in Settings > Data when signed in. `resetLocalUserData()` wipes the lo
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, a clearing of the practice history that was not sent yet, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
-- **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next page that [needs them](#built-in-lists) replaces the words of the default lists and creates what is missing, which mends a damaged one.
+- **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next page that [needs them](#built-in-lists) adds what is missing, at the end, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
 - **Then the download.** If the sync that follows fails, the user is told, and it is tried again at the next tick.
 
@@ -1613,16 +1628,20 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
 | Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 100/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
 
-A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
+A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
+each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
-One that OpenAI does not take (429 or 503) is given back to both daily counters
-(`giveBackDailyQuota()`), but not to the short window. Any other error status keeps the charge, as
-the request itself can be the cause.
+One that OpenAI does not take, or not from this server (429, 503, a refused key, region or model), is
+given back to both daily counters (`giveBackDailyQuota()`), but not to the short window. Any other
+error status keeps the charge, as the request itself can be the cause. One that the service-wide limit refuses is given back to the
+user, or whoever keeps trying would be told that they have used up their own day.
 The service-wide counter exists because per-user limits bound nothing in aggregate: N
 accounts cost N x their limit.
 
@@ -1659,7 +1678,7 @@ shared budget.
 
 | Route              | Limit in 10 minutes                    | Why this many                                                                                              |
 | ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds for as long as it gets none                                |
+| `/api/turso-token` | 60 for a user                          | A device asks once a day, and every 30 seconds for as long as it gets none                                 |
 | `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
@@ -1817,13 +1836,15 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
 | `localhost:3001/proxy/aozora/*`      | `https://www.aozora.gr.jp/*`  |
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
+
+Each site has a rule for the addresses that the app asks for (`SITES` in `server/routes/proxy.ts`): the list of all books and their pages, the search with its own parameters, and, in development alone, novels and chapters. Any other is asked of nobody and gets a 404, or a 403 for a novel in production, and a redirect is followed only to an address that has such a rule. An address that the app begins to use needs a rule there.
 
 In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
 
@@ -2065,6 +2086,24 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+`bump-ota` sees only the runtime version, which is the build number. What tells native changes
+is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
+with the last commit that released the build ("chore: release Build N"), and refuses with the name of each
+difference:
+
+- the version of every linked native package, also of those only another package asks for, and
+  native modules in the app's own folders
+- the app config as Expo reads it, with its icons, except `extra`, `experiments` and the parts
+  for Android and the website
+- the files in `plugins/`, the native files in `patches/`, the settings of pods in
+  `package.json`, and the iOS settings in `eas.json` of the profile the update is for
+
+It says nothing about a native package that is gone, as an update does without it, nor about the
+share extension, whose script an update leaves as it is on the phone. Look yourself at what Jiten
+does not use so far: `locales` in the app config, `react-native.config.js`, `cng-patches/`, a
+patch of Expo's own build tools, and variables or hooks for a build. Native code in `packages/`
+would be refused each time, as a workspace is not in `yarn.lock`.
+
 The reader page (`packages/reader-webview/bundle.ts`) is generated and gitignored, and
 the app and the page have to match. An OTA bundles this checkout, so both update
 commands rebuild it first. A native build is bundled on the EAS machine, where
@@ -2076,11 +2115,12 @@ below, which additionally gate on `DICT_BASE_VERSION`.
 ### Dictionary Database
 
 ```bash
-yarn migrate:dict  # Apply incremental dictionary migrations (the normal workflow)
-yarn publish:dict  # Upload dictionary assets to GitHub release
+yarn migrate:dict   # Apply incremental dictionary migrations (the normal workflow)
+yarn build:counters # Take the counters of jiten-data into the extended data
+yarn publish:dict   # Upload dictionary assets to GitHub release
 ```
 
-The dictionary lives in `assets/` as five database files plus a manifest:
+The dictionary lives in `assets/` as six database files plus a manifest:
 
 - `dictionary.db` — full dictionary (~120MB): all entries, kanji, kana, senses, pitch accents, FTS index
 - `dictionary-mini.db` — mini dictionary (~32MB, ~13MB compressed): common entries (~22.5k) + all kanji tables. This is what users download at the gate — the full DB downloads in the background afterward.
@@ -2090,8 +2130,24 @@ The dictionary lives in `assets/` as five database files plus a manifest:
   person, built by `yarn build:name-freq` from `data/name-frequency.tsv` — see
   [data/README.md](../data/README.md) for its sources, limits and how to
   regenerate it, and [reader-lookup-decisions.md](reader-lookup-decisions.md)
-  for how the reader uses it. Extended DB version **4**.
+  for how the reader uses it. Also the counters, see [below](#counters).
+- `dictionary-strokes.db` — stroke order (~10MB)
+- `dictionary-course.db` — the kanji course (~5MB), for accounts with [its flag](#without-the-course-rtk)
 - `dict-manifest.json` — version, file sizes (full + mini + compressed), and download URLs
+
+#### The course file
+
+`dictionary-course.db` has the number, keyword and lesson of each kanji (`frames`), its primitives and the synonyms of the keywords. `yarn build:course` moves them there out of the dictionary and the strokes database, and checks every row. If the file is there already, as once it is published, it only empties the strokes database. The columns `heisig_*` and the tables `kanji_primitives`, `primitives` and `keyword_synonyms` stay where they were, empty: apps from before ask for them, and without them their kanji search, their sorting and the making of their lists fail. The app reads the course from its own file only, also beside an older dictionary that still has it.
+
+It downloads in the background like the strokes and the extended data (`PARTS` in `db/dict-download.ts`, `takePart()` in `db/provider.tsx`), by the same rules for Wi-Fi, versions and what breaks off, and with these of its own:
+
+- **With the flag** it comes right after the full dictionary. If the flag comes during the other downloads, or the user wants the course tried again, it is fetched beside them (`takeCourseNow`). The installed one stays open until a newer one is there, and as the same object, since an open lesson starts over with another one.
+- **Without it** the course is null at once, and the file goes, also one that was left behind. A download under way ends first, and is then deleted. The version is written last and removed first, so whatever breaks off counts as missing, on web also where two windows did both.
+- **Until it is there** `CourseNotReady` stands in its place: it is being downloaded, waits for Wi-Fi, or could not be downloaded, with a button to try again.
+
+So it has to be published before an app that reads it goes out.
+
+Kanji are found by meaning and reading if they have a grade, a JLPT level or a frequency rank, or are in `db/also-listed-kanji.ts`. Those 253, such as 鰻, were found by their number in the course before.
 
 #### Mini DB architecture
 
@@ -2125,7 +2181,7 @@ Client devices compare their local version against both constants:
 
 Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
 
-A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
+A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). Its button names all that the update downloads: the mini and the full dictionary, and the audio if that is newer (`sizeOfUpdate()`). The installed dictionary stays open until the new one is stored whole. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
 On web the copy that an update or the full dictionary replaces is not closed, as a query may still be reading it. It takes memory until the next reload.
 
@@ -2151,8 +2207,10 @@ There are two types of dictionary updates:
 
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
-3. Run `yarn publish:dict` to upload to GitHub (publishes both `dictionary.db` and `dictionary-mini.db`)
+3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
 4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
+
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, and 29, which adds `jlpt_list_level`, are such. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2185,21 +2243,32 @@ They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-cor
 
 `entries.jlpt_level` is the level in `data/jlpt-words.csv`, and that of a jouyou kanji the easiest of the common words it is in, `setKanjiJlptLevels()` in `scripts/lib/kanji-jlpt.ts`. Both were last corrected in version 27, for a dictionary already built and one already on a phone from the same list, `db/jlpt-level-corrections.ts`; web gets them with the next published dictionary.
 
-**Dictionary 28 has to read the list again.** Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of version 28 needs a step after 27 that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+**A kanji has a second level, `jlpt_list_level`, by which it is listed and shown.** The ready-made JLPT lists of kanji and the badges go by it, furigana by `jlpt_level`. By the easiest word N5 has every kanji of an N5 word, as 椅 of 椅子, and is four to six times as long as the usual lists. Nobody publishes an official list since 2010, so it starts from the levels of the test before that, which KANJIDIC has (`jlpt_old`), `setKanjiListLevels()` in `scripts/lib/kanji-jlpt.ts`:
 
-**Dictionary 28 also has other levels for kanji.** Up to 27 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. The lists of kanji get these sizes:
+- The old levels 4, 3 and 1 are N5, N4 and N1. That makes 38 kanji of N5 words N1, as 傘 and the 鏡 of 眼鏡. They have no exceptions of their own.
+- The old level 2 became N3 and N2. A kanji of it is N3 if it is in a common N5 word, or in four or more common words of N5 to N3, else N2.
+- The jouyou kanji without an old level go by the same rule, and are N1 if no word of N5 to N3 has them.
+- Only spellings that JMdict marks as common count, and the levels of words are those of `data/jlpt-words.csv`, not of the dictionary.
 
-| Kanji                          |  N5 |  N4 |  N3 |  N2 |  N1 |
-| ------------------------------ | --: | --: | --: | --: | --: |
-| published, version 23          | 629 | 551 | 570 | 262 | 124 |
-| the new list, all spellings    | 570 | 422 | 733 | 281 | 130 |
-| the new list, common spellings | 456 | 359 | 769 | 364 | 188 |
+Version 29 adds the column and changes nothing else. There is no migration for a phone: with an older dictionary, on the website too, the app falls back to `jlpt_level` (`listLevelIn()` and `rowToKanjiCharacter()` in `db/kanji-search.ts`). Lists that are made already keep their words, and get only [what is studied in them](#built-in-lists).
+
+**Furigana does not follow it.** Over hard kanji only it asks whether the reader knows the kanji from the words of a level, and 椅 is in 椅子. On 11,231 lines of Tatoeba and Bocchan the level of the lists would put furigana over 20,633 words with N3 to N1 on, instead of 7,774 by the words of the new list below, and over 4,999 instead of 1,022 with N1.
+
+**The dictionary after 29 has to read the list again.** Versions 28, [the course file](#the-course-file), and 29 do not, so this takes the next free number. Since version 27 the list has other levels for the words in `data/jlpt-audit-frequency.csv` and 15 new words. They are to come with the published dictionary only, so there is no migration for them, and `db/jlpt-level-corrections.ts` stays as phones got it. That list sets some of the same words, 棟 to N4, and runs after the last migration that reads the CSV (22). So the build of that version needs a step that does what 22 does, words and kanji. With it these can go: `NOT_YET` in `db/jlpt-level-corrections.test.ts`, where the test of the built dictionary also has to stop putting the corrections of 27 on top and to count common spellings only, and `RARER_THAN_LISTED` in `packages/japanese-reader/src/usage.ts` once phones have that dictionary.
+
+**It also has other levels for kanji.** Up to 28 every spelling of a common word counted, rare ones too: スペイン語 (西班牙語) made 牙 N5, 吉い 吉 and 邦 (くに) 邦. Now only a spelling that JMdict marks as common does. Of the 2,136 jouyou kanji 287 are harder for it, 143 by two levels or more, and none easier. So many kanji have each level, and in the last line by the level of the lists:
+
+| Kanji                          |  N5 |  N4 |  N3 |  N2 |   N1 |
+| ------------------------------ | --: | --: | --: | --: | ---: |
+| published, version 23          | 629 | 551 | 570 | 262 |  124 |
+| the new list, all spellings    | 570 | 422 | 733 | 281 |  130 |
+| the new list, common spellings | 456 | 359 | 769 | 364 |  188 |
+| `jlpt_list_level`              | 103 | 181 | 436 | 361 | 1055 |
 
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
-- **N5 is far longer than the 80 to 110 kanji of the usual lists**, since it has every kanji of an N5 word, as 椅 of 椅子.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
-**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists). The page of each JLPT list says so in a line, as the level on the page of a word can then differ from the list it is in.
 
 #### Word origins
 
@@ -2216,15 +2285,47 @@ The [jiten-data](https://github.com/TraderSamwise/jiten-data) repo hosts publish
 
 #### Publishing dictionary updates
 
-After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release (requires `gh` CLI):
+After a major update, upload to the [jiten-data](https://github.com/TraderSamwise/jiten-data) GitHub release and to [the website's host](#the-websites-host) (requires the `gh` and `wrangler` CLIs, and `JITEN_CLOUDFLARE_API_TOKEN` and `JITEN_CLOUDFLARE_ACCOUNT_ID` in the environment):
 
 ```bash
 yarn publish:dict
 ```
 
-The script refuses to upload when `assets/dict-manifest.json` lacks a base, extended or strokes version, and names the missing tier. `yarn build:db` writes the manifest without its `extended` section.
+`scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
 
-The app downloads the mini DB first (blocking gate), then the full dictionary, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
+It uploads nothing when a file is missing, when `assets/dict-manifest.json` lacks a base, extended, strokes or course version or has a base below `DICT_BASE_VERSION`, when a size there is not that of the file, when the audio file has no audio, or when a file differs from the published one and has its version, since no app would fetch it. It says which. Changed audio needs a number above the published dictionary as well. `yarn build:db` writes the manifest without its `extended` and `course` sections.
+
+**Before it, in this order**, with the published files and manifest in `assets/` (`gh release download v1 --repo TraderSamwise/jiten-data --dir assets --pattern 'dict*' --clobber`) and jiten-data cloned beside this repo:
+
+1. `yarn build:counters`, if the counters changed
+2. `yarn build:course`, until the strokes database is without the course
+3. `yarn migrate:dict`, if there is a new migration
+
+Each raises the version of what it changed. **To go back**, publish the old content under a higher version: no app takes a lower one.
+
+##### The website's host
+
+A page cannot read GitHub's release files, and the relay that it used for them was refused at random. So the website has files of its own: static assets of the Worker `jiten-dict-files` at Cloudflare, under `dict.jiten.tokyo` (`scripts/website-files.mjs`). On the free plan requests for them have no limit and cost nothing.
+
+- **In parts of 25 MiB**, the most that it takes. Each file's name has the hash of its content, and its address in the manifest ends in `#parts=26214400`, by which the app joins them.
+- **The recordings of the words in packs as well**, for pages that fetch only what is played: 1,409 packs of about 16 words, 127 KB on average (`scripts/audio-packs.mjs`). They are cut from `dictionary-audio.db`, and `audioPacks` in the website's manifest has their address and how many there are. The number of a word's pack is the remainder of its id divided by that, and `recordingIn()` (`lib/audio-packs.ts`) finds it there. The words with a recording are today exactly the common ones, by which the app knows them. A changed recording gives all packs a new address, and only the changed ones are uploaded again. The host takes 20,000 files, so not one for each word. The whole file stays beside them for pages from before.
+- **From the very files that were just compared on GitHub.** The manifest there is that of the phones with those addresses added.
+- **At once.** One deployment brings the files and the manifest, so no page sees a new manifest without its files.
+- **If a run ends early, the website can be ahead of phones.** A new run mends that. It compares the versions with the website as well, and refuses another file under a version that pages may have.
+- **The files of the version before stay** for the length of one version, for whoever is downloading them, and after a run that broke off those that it kept as well. `kept.json` there names them.
+- **Only with access of its own.** Any `CLOUDFLARE_*` variable of the machine is kept from `wrangler`, as it is often for another account. The token comes from the template "Edit Cloudflare Workers", for the account that has `jiten.tokyo` and for that zone: it has to change Workers and their routes. Before anything is uploaded the script only sees whether it can read.
+- **Read back whole**, with the header that lets a page read them. Only then do phones get their manifest.
+- **No long cache times.** The host puts the headers of `_headers` on a 404 as well, so a browser could keep a missing part for as long. By default it asks with an ETag, which costs little.
+
+If GitHub has every file already, the command goes to the website alone, as it does the first time. That time it can wait for up to half an hour, until the new name is known everywhere. The website uses the host by `EXPO_PUBLIC_DICT_MANIFEST_URL` of its own build, at Vercel, which says `https://dict.jiten.tokyo/dict-manifest.json`. That of phones, in `.env.production`, stays as it is: they cannot read files in parts. A page from before keeps its old address, which goes on working.
+
+##### What apps download
+
+The app downloads the mini DB first (blocking gate), then the full dictionary, the course for who has it, audio, strokes, and extended data sequentially in the background (WiFi only on native). Not needed for minor updates (client migrations handle those via OTA).
+
+#### Counters
+
+`counter_readings` in the extended data is [counter-readings.csv](https://github.com/TraderSamwise/jiten-data/blob/master/counter-readings.csv) of jiten-data. A change there reaches nobody by itself: `yarn build:counters` puts it into `assets/dictionary-extended.db`, from a clone of jiten-data beside this repo, and raises the version. Every app then downloads the extended data again (~117MB), so gather changes. Of two readings of a count the first is shown, so the order of the rows counts too.
 
 #### Building extended data
 
@@ -2258,16 +2359,18 @@ cd assets && gh release download v1 --repo TraderSamwise/jiten-data --pattern 'd
 
 ```bash
 yarn build:db      # the words and kanji from their sources: version 12
-yarn migrate:dict  # the steps after 12: levels, the keywords and lessons of the course, the origins of kanji
+yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what else has come since
 ```
 
 > **WARNING**: `yarn build:db` deletes `assets/dictionary.db` and makes it anew, and should not be run without explicit instruction. You almost certainly want `yarn migrate:dict` alone. Only use `build:db` if the database is corrupted beyond repair or you need to regenerate from an entirely new JMDict release. The script will prompt for confirmation (bypass with `--force`).
 
-**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level for a kanji, and not the columns that the course reads. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 18 to 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for version 28](#jlpt-levels).
+**It takes both commands.** What `build:db` writes has the number of the last step of `scripts/dict-migrations/` that it contains, `LAST_STEP_CONTAINED` in `scripts/build-dictionary.ts`, and `migrate:dict` goes on from there. Alone it has no level and no origin for a kanji. With both, a dictionary from the same sources is the migrated one in every table, but for the levels: steps 19 and 22 read today's `data/jlpt-words.csv`, so it already has most of those that are [meant for the one after 29](#jlpt-levels).
 
-- **It needs the `sqlite3` command**, and says so before it changes anything.
+- **`migrate:dict` needs `dictionary-course.db`** in `assets/`, as step 28 compares it before it takes the course out of the dictionary. Take the published file: a build from scratch does not make one.
 - **Time:** about 3 minutes for `build:db`. `migrate:dict` asks Wiktionary for 3,000 pages, about 13 minutes, and a minute once they are in `.cache/`. If it stops because some did not answer, [run it again](#word-origins).
-- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. Without it a `dictionary-audio.db` that is there stays as it is, and otherwise an empty one is made. `yarn publish:dict` refuses that one (`scripts/require-audio.mjs`): take the published file.
+- **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
+  - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
+  - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
 - **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
 
 #### Principle: always patch, never rebuild

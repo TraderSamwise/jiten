@@ -15,6 +15,7 @@ import {
   tap,
   useStudyClock,
   wait,
+  wordsPrepared,
 } from "./study-screen";
 
 /** One round, which both games can ask. */
@@ -55,6 +56,8 @@ vi.mock("@/components/fill-blank/BlankSentence", () => ({ BlankSentence: () => n
 
 import { AI_USED_UP } from "@/lib/ai-errors";
 import { getDayShift } from "@/lib/day-boundary";
+import { getDefaultStore } from "jotai";
+import { contextPlayAudioAtom, fillBlankPlayAudioAtom } from "@/stores/settings";
 import ContextGameScreen from "@/app/(tabs)/lists/context-game";
 import FillBlankScreen from "@/app/(tabs)/lists/fill-blank";
 
@@ -183,3 +186,24 @@ async function typeAnswer(kana = "な") {
   fireEvent.change(screen.getByRole("textbox"), { target: { value: kana } });
   await settle();
 }
+
+it.each([
+  ["context", ContextGameScreen, contextPlayAudioAtom],
+  ["fill-in-the-blank", FillBlankScreen, fillBlankPlayAudioAtom],
+] as const)(
+  "the %s game has the recordings of this round and the next before they play",
+  async (_, Screen, isPlaying) => {
+    const [round] = batch.rounds;
+    const rounds = [1, 2, 3].map((id) => ({ ...round, entry: { id } }));
+    Object.assign(batch.state, { rounds });
+    for (const isOn of [false, true]) {
+      getDefaultStore().set(isPlaying, isOn);
+      await openBench({ mode: "srs", words: 4 });
+      await openScreen(Screen);
+      await press("Start");
+      expect(new Set(wordsPrepared())).toEqual(new Set(isOn ? [1, 2] : []));
+      await leaveStudy();
+    }
+    getDefaultStore().set(isPlaying, false);
+  },
+);
