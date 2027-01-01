@@ -4,9 +4,9 @@ An offline-first Japanese **dictionary**, **ebook reader**, and **study app** bu
 Expo / React Native. One codebase runs on iOS, Android, and the web.
 
 Jiten pairs a fast local dictionary with a vertical-writing ebook reader, tap-to-lookup,
-JLPT-aware furigana, an SRS study system, and kanji learning tools. Once the dictionary is
-downloaded, all of these work offline, with optional cloud sync across devices. Getting a new
-book and the AI features need a connection.
+JLPT-aware furigana, an SRS study system, and kanji learning tools. Once the
+dictionary data is downloaded, all of these work offline on a phone, with optional cloud sync
+across devices. Downloading a book and the AI features need a connection.
 
 > **Status:** open-sourced from a working private codebase. It builds and runs, but
 > expect rough edges around first-run setup and the data pipeline. Issues and PRs welcome.
