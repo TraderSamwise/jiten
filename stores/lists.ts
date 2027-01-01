@@ -2,13 +2,7 @@ import { create } from "zustand";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
-import {
-  cardsIn,
-  isListShown,
-  isNotOfCourse,
-  LISTS_WITH_CARDS,
-  STUDY_PLACE,
-} from "@/lib/list-scope";
+import { cardsIn, isListShown, isNotOfCourse, LISTS_WITH_CARDS } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
 import { readOrderProgress } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
@@ -48,8 +42,8 @@ type SrsProgress = { list_id: string; learned: number; learning: number };
 
 interface StoredProgress {
   cards: Map<string, SrsProgress>;
-  /** Words learned in the lists studied in order that were begun again. */
-  begunAgain: Map<string, number>;
+  /** Words passed in the lists studied in order, as their pages count them. */
+  inOrder: Map<string, number>;
 }
 
 async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
@@ -65,32 +59,30 @@ async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
      WHERE ${cardsIn(LISTS_WITH_CARDS).clause} AND c.deleted_at IS NULL
      GROUP BY c.list_id`,
   );
-  const again = await userDb.getAllAsync<{ key: string }>(
-    `SELECT key FROM app_flags
-     WHERE key LIKE '${STUDY_PLACE}%' AND json_extract(value, '$.earlier.upTo') IS NOT NULL`,
+  const begun = await userDb.getAllAsync<{ id: string }>(
+    `SELECT id FROM lists WHERE flashcard_mode = 'add_order' AND configured = 1
+       AND study_position > 0 AND deleted_at IS NULL`,
   );
-  const begunAgain = new Map<string, number>();
-  for (const { key } of again) {
-    const listId = key.slice(STUDY_PLACE.length);
-    const { learned } = await readOrderProgress(getUserDrizzle(userDb), listId);
-    begunAgain.set(listId, learned);
+  const inOrder = new Map<string, number>();
+  for (const { id } of begun) {
+    const { total, left } = await readOrderProgress(getUserDrizzle(userDb), id);
+    inOrder.set(id, total - left);
   }
   return {
     cards: new Map(cards.map((row) => [row.list_id, row])),
-    begunAgain,
+    inOrder,
   };
 }
 
-function progressOf(list: WordList, { cards, begunAgain }: StoredProgress) {
+function progressOf(list: WordList, { cards, inOrder }: StoredProgress) {
   const total = list.entryCount ?? 0;
   const inCards = cards.get(list.id);
   if (inCards) {
     const { learned, learning } = inCards;
     return { learned, learning, unlearned: Math.max(0, total - learned - learning) };
   }
-  if (!list.configured || list.flashcardMode !== "add_order") return undefined;
-  const learned = begunAgain.get(list.id) ?? list.studyPosition;
-  if (learned === 0) return undefined;
+  const learned = inOrder.get(list.id);
+  if (!learned) return undefined;
   return { learned, learning: 0, unlearned: Math.max(0, total - learned) };
 }
 

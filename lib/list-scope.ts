@@ -104,9 +104,6 @@ export const LISTS_WITH_CARDS: ListScope = {
   multi: true,
 };
 
-/** `app_flags` key, with the id of a list behind it: the learner's place there. */
-export const STUDY_PLACE = "study_place:";
-
 /**
  * The cards of these lists, for a query on `srs_cards`, without those of words that were
  * removed. Another device may have reviewed such a word since, and then its card lives on:

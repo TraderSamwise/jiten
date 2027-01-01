@@ -420,7 +420,7 @@ describe("a finished list", () => {
     const all = WORDS.length;
     for (const device of [a, b]) {
       expect(await ask(device, N5, 1)).toEqual([]);
-      expect(await progress(device)).toMatchObject({ left: 0, learned: all });
+      expect(await progress(device)).toMatchObject({ left: 0 });
     }
 
     const startOverOn = ({ db }: Device) => startOver(getUserDrizzle(db), N5, async (rows) => rows);
@@ -430,9 +430,9 @@ describe("a finished list", () => {
       expect(await read(device.db, N5)).toMatchObject({ place: 0 });
       expect((await ask(device, N5, 1)).map(wordOf)).toEqual([1]);
     }
-    // Only the device where it was started over can tell that from a reset.
-    expect(await progress(b)).toMatchObject({ left: all, learned: all, timesFinished: 1 });
-    expect(await progress(a)).toMatchObject({ left: all, learned: 0, timesFinished: 0 });
+    // How often it was finished is known only where it was started over.
+    expect(await progress(b)).toMatchObject({ left: all, timesFinished: 1 });
+    expect(await progress(a)).toMatchObject({ left: all, timesFinished: 0 });
 
     // The page that was open on the first device still offers it, and has no effect any more.
     expect(await startOverOn(a)).toBe(false);
@@ -440,7 +440,7 @@ describe("a finished list", () => {
     expect(await startOverOn(a)).toBe(false);
     for (const device of [a, b]) await device.sync();
     expect(await passed(b, N5)).toEqual([1, 2]);
-    expect(await progress(b)).toMatchObject({ left: all - 2, learned: all, timesFinished: 1 });
+    for (const device of [a, b]) expect(await progress(device)).toMatchObject({ left: all - 2 });
   });
 });
 
@@ -1039,6 +1039,21 @@ describe("the same account with another cloud", () => {
     expect(inCloud(N5)).toMatchObject({ place: 5, words: JSON.stringify(words) });
     expect(await passed(other, N5)).toEqual(words);
     expect(await read(phone.db, LISTS[1])).toMatchObject({ place: 1 });
+  });
+
+  it("keeps the larger place if a device that is behind was first to restore a lost cloud", async () => {
+    const { phone } = await inStep();
+    const other = await addDevice(NEW);
+    await visitLists(other);
+    await other.sync();
+    await study(phone, N5, 20);
+    await phone.sync();
+    newCloud();
+    // Dated later, and without having heard of the larger place.
+    await study(other, N5, 2);
+    for (const device of [other, phone, other]) await device.sync();
+    expect(inCloud(N5)).toMatchObject({ place: 25 });
+    for (const { db } of [phone, other]) expect(await read(db, N5)).toMatchObject({ place: 25 });
   });
 
   it("has it again after a deletion of the account that only emptied the cloud", async () => {

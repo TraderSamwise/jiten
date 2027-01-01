@@ -7,6 +7,7 @@ import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
+import { beginAnew, countPush, isLostCloud, meetCloud, notePushes } from "./lost-cloud";
 import { moveCardsInCloud } from "./moved-cards";
 import { compare, type Difference } from "./sync-compare";
 import {
@@ -204,6 +205,8 @@ interface Run {
   known: Map<string, string>;
   /** The date until which the practice history is cleared. */
   clearedUntil: string;
+  /** Where the cloud counts what this device sends. */
+  mark: string;
 }
 
 const lateBy = (at: string) => (at > EPOCH ? shifted(at, -LATE_WRITE_MS) : at);
@@ -451,9 +454,10 @@ async function send(
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
   onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number }> {
+): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number; pushes: number }> {
   const left: SentRow[] = [];
   let version = NaN;
+  let pushes = 0;
   let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
@@ -461,7 +465,7 @@ async function send(
     // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
     // changes nothing: each new version has every other device compare.
     const before = [MARK_CHANGES];
-    const after = [BUMP_IF_CHANGED, READ_PUSH_VERSION];
+    const after = [BUMP_IF_CHANGED, countPush(run.mark), readPushes(run.mark)];
     const pushedBefore = pushed;
     for (let sent = false; !sent; ) {
       try {
@@ -476,7 +480,9 @@ async function send(
           else if (row) left.push(row);
         });
         if (pushed > pushedBefore) raised++;
-        version = Number(results[results.length - 1].rows[0]?.value ?? 0);
+        const [now] = results[results.length - 1].rows;
+        version = Number(now.version ?? 0);
+        pushes = Number(now.pushes ?? 0);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -495,7 +501,7 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version, raised, pushed };
+  return { left, version, raised, pushed, pushes };
 }
 
 /** Rows the server did not take: it has that version, or a newer one, or refused them. */
@@ -636,7 +642,11 @@ async function pushLargeColumns(
 // Main sync
 // ---------------------------------------------------------------------------
 
-const READ_PUSH_VERSION = "SELECT value FROM sync_meta WHERE key = 'push_version'";
+const readPushes = (mark: string): InStatement => ({
+  sql: `SELECT (SELECT value FROM sync_meta WHERE key = 'push_version') AS version,
+    (SELECT value FROM sync_meta WHERE key = ?) AS pushes`,
+  args: [mark],
+});
 
 export function isNetworkError(err: unknown): boolean {
   const msg = String(err);
@@ -734,16 +744,12 @@ async function isCompareDue(
 export async function sync(
   localDb: WrappedUserDb,
   turso: Client,
-  {
-    userId,
-    background = false,
-    beforeClearing = false,
-    onProgress,
-    onLabel,
-    onCardsPulled,
-    onPullApplied,
-  }: SyncOptions,
+  options: SyncOptions,
+  /** The same sync has just found that the cloud lost what it had. */
+  isLost = false,
 ): Promise<SyncResult> {
+  const { userId, background = false, beforeClearing = false } = options;
+  const { onProgress, onLabel, onCardsPulled, onPullApplied } = options;
   try {
     await requireOwner(localDb, userId);
     onProgress?.(0);
@@ -752,10 +758,13 @@ export async function sync(
     const log = (message: string) => console.log(`[Sync] ${Date.now() - t0}ms ${message}`);
 
     // 1. Ready the server, and agree on the columns both sides have
+    if (isLost) await beginAnew(localDb, turso);
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
+    const { server, mark } = await meetCloud(localDb, turso);
     const merged = await mergeBuiltInLists(localDb, turso);
-    const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
+    const cleared = await settleClearedHistory(localDb, turso, server);
+    const { version, clearedUntil, hasAdded, unsent } = cleared;
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail. An empty date is from `takeNothingAsSent`.
     if (hasAdded || !(await getSyncMeta(localDb, LAST_PUSHED_AT_KEY))) knownRows.delete(localDb);
@@ -768,6 +777,7 @@ export async function sync(
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
       known: new Map(knownRows.get(localDb)),
       clearedUntil,
+      mark,
     };
     onProgress?.(0.1);
 
@@ -851,6 +861,7 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
+      if (pushed > 0 && mark) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);
@@ -888,6 +899,11 @@ export async function sync(
     log(`complete: pulled ${pulled}, pushed ${pushed}`);
     return { ok: true, pulled, pushed };
   } catch (err) {
+    if (!isLost && isLostCloud(err)) {
+      console.warn("[Sync] The cloud was lost, so everything is sent again:", err);
+      captureException(err, { tags: { type: "sync" } });
+      return sync(localDb, turso, options, true);
+    }
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
     const refusal = serverRefusalMessage(err);

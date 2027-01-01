@@ -261,11 +261,11 @@ export async function getCardStateDistribution(
   const total = totalEntries?.cnt ?? 0;
 
   if (flashcardMode === "add_order") {
-    const { learned } = await readOrderProgress(getUserDrizzle(userDb), listId);
+    const { left } = await readOrderProgress(getUserDrizzle(userDb), listId);
     return {
-      newCount: total - learned,
+      newCount: left,
       learning: 0,
-      review: learned,
+      review: total - left,
       relearning: 0,
       total,
     };

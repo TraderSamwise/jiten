@@ -846,17 +846,19 @@ describe("the bar of a list on the page that was left open", () => {
     expect(bar()).toBe("1+1 of 3");
   });
 
-  it("has the place in a list studied in order, and all of one that was begun again", async () => {
+  it("has the words passed in a list studied in order, without a failed one", async () => {
     await open("add_order");
     const drizzle = getUserDrizzle(h.userDb);
-    await answerInPlace(drizzle, "one", "w1", true);
+    await answerInPlace(drizzle, "one", "w1", false);
+    await answerInPlace(drizzle, "one", "w2", true);
     await comeBack();
     expect(bar()).toBe("1+0 of 3");
-    for (const word of ["w2", "w3"]) await answerInPlace(drizzle, "one", word, true);
-    expect(await startOver(drizzle, "one", async (rows) => rows)).toBe(true);
-    await answerInPlace(drizzle, "one", "w1", true);
+    for (const word of ["w1", "w3"]) await answerInPlace(drizzle, "one", word, true);
     await comeBack();
     expect(bar()).toBe("3+0 of 3");
+    expect(await startOver(drizzle, "one", async (rows) => rows)).toBe(true);
+    await comeBack();
+    expect(bar()).toBeUndefined();
   });
 
   it("stays as it was if the cards cannot be read", async () => {

@@ -656,6 +656,62 @@ function opensWithoutTheNetwork(
     await waitFor(() => expect(isShown()).toBe(true));
   });
 
+  it("says that all else is kept, without a connection and at the next start too", async () => {
+    const KEPT = /Your lists, books and progress are kept\./;
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Network request failed");
+    });
+    for (let starts = 0; starts < 2; starts++) {
+      startApp();
+      await screen.findByText(/could not reach its dictionary server/);
+      screen.getByText(KEPT);
+      cleanup();
+    }
+    vi.stubGlobal("fetch", real);
+    startApp();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    screen.getByText(KEPT);
+    expect(screen.queryByText(/before you can search/)).toBeNull();
+    await act(() => shown.current.startDownload());
+    await waitFor(() => expect(isShown()).toBe(true));
+    await settle();
+
+    // Whoever has none at all is told of nothing that is kept.
+    cleanup();
+    await AsyncStorage.removeItem("dict-db-version");
+    startApp();
+    await screen.findByText(/before you can search/);
+    expect(screen.queryByText(KEPT)).toBeNull();
+  });
+
+  it("blames the old dictionary no more once the new one is there but does not open", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    startApp();
+    await screen.findByText(/needs a newer dictionary/);
+    failNextOpen();
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+    expect(screen.queryByText(/needs a newer dictionary/)).toBeNull();
+  });
+
+  it("says that all else is kept on a device too full to note it", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    const { setItem } = AsyncStorage;
+    vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+      if (key === "dict-db-outdated") throw new Error("database or disk is full");
+      return setItem(key, value);
+    });
+    startApp();
+    await screen.findByText(/Your lists, books and progress are kept\./);
+    await screen.findByText(/^Download Dictionary/);
+    // This run finds neither the version nor the note.
+    await comeBack();
+    await screen.findByText(/^Download Dictionary/);
+    screen.getByText(/Your lists, books and progress are kept\./);
+  });
+
   it("says that an update opens at the next start if it does not open now", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
@@ -1359,8 +1415,9 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
 
   it.each([
     ["the first download", null, true],
+    ["the download in the place of one too old", DICT_BASE_VERSION - 1, true],
     ["an update beside the app", DICT_VERSION, false],
-  ])("counts only %s as one that the app must not be started anew in", async (_, version, is) => {
+  ])("knows whether the app may be started anew during %s", async (_, version, is) => {
     if (version) await setStored({ "dict-db-version": version });
     else await AsyncStorage.removeItem("dict-db-version");
     manifest.version = DICT_VERSION + 1;

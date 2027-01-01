@@ -16,7 +16,9 @@ const ROOT = path.resolve(__dirname, "..");
 /** The modules that import each other around the lists, and those that lead into them. */
 const FIRST = [
   "db/built-in-lists",
+  "db/cleared-history",
   "db/data-owner",
+  "db/lost-cloud",
   "db/missing-cards",
   "db/moved-cards",
   "db/new-words",
@@ -25,6 +27,7 @@ const FIRST = [
   "db/sync-engine",
   "db/sync-helpers",
   "db/sync-local",
+  "db/sync-schema",
   "lib/doubled-words",
   "lib/list-scope",
   "lib/rtk-graduate",

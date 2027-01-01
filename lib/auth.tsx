@@ -142,6 +142,20 @@ export function useIsAccountConfirmed(): boolean {
   return !!isLoaded && !!id && id !== "client_init";
 }
 
+/**
+ * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
+ * the end. An answer without a client has no id either, but every answer dates the client. The one
+ * that Clerk makes up in a browser is dated too, and has an id.
+ */
+export function useIsSignedOut(): boolean {
+  if (LOCAL_MODE) return false;
+  const { isLoaded, isSignedIn } = useClerkAuth();
+  const isConfirmed = useIsAccountConfirmed();
+  const { client } = useClerk();
+  const hasAnswer = !client?.id && !!client?.updatedAt;
+  return !!isLoaded && !isSignedIn && (isConfirmed || hasAnswer);
+}
+
 /** Undefined when Clerk is absent or user is not signed in. */
 export function useAccountDeletion(): AccountDeletion | undefined {
   if (LOCAL_MODE) return undefined;
