@@ -348,10 +348,10 @@ describe("searchDictionary on conjugated words", () => {
       add(2200001, "動", "どう", ["n"]);
       add(2200002, "動かす", "うごかす", ["v5s"]);
       expect(await shown("動か")).toEqual({ firstWord: undefined, words: ["動かす"] });
-      add(2200003, "手", "て", ["n"]);
-      add(2200004, "手がない", "てがない", ["exp", "adj-i"]);
-      add(2200005, "手が込む", "てがこむ", ["v5m"]);
-      expect(await shown("手が")).toMatchObject({ firstWord: "手" });
+      add(2200003, "背", "せ", ["n"]);
+      add(2200004, "背が高い", "せがたかい", ["exp", "adj-i"]);
+      add(2200005, "背が伸びる", "せがのびる", ["v1"]);
+      expect(await shown("背が")).toMatchObject({ firstWord: "背" });
     });
 
     test("gives no first word if that is all of the text", async () => {
