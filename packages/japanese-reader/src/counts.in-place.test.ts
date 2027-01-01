@@ -4,7 +4,8 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../../../test/dictionary-db";
 import type { ReaderSqlDb } from "./backend";
-import { countInPlace, readingBehindTime } from "./counts";
+import { countInPlace } from "./count-in-place";
+import { readingBehindTime } from "./counts";
 import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
 import { defaultReaderFuriganaSettings } from "./furigana-types";
 import { autoLookupWithOffset } from "./lookup";
@@ -31,6 +32,35 @@ describe("the rules", () => {
     ["", "三分", "で十分だ", null],
     ["", "一月", "末の寒さ", "いちがつ"],
     ["", "一月", "前の話", null],
+    ["昭和三年", "一月", "に出た", "いちがつ"],
+    ["", "一月", "三日の朝", "いちがつ"],
+    ["", "一月", "ほどいた", null],
+    ["", "五分", "待った", "ごふん"],
+    ["", "五分", "遅れた", "ごふん"],
+    ["二時", "五分", "の列車", "ごふん"],
+    ["駅から歩いて", "五分", "だ", "ごふん"],
+    ["歩いて", "十分", "だ", null],
+    ["", "五分", "休む", "ごふん"],
+    ["", "十分", "休んだ", null],
+    ["", "三分", "の一", null],
+    ["", "五分", "咲きの桜", null],
+    ["一両", "一分", "かかる", null],
+    ["五", "一日", "", null],
+    ["五月", "一日", "の朝", "ついたち"],
+    ["先月", "一日", "に", "ついたち"],
+    ["", "一日", "休む", null],
+    ["", "三十日", "で返す", "さんじゅうにち"],
+    ["大", "三十日", "の夜", null],
+    ["", "五十日", "かかった", "ごじゅうにち"],
+    ["", "五十日", "は道が渋滞する", null],
+    ["午後", "一時に", "会う", "いちじ"],
+    ["", "一時に", "笑い出した", null],
+    ["", "一行", "目を読む", "いちぎょう"],
+    ["", "一行", "は宿に着いた", null],
+    ["六畳", "一間", "に住む", "ひとま"],
+    ["", "二十年", "前", "にじゅうねん"],
+    ["", "百歳", "まで", "ひゃくさい"],
+    ["", "四十日", "の旅", "よんじゅうにち"],
   ])("%s|%s|%s is %s", (before, count, behind, reading) => {
     expect(countInPlace(count, before, behind)).toBe(reading);
   });
@@ -72,6 +102,12 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "10日[とおか]付[づ]けで辞[や]めた。",
     "10日[とおか]付[つ]けたまま。",
     "日記[にっき]を三日[みっか]付[つ]け忘[わす]れた。",
+    "二十年[にじゅうねん]前[まえ]の話[はなし]だ。",
+    "祖母[そぼ]は百歳[ひゃくさい]まで生[い]きた。",
+    "完成[かんせい]に五十日[ごじゅうにち]かかった。",
+    "四十[よんじゅう]日[にち]の旅[たび]だ。",
+    "午後[ごご]一時[いちじ]に会[あ]う。",
+    "五月[ごがつ]一日[ついたち]は休[やす]みだ。",
   ])("the page reads %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
     const found = await resolveFuriganaBatch(
@@ -94,9 +130,16 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["6月|末に来た。", "末", "まつ"],
     ["9日|付のお手紙", "付", "づけ"],
     ["|五分の魂", "五分", "ごぶ"],
+    ["|二十年前の話だ。", "二十年", "にじゅうねん"],
+    ["|百歳まで生きた。", "百歳", "ひゃくさい"],
+    ["|五十日かかった。", "五十", "ごじゅう"],
+    ["午後|一時に会う。", "一時", "いちじ"],
+    ["|午後一時に会う。", "午後", "ごご"],
+    ["五月|一日は休みだ。", "一日", "ついたち"],
   ])("a tap at %s answers %s", async (marked, matched, kana) => {
     const text = marked.replace("|", "");
     const [top] = await autoLookupWithOffset(text, marked.indexOf("|"), wrap(dict!), wrap(ext!));
-    expect([top.matchedText, top.entries[0].kana[0].text]).toEqual([matched, kana]);
+    const reading = top.countReading ?? top.entries[0].kana[0].text;
+    expect([top.matchedText, reading]).toEqual([matched, kana]);
   });
 });

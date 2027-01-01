@@ -22,10 +22,10 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
+import { countInPlace, isListedOtherwise } from "./count-in-place";
 import {
   beginsInsideNumber,
   countAt,
-  countInPlace,
   isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
@@ -3105,6 +3105,7 @@ async function countUnderTap(params: {
   }
   const wordTo = async (to: number): Promise<LookupResult | null> => {
     const written = text.slice(start, to);
+    if (isListedOtherwise(written, text.slice(0, start), text.slice(to))) return null;
     for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
       const entries = word ? await lookupOnce(word) : [];
       if (word && entries.length > 0) return answerWith(entries, word, to);

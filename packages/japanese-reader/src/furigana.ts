@@ -24,6 +24,7 @@ import {
   posTagsToTypeMask,
   readingOfKuru,
 } from "./deinflect";
+import { countInPlace } from "./count-in-place";
 import {
   beginsInsideNumber,
   beginsWithVagueNumber,
@@ -38,7 +39,6 @@ import {
   counterOnPage,
   cutsNumberedWord,
   beginsAnotherWord,
-  countInPlace,
   countOf,
   endsInsideCount,
   endsInsideDivision,
