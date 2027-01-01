@@ -134,6 +134,8 @@ export async function getSimilarKanjiAsync(
   literal: string,
   limit: number = 20,
 ): Promise<SimilarKanji[]> {
+  // The data compares every sign with every other, 々 too.
+  if (!isKanji(literal)) return [];
   const rows = await db.getAllAsync<{ similar: string; score: number; rank: number }>(
     "SELECT similar, score, rank FROM kanji_similarity WHERE literal = ? ORDER BY rank LIMIT ?",
     [literal, limit],

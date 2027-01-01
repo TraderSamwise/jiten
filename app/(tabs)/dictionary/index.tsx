@@ -390,7 +390,7 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchCounters(extendedDb, trimmed);
+        const results = await searchCounters(extendedDb, dictDb, trimmed);
         if (gen !== searchGenRef.current) return;
         setCounterResults(results);
       } catch (err) {
@@ -401,7 +401,7 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, attempt, begin, fail]);
+  }, [extendedDb, dictDb, isReady, query, searchMode, attempt, begin, fail]);
 
   const sections = useMemo<Section[]>(() => {
     if (searchMode !== "normal") return [];
