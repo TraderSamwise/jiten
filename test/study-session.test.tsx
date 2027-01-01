@@ -316,6 +316,68 @@ describe("a learning card whose step ends later in the study day", () => {
     await openStudy();
   };
 
+  describe("with others that wait", () => {
+    /** Words 1 to 5 in a step that ends in so many minutes, and word 6 under review tomorrow. */
+    async function openWaiting(...minutes: number[]) {
+      const bench = await openBench({ mode: "srs", words: minutes.length + 1 });
+      for (const [i, each] of minutes.entries()) await inLearning(bench, each, `card${i + 1}`);
+      await bench.db.runAsync(
+        `UPDATE srs_cards SET state = 2, stability = 5, difficulty = 5, reps = 3, scheduled_days = 5,
+           last_review = ?, due = ? WHERE id = ?`,
+        [
+          new Date(Date.now() - 4 * 24 * 60 * MINUTE).toISOString(),
+          new Date(Date.now() + 24 * 60 * MINUTE).toISOString(),
+          `card${minutes.length + 1}`,
+        ],
+      );
+      await openStudy();
+      return bench;
+    }
+    const passAll = async () => {
+      const asked = [];
+      while (shown() != null) {
+        asked.push(shown());
+        await press(/^Pass/);
+      }
+      return asked;
+    };
+
+    it("comes with those due within 20 minutes of the first, in their order", async () => {
+      const bench = await openWaiting(24, 5, 180, 25, 26);
+      const review = await bench.card(6);
+      expect(has("5 cards waiting")).toBe(true);
+      await press("Review Now");
+      expect(await passAll()).toEqual([2, 1, 4]);
+      // Nothing comes without another press.
+      expect([waiting(), has("2 cards waiting")]).toEqual([true, true]);
+      await press("Review Now");
+      expect(await passAll()).toEqual([5]);
+      await press("Review Now");
+      expect(await passAll()).toEqual([3]);
+      // The one under review is not brought forward.
+      expect(has("All done!")).toBe(true);
+      expect(await bench.card(6)).toEqual(review);
+    });
+
+    it("is not joined by one with a long step if Review Now is tapped twice", async () => {
+      const bench = await openWaiting(5, 180);
+      const release = bench.hold((sql) => sql.includes("FROM srs_cards"));
+      await press("Review Now");
+      await press("Review Now");
+      release();
+      await wait(0);
+      expect(await passAll()).toEqual([1]);
+      expect(has("1 card waiting")).toBe(true);
+    });
+
+    it("is not joined by one whose step ends after the study day", async () => {
+      await openWaiting(18 * 60 - 5, 18 * 60 + 5);
+      await press("Review Now");
+      expect(await passAll()).toEqual([1]);
+      expect(has("All done!")).toBe(true);
+    });
+  });
+
   it("is waited for once the list is left and opened again", async () => {
     const bench = await openBench({ mode: "srs", words: 1 });
     await openStudy();
