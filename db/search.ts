@@ -1888,6 +1888,7 @@ const getSearchOnlySpelling = (db: SQLite.SQLiteDatabase, kanjiChar: string) =>
 export async function getWordsForKanjiAsync(
   db: SQLite.SQLiteDatabase,
   kanjiChar: string,
+  limit: number = 30,
 ): Promise<{ words: DictEntry[]; total: number; searchOnly: SearchOnlySpelling | null }> {
   // A word page does not show a search-only spelling, so none makes it a word of this kanji.
   const rows = await db.getAllAsync<{ entry_id: number; total: number }>(
@@ -1897,8 +1898,8 @@ export async function getWordsForKanjiAsync(
      WHERE k.text LIKE ? AND (k.tags IS NULL OR k.tags NOT LIKE '%"sK"%')
      GROUP BY k.entry_id
      ORDER BY e.priority + (e.common * 50) DESC
-     LIMIT 30`,
-    [`%${kanjiChar}%`],
+     LIMIT ?`,
+    [`%${kanjiChar}%`, limit],
   );
 
   const words = await getEntries(

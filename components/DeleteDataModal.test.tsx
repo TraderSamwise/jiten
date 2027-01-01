@@ -22,9 +22,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** All is chosen when it opens. */
 async function deleteWithout(unwanted: string | null, onClose = () => {}) {
   await openPage(<DeleteDataModal visible onClose={onClose} />);
+  fireEvent.click(screen.getByRole("switch", { name: "Select All" }));
   if (unwanted) fireEvent.click(screen.getByRole("switch", { name: unwanted }));
   await settle();
   fireEvent.click(screen.getByText("Delete"));
@@ -50,6 +50,6 @@ it("leaves the copy of a reset if only some of the data is deleted", async () =>
   const forget = vi.fn();
   recovery.phone = { forget } as never;
   await deleteWithout("Books");
-  expect(alert).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenCalledExactlyOnceWith("Deleted", "The data that you chose is deleted.");
   expect(forget).not.toHaveBeenCalled();
 });

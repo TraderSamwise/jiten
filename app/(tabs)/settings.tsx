@@ -419,8 +419,9 @@ export default function SettingsScreen() {
         <CardTitle className="text-base">Spaced Repetition</CardTitle>
         <Separator className="my-2" />
         <Text className="text-sm text-muted-foreground">
-          Uses the FSRS (Free Spaced Repetition Scheduler) algorithm for optimized review
-          scheduling.
+          With FSRS or Simple SRS, flashcards that you know well come back later and later, and
+          those that you miss come back soon. Choose one of them in the flashcard settings of a
+          list. FSRS stands for Free Spaced Repetition Scheduler.
         </Text>
       </Card>
 
@@ -591,7 +592,7 @@ export default function SettingsScreen() {
           onPress={async () => {
             const proceed = await confirm(
               "Reset Dictionary?",
-              "This will delete the downloaded dictionary and re-download it on next launch. Your user data will not be affected.",
+              "This deletes the dictionary on this device. Jiten then starts again and offers the download. Your lists, books and progress are not affected.",
             );
             if (!proceed) return;
             await resetDictionary();

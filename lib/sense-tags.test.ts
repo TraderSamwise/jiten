@@ -4,6 +4,7 @@ import {
   KNOWN_FIELD_CODES,
   KNOWN_MISC_CODES,
   KNOWN_POS_CODES,
+  formatNameTypes,
   formatPartsOfSpeech,
   formatSenseField,
   formatSenseMisc,
@@ -56,6 +57,14 @@ describe("formatPartsOfSpeech", () => {
   test("passes an unknown code through rather than dropping it", () => {
     expect(formatPartsOfSpeech(["n", "brand-new-code"])).toEqual(["noun", "brand-new-code"]);
   });
+});
+
+test("formatNameTypes names all that a name is, also where a remark on a word is called otherwise", () => {
+  expect(formatNameTypes("place,surname")).toBe("Place, surname");
+  expect(formatNameTypes("fem,surname")).toBe("Female name, surname");
+  expect(formatNameTypes("serv")).toBe("Service");
+  expect(formatNameTypes("brand-new")).toBe("Brand-new");
+  expect(formatNameTypes(null)).toBeNull();
 });
 
 test("formatSenseField spells out every field of a sense", () => {

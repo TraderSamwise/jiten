@@ -52,6 +52,7 @@ import { StrokeOrderDiagram } from "@/components/StrokeOrderDiagram";
 import { CollapsibleSection } from "@/components/CollapsibleSection";
 import { spellingWithKanji } from "@/lib/entry-surface";
 import { japaneseFontStyle } from "@/lib/japanese-font";
+import { frequencyLabel, schoolLabel } from "@/lib/kanji-labels";
 import { strokeCountLabel } from "@/lib/stroke-count";
 import type {
   KanjiCharacter,
@@ -71,12 +72,58 @@ function listTitle(title: string, shown: number, total: number): string {
   return shown < total ? `${title} · first ${shown} of ${total}` : title;
 }
 
+/** The parts of the page whose data could be missing without a word. */
+const SIMILAR = "similar kanji";
+const COMPONENTS = "components";
+const WORDS = "words";
+const USED_IN = "kanji with this component";
 /** Of files of their own, which can come later than the dictionary. */
 const STROKES = "stroke order";
 const PRIMITIVES = "primitive elements";
 
-/** In percent, as shown. Below it the list is mostly of kanji that look nothing like this one. */
+/** How many words, and kanji with this one in them, are shown at first and added each time. */
+const PAGE = 30;
+
+interface ShowMoreProps {
+  shown: number;
+  total: number;
+  hasFailed: boolean;
+  onPress(): void;
+  onRetry(): void;
+}
+
+/** Below a list that stops short, or whose next part could not be read. */
+function ShowMore({ shown, total, hasFailed, onPress, onRetry }: ShowMoreProps) {
+  if (shown === 0 || (shown >= total && !hasFailed)) return null;
+  return (
+    <View className="mt-2 items-start gap-2">
+      {hasFailed && (
+        // The top of the page names it too, and announces it.
+        <Text className="text-muted-foreground">More could not be loaded.</Text>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        label={hasFailed ? "Try again" : `Show ${Math.min(PAGE, total - shown)} more`}
+        onPress={hasFailed ? onRetry : onPress}
+      />
+    </View>
+  );
+}
+
+/** Once the page has come in. What answers after the page went on to something else is dropped. */
+function loadLater(load: (isCurrent: () => boolean) => void): () => void {
+  let isCurrent = true;
+  const task = InteractionManager.runAfterInteractions(() => load(() => isCurrent));
+  return () => {
+    isCurrent = false;
+    task.cancel();
+  };
+}
+
+/** In percent. Below it the list is mostly of kanji that look nothing like this one. */
 const LOOKS_SIMILAR = 50;
+
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
@@ -138,9 +185,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   const [primitives, setPrimitives] = useState<KanjiPrimitive[]>([]);
   const [words, setWords] = useState<DictEntry[]>([]);
   const [wordTotal, setWordTotal] = useState(0);
+  const [wordLimit, setWordLimit] = useState(PAGE);
   const [searchOnly, setSearchOnly] = useState<SearchOnlySpelling | null>(null);
   const [usedIn, setUsedIn] = useState<KanjiCharacter[]>([]);
   const [usedInTotal, setUsedInTotal] = useState(0);
+  const [usedInLimit, setUsedInLimit] = useState(PAGE);
   const [componentKanji, setComponentKanji] = useState<Map<string, KanjiCharacter>>(new Map());
   const [componentUserKeywords, setComponentUserKeywords] = useState<Map<string, string>>(
     new Map(),
@@ -228,63 +277,87 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
     console.warn(`[KanjiDetail] could not load the ${part}`, err);
     if (isCurrent()) setMissing((parts) => [...parts.filter((each) => each !== part), part]);
   };
-  const forget = (isOf: (part: string) => boolean) =>
-    setMissing((parts) => (parts.some(isOf) ? parts.filter((part) => !isOf(part)) : parts));
+  const forget = (...read: string[]) =>
+    setMissing((parts) =>
+      parts.some((part) => read.includes(part))
+        ? parts.filter((part) => !read.includes(part))
+        : parts,
+    );
+  const retry = () => setAttempt((count) => count + 1);
 
   useEffect(() => {
-    forget((part) => part !== STROKES && part !== PRIMITIVES);
+    forget(SIMILAR, COMPONENTS);
     if (!dictDb || !isReady || !literal) return;
-    let cancelled = false;
-    const orNote = (part: string) => noteMissing(part, () => !cancelled);
-
-    const task = InteractionManager.runAfterInteractions(() => {
+    return loadLater((isCurrent) => {
+      const ifCurrent =
+        <T,>(show: (found: T) => void) =>
+        (found: T) => {
+          if (isCurrent()) show(found);
+        };
       getKanjiAsync(dictDb, literal)
-        .then((found) => {
-          setKanji(found);
-          setAbsence(found ? null : NO_DETAILS);
-        })
+        .then(
+          ifCurrent((found) => {
+            setKanji(found);
+            setAbsence(found ? null : NO_DETAILS);
+          }),
+        )
         .catch((err) => {
           console.warn("[KanjiDetail] could not load the kanji", err);
-          setAbsence("This kanji could not be loaded.");
+          if (isCurrent()) setAbsence("This kanji could not be loaded.");
         });
       getSimilarKanjiAsync(dictDb, literal)
-        .then((found) =>
-          setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+        .then(
+          ifCurrent((found) =>
+            setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+          ),
         )
-        .catch(orNote("similar kanji"));
+        .catch(noteMissing(SIMILAR, isCurrent));
       getSimilarByMeaningAsync(dictDb, literal)
-        .then(setSimilarMeaning)
-        .catch(orNote("similar kanji"));
-      getRadicalsForKanjiAsync(dictDb, literal).then(setRadicals).catch(orNote("components"));
-      getWordsForKanjiAsync(dictDb, literal)
+        .then(ifCurrent(setSimilarMeaning))
+        .catch(noteMissing(SIMILAR, isCurrent));
+      getRadicalsForKanjiAsync(dictDb, literal)
+        .then(ifCurrent(setRadicals))
+        .catch(noteMissing(COMPONENTS, isCurrent));
+    });
+  }, [dictDb, isReady, literal, attempt]);
+
+  useEffect(() => {
+    forget(WORDS);
+    if (!dictDb || !isReady || !literal) return;
+    return loadLater((isCurrent) => {
+      getWordsForKanjiAsync(dictDb, literal, wordLimit)
         .then((found) => {
           // The small dictionary may answer after the full one.
-          if (cancelled) return;
+          if (!isCurrent()) return;
           setWords(found.words);
           setWordTotal(found.total);
           setSearchOnly(found.searchOnly);
         })
-        .catch(orNote("words"));
-      getKanjiUsingRadicalAsync(dictDb, literal)
+        .catch(noteMissing(WORDS, isCurrent));
+    });
+  }, [dictDb, isReady, literal, wordLimit, attempt]);
+
+  useEffect(() => {
+    forget(USED_IN);
+    if (!dictDb || !isReady || !literal) return;
+    return loadLater((isCurrent) => {
+      getKanjiUsingRadicalAsync(dictDb, literal, usedInLimit)
         .then((found) => {
+          if (!isCurrent()) return;
           setUsedIn(found.kanji);
           setUsedInTotal(found.total);
         })
-        .catch(orNote("kanji with this component"));
+        .catch(noteMissing(USED_IN, isCurrent));
     });
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [dictDb, isReady, literal, attempt]);
+  }, [dictDb, isReady, literal, usedInLimit, attempt]);
 
   // Lazy-load stroke paths from background-downloaded strokes DB
   useEffect(() => {
-    forget((part) => part === STROKES);
+    forget(STROKES);
     if (!strokesDb || !literal) return;
     let isCurrent = true;
     getStrokePathsAsync(strokesDb, literal)
-      .then(setStrokePaths)
+      .then((found) => isCurrent && setStrokePaths(found))
       .catch(noteMissing(STROKES, () => isCurrent));
     return () => {
       isCurrent = false;
@@ -294,7 +367,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   // The course's primitives, where there is a course
   const courseDb = course?.db;
   useEffect(() => {
-    forget((part) => part === PRIMITIVES);
+    forget(PRIMITIVES);
     if (!courseDb || !literal) {
       setPrimitives([]);
       return;
@@ -311,13 +384,18 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
   // Fetch kanji data for each radical/component to show meanings
   useEffect(() => {
     if (!dictDb || radicals.length === 0) return;
+    let isCurrent = true;
     getKanjiBatchAsync(dictDb, radicals)
       .then((kanjiList) => {
+        if (!isCurrent) return;
         const map = new Map<string, KanjiCharacter>();
         for (const k of kanjiList) map.set(k.literal, k);
         setComponentKanji(map);
       })
       .catch((err) => console.warn("[KanjiDetail] could not load the meanings below", err));
+    return () => {
+      isCurrent = false;
+    };
   }, [dictDb, radicals]);
 
   // Batch-load user keywords for component radicals (re-fetch on focus)
@@ -378,7 +456,18 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
       {words.map((entry) => (
         <EntryCard key={entry.id} entry={entry} surface={spellingWithKanji(entry.kanji, literal)} />
       ))}
+      <ShowMore
+        shown={words.length}
+        total={wordTotal}
+        hasFailed={missing.includes(WORDS)}
+        onRetry={retry}
+        onPress={() => setWordLimit((limit) => limit + PAGE)}
+      />
     </View>
+  );
+
+  const missingNote = missing.length > 0 && (
+    <LoadFailed message={`Could not be loaded: ${missing.join(", ")}.`} onRetry={retry} />
   );
 
   if (!kanji && absence) {
@@ -393,6 +482,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           </Text>
           <Text className="mt-2 text-center text-muted-foreground">{absence}</Text>
         </View>
+        {missingNote}
         {wordList}
       </ScrollView>
     );
@@ -487,13 +577,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           <AnnouncedText className="text-sm text-destructive">{keywordError}</AnnouncedText>
         )}
         <View className="flex-row flex-wrap justify-center gap-2 mt-3">
-          {kanji.grade != null && <Badge variant="secondary" label={`Grade ${kanji.grade}`} />}
+          {kanji.grade != null && <Badge variant="secondary" label={schoolLabel(kanji.grade)} />}
           {/* 0 for a character that the kanji list has no count for. */}
           {kanji.strokeCount > 0 && (
             <Badge variant="outline" label={strokeCountLabel(kanji.strokeCount)} />
           )}
           {kanji.frequencyRank != null && (
-            <Badge variant="outline" label={`#${kanji.frequencyRank}`} />
+            <Badge variant="outline" label={frequencyLabel(kanji.frequencyRank)} />
           )}
           {frame && <Badge variant="outline" label={`Heisig ${frame.index}`} />}
           {frame?.lesson != null && (
@@ -518,12 +608,7 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
         )}
       </View>
 
-      {missing.length > 0 && (
-        <LoadFailed
-          message={`Could not be loaded: ${missing.join(", ")}.`}
-          onRetry={() => setAttempt((n) => n + 1)}
-        />
-      )}
+      {missingNote}
 
       {/* Stroke Order */}
       {strokePaths.length > 0 && (
@@ -728,9 +813,6 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                   className="items-center rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
                 >
                   <Text className="text-xl font-bold text-foreground">{s.literal}</Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {Math.round(s.score * 100)}%
-                  </Text>
                 </Pressable>
               ))}
             </View>
@@ -792,6 +874,13 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
                 </Pressable>
               ))}
             </View>
+            <ShowMore
+              shown={usedIn.length}
+              total={usedInTotal}
+              hasFailed={missing.includes(USED_IN)}
+              onRetry={retry}
+              onPress={() => setUsedInLimit((limit) => limit + PAGE)}
+            />
           </CollapsibleSection>
         </Card>
       )}

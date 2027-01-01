@@ -227,6 +227,7 @@ it("deletes the progress in the course only when it is named, or with everything
   view.unmount();
 
   view = render(<DeleteDataModal visible onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("switch", { name: "Select All" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await settle();
   expect(await isKept()).toBe(false);

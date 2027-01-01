@@ -52,7 +52,7 @@ it("opens the search from the page of a word, which has nothing to search in", a
 it("the page of a kanji leads back to the radicals that it was found by", async () => {
   useSearchStore.setState({ searchMode: "radical", selectedRadicals: ["艹"] });
   await open("kanji/[literal]");
-  fireEvent.click(screen.getByText("Back to the radicals"));
+  fireEvent.click(screen.getByText("Back to radicals"));
   expect(visited()).toEqual(["/dictionary"]);
   expect(useSearchStore.getState()).toMatchObject({
     searchMode: "radical",
