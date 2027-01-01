@@ -896,7 +896,7 @@ export default function LearnNodeScreen() {
             {crown >= CROWN_MAX
               ? "This node is drilled to production. Nothing left to ask."
               : total === 0
-                ? "There was nothing this pass could ask without the stroke data."
+                ? "There was nothing this pass could ask without the stroke order."
                 : `${session.cleared.length} of ${total} answered.`}
           </Text>
           <Pressable

@@ -286,8 +286,12 @@ const OPTIONAL_FILES: Record<
     isWanted: () => isFeatureOn("rtk"),
   },
   audio: { label: "Audio", isInstalled: hasInstalledAudioDb, open: openAudioDb },
-  strokes: { label: "Stroke data", isInstalled: hasInstalledStrokesDb, open: openStrokesDb },
-  extended: { label: "Extended data", isInstalled: hasInstalledExtendedDb, open: openExtendedDb },
+  strokes: { label: "Stroke order", isInstalled: hasInstalledStrokesDb, open: openStrokesDb },
+  extended: {
+    label: "Names and counters",
+    isInstalled: hasInstalledExtendedDb,
+    open: openExtendedDb,
+  },
 };
 
 /** The files with a version of their own in the manifest. */

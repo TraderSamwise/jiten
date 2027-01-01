@@ -827,13 +827,13 @@ export const storeAudioPack = (address: string, pack: ArrayBuffer) =>
 
 const PARTS = {
   strokes: {
-    label: "Stroke data",
+    label: "Stroke order",
     versionKey: "strokes-db-version",
     storageKey: "dictionary-strokes",
     filename: "dictionary-strokes.db",
   },
   extended: {
-    label: "Extended data",
+    label: "Names and counters",
     versionKey: "ext-db-version",
     storageKey: "dictionary-extended",
     filename: "dictionary-extended.db",
