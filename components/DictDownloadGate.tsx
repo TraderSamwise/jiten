@@ -101,6 +101,7 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
     dictDb,
     isReady,
     isDownloaded,
+    isDictOutdated,
     downloadStatus,
     startDownload,
     retryManifest,
@@ -171,6 +172,12 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         <Text className="text-sm text-muted-foreground text-center mb-6">
           Japanese dictionary, reader, and flashcards
         </Text>
+        {isDictOutdated && (
+          <Text className="text-sm text-foreground text-center mb-4">
+            This version of Jiten needs a newer dictionary than the one on this device. Your lists,
+            books and progress are kept.
+          </Text>
+        )}
 
         {downloadStatus.state === "checking" && (
           <>
@@ -183,11 +190,11 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
 
         {downloadStatus.state === "needs-download" && (
           <>
-            <Text className="text-sm text-muted-foreground text-center mb-4">
-              {downloadStatus.isOutdated
-                ? "This version of Jiten needs a newer dictionary than the one on this device. Your lists, books and reviews are kept."
-                : "The dictionary database needs to be downloaded before you can search."}
-            </Text>
+            {!isDictOutdated && (
+              <Text className="text-sm text-muted-foreground text-center mb-4">
+                The dictionary database needs to be downloaded before you can search.
+              </Text>
+            )}
             <Button
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}

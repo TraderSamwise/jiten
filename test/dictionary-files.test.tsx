@@ -656,6 +656,36 @@ function opensWithoutTheNetwork(
     await waitFor(() => expect(isShown()).toBe(true));
   });
 
+  it("says that all else is kept, without a connection and at the next start too", async () => {
+    const KEPT = /Your lists, books and progress are kept\./;
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
+    const real = fetch;
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Network request failed");
+    });
+    for (let starts = 0; starts < 2; starts++) {
+      startApp();
+      await screen.findByText(/could not reach its dictionary server/);
+      screen.getByText(KEPT);
+      cleanup();
+    }
+    vi.stubGlobal("fetch", real);
+    startApp();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    screen.getByText(KEPT);
+    expect(screen.queryByText(/before you can search/)).toBeNull();
+    await act(() => shown.current.startDownload());
+    await waitFor(() => expect(isShown()).toBe(true));
+    await settle();
+
+    // Whoever has none at all is told of nothing that is kept.
+    cleanup();
+    await AsyncStorage.removeItem("dict-db-version");
+    startApp();
+    await screen.findByText(/before you can search/);
+    expect(screen.queryByText(KEPT)).toBeNull();
+  });
+
   it("says that an update opens at the next start if it does not open now", async () => {
     device.onWifi = false;
     manifest.version = DICT_VERSION + 1;
