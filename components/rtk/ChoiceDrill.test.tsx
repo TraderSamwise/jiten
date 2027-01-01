@@ -112,30 +112,43 @@ describe("asking the question", () => {
 });
 
 describe("what it says of the choices", () => {
-  /** The sign at each that has one, and the names, of which an undecided one is just its text. */
-  const choices = () => {
-    const shown = [...document.querySelectorAll("button")].filter((each) => each.dataset.class);
-    const marked = shown.filter((each) => each.querySelector("i"));
-    return Object.fromEntries(
-      marked.map((each) => [each.ariaLabel, each.querySelector("i")!.textContent]),
+  const shown = () =>
+    [...document.querySelectorAll("button")].filter((each) => each.textContent !== "Got it");
+  /** What each is called, by its text, and its sign. */
+  const choices = () =>
+    Object.fromEntries(
+      shown().map((each) => [
+        each.querySelector("span")!.textContent,
+        [each.ariaLabel, each.querySelector("i")?.textContent ?? null],
+      ]),
     );
-  };
+  const UNDECIDED = [null, null];
 
   it.each(["kanji", "keyword"] as const)("is not only green and red (%s)", (prompt) => {
     drill({ prompt });
     const textOf = (each: CourseFrame) => (prompt === "kanji" ? each.keyword : each.literal);
-    expect(choices()).toEqual({});
+    const undecided = Object.fromEntries([answer, ...similar].map((f) => [textOf(f), UNDECIDED]));
+    expect(choices()).toEqual(undecided);
     fireEvent.click(screen.getByText(textOf(similar[0])));
     expect(choices()).toEqual({
-      [`${textOf(answer)}, right`]: "tick",
-      [`${textOf(similar[0])}, wrong`]: "cross",
+      ...undecided,
+      [textOf(answer)]: [`${textOf(answer)}, right`, "tick"],
+      [textOf(similar[0])]: [`${textOf(similar[0])}, wrong`, "cross"],
     });
   });
 
-  it("has one tick after a right answer", () => {
+  it("has one tick after a right answer, which keeps the learner's own keyword", () => {
+    drill({ keyword: "sunshine" });
+    fireEvent.click(screen.getByText("sunshine"));
+    expect(choices()).toEqual({
+      ...Object.fromEntries(similar.map((f) => [f.keyword, UNDECIDED])),
+      sunshine: ["sunshine, right", "tick"],
+    });
+  });
+
+  it("leaves the sign its room beside a long keyword", () => {
     drill();
-    fireEvent.click(screen.getByText(answer.keyword));
-    expect(choices()).toEqual({ [`${answer.keyword}, right`]: "tick" });
+    for (const each of shown()) expect(each.dataset.class).toContain("px-7");
   });
 });
 
