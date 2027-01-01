@@ -269,7 +269,7 @@ describe("generateReaderHtml", () => {
       fontSize: 22,
       isDark: false,
     });
-    expect(html).toContain("targetLocalChar:0,");
+    expect(html).toContain('"targetLocalChar":0,');
   });
 
   test("opens at the saved character", () => {
@@ -278,7 +278,7 @@ describe("generateReaderHtml", () => {
       isDark: false,
       targetLocalChar: 750,
     });
-    expect(html).toContain("targetLocalChar:750,");
+    expect(html).toContain('"targetLocalChar":750,');
   });
 
   // ── Page controls ──

@@ -141,9 +141,7 @@ type HeldSlice = { sliceId: number; loadedEndChar: number };
 
 /** The slice baked into a document, read back the way the document reads it. */
 function bootSlice(html: string): HeldSlice {
-  const config = /__READER_CONFIG__=(\{.*?\})<\/script>/.exec(html)![1];
-  const field = (name: string) => Number(new RegExp(`\\b${name}:(\\d+)`).exec(config)![1]);
-  return { sliceId: field("sliceId"), loadedEndChar: field("loadedEndChar") };
+  return JSON.parse(/id="reader-config">(.*?)<\/script>/.exec(html)![1]);
 }
 
 /** The columns the reader queries, and no rows: every reading here is a name. */
