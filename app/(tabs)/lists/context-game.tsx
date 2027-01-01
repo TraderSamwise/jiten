@@ -24,6 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { GameTally } from "@/components/GameTally";
+import { countOf } from "@/lib/describe-count";
 import {
   CustomHeaderScreen,
   NavigatingOverlay,
@@ -31,6 +32,7 @@ import {
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
+import { RomajiHint } from "@/components/RomajiHint";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { SentenceView } from "@/components/context-game/SentenceView";
 import { Button } from "@/components/ui/button";
@@ -673,6 +675,7 @@ function ContextGameScreen() {
                 labelClassName="text-base"
               />
             </View>
+            <RomajiHint />
 
             {!canPlay && (
               <Text className="text-sm text-destructive text-center mb-4">
@@ -884,7 +887,7 @@ function ContextGameScreen() {
 
           <View className="items-center gap-2 mb-8">
             <Text className="text-lg text-muted-foreground">
-              {total} sentences in {Math.round(elapsedSeconds)}s
+              {countOf(total, "sentence")} in {Math.round(elapsedSeconds)}s
             </Text>
             <View className="flex-row items-baseline gap-1">
               <Text className="text-2xl font-semibold text-success">{correctCount}</Text>

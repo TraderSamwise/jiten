@@ -1,0 +1,465 @@
+/** A letter size that was chosen on one device, and the place read on another. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type Database from "better-sqlite3";
+import type { Client } from "@libsql/client/web";
+import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
+import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { setBookSaved } from "@/lib/saved-books";
+import { oldSync } from "@/test/old-app";
+import { connect, createSyncServer } from "@/test/sync-server";
+import { createNativeTestDb } from "@/test/native-user-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
+import { changeDataOwner, setDataOwner } from "./data-owner";
+import { dateNewSizes } from "./letter-sizes";
+import { sync } from "./sync-engine";
+import { resetLocalUserData, wipeAccountData } from "./sync-helpers";
+import { hasChangedSince, hasUnsentChanges, thisMoment } from "./unsent-changes";
+
+vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
+vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
+
+type Db = ReturnType<typeof createTestDb>;
+let server: Database.Database;
+let phone: Db;
+let tablet: Db;
+
+const pass = (ms = 1000) => vi.setSystemTime(Date.now() + ms);
+async function syncOn(db: Db, turso: Client = connect(server), background = false) {
+  pass();
+  const result = await sync(db, turso, { userId: "me", background });
+  pass();
+  return result;
+}
+async function syncAll(...dbs: Db[]) {
+  for (const db of dbs) expect(await syncOn(db)).toMatchObject({ ok: true });
+}
+const source = (db: Db) => createJitenReaderBookSource(db, () => {});
+async function readTo(db: Db, charOffset: number) {
+  pass();
+  await source(db).saveProgress({ bookId: "b", charOffset });
+}
+async function choose(db: Db, fontSize: number) {
+  pass();
+  await source(db).savePreferences!({ bookId: "b", fontSize });
+}
+const bookOn = (db: Db) =>
+  db.getFirstAsync("SELECT char_offset AS place, font_size AS size FROM books WHERE id = 'b'");
+async function expectAll(book: { place: number; size: number }, ...dbs: Db[]) {
+  for (const db of dbs) expect(await bookOn(db)).toEqual(book);
+  const query = "SELECT char_offset AS place, font_size AS size FROM books WHERE id = 'b'";
+  expect(server.prepare(query).get()).toEqual(book);
+}
+const addNote = (db: Db) =>
+  db.runAsync(
+    "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'cat', ?)",
+    [new Date().toISOString()],
+  );
+/** One whose next push never gets there. */
+function cutOff(): Client {
+  const turso = connect(server);
+  return Object.assign(Object.create(turso), {
+    migrate: async () => {
+      throw new TypeError("Network request failed");
+    },
+  });
+}
+
+async function addDevice() {
+  const db = createTestDb();
+  await setDataOwner(db, "me");
+  // As the app has it once it has run.
+  await db.runAsync("INSERT INTO sync_meta VALUES ('unsent_changes_queued', '1')");
+  return db;
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-01-01T10:00:00Z") });
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  server = createSyncServer();
+  phone = await addDevice();
+  tablet = await addDevice();
+  await phone.runAsync(
+    `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+     VALUES ('b', 'I am a cat', '吾輩は猫である。', ?, ?)`,
+    [new Date().toISOString(), new Date().toISOString()],
+  );
+  await syncAll(phone, tablet, phone, tablet);
+  return () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  };
+});
+
+describe("a letter size", () => {
+  it("gets to the other devices when nothing else has changed", async () => {
+    await choose(tablet, 26);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
+  it("leaves the place that another device had sent before", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 26);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("does so too in a sync in the background, which does not compare", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, connect(server), true)).toMatchObject({ ok: true });
+    await expectAll({ place: 5, size: 26 }, tablet);
+  });
+
+  it.each([
+    ["before", true],
+    ["after", false],
+  ])("stays when another device read on %s it was chosen, and syncs later", async (_, isBefore) => {
+    if (isBefore) await readTo(phone, 5);
+    await choose(tablet, 26);
+    if (!isBefore) await readTo(phone, 5);
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("goes with a place that was read on the same device", async () => {
+    await readTo(phone, 3);
+    await syncAll(phone);
+    await readTo(tablet, 5);
+    await choose(tablet, 26);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("is the one sent last if two devices chose one", async () => {
+    await choose(tablet, 26);
+    await choose(phone, 18);
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 18 }, phone, tablet);
+  });
+
+  it("is sent again after an upload that broke off, onto what came meanwhile", async () => {
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    await readTo(phone, 5);
+    await syncAll(phone);
+    expect(await bookOn(tablet)).toEqual({ place: 0, size: 26 });
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("chosen during a sync is not taken for the one that was sent", async () => {
+    await choose(tablet, 26);
+    const turso = connect(server);
+    const during = Object.assign(Object.create(turso), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        const results = await turso.migrate(statements);
+        await choose(tablet, 28);
+        return results;
+      },
+    });
+    expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+    expect(await hasUnsentChanges(tablet)).toBe(true);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 28 }, phone, tablet);
+  });
+
+  it("counts as unsent until the cloud has it", async () => {
+    expect(await hasUnsentChanges(tablet)).toBe(false);
+    const before = await thisMoment(tablet);
+    await choose(tablet, 26);
+    expect(await hasUnsentChanges(tablet)).toBe(true);
+    expect(await hasChangedSince(tablet, before)).toBe(true);
+    await syncAll(tablet);
+    expect(await hasUnsentChanges(tablet)).toBe(false);
+  });
+
+  it("of a book that is only previewed stays here until the book is saved", async () => {
+    await tablet.runAsync(
+      `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+       VALUES ('p', 'Preview', 'x', 0, '2026-01-01', '2026-01-01')`,
+    );
+    await source(tablet).savePreferences!({ bookId: "p", fontSize: 30 });
+    expect(await hasUnsentChanges(tablet)).toBe(false);
+    await syncAll(tablet);
+    const sizeThere = server.prepare("SELECT font_size FROM books WHERE id = 'p'").pluck();
+    expect(sizeThere.get()).toBeUndefined();
+    pass();
+    await setBookSaved(tablet, "p", 1);
+    await syncAll(tablet);
+    expect(sizeThere.get()).toBe(30);
+  });
+
+  it.each([
+    ["", false],
+    [", also if the first upload after it breaks off", true],
+  ])("survives a cloud that is put back to an older copy%s", async (_, breaksOff) => {
+    const older = server.serialize();
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await readTo(tablet, 5);
+    await syncAll(tablet);
+    server = createSyncServer(Date.now, older);
+    if (breaksOff) expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it.each([true, false])(
+    "from an older build, not sent yet, is kept; news: %s",
+    async (hasNews) => {
+      await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+      pass();
+      await tablet.runAsync("UPDATE books SET font_size = 26, updated_at = ?", [
+        new Date().toISOString(),
+      ]);
+      if (hasNews) {
+        await addNote(phone);
+        await syncAll(phone);
+      }
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place: 0, size: 26 }, phone, tablet);
+    },
+  );
+
+  it.each([
+    ["no place after the cloud's", false],
+    ["a newer place", true],
+  ])("in a backup from before it was sent is kept, with %s", async (_, hasRead) => {
+    if (hasRead) await readTo(tablet, 5);
+    await choose(tablet, 26);
+    const { tables } = await attemptBackup(tablet);
+    tablet = await addDevice();
+    await importBackup(tablet, JSON.stringify({ version: 1, tables }));
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: hasRead ? 5 : 0, size: 26 }, phone, tablet);
+  });
+
+  it("in such a backup is kept on a device that has the book already", async () => {
+    await choose(tablet, 26);
+    const { tables } = await attemptBackup(tablet);
+    await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    expect(await bookOn(phone)).toEqual({ place: 0, size: 26 });
+    tablet = await addDevice();
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
+  it("does not date an old place as the newest in a backup that is made during a sync", async () => {
+    await choose(tablet, 26);
+    const read = tablet.getAllAsync;
+    const during = vi.spyOn(tablet, "getAllAsync").mockImplementation(async (sql, params) => {
+      const rows = await read.call(tablet, sql, params);
+      if (!/^SELECT id, title, author/.test(sql)) return rows as never;
+      during.mockRestore();
+      // The place from there comes, and the upload of the size breaks off.
+      await readTo(phone, 5);
+      await syncAll(phone);
+      await syncOn(tablet, cutOff());
+      return rows as never;
+    });
+    const { tables } = await attemptBackup(tablet);
+    tablet = await addDevice();
+    await importBackup(tablet, JSON.stringify({ version: 1, tables }));
+    await syncAll(tablet, phone, tablet);
+    expect(await bookOn(tablet)).toMatchObject({ place: 5 });
+    expect(await bookOn(phone)).toMatchObject({ place: 5 });
+  });
+
+  it("moves each of two rows of a book in a backup on from its own date", async () => {
+    await choose(tablet, 26);
+    const [newer, older] = ["2027-01-01T10:00:00.000Z", "2026-06-01T10:00:00.000Z"];
+    const books = [newer, older, null, "?"].map((updated_at) => ({ id: "b", updated_at }));
+    await dateNewSizes(tablet, books);
+    expect(books.map((book) => book.updated_at)).toEqual([
+      "2027-01-01T10:00:00.001Z",
+      "2026-06-01T10:00:00.001Z",
+      null,
+      "?",
+    ]);
+  });
+
+  it("is noted with the next sync if there was no room for it in the first", async () => {
+    await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+    await tablet.runAsync("UPDATE books SET font_size = 26");
+    const run = tablet.runAsync;
+    const full = vi.spyOn(tablet, "runAsync").mockImplementation(async (sql, params) => {
+      if (String(params?.[0]).startsWith("letter_size:"))
+        throw new Error("database or disk is full");
+      return run.call(tablet, sql, params);
+    });
+    await syncAll(tablet);
+    full.mockRestore();
+    await syncAll(tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
+  it("is the same everywhere if a place with an older one arrives late", async () => {
+    await readTo(tablet, 5);
+    const real = connect(server);
+    let arrive = async () => {};
+    const late = Object.assign(Object.create(real), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        arrive = async () => void (await real.migrate(statements));
+        throw new TypeError("Network request timed out");
+      },
+    });
+    expect(await syncOn(tablet, late)).toMatchObject({ ok: false });
+    await choose(phone, 26);
+    await syncAll(phone);
+    const next = Object.assign(Object.create(real), {
+      migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+        await arrive();
+        return real.migrate(statements);
+      },
+    });
+    expect(await syncOn(tablet, next)).toMatchObject({ ok: true });
+    await syncAll(phone, tablet);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("is not taken back by an answer from a copy of the cloud that lags behind", async () => {
+    const older = connect(createSyncServer(Date.now, server.serialize()));
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await addNote(phone);
+    await syncAll(phone);
+    await readTo(tablet, 5);
+    const turso = connect(server);
+    const lagging = Object.assign(Object.create(turso), {
+      execute: async (statement: { sql?: string }) =>
+        (/font_size, updated_at/.test(statement.sql ?? "") ? older : turso).execute(
+          statement as Parameters<Client["execute"]>[0],
+        ),
+    });
+    expect(await syncOn(tablet, lagging, true)).toMatchObject({ ok: true });
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("survives a cloud that lost its notes too", async () => {
+    const older = server.prepare("SELECT * FROM books").get() as Record<string, unknown>;
+    const notes = server.prepare("SELECT * FROM sync_meta").all() as { key: string }[];
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await readTo(tablet, 5);
+    server.prepare("UPDATE books SET font_size = ?, updated_at = ?").run(22, older.updated_at);
+    server.prepare("DELETE FROM sync_meta").run();
+    for (const note of notes)
+      server.prepare("INSERT INTO sync_meta (key, value) VALUES (@key, @value)").run(note);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("is missed by a build from before the compare, whose place stays all the same", async () => {
+    const old = createTestDb();
+    await oldSync(old, connect(server));
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 26);
+    await syncAll(tablet);
+    await oldSync(old, connect(server));
+    expect(await bookOn(old)).toMatchObject({ place: 5 });
+    await readTo(old, 7);
+    await oldSync(old, connect(server));
+    await syncAll(tablet, phone);
+    for (const db of [tablet, phone]) expect(await bookOn(db)).toMatchObject({ place: 7 });
+  });
+
+  it("waits for room on a device that has none, which still sends the rest", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 26);
+    await addNote(tablet);
+    type Own = Parameters<Parameters<Db["alone"]>[0]>[0];
+    const withoutRoom = (db: Own): Own => ({
+      ...db,
+      runAsync: async () => {
+        throw new Error("database or disk is full");
+      },
+      alone: (work) => db.alone((own) => work(withoutRoom(own))),
+    });
+    await syncOn(withoutRoom(tablet) as Db, connect(server), true);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
+    await syncAll(tablet, phone);
+    await expectAll({ place: 5, size: 26 }, phone, tablet);
+  });
+
+  it("does not hold up a phone whose file cannot grow, which says no reason", async () => {
+    const raw = createMigratedDb();
+    const db = createNativeTestDb(raw);
+    await setDataOwner(db, "me");
+    await db.runAsync("INSERT INTO sync_meta VALUES ('unsent_changes_queued', '1')");
+    await syncAll(db as Db);
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'letter_sizes_noted'");
+    await addNote(db as Db);
+    raw.pragma(`max_page_count = ${raw.pragma("page_count", { simple: true })}`);
+    raw.exec("PRAGMA count_changes = OFF");
+    const fill = raw.prepare("INSERT INTO sync_meta VALUES (?, ?)");
+    for (const length of [900, 200, 40, 1])
+      for (let i = 0, misses = 0; misses < 5; i++)
+        try {
+          // Beside the key that is to be written, as each page has room of its own.
+          fill.run(`letter_sizes_n${length}_${String(i).padStart(5, "0")}`, "x".repeat(length));
+        } catch {
+          misses++;
+        }
+    raw.exec("PRAGMA count_changes = ON");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncOn(db as Db);
+    expect(server.prepare("SELECT mnemonic FROM user_kanji_notes").pluck().all()).toEqual(["cat"]);
+  });
+
+  describe("and the other notes of a cloud", () => {
+    const NOTES = [
+      "letter_size:b",
+      "letter_sizes_noted",
+      "built_in_versions:l",
+      "built_in_known:l",
+      "built_in_settings_had",
+    ];
+    const left = async (db: Db) => {
+      const rows = await db.getAllAsync<{ key: string }>("SELECT key FROM sync_meta");
+      return NOTES.filter((note) => rows.some(({ key }) => key === note));
+    };
+    beforeEach(async () => {
+      for (const note of NOTES)
+        await tablet.runAsync("INSERT OR REPLACE INTO sync_meta VALUES (?, '{}')", [note]);
+    });
+
+    it("stays alone when data without an owner begins with the cloud of an account", async () => {
+      await tablet.runAsync("DELETE FROM sync_meta WHERE key = 'data_owner'");
+      await setDataOwner(tablet, "me");
+      expect(await left(tablet)).toEqual(["letter_size:b"]);
+    });
+
+    it("goes with the book in a hard sync, which keeps those of the lists it keeps", async () => {
+      await resetLocalUserData(tablet);
+      expect(await left(tablet)).toEqual([
+        "built_in_versions:l",
+        "built_in_known:l",
+        "built_in_settings_had",
+      ]);
+    });
+
+    it("goes with all others when the data is given to another account", async () => {
+      await changeDataOwner(tablet, "another", wipeAccountData);
+      expect(await left(tablet)).toEqual([]);
+    });
+  });
+
+  it("costs no question to the cloud while only this device has sent something", async () => {
+    await readTo(tablet, 5);
+    await syncAll(tablet);
+    await choose(tablet, 26);
+    const turso = connect(server);
+    const execute = vi.spyOn(turso, "execute");
+    expect(await syncOn(tablet, turso)).toMatchObject({ ok: true });
+    const asked = execute.mock.calls.map(([statement]) => JSON.stringify(statement));
+    expect(asked.filter((sql) => /font_size/.test(sql))).toEqual([]);
+  });
+});

@@ -38,7 +38,7 @@ import {
   resetLocalUserData,
   softDelete,
 } from "./sync-helpers";
-import { COMPARED_VERSION_KEY } from "./sync-local";
+import { COMPARED_VERSION_KEY, LISTS_VERSION_KEY } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -1034,7 +1034,8 @@ describe("a row that cannot simply be written", () => {
     pass(1000);
     // a has not heard of b's row, so it sends the pair too.
     const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
-    await setMeta(a, COMPARED_VERSION_KEY, String(value));
+    for (const key of [COMPARED_VERSION_KEY, LISTS_VERSION_KEY])
+      await setMeta(a, key, String(value));
     await setMeta(a, "last_seen_push_version", String(value));
     server.exec("INSERT INTO sync_meta VALUES ('pushes_of:a', 0)");
     await setMeta(a, "mark_in_cloud", "pushes_of:a 0");

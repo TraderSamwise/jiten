@@ -2,7 +2,13 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
-import { mergeBuiltInLists, noteSentLists, takeListsOfCloud } from "./built-in-lists";
+import {
+  dropRowsOfOthers,
+  mergeBuiltInLists,
+  noteSentLists,
+  takeListsOfCloud,
+} from "./built-in-lists";
+import { booksSince, HAS_NEW_SIZE, noteSentSizes, settleLetterSizes } from "./letter-sizes";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
@@ -18,6 +24,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  LISTS_VERSION_KEY,
   MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
@@ -279,10 +286,13 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
  * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
  * and so is never sent.
  */
-const takenOver = (table: string, col: string) =>
-  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+const takenOver = (table: string, col: string) => {
+  if (table === "books" && col === "font_size")
+    return `CASE WHEN ${HAS_NEW_SIZE} THEN books.font_size ELSE excluded.font_size END`;
+  return table === "srs_cards" && !["list_id", "updated_at"].includes(col)
     ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
     : `excluded.${col}`;
+};
 
 /** Write the server's rows here, where they are newer. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
@@ -303,6 +313,8 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
 
   const write = async (tx: WrappedUserDb, part: Row[]) => {
+    // There may have been no room for it before, and later these would go too.
+    if (name === "built_in_lists") await dropRowsOfOthers(tx);
     const written: Row[] = [];
     const twoIds: Row[] = [];
     for (const row of part) {
@@ -454,10 +466,17 @@ async function send(
   outgoing: Outgoing[],
   onProgress?: (progress: number) => void,
   onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number; pushes: number }> {
+): Promise<{
+  left: SentRow[];
+  version: number;
+  raised: number;
+  pushed: number;
+  pushes: number | null;
+}> {
   const left: SentRow[] = [];
   let version = NaN;
-  let pushes = 0;
+  /** Null if the cloud does not have the mark, which it may have refused. */
+  let pushes: number | null = null;
   let raised = 0;
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
@@ -482,7 +501,7 @@ async function send(
         if (pushed > pushedBefore) raised++;
         const [now] = results[results.length - 1].rows;
         version = Number(now.version ?? 0);
-        pushes = Number(now.pushes ?? 0);
+        pushes = now.pushes == null ? null : Number(now.pushes);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -736,6 +755,7 @@ async function isCompareDue(
   // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
     return true;
+  if ((await getSyncMeta(db, LISTS_VERSION_KEY)) !== compared) return true;
   if (await isClockSetBack(db)) return true;
   if (Number(compared) === version) return false;
   return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
@@ -810,6 +830,23 @@ export async function sync(
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
     }
+    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
+    // A compare has found what was missing there, so do not send the whole library.
+    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
+    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
+    const books = MUTABLE_TABLES.find(({ name }) => name === "books")!;
+    const sizes = await settleLetterSizes(localDb, turso, {
+      toSend: [
+        ...(push.get("books") ?? []),
+        ...(await booksSince(localDb, since))
+          .filter(({ id, updatedAt }) => run.known.get(nameOf(books, id)) !== updatedAt)
+          .map(({ id }) => id),
+      ],
+      hasNews: (await getSyncMeta(localDb, COMPARED_VERSION_KEY)) !== String(version),
+      versionThere: (id) => run.known.get(nameOf(books, id)),
+      pull: (ids) => pullRows(run, books, ids),
+    });
+    push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.4);
@@ -818,14 +855,10 @@ export async function sync(
     if (unsent) throw unsent.reason;
     onLabel?.("Uploading...");
     await requireOwner(localDb, userId);
-    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
     const pushStartedAt = new Date().toISOString();
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
-    // A compare has found what was missing there, so do not send the whole library.
-    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
-    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
       const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
       // A compare tries refused rows again; until then they would fail each time.
@@ -842,7 +875,9 @@ export async function sync(
     let pushed = 0;
     if (outgoing.length > 0) {
       const sentLists: SentRow[] = [];
+      const sentBooks: string[] = [];
       const onTaken = (rows: SentRow[]) => {
+        sentBooks.push(...rows.filter((row) => row.table === books).map((row) => row.key));
         sentLists.push(...rows.filter((row) => row.table.name === "built_in_lists"));
         const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
         for (const table of MUTABLE_TABLES) {
@@ -851,8 +886,11 @@ export async function sync(
         }
       };
       const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken).finally(
-        // Without room the next sync asks the cloud.
-        () => noteSentLists(localDb, sentLists).catch(() => {}),
+        // Without room the next sync asks the cloud, and sends a letter size again.
+        () =>
+          noteSentLists(localDb, sentLists)
+            .then(() => noteSentSizes(localDb, sizes, sentBooks))
+            .catch(() => {}),
       );
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
@@ -861,7 +899,8 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
-      if (pushed > 0 && mark) await notePushes(localDb, mark, sent.pushes);
+      // Also if nothing was new to it, as after a push that it took without its answer arriving.
+      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes);
       if (known === version && sent.version === version + sent.raised) seen = sent.version;
     }
     await saveRefused(run, found !== null);
@@ -871,6 +910,7 @@ export async function sync(
     await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
     if (seen !== null) {
       await setSyncMeta(localDb, COMPARED_VERSION_KEY, String(seen));
+      await setSyncMeta(localDb, LISTS_VERSION_KEY, String(seen));
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }

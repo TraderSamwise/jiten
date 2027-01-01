@@ -9,7 +9,8 @@ import { countNewWordsToday } from "@/db/new-words";
 import { countSimpleCards } from "@/db/simple-queue";
 import { useSync } from "@/db/sync-provider";
 import { useRecount } from "@/hooks/useRecount";
-import { useListsStore } from "@/stores/lists";
+import { getUserDrizzle } from "@/db/drizzle";
+import { readOrderProgress } from "@/lib/study-place";
 import { getCardStateDistribution, type CardDistribution } from "@/lib/practice-stats";
 import { getSimpleDueDate } from "@/stores/simple-srs";
 import { useAtomValue } from "jotai";
@@ -76,6 +77,7 @@ export function DueCardsSection({
     total: number;
     studied: number;
     remaining: number;
+    timesFinished: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
@@ -108,20 +110,13 @@ export function DueCardsSection({
       : null;
 
     if (flashcardMode === "add_order") {
-      const totalRow = await userDb.getFirstAsync<{ c: number }>(
-        "SELECT COUNT(*) as c FROM list_entries WHERE list_id = ? AND deleted_at IS NULL",
-        [listId],
+      const { total, left, timesFinished } = await readOrderProgress(
+        getUserDrizzle(userDb),
+        listId,
       );
-      const list = useListsStore.getState().lists.find((l) => l.id === listId);
-      const position = list?.studyPosition ?? 0;
-      const total = totalRow?.c ?? 0;
       if (!isCurrent()) return;
       setCardDistribution(distribution);
-      setAddOrderStats({
-        total,
-        studied: Math.min(position, total),
-        remaining: Math.max(total - position, 0),
-      });
+      setAddOrderStats({ total, studied: total - left, remaining: left, timesFinished });
       setBuckets([]);
       setLoading(false);
       return;
@@ -209,6 +204,9 @@ export function DueCardsSection({
         <StatRow label="Total" count={addOrderStats.total} />
         <StatRow label="Studied" count={addOrderStats.studied} />
         <StatRow label="Remaining" count={addOrderStats.remaining} />
+        {addOrderStats.timesFinished > 0 && (
+          <StatRow label="Times finished before" count={addOrderStats.timesFinished} />
+        )}
       </View>
     );
   }

@@ -87,6 +87,7 @@ it.each([
 it("the context game takes every reading of the word", async () => {
   const { db } = await openBench({ mode: "srs", words: 4 });
   await openScreen(ContextGameScreen);
+  expect(has(/In romaji, コーヒー is ko-hi-/)).toBe(true);
   await press("Start");
   expect(document.body.textContent).toContain("shows な");
   await typeAnswer("に");

@@ -1,4 +1,6 @@
 import { answersOf, cardsIn, EVERY_LIST, isWordIn, singleList } from "./list-scope";
+import { readOrderProgress } from "./study-place";
+import { getUserDrizzle } from "@/db/drizzle";
 import type { WrappedUserDb } from "@/db/user-db";
 import type { FlashcardMode } from "@/db/types";
 import {
@@ -252,26 +254,17 @@ export async function getCardStateDistribution(
   listId: string,
   flashcardMode: FlashcardMode = "srs",
 ): Promise<CardDistribution> {
+  if (flashcardMode === "add_order") {
+    // Both of one look: a word can be added between two.
+    const { total, left } = await readOrderProgress(getUserDrizzle(userDb), listId);
+    return { newCount: left, learning: 0, review: total - left, relearning: 0, total };
+  }
+
   const totalEntries = await userDb.getFirstAsync<{ cnt: number }>(
     `SELECT COUNT(*) as cnt FROM list_entries WHERE list_id = ? AND deleted_at IS NULL`,
     [listId],
   );
   const total = totalEntries?.cnt ?? 0;
-
-  if (flashcardMode === "add_order") {
-    const listRow = await userDb.getFirstAsync<{ studyPosition: number }>(
-      `SELECT study_position as studyPosition FROM lists WHERE id = ? AND deleted_at IS NULL`,
-      [listId],
-    );
-    const learned = Math.min(Math.max(listRow?.studyPosition ?? 0, 0), total);
-    return {
-      newCount: Math.max(0, total - learned),
-      learning: 0,
-      review: learned,
-      relearning: 0,
-      total,
-    };
-  }
 
   const inList = cardsIn(singleList(listId));
   if (flashcardMode === "simple_srs") {

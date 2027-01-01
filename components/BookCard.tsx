@@ -2,6 +2,7 @@ import React from "react";
 import { View, Image } from "react-native";
 import { PressableCard, CardTitle, CardDescription } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ProgressBar";
+import { countOf } from "@/lib/describe-count";
 import type { Book } from "@/db/types";
 import { siteOf } from "@/lib/web-address";
 import { useFeature } from "@/stores/flags";
@@ -18,7 +19,8 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
   const progress = book.readComplete
     ? 100
     : book.totalChars > 0
-      ? Math.round((book.charOffset / book.totalChars) * 100)
+      ? // All of it only once the last page was reached.
+        Math.min(99, Math.round((book.charOffset / book.totalChars) * 100))
       : 0;
   const lastRead = book.lastReadAt ? new Date(book.lastReadAt).toLocaleDateString() : null;
 
@@ -71,9 +73,9 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
                   ? (() => {
                       const charsPerPage = 500;
                       const totalPages = Math.ceil(book.totalChars / charsPerPage);
-                      if (progress === 0) return `${totalPages} pages`;
+                      if (progress === 0) return countOf(totalPages, "page");
                       const currentPage = Math.round((progress / 100) * totalPages);
-                      return `${progress}% ≈ ${currentPage} / ${totalPages} pages`;
+                      return `${progress}% ≈ ${currentPage} / ${countOf(totalPages, "page")}`;
                     })()
                   : `${progress}%`}
               </CardDescription>

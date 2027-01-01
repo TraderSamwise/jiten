@@ -71,6 +71,11 @@ describe("getHighScore", () => {
     expect(result).toBeNull();
   });
 
+  test("returns null when no game had points", async () => {
+    await saveGameScore(db, makeScore({ score: 0 }));
+    expect(await getHighScore(db, "list-1", "connect", "timed", "normal")).toBeNull();
+  });
+
   test("returns the highest score", async () => {
     await saveGameScore(db, makeScore({ score: 100 }));
     await saveGameScore(db, makeScore({ score: 300 }));

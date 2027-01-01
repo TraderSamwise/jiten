@@ -141,7 +141,8 @@ describe("the end of what is loaded", () => {
     post.mock.calls
       .map(([raw]) => JSON.parse(raw as string) as ScrollMessage)
       .findLast((sent) => sent.type === "scroll")!.isLastPage;
-  const isNextOff = () => state.btnNext!.disabled;
+  const isNextOff = () =>
+    state.btnNext!.disabled || state.btnNext!.getAttribute("aria-disabled") === "true";
   const offset = () => Math.abs(state.pageEl!.scrollLeft);
   const padding = () => document.getElementById("end-spacer")!.style.width;
   /** Which line of the text the page starts with. */

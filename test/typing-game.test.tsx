@@ -20,6 +20,7 @@ import {
 } from "./study-screen";
 import * as search from "@/db/search";
 import { getDayShift } from "@/lib/day-boundary";
+import { evaluateTypingInput } from "@/lib/typing-core";
 import TypingGameScreen from "@/app/(tabs)/lists/typing-game";
 
 beforeEach(() => useStudyClock("2026-03-10T10:00:00Z"));
@@ -318,4 +319,15 @@ describe("the time of the first word", () => {
       { response_ms: 3000 },
     ]);
   });
+});
+
+it("says how to type what romaji of a textbook does not, and takes it so", async () => {
+  await openBench({ mode: "srs", words: 1 });
+  await openScreen(TypingGameScreen);
+  const hint = "In romaji, コーヒー is ko-hi- and おんな is onnna.";
+  expect(has(hint)).toBe(true);
+  for (const [, word, romaji] of hint.matchAll(/([ぁ-ー]+) is ([a-z-]+)/g)) {
+    const typed = { raw: romaji, target: word, acceptedReadings: [word], isKanaInput: false };
+    expect(evaluateTypingInput(typed)).toMatchObject({ isCorrect: true, answer: { rest: "" } });
+  }
 });
