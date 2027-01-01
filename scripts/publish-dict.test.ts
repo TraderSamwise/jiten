@@ -748,11 +748,30 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, RAISED, [MANIFEST]] });
     });
 
+    it("asks again before it takes a file for missing", async () => {
+      await publish();
+      const before = fs.readdirSync(at("website", "files"));
+      fs.rmSync(at("wrangler.json"));
+      const failures = [
+        { status: 503, body: "" },
+        { status: 0, body: AUDIO.subarray(0, 10) },
+      ];
+      websiteAnswers["dictionary-audio"] = () => failures.shift();
+      expect((await publish()).output).toContain("Every file is published already.");
+      expect(failures).toEqual([]);
+      expect(fs.existsSync(at("wrangler.json"))).toBe(false);
+      expect(fs.readdirSync(at("website", "files"))).toEqual(before);
+    });
+
     it("looks at the files there too, and not at the manifest alone", async () => {
       await publish();
       const [part] = fs.readdirSync(at("website", "files")).filter((f) => f.includes("strokes"));
       fs.rmSync(at("website", "files", part));
-      expect((await publish()).status).toBe(0);
+      const { status, output } = await publish();
+      expect(status).toBe(0);
+      expect(output).toContain(
+        `  Not on the website as it is here: dictionary-strokes.db (${address()}/website/files/${part}: the answer is 404)`,
+      );
       expect(fs.existsSync(at("website", "files", part))).toBe(true);
     });
 
