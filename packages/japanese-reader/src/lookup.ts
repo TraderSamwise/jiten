@@ -3943,7 +3943,7 @@ async function isNameAcrossWords(
 
 /**
  * Whether `name` ends in a numeral that is not its own and hides the surname: 鈴木一, somebody nobody else was seen with,
- * hides 鈴木, and 三木三 hides 三木 in 三木三人. The given names 保己一 and 久仁一 stay whole.
+ * hides 鈴木, and 小平二 hides 小平 in 小平二冊. The given names 保己一 and 久仁一 stay whole.
  */
 async function hidesSurname(
   name: string,
@@ -3953,7 +3953,9 @@ async function hidesSurname(
 ): Promise<boolean> {
   if (!/^\p{Script=Han}{2,}[一二三四五六七八九十百千万]$/u.test(name)) return false;
   const [whole] = await lookupExactName(extDb, name);
-  if (whole?.nameType !== "person" && !countAt(text, start + name.length - 1)) return false;
+  // 金田一 is a surname itself, also in 金田一本人.
+  if (!whole || /surname/.test(whole.nameType ?? "")) return false;
+  if (whole.nameType !== "person" && !countAt(text, start + name.length - 1)) return false;
   const [surname] = await lookupExactName(extDb, name.slice(0, -1));
   return (surname?.freq ?? 0) > 0 && /surname/.test(surname.nameType ?? "");
 }
@@ -3971,7 +3973,7 @@ async function startsInsideName(
     if (!cut || !answer) continue;
     const [name] = await nameLookup(cut.name, extDb);
     if (name?.matchedText !== cut.name) continue;
-    // The walk refuses 前北 in 前北九州市 too, and a tap would be left without an answer.
+    // The walk refuses 駒尺 in 駒尺八 too, and a tap on 尺 would be left without an answer.
     const behindName = text.slice(cut.start);
     if (await isNameCutOnPage(text.slice(0, cut.start), cut.name, behindName, dictDb, extDb))
       continue;

@@ -4211,8 +4211,8 @@ the name from where the kanji begin to the numeral, and nothing then begins insi
 - 中一の弟 has no name in front, and 鵜川庄三 and 平田森三 keep their given names: 川庄 and 田森 do not begin where the kanji do.
 - The answer has to end in the numeral: 羽二重 stays in 黒羽二重, and the place 北九州 in 新北九州. Only a whole person of the data may have it in the middle, 岡八郎, who hid 片岡 and 八郎 in 片岡八郎. 安五郎 in 森安五郎 is a given name, and stays.
 - No name that begins or ends in a numeral is in front: 一城一兵 is two counts, and 五十 in 金五十銭 one number. 数 is no numeral here, or 旗本数名 and 正実数 lose 本数 and 実数.
-- **A name that the walk itself refuses does not count**, 前北 in 前北九州市: a tap on 北 was left without any answer.
-- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. The given name 三木三 hides 三木 no more where a count begins, 三木三人. 保己一 and 久仁一 stay.
+- **A name that the walk itself refuses does not count**, 駒尺 in 駒尺八: a tap on 尺 was left without any answer, as 12 of 1,500 made-up places were.
+- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. The given name 小平二 hides 小平 no more where a count begins, 小平二冊. 保己一 and 久仁一 stay, and the surname 金田一 always.
 - **A numeral behind a person that the text proves does not touch it**: 関羽一人 and 柏軒七歳. But 鉄三郎 is the name in 子鉄三郎.
 
 Every name without a word of its own that stands alone in front of a numeral, and every surname in front of a given name that begins with one, 1,484 places in the books and Tatoeba, was tapped on each kanji. All of them had
