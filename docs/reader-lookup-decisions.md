@@ -3793,7 +3793,7 @@ asked only for a name of two kanji or more that is listed as a place and that no
 - **No noun in front of it in kanji**, or 薬院 is a place in 施薬院 and 坂城 in 赤坂城. 昨日新宿に and 来月蔵王に are right, as `frontOnPage` knows an adverb.
 - **A station gives way to a given name**, 波子 なみこ and はし, **and to 今**, 今船に乗って. A city does not, 熱海 and 今治.
 - **区 proves nothing for a name in 町**: 寿町区 and 本町区 are no wards, and 寿町 in Yokohama is read otherwise. Where a station is read otherwise too, 本町駅 ほんまち, the name stays as it was. In all ten places of
-  the books 本町 is ほんちょう.
+  the books it is ほんちょう, a street of Edo.
 - **向島 むこうじま by hand** (`READ_BY_HAND`): 向島駅 is むかいじま in Kyoto, and the stations of the quarter in Tokyo have other names.
 
 | a tap that changes | places | right | another thing read the same | wrong |
@@ -3803,15 +3803,15 @@ asked only for a name of two kanji or more that is listed as a place and that no
 | Chinese works      |     24 |     2 |                          12 |    10 |
 
 The wrong ones are a word or an older place in the same kanji, one to three times each: 大府, 時庭, 榎井, 生麦 as raw wheat and 上郡. Before the brakes 71 of 520 were wrong in the books.
-A reader who did not know which answer was which judged 178 of the changes, taps, drags and pages: 153 were better after the change, 24 before and one neither. Nine
-of the 24 are in the Chinese works, 関内 inside the barrier.
+A reader who did not know which answer was which judged 178 of the changes, taps, drags and pages: 153 were better after the change, 24 before and one neither. Eleven of the 24 are in the Chinese works, 関内
+inside the barrier.
 
 **A drag over exactly a name is that name**, if no word is so long: 新宿, but also 田中, 高橋 and 諸葛亮, which had been 田 and 中. It asks what a tap asks (`nameMayOverrideShorterWord`), and the words stay below it. Of 5,000 drags over
-random kanji of the texts 212 change, nearly all of them names of people, and a few are compounds that the data has as names, 中央市場 and 今市場. 自由が丘 and 市ヶ谷 too. Not where a word goes on in kana behind it, 明日来 in 明日来る.
+random kanji of the texts 212 change, nearly all of them names of people, and a few are compounds that the data has as names, 中央市場 and 今市場. 自由が丘 too, as its station proves it. Not where a word goes on in kana behind it, 明日来 in 明日来る.
 
-**Accepted:** 下浦 is しもうら, and したうら in Miura. 大洗いをする has 大洗 on its 大. A drag over a counted name has the commoner person first, 福生 ふくお.
+**Accepted:** 栄町 えいまち and 東町 あずまちょう on the page stay as they were. 下浦 is しもうら, and したうら in Miura. 大洗いをする has 大洗 on its 大. A drag over a counted name has the commoner person first, 福生 ふくお.
 
-**Still so:** 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
+**Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
 ### A name gives way where its letters are other words
 
