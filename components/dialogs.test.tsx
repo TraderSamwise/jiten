@@ -368,7 +368,11 @@ describe("says what is chosen", () => {
 
   it("of the readings of a word in a book", async () => {
     const sheet = CASES.find(({ name }) => name === "Reading for this book")!.dialog;
-    await open(React.cloneElement(sheet as React.ReactElement<object>, { pinnedReading: "" }));
+    await open(
+      React.cloneElement(sheet as React.ReactElement<{ pinnedReading: string }>, {
+        pinnedReading: "",
+      }),
+    );
     expect(chosen()).toEqual(["No furigana"]);
   });
 });
