@@ -18,7 +18,16 @@ const MARGIN = 12;
 const COLUMN = { width: "100%", maxWidth: COLUMN_WIDTHS.form, alignSelf: "center" } as const;
 
 /** In the middle of the room above the keyboard, and scrolls where that is too low for it. */
-export function AuthPage({ title, children }: { title: string; children: React.ReactNode }) {
+export function AuthPage({
+  title,
+  hasBack = true,
+  children,
+}: {
+  title: string;
+  /** False on a step that has a way back of its own, to the step before. */
+  hasBack?: boolean;
+  children: React.ReactNode;
+}) {
   const goBack = useSafeGoBack("/dictionary");
   const insets = useSafeAreaInsets();
   const windowHeight = useWindowDimensions().height;
@@ -47,7 +56,7 @@ export function AuthPage({ title, children }: { title: string; children: React.R
             {title}
           </Text>
           {children}
-          <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
+          {hasBack && <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />}
           <PageLinks className="mt-6 justify-center" />
         </View>
       </ScrollView>

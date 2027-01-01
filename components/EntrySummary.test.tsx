@@ -71,6 +71,11 @@ describe("EntrySummary", () => {
     expect(shown).toContain(second);
   });
 
+  it("calls the kind of a word what the word's page calls it", () => {
+    const { container } = render(<EntrySummary entry={makeEntry()} />);
+    expect(container.textContent).toContain("na-adjective, noun   queer; odd; fantastic");
+  });
+
   it("renders all kana readings in the default summary variant", () => {
     const entry = makeEntry({
       kana: [

@@ -23,7 +23,7 @@ interface DeleteDataModalProps {
 export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   const userDb = useUserDb();
   const { tursoClient, triggerSync } = useSync();
-  const [selected, setSelected] = useState<Set<string>>(new Set(CATEGORY_KEYS));
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
 
   // Without the course its progress is not named, and goes only along with all the rest.
@@ -33,6 +33,12 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   const chosen = new Set(
     allDataSelected ? CATEGORY_KEYS : shownKeys.filter((key) => selected.has(key)),
   );
+
+  // Nothing is chosen the next time either.
+  function close() {
+    setSelected(new Set());
+    onClose();
+  }
 
   function toggleCategory(key: string) {
     setSelected((prev) => {
@@ -77,7 +83,8 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
       if (tursoClient) await triggerSync();
       if (notForgotten) throw notForgotten;
 
-      onClose();
+      close();
+      alert("Deleted", "The data that you chose is deleted.");
     } catch (err) {
       alert("Delete Error", reasonOf(err));
     } finally {
@@ -88,11 +95,11 @@ export function DeleteDataModal({ visible, onClose }: DeleteDataModalProps) {
   return (
     <Dialog
       visible={visible}
-      onClose={onClose}
+      onClose={close}
       title="Delete Data"
       actions={
         <View className="flex-row gap-2">
-          <Button className="flex-1" variant="outline" label="Cancel" onPress={onClose} />
+          <Button className="flex-1" variant="outline" label="Cancel" onPress={close} />
           <Button
             className="flex-1"
             variant="destructive"

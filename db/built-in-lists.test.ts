@@ -798,6 +798,22 @@ it("takes a list though there was no room yet for the note of whose the lists ar
   expect(await passed(b, N5)).toEqual(words);
 });
 
+it("knows each column of a list as a setting or as none", async () => {
+  const a = await addDevice(OLD);
+  await visitLists(a);
+  await a.sync();
+  const note = "SELECT value FROM sync_meta WHERE key = 'built_in_settings_had'";
+  const settings = JSON.parse((await a.db.getFirstAsync<{ value: string }>(note))!.value);
+  const columns = await a.db.getAllAsync<{ name: string }>("PRAGMA table_info(lists)");
+  const others = columns.map(({ name }) => name).filter((name) => !settings.includes(name));
+  const rule = 'Read "A new setting of a list" in docs/ARCHITECTURE.md before you change this.';
+  expect(others.toSorted(), rule).toEqual([
+    ...["created_at", "deleted_at", "description", "id", "is_default", "name"],
+    ...["study_position", "updated_at"],
+  ]);
+  expect(settings, rule).toHaveLength(14);
+});
+
 describe("with a column of a setting that could not be added to this device", () => {
   async function without(column: string) {
     const [a, b] = [await addDevice(OLD), await addDevice(NEW)];
