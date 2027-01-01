@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   useSearchInAddress: vi.fn(),
   announce: vi.fn(),
   firstWord: undefined as string | undefined,
+  small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
 }));
@@ -71,7 +72,7 @@ vi.mock("@/components/CounterCard", () => ({
 }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
 vi.mock("@/components/DictUpdateOffer", () => ({ DictUpdateOffer: () => null }));
-vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => null }));
+vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => h.small }));
 vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/db/search", () => ({
   searchDictionary: async (_db: unknown, query: string) => {
@@ -261,6 +262,15 @@ it("says for which word the results are if no entry is for the whole text", asyn
   expect(h.announce).toHaveBeenLastCalledWith(
     "No entry for the whole text. Results for 東京: 1 result",
   );
+  h.small = { text: "Only common words." };
+  await type("鰯雲");
+  expect(text()).toContain("Results for 東京:Only common words.word 鰯雲");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith(
+    "No entry for the whole text. Only common words. Results for 東京: 1 result",
+  );
+  h.small = null;
   h.firstWord = undefined;
   await type("東京");
   await settle();
