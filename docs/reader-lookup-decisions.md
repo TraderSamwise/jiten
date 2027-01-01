@@ -5810,7 +5810,7 @@ was read by itself and with its page, with names or counters or both on, 1,430,0
 With names and counters on, 13 of 5,219 lines read differently when the same lines were put on other pages, now none. **The readings that one of
 two pages had before, and no page has now:** 寄 より (たかより), 廷 てい (ただす), 施 し and す (えい), 鄒 そう (しゅう), 妖 よう (あや), 溜 ため (たまり), 慕 もと (しのぶ),
 欣 こん (きん), and 祝部 ほう (いわい), the one in brackets being the one that is left. Against the pages in their order that is 9 lines. **Several are
-worse, 廷 in 朝廷の and 寄 in 寄らば, and accepted here**: nobody was counted with these names, most pages had the reading in brackets already, and the
+worse, 廷 in 宋朝廷の and 寄 in 寄らば, and accepted here** (朝廷の is ちょうてい on every page; of 宋朝廷の the page takes 宋朝, and 廷 is left over): nobody was counted with these names, most pages had the reading in brackets already, and the
 first in the dictionary is no better a guess than chance was. Which reading of such a name is the likely one is a question of its own.
 
 Of two names with the same kanji and kana the second is no longer dropped. Among the 15 such pairs that changes 杜甫 only, now a given name and no
@@ -5818,7 +5818,8 @@ surname, still とほ.
 
 `sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
 the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
-novels, all 20 together 1 % and 5 % longer, with as many queries.
+novels, all 20 together 1 % and 5 % longer. A page opened first asks as many queries for as many words as before. One that is read after others
+asks the word dictionary for 2 to 9 % more words, the parts above, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
 
 ### A word spelled exactly as the page spells it keeps the page
 
