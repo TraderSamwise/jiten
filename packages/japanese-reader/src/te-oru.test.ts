@@ -43,16 +43,18 @@ describe("the rules for ～とる", () => {
     ["黙っとれ", "黙る"],
     ["知っとろう", "知る"],
     ["死んどりゃ", "死ぬ"],
+    ["思うとる", "思う"],
+    ["いうとった", "いう"],
   ])("%s is of %s", (surface, verb) => {
     expect(verbs(surface)).toContain(verb);
   });
 
   it.each([
-    "とる",
-    "やどる",
-    "おどる",
-    "もどる",
-    "たどる",
+    "これとった",
+    "わたしとった",
+    "つめとる",
+    "うえとる",
+    "だけとった",
     "年とった",
     "にとって",
     "見てとる",
@@ -75,6 +77,10 @@ describe("where it is something else", () => {
     ["黙っとれ", "。", false],
     ["黙っとれ", "よ", false],
     ["知っとる", "か", false],
+    ["つめとって", "。", true],
+    ["出かけとって", "も楽しい", true],
+    ["待っとって", "も来ない", false],
+    ["化かされとって", "も", false],
   ])("[%s]%s: %s", (surface, after, isIt) => {
     expect(isNoTeOruHere(form, surface, "", surface + after)).toBe(isIt);
   });
@@ -84,10 +90,27 @@ describe("where it is something else", () => {
     ["バスに", "乗っとる", false],
     ["妻を", "寝とった", true],
     ["まだ", "寝とった", false],
+    ["従", "来とった", true],
+    ["日本", "来とった", false],
+    ["思い", "出とって", true],
+    ["旅に", "出とって", false],
+    ["意", "見とって", true],
+    ["", "もっとって", true],
+    ["傘を", "もっとって", false],
   ])("the form in %s[%s]: %s", (before, surface, isIt) => {
     expect(isNoTeOruHere(form, surface, before, surface)).toBe(isIt);
-    const entry = { reasons: [], word: `${surface.split("と")[0]}とる` };
-    expect(isNoTeOruHere(entry, surface, before, surface)).toBe(!isIt);
+  });
+
+  it.each([
+    ["会社を", "乗っとる", "乗っとる", false],
+    ["バスに", "乗っとる", "乗っとる", true],
+    ["まだ", "寝とる", "寝とる", true],
+    ["仕事を", "しとる", "しとる", true],
+    ["行こうと", "しとった", "しとる", true],
+    ["もう", "としとった", "としとった", false],
+    ["手紙を", "受けとる", "受けとる", false],
+  ])("in %s[%s] the entry %s goes: %s", (before, surface, word, goes) => {
+    expect(isNoTeOruHere({ reasons: [], word }, surface, before, surface)).toBe(goes);
   });
 });
 
@@ -134,6 +157,12 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["行こうとしとった。", "しとった 為る"],
     ["約束しとる。", "約束しとる 約束"],
     ["もう来とる。", "来とる 来る"],
+    ["最近来とるか。", "来とる 来る"],
+    ["そう思うとった。", "思うとった 思う"],
+    ["何をいうとる。", "いうとる 言う"],
+    ["傘をもっとって。", "もっとって 持つ"],
+    ["どこかで倒れとった。", "倒れとった 倒れる"],
+    ["ここで寝とったんか。", "寝とった 寝る"],
   ])("in %s is %s", async (text, answer) => {
     expect(await taps(text)).toContain(answer);
   });
@@ -148,10 +177,19 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["会社を乗っとる。", "乗っとる 乗っ取る"],
     ["妻を寝とった。", "寝とった 寝取る"],
     ["あの人はとしとるね。", "としとる 年取る"],
-    ["心にやどる。", "やどる 宿る"],
-    ["家にもどる。", "もどる 戻る"],
-    ["跡をたどる。", "たどる 辿る"],
-    ["ずっとらくだ。", "ずっと ずっと"],
+    ["これとってもおいしい。", "これ 此れ"],
+    ["わたしとってもうれしい。", "とっても 迚も"],
+    ["それとって。", "とって 取る"],
+    ["肉だけとって食べた。", "だけ 丈"],
+    ["親切だしとっても優しい。", "とっても 迚も"],
+    ["お出かけとっても楽しかった。", "お出かけ お出かけ"],
+    ["つめとって。", "つめ 爪"],
+    ["従来とった態度。", "従来 従来"],
+    ["本来とるべき態度。", "とる 取る"],
+    ["思い出とっておく。", "思い出 思い出"],
+    ["もっとって言って。", "もっと もっと"],
+    ["こんどっていつ。", "こんど 今度"],
+    ["もうとしとった。", "としとった 年取った"],
     ["やっとれんらくした。", "やっと 漸と"],
     ["めんどりがいる。", "めんどり 雌鳥"],
   ])("in %s stays %s", async (text, answer) => {
@@ -204,6 +242,9 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     ["勉強しとる。", "勉強", "べんきょう", ["勉強"]],
     ["手紙を受けとった。", "受け取る", "うけとる", ["受けとった"]],
     ["会社を乗っとる。", "乗っ取る", "のっとる", ["乗っとる"]],
+    ["従来とった態度。", "従来", "じゅうらい", ["従来"]],
+    ["思い出とっておく。", "思い出", "おもいで", ["思い出"]],
+    ["これとってもおいしい。", "此れ", "これ", ["これ"]],
   ])("in %s marks a saved %s (%s): %j", async (text, word, reading, painted) => {
     expect(await marked(text, word, reading)).toEqual(painted);
   });

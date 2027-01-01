@@ -3863,44 +3863,54 @@ the second case: they win nothing, and じゃがいものないカレー loses i
 
 ### 知っとる is 知っている
 
-2027-01-01, JTN-321. Old men in stories and people of western Japan say ～とる for ～ている: 知っとる, 決まっとる, 何しとる, 死んどる, 分かっとらん, 言っとった, 待っとって. No rule knew it. Behind 食べ, 見え and
+2027-01-01, JTN-321. Old men in stories and people of western Japan say ～とる for ～ている: 知っとる, 決まっとる, 何しとる, 死んどる, 分かっとらん, 思うとった, 待っとって. No rule knew it. Behind 食べ, 見え and
 忘れ the verb was right, and とる was 取る. Everywhere else a tap gave 知 ち, 決 けつ and 持 じ, a name for 読 and 聞, nothing for 困っとる, 湿る "damp" for しとる, 看取る for 見とる and 寝取る for 寝とる.
 
-**How often.** とる, とら, とっ, とり and the like with ど stand 5,435 times in Tatoeba and nearly all are other words, ほとんど, とって and どんな. 11 are this form. In 100 books, 3.9 million letters, it is 13 places.
-So 106 more texts were taken, by writers with such people, 2.5 million letters with 612 places. 523 of them are in four texts of Hino Ashihei, whose people are from Kyushu; the other 89 are spread over nine writers. So it is
-rare in most books, and on every page of some.
+**How often.** とる, とら, とっ, とり and the like with ど stand 5,435 times in Tatoeba and nearly all are other words, ほとんど, とって and どんな. 11 are this form, and 13 in 100 books, 3.9 million letters. So 106 more
+texts were taken, by writers with such people, 2.5 million letters with 707 places. 615 of them are in one novel, 花と龍 by Hino Ashihei, whose people are from Kyushu, and 92 in 27 texts of nine others. So it is rare in
+most books, and on every page of some. Most of what follows rests on that novel, and on sentences that were made up.
 
-**The rules** put て and で back, as those for ～とく and ～ちゃう do, for each kind of verb and 13 endings: とる, とらん, とらんかった, とった, とったら, とって, とります, とりました, とりません, とれば, とりゃ,
-とろう and とれ. They are a guess, so a word that is spelled so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Without that, 見とれていた was 見る.
+**The rules** put て and で back, as those for ～とく and ～ちゃう do, for each kind of verb and the 13 endings in `te-oru.ts`; 思うとる and 言うとる come straight to 思う and 言う. They are a guess, so a word that is spelled
+so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Without that, 見とれていた was 見る.
 
-Three entries are this form wherever a text has them: 見とる, 寝とる and しとる. 乗っとる is 乗る too, but 会社を乗っとる stays 乗っ取る and 妻を寝とる 寝取る (`te-oru.ts`).
+見とる, 寝とる, しとる and 乗っとる are entries too, 看取る, 寝取る, 湿る and 乗っ取る. They are taken for this form, but behind を 乗っとる is 乗っ取る and 寝とる 寝取る: 会社を乗っとる, 妻を寝とる.
 
-What it must not take, by the letters in front: に|とって; 見て|とる; 年|とる; 荷物も|うけとる, as もうける; に|なっとる, as 担う, and が|なっとる, 我鳴る; も|やっとる, 催合う; も|しとる, 燃やす; 行こうと|しとる and
-父は|としとる, 鳩; 言わ|ないと|って; そっと|ろうか; and やっと|れんらく.
+**とって is mostly 取って or the front of とっても**, and that is where this could do harm. The texts do not show it, as people who write これとってもおいしい are not in them. So:
 
-Measured at every place that the rules can reach, with the letters around it:
+- A verb in kana alone needs three letters before と, たおれとる, or is one of 22, たべとる. Else これ, それ, おれ, つめ, うえ and だけ would be 凝る, 逸れる, 折れる, 詰める, 植える and 抱く.
+- ～とって in kana alone is none of these, but しとって and what ends so. もっとって is one behind を only, and こんどって behind 紛れ.
+- Before も it is とっても, お出かけ|とっても and 親切だし|とっても, but not in 待っとっても and 化かされとっても.
+- 従来|とった, 本来|とる, 思い出|とって, 所得|とった and 意見|とって, but 日本来とる and 手紙来とる.
+
+Also not: に|とって; 見て|とる; 年|とる; 荷物も|うけとる; に|なっとる, as 担う, and が|なっとる, 我鳴る; も|やっとる, 催合う; も|しとる, 燃やす; 行こうと|しとる; 父は|としとる, 鳩; 言わ|ないと|って; そっと|ろうか; and
+やっと|れんらく. And とったん is とった and ん, no 突端, which it was at 70 taps, also in 食事をとったんだ.
+
+Measured at every place where the table gives a form of a word of the dictionary:
 
 |                                                                          | Tatoeba, 249,030 sentences |       100 books | 106 texts in dialect |
 | ------------------------------------------------------------------------ | -------------------------: | --------------: | -------------------: |
-| taps changed                                                             |                54 of 2,045 |       59 of 761 |       3,039 of 6,961 |
-| places with a changed tap                                                |                         11 |              13 |                  612 |
-| readings on the page changed                                             |                          3 |               7 |                  220 |
-| forms marked whole for their saved word, before and now                  |         179 and 188 of 193 | 65 and 77 of 77 |   216 and 744 of 827 |
-| forms with a mark of a saved 取る, 湿る, 糸 and the like, before and now |                  19 and 15 |        10 and 7 |           250 and 75 |
-| drags over the form, changed                                             |                         11 |              12 |                  608 |
+| taps changed                                                             |                  54 of 358 |       60 of 307 |       3,495 of 7,317 |
+| places with a changed tap                                                |                   11 of 44 |        13 of 38 |           707 of 815 |
+| readings on the page changed                                             |                          3 |               7 |                  224 |
+| forms marked whole for their saved word, before and now                  |            30 and 39 of 42 | 24 and 36 of 36 |   109 and 710 of 794 |
+| forms with a mark of a saved 取る, 湿る, 糸 and the like, before and now |                  19 and 15 |         8 and 5 |           272 and 69 |
+| drags over the form, changed                                             |                         11 |              12 |                  684 |
 
-The rows on marks and drags count words with 取る too, which the rules can reach and must leave alone.
+Each place was also asked with ～てる in place of ～とる, which the reader has known for long: the same word came at 108 of 897 places before and at 699 now. The others were read. They are words with 取る, where ～てる makes
+no sense, or this form is the better of the two, 来とる 来る for 来てる 来てる. All changed taps of Tatoeba and the books were read, and of the others every form with its word.
 
-To judge them each place was asked a second time with ～てる in place of ～とる, which the reader has known for long: the same word came at 127 of 1,221 places before and at 704 now. The others were read. They are
-words with 取る, where ～てる makes no sense, or this form is the better of the two, 来とる 来る for 来てる 来てる. All changed taps of Tatoeba and the books were read, and of the others every form with its word.
+**Lost, by name:**
 
-**Lost, by name:** two places in the dialect texts, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に. Both are so in 勘ちがいしてる and 二の次にしてた too. A saved 夫婦喧嘩 has no mark in
-夫婦喧嘩しとる, nor a saved 馬鹿 in 馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
+- In the texts two places, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に, both as with ～てる. A saved 夫婦喧嘩 has no mark in 夫婦喧嘩しとる, nor a saved 馬鹿 in
+  馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
+- 看取る is 見る in 母の最期を見とった, and 乗っ取る and 寝取る are 乗る and 寝る where を stands further off, 会社をまんまと乗っとった.
+- はなしとって, おかしとって and はたけとる with 取る, 話, お菓子 and 畑, are 話す, 貸す and 叩く. 汚れとって can be 汚れ and 取って. やっとって感じ is 遣る, as in 仕事やっとって.
 
-In Bocchan no tap changes and no chunk of `yarn sweep:render`, and `yarn check:tap-consistency` stays at 99.4% in automatic mode, with 32 disagreeing pairs. A tap takes 4.1 ms for 4.0. The parts of the 570 words of the
-dictionary with these letters stay.
+In Bocchan no tap changes and no chunk of `yarn sweep:render`, and `yarn check:tap-consistency` stays at 99.4% in automatic mode, with 32 disagreeing pairs. A tap takes as long as before, 3.1 ms. The parts of the 570 words
+of the dictionary with these letters stay.
 
-**Left out:** ～とん, 何しとん and 何しとんねん. ～とらへん and ～よる. ～どる in kana behind い, いそいどる, as it is いど|る. ないとる, which is ないと first. 仲ようしとる is 擁する, as 仲ようしてる is.
+**Left out:** other endings, 知っとられる, 知っとらず, 知っとりましょう and やっとれん. ～とん, 何しとん and 何しとんねん. ～とらへん and ～よる. あれとる and the like in kana, 荒れる, as it is あれ|とる, and でとる, ねとる, みとる, きっとる,
+そっとる and いそいどる. なめとる is 舐め取る, also where 舐めている is meant. ないとる is ないと first. 仲ようしとる is 擁する, as 仲ようしてる is. A saved 湿る still has its mark in 仕事をしとった, as before.
 
 ### 知らん is 知らない
 

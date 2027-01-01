@@ -1,6 +1,6 @@
 import { toHiragana } from "wanakana";
 import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
-import { ORU_STEM, TE_ORU_REASON } from "./te-oru";
+import { ORU_ENDINGS, ORU_STEM, TE_ORU_REASON } from "./te-oru";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -213,25 +213,17 @@ const TE_BEFORE_ORU: [contracted: string, te: string, typeOut: number, stem?: Re
   // 書いとる and 用いとる, but not 言わ|ないと|って.
   ["いと", "いて", V5 | V1, /^(?!な$)/],
   ["いど", "いで", V5, /\p{Script=Han}$/u],
-  // 話しとる and 勉強しとる, but not 退屈も|しとる or 父は|としとる.
-  ["しと", "して", V5 | SURU, /^(?!(?:[もをにがはとでの]|うに|[はがもにの]と)$)/],
+  // 話しとる and 勉強しとる, but not 退屈も|しとる, 父は|としとる or わたし|とった.
+  [
+    "しと",
+    "して",
+    V5 | SURU,
+    /^(?!(?:[もをにがはとでの]|うに|(?:[はがもにの]|も?う)と|[わあ]た|む|ほ|おか)$)/,
+  ],
   ["んど", "んで", V5],
+  // 思うとる and いうとる, which has its う in this speech.
+  ["うと", "う", V5, /(?:\p{Script=Han}|^い|[はがをとにて]い)$/u],
   ["と", "て", KURU_OR_V1, ORU_STEM],
-];
-const ORU_ENDINGS = [
-  "る",
-  "らん",
-  "らんかった",
-  "った",
-  "ったら",
-  "って",
-  "ります",
-  "りました",
-  "りません",
-  "れば",
-  "りゃ",
-  "ろう",
-  "れ",
 ];
 const CONTRACTED_TE_ORU: DeinflectRule[] = ORU_ENDINGS.flatMap((ending) =>
   TE_BEFORE_ORU.map(([contracted, to, typeOut, stem]) => ({
