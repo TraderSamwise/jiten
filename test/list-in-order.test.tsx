@@ -89,14 +89,18 @@ describe("a list begun again", () => {
       [`e${word}`, word, word],
     );
 
-  it("has its words as learned all the same", async () => {
+  it("counts its words anew, and says how often it was finished", async () => {
     await finish();
-    expect(await beginAgain()).toBe(true);
     expect(await learned()).toEqual([4, 0]);
+    expect(await beginAgain()).toBe(true);
+    expect(await learned()).toEqual([0, 4]);
     await answer(1);
     expect(await statistics()).toBe("Total4Studied1Remaining3Times finished before1");
-    expect(await learned()).toEqual([4, 0]);
+    expect(await learned()).toEqual([1, 3]);
     expect(await button()).toBe("Study (3 left)");
+    await finish();
+    await beginAgain();
+    expect(await statistics()).toMatch(/Times finished before2$/);
   });
 
   it("is begun only if nothing is left to ask, whatever the page said before", async () => {
@@ -112,36 +116,14 @@ describe("a list begun again", () => {
     expect(await button()).toBe("Study (1 left)");
   });
 
-  it("counts each time it was finished, and has words added since as new", async () => {
-    await finish();
-    await beginAgain();
-    await finish();
-    await beginAgain();
-    await add(5);
-    expect(await statistics()).toMatch(/Times finished before2$/);
-    expect(await learned()).toEqual([4, 1]);
-  });
-
-  it("has no word as learned that the dictionary lacked, and was not finished then", async () => {
-    await finish([1, 3]); // 2 was passed over
-    await db.runAsync("DELETE FROM app_flags");
-    await finish([3]);
+  it("was not finished if the dictionary lacked a word of it", async () => {
+    await finish([1, 2, 3]);
     expect(await beginAgain(4)).toBe(true);
     expect(await statistics()).toBe("Total4StudiedRemaining4");
-    expect(await learned()).toEqual([3, 1]);
-  });
-
-  it("keeps what was learned when its settings are changed", async () => {
-    await finish();
-    await beginAgain();
-    await changeList(drizzle(), "l", (at) =>
-      db.runAsync("UPDATE lists SET auto_play_audio = 1, updated_at = ?", [at]),
-    );
-    expect(await learned()).toEqual([4, 0]);
   });
 
   it("is where it was if the list could not be written, and counts that not as a time", async () => {
-    await finish([1, 2, 3, 4]);
+    await finish();
     const write = db.runAsync;
     db.runAsync = async (sql, params) => {
       if (/^\s*UPDATE lists/i.test(sql)) throw new Error("refused");
@@ -154,18 +136,14 @@ describe("a list begun again", () => {
     expect(await statistics()).toMatch(/Times finished before1$/);
   });
 
-  it.each([
-    ["its progress is reset", () => resetPlace(drizzle(), "l")],
-    [
-      "another device resets it, or it is made anew",
-      () => db.runAsync("UPDATE lists SET study_position = 0, updated_at = '2026-01-01'"),
-    ],
-  ])("forgets what was learned when %s", async (_, reset) => {
+  it("keeps how often it was finished when its settings are changed, until it is reset", async () => {
     await finish();
     await beginAgain();
-    await answer(1);
-    await reset();
-    expect(await learned()).toEqual([0, 4]);
+    await changeList(drizzle(), "l", (at) =>
+      db.runAsync("UPDATE lists SET auto_play_audio = 1, updated_at = ?", [at]),
+    );
+    expect(await statistics()).toMatch(/Times finished before1$/);
+    await resetPlace(drizzle(), "l");
     expect(await statistics()).toBe("Total4StudiedRemaining4");
   });
 });

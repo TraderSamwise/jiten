@@ -21,25 +21,14 @@ interface StudyPlace {
   after: string | null;
   /** Entries to ask again: failed and not passed since, or not in the dictionary then. */
   owed: string[];
-  /** What was learned before the list was begun again. */
-  earlier: EarlierRounds | null;
-}
-
-interface EarlierRounds {
-  /** How often the list was finished. */
-  times: number;
-  /** The last entry that was reached. Words added behind it since are new. */
-  upTo: string;
-  /** Entries before it that were never asked, as the dictionary lacked them. */
-  without: string[];
+  /** How often the list was finished before this round, on this device. */
+  timesFinished: number;
 }
 
 /** With the version of the list row it is about. Another one says itself where the learner is. */
 export interface Note extends StudyPlace {
   count: number;
   at: string;
-  /** How it was before the list was begun again, which counts if the list row was not written. */
-  previous?: Note;
 }
 
 /** What an answer did to the place, for taking it back. */
@@ -121,17 +110,13 @@ async function readPlace(db: UserDrizzle, listId: string, isEdit = true): Promis
     db,
     sql`SELECT value FROM app_flags WHERE key = ${noteKey(listId)}`,
   );
-  const isOfRow = (one?: Note | null) => one?.count === count && one.at === at;
-  const stored: Note | null = value ? JSON.parse(value) : null;
-  const note = isOfRow(stored?.previous) ? stored!.previous! : stored;
-  // A place at the beginning that is not from here: the list was reset elsewhere, or made anew.
-  const isForgotten = count === 0 && !isOfRow(note);
-  const earlier = isForgotten ? null : (note?.earlier ?? null); // an earlier build wrote none
+  const note: Note | null = value ? JSON.parse(value) : null;
+  const timesFinished = note?.timesFinished ?? 0; // an earlier build wrote none
   const owed = await stillThere(db, note?.owed ?? []);
-  if (note?.after && isOfRow(note)) {
+  if (note?.after && note.count === count && note.at === at) {
     const { after } = note;
     if (await isThere(db, after)) {
-      return { after, owed, earlier, count, at };
+      return { after, owed, timesFinished, count, at };
     }
   }
   const after = await firstValue<string>(
@@ -142,7 +127,7 @@ async function readPlace(db: UserDrizzle, listId: string, isEdit = true): Promis
           ORDER BY ${IN_ORDER} LIMIT ${count})
         ORDER BY ${REVERSED} LIMIT 1`,
   );
-  return { after: after ?? null, owed, earlier, count, at };
+  return { after: after ?? null, owed, timesFinished, count, at };
 }
 
 /** On its own it does not move the place, so that the list row stays as it is. */
@@ -156,12 +141,11 @@ async function writeNote(db: UserDrizzle, listId: string, note: Note) {
 async function writePlace(
   db: UserDrizzle,
   listId: string,
-  { after, owed, earlier }: StudyPlace,
-  previous?: Note,
+  { after, owed, timesFinished }: StudyPlace,
 ) {
   const count = await countTo(db, listId, after);
   const updatedAt = new Date().toISOString();
-  const note = { after, owed, earlier, count, previous };
+  const note = { after, owed, timesFinished, count };
   await writeNote(db, listId, { ...note, at: updatedAt });
   await db.run(
     sql`UPDATE lists SET study_position = ${count}, updated_at = ${updatedAt} WHERE id = ${listId}`,
@@ -222,7 +206,7 @@ const laterOf = (db: UserDrizzle, one: string, other: string | null) =>
 async function readWords(
   db: UserDrizzle,
   listId: string,
-  { after, owed }: Omit<StudyPlace, "earlier">,
+  { after, owed }: Omit<StudyPlace, "timesFinished">,
   limit: number,
 ): Promise<SequentialRow[]> {
   const read = async (where: SQL, count: number) => {
@@ -247,7 +231,7 @@ type Show<T> = (rows: SequentialRow[]) => Promise<(T | null)[]>;
 async function findCards<T>(
   db: UserDrizzle,
   listId: string,
-  from: Omit<StudyPlace, "earlier">,
+  from: Omit<StudyPlace, "timesFinished">,
   limit: number,
   show: Show<T>,
 ): Promise<{ cards: T[]; lacking: string[] }> {
@@ -292,19 +276,16 @@ export function nextSequentialCards<T>(
 export function startOver<T>(db: UserDrizzle, listId: string, show: Show<T>): Promise<boolean> {
   return inTurn(async () => {
     const start = await readPlace(db, listId);
-    const { after, earlier } = start;
-    if (!after) return false;
+    if (!start.after) return false;
     const { cards, lacking } = await findCards(db, listId, start, 50, show);
     if (cards.length > 0) return false;
-    const isFinished = lacking.length === 0;
-    const times = (earlier?.times ?? 0) + (isFinished ? 1 : 0);
-    const upTo = (await laterOf(db, after, earlier?.upTo ?? null)) ?? after;
-    await writePlace(
-      db,
-      listId,
-      { after: null, owed: [], earlier: { times, upTo, without: lacking } },
-      { ...start, previous: undefined },
-    );
+    const { timesFinished } = start;
+    await writePlace(db, listId, { after: null, owed: [], timesFinished });
+    // Only now, or a refused write would count as a time.
+    if (lacking.length === 0) {
+      const begun = await readPlace(db, listId);
+      await writeNote(db, listId, { ...begun, timesFinished: timesFinished + 1 });
+    }
     return true;
   });
 }
@@ -312,7 +293,7 @@ export function startOver<T>(db: UserDrizzle, listId: string, show: Show<T>): Pr
 /** Forgets all that was studied of a list. */
 export function resetPlace(db: UserDrizzle, listId: string): Promise<void> {
   return inTurn(async () => {
-    await writePlace(db, listId, { after: null, owed: [], earlier: null });
+    await writePlace(db, listId, { after: null, owed: [], timesFinished: 0 });
   });
 }
 
@@ -320,8 +301,6 @@ export interface OrderProgress {
   total: number;
   /** Words to come before the list is finished, in this round. */
   left: number;
-  /** Words passed in this round or an earlier one. */
-  learned: number;
   /** How often it was finished before this round. */
   timesFinished: number;
   /** Whether any word was passed in this round. */
@@ -331,27 +310,15 @@ export interface OrderProgress {
 /** How far a list studied in order is. */
 export function readOrderProgress(db: UserDrizzle, listId: string): Promise<OrderProgress> {
   return inTurn(async () => {
-    const { after, owed, earlier } = await readPlace(db, listId, false);
-    const isIn = (ids: string[]) =>
-      sql`id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
-    const upTo = (entryId: string, without: string[]) =>
-      sql`(${PLACE} <= ${placeOf(entryId)} AND NOT ${isIn(without)})`;
-    const isPassed = after ? upTo(after, owed) : sql`0`;
-    const wasPassed = earlier ? upTo(earlier.upTo, earlier.without) : sql`0`;
-    // Null, for an entry that is gone, is as good as no.
-    const rows = await db.values<[number, number | null, number | null]>(
-      sql`SELECT COUNT(*), SUM(COALESCE(${isPassed}, 0)),
-            SUM(COALESCE(${isPassed}, 0) OR COALESCE(${wasPassed}, 0))
-          FROM list_entries WHERE ${wordsOf(listId)}`,
+    const { after, owed, timesFinished } = await readPlace(db, listId, false);
+    const isLeft = after
+      ? sql`${PLACE} > ${placeOf(after)} OR id IN (SELECT value FROM json_each(${JSON.stringify(owed)}))`
+      : sql`1`;
+    const rows = await db.values<[number, number | null]>(
+      sql`SELECT COUNT(*), SUM(${isLeft}) FROM list_entries WHERE ${wordsOf(listId)}`,
     );
-    const [total, passed, learned] = rows[0];
-    return {
-      total,
-      left: total - (passed ?? 0),
-      learned: learned ?? 0,
-      timesFinished: earlier?.times ?? 0,
-      isBegun: after !== null,
-    };
+    const [total, left] = rows[0];
+    return { total, left: left ?? 0, timesFinished, isBegun: after !== null };
   });
 }
 
@@ -362,7 +329,8 @@ export function readOrderProgress(db: UserDrizzle, listId: string): Promise<Orde
 export async function movePlace(db: UserDrizzle, from: string, to: string): Promise<void> {
   const place = await readPlace(db, from);
   await db.run(sql`DELETE FROM app_flags WHERE key IN (${noteKey(from)}, ${noteKey(to)})`);
-  if (place.after || place.owed.length > 0 || place.earlier) await writeNote(db, to, place);
+  if (place.after || place.owed.length > 0 || place.timesFinished > 0)
+    await writeNote(db, to, place);
 }
 
 /** Runs a write to the list row, once its count is right without the words removed since. */
@@ -377,7 +345,7 @@ export function changeList(
     const count = place.after ? await writePlace(db, listId, place) : 0;
     const updatedAt = new Date().toISOString();
     await change(updatedAt);
-    if (place.after || place.earlier) {
+    if (place.after) {
       const { at } = await readList(db, listId);
       await writeNote(db, listId, { ...place, count, at });
     }
