@@ -9,6 +9,8 @@ import type Database from "better-sqlite3";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WrappedUserDb } from "@/db/user-db";
+import { rescueBackup } from "./backup";
 import { createMigratedDb } from "./test-db";
 import { device } from "./native-files";
 import { likeOpSqlite } from "./native-user-db";
@@ -35,7 +37,12 @@ vi.mock("expo-file-system/legacy");
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync: h.openInBrowser }));
 vi.mock("expo-updates", () => ({ reloadAsync: h.reload }));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: h.confirm }));
-vi.mock("@/lib/backup-file", () => ({ saveBackupFile: async () => {} }));
+vi.mock("@/lib/backup-file", () => ({
+  rescueBackupFile: async (own: WrappedUserDb) => ({
+    ...(await rescueBackup(own)),
+    share: async () => {},
+  }),
+}));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: h.notifyDbError }));
 vi.stubGlobal("React", React);
 

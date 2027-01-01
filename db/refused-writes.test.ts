@@ -123,7 +123,7 @@ describe.each([
   });
 
   it("does not count a restored row that was refused", async () => {
-    const orphan = { id: "o", list_id: "none", entry_id: 1, added_at: T, updated_at: T };
+    const orphan = { id: "o", list_id: "default-none", entry_id: 1, added_at: T, updated_at: T };
     const result = await importBackup(
       db,
       JSON.stringify({ version: 1, tables: { list_entries: [orphan] } }),
@@ -204,7 +204,7 @@ describe.each([
 
     it("leaves out a row that no database would take, and says how many", async () => {
       const entry = { id: "good", list_id: "l", entry_id: 1, added_at: T };
-      const entries = [{ ...entry, id: "orphan", list_id: "none" }, entry];
+      const entries = [{ ...entry, id: "orphan", list_id: "default-none" }, entry];
       const file = JSON.stringify({ version: 1, tables: { list_entries: entries } });
       expect(await restore(file)).toMatchObject({ totalRows: 1, refusedRows: 1, failed: [] });
       expect(await db.getAllAsync("SELECT id FROM list_entries")).toEqual([{ id: "good" }]);
@@ -327,7 +327,7 @@ describe("on a phone, where SQLite ends a transaction without a word", () => {
       lists: [{ ...row, id: "l", name: "theirs" }],
       list_entries: [
         { ...entry, id: "e" },
-        { ...entry, id: "orphan", list_id: "none" },
+        { ...entry, id: "orphan", list_id: "default-none" },
       ],
       // One this device has, and one it has under another id.
       confusion_pairs: [pair("p1", 1, LATER), pair("theirs", 2, LATER), pair("p3", 3, LATER)],
