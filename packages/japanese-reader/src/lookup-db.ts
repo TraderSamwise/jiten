@@ -4,6 +4,7 @@ import type { ReaderSqlDb } from "./backend";
 import { normalizeDigitsToKanji } from "./numerals";
 import { isKanjiNumeralRun } from "./numerals";
 import { hasNameFreqColumn } from "./ext-columns";
+import { readingsOfPlaces } from "./place-names";
 import { fullSpelling } from "./short-okurigana";
 import type {
   ReaderDictEntry,
@@ -376,7 +377,7 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
        LIMIT 20`,
       [text, text, hiragana],
     );
-    return rows.map((row) => ({
+    const names: ReaderNameEntry[] = rows.map((row) => ({
       id: row.id,
       kanji: row.kanji,
       kana: row.kana,
@@ -384,6 +385,10 @@ export async function lookupExactName(db: ReaderSqlDb, text: string): Promise<Re
       translation: row.translation,
       freq: row.name_freq ?? null,
     }));
+    const place = (await readingsOfPlaces(db, new Map([[text, names]]))).get(text);
+    const asPlace = names.find(({ kana }) => kana === place);
+    if (!asPlace) return names;
+    return [{ ...asPlace, isPlace: true }, ...names.filter((name) => name !== asPlace)];
   } catch {
     return [];
   }
