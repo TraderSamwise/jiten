@@ -147,6 +147,6 @@ export function useAccountDeletion(): AccountDeletion | undefined {
   if (LOCAL_MODE) return undefined;
   const clerk = useClerk();
   const { user } = useClerkUser();
-  return user ? accountDeletion(clerk) : undefined;
+  return user ? accountDeletion(clerk, user.id) : undefined;
 }
 /* eslint-enable react-hooks/rules-of-hooks */

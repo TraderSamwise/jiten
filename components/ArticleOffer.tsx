@@ -2,7 +2,7 @@ import React from "react";
 import { ScrollView, View } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
-import { siteOf } from "@/lib/web-address";
+import { plainSiteOf } from "@/lib/web-address";
 
 interface ArticleOfferProps {
   title: string;
@@ -27,8 +27,8 @@ export function ArticleOffer({ title, url, pushedOut, onImport, onCancel }: Arti
         <Text className="mt-4 text-lg text-foreground" numberOfLines={4}>
           {title || "Untitled Article"}
         </Text>
-        <Text className="mt-1 text-sm text-muted-foreground" numberOfLines={1}>
-          {siteOf(url) ?? "The link names no website."}
+        <Text className="mt-1 text-sm text-muted-foreground">
+          {plainSiteOf(url) ?? "The link names no website."}
         </Text>
         {pushedOut.length > 0 && (
           <Text className="mt-4 text-sm text-foreground">
