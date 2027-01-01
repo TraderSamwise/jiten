@@ -326,7 +326,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     const filename = "dictionary-extended.db";
     fs.writeFileSync(installed(`${filename}.download`), "half a database");
     setReply({ kind: "dropped", bytes: Buffer.from("again") });
-    await expect(downloadExtendedDb(URL, 1)).rejects.toThrow("unexpected end of stream");
+    await expect(downloadExtendedDb(URL, 1)).rejects.toThrow("The download broke off");
     expect(fs.readdirSync(sqliteDir())).toEqual([]);
 
     fs.writeFileSync(installed(`${filename}.download`), "half a database");
