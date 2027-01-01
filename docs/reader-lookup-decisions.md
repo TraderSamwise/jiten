@@ -647,6 +647,70 @@ wrong word to another. By the frequency of the words in Tatoeba, 362 readings ar
 - **する in any sense of a noun**, not only the first: 相対 would pass 早退 in そうたいした, and 教授 享受.
 - **Levels by twos**, or only a difference of two: 5,700 and 7,800 fewer won, for 600 and 1,600 fewer lost.
 
+### How common a word is, and no longer how easy
+
+JTN-265. The JLPT level stood in for the frequency of a word, in the search and where the words of a tap in kana are equal. It says how
+hard a word is: 漢字 is N5 and 感じ N3, but かんじ is mostly 感じ. From version 32 the dictionary has `entries.frequency`, and both ask that,
+on the scale of the levels, so that every other rule works as before. How it is made is in [data/README.md](../data/README.md).
+
+- **An older dictionary, and the website's**, has no such column. There everything goes by the level as before. The update over the air
+  is out long before the last phone has the new dictionary.
+- **Only for a word in kana.** In kanji a tap still goes by the level, as the furigana does, and the two have to agree.
+- **Points are as they were.** The frequency is asked where the level was asked: only between equals in a tap. So やすい is still 易い on a
+  tap, and うち 家, both of which win by points for being written in kana.
+
+**The judge is another corpus.** The counts are from Tatoeba, so its sentences cannot judge them. These numbers are from the word list of
+BCCWJ, NINJAL's balanced corpus of books, magazines, newspapers, questions and blogs, each of the six parts weighing the same. It names
+the word and its reading, and was used for nothing but this. All 6,642 readings that several words share were tried, before and after,
+both with the levels of the new dictionary. A reading is mended if its new first word is the more frequent one. Not judged are those with
+a word that the list files under another, as 治る under 直る, and numerals, as it reads every digit as a word.
+
+|                           | right before | right after | mended | broken | where one is twice as frequent |
+| ------------------------- | -----------: | ----------: | -----: | -----: | -----------------------------: |
+| search in kana            |       77.69% |      79.28% |    236 |    101 |                       188 : 52 |
+| a tap on the word in kana |       75.85% |      77.10% |    237 |     93 |                       182 : 46 |
+| search in English         |              |             |    796 |    265 |                      576 : 131 |
+
+"Right" is by occurrences, and no fixed order can be right always: かん is many words. Of the 50 most frequent changes 44 are better in the
+search and 45 on a tap. In English 8,893 meanings were searched that several words have, and 1,395 begin with another word: "to do" with
+為る and not 遣る, "thing" with 事.
+
+**The mix was chosen on Tatoeba and holds here.** Search in kana, by what the frequency is made of:
+
+| places in                                         |  right | mended | broken |
+| ------------------------------------------------- | -----: | -----: | -----: |
+| **Tatoeba 1/2, ranking of novels 1/4, level 1/4** | 79.28% |    236 |    101 |
+| a third each                                      | 79.08% |    222 |     88 |
+| Tatoeba and the ranking, half each                | 79.53% |    284 |    127 |
+| Tatoeba alone                                     | 79.00% |    299 |    162 |
+| the ranking plus twice Tatoeba, not as logarithms | 78.51% |    295 |    143 |
+
+The second row breaks less for less, the third the other way round. The level stays in, as it holds the words of a beginner in place.
+
+**Six words that were wrong in the plan, without a list by hand:**
+
+- **やすい** is 安い in the search. Tatoeba's index has 易い 161 times, but 146 of them are the ending of 食べやすい, which no longer counts.
+  In BCCWJ 易い by itself is there 4 times, and 安い 3,766.
+- **かた** 方 and **いがい** 以外 are right, and **つく** is as before, 着く in the search and 付く on a tap.
+- **うち** is 内 in the search, and that is right: the entry also has "one's home" and "I, me".
+- **じしん** is 自身 and no longer 地震. By BCCWJ it is more than twice as frequent, so this is accepted.
+
+**In Bocchan** 26 of 40,000 taps in automatic mode have another first word, and none another span. Three are right now, 着物は[き]られまい,
+five are wrong, ふんどしを[し]めている with 閉める before 締める, and 18 were and are wrong, as しめた "got it!".
+
+**Accepted, by name.** More frequent was 切る for きる (now 着る), 年度 for ねんど (粘土), 間 for ま (魔), 州 for しゅう (週), 決勝 for けっしょう
+(結晶), 済む for すむ (住む), 先発, 再現, 自主, 意義 and 用語. ご is 御 and not 五, きゅう 急 and not 九: whoever types a number in kana finds it
+second. むし is 無視 in the search, which is a little more frequent than 虫, and 虫 on a tap. The search for いった begins with 言う and no longer
+with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
+by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
+
+**Rejected:**
+
+- **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
+  Tatoeba, where this has 259 and 39.
+- **No suffix behind a noun either**, 先生 of 田中先生. It changes 10 of the 6,642 readings and mends one less, and 以外 would lose 90 of its 134 uses.
+- **Words without a level** too. 29 more readings are mended by Tatoeba, none broken; it waits.
+
 ### An inflected form is first the commoner verb
 
 行った answered 行う "to perform", 分かった 分かつ "to divide", あった 会う "to meet", いない 以内

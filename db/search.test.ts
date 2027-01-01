@@ -498,6 +498,55 @@ describe("searchDictionary on words that match equally well", () => {
     expect(await japanese(query)).toEqual(["紙 かみ", "髪 かみ", "加味 かみ"]);
   });
 
+  describe("in a dictionary with a frequency", () => {
+    const frequencies = (values: Record<string, number>) => {
+      raw.exec("ALTER TABLE entries ADD COLUMN frequency INTEGER");
+      for (const [kanji, value] of Object.entries(values))
+        raw
+          .prepare(
+            "UPDATE entries SET frequency = ? WHERE id = (SELECT entry_id FROM kanji WHERE text = ?)",
+          )
+          .run(value, kanji);
+    };
+    const words = [
+      noun("漢字", "かんじ", "kanji", 5),
+      noun("感じ", "かんじ", "kanji", 3),
+      noun("幹事", "かんじ", "kanji", 2),
+    ];
+
+    test.each(["かんじ", "kanji", "かん"])("%s goes by it and not by the level", async (query) => {
+      add(...words);
+      expect((await japanese(query))[0]).toBe("漢字 かんじ");
+      raw.close();
+
+      raw = createDictDb();
+      db = wrap(raw);
+      add(...words);
+      frequencies({ 漢字: 334, 感じ: 427, 幹事: 128 });
+      expect(await japanese(query)).toEqual(["感じ かんじ", "漢字 かんじ", "幹事 かんじ"]);
+    });
+
+    test("so does a meaning, and the level that is shown stays", async () => {
+      add(...words);
+      frequencies({ 漢字: 334, 感じ: 427, 幹事: 128 });
+      const { english } = await searchDictionary(db, "thing");
+      expect(english.map((entry) => [headword(entry), entry.jlptLevel])).toEqual([
+        ["感じ", 3],
+        ["漢字", 5],
+        ["幹事", 2],
+      ]);
+    });
+
+    test("a word without one comes after all that have one", async () => {
+      add(...words, { ...noun("監事", "かんじ", "kanji", 1) });
+      frequencies({ 漢字: 334, 感じ: 427, 幹事: 50 });
+      raw.exec(
+        "UPDATE entries SET jlpt_level = NULL, common = 0, priority = 80 WHERE frequency IS NULL",
+      );
+      expect((await japanese("かんじ")).at(-1)).toBe("監事 かんじ");
+    });
+  });
+
   test("a common word is not cut off by a thousand that are shorter", async () => {
     const rare = Array.from({ length: 1100 }, (_, i) => noun(`稀${i}`, `た${i}`, `ta${i}`, 1));
     add(...rare, noun("食べ物", "たべもの", "tabemono", 5));
@@ -881,7 +930,6 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["続けた", "続ける"],
     ["聞こえた", "聞こえる"],
     ["入った", "入る"],
-    ["いった", "行く"],
     ["いらない", "要る"],
     ["なかった", "無い"],
     ["いたします", "致す"],
@@ -889,6 +937,12 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
     ["shinda", "死ぬ"],
   ])("%s gives %s first", async (query, expected) => {
     expect((await search(query)).japanese.map(headword)[0]).toBe(expected);
+  });
+
+  test("いった gives 行く first, and 言う where the dictionary has the frequency of words", async () => {
+    const columns = dictRaw.pragma("table_info(entries)") as { name: string }[];
+    const expected = columns.some(({ name }) => name === "frequency") ? "言う" : "行く";
+    expect((await search("いった")).japanese.map(headword)[0]).toBe(expected);
   });
 
   test.each([
