@@ -9,8 +9,9 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { saveBackupFile } from "@/lib/backup-file";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
 import { alert, confirm } from "@/lib/confirm";
+import { withShortFile } from "@/lib/read-around-damage";
 import { withLimit } from "@/lib/with-limit";
-import { attemptBackup, BACKUP_TABLES, type BackupResult } from "@/lib/data-backup";
+import { type BackupResult, describeUnread, nothingRead, rescueBackup } from "@/lib/data-backup";
 import { Pressable } from "@/components/ui/pressable";
 
 /** The `source` of an error for which the database does not open. */
@@ -105,28 +106,38 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
   /** The data is sound then, and a reset would lose it for nothing. */
   const [isFull, setIsFull] = useState(error.message === STORAGE_FULL_MESSAGE);
   const isShown = useRef(true);
-  const closeOnPhone = useRef(async () => {});
+  const closeOnPhone = useRef<(() => Promise<void>) | null>(null);
 
   const readLastSync = async () => {
     // Alone, as a read that fails must not reload the page.
-    const at = await recoveryDb?.alone(async (db) =>
-      (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+    const at = await recoveryDb?.alone((own) =>
+      withShortFile(own, async (db) =>
+        (await getDataOwner(db)) ? getSyncMeta(db, "last_sync_completed_at") : null,
+      ),
     );
     if (isShown.current) setLastSync(at && formatTimeAgo(new Date(at)));
+  };
+
+  const release = async () => {
+    const close = closeOnPhone.current;
+    closeOnPhone.current = null;
+    await close?.().catch(() => {});
   };
 
   /** What can be read is offered for a backup before anything that takes it away. */
   const openOnPhone = async (from: PhoneRecovery) => {
     setBackupState("opening");
-    if ((await from.lacksRoom()) && isShown.current) setIsFull(true);
-    const opening = from.open().then(async ({ db, close }) => {
-      if (!isShown.current) return close();
+    const open = async () => {
+      if ((await from.lacksRoom()) && isShown.current) setIsFull(true);
+      const { db, close } = await from.open();
+      // One that was asked for earlier can come late, when there is another.
+      if (!isShown.current || closeOnPhone.current) return close();
       closeOnPhone.current = close;
       recoveryDb = db;
       setBackupState("idle");
-    });
+    };
     // It may still open after that, and is offered then.
-    await withLimit(opening, OPEN_LIMIT_MS).catch((err) => {
+    await withLimit(open(), OPEN_LIMIT_MS).catch((err) => {
       console.warn("[Recovery] Could not open the database:", err);
       setBackupState("no-db");
     });
@@ -142,7 +153,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
       isShown.current = false;
       if (!phone) return;
       recoveryDb = null;
-      closeOnPhone.current().catch(() => {});
+      release();
     };
   }, []);
 
@@ -150,19 +161,22 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
 
   const askAndReset = async (title: string) => {
     if (!(await confirm(title, describeLoss(isUserSignedIn, lastSync)))) return;
-    await closeOnPhone.current().catch(() => {});
-    if (!(await resetDatabase()) && phone) await openOnPhone(phone);
+    await release();
+    if ((await resetDatabase()) || !phone) return;
+    // One that came late meanwhile was closed by the reset.
+    await release();
+    await openOnPhone(phone);
   };
 
   const runBackup = async () => {
     if (!recoveryDb) return;
     setBackupState("running");
     try {
-      const result = await recoveryDb.alone(attemptBackup);
+      const result = await recoveryDb.alone(rescueBackup);
       setBackup(result);
     } catch (err) {
       console.error("[Recovery] Backup failed entirely:", err);
-      setBackup({ tables: {}, succeeded: [], failed: BACKUP_TABLES.map((t) => t.name) });
+      setBackup(nothingRead());
     }
     setBackupState("done");
   };
@@ -237,8 +251,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
         {backupState === "done" && backup && (
           <Text style={s.successText}>
             Backed up {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""}
-            {backup.failed.length > 0 &&
-              ` (${backup.failed.length} failed: ${backup.failed.join(", ")})`}
+            {backup.unread.length > 0 && `. Could not be read: ${describeUnread(backup)}`}
             {(error.source === DATABASE_INIT || isDamageError(error.message)) &&
               ". What was already lost is not in it."}
           </Text>
@@ -267,7 +280,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
           <Text style={s.buttonText}>Download Backup</Text>
           <Text style={s.buttonSubtext}>
             {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""} backed up
-            {backup.failed.length > 0 ? `, ${backup.failed.length} failed` : ""}
+            {backup.unread.length > 0 ? ", not all of it" : ""}
           </Text>
         </Pressable>
       )}

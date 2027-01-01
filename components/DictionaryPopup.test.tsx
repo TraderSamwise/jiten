@@ -32,6 +32,8 @@ vi.mock("react-native-gesture-handler", () => {
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useIsSignedOut: () => false }));
+vi.mock("@/components/SignInButton", () => ({ SignInButton: () => null }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));

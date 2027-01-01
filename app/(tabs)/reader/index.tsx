@@ -19,7 +19,8 @@ import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
-import { decodeText, isNoText } from "@/lib/decode-text";
+import { tellNotSaved } from "@/lib/not-saved";
+import { decodeFile, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
@@ -28,6 +29,7 @@ import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
+import { webPageFileToText } from "@tradersamwise/jiten-reader-core";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
@@ -154,12 +156,21 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      const content = decodeText(await readPickedFile(asset.uri));
+      const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
+      const content = webPageFileToText(text);
       if (!content.trim()) throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
+
+      if (isGuess && isUnusual(content, unreadable)) {
+        const isRight = await confirm(
+          "Can you read this?",
+          `The file has this text:\n\n${unusualPart(content, unreadable)}\n\nIf these are the wrong letters, cancel, save the file as UTF-8 and import it again.`,
+        );
+        if (!isRight) return;
+      }
 
       const id = await addImported(
         userDb,
@@ -182,14 +193,24 @@ export default function LibraryScreen() {
     if (!userDb) return;
     const ok = await confirm("Delete book", "Are you sure?");
     if (!ok) return;
-    await deleteBook(userDb, bookId);
+    const since = Date.now();
+    try {
+      await deleteBook(userDb, bookId);
+    } catch (err) {
+      return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err, since);
+    }
     setBooks((prev) => prev.filter((b) => b.id !== bookId));
     triggerSync();
   }
 
   async function handleSave(bookId: string) {
     if (!userDb) return;
-    await setBookSaved(userDb, bookId, 1);
+    const since = Date.now();
+    try {
+      await setBookSaved(userDb, bookId, 1);
+    } catch (err) {
+      return tellNotSaved("Book not saved", "Nothing was changed. Please try again.", err, since);
+    }
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 1 } : b)));
     triggerSync();
   }

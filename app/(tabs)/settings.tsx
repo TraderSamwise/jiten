@@ -11,7 +11,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { FailedDownloadsNote } from "@/components/FailedDownloadsNote";
+import { MissingFilesNote } from "@/components/MissingFilesNote";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
 import { PitchAccent } from "@/components/PitchAccent";
 import { useFeature } from "@/stores/flags";
@@ -41,6 +41,7 @@ import { useUserDb } from "@/db/user-provider";
 import {
   attemptBackup,
   describeFailedImport,
+  describeUnread,
   importBackup,
   type ImportResult,
 } from "@/lib/data-backup";
@@ -76,7 +77,9 @@ function AccountCard({ isImporting, isExporting, onDelete }: AccountCardProps) {
       <Card className="mb-4">
         <CardTitle className="text-base">Account</CardTitle>
         <Separator className="my-2" />
-        <Text className="text-sm text-muted-foreground mb-3">Sign in to sync across devices</Text>
+        <Text className="text-sm text-muted-foreground mb-3">
+          Sign in to sync your devices and to use AI features.
+        </Text>
         <View className="flex-row gap-2">
           <Button
             variant="default"
@@ -272,6 +275,7 @@ export default function SettingsScreen() {
     },
   ];
 
+  const [showsData, setShowsData] = useState(false);
   const downloadedDataDebugLines = formatDownloadedDataDebugLines({
     isDownloaded,
     dictLoaded: !!dictDb,
@@ -467,8 +471,8 @@ export default function SettingsScreen() {
                   await saveBackupFile(backup);
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
-                  if (backup.failed.length > 0) {
-                    alert("Partial export", `Could not read: ${backup.failed.join(", ")}`);
+                  if (backup.unread.length > 0) {
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");
@@ -619,18 +623,31 @@ export default function SettingsScreen() {
           <View className="mb-4">
             <SmallDictionaryNote />
           </View>
-          <FailedDownloadsNote />
-          <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
-          {downloadedDataDebugLines.map((line, index) => (
-            <Text
-              key={line}
-              className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
-            >
-              {line}
-            </Text>
-          ))}
+          <MissingFilesNote />
         </View>
-        <Text className="text-[10px] font-medium text-muted-foreground">{getVersionString()}</Text>
+        {/* What support may ask for, out of the way of everybody else. */}
+        <Pressable
+          onPress={() => setShowsData((shown) => !shown)}
+          aria-expanded={showsData}
+          className="min-h-11 justify-center px-4"
+        >
+          <Text className="text-xs font-medium text-muted-foreground">
+            Version {getVersionString()}
+          </Text>
+        </Pressable>
+        {showsData && (
+          <View className="items-center">
+            <Text className="text-[10px] font-semibold text-muted-foreground">Downloaded Data</Text>
+            {downloadedDataDebugLines.map((line, index) => (
+              <Text
+                key={line}
+                className={`text-[10px] text-muted-foreground${index === 0 ? " mt-1" : ""}${line.startsWith("Jobs:") ? " text-center" : ""}`}
+              >
+                {line}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
     </ScrollView>
   );

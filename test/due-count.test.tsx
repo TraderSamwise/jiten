@@ -148,7 +148,19 @@ describe("the Study button of a list in the simple mode", () => {
     expect(label()).toBe("Study (3 new)");
     closePage();
     await openPage(<DueCardsSection listId="l" flashcardMode="simple_srs" showHeader={false} />);
-    expect(document.body.textContent).toMatch(/^Today3Tomorrow/);
+    expect(document.body.textContent).toMatch(/^TodayTomorrow.*New in a session3$/);
+  });
+
+  it("has no limit for flagged words, as their session has none", async () => {
+    await db.runAsync(
+      `INSERT INTO lists (id, name, flashcard_mode, new_per_session, created_at, updated_at)
+       VALUES ('_marked_1', 'Marked', 'simple_srs', 3, '', '')`,
+    );
+    await db.runAsync("UPDATE list_entries SET list_id = '_marked_1'");
+    await openPage(
+      <DueCardsSection listId="_marked_1" flashcardMode="simple_srs" showHeader={false} />,
+    );
+    expect(document.body.textContent).toMatch(/New in a session4$/);
   });
 });
 
@@ -192,6 +204,18 @@ describe("the Lists page", () => {
     expect(shown()).toBe(null);
     await comeBackAt("2026-05-15T03:00:00");
     expect(shown()).toEqual(["1 due"]);
+  });
+
+  it("counts again once an answer is saved that was under way as the page came into view", async () => {
+    await makeList("srs", null, [{ state: 2 }, { state: 2 }]);
+    await useListsStore.getState().load(db);
+    await openPage(<ListsScreen />);
+    await screen.findByText("2 due");
+    // As the session does that was left meanwhile.
+    await db.runAsync("UPDATE srs_cards SET due = '2026-06-01T00:00:00.000Z' WHERE id = 'c1'");
+    await act(() => useListsStore.getState().loadProgress(db));
+    await settle();
+    expect(screen.queryByText("1 due")).not.toBeNull();
   });
 
   it("says that it could not count, and shows the lists all the same", async () => {

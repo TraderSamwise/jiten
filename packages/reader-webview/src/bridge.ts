@@ -125,7 +125,7 @@ export function setupMessageListener(): void {
           return;
         }
         moveTextPositions(prependBackSlice(msg.html, msg.charCount) - msg.charCount);
-        state.pieceStarts.unshift(...msg.pieceStarts);
+        state.pieceStarts.unshift(state.sliceCharOffset);
         resetBookmarkHighlightState();
       } else if (msg.type === "reloadContent") {
         const held = holdPlace();

@@ -1,9 +1,17 @@
 import { isNativeModuleAvailable } from "@/lib/native-guard";
 
 interface Sound {
-  player: { play: () => void; remove: () => void; release: () => void };
+  player: {
+    play: () => void;
+    remove: () => void;
+    release: () => void;
+    currentStatus: { isLoaded: boolean };
+  };
   uri: string;
 }
+
+/** A file on the phone is there much sooner. */
+const LOAD_LIMIT_MS = 2000;
 
 let current: Sound | null = null;
 let files = 0;
@@ -33,9 +41,15 @@ export async function playSound(audio: ArrayBuffer, isWanted: () => boolean): Pr
       player.release();
       removeFile(played);
     }
-    current = { player: createAudioPlayer(uri), uri };
-    current.player.play();
-    return true;
+    const sound: Sound = { player: createAudioPlayer(uri), uri };
+    current = sound;
+    sound.player.play();
+    // The player has no word for a file that it cannot read: it just never loads.
+    for (let waited = 0; waited < LOAD_LIMIT_MS; waited += 50) {
+      if (current !== sound || sound.player.currentStatus.isLoaded) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return current !== sound;
   } catch (err) {
     if (current?.uri !== uri) removeFile(uri);
     throw err;

@@ -235,6 +235,9 @@ vi.mock("@/db/search", () => ({
     await h.lookup;
     return ids.filter((id) => id !== db.missing).map((id) => ({ id }));
   },
+  hasAllEntries: async () => true,
+  countMissing: async (db: { missing: number }, rows: { entry_id: number }[]) =>
+    rows.filter((row) => row.entry_id === db.missing).length,
   // Finds every word of the list but the last, unless a test says which.
   searchListEntries: async (_db: unknown, _query: string, ids: Set<number>) => {
     const found = h.found ?? [...ids].slice(0, -1);
@@ -615,6 +618,17 @@ describe("the list page", () => {
     watch.disconnect();
     expect(words()).toEqual(range(1, 150));
     expect([...seen].filter((count) => count < 149)).toEqual([]);
+  });
+
+  it("counts the words that are not shown anew if a sync brings others", async () => {
+    h.dictDb = { missing: 3 };
+    const page = await open(5, 4);
+    await screen.findByText(/^1 word of this list is not in the dictionary/);
+    await h.userDb.runAsync("UPDATE list_entries SET entry_id = 9 WHERE entry_id = 3");
+    h.lastSyncAt = later();
+    page.rerender(<ListDetailScreen />);
+    await waitFor(() => expect(words()).toHaveLength(5));
+    expect(screen.queryByText(/not in the dictionary/)).toBeNull();
   });
 
   it("keeps the rows that were loading as the full dictionary came", async () => {

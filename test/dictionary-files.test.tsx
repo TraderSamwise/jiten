@@ -89,6 +89,7 @@ vi.mock("@/lib/auth", () => ({
   useAuth: () => ({}),
   useUser: () => ({}),
   useAccountDeletion: () => undefined,
+  useIsSignedOut: () => false,
 }));
 vi.mock("@/lib/version", () => ({ getVersionString: () => "", getVersionCode: () => "" }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => ({}) }));
@@ -146,6 +147,7 @@ import {
   hasInstalledCourseDb,
   removeCourseDb,
   setCourseVersion,
+  sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
 import { isFirstDownloadRunning } from "@/db/first-download";
@@ -1836,6 +1838,23 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(screen.queryByText(/Could not be loaded/)).toBeNull();
   });
 
+  it("says in Settings which files wait for Wi-Fi, and not of newer ones beside those in use", async () => {
+    const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+    await AsyncStorage.removeItem("audio-db-version");
+    manifest.strokes = 2;
+    device.onWifi = false;
+    start(<SettingsScreen />);
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await screen.findByText("Downloaded once you are on Wi-Fi: Audio.");
+    expect(jobs().strokes).toBe("deferred");
+    expect(screen.queryByText("Try again")).toBeNull();
+    device.onWifi = true;
+    await comeBack();
+    await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+    expect(screen.queryByText(/once you are on Wi-Fi/)).toBeNull();
+  });
+
   it("says nothing of it in Settings while an installed file is in use", async () => {
     const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
     manifest.strokes = 2;
@@ -2587,6 +2606,23 @@ describe("in a browser", () => {
       fs.mkdirSync(path.join(device.root, "SQLite"));
       fs.writeFileSync(path.join(device.root, "SQLite", FILES.audio), databaseBytes("old audio"));
       expect(await sizeOfUpdate({ ...update, audioPacks: packs })).toBe("300 MB");
+    });
+
+    it("tells the first start how much follows, with the recordings where they come as a file", () => {
+      const MB = 1024 * 1024;
+      const whole = { version: 99, url: "full", sizeBytes: 100 * MB, miniSizeBytes: 30 * MB };
+      const update = {
+        ...{ ...whole, miniUrl: "small", audioUrl: "audio", audioSizeBytes: 200 * MB },
+        strokes: { version: 1, url: "", sizeBytes: 20 * MB },
+        extended: { version: 1, url: "", sizeBytes: 7 * MB },
+      };
+      expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("127 MB");
+      expect(sizeOfRest(update)).toBe("327 MB");
+      Platform.OS = "ios";
+      expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("327 MB");
+      // Without a small one the first start takes the full one itself.
+      expect(sizeOfRest({ ...update, miniUrl: undefined })).toBe("227 MB");
+      expect(sizeOfRest(whole)).toBeNull();
     });
 
     it("is of no account to a phone, which takes the whole file", async () => {

@@ -166,7 +166,7 @@ class Learner {
     const word = shown();
     if (word == null) {
       const next = this.pick([
-        ["Review Now", "Start Over"].find((label) => has(label)) ?? "Continue Studying",
+        ["Review Now", "Start Over", "Continue Studying"].find((label) => has(label)) ?? "wait",
         "wait",
         "leave",
       ]);
