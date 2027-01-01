@@ -483,6 +483,8 @@ A Syosetu chapter is known only by its number, which moves on when the author in
 - `importArticle()` opens the copy already here if the address and text are the same. It stores the whole address of the picture, which a page can give without the site
 - Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books. Only saved ones sync
 - The library has its Books/Articles switch on iOS, where articles are shared, and on any other platform once a sync has brought one
+- The address of an article is kept, and opened with "Open", only if it is `http` or `https` (`webAddress()` in `lib/web-address.ts`). The same goes for its picture
+- On iOS, which has the share extension, an article is stored at once. On the website and on Android `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
 - `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text. Of 58 other pages it asked about one, a dictionary's page saying that it has no such entry; but only 12 of the 58 were that short, so how often it asks about a short article is not known. Three of the 4 missed pages do say what they are in `<title>`: two of them share another title (`og:title`), and one is in French. Those two, and the password field that all 4 have, are visible only to the script in the page, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
 - expo-router keeps `import-article` open and only changes its parameters if another article is shared meanwhile, so the screen starts afresh for each link. One that still waits for an answer or a write finishes without navigating
 
@@ -590,7 +592,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
 
-**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry.
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -723,7 +725,9 @@ The JLPT, school grade and RTK lists are made on the device from its dictionary,
 
 The lists of one kind are written in one transaction with their flag, so a failure or a page closed halfway leaves what was there. It takes few statements, and the dictionary is asked for all lists of a kind at once: on web each statement goes to the worker and back several times, and on a first visit, with the page busy with its downloads, 400 of them one after another took 8 to 13 s. The small dictionary has all it needs, so it does not wait for the full one.
 
-Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and a study session goes by the ids of these rows, which a remake changes. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
+Pages that ask at the same time take turns, and the later ones find the lists made. That is looked up once per start, in about 25 ms, and kept in `stores/built-in-lists.ts`. Whatever clears the seeding flags calls `forgetBuiltInLists()`, and the Lists page or the next page of a list makes them anew. A page of a list that is open already does so only if the lists themselves were deleted: a refresh from the cloud leaves their words, and the page would give way to "Preparing" meanwhile, with the study session in it. A failure is shown with a way to try again. A single list with `deleted_at` stays deleted.
+
+**The words of a list keep their order.** The place in a list is a number of words, and a new dictionary can have them in another order. So where a list is made that has words already, as after a refresh from the cloud, they stay as they are, with their ids, and only the missing ones are added, at the end. A restored backup that brings the place brings its order with it (`takeOrderOfFile()`), and words that the file lacks come last. If the place here is the newer one, the order here stays too, and what only the file has goes to the end. New cards are asked in the order in which they were made, and a session makes those that a list lacks. So a restore brings no cards without progress for these lists, and drops those made here where it takes the order of the file. Lessons of the course are left out of that, as a session does not complete them. A lesson of the course that was not begun here is filled anew, as the Learn page can have put some of its kanji in it before. Without this, somebody who had studied 100 words of a list met 90 of them again after a refresh with the words in the opposite order, and 90 others were passed over (`lib/list-order.test.ts`). A list that was deleted with all others, and one on another device, goes by the dictionary: the place does not sync.
 
 **What the user studies in a JLPT list stays in it.** The levels of words and kanji change with the dictionary, so a device can make a list without a word that has its card there, from another device or from before. `addStudiedWords()` (`lib/studied-words.ts`) adds such words at the end of the ten JLPT lists. Reviews go by the cards and would ask the word all the same, but the page of the list, the games and the numbers go by its words.
 
@@ -914,7 +918,7 @@ The journal in memory left databases that are damaged for good. `repairOnce()` (
 
 `vercel.json` sets them, and `test/website-headers.test.ts` holds them to what the app needs. The local servers do not read that file.
 
-- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use.
+- Every answer: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a `Permissions-Policy` that leaves the app the microphone and turns off what it does not use. The referrer is the origin alone, also for our own server, since the address of a page can have [the words of a search](#how-its-solved).
 - Everything but `/api/*` and `/proxy/*`: a content policy, as `Content-Security-Policy-Report-Only`. The browser writes what the policy would refuse to its console, and refuses nothing. The app reports it too, see [Error reports](#error-reports). The proxy sends a policy of its own (`server/routes/proxy.ts`).
 
 What the content policy allows, and for what:
@@ -976,7 +980,7 @@ The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA`
 
 ## Cloud Sync
 
-The app syncs user data (lists, flashcards, books, summaries of practice sessions, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
+The app syncs user data (lists, flashcards, books, corrected readings, summaries of practice sessions, mixed-up words, course progress, kanji notes) across devices using Clerk for authentication and Turso (hosted SQLite) for remote storage. The system is offline-first — everything works locally, and sync happens in the background when connectivity is available.
 
 ### Architecture overview
 
@@ -993,7 +997,7 @@ The local SQLite database is the source of truth. The remote Turso database is a
 
 ### Authentication (`lib/auth.tsx`)
 
-Uses Clerk (`@clerk/clerk-expo`) for email + password auth with optional email verification / MFA. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
+Uses Clerk (`@clerk/clerk-expo`) for email + password auth. The sign-up always asks for a code sent by email, and a sign-in does if Clerk wants one, as on a new device. If `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` is not set, the app runs in local-only mode with `userId: "local"` — no sign-in screens, no sync.
 
 Auth screens live at `app/sign-in.tsx` and `app/sign-up.tsx`. The root layout (`app/_layout.tsx`) gates tab access behind auth state. It sends signed-in users on to the dictionary from beside the pages (`LeaveAuthScreen`), so only once the dictionary is open: a redirect before there are pages has expo-router mount the whole app anew, and every database is loaded twice. So the auth pages are rendered first. Without a Clerk key their hooks would throw, and `withClerk()` from `@/lib/auth` leaves the pages empty then.
 
@@ -1037,28 +1041,30 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for 7 days, and the database it is for. As a rule that is one request to the host.
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is one request to the host.
 - **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
 - **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
 - **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The app has emptied it before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
 - **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 500 or 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The token waits 0.3 seconds at most to read that, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
 - **What remains.** An empty database, if the account is deleted while its database is made and the look-up after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. On paid plans the host can restore a deleted database for up to five days.
 
 `server/user-database.test.ts` plays the host and Clerk.
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                      |
-| ---------------------- | ------------------------------------------------------------ |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`) |
-| `TURSO_ORG`            | Turso organization slug                                      |
-| `TURSO_GROUP`          | Database group name (cluster)                                |
-| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                  |
+| Variable               | Purpose                                                                                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                    |
+| `TURSO_ORG`            | Turso organization slug                                                                                                                                                                                                                                         |
+| `TURSO_GROUP`          | Database group name (cluster)                                                                                                                                                                                                                                   |
+| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                    |
+| `CLERK_JWT_KEY`        | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then |
+| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                     |
 
 ### Turso client (`db/turso-client.ts`)
 
-`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. The token lasts 7 days. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
+`createTursoClient({ jwt, url }, renew)` builds a `@libsql/client/web` client for the database that the server named. The app works out no name of its own. `getCloudAccess()` (`lib/turso-token.ts`) keeps the server's answer on the device for each account, the token and the database together, and takes anything else stored there for nothing. Clerk gives the session token of whoever is signed in at that moment, so its `sub` has to be the account that the access is for, before the request and once more before the answer is stored. `getToken()` of `useAuth()` gives no token of another account either, and `accountDeletion()` does not go on with one. The token lasts a day. If the server answers 401, because the token has expired, was revoked or is another account's, or any other 4xx once the date in the token has passed by the device's clock, the client asks for a new one, for up to 10 seconds, and sends the same request again. So a sync, a hard sync or the deletion of an account goes on where it was, and a device that was offline for months syncs at once. If there is none, the sync fails with the reason, and the client asks again after a minute at the earliest. Without a connection to ask, it fails as any sync without one does, and the next one asks again. A new token that is refused too is replaced once more, as the one on the device can also be an old one, and then not for a minute. A token that the device has no room to store is used all the same. Each request has two minutes, see [Requests that are not answered](#requests-that-are-not-answered). `isSyncEnabled()` returns false if env vars are missing or in dev mode without `EXPO_PUBLIC_DEV_SYNC=1`.
 
 `test/account-switch.test.tsx` has the token expire at each stage of a sync, on both platforms.
 
@@ -1246,7 +1252,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Dates.** Within a minute of a sync that left this device with all the cloud had, a written row is dated now, because devices on a build before the compare only pull rows newer than their last sync. Otherwise the cloud may hold newer work, so the row keeps its date and the newest version wins the next sync; a deleted row that comes back is still dated now if its deletion had been uploaded, and just after the deletion if not. Either way that sync compares everything. Work uploaded in that minute, or not uploaded yet, can still lose to a row dated now; so can, after an offline restore, a change made on a device that had not heard of the deletion. A row not dated now may not reach devices on such a build that have already synced past its date.
 - **Deletions elsewhere.** A deletion this install has not heard of wins the next sync; restoring again afterwards brings the row back. A deleted row carries the content of the device that deleted it, and comes back with that.
 - **Seeded defaults.** A default list or book nobody has touched (`updated_at` is `created_at` or `UNTOUCHED_DATE`) counts as older than anything, on either side. In a backup so does a card dated `UNTOUCHED_DATE` that has no progress.
-- **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays as it is, one that is missing is added under a new id, as a sync may have brought the file's id under the list's old one, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
+- **Built-in lists.** Each device makes them for itself and gives their words ids of its own, so a word is told by what it is (`list_id`, `entry_id`, `kanji_literal`). One that is here stays, in the order of the file if the place comes from there, one that is missing is added under a new id, as a sync may have brought the file's id under the list's old one, and one that was deleted here comes back if it is live in the file. Files with the random list ids from before March 2026, which the recovery screen can still write, are read as if they had the fixed ones; a list with a built-in name that was not made along with others is the user's own.
 - **Built-in lists deleted in the file** stay on a device that has them. The app deletes them only all together (Delete Data), and makes them anew on the next visit to Lists or to one of them. A deletion from a file would not be followed by that, as the seeding flags here are set, so they would be gone for good.
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
 - **Cleared practice history** comes back on every device, as far as the file has it. See [Cleared practice history](#cleared-practice-history).
@@ -1540,7 +1546,7 @@ Available in Settings > Data when signed in. `resetLocalUserData()` wipes the lo
 - **All or nothing.** The rows go in one transaction with the sync cursors (`sync_meta`, but for the owner, the note that nothing of an earlier build is unsent, a clearing of the practice history that was not sent yet, and `sent_until`, see below). Cursors that outlive the rows would keep the next sync from fetching them, so an app closed halfway would have lost them.
 - **Never during a sync.** Both run in `withoutSync()`. A sync still running would write its cursors after the wipe. What the app saves during the wipe waits for its end (`userDb.alone()`), or it would be wiped too, or undone with a wipe that failed.
 - **History the cloud has no copy of stays:** `review_logs`, `practice_events`, `confusion_events`, `game_scores` and the device-only tables. Foreign keys are off for the wipe, or deleting the cards would delete their reviews. Until the cards are back, and for good if the cloud never had them, those reviews belong to no card: queries join `srs_cards`, and a restore leaves out those whose card is not there yet. The first sign-in's "Use Cloud Data" clears the history and the device-only tables too (`wipeAccountData()`), as nobody knows whose they are.
-- **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next page that [needs them](#built-in-lists) replaces the words of the default lists and creates what is missing, which mends a damaged one.
+- **Default lists** never sync, so their rows stay, with their settings and the user's study position, but for one marked deleted. The seeding flags in `app_flags` are cleared. So the next page that [needs them](#built-in-lists) adds what is missing, at the end, which mends a damaged one.
 - **The interval repair** (`db/simple-repair.ts`) stays done: its flag is kept, and so are the cards it lifted that nobody has reviewed since. The cloud has those as they were before. A newer review from there still replaces them. A lifted card with a change that was never sent goes, or it could outlive its list: the wipe notes in `sent_until` when the last push was, and keeps only cards from before. A restore clears that note.
 - **Then the download.** If the sync that follows fails, the user is told, and it is tried again at the next tick.
 
@@ -1624,10 +1630,13 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 | Counter      | Table             | Limit                                                | Scope            |
 | ------------ | ----------------- | ---------------------------------------------------- | ---------------- |
 | Short window | `request_counts`  | 40 units a minute                                    | one Clerk user   |
-| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 200/day (capped at 10 000) | one Clerk user   |
+| Per user     | `ai_user_usage`   | `AI_DAILY_QUOTA`, default 100/day (capped at 10 000) | one Clerk user   |
 | Service-wide | `ai_global_usage` | `AI_GLOBAL_DAILY_QUOTA`, default 2000/day            | everyone, summed |
 
-A user's day is enough for 100 explained sentences, or 400 to 500 words in the games.
+A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
+each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
 the OpenAI call — so a request whose response turns out to be unusable still costs its units.
@@ -1671,7 +1680,7 @@ shared budget.
 
 | Route              | Limit in 10 minutes                    | Why this many                                                                                              |
 | ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a week, and every 30 seconds for as long as it gets none                                |
+| `/api/turso-token` | 60 for a user                          | A device asks once a day, and every 30 seconds for as long as it gets none                                 |
 | `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
@@ -1829,13 +1838,15 @@ The dev server (`server/dev.ts`) runs the **same Hono app** as production (see `
 
 2. **Dictionary file server** — serves files directly from `assets/` (`dictionary.db`, `dictionary-extended.db`, `dict-manifest.json`, etc.) with CORS headers and Range support. The `.env` file points `EXPO_PUBLIC_DICT_MANIFEST_URL` to `http://localhost:3001/dict-manifest.json`. **Important**: since the dev server serves `assets/` live, corrupting or deleting any DB file there immediately breaks your local dev environment and simulator.
 
-3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app, which passes the path and query on as they are:
+3. **External-API proxy** (`/proxy/*`) — proxies external APIs to avoid CORS issues on web. In production one rewrite in `vercel.json` sends all of `/proxy/*` to the same app:
 
 | Dev URL                              | Proxied to                    |
 | ------------------------------------ | ----------------------------- |
 | `localhost:3001/proxy/aozora/*`      | `https://www.aozora.gr.jp/*`  |
 | `localhost:3001/proxy/syosetu-api/*` | `https://api.syosetu.com/*`   |
 | `localhost:3001/proxy/syosetu/*`     | `https://ncode.syosetu.com/*` |
+
+Each site has a rule for the addresses that the app asks for (`SITES` in `server/routes/proxy.ts`): the list of all books and their pages, the search with its own parameters, and, in development alone, novels and chapters. Any other is asked of nobody and gets a 404, or a 403 for a novel in production, and a redirect is followed only to an address that has such a rule. An address that the app begins to use needs a rule there.
 
 In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `localhost:3001`. In production, it uses relative paths handled by the Vercel rewrite; `server/routes/proxy.test.ts` puts every address the app builds through it.
 
@@ -2259,7 +2270,7 @@ Version 29 adds the column and changes nothing else. There is no migration for a
 - **40 kanji have no common spelling** in a word with a level, 21 of them no word at all, and 𠮟 is outside the range of characters that the step reads. They go by their rank in newspapers, as those 22 did before: N3 up to 1,000, N2 up to 1,500, else N1. That makes 36 of them N1, 弐 and 頰 among them, and 茨, 栃, 曽 and 貞 N2.
 - **Furigana over hard kanji only:** on 11,231 lines of Tatoeba and Bocchan 56 more words get it with N1 on, 213 with N2 and N1, 1,044 with N3 to N1, and none loses it.
 
-**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` makes them anew for everybody: their place in a list is kept as a number of words, and would then stand at another word, and words they study under N5 would be gone from it while the cards stay. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
+**Do not raise the flags in `lib/seed-default-lists.ts` for new levels.** The JLPT lists of a user are made once and do not follow a later change. Raising `VOCAB_FLAG_KEY` or `FLAG_KEY` has every device look through its lists again, which adds words of the new levels at the end and takes none out. A new user, or a new device, gets the lists of its dictionary, [with what is studied in them](#built-in-lists).
 
 #### Word origins
 
