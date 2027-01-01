@@ -180,6 +180,20 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
 }
 
 /**
+ * Where a selection ends at a point: in the gap that the browser names, also behind the last character of
+ * a word with a reading, where a tap would have the word. Over its reading, it is the gap beside that.
+ */
+export function resolveSelectionEndAt(x: number, y: number): { node: Node; offset: number } | null {
+  const ruby = document.elementFromPoint(x, y)?.closest("rt")?.closest("ruby");
+  const word = ruby && rubyBaseText(ruby);
+  const box = word && characterRange({ node: word.node, offset: 0 })?.getBoundingClientRect();
+  const caret = document.caretRangeFromPoint(box ? (box.left + box.right) / 2 : x, y);
+  const node = caret?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return resolveCaretAt(x, y);
+  return { node, offset: caret!.startOffset };
+}
+
+/**
  * Whether a rect sits on the column the reader is showing.
  *
  * Pagination keeps the neighbouring columns laid out and clipped, so a caret

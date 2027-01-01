@@ -9,6 +9,7 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
+import { beginDrag, dragTo, reportDragged } from "./drag";
 import { getSelectedText, placeOfChar, resolveCaretAt, resolveCharacterAt } from "./text";
 import { setupTouchHandlers } from "./touch";
 
@@ -279,4 +280,38 @@ it("cuts no kanji in half in the text around a drag", () => {
   for (const [from, to] of cuts)
     for (const part of Object.values(getSelectedText(from, to)))
       expect(part.isWellFormed(), `${from}`).toBe(true);
+});
+
+describe("a selection that ends at a word with a reading", () => {
+  const select = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const said = vi.fn<(message: string) => void>();
+    vi.stubGlobal("ReactNativeWebView", { postMessage: said });
+    beginDrag(from.x, from.y);
+    dragTo(to.x, to.y);
+    reportDragged(from.x, from.y);
+    return said.mock.calls.map(([raw]) => JSON.parse(raw).text);
+  };
+
+  it("has the word, behind its last character", () => {
+    const at = show(`<p>それで${RUBY}は</p>`);
+    expect(select(at(0, 0.2), at(3, 0.2))).toEqual(["それで"]);
+    expect(select(at(0, 0.2), at(3, 0.8))).toEqual(["それで杏"]);
+    expect(select(at(0, 0.2), at(4, 0.8))).toEqual(["それで杏子"]);
+  });
+
+  it("begins at the character before it as well, over both its halves", () => {
+    const at = show(`<p>それで${RUBY}は</p>`);
+    expect(select(at(2, 0.2), at(4, 0.8))).toEqual(["で杏子"]);
+    expect(select(at(2, 0.8), at(4, 0.8))).toEqual(["杏子"]);
+    expect(select(at(2, 0.8), at(0, 0.2))).toEqual(["それで"]);
+  });
+
+  it("has the word with the point on its reading, as far as that is beside it", () => {
+    const at = show(`<p>それで${RUBY}は</p>`);
+    const reading = state.pageEl!.querySelector("rt")!;
+    const beside = (point: { x: number; y: number }) => ({ x: point.x + 15, y: point.y });
+    document.elementFromPoint = () => reading;
+    expect(select(at(0, 0.2), beside(at(4, 0.8)))).toEqual(["それで杏子"]);
+    expect(select(at(0, 0.2), beside(at(3, 0.8)))).toEqual(["それで杏"]);
+  });
 });

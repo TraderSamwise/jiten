@@ -93,6 +93,7 @@ describe("what the page reports about its slice", () => {
   it("keeps a selection that is being made, as more than one can have is put in front", () => {
     setupMouseHandlers();
     Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    document.elementFromPoint = () => state.pageEl;
     const text = state.pageEl!.querySelector("p")!.firstChild!;
     const drag = (type: string, buttons: number, offset: number, clientY: number) => {
       const range = document.createRange();
