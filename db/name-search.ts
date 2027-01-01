@@ -288,49 +288,55 @@ export async function lookupExactName(extDb: SQLiteDatabase, text: string): Prom
 }
 
 /** A name as its page shows it. */
-export interface NamePage extends NameReading {
-  /** How else its kanji are read, as far as it is known the usual ones first. */
-  readings: NameReading[];
+export interface NamePage {
+  name: NameEntry;
+  /** How else its kanji are read, as far as that is known the usual ones first. */
+  readings: NameEntry[];
+  /** If one reading of these kanji is clearly the usual one, this or another. */
+  usual: NameEntry | null;
   /** How else people with this reading write their names, the most frequent ones first. */
   spellings: NameEntry[];
 }
 
-export interface NameReading extends NameEntry {
-  /** Of the people who write their name so, the part that reads it this way. Null if too few are known. */
-  share: number | null;
-}
-
 const MOST_OTHER_SPELLINGS = 8;
-/** One person of one would be 100%. */
-const LEAST_PEOPLE = 10;
+/** The counts hold some people twice, and lack others (see data/README.md): only these tell enough. */
+const USUAL = { leastCount: 10, timesTheNext: 3 };
 
 /** A name by its id, which is that of JMnedict and stays the same in other versions of the data. */
 export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<NamePage | null> {
-  const people = (await hasNameFreqColumn(extDb)) ? "name_freq" : "NULL";
-  const read = (rest: string, params: (string | number | null)[]) =>
-    extDb.getAllAsync<Omit<NameRow, "place"> & { people: number | null }>(
-      `SELECT id, kanji, kana, name_type, translation, ${people} AS people FROM names ${rest}`,
+  const count = (await hasNameFreqColumn(extDb)) ? "name_freq" : "NULL";
+  const read = (rest: string, params: (string | number)[]) =>
+    extDb.getAllAsync<Omit<NameRow, "place"> & { count: number | null }>(
+      `SELECT id, kanji, kana, name_type, translation, ${count} AS count FROM names ${rest}`,
       params,
     );
   const [own] = await read("WHERE id = ?", [id]);
   if (!own) return null;
-  const sameKanji = own.kanji
-    ? await read("WHERE kanji = ? ORDER BY people IS NULL, people DESC, id", [own.kanji])
-    : [own];
-  const sameKana = await read(
-    `WHERE kana = ? AND kanji IS NOT NULL AND kanji IS NOT ? AND people IS NOT NULL
-     ORDER BY people DESC, id LIMIT ?`,
-    [own.kana, own.kanji, MOST_OTHER_SPELLINGS],
+  // Some rows have several spellings, 高木, 髙木. One that is not the first there is not found.
+  const kanji = own.kanji?.split(", ") ?? [];
+  const sameKanji = await read(
+    `WHERE ${kanji.map(() => "kanji = ? OR (kanji >= ? AND kanji < ?)").join(" OR ") || "0"}
+     ORDER BY count IS NULL, count DESC, id`,
+    kanji.flatMap((text) => [text, `${text}, `, `${text}, ${LAST_CHARACTER}`]),
   );
-  const all = sameKanji.reduce((sum, row) => sum + (row.people ?? 0), 0);
-  const withShare = (row: (typeof sameKanji)[number]): NameReading => ({
-    ...toNameEntry(row),
-    share: row.people !== null && all >= LEAST_PEOPLE ? row.people / all : null,
-  });
+  const sameKana = await read(
+    "WHERE kana = ? AND kanji IS NOT NULL AND count IS NOT NULL ORDER BY count DESC, id LIMIT ?",
+    [own.kana, MOST_OTHER_SPELLINGS + 1],
+  );
+  const [first] = sameKanji;
+  const next = sameKanji.find((row) => row.kana !== first.kana);
+  const isUsual =
+    !!next &&
+    (first.count ?? 0) >= USUAL.leastCount &&
+    first.count! >= USUAL.timesTheNext * (next.count ?? 0);
   return {
-    ...withShare(own),
-    readings: sameKanji.filter((row) => row.id !== id).map(withShare),
-    spellings: sameKana.map(toNameEntry),
+    name: toNameEntry(own),
+    readings: sameKanji.filter((row) => row.kana !== own.kana).map(toNameEntry),
+    usual: isUsual ? toNameEntry(first) : null,
+    spellings: sameKana
+      .filter((row) => row.id !== id)
+      .slice(0, MOST_OTHER_SPELLINGS)
+      .map(toNameEntry),
   };
 }
 

@@ -2569,7 +2569,7 @@ Which counters go with a noun is in the dictionary instead, in `noun_counters` f
 
 #### Names
 
-A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. How many read it so is from `names.name_freq` ([name-frequency.tsv](../data/README.md)): a part of those who write their name with the same kanji, told from ten people on. A name cannot be saved to a list: that would be a new kind of entry in the sync.
+A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. The readings are in the order of `names.name_freq`, and the page says which one is the usual if it has three times as many as the next; more those counts [cannot tell](../data/README.md#what-the-counts-are-not). A name cannot be saved to a list: that would be a new kind of entry in the sync.
 
 #### Building extended data
 

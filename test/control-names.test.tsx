@@ -10,6 +10,7 @@ import {
   openPage,
   pressKey,
   settle,
+  visited,
   tapPercentage,
   type UserDb,
 } from "./real-pages";
@@ -82,6 +83,7 @@ import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { NameDetail } from "@/components/NameDetail";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -150,6 +152,7 @@ describe("every control has a name", () => {
   it.each<[string, React.ReactElement, Record<string, string>, ...string[]]>([
     ["the header of the dictionary", <Header key="" />, {}],
     ["a word", <WordDetail key="" entryId={1} />, {}],
+    ["a name", <NameDetail key="" nameId={1} />, {}],
     ["a kanji", <KanjiDetail key="" literal="猫" />, {}, "Components", "Edit keyword: none"],
     ["the lists", <ListsScreen key="" />, {}, "New List"],
     ["a list", <ListScreen key="" />, { id: "l" }, "List menu"],
@@ -202,6 +205,21 @@ describe("every control has a name", () => {
     await openPage(<DictionaryScreen />);
     await settle(400); // it waits for the typing to end
     expect(nameless()).toEqual([]);
+  });
+
+  it("on a name, which the search opens, and which leads to its kanji and to others", async () => {
+    useSearchStore.setState({ searchMode: "names", query: "たなか" });
+    await openPage(<DictionaryScreen />);
+    await settle(400);
+    visited();
+    fireEvent.click(screen.getAllByText("田中")[0]);
+    expect(visited()).toEqual(["/dictionary/name/1"]);
+    closePage();
+    await openPage(<NameDetail nameId={1} />);
+    for (const name of ["田", /^でんちゅう/, "田仲"])
+      fireEvent.click(screen.getByRole("link", { name }));
+    const kanji = `/dictionary/kanji/${encodeURIComponent("田")}`;
+    expect(visited()).toEqual([kanji, "/dictionary/name/2", "/dictionary/name/3"]);
   });
 
   it("on a word that was looked up in a book", async () => {

@@ -12,14 +12,15 @@ import { useFromExtendedData } from "@/hooks/useFromExtendedData";
 import { useTabRouter } from "@/lib/navigation";
 import { useSidePadding } from "@/lib/use-container-width";
 
-const inPercent = (share: number) => (share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`);
+const HEADING = "text-sm font-medium text-muted-foreground";
 
 export function NameDetail({ nameId }: { nameId: number }) {
   const side = useSidePadding("list");
   const tabRouter = useTabRouter();
-  const { data: name, instead } = useFromExtendedData("name", nameId, getNamePage);
+  const { data, instead } = useFromExtendedData("name", nameId, getNamePage);
   if (instead) return instead;
-  const { kanji, kana, share, readings, spellings } = name;
+  const { name, readings, usual, spellings } = data;
+  const { kanji, kana } = name;
   const type = formatNameType(name.nameType);
 
   return (
@@ -40,9 +41,15 @@ export function NameDetail({ nameId }: { nameId: number }) {
             {name.translation}
           </Text>
         )}
-        {share !== null && readings.length > 0 && (
+        {usual && (
           <Text className="mt-2 text-center text-sm text-muted-foreground">
-            {`Of the people in Wikidata who write their name ${kanji}, ${inPercent(share)} read it so.`}
+            {usual.kana === kana ? (
+              "This is the usual reading."
+            ) : (
+              <>
+                Usually read <Text className="text-sm text-muted-foreground">{usual.kana}</Text>.
+              </>
+            )}
           </Text>
         )}
       </View>
@@ -52,8 +59,8 @@ export function NameDetail({ nameId }: { nameId: number }) {
           <CollapsibleSection
             collapsedHeight={240}
             header={
-              <Text className="text-sm font-medium text-muted-foreground mb-2">
-                Other readings of {kanji}
+              <Text className={`${HEADING} mb-2`}>
+                Other readings of <Text className={HEADING}>{kanji}</Text>
               </Text>
             }
           >
@@ -68,9 +75,6 @@ export function NameDetail({ nameId }: { nameId: number }) {
                 <Text className="flex-1 text-xs text-muted-foreground">
                   {formatNameType(other.nameType)}
                 </Text>
-                {other.share !== null && (
-                  <Text className="text-sm text-muted-foreground">{inPercent(other.share)}</Text>
-                )}
               </Pressable>
             ))}
           </CollapsibleSection>
@@ -79,8 +83,8 @@ export function NameDetail({ nameId }: { nameId: number }) {
 
       {spellings.length > 0 && (
         <Card className="mb-4">
-          <Text className="text-sm font-medium text-muted-foreground mb-2">
-            {kanji ? `${kana} is also written` : `${kana} is written`}
+          <Text className={`${HEADING} mb-2`}>
+            <Text className={HEADING}>{kana}</Text> is also written
           </Text>
           <View className="flex-row flex-wrap gap-2">
             {spellings.map((other) => (

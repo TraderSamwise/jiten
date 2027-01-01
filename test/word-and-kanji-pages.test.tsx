@@ -225,7 +225,12 @@ beforeEach(() => {
       (55, '日菓子', 'ひがし', 'fem', 'Higashi', 2),
       (56, '比嘉氏', 'ひがし', 'surname', 'Higashi', NULL),
       (57, '陽菓子', 'ひがし', 'fem', 'Higashi', 7),
-      (58, NULL, 'マリア', 'fem', 'Maria', NULL);
+      (58, NULL, 'マリア', 'fem', 'Maria', NULL),
+      (61, '高木', 'たかき', 'surname', 'Takaki', 25),
+      (62, '高木, 髙木', 'たかぎ', 'surname', 'Takagi', 278),
+      (63, '高木', 'こうき', 'given', 'Kouki', 1),
+      (64, '高木, 髙木', 'たかぎ', 'place', 'Takagi', NULL),
+      (65, '高木山', 'たかぎやま', 'place', 'Takagiyama', 400);
   `);
   answer = Promise.resolve();
   h.databases = {
@@ -783,20 +788,30 @@ describe("a name's page", () => {
   it("has its kind, its translation, and how else its kanji are read and it is written", async () => {
     await open(<NameDetail nameId={52} />);
     expect(text()).toContain("東ひがしSurnameHigashi");
-    expect(text()).toContain("Of the people in Wikidata who write their name 東, 45% read it so.");
-    expect(text()).toContain(
-      "Other readings of 東あずまSurname55%あきらGiven nameunder 1%あがりName",
-    );
+    expect(text()).toContain("Other readings of 東あずまSurnameあきらGiven nameあがりName");
     expect(text()).toContain("ひがし is also written陽菓子日菓子");
     expect(text()).not.toContain("比嘉氏"); // of which no one is known
+    expect(text()).not.toContain("usual"); // 109 to 90 says nothing
     const toCopy = [...document.querySelectorAll("[data-selectable=true]")];
     expect(toCopy.map((part) => part.textContent)).toEqual(["東", "ひがし", "Higashi"]);
   });
 
-  it("speaks of no part of the people where only a few are known", async () => {
-    await open(<NameDetail nameId={55} />);
-    expect(text()).toContain("日菓子ひがし");
-    expect(text()).not.toMatch(/%|Other readings/);
+  it("knows a reading that the data has for several spellings at once", async () => {
+    const view = await open(<NameDetail nameId={61} />);
+    expect(text()).toContain("高木たかきSurnameTakakiUsually read たかぎ.");
+    expect(text()).toContain("Other readings of 高木たかぎSurnameこうきGiven nameたかぎPlace");
+    expect(text()).not.toContain("たかぎやま");
+    view.rerender(<NameDetail nameId={62} />);
+    await settle();
+    expect(text()).toContain("This is the usual reading.");
+    expect(text()).toContain("Other readings of 高木, 髙木たかきSurnameこうきGiven name");
+  });
+
+  it("calls no reading the usual one where only a few people are known", async () => {
+    extended.exec("INSERT INTO names (id, kanji, kana) VALUES (59, '陽菓子', 'ようかし')");
+    await open(<NameDetail nameId={57} />);
+    expect(text()).toContain("Other readings of 陽菓子ようかし");
+    expect(text()).not.toContain("usual");
   });
 
   it("has no more than the name for one in kana", async () => {
@@ -808,7 +823,7 @@ describe("a name's page", () => {
     extended.exec("ALTER TABLE names DROP COLUMN name_freq");
     const view = await open(<NameDetail nameId={52} />);
     expect(text()).toContain("Other readings of 東あがりNameあずまSurnameあきらGiven name");
-    expect(text()).not.toMatch(/%|also written/);
+    expect(text()).not.toMatch(/usual|also written/);
     view.rerender(<NameDetail nameId={9} />);
     await settle();
     expect(text()).toBe("This name is not in the dictionary.");
