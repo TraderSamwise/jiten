@@ -1,5 +1,5 @@
 import React from "react";
-import { TextInput, type TextInputProps } from "react-native";
+import { Platform, TextInput, type TextInputProps } from "react-native";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,8 @@ function Field({ label, className, ...props }: FieldProps) {
       )}
       placeholder={label}
       accessibilityLabel={label}
+      // On a phone the keyboard goes. In a browser only the focus would be lost.
+      blurOnSubmit={Platform.OS !== "web"}
       {...props}
     />
   );
@@ -27,8 +29,9 @@ export function EmailField(props: TextInputProps) {
     <Field
       label="Email"
       autoCapitalize="none"
+      autoCorrect={false}
       keyboardType="email-address"
-      textContentType="emailAddress"
+      autoComplete="email"
       {...props}
     />
   );
@@ -38,15 +41,27 @@ export function PasswordField({ label = "Password", ...props }: Partial<FieldPro
   return <Field label={label} secureTextEntry returnKeyType="go" {...props} />;
 }
 
+/** Comes up in place of another step, whose focus it takes over. */
 export function CodeField(props: TextInputProps) {
   return (
     <Field
       label="Verification code"
       className="text-center text-lg tracking-widest"
       keyboardType="number-pad"
+      autoComplete="one-time-code"
+      autoFocus
       returnKeyType="go"
       {...props}
     />
+  );
+}
+
+/** `sent` counts the codes: another one is told like the first. */
+export function CodeSent({ sent, children }: { sent: number; children: string }) {
+  return (
+    <AnnouncedText key={sent} className="text-muted-foreground text-center mb-4">
+      {children}
+    </AnnouncedText>
   );
 }
 

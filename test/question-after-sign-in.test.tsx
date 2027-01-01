@@ -110,6 +110,7 @@ vi.mock("react-native", () => {
     View: Box,
     ScrollView: Box,
     KeyboardAvoidingView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     Pressable: Box,
     ActivityIndicator: nothing,
     TextInput: ({ accessibilityLabel, onChangeText }: any) => (
@@ -338,7 +339,10 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await enter();
     await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
     clearInterval(watch);
-    expect([...seen].filter((title) => title && title !== "Jiten")).toEqual([]);
+    // Only the titles of the pages themselves.
+    expect([...seen].filter((title) => title && !/^(Jiten|Create Account)$/.test(title))).toEqual(
+      [],
+    );
     expect(h.asked).toEqual([]);
   });
 
