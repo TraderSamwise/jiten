@@ -3997,6 +3997,22 @@ random kanji of the texts 212 change, nearly all of them names of people, and a 
 
 **Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
+### 戦い|で is no そよいで, and 雪|がない no すすがない
+
+2027-01-01, JTN-294. A noun that everybody knows had the reading of a verb that hardly anybody writes, where a particle makes it look like a form of it: 戦ぐ そよぐ, 雪ぐ すすぐ, 愛でる めでる, 侍る はべる, 扱く こく, 料る りょうる, 恋う, 空く すく.
+
+**Found by trying all of them**: the 930 common nouns that share their kanji with a verb or an adjective, each before 55 particles and endings. 2,625 of these 51,150 pairs had another reading than the noun alone. Most are right,
+急|がない and 帰|って, and what was left was looked up in Tatoeba and the books.
+
+- **Always the noun** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
+  Not in 愛でる and 愛でながら, nor in 草が戦いでいる, 風に戦いで and 枕もとに侍って.
+- **曲, 点 and 骨折 before って only behind この, その, の or an adjective**, この曲って. In 29 places of the books 曲って is まがって.
+
+Of 192 lines of the texts with one of these 89 places change on the page, all to the noun, and a tap with them. Of 150 sentences that a reader wrote who had not seen the code 130
+were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
+
+**Still so:** 例がない is ためしがない, as the dictionary has that as one word, and 氷って, 番って and 足って are verbs also where somebody asks what the noun is.
+
 ### A person without a count is proved by the text, 関羽 and 曹操
 
 2026-12-31, JTN-251. A tap on 関羽 had 関 and 羽, as `name_freq` counts people of today and nobody was seen with the name. Nothing in the data alone tells such a name from two words side by side: of 1,621 places
