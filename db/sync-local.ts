@@ -21,6 +21,8 @@ export const LETTER_SIZE_KEY = "letter_size:";
 export const SIZES_NOTED_KEY = "letter_sizes_noted";
 /** `sync_meta` key for the place and the settings of each of those versions. */
 export const VERSIONS_KEPT = "built_in_versions:";
+/** `sync_meta` key for the settings of a list that this device had at the last sync (JSON). */
+export const SETTINGS_HAD_KEY = "built_in_settings_had";
 export const LAST_PULLED_AT_KEY = "last_pulled_at";
 export const LAST_PUSHED_AT_KEY = "last_pushed_at";
 export const LAST_SEEN_PUSH_VERSION_KEY = "last_seen_push_version";

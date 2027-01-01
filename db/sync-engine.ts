@@ -2,7 +2,12 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
-import { mergeBuiltInLists, noteSentLists, takeListsOfCloud } from "./built-in-lists";
+import {
+  dropRowsOfOthers,
+  mergeBuiltInLists,
+  noteSentLists,
+  takeListsOfCloud,
+} from "./built-in-lists";
 import { booksSince, HAS_NEW_SIZE, noteSentSizes, settleLetterSizes } from "./letter-sizes";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
@@ -308,6 +313,8 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
 
   const write = async (tx: WrappedUserDb, part: Row[]) => {
+    // There may have been no room for it before, and later these would go too.
+    if (name === "built_in_lists") await dropRowsOfOthers(tx);
     const written: Row[] = [];
     const twoIds: Row[] = [];
     for (const row of part) {

@@ -22,6 +22,7 @@ import {
   placeholdersFor,
   ROWS_OF,
   setSyncMeta,
+  SETTINGS_HAD_KEY,
   shifted,
   VERSIONS_KEPT,
   writeForSure,
@@ -45,7 +46,6 @@ const CHOICES = [
   ...TOGETHER,
   ...SETTINGS.filter((column) => !TOGETHER.flat().includes(column)).map((column) => [column]),
 ];
-const SETTINGS_JSON = `json_object(${SETTINGS.map((column) => `'${column}', ${column}`).join(", ")})`;
 
 /** SQL for a built-in list that the user has changed. Until then its date is when it was made. */
 export const IS_CHANGED_BUILT_IN = `is_default = 1 AND id LIKE 'default-%' AND deleted_at IS NULL
@@ -108,13 +108,35 @@ function mergeSettings(
 }
 const wordsOf = ({ words }: { words: string | null }) => JSON.parse(words ?? "[]") as Word[];
 
-const updateList = (db: WrappedUserDb, id: string, values: Values) =>
-  db.runAsync(
-    `UPDATE lists SET ${Object.keys(values)
-      .map((column) => `${column} = ?`)
-      .join(", ")} WHERE id = ?`,
-    [...Object.values(values), id],
+/** Those of a list that this device has no column for, which it may have had no room to add. */
+async function readLacking(db: WrappedUserDb): Promise<Set<string>> {
+  const columns = await db.getAllAsync<{ name: string }>("PRAGMA table_info(lists)");
+  return new Set(SETTINGS.filter((column) => !columns.some(({ name }) => name === column)));
+}
+
+async function updateList(db: WrappedUserDb, id: string, values: Values): Promise<void> {
+  const lacking = await readLacking(db);
+  const columns = Object.keys(values).filter((column) => !lacking.has(column));
+  await db.runAsync(
+    `UPDATE lists SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`,
+    [...columns.map((column) => values[column]), id],
   );
+}
+
+/** What a row of a list would say now. */
+async function readOwn(
+  db: WrappedUserDb,
+  id: string,
+): Promise<{ settings: string; words: string }> {
+  const lacking = await readLacking(db);
+  const settings = SETTINGS.filter((column) => !lacking.has(column));
+  const row = await db.getFirstAsync<{ settings: string; words: string }>(
+    `SELECT json_object(${settings.map((column) => `'${column}', ${column}`).join(", ")}) AS settings,
+       ${WORDS} AS words FROM lists WHERE id = ?`,
+    [id],
+  );
+  return row!;
+}
 
 async function readKnown(db: WrappedUserDb): Promise<Map<string, string[]>> {
   const rows = await db.getAllAsync<{ key: string; value: string }>(
@@ -177,7 +199,7 @@ async function areOfOwner(db: WrappedUserDb): Promise<boolean> {
  * `sync()` refuses data without an owner, so a sync comes here once for each owner. Without one,
  * as where the lists are made or deleted before the first sign-in, there is nothing to keep.
  */
-async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
+export async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
   if (await areOfOwner(tx)) return;
   const rows = await tx.runAsync("DELETE FROM built_in_lists");
   const known = await tx.runAsync(`DELETE FROM sync_meta WHERE key LIKE '${KNOWN_VERSIONS}%'`);
@@ -192,17 +214,24 @@ async function dropRowsOfOthers(tx: WrappedUserDb): Promise<void> {
   );
 }
 
-/** Writes a list as it is here for the next push, the place and its words at once. */
-const noteList = (db: WrappedUserDb, id: string) =>
-  db.runAsync(
+/**
+ * Writes a list as it is here for the next push, the place and its words at once. Settings that
+ * this device does not have stay as they were in `before`.
+ */
+async function noteList(
+  db: WrappedUserDb,
+  id: string,
+  before: (CloudList | null | undefined)[] = [],
+): Promise<void> {
+  const all = [...before, await readOwn(db, id)].map((row) => JSON.parse(row?.settings ?? "{}"));
+  await db.runAsync(
     `INSERT INTO built_in_lists (id, place, words, settings, updated_at)
-     SELECT id, study_position, ${WORDS},
-       ${SETTINGS_JSON}, updated_at
-     FROM lists WHERE id = ?
+     SELECT id, study_position, ${WORDS}, ?, updated_at FROM lists WHERE id = ?
      ON CONFLICT(id) DO UPDATE SET place = excluded.place, words = excluded.words,
        settings = excluded.settings, updated_at = excluded.updated_at, deleted_at = NULL`,
-    [id],
+    [JSON.stringify(Object.assign({}, ...all)), id],
   );
+}
 
 /** Stores a row as the cloud has it, which the push then leaves out. */
 const storeRow = (db: WrappedUserDb, row: CloudList) =>
@@ -248,6 +277,35 @@ export async function takeListsOfCloud(tx: WrappedUserDb): Promise<void> {
     if (list.is_changed ? isAsInCloud && list.updated_at > list.here : !list.deleted_at)
       await takeList(tx, list);
   }
+}
+
+/**
+ * A setting that this device did not have at the last sync, as after an update, holds its default
+ * here, which nobody chose. So it gets what the cloud had. Returns how many lists that changed.
+ */
+async function fillNewSettings(db: WrappedUserDb): Promise<number> {
+  const lacking = await readLacking(db);
+  const have = SETTINGS.filter((column) => !lacking.has(column));
+  const noted = await getSyncMeta(db, SETTINGS_HAD_KEY);
+  if (noted === JSON.stringify(have)) return 0;
+  const had = noted ? (JSON.parse(noted) as string[]) : have;
+  const added = have.filter((column) => !had.includes(column));
+  return writeForSure(db, async (tx) => {
+    let filled = 0;
+    for (const id of added.length > 0 ? (await readKnown(tx)).keys() : []) {
+      const last = (await readVersions(tx, id)).at(-1);
+      const settings = last ? settingsOf(last) : {};
+      for (const column of added.filter((name) => name in settings)) {
+        const { changes } = await tx.runAsync(
+          `UPDATE lists SET ${column} = ? WHERE id = ? AND ${column} IS ? AND ${column} IS NOT ?`,
+          [settings[column], id, DEFAULTS[column], settings[column]],
+        );
+        filled += changes;
+      }
+    }
+    await setSyncMeta(tx, SETTINGS_HAD_KEY, JSON.stringify(have));
+    return filled;
+  });
 }
 
 const isNoRoom = (err: unknown) => err instanceof NotStoredError || isStorageFullError(err);
@@ -303,10 +361,11 @@ async function mergeList(
   }
   const isOurs = isOurPlace && more.length === 0 && isAlike(settings, own);
   if (theirs.deleted_at || (isOursNewer && isOurs)) return ours.updated_at;
-  await putWordsFirst(tx, theirs.id, [...words, ...more]);
+  const all = [...words, ...more];
+  await putWordsFirst(tx, theirs.id, all);
   // Newer than both, but not than what a third device has changed since. Two devices can merge
   // the same row at once, and then the one with the larger place has the later date.
-  const place = Math.max(ours.place, theirs.place) + more.length;
+  const place = all.length;
   const updated_at = shifted(isOursNewer ? ours.updated_at : theirs.updated_at, 1 + place);
   await updateList(tx, theirs.id, { ...settings, study_position: place, updated_at });
   return updated_at;
@@ -337,9 +396,17 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       if (await db.getFirstAsync("SELECT 1 FROM built_in_lists LIMIT 1")) throw err;
       if (!isNoRoom(err)) throw err;
     });
+  let filled = 0;
+  try {
+    filled = await inTurn(() => fillNewSettings(db));
+  } catch (err) {
+    // Nor are the lists sent then, as that would send the defaults.
+    if (!isNoRoom(err)) throw err;
+    return 0;
+  }
   const ids = [...(await readChanged(db)).changed.keys()];
   // A device without any room can still send the rest.
-  if (ids.length === 0) return 0;
+  if (ids.length === 0) return filled;
   const { rows } = await turso.execute({
     sql: `SELECT id, place, words, settings, updated_at, deleted_at FROM built_in_lists
       WHERE id IN (${placeholdersFor(ids)})`,
@@ -355,9 +422,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
       const here = changed.get(id);
       const theirs = inCloud.get(id);
       if (!here) continue;
-      const own = `SELECT ${SETTINGS_JSON} AS settings, ${WORDS} AS words FROM lists WHERE id = ?`;
-      const row = await tx.getFirstAsync<{ settings: string; words: string }>(own, [id]);
-      const ours = { ...here, ...row! };
+      const ours = { ...here, ...(await readOwn(tx, id)) };
       let versions = known.get(id) ?? [];
       const isSame =
         theirs?.updated_at === ours.updated_at &&
@@ -412,7 +477,7 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
         version = shifted(before, 1);
         await updateList(tx, id, { updated_at: version });
       }
-      await noteList(tx, id);
+      await noteList(tx, id, [noted, theirs]);
       const sent = versions.filter((known) => known && known !== version);
       const sql = "SELECT * FROM built_in_lists WHERE id = ?";
       const next = await tx.getFirstAsync<CloudList>(sql, [id]);
@@ -429,9 +494,9 @@ export async function mergeBuiltInLists(db: WrappedUserDb, turso: Client): Promi
   } catch (err) {
     // Without room it waits for a later sync. A pull takes nothing from a list changed here.
     if (!isNoRoom(err)) throw err;
-    return 0;
+    return filled;
   }
-  return merged;
+  return filled + merged;
 }
 
 /** Once the cloud has taken these versions: what it gets from others goes back to them. */
