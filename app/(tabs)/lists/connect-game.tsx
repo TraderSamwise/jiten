@@ -40,6 +40,7 @@ import { beginGameSession, countAnswer, type GameSession } from "@/lib/game-sess
 import { logPracticeEvent } from "@/lib/practice-logger";
 import { useStoreGameSession } from "@/hooks/useStoreGameSession";
 import { confirm } from "@/lib/confirm";
+import { describeKnown } from "@/lib/describe-count";
 import { useWordFilter, type WordFilterMode } from "@/hooks/useWordFilter";
 import {
   connectGameModeAtom,
@@ -307,7 +308,7 @@ function ConnectGameScreen() {
     // against what actually resolved rather than what the list claimed.
     const entries = await getEntries(dictDb, entryIds);
     if (entries.length < MIN_WORDS) {
-      setNotice(`Only ${entries.length} of these words are in the dictionary on this device.`);
+      setNotice(describeKnown(entries.length));
       return;
     }
 

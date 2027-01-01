@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
   markDirty: () => {},
   noteClock: () => {},
   /** Has each open screen told that it is in view again. */
-  focused: new Set<() => void>(),
+  focused: new Set<() => void | (() => void)>(),
   goBack: () => {},
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
@@ -134,11 +134,14 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ listId: h.listId }),
   useRouter: () => ({ push: () => {} }),
   useNavigation: () => ({ isFocused: () => true }),
-  useFocusEffect: (effect: () => void) =>
+  useFocusEffect: (effect: () => void | (() => void)) =>
     useEffect(() => {
-      effect();
+      const leave = effect();
       h.focused.add(effect);
-      return () => void h.focused.delete(effect);
+      return () => {
+        h.focused.delete(effect);
+        leave?.();
+      };
     }, [effect]),
   usePathname: () => "/lists/study",
 }));
@@ -185,6 +188,7 @@ vi.mock("@/db/search", () => ({
     h.entriesRead += ids.length;
     return ids.filter((id) => !h.missing.includes(id)).map(word);
   },
+  keepKnownIds: async (_db: unknown, ids: number[]) => ids.filter((id) => !h.missing.includes(id)),
 }));
 vi.mock("@/db/same-meaning", () => ({
   readTwinReadings: async (_db: unknown, ids: number[]) => {

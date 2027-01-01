@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
 /** The typing game as it is played, against what it leaves in the statistics. */
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   giveOtherReadings,
   has,
   holdDictionary,
+  lackWords,
   leaveStudy,
   onMarkDirty,
   openBench,
@@ -499,4 +501,81 @@ it("stores what was answered when the game is given up, once", async () => {
   await press("X");
   await press("X");
   expect(await summary(bench)).toEqual([{ total_items: 1, correct_count: 1 }]);
+});
+
+describe("the time of a game", () => {
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const times = async ({ db }: StudyBench) => ({
+    answers: (
+      await db.getAllAsync<{ response_ms: number }>("SELECT response_ms FROM practice_events")
+    ).map((row) => row.response_ms),
+    session: await db.getFirstAsync<{ duration_ms: number; started_at: string }>(
+      "SELECT duration_ms, started_at FROM practice_sessions",
+    ),
+  });
+
+  it("stands still while the app is away, and while the game is left", async () => {
+    const bench = await start(2);
+    const [a, b] = page();
+    await wait(3000);
+    await appIs("background");
+    await wait(20 * 60_000);
+    await appIs("active");
+    await wait(1000);
+    await type(reading(a));
+    await leaveStudy();
+    await wait(8 * 3_600_000);
+    await openScreen(TypingGameScreen);
+    await wait(2000);
+    await type(reading(b));
+    expect(has(/^2 words in 6s$/)).toBe(true);
+    expect(has(/^20 words\/min$/)).toBe(true);
+    const { answers, session } = await times(bench);
+    expect(answers[0]).toBe(4000);
+    expect(answers[1]).toBeLessThan(2500);
+    expect(session!.duration_ms).toBeLessThan(6500);
+    // The sync finds a session by when it ended.
+    expect(Date.parse(session!.started_at) + session!.duration_ms).toBe(Date.now());
+  });
+});
+
+describe("words that the dictionary lacks", () => {
+  it("are not in the number of words, and named at the end", async () => {
+    lackWords(2, 3);
+    await start(3);
+    expect(has(/^0\/1$/)).toBe(true);
+    await type(reading(1));
+    expect(has("Done!")).toBe(true);
+    expect(has("2 more words of this list are not in the dictionary on this device.")).toBe(true);
+  });
+
+  it("are the reason if there is no game", async () => {
+    lackWords(1, 2);
+    await start(2);
+    expect(has("None of these words are in the dictionary on this device.")).toBe(true);
+    expect(has("Start")).toBe(true);
+  });
+
+  it("are not spoken of otherwise", async () => {
+    await start(1);
+    await type(reading(1));
+    expect(has(/in the dictionary/)).toBe(false);
+  });
+});
+
+describe("a reading that was seen before it was typed", () => {
+  afterEach(() => getDefaultStore().set(typingFuriganaModeAtom, "auto"));
+  const answers = ({ db }: StudyBench) =>
+    db.getAllAsync("SELECT correct, assisted FROM practice_events ORDER BY rowid");
+
+  it("is help, also if furigana is turned off in between", async () => {
+    getDefaultStore().set(typingFuriganaModeAtom, "on");
+    const bench = await start(1);
+    await act(async () => getDefaultStore().set(typingFuriganaModeAtom, "off"));
+    await type(reading(1));
+    expect(await answers(bench)).toEqual([{ correct: 1, assisted: 1 }]);
+  });
 });

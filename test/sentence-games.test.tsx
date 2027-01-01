@@ -2,9 +2,11 @@
 
 /** The games whose sentences the server writes, played to the end. */
 import { act, fireEvent, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   has,
+  lackWords,
   leaveStudy,
   onMarkDirty,
   openBench,
@@ -98,6 +100,49 @@ it.each([
   expect(await db.getAllAsync("SELECT total_items FROM practice_sessions")).toEqual([
     { total_items: 1 },
   ]);
+});
+
+it.each([
+  ["context", ContextGameScreen, () => typeAnswer(), /^1 sentence in 5s$/],
+  ["fill-in-the-blank", FillBlankScreen, () => press("right"), /^1 question in 5s$/],
+] as const)("the clock of the %s game stands still while the app is away", async (...game) => {
+  const [, Screen, answer, result] = game;
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  await wait(1000);
+  await appIs("inactive");
+  await appIs("background");
+  await wait(20 * 60_000);
+  await appIs("active");
+  await wait(2000);
+  await answer();
+  await wait(2000);
+  expect(has(result)).toBe(true);
+  const [{ response_ms }] = await db.getAllAsync<{ response_ms: number }>(
+    "SELECT response_ms FROM practice_events",
+  );
+  expect(response_ms).toBeGreaterThanOrEqual(3000);
+  expect(response_ms).toBeLessThan(3500);
+});
+
+it.each([
+  ["context", ContextGameScreen, "None of these words are in the dictionary on this device."],
+  [
+    "fill-in-the-blank",
+    FillBlankScreen,
+    "Only 1 of these words is in the dictionary on this device.",
+  ],
+] as const)("the %s game says which words the dictionary lacks", async (game, Screen, reason) => {
+  lackWords(...(game === "context" ? [1, 2, 3, 4] : [2, 3, 4]));
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  expect(has(reason)).toBe(true);
 });
 
 it("the context game takes every reading of the word", async () => {
