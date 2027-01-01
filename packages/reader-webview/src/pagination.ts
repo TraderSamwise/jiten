@@ -43,6 +43,8 @@ function layOutIfDue(): void {
 
 /** Before a change to what is shown or how: keep the place, or the one being turned to. */
 export function holdPlace(): number {
+  // Another width is another page, and no answer to the press.
+  state.turnAwaited = null;
   const turned = cancelPageAnimation();
   resetPageShift();
   if (state.canonicalCharOffset < 0) {
@@ -488,6 +490,7 @@ function reportPageRendered(): void {
         ? state.loadedEndChar - 1
         : Math.min(state.sliceCharOffset + lastChar, state.loadedEndChar - 1),
       localPage: state.currentPage,
+      turnAwaited: state.turnAwaited ?? undefined,
     });
   }
   setTimeout(letGoOfReadPages);
@@ -650,8 +653,8 @@ function isPageFull(way: "next" | "previous"): boolean {
  * one that was not full fills up instead, or what comes there would be passed over unread.
  */
 export function addBehindPage(way: "next" | "previous", add: () => void): void {
-  const isInUse = isHighlighted() || state.dragMode !== "idle" || state.shiftOffset !== 0;
-  const turns = state.turnAwaited === way && !isInUse && isPageFull(way);
+  // A swipe that is under way turns the page itself.
+  const turns = state.turnAwaited === way && state.dragMode === "idle" && isPageFull(way);
   if (state.turnAwaited === way) state.turnAwaited = null;
   add();
   if (!turns) return;

@@ -111,7 +111,8 @@ it("says once why the page does not turn, if what comes after it cannot be read"
   await userDb.runAsync("UPDATE books SET raw_content = ?", [text]);
   await openPage(<BookScreen />, { bookId: "b" });
   const press = async () => {
-    await tellFromBook({ type: "pageRendered", sliceId: 1, lastCharOffset: 6000, localPage: 20 });
+    const edge = { sliceId: 1, lastCharOffset: 6000, localPage: 20, turnAwaited: "next" };
+    await tellFromBook({ type: "pageRendered", ...edge });
     await settle(100);
   };
   breakDictionary();

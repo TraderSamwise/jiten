@@ -141,8 +141,8 @@ export interface UseJapaneseReaderOptions {
   initialLookupMode?: ReaderLookupMode;
   onMissingCapabilityWarning?: (message: string) => void;
   /**
-   * The text after or before the page could not be rendered, so it does not turn. Each further press
-   * tries again, and is not told of until a part has been there in between.
+   * A press did not turn the page, as the text after or before it could not be rendered. Each further
+   * press tries again, and is not told of until a part has been there in between.
    */
   onPartFailed?: (part: "next" | "previous", error: unknown) => void;
 }
@@ -236,6 +236,8 @@ interface PageSlice {
   backPrefetching: boolean;
   /** While the content after this slice is rendered: a second one would cut off what came since. */
   nextPrefetching: boolean;
+  /** At the edge of this slice a press waits for the part behind it. */
+  turnAwaited: "next" | "previous" | null;
 }
 
 /** So many pages before the loaded text begins what is before it is asked for, in time for fast turns. */
@@ -1164,11 +1166,15 @@ export function useJapaneseReader({
       onPartFailedRef.current = undefined;
     };
   }, [onPartFailed]);
-  const tellPartFailed = useCallback((part: "next" | "previous", error: unknown) => {
-    if (isPartFailureToldRef.current) return;
-    isPartFailureToldRef.current = true;
-    onPartFailedRef.current?.(part, error);
-  }, []);
+  /** Only where a press had no effect: parts are asked for before they are needed, and then again. */
+  const tellPartFailed = useCallback(
+    ({ turnAwaited }: PageSlice, part: "next" | "previous", error: unknown) => {
+      if (turnAwaited !== part || isPartFailureToldRef.current) return;
+      isPartFailureToldRef.current = true;
+      onPartFailedRef.current?.(part, error);
+    },
+    [],
+  );
 
   const newSlice = useCallback(
     ({
@@ -1182,6 +1188,7 @@ export function useJapaneseReader({
         id: ++lastSliceIdRef.current,
         backPrefetching: false,
         nextPrefetching: false,
+        turnAwaited: null,
       };
     },
     [],
@@ -1922,6 +1929,7 @@ export function useJapaneseReader({
           if (!model || !slice || msg.sliceId !== slice.id) return;
           const epoch = furiganaEpochRef.current;
           const outdated = () => epoch !== furiganaEpochRef.current || slice !== sliceRef.current;
+          slice.turnAwaited = msg.turnAwaited ?? null;
           const pageEnd = msg.lastCharOffset + 1;
           const isNextDue = pageEnd < model.totalChars && pageEnd >= slice.endChar;
           if (isNextDue && !slice.nextPrefetching) {
@@ -1952,7 +1960,7 @@ export function useJapaneseReader({
               includeNames: readerNameFuriganaRef.current,
             })
               .catch((error) => {
-                if (!outdated()) tellPartFailed("next", error);
+                if (!outdated()) tellPartFailed(slice, "next", error);
                 throw error;
               })
               .finally(() => (slice.nextPrefetching = false));
@@ -2011,8 +2019,7 @@ export function useJapaneseReader({
               includeNames: readerNameFuriganaRef.current,
             }).catch((error) => {
               slice.backPrefetching = false;
-              // Before the first page that is loaded it is asked for anew with each turn.
-              if (!outdated() && localPage <= 1) tellPartFailed("previous", error);
+              if (!outdated()) tellPartFailed(slice, "previous", error);
               throw error;
             });
             // The page may have let go meanwhile of what this goes before.
@@ -2081,6 +2088,7 @@ export function useJapaneseReader({
       scheduleTapTooltipFallback,
       settleForBootSlice,
       syncBookmarkHighlights,
+      tellPartFailed,
       textNearTap,
     ],
   );

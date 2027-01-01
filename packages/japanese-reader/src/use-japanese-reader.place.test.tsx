@@ -1662,16 +1662,64 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.close();
     });
 
-    test("stays where a word has been highlighted meanwhile", async () => {
-      const { reader, state, press, toEdge, comes } = await openAndHold();
-      await toEdge("back");
-      const first = shownText();
-      await press("back");
-      const { applyHighlight } = await import("../../reader-webview/src/highlight");
-      state.lastTapCharOffset = state.sliceCharOffset + 5;
-      applyHighlight(0, 2);
+    test("turns no further, where it has filled the page, as more comes later", async () => {
+      const { reader, press, toEdge, comes } = await openAndHold(300);
+      await toEdge("next");
+      await press("next");
       await comes();
-      expect(shownText()).toBe(first);
+      // Read on to the next edge, where more comes without a press.
+      for (let turned = 0; turned < 12; turned++) {
+        const before = kanjiOf(shownText());
+        await press("next");
+        const after = kanjiOf(shownText());
+        expect(ALL.indexOf(after) - ALL.indexOf(before)).toBeLessThanOrEqual(FULL);
+      }
+      await reader.close();
+    });
+
+    test.each([
+      ["turned back", ({ press }) => press("back")],
+      [
+        "looked at a word",
+        async ({ state }) => {
+          const { applyHighlight, clearHighlight } =
+            await import("../../reader-webview/src/highlight");
+          state.lastTapCharOffset = state.sliceCharOffset + 5;
+          applyHighlight(0, 2);
+          clearHighlight();
+        },
+      ],
+      ["begun to swipe", async ({ state }) => void (state.dragMode = "swiping")],
+      [
+        "changed the size of the window",
+        async ({ reader }) => {
+          reader.resize();
+          await reader.settle();
+        },
+      ],
+    ] as [string, (it: Awaited<ReturnType<typeof openAndHold>>) => Promise<void>][])(
+      "turns no page for somebody who has %s meanwhile",
+      async (_, act) => {
+        const it = await openAndHold();
+        await it.toEdge("next");
+        await it.press("next");
+        await act(it);
+        const shown = shownText();
+        await it.comes();
+        expect(shownText()).toBe(shown);
+        await it.reader.close();
+      },
+    );
+
+    test("passes nothing over as the page gets wider before the text comes", async () => {
+      const { reader, press, toEdge, comes } = await openAndHold();
+      await toEdge("next");
+      await press("next");
+      const edge = kanjiOf(shownText());
+      layout.contentWidth *= 2;
+      reader.resize();
+      await comes();
+      expect(kanjiOf(shownText()).startsWith(edge)).toBe(true);
       await reader.close();
     });
   });
@@ -1712,7 +1760,13 @@ describe("a novel in pieces, with readings of its own", () => {
       const { reader, state, fault, onPartFailed, press, isWhole } = await openWithReadings();
       const end = state.loadedEndChar;
       const error = (fault.error = new Error("disk I/O error"));
-      await press("btnNext", 12);
+      // Nothing is said as long as each press turns a page.
+      for (let last = ""; last !== shownText(); ) {
+        expect(onPartFailed).not.toHaveBeenCalled();
+        last = shownText();
+        await press("btnNext");
+      }
+      await press("btnNext", 3);
       expect(state.loadedEndChar).toBe(end);
       expect(onPartFailed.mock.calls).toEqual([["next", error]]);
       const last = shownText();
@@ -1746,6 +1800,36 @@ describe("a novel in pieces, with readings of its own", () => {
       expect(state.sliceCharOffset).toBeLessThan(start);
       expect(shownText()).not.toBe(first);
       expect(isWhole()).toBe(true);
+      await reader.close();
+    });
+
+    test("tells so, if it fails only after the press", async () => {
+      const { reader, state, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      fault.error = new Error("disk I/O error");
+      // Asked for on the way to the first page that is loaded.
+      while (state.currentPage > 1) await press("btnPrev");
+      await press("btnPrev", 2);
+      expect(onPartFailed).not.toHaveBeenCalled();
+      answer();
+      await reader.settle();
+      expect(onPartFailed.mock.calls).toEqual([["previous", fault.error]]);
+      await reader.close();
+    });
+
+    test("tells nobody who has gone elsewhere meanwhile", async () => {
+      const { reader, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      await press("btnNext", 12);
+      fault.held = undefined;
+      await reader.jump(20);
+      await reader.settle();
+      fault.error = new Error("disk I/O error");
+      answer();
+      await reader.settle();
+      expect(onPartFailed).not.toHaveBeenCalled();
       await reader.close();
     });
 

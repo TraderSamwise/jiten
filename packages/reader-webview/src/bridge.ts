@@ -147,7 +147,6 @@ export function setupMessageListener(): void {
         state.loadedEndChar = msg.loadedEndChar;
         state.totalPrependWidth = 0;
         state.prependedPages = 0;
-        state.turnAwaited = null;
         resetBookmarkHighlightState();
         // A repaint goes where the page is, which RN may not have heard of yet.
         const stays = msg.keepPlace && held >= state.sliceCharOffset && held < state.loadedEndChar;
