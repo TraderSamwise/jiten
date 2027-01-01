@@ -300,7 +300,10 @@ it("the progress of a list is told", async () => {
 
 it("a lookup without a result is told", async () => {
   await openPage(<DictionaryPopup visible onClose={() => {}} results={[]} query="ぬぬ" />);
-  expect(document.querySelector("[aria-live]")!.textContent).toBe("No results for 「ぬぬ」");
+  // With why, as the dictionary of these tests has common words only.
+  expect(document.querySelector("[aria-live]")!.textContent).toMatch(
+    /^No results for 「ぬぬ」\. Only/,
+  );
 });
 
 it("the page of a book is not read out behind its settings", async () => {
