@@ -889,8 +889,9 @@ the first, and 大阪 falls from the fifth place to the ninth, as the data write
 
 The data does not count places, but it has the names of prefectures, cities, wards and stations. So of the places that are
 the whole text, one with 県 or 府 comes first, then one with 市, with 区 and with 駅 (`knownFirst()` in
-`db/name-search.ts`). That name has to be read alike: 河辺駅 is かべえき and says nothing of 河辺, こうべ. Only for letters
-and kana, and only under "Places". All else keeps its order.
+`db/name-search.ts`). That name has to have the same reading and no more than えき, く, し, ふ or けん behind it: 河辺駅 is かべえき and says
+nothing of 河辺, こうべ, and 五日市, いつかいち, is not the city of 五日, which has that reading too. Only for letters and
+hiragana, and only under "Places". Katakana stays as it was, as somebody who types カナダ means Canada and not 金田.
 
 It was made with the first set below, and the others only checked it. First place, before and after:
 
@@ -901,12 +902,16 @@ It was made with the first set below, and the others only checked it. First plac
 | Busy stations                                 | 54     | 45              | 49    | 48           | 52    |
 | Other cities                                  | 50     | 44              | 49    | 44           | 49    |
 
-宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as both have a station, and
-琵琶湖 is still after びわ湖. Of the others that are not first, 新大阪 "shinosaka", 新橋 "shimbashi" and 東大阪 "higashiosaka"
+宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as both have a station. 琵琶湖
+is still after びわ湖. Of the others that are not first, 新大阪 "shinosaka", 新橋 "shimbashi" and 東大阪 "higashiosaka"
 are not found as they are written on signs, 武蔵小杉 is only there as 武蔵小杉駅, and 二子玉川 is read ふたごたまがわ in the data.
 
 It is one more query, of at most 150 names by the index on kanji. The slowest searches take as long as before in Node: "s"
 81 ms, "k" 78 ms, "か" 17 ms.
+
+**Accepted:** some that are known for something else come after a city or a station: 立山 after 館山, 白川 after 白河, 馬籠
+after 馬込, 若狭 after 若桜, 常陸 after 日立, 阿波 after 安和, 葛西 after 加西, 高尾 after 高雄, and 茨木 after 茨城. 神田 comes after 苅田, as the
+data has no 神田駅. All of them are second, but for 河原町, which is third.
 
 **Tried and rejected**
 

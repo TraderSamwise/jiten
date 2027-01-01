@@ -18,6 +18,7 @@ const IN_FILTER: Record<NameFilter, string> = {
 };
 
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
+const HIRAGANA = /^[ぁ-ゖー]+$/;
 
 /** False once a query found it missing. Others under way at the time find it missing too. */
 let fts5Available = true;
@@ -43,8 +44,8 @@ export async function searchNames(
   try {
     const search = hasJapanese(trimmed) ? searchByPrefix : searchEnglishRomaji;
     const names = await search(extDb, trimmed, limit, categoryClause);
-    // In kanji there is nothing to choose between.
-    const isBySound = KANA.test(trimmed) || !hasJapanese(trimmed);
+    // In kanji there is nothing to choose between, and katakana is for what is written in it: カナダ.
+    const isBySound = HIRAGANA.test(trimmed) || !hasJapanese(trimmed);
     const sorted = filter === "place" && isBySound ? await knownFirst(extDb, names) : names;
     return sorted.map(toNameEntry);
   } catch {
@@ -53,30 +54,37 @@ export async function searchNames(
   }
 }
 
-/** What the names of known places also come with, from a station to a prefecture. */
-const KNOWN_BY = ["駅", "区", "市", "府", "県"];
+/** What the names of known places also come with, and its reading, from a station to a prefecture. */
+const KNOWN_BY = [
+  ["駅", "えき"],
+  ["区", "く"],
+  ["市", "し"],
+  ["府", "ふ"],
+  ["県", "けん"],
+];
 
 /**
  * Of the places that are the whole text, a prefecture comes first, then a city, a ward, and one
  * with a station: 大阪府 and 大阪市 tell 大阪 from 大坂, which more people are called. Only if
- * they are read alike, as 河辺駅 is かべえき and says nothing of 河辺, こうべ. The others stay as
- * they are.
+ * that is read alike: 河辺駅 is かべえき and says nothing of 河辺, こうべ, and 五日市 is not the
+ * city of 五日. The others stay as they are.
  */
 async function knownFirst(extDb: SQLiteDatabase, names: NameRow[]): Promise<NameRow[]> {
   const whole = names.filter(isWhole);
   if (whole.length < 2) return names;
-  const withEnd = ({ kanji }: NameRow, end: string) => kanji && kanji.split(", ")[0] + end;
-  const asked = whole.flatMap((name) => KNOWN_BY.map((end) => withEnd(name, end))).filter(Boolean);
+  const spellings = whole.flatMap(({ kanji }) => kanji?.split(", ")[0] ?? []);
+  const asked = spellings.flatMap((spelling) => KNOWN_BY.map(([end]) => spelling + end));
   const found = await extDb.getAllAsync<{ kanji: string; kana: string }>(
     `SELECT kanji, kana FROM names WHERE kanji IN (${asked.map(() => "?").join(", ")})`,
     asked,
   );
-  const weigh = (name: NameRow) =>
-    KNOWN_BY.reduce((sum, end, i) => {
-      const long = withEnd(name, end);
-      const isThere = found.some((row) => row.kanji === long && row.kana.startsWith(name.kana));
-      return isThere ? sum + 2 ** i : sum;
-    }, 0);
+  const known = new Set(found.map(({ kanji, kana }) => `${kanji} ${kana}`));
+  const weigh = ({ kanji, kana }: NameRow) =>
+    KNOWN_BY.reduce(
+      (sum, [end, read], i) =>
+        known.has(`${kanji?.split(", ")[0]}${end} ${kana}${read}`) ? sum + 2 ** i : sum,
+      0,
+    );
   const weight = new Map(whole.map((name) => [name, weigh(name)]));
   whole.sort((a, b) => weight.get(b)! - weight.get(a)!);
   return [...whole, ...names.filter((name) => !isWhole(name))];
