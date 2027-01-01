@@ -68,6 +68,7 @@ export function nameMayOverrideCount(topFreq: number | null | undefined): boolea
 export function nameMayOverrideShorterWord(
   matchedText: string,
   topFreq: number | null | undefined,
+  isPlace = false,
 ): boolean {
   const chars = [...matchedText];
   if (chars.length < AUTO_NAME_OVERRIDE_COUNTED_LENGTH) return false;
@@ -77,7 +78,7 @@ export function nameMayOverrideShorterWord(
     return nameMayOverrideCount(topFreq);
   }
   if (chars.length >= AUTO_NAME_OVERRIDE_MIN_LENGTH) return true;
-  return (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_MIN_FREQ;
+  return isPlace || (topFreq ?? 0) >= AUTO_NAME_OVERRIDE_MIN_FREQ;
 }
 
 export interface AutoNameWordCandidate {

@@ -259,19 +259,38 @@ export async function dropStaleUnsaved(db: WrappedUserDb, cutoff: string) {
   );
 }
 
-/** Drop all but the ten unsaved books last used and `spared`. Articles have a cap of their own. */
-export async function capUnsaved(
-  db: WrappedUserDb,
-  kind: "books" | "articles",
-  spared: string[] = [],
-) {
+const MOST_UNSAVED = 10;
+type Kind = "books" | "articles";
+
+/** The unsaved ones beyond the `most` that were last used. Articles have a cap of their own. */
+const beyond = (kind: Kind, most: number) => {
   const unsaved = `saved = 0 AND deleted_at IS NULL
      AND source ${kind === "articles" ? "=" : "!="} 'article'`;
-  await db.runAsync(
-    `DELETE FROM books WHERE ${unsaved}
+  return `${unsaved}
      AND NOT ${UNSENT_REMOVAL}
-     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${LAST_USED} DESC LIMIT 10)
-     AND id NOT IN (${spared.map(() => "?").join(",")})`,
-    spared,
+     AND id NOT IN (SELECT id FROM books WHERE ${unsaved} ORDER BY ${LAST_USED} DESC LIMIT ${most})`;
+};
+const idsIn = (ids: string[]) => `id IN (${ids.map(() => "?").join(",")})`;
+
+/** Those that have to make room for one more. */
+export const findPushedOut = (db: WrappedUserDb, kind: Kind) =>
+  db.getAllAsync<{ id: string; title: string }>(
+    `SELECT id, title FROM books WHERE ${beyond(kind, MOST_UNSAVED - 1)}`,
+  );
+
+/**
+ * Drop all but the ten unsaved books last used and `spared`. With `only`, which the user was told
+ * of, no others.
+ */
+export async function capUnsaved(
+  db: WrappedUserDb,
+  kind: Kind,
+  spared: string[] = [],
+  only?: string[],
+) {
+  await db.runAsync(
+    `DELETE FROM books WHERE ${beyond(kind, MOST_UNSAVED)}
+     AND NOT ${idsIn(spared)}${only ? ` AND ${idsIn(only)}` : ""}`,
+    [...spared, ...(only ?? [])],
   );
 }

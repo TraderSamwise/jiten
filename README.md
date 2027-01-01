@@ -5,7 +5,7 @@ Expo / React Native. One codebase runs on iOS, Android, and the web.
 
 Jiten pairs a fast local dictionary with a vertical-writing ebook reader, tap-to-lookup,
 JLPT-aware furigana, an SRS study system, and kanji learning tools — all working fully
-offline, with optional encrypted cloud sync across devices.
+offline, with optional cloud sync across devices.
 
 > **Status:** open-sourced from a working private codebase. It builds and runs, but
 > expect rough edges around first-run setup and the data pipeline. Issues and PRs welcome.
@@ -25,8 +25,9 @@ offline, with optional encrypted cloud sync across devices.
 - **Mini-games** — typing, connection, and two games built on AI-generated sentences:
   Read in Context (type the reading of a word in a sentence) and Fill in the Blank
   (choose which of your words completes a sentence).
-- **Cloud sync (optional)** — offline-first; when signed in, user data (lists, cards, books,
-  review history) syncs across devices. Runs identically with sync disabled.
+- **Cloud sync (optional)** — offline-first; when signed in, user data such as lists, cards with
+  their progress, books and summaries of practice sessions syncs across devices. Single reviews and
+  answers stay on the device. Runs identically with sync disabled.
 
 ## Platforms
 

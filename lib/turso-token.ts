@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isTokenOf } from "./token-claims";
 
 /** What it takes to reach an account's data in the cloud. Only the server knows which database. */
 export interface CloudAccess {
@@ -33,13 +34,19 @@ async function readStored(cacheKey: string): Promise<CloudAccess | null> {
   }
 }
 
+const anotherAccount = () => new Error("Another account is signed in.");
+
+/** Clerk gives the token of whoever is signed in at that moment. */
+type GetClerkToken = (options?: { skipCache?: boolean }) => Promise<string | null>;
+
 /**
  * The account's database in the cloud, with a token for it: what is stored on the device, unless
- * its token was `refused`, or else what the server says. Throws if there is none.
+ * its token was `refused`, or else what the server says. Throws if there is none, and if another
+ * account is signed in before the request or after its answer.
  */
 export async function getCloudAccess(
   userId: string,
-  getClerkToken: () => Promise<string | null>,
+  getClerkToken: GetClerkToken,
   apiBaseUrl: string,
   refused?: string,
 ): Promise<CloudAccess> {
@@ -50,10 +57,11 @@ export async function getCloudAccess(
   const cached = await readStored(cacheKey);
   if (cached && cached.jwt !== refused) return cached;
 
-  // Get Clerk session token to authenticate with our API
-  const clerkToken = await getClerkToken();
+  // From Clerk's server: its own copy stays good for a minute after the account was deleted.
+  const clerkToken = await getClerkToken({ skipCache: true });
   // This is how Clerk says that there is no connection.
   if (!clerkToken) throw new Error("Network request failed");
+  if (!isTokenOf(clerkToken, userId)) throw anotherAccount();
 
   const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
     method: "POST",
@@ -67,7 +75,10 @@ export async function getCloudAccess(
   const access = response.ok ? toAccess(await response.json()) : null;
   if (!access) throw new Error(`The server gave no access to your data (${response.status}).`);
 
-  if (signOuts !== signOutsBefore) return access;
+  // Not stored if nobody can say by now whose session this is. It is still that of `userId`.
+  const session = await getClerkToken().catch(() => null);
+  if (session && !isTokenOf(session, userId)) throw anotherAccount();
+  if (!session || signOuts !== signOutsBefore) return access;
   // Without room for it on the device it still serves until the app is closed.
   await AsyncStorage.setItem(cacheKey, JSON.stringify(access)).catch((err) =>
     console.warn("[TursoToken] Could not store the token:", err),

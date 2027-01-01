@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   clerk: { isLoaded: true, isSignedIn: true, userId: "ann" as string | null | undefined },
   signOut: async () => {},
+  /** The session token of whoever is signed in at that moment. */
+  token: null as string | null,
   env: { CLERK_PUBLISHABLE_KEY: "key" },
   /** What Clerk is given to keep its session in. */
   sessions: null as any,
@@ -35,9 +37,10 @@ vi.mock("@clerk/clerk-expo", () => ({
   ClerkProvider: (props: any) => ((h.sessions = props.tokenCache), null),
   useUser: () => ({ user: null }),
   useClerk: () => ({}),
-  useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => null }),
+  useAuth: () => ({ ...h.clerk, signOut: () => h.signOut(), getToken: async () => h.token }),
 }));
 
+import { sessionTokenOf } from "@/test/session-token";
 import { AuthProvider, useAuth } from "./auth";
 import { getCloudAccess } from "./turso-token";
 
@@ -71,13 +74,26 @@ it("does not store a token that was asked for before the sign-out", async () => 
   h.storage.delete(KEY);
   let answer!: (response: Response) => void;
   vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
-  const access = getCloudAccess("ann", async () => "session", "");
+  const access = getCloudAccess("ann", async () => sessionTokenOf("ann"), "");
   await vi.waitFor(() => expect(answer).toBeDefined());
   const { result } = renderHook(() => useAuth());
   await result.current.signOut();
   answer(new Response(JSON.stringify({ jwt: "late", url: "libsql://ann" })));
   await access;
   expect(h.storage.has(KEY)).toBe(false);
+});
+
+it("gives a session token only to the account that it is of", async () => {
+  const { result } = renderHook(() => useAuth());
+  for (const [token, given] of [
+    [sessionTokenOf("ann"), sessionTokenOf("ann")],
+    [sessionTokenOf("ben"), null],
+    ["no token", null],
+    [null, null],
+  ]) {
+    h.token = token;
+    expect(await result.current.getToken()).toBe(given);
+  }
 });
 
 it("keeps it while the session is out of reach or ends by itself", async () => {
