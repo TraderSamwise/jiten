@@ -347,7 +347,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   /** Counts the requests of the start-up screen, and their answers. */
   const firstOffers = useRef(0);
   /** The installed dictionary was too old for this version of the app. */
-  const isOutdated = useRef(false);
   const [isDictOutdated, setIsDictOutdated] = useState(false);
   /** Beside the stored note, which a phone without any room may refuse. */
   const toldOfNoRoom = useRef(false);
@@ -858,8 +857,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       // Only here must the user wait for the network: there is nothing this version can open.
       if (action.type === "full-download") {
         // The note may be missing on a full device, and the version is there at the first start only.
-        isOutdated.current ||= installed != null || (await wasDictOutdated());
-        setIsDictOutdated(isOutdated.current);
+        if (installed != null || (await wasDictOutdated())) setIsDictOutdated(true);
         await offerFirstDownload();
         return;
       }
@@ -1153,10 +1151,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           openedOld = await openedOldDict();
         },
       ).finally(() => (isReplacingDict.current = false));
-      const isFirst = !dictDbRef.current && !isOutdated.current;
-      await (isFirst ? asFirstDownload(download) : download);
+      await (dictDbRef.current ? download : asFirstDownload(download));
       isStored = true;
-      isOutdated.current = false;
       setIsDictOutdated(false);
       if (Platform.OS !== "web") openedOld = await openedOldDict();
 

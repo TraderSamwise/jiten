@@ -706,6 +706,10 @@ function opensWithoutTheNetwork(
     startApp();
     await screen.findByText(/Your lists, books and progress are kept\./);
     await screen.findByText(/^Download Dictionary/);
+    // This run finds neither the version nor the note.
+    await comeBack();
+    await screen.findByText(/^Download Dictionary/);
+    screen.getByText(/Your lists, books and progress are kept\./);
   });
 
   it("says that an update opens at the next start if it does not open now", async () => {
@@ -1411,8 +1415,9 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
 
   it.each([
     ["the first download", null, true],
+    ["the download in the place of one too old", DICT_BASE_VERSION - 1, true],
     ["an update beside the app", DICT_VERSION, false],
-  ])("counts only %s as one that the app must not be started anew in", async (_, version, is) => {
+  ])("knows whether the app may be started anew during %s", async (_, version, is) => {
     if (version) await setStored({ "dict-db-version": version });
     else await AsyncStorage.removeItem("dict-db-version");
     manifest.version = DICT_VERSION + 1;
