@@ -241,7 +241,13 @@ export default function ListsIndexScreen() {
   }
 
   async function handleImportList() {
-    if (!userDb) return;
+    if (!userDb) {
+      alert(
+        "List not imported",
+        "Your lists are not open. Please try again in a moment, or close Jiten and open it again.",
+      );
+      return;
+    }
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", ".jiten", "*/*"],

@@ -12,7 +12,10 @@ import { UserDatabaseProvider, useUserDb } from "./user-provider.native";
 const { open, notifyDbError } = vi.hoisted(() => ({ open: vi.fn(), notifyDbError: vi.fn() }));
 vi.mock("@op-engineering/op-sqlite", () => ({ open }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError }));
-vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoveryDb: vi.fn() }));
+vi.mock("expo-file-system");
+vi.mock("@/components/CoverApp", () => ({ CoverApp: ({ children }: any) => children }));
+vi.mock("expo-file-system/legacy");
+vi.mock("@/components/DbRecoveryScreen", () => ({}));
 
 afterEach(() => {
   cleanup();

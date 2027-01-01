@@ -18,10 +18,12 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
+import { tellLibraryNotOpen } from "@/lib/not-open";
 import { decodeText, isNoText } from "@/lib/decode-text";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
 import { addImported, capRemoved, setBookSaved } from "@/lib/saved-books";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
@@ -65,7 +67,7 @@ export default function LibraryScreen() {
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
-  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
+  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -134,11 +136,13 @@ export default function LibraryScreen() {
     [syncWithChoice, loadBooks],
   );
 
+  async function textOf(bookId: string) {
+    if (!tursoClient) throw new Error("There is no connection to the cloud.");
+    return bookTextsOf(tursoClient)(bookId);
+  }
+
   async function handleImport() {
-    if (!userDb) {
-      alert("Import failed", "The library is not open. Please try again in a moment.");
-      return;
-    }
+    if (!userDb) return tellLibraryNotOpen("Import failed");
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: "text/plain",
@@ -170,15 +174,20 @@ export default function LibraryScreen() {
         );
 
       const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const id = await addImported(userDb, title, content);
+      const id = await addImported(
+        userDb,
+        title,
+        content,
+        syncStatus === "disabled" ? undefined : textOf,
+      );
 
-      setLoading(false);
-      await loadBooks();
       triggerSync();
+      // The library is read anew as it is come back to.
       router.push(`/reader/${id}`);
     } catch (err) {
-      setLoading(false);
       alert("Import failed", err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
     }
   }
 

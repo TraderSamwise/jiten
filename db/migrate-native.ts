@@ -5,6 +5,7 @@ import {
   DATE_UNDATED_ROWS,
   FIND_UNDATED_ROWS,
   indexDroppedBy,
+  isForSpeed,
   partAddedBy,
   USER_DB_MIGRATIONS,
 } from "./user-migrations";
@@ -61,7 +62,7 @@ export function migrateNative(db: WrappedUserDb): Promise<boolean> {
         added.push(part);
         await own.runAsync(sql).catch((err) => {
           // The app has opened without this one until now, or a newer release did away with it.
-          if (step >= version && !isDuplicateColumn(err)) throw err;
+          if (step >= version && !isDuplicateColumn(err) && !isForSpeed(sql)) throw err;
         });
       } else if (step >= version && step < reached) {
         try {

@@ -906,6 +906,12 @@ async function restoreTables(
       let written = 0;
 
       const version = versionColumns(present);
+      // Rows without a version never change, and are written again. Only the table tells how many
+      // of them are new.
+      const countRows = async () =>
+        (await db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) AS count FROM ${tableName}`))!
+          .count;
+      const countBefore = version ? 0 : await countRows();
       const locals = new Map<unknown, LocalVersion>();
       if (version) {
         const localRows = await db.getAllAsync<LocalVersion & { pk: unknown }>(
@@ -1137,6 +1143,11 @@ async function restoreTables(
         await noteSessionsAdded(db, now, ids);
       }
 
+      if (!version) {
+        const added = (await countRows()) - countBefore;
+        kept += written - added;
+        written = added;
+      }
       result.succeeded.push(tableName);
       result.totalRows += written;
       result.keptRows += kept;

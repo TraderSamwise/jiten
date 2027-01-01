@@ -1,3 +1,4 @@
+import { isHighlighted, moveTextPositions } from "./highlight";
 import { state } from "./state";
 import { boxOf, countPlaces, placeToChar, placeWalker, shownLength } from "./text";
 
@@ -473,6 +474,67 @@ function reportPageRendered(): void {
       localPage: state.currentPage,
     });
   }
+  setTimeout(letGoOfReadPages);
+}
+
+/** How many pages stay behind the reader, who is not to meet the edge by leafing back a little. */
+const PAGES_KEPT = 20;
+/** How many more there are before any go, so that it is not done at each turn. */
+const PAGES_TO_GO = 20;
+
+/**
+ * Takes away what was read long ago, or each page turned would be measured against all of it. What
+ * goes are whole pieces, as they begin with a line, so the lines that stay are where they were.
+ * Turning back to where they begin has RN send what is before, as for any place.
+ */
+function letGoOfReadPages(): void {
+  const isBusy =
+    animTimer !== null || layoutDue || state.shiftOffset !== 0 || state.dragMode !== "idle";
+  if (isBusy || isHighlighted() || !isDisplayed()) return;
+  const prevBeginPad = beginPadding();
+  const prevOffset = -state.pageEl!.scrollLeft - prevBeginPad;
+  const cW = state.columnWidth;
+  // Only by what has been measured: a page without a width has no pages behind it.
+  const isMuchBehind = cW > 0 && prevOffset >= (PAGES_KEPT + PAGES_TO_GO) * cW;
+  if (!isMuchBehind || state.miscountedSliceId === state.sliceId) return;
+
+  const pageRight = state.pageEl!.getBoundingClientRect().right;
+  const isFarBehind = (start: number) => {
+    const char = placeToChar(findRenderedChar(start - state.sliceCharOffset));
+    if (!char) return false;
+    const { right } = boxOf(char.node, char.offset, char.offset + 1);
+    return right - pageRight >= PAGES_KEPT * cW;
+  };
+  let start = state.sliceCharOffset;
+  for (const each of state.pieceStarts) {
+    if (!isFarBehind(each)) break;
+    start = each;
+  }
+  if (start === state.sliceCharOffset) return;
+  // Where a browser counts the text otherwise, some of it would be lost at the cut.
+  if (countPlaces() !== state.loadedEndChar - state.sliceCharOffset) {
+    state.miscountedSliceId = state.sliceId;
+    return;
+  }
+  const first = placeToChar(start - state.sliceCharOffset)!;
+
+  const prevWidth = linesWidth() - prevBeginPad;
+  document.getElementById("begin-spacer")?.remove();
+  const range = rangeFromLineOf(first);
+  range.setEnd(range.startContainer, range.startOffset);
+  range.setStart(state.pageEl!, 0);
+  const gone = range.extractContents();
+  const offset = prevOffset - (prevWidth - linesWidth());
+  padBeginToGrid(offset);
+  state.pageEl!.scrollLeft = -(offset + beginPadding());
+
+  moveTextPositions(start - state.sliceCharOffset - shownLength(gone));
+  state.sliceCharOffset = start;
+  state.pieceStarts = state.pieceStarts.filter((each) => each >= start);
+  fitPagesToContent();
+  state.currentPage = Math.round(-state.pageEl!.scrollLeft / cW) + 1;
+  updatePageInfo();
+  postSliceReport({ type: "frontLetGo", startChar: start });
 }
 
 // Navigate to an explicit page number. Used for percent-jump and initial load.
@@ -674,12 +736,13 @@ export function reportScroll(): void {
 }
 
 /**
- * The rest of a book can arrive on a page already turned to, and no other turn
- * would say that its end has been shown. One still to come says so itself.
+ * Text can arrive on a page already turned to and not fill it, and no other turn would say that its
+ * end is shown: that of the book, or one that more has to come after. A turn to come says so itself.
  */
 export function reportEndArrived(): void {
-  if (animTimer !== null || layoutDue || state.loadedEndChar < state.totalChars) return;
-  if (isEndShown()) reportScroll();
+  if (animTimer !== null || layoutDue || !isEndShown()) return;
+  if (state.loadedEndChar < state.totalChars) reportPageRendered();
+  else reportScroll();
 }
 
 // Prepend content for backward navigation.
