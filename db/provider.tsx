@@ -432,7 +432,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
   const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
-    const db = knowErrorsOf(await openDictDb(onlyFull));
+    const db = knowErrorsOf(await openDictDb(onlyFull), "dictionary");
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -918,6 +918,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
       // There is one by now, also if another window downloaded it.
       isFirstAskedFor.current = false;
+      setIsDictOutdated(false);
       const published = askForManifest();
       if (!dictDbRef.current && !isDictOpening()) {
         const claim = (opening = claimDictOpen());

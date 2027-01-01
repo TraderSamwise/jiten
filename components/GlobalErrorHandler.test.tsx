@@ -93,6 +93,13 @@ it("tells of a damaged dictionary once, also if the page that asked does not cat
   expect(screen.getByText("the app")).toBeTruthy();
 });
 
+it("does not tell of another file that is damaged", async () => {
+  start();
+  await damage("extended");
+  expect(screen.getByText("the app")).toBeTruthy();
+  expect(screen.queryByText(/Your lists, cards and books/)).toBeNull();
+});
+
 it("logs once which file is damaged, and what was done with the files before", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   noteFileWork("storing dictionary-extended, 5 bytes");
