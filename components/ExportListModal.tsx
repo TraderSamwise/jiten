@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useUserDb } from "@/db/user-provider";
 import { buildListExport, listExportFilename } from "@/lib/list-transfer";
-import { saveAndShareFile } from "@/lib/file-transfer";
+import { makeFile } from "@/lib/file-transfer";
 import { jsonPieces } from "@/lib/json-pieces";
 import { alert } from "@/lib/confirm";
 
@@ -27,7 +27,9 @@ export function ExportListModal({ visible, onClose, listId, listName }: ExportLi
     setExporting(true);
     try {
       const data = await buildListExport(userDb, listId, includeStudy);
-      await saveAndShareFile(listExportFilename(listName), jsonPieces(data), "application/json");
+      const name = listExportFilename(listName);
+      const file = await makeFile(name, jsonPieces(data), "application/json");
+      await file.share();
       onClose();
     } catch (err) {
       alert("Export Error", String(err));

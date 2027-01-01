@@ -356,7 +356,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase A: Find entry IDs by kanji table search
    - Phase B: Batch fetch kanji forms, kana readings, common flags
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
-   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
+   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `readingPattern`.
 
 4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. Kana in front of them are left out too, お金 → かね over 金, by `withReading()`, which names them in `data-front`. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
@@ -366,32 +366,17 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Respects paragraph boundaries (never matches across `</p><p>`)
    - Applies three-tier word-level JLPT filtering (see below)
 
-#### Level filtering algorithm
+#### Which words get furigana
 
-When `kanjiSet.all` is true (user selected "All"), every matched word gets furigana. Otherwise the algorithm uses three pieces of data — the kanji-level filter set, the word's `wordJlpt`, and the `irregularReading` flag — to decide per-word:
+`shouldShowFuriganaForSurface()` shows a word if one of these fits. Each row of the settings has levels of its own:
 
-**1. Kanji match + word-level suppression (Category B)**
+- **By kanji**: it has a kanji of these levels.
+- **By word**: the word itself is of these levels.
+- **Special readings**: a word of these levels that is not read as its kanji are elsewhere, 今日 (きょう) and 部屋 (へや).
+- Under "Advanced furigana": a word of these levels that is read mostly by kun-readings, mostly by on-readings, or by both.
+- Counters and names have switches of their own. With names off a name gets none, whatever fits.
 
-If any kanji in the surface matches the enabled kanji set, the word is a candidate. But if `wordJlpt` is easier (higher number) than all enabled levels, furigana is suppressed. Example: user enables N2, 綺麗 has N2 kanji but is N5 vocabulary — everyone knows this word, no furigana needed.
-
-**2. No kanji match + irregular reading (Category A)**
-
-If no kanji matches the filter but the word has `irregularReading: true` and its `wordJlpt` is in `enabledLevels`, furigana is shown. This catches jukujikun and non-standard readings where you can't sound out the word from the kanji. Example: 今朝 (けさ) — both kanji are N5 but the reading is unpredictable.
-
-**3. No kanji match + standard reading (Category C)**
-
-If no kanji matches and the reading is standard (derivable from on/kun readings), no furigana. The word may be hard vocabulary but you can read the kanji. Example: 世話 (せわ) — N5 kanji, standard reading, furigana wouldn't help.
-
-**Fallback**: If `wordJlpt` is null (no JLPT data), the word falls back to kanji-level filtering only (show if any kanji matches, skip otherwise).
-
-#### Partial level example
-
-With only N3 enabled:
-
-- 反省会 (反=N5, 省=N3, 会=N5) — 省 matches N3 → shows furigana (whole word gets はんせいかい)
-- 今朝 (今=N5, 朝=N5, word=N3, irregular) — no kanji match but irregular + N3 word → shows furigana
-- 世話 (世=N5, 話=N5, word=N3, standard) — no kanji match, standard reading → no furigana
-- 綺麗 (綺=N2, 麗=N2, word=N5) with N2 enabled — kanji match but word is N5 (easier) → no furigana
+"Other" is a kanji or word without a JLPT level. The last two rows ask `classifyReaderReadingPattern()` (`packages/japanese-reader-core`), which splits the reading among the readings of the kanji. It knows voiced sounds (しんぱい), doubled ones (きって), the stems of verbs (うけつけ) and 々. A reading that cannot be split is special, and so are some that only seem to split (一人, 友達).
 
 ### Dictionary lookup in reader
 
@@ -703,7 +688,7 @@ This is especially likely when:
 
 ### Results of a search start at the top
 
-FlashList keeps the row in place that is on top of the screen when rows come in above it (`maintainVisibleContentPosition`, on by default), on phones and on the web. For the results of another search that is wrong: 大阪 came in above 大坂, unseen, and the list seemed to be the old one. So the lists of the dictionary are a `ResultList`, which switches it off and starts at the top once other results are there.
+FlashList keeps the row in place that is on top of the screen when rows come in above it (`maintainVisibleContentPosition`, on by default), on phones and on the web. For the results of another search that is wrong: 大阪 came in above 大坂, unseen, and the list seemed to be the old one. So the lists of kanji, names and counters are a `ResultList`, which switches it off and starts at the top once other results are there. The list of words, a `SectionList`, does the same with `useStartAtTop()`.
 
 ### Rules for FlashList on web
 
@@ -1196,11 +1181,13 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
+**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
+
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
 #### Comparing
 
-A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. Two sets of rows that add up to the same are taken for equal and stay apart, so the checksum must not add up keys or times as they are: rows restored or imported together share a date, and the keys of notes are single characters. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key. What is left of a day may be any number of rows, as on a new device after an import, so they are listed 20,000 at a time by key.
+A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. Two sets of rows that add up to the same are taken for equal and stay apart, so the checksum must not add up keys or times as they are: rows restored or imported together share a date, and the keys of notes are single characters. Of a key it takes the last five characters, so an id that is made from another one has to end in another way. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key. What is left of a day may be any number of rows, as on a new device after an import, so they are listed 20,000 at a time by key.
 
 - **When.** The server raises `push_version` with every batch of a push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time. Were a compare found to miss something, a new name for its mark (`COMPARED_VERSION_KEY`) has every device do one more.
 - **Cost.** A compare reads every row on the server, and Turso bills rows read. If the cloud has words of a built-in list newer under its old id, each compare also asks which of them are in a list of the user's own: 220 KB for 11,000 words. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
@@ -1250,7 +1237,7 @@ The host can lose the database of an account, or somebody deletes it by hand. Th
 
 **Random runs.** `yarn simulate:sync` lets three devices edit and sync in random order for a minute, with syncs cut off or not answered, two tabs, lost clouds and older copies. It fails if the three do not end up the same with everything there. Run it by hand after a change to the sync; CI does not.
 
-- **What is in it:** notes, practice sessions and a history that is cleared, books, the page and the letter size of a book, and a built-in list with the words studied in it and two of its settings. All clocks are right. Cards, lists of the user's own, a list that is started over, hard syncs and restored backups are not in it.
+- **What is in it:** notes, practice sessions and a history that is cleared, books, the page and the letter size of a book, a built-in list with the words studied in it and two of its settings, and a list of the user's own with its cards. One device restores a backup that lacks the row of that list, and some device may delete the recovered one: the real list has to be whole everywhere. All clocks are right. Edits of cards and of the user's own list, a list that is started over and hard syncs are not in it.
 - **Choices are judged apart.** A size, a page, a setting or a studied word can be overwritten by two syncs at once, a late one or a lost cloud, as named under [the letter size](#the-letter-size-dbletter-sizests) and [built-in lists](#built-in-lists). So where only such a choice is wrong, the same edits run again one sync after the other and without a loss. If it is wrong then too, it counts as undone, and the script fails. If not, it is only counted.
 - **Options.** `--seed <n> --runs 1` repeats one run and `--trace` tells what happened in it. `--no-loss` checks that no device takes a cloud for lost that is not. `--beside <commit>` has the sync of that commit on the third device, such as the one of the last update over the air, in three of four runs: to the end, until the device gets the update, or until it gets it, loses it and gets it again. What such a build cannot do is only reported.
 - **Beside OTA 48** (85218e50), if no cloud is lost, notes, sessions and texts of books are right in all of 897 runs, so a device that is updated and one that is not get along. That build still overwrites choices: one is undone in four of ten runs if it stays, and in one of ten if it gets the update. After a loss about one run in fourteen with it ends with a practice session missing or back.
@@ -1387,13 +1374,13 @@ Once per install, before a sync, `queueUnsentChanges()` sends old practice sessi
 
 Settings exports the user tables to one JSON file and restores it; the recovery screen exports the same file from a database that may be damaged. `lib/data-backup.test.ts` fails when a schema column is neither backed up nor listed there with a reason.
 
-The file of a large collection has over a hundred million characters, which as one string can be more than a phone has memory for. So `jsonPieces()` makes it a million characters at a time, without indentation, and `saveAndShareFile()` writes each piece before it takes the next. A phone writes under another name and gives the file its own only when it is whole; a browser starts the download only then. An export that fails says why, and so does one cancelled in the share sheet of iOS. Android and browsers do not tell. `.jiten` files are written the same way.
+The file of a large collection has over a hundred million characters, which as one string can be more than a phone has memory for. So `makeBackupFile()` reads the history 5,000 rows and the books one text at a time, and `makeFile()` writes each piece before it takes the next. With 160,000 answers that takes 30 MB of memory. A phone writes under another name and gives the file its own only when it is whole; a browser starts the download only then. An export that fails says why, and so does one cancelled in the share sheet of iOS. Android and browsers do not tell. `.jiten` files are written the same way, from `jsonPieces()`.
 
 **A file is read in pieces too** (`lib/backup-reader.ts`), on a phone through a file handle and in a browser as parts of the blob. As one string a phone could not hold it: the engine allows 268 million characters, which an account of five years reaches, and the rows come on top. With 160,000 answers, a file of 101 MB, a restore needs 31 MB of memory instead of 311.
 
 - **Once to the end before anything is written.** So a file that is cut off or damaged is refused, and changes nothing. All tables but the history stay in memory then, as lists, words and cards are looked at together. `review_logs` and `practice_events`, three quarters of the file, are only counted, and read again from their place in the file as it is their turn, within the transaction.
-- **Two layouts.** Version 1 has each row as an object, and was indented until December 2026. Version 2 names the columns of a table once, which halves the file, and says how many rows each table has. The app reads both and writes version 1. `test/fixtures/backups/` has a file of each time, written by the app of that time.
-- **A file of a newer app** says so, by its version, and asks for an update of the app. Builds before this check only say "Invalid backup file format" to version 2, and change nothing either.
+- **Two layouts.** Version 1 has each row as an object, and was indented until December 2026. Version 2 names the columns of a table once, which halves the file, and says how many rows each table has. The app reads both, and writes version 2 (`backupPieces()` in `lib/backup-file.ts`). `test/fixtures/backups/` has a file of each time, written by the app of that time.
+- **A file of a newer app** says so, by its version, and asks for an update of the app. Builds before this check, up to OTA 49, only say "Invalid backup file format" to version 2, and change nothing either. So a backup made on this build cannot be restored on those.
 
 A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 
@@ -1411,7 +1398,7 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Older files.** Before `deleted_at` was exported, a file did not say which rows were deleted. They come back, unless this device, or the cloud at the first sync, holds the same version marked deleted.
 - **Cleared practice history** comes back on every device, as far as the file has it. See [Cleared practice history](#cleared-practice-history).
 - **Sync.** Settings syncs before a restore, and runs it inside `withoutSync()`, so the two never write at once. Importing a list does too. If that sync fails, the restore goes ahead.
-- **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word whose list is missing, are left out and counted. So is anything in a table of the file that is no row.
+- **All or nothing.** A restore is one `writeForSure()` transaction. If it is cut off, fails or finds no room, the database is as it was, sync cursors included, and Settings says so. Single rows that the database refuses, such as a word of a built-in list that is missing, are left out and counted. So is anything in a table of the file that is no row.
 - **Rows together.** One statement writes up to 100 rows. If it is refused, none of them is in, and each is tried by itself, which is where every rule for a single row applies. A row that needs more than being written, and any book, always goes by itself.
 - **The app meanwhile.** What the app reads or saves waits until the restore is over, as for any `writeForSure()`, so a screen opened meanwhile loads after it. Sign Out is off meanwhile.
 - **Another window.** A hand-over waits 5 seconds for a restore. A longer one, such as one of some hundred thousand rows, is undone if the user turns to another window, and both the restore and the saves waiting for it are reported as not done.
@@ -1425,8 +1412,8 @@ A restore merges by the sync rule, newest `updated_at` wins, with one exception:
 - **Around the damage.** What comes after the first damaged page is read by rowid in ever smaller parts, the largest first, with 4,000 reads at most for a table. An index only says where to cut, as it can lack rows that are there. Rows out of their turn come from a page that has the content of another one, and are not taken. One page costs the 20 to 40 rows that are on it, and an inner page some ten thousand.
 - **How many are lost** comes from the index of the table that knows of the most rows: those of its rowids that were not read. A table that was read to its end is compared with its smallest index, by the number and the sum of its rowids. The settings and the recovery screen say it, such as "37 of 54,758 reviews" (`describeUnread()`). Without such an index, or if it lacks rows itself, they say "some reviews". What cannot be noticed: bytes changed within a row, and a page with an older state of the same rows. `failed` in the file has the tables, such as `some review_logs`.
 - **Books.** Most of a book's row lies behind its text, so a damaged text takes the row with it. The book then comes from `idx_books_library`, with its place and without its text.
-- **A file that was cut off** is shorter than its first page says, and SQLite reads nothing of it. With `writable_schema` on, the engine of the phones reads what is left. Only the recovery screen does so (`rescueBackup()`), where nothing else can write meanwhile. It is then set to RESET, as OFF alone leaves the connection as if there were no tables.
-- **Not rescued.** The words of a list whose own row is lost are in the file, but a restore leaves them out, as they have no list. Such a file can hold a row twice, of which a restore takes the one changed last.
+- **A file that was cut off** is shorter than its first page says, and SQLite reads nothing of it. With `writable_schema` on, the engine of the phones reads what is left. Only the recovery screen does so (`rescueBackupFile()`), where nothing else can write meanwhile. It is then set to RESET, as OFF alone leaves the connection as if there were no tables.
+- **A list whose own row is lost.** Its words are in the file. A restore puts them into a list called "Recovered list", unless the file or the device has the list (`withRecoveredLists()`), and the summary names it. One that is deleted on the device counts only if it is in the file, as the words would come back where nobody sees them. The list, its words, their cards and the reviews of those get ids of their own, `recovered-`, the id in the file and `_`. So it is a list like any other, and whatever is done to it, on any build, leaves the real one alone. If a sync or another file brings that later, both are there until the user deletes one. The same file fills the same list again, also after it was deleted. The answers in `practice_events` stay with the real list, so the statistics of the recovered one have only the FSRS reviews of before. Built-in lists and those of the course are not made this way, nor temporary ones. Such a file can hold a row twice, of which a restore takes the one changed last.
 
 **Lists doubled by earlier restores.** From October to December 2026 a restore put the words of a file beside those of the built-in lists here. `dropDoubledWords()` (`lib/doubled-words.ts`) leaves one of each whenever the built-in lists are [checked](#built-in-lists), before anything is seeded; the check takes a few milliseconds. No card is touched. The place stays at the word that `study_place` notes. Builds before 28 December 2026 made no note, and the count alone does not say whether it was made before or after the doubling. In a list of words `countInWords()` settles it by the flashcard answers in `practice_events`: a word never answered was not passed. Kanji answers were not logged before 29 December 2026 and are left out of this, as the first few of them would say that all other kanji were never answered. So in the kanji and RTK lists, as in any list without such answers, the count stays unless it is beyond the last word. Someone who studied one of those in order while it was doubled skips words, and so does someone who had been through a list of words once and started over. A restore reads the place in a file from a doubled device by the same rule.
 
@@ -1637,6 +1624,8 @@ A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up 
 A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary, the first one or one in the place of one that is too old (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
+
+**A file of the right size can be damaged inside.** A phone has SQLite read all of a download (`PRAGMA quick_check`) before it takes the place of the installed one. That finds what harms the structure of the file. It does not find all that is lost inside of a recording or a drawing: of 150 copies of the recordings with a page of zeros it let 71 pass, and SQLite reads those without an error. Only a checksum would find them. It takes 1.2 seconds for the full dictionary on a busy computer. A browser does not check, as it would hold the file in memory twice. Damage that SQLite notices when the file is opened or read later: a damaged dictionary is told to the user (below). Of the recordings, the strokes, the extended data and the course it is noted (`noteDamaged()`), and the next run of the background downloads fetches the file anew, on a phone on Wi-Fi as ever. Until then it stays in use, as most of it can be read. That is done once for each published version. A download that a phone refuses has two tries for each version (`db/damaged-downloads.ts`), however often the app starts; Settings then says why it is not downloaded again. "Try again" there allows more. On the website with the recordings in packs an old file with all of them is not fetched anew; it can be deleted in Settings.
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
@@ -2565,6 +2554,8 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 ```bash
 yarn publish:dict
 ```
+
+First run `sqlite3 <file> 'PRAGMA quick_check'` for each: a phone refuses a file for which that does not say `ok`, and goes on asking for it.
 
 `scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
 

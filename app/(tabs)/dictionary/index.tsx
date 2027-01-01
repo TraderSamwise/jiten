@@ -7,6 +7,7 @@ import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
 import { useSmallDictionary } from "@/hooks/useSmallDictionary";
+import { useStartAtTop } from "@/hooks/useStartAtTop";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
@@ -266,6 +267,10 @@ export default function SearchScreen() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
   const lastNameQuery = useRef("");
+  const wordList = useRef<SectionList<Section["data"][number], Section>>(null);
+  useStartAtTop(query.trim(), results, () =>
+    wordList.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false }),
+  );
   /** For a search that the field, the mode or the dictionary has moved on from. */
   const dropSearch = useCallback(() => {
     searchGenRef.current++;
@@ -387,7 +392,8 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchNames(extendedDb, trimmed, 30, nameFilter);
+        const isWanted = () => gen === searchGenRef.current;
+        const results = await searchNames(extendedDb, trimmed, 30, nameFilter, isWanted);
         if (gen !== searchGenRef.current) return;
         setNameResults(results);
       } catch (err) {
@@ -676,6 +682,7 @@ export default function SearchScreen() {
       )}
 
       <SectionList
+        ref={wordList}
         sections={sections}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}

@@ -7,7 +7,8 @@ import { makeMissingSummaries } from "@/db/missing-summaries";
 import { deleteSelectedData, resetLocalUserData, UNSENT_QUEUED_KEY } from "@/db/sync-helpers";
 import { hasUnsentChanges } from "@/db/unsent-changes";
 import type { WrappedUserDb } from "@/db/user-db";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { attemptBackup } from "./backup";
 import { logPracticeEvent, logSessionSummary } from "@/lib/practice-logger";
 import {
   getCurrentStreak,
