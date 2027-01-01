@@ -620,7 +620,7 @@ describe("the recovery screen", () => {
       opfs.onChange = () => {
         if (++changes !== at) return;
         wasOpening = page.userDb === null;
-        page.reportUnhandled("no such table: lists");
+        page.reportUserDbError("no such table: lists");
       };
       await vi.waitFor(() => page.press("Reset Database"), 10_000);
       await vi.waitFor(() => expect(page.reloads).toBe(1));

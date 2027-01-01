@@ -12,6 +12,17 @@ export function isClosedUserDbConnectionError(err: unknown): boolean {
   );
 }
 
+const userDbErrors = new WeakSet<object>();
+
+/** Notes that the user's own database gave it, for only that one may ever be offered a reset. */
+export const noteUserDbError = (err: unknown) => void userDbErrors.add(Object(err));
+
+/** Also as the cause of Drizzle's error around it. */
+export const isUserDbError = (err: unknown) =>
+  [err, (err as { cause?: unknown } | null | undefined)?.cause].some((e) =>
+    userDbErrors.has(Object(e)),
+  );
+
 /**
  * The browser's quota or the disk is used up. Native cannot tell: it drops the reason.
  * Also as the cause of Drizzle's error around it.

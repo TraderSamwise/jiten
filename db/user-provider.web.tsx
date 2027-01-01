@@ -11,7 +11,7 @@ import { DATABASE_INIT, setRecoveryDb, DbRecoveryScreen } from "@/components/DbR
 import { notifyDbError } from "@/components/GlobalErrorHandler";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
-import { classifyOpenError, isDamageError, isStorageFullError } from "./db-errors";
+import { classifyOpenError, isDamageError, isStorageFullError, noteUserDbError } from "./db-errors";
 import { waitForLastAccount } from "./last-account";
 import { withTurns } from "./save-turns";
 import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
@@ -88,6 +88,7 @@ function accountHandle(db: SQLite.SQLiteDatabase, handedOver: () => boolean): Ac
         throw handedOver() ? new DatabaseElsewhereError() : err;
       }
       console.error(`[UserDB Web] ${name} FAILED:`, String(err), "\n  SQL:", sql.slice(0, 200));
+      noteUserDbError(err);
       if (report && isStorageFullError(err)) reportStorageFull(err);
       else if (report && !leaving) notifyDbError(err, sql);
       throw err;
