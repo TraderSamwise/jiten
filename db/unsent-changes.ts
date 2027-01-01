@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client/web";
+import { hasNewSize } from "./letter-sizes";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import {
   CLOUD_APPEND_TABLES,
@@ -64,7 +65,7 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   // Changed during the last sync, or in a build before these were sent.
   const isLeft = `SELECT EXISTS (SELECT 1 FROM lists WHERE ${IS_NOT_NOTED}) AS found`;
   if ((await readRow<{ found: number }>(db, isLeft, [])).found) return true;
-  return hasRowsDated(db, pushedAt);
+  return (await hasNewSize(db)) || hasRowsDated(db, pushedAt);
 }
 
 /** What is sent, by date. A sync first writes the built-in lists into a table of their own. */
@@ -93,6 +94,7 @@ export async function thisMoment(db: WrappedUserDb): Promise<Moment> {
 export async function hasChangedSince(db: WrappedUserDb, { at, ahead }: Moment): Promise<boolean> {
   // It leaves no row behind.
   if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > at) return true;
+  if (await hasNewSize(db, at)) return true;
   return [...(await versionsAfter(db, at))].some((version) => !ahead.has(version));
 }
 

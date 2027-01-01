@@ -8,6 +8,7 @@ import {
   noteSentLists,
   takeListsOfCloud,
 } from "./built-in-lists";
+import { booksSince, HAS_NEW_SIZE, noteSentSizes, settleLetterSizes } from "./letter-sizes";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
@@ -285,10 +286,13 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
  * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
  * and so is never sent.
  */
-const takenOver = (table: string, col: string) =>
-  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+const takenOver = (table: string, col: string) => {
+  if (table === "books" && col === "font_size")
+    return `CASE WHEN ${HAS_NEW_SIZE} THEN books.font_size ELSE excluded.font_size END`;
+  return table === "srs_cards" && !["list_id", "updated_at"].includes(col)
     ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
     : `excluded.${col}`;
+};
 
 /** Write the server's rows here, where they are newer. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
@@ -826,6 +830,23 @@ export async function sync(
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
     }
+    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
+    // A compare has found what was missing there, so do not send the whole library.
+    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
+    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
+    const books = MUTABLE_TABLES.find(({ name }) => name === "books")!;
+    const sizes = await settleLetterSizes(localDb, turso, {
+      toSend: [
+        ...(push.get("books") ?? []),
+        ...(await booksSince(localDb, since))
+          .filter(({ id, updatedAt }) => run.known.get(nameOf(books, id)) !== updatedAt)
+          .map(({ id }) => id),
+      ],
+      hasNews: (await getSyncMeta(localDb, COMPARED_VERSION_KEY)) !== String(version),
+      versionThere: (id) => run.known.get(nameOf(books, id)),
+      pull: (ids) => pullRows(run, books, ids),
+    });
+    push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
     onProgress?.(0.4);
@@ -834,14 +855,10 @@ export async function sync(
     if (unsent) throw unsent.reason;
     onLabel?.("Uploading...");
     await requireOwner(localDb, userId);
-    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
     const pushStartedAt = new Date().toISOString();
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
-    // A compare has found what was missing there, so do not send the whole library.
-    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
-    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
       const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
       // A compare tries refused rows again; until then they would fail each time.
@@ -858,7 +875,9 @@ export async function sync(
     let pushed = 0;
     if (outgoing.length > 0) {
       const sentLists: SentRow[] = [];
+      const sentBooks: string[] = [];
       const onTaken = (rows: SentRow[]) => {
+        sentBooks.push(...rows.filter((row) => row.table === books).map((row) => row.key));
         sentLists.push(...rows.filter((row) => row.table.name === "built_in_lists"));
         const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
         for (const table of MUTABLE_TABLES) {
@@ -867,8 +886,11 @@ export async function sync(
         }
       };
       const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken).finally(
-        // Without room the next sync asks the cloud.
-        () => noteSentLists(localDb, sentLists).catch(() => {}),
+        // Without room the next sync asks the cloud, and sends a letter size again.
+        () =>
+          noteSentLists(localDb, sentLists)
+            .then(() => noteSentSizes(localDb, sizes, sentBooks))
+            .catch(() => {}),
       );
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {

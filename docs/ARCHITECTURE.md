@@ -454,6 +454,18 @@ For the same reason opening a book does not date its row: a tab that the browser
 
 A text that is all on the page it opens at is the exception, as finishing it takes no page turn: that is dated, so that the other devices hear of it. If a smaller screen had a later place in it, that place goes back to the start.
 
+#### The letter size (`db/letter-sizes.ts`)
+
+The size is in the row of the book, and there the newest row wins with all that it has. So a size chosen on a device that had not synced for a while used to take the place back to where that device had last seen it. Now a new size does not date the row. `saveLetterSize()` notes it in `sync_meta` (`letter_size:<id>`), and the next sync puts it on top of the newest version of the book, 1 ms later. `db/letter-sizes.test.ts` and `test/book-place-and-letter-size.test.tsx` cover what follows.
+
+- **The place goes by when it was read.** A pull brings the newer place and leaves a size that is still noted. The note goes once the cloud has taken the row, so an upload that breaks off is made up for, on top of what came meanwhile.
+- **The size stays when somebody reads on.** A device that read without having heard of the size takes it from the cloud before it sends the place, 1 ms later again, as the same row can already be on its way with the old size. For that the sync asks for the sizes of the books that it is about to send and of those with a noted size. That is one request for each 1,000 books, and only if another device has sent something since.
+- **If two devices choose one**, the one that syncs last has it.
+- **When nothing tells which size is the later one**, the size here stays, unless the book is newer in the cloud. That is so for a size from an older build that was not sent before the update, for one in a backup, and after the cloud was lost, as it can be an older copy. So the first sync after each of these asks for the sizes of all books, and notes those that differ. `letter_sizes_noted` says that this is done, and `takeNothingAsSent()` clears it. A device without room cannot note it and asks again with each sync. In a backup, a book with a size that the cloud has yet to hear is dated 1 ms later (`dateNewSizes()`), so that it also replaces the same version on the device that it is restored to.
+- **It counts as unsent** for an account switch and a hard sync (`hasUnsentChanges()`, `hasChangedSince()`). That of a book that is only previewed stays on the device until the book is saved.
+- **Older builds** still date the row, and send the size they know if they read on before they have heard of a new one. Those from before the compare, up to Build 25, hear of a size only with the next place, as the row is older than their last sync.
+- **Not covered:** a size that is chosen after the app was rolled back to an older build, if it was not sent before the next update: nothing then asks for the sizes again. A backup with such a size replaces a size that was chosen on the same device since, if no sync came between. A device without room cannot take the size from the cloud, and sends a place that was read there with the old one. Saving a book to the library or taking it out dates the row too, and sends the place that the device has. If one device sends a place in the very moment in which another sends a size, or its place arrives late, the size can be lost, and has to be chosen again. A hard sync of a device with a new size for a book that is dated in the future is refused once, as if the book had been changed meanwhile.
+
 ### Reader settings (`stores/settings.ts`)
 
 Persisted via Jotai atoms → AsyncStorage:
@@ -461,7 +473,7 @@ Persisted via Jotai atoms → AsyncStorage:
 - **Furigana levels**: `readerFuriganaLevelsAtom` — toggles for N5, N4, N3, N2, N1, nonJouyou, all
 - **Page animations**: `readerPageAnimationsAtom` — boolean for page turn transitions
 
-Font size is per-book (stored in `books` table). Furigana levels and page animations are global.
+Font size is per-book (stored in `books` table, see [The letter size](#the-letter-size-dbletter-sizests)). Furigana levels and page animations are global.
 
 ### Book discovery
 
@@ -1475,6 +1487,8 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `data_owner`             | Whose the local data is: `<user id>@<host of Clerk>`                                             |
 | `sync_dirty`             | `"1"` if unsaved changes exist since last sync                                                   |
 | `removed_book:<id>`      | Taken out of the library, here or elsewhere                                                      |
+| `letter_size:<id>`       | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
+| `letter_sizes_noted`     | This build has noted each size here that the cloud did not have                                  |
 | `unsent_changes_queued`  | `queueUnsentChanges()` has run                                                                   |
 | `cards_moved_in_cloud`   | `moveCardsInCloud()` has run. Empty means not yet                                                |
 | `mark_in_cloud`          | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |

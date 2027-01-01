@@ -15,6 +15,10 @@ export const ROWS_OF = "built_in_lists_of";
  * can have got there. Another one there is from a device that did not know of what was done here.
  */
 export const KNOWN_VERSIONS = "built_in_known:";
+/** `sync_meta` key for a book whose letter size was chosen here, and when, until the cloud has it. */
+export const LETTER_SIZE_KEY = "letter_size:";
+/** `sync_meta` key: this build has noted each size here that the cloud did not have. */
+export const SIZES_NOTED_KEY = "letter_sizes_noted";
 /** `sync_meta` key for the place and the settings of each of those versions. */
 export const VERSIONS_KEPT = "built_in_versions:";
 /** `sync_meta` key for the settings of a list that this device had at the last sync (JSON). */
