@@ -81,6 +81,7 @@ function ConnectGameScreen() {
   const [selectedFilter, setSelectedFilter] = useState<WordFilterMode>("all");
   const [highScore, setHighScore] = useState<number | null>(null);
   const [prevBest, setPrevBest] = useState<number | null>();
+  const [gamesSaved, setGamesSaved] = useState(0);
   const gameRef = useRef<GameState | null>(null);
   const rafRef = useRef<number>(0);
   const lastTickRef = useRef(0);
@@ -99,10 +100,17 @@ function ConnectGameScreen() {
 
   useEffect(() => {
     if (!drizzleDb || !listId) return;
+    let isCurrent = true;
     getHighScore(drizzleDb, listId, "connect", gameMode, speedPreset)
-      .then(setHighScore)
-      .catch(() => {});
-  }, [drizzleDb, listId, gameMode, speedPreset, phase]);
+      .catch((err) => {
+        console.warn("could not read the best score:", err);
+        return null;
+      })
+      .then((best) => isCurrent && setHighScore(best));
+    return () => {
+      isCurrent = false;
+    };
+  }, [drizzleDb, listId, gameMode, speedPreset, phase, gamesSaved]);
 
   // ─── Game loop ───
 
@@ -160,25 +168,28 @@ function ConnectGameScreen() {
   const saveScore = useCallback(
     async (state: GameState, endTime: number) => {
       setPrevBest(undefined);
+      if (!drizzleDb || !listId) return;
       const accuracy = accuracyOf(state);
-      if (!drizzleDb || !listId || accuracy === null) return;
-      const { mode, speedPreset } = state;
-      await getHighScore(drizzleDb, listId, "connect", mode, speedPreset)
-        .then(setPrevBest)
-        .catch((err) => console.warn("could not read the best score:", err));
-      await saveGameScore(drizzleDb, {
+      // Before the wait, as a swipe that is under way can still change the state.
+      const record = accuracy !== null && {
         listId,
         gameType: "connect",
-        gameMode: mode,
-        speedPreset,
+        gameMode: state.mode,
+        speedPreset: state.speedPreset,
         score: state.score,
         matchesMade: state.matchesMade,
         triplesMade: state.triplesMade,
         maxCombo: state.maxCombo,
         accuracy,
         durationMs: endTime - state.startedAt,
-      })
+      };
+      await getHighScore(drizzleDb, listId, "connect", state.mode, state.speedPreset)
+        .then(setPrevBest)
+        .catch((err) => console.warn("could not read the best score:", err));
+      if (!record) return;
+      await saveGameScore(drizzleDb, record)
         .then(() => {
+          setGamesSaved((n) => n + 1);
           if (!sessionDirtyRef.current) {
             sessionDirtyRef.current = true;
             markDirty();

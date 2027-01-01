@@ -6,7 +6,16 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDefaultStore } from "jotai";
-import { has, leaveStudy, openBench, openScreen, press, wait, useStudyClock } from "./study-screen";
+import {
+  has,
+  leaveStudy,
+  openBench,
+  openScreen,
+  press,
+  settle,
+  wait,
+  useStudyClock,
+} from "./study-screen";
 import { connectBubbleKindsAtom, connectGameModeAtom } from "@/stores/settings";
 import type { GameState } from "@/lib/connect-game/types";
 
@@ -162,6 +171,8 @@ describe("what the end says", () => {
     await endWith("timed", { matchesMade: 1, score: 500 });
     cleanup();
     expect(await endWith("timed", { matchesMade: 1, score: 400 })).toContain("Best: 500");
+    cleanup();
+    expect(await endWith("timed", { score: 0 })).toContain("Best: 500");
     expect(await db.getAllAsync("SELECT score FROM game_scores ORDER BY rowid")).toEqual([
       { score: 500 },
       { score: 400 },
@@ -174,5 +185,18 @@ describe("what the end says", () => {
     vi.spyOn(scores, "getHighScore").mockRejectedValue(new Error("refused"));
     const text = await endWith("timed", { matchesMade: 1, score: 500 });
     expect(text).not.toMatch(/High Score|Best:/);
+  });
+
+  it("stores the game as it ended, and has it as the best of the next one at once", async () => {
+    const { db, hold } = await openBench({ mode: "srs", words: 4 });
+    const letThrough = hold((sql) => /max\("score"\)/.test(sql));
+    await endWith("timed", { matchesMade: 1, score: 500 });
+    field.state!.score = 900; // a swipe that was let go too late
+    await press("Play Again");
+    expect(has(/Best:/)).toBe(false);
+    letThrough();
+    await settle();
+    expect(has("Best: 500")).toBe(true);
+    expect(await db.getAllAsync("SELECT score FROM game_scores")).toEqual([{ score: 500 }]);
   });
 });
