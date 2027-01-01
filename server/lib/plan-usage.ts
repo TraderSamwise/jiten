@@ -1,7 +1,7 @@
-/** What all databases together have used of the host's plan. Once one limit is reached, it closes them all. */
-import { isFirstIn } from "../../api/_shared/rate-limit";
+/** What all databases together have used of the host's plan. */
+import { isFirstIn, isNotedIn } from "../../api/_shared/rate-limit";
 import { withLimit } from "../../lib/with-limit";
-import { askHost, USAGE_TIMEOUT_MS } from "./user-database";
+import { askHost } from "./user-database";
 import { warnLead } from "./warn-lead";
 
 /** Of the free plan, for a calendar month but for the storage. */
@@ -10,57 +10,80 @@ const LIMITS = {
   rows_written: { most: 10_000_000, what: "rows written this month" },
   storage_bytes: { most: 5_000_000_000, what: "bytes stored" },
 };
-type Used = Partial<Record<keyof typeof LIMITS, number>>;
+type Key = keyof typeof LIMITS;
+const KEYS = Object.keys(LIMITS) as Key[];
 
 /** Those who run the server are told at each. */
 const WARN_AT_PERCENT = [90, 75, 50];
 const HOUR = 3_600;
+/** A token waits no longer than this for all of it. What is not told by then is at the next look. */
+const TIMEOUT_MS = 2_000;
 
+type Used = Partial<Record<Key, number>>;
+interface DatabaseUsage {
+  uuid: string;
+  usage?: Used;
+  total?: Used;
+}
 /** `usage` is what was used, as in the host's own programs. Its documentation calls it what is allowed. */
 interface PlanUsage {
-  organization?: { usage?: Used; databases?: { uuid: string; usage?: Used; total?: Used }[] };
+  organization?: { usage?: Used; databases?: DatabaseUsage[] };
 }
 
-const ask = async <T>(path: string): Promise<T> =>
-  withLimit(
-    askHost("GET", path, []).then((response) => response.json() as Promise<T>),
-    USAGE_TIMEOUT_MS,
-  );
+const usedBy = (key: Key, { usage, total }: DatabaseUsage) =>
+  Math.max(usage?.[key] ?? 0, total?.[key] ?? 0);
 
 /** The name that the host has for a database, which its usage leaves out, or the id. */
 async function nameOf(uuid: string): Promise<string> {
-  const list = ask<{ databases: { DbId: string; Name: string }[] }>("/databases");
-  const { databases } = await list.catch(() => ({ databases: [] }));
-  return databases.find(({ DbId }) => DbId === uuid)?.Name ?? `the one with the id ${uuid}`;
+  const isIt = ({ DbId }: { DbId: string }) => DbId === uuid;
+  try {
+    const list = (await askHost("GET", "/databases", [])).json();
+    const { databases } = (await list) as { databases: { DbId: string; Name: string }[] };
+    return databases.find(isIt)!.Name;
+  } catch {
+    return `the one with the id ${uuid}`;
+  }
+}
+
+/** Once a day for all processes together. Noted only when it was told, or a lost message would be missing for a day. */
+async function tellOnce(topic: string, inWords: () => Promise<string>): Promise<void> {
+  if (await isNotedIn(24 * HOUR, topic)) return;
+  if (await warnLead(topic, await inWords())) await isFirstIn(24 * HOUR, topic);
+}
+
+async function look(): Promise<void> {
+  if (!(await isFirstIn(HOUR, "plan-usage"))) return;
+  const answer = await askHost("GET", "/usage", []);
+  const { organization } = ((await answer.json().catch(() => null)) ?? {}) as PlanUsage;
+  const usage = organization?.usage;
+  const databases = Array.isArray(organization?.databases) ? organization.databases : [];
+  // One that is left out can mean none. All of them cannot, as there is always something stored.
+  if (!KEYS.some((key) => typeof usage?.[key] === "number"))
+    await tellOnce(
+      "plan-usage-unknown",
+      async () => "The host does not say how much of the plan is used",
+    );
+
+  const month = new Date().toISOString().slice(0, 7);
+  const check = async (key: Key) => {
+    const { most, what } = LIMITS[key];
+    const sum = databases.reduce((total, database) => total + usedBy(key, database), 0);
+    const used = Math.max(usage?.[key] ?? 0, sum);
+    const percent = WARN_AT_PERCENT.find((step) => used >= (most * step) / 100);
+    if (!percent) return;
+    // By month, as Sentry may tell of something only when it is new.
+    await tellOnce(`plan-${key}-${percent}-${month}`, async () => {
+      const number = (n: number) => n.toLocaleString("en-US");
+      const first = databases.toSorted((a, b) => usedBy(key, b) - usedBy(key, a)).at(0);
+      const by = first ? ` Most by ${await nameOf(first.uuid)}: ${number(usedBy(key, first))}` : "";
+      return `Turso: over ${percent}% of the plan, ${number(used)} of ${number(most)} ${what}.${by}`;
+    });
+  };
+  await Promise.all(KEYS.map(check));
 }
 
 /** Looks once an hour, and tells of each step once a day, both for all processes together. Never throws. */
-export async function warnOfPlanUsage(): Promise<void> {
-  try {
-    if (!(await isFirstIn(HOUR, "plan-usage"))) return;
-    const { organization } = await ask<PlanUsage>("/usage");
-    if (!organization?.usage) throw new Error("The answer has no usage");
-    const month = new Date().toISOString().slice(0, 7);
-    for (const key of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
-      const { most, what } = LIMITS[key];
-      const used = organization.usage[key] ?? 0;
-      const percent = WARN_AT_PERCENT.find((step) => used >= (most * step) / 100);
-      // By month, as Sentry may tell of something only when it is new.
-      const topic = `plan-${key}-${percent}-${month}`;
-      if (!percent || !(await isFirstIn(24 * HOUR, topic))) continue;
-      const of = ({ usage, total }: { usage?: Used; total?: Used }) =>
-        Math.max(usage?.[key] ?? 0, total?.[key] ?? 0);
-      const [first] = [...(organization.databases ?? [])].sort((a, b) => of(b) - of(a));
-      const numbers = [used, most].map((n) => n.toLocaleString("en-US"));
-      const by = first
-        ? ` Most by ${await nameOf(first.uuid)}: ${of(first).toLocaleString("en-US")}`
-        : "";
-      await warnLead(
-        topic,
-        `Turso: over ${percent}% of the plan, ${numbers[0]} of ${numbers[1]} ${what}.${by}`,
-      );
-    }
-  } catch (err) {
-    console.error("[plan-usage] Could not look at the usage of all databases:", err);
-  }
-}
+export const warnOfPlanUsage = () =>
+  withLimit(look(), TIMEOUT_MS).catch((err) =>
+    console.error("[plan-usage] Could not look at the usage of all databases:", err),
+  );

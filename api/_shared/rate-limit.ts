@@ -86,7 +86,7 @@ export class GlobalQuotaExceededError extends ApiError {
   }
 }
 
-/** Nobody can say what was used, and the counters can be closed for the rest of a month. */
+/** Nobody can say what was used, and trying again in a moment need not help. */
 const cannotCount = () => new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
 
 /** At least one, for a limit that ends just now. */
@@ -289,14 +289,32 @@ const countedHere = new Map<string, number>();
 /** Far more than one process meets in a window. */
 const MAX_COUNTED_HERE = 10_000;
 
+const keyOf = ({ ends_at, name, who }: Window) => `${ends_at} ${name} ${who}`;
+
 /** As `add()`, for this process alone. */
 function addHere(window: Window, cost: number, limit: number): number | null {
-  const key = Object.values(window).join(" ");
+  const key = keyOf(window);
   const total = (countedHere.get(key) ?? 0) + cost;
   if (total > limit) return null;
   if (countedHere.size >= MAX_COUNTED_HERE) countedHere.clear();
   countedHere.set(key, total);
   return total;
+}
+
+/** Whether `isFirstIn()` was asked for `name` in the current stretch of `seconds`. No, if that cannot be read. */
+export async function isNotedIn(seconds: number, name: string): Promise<boolean> {
+  const window = windowOf(seconds, name, "server");
+  if (countedHere.has(keyOf(window))) return true;
+  if (!isQuotaDbConfigured()) return false;
+  try {
+    const db = getClient();
+    await ensureTables(db, NOTE_TIMEOUT_MS);
+    const sql = `SELECT 1 FROM ${REQUEST_TABLE} WHERE ends_at = :ends_at AND name = :name AND who = :who`;
+    return (await withLimit(db.execute({ sql, args: window }), NOTE_TIMEOUT_MS)).rows.length > 0;
+  } catch (err) {
+    console.error(`[quota] Could not read the note of ${name}:`, err);
+    return false;
+  }
 }
 
 /**

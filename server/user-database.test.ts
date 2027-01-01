@@ -72,14 +72,16 @@ let looks = 0;
 /** Until then it does not say it. */
 let planTrouble: Promise<void> | null = null;
 
+/** How Sentry answers. */
+let sentryStatus = 200;
 /** What was told to Sentry. */
 const events: { fingerprint: string[]; message: string }[] = [];
 
 const host = async (address: string, { method, body }: { method: string; body?: string }) => {
   const url = new URL(address);
   if (url.host === "sentry.example") {
-    events.push(JSON.parse(body!.split("\n")[2]));
-    return new Response();
+    if (sentryStatus === 200) events.push(JSON.parse(body!.split("\n")[2]));
+    return new Response("", { status: sentryStatus });
   }
   if (url.pathname === "/v1/organizations/org/usage") {
     looks++;
@@ -136,7 +138,8 @@ beforeEach(() => {
   h.users.add("ann").add("ben");
   h.onLookUp = null;
   asked.length = events.length = looks = 0;
-  planUsage = { organization: { usage: {}, databases: [] } };
+  planUsage = { organization: { usage: { storage_bytes: 1 }, databases: [] } };
+  sentryStatus = 200;
   planTrouble = null;
   trouble = making = usageTrouble = hostTrouble = null;
   rowsRead = 0;
@@ -747,7 +750,7 @@ describe("the usage of all databases together", () => {
     expect(looks).toBe(2);
   });
 
-  it("is told for what is written and stored as well, as each closes all databases", async () => {
+  it("is told for what is written and stored as well", async () => {
     use([1], { rows_written: 7_500_000, storage_bytes: 4_600_000_000 });
     await fromAnother();
     expect(told()).toEqual([
@@ -764,6 +767,57 @@ describe("the usage of all databases together", () => {
     expect(told()).toContainEqual(expect.stringContaining("over 90%"));
   });
 
+  it.each([
+    ["has other fields", { organization: { usage: { rows: 1 }, databases: {} } }],
+    ["is empty", {}],
+    ["is nothing", null],
+  ])("is told of once a day if the answer %s, and not once an hour", async (_, answer) => {
+    planUsage = { toJSON: () => answer };
+    for (let hour = 0; hour < 5; hour++, wait(1)) {
+      expect((await fromAnother()).status).toBe(200);
+      expect((await access("ann")).status).toBe(200);
+    }
+    expect([looks, told()]).toEqual([5, [expect.stringMatching(/does not say how much/)]]);
+    wait(24);
+    await fromAnother();
+    expect(told()).toHaveLength(2);
+  });
+
+  it("goes by what the databases say if that is more, or if the whole is left out", async () => {
+    use([260e6, 120e6]);
+    Object.assign(planUsage!, {
+      organization: { ...(planUsage as any).organization, usage: { storage_bytes: 1 } },
+    });
+    await fromAnother();
+    expect(told()).toEqual([expect.stringContaining("over 75% of the plan, 380,000,000 of")]);
+  });
+
+  it("is told at the next look if Sentry did not take it", async () => {
+    use([300e6]);
+    sentryStatus = 429;
+    await fromAnother();
+    sentryStatus = 200;
+    await fromAnother();
+    expect([told(), log.join("\n")]).toEqual([[], expect.stringMatching(/did not take it: 429/)]);
+    wait(1);
+    await fromAnother();
+    wait(1);
+    await fromAnother();
+    expect(told()).toHaveLength(1);
+  });
+
+  it("holds a token up for two seconds at most, whatever does not answer", async () => {
+    use([460e6], { rows_written: 9_500_000, storage_bytes: 4_900_000_000 });
+    vi.stubGlobal("fetch", (address: string, init: { method: string; body?: string }) =>
+      address.includes("sentry.example") || (init.method === "GET" && /databases$/.test(address))
+        ? new Promise(() => {})
+        : host(address, init),
+    );
+    const from = performance.now();
+    expect((await fromAnother()).status).toBe(200);
+    expect(performance.now() - from).toBeLessThan(2_300);
+  });
+
   it("names the id if the name is not to be had", async () => {
     use([300e6]);
     trouble = { request: /^GET $/, status: 500 };
@@ -773,13 +827,12 @@ describe("the usage of all databases together", () => {
 
   it.each([
     ["fails", () => (planUsage = null)],
-    ["answers something else", () => (planUsage = { other: 1 })],
     ["does not answer", () => (planTrouble = new Promise(() => {}))],
   ])("stands in nobody's way if the host %s", async (_, begin) => {
     begin();
     const from = performance.now();
     expect((await fromAnother()).status).toBe(200);
-    expect(performance.now() - from).toBeLessThan(2_500);
+    expect(performance.now() - from).toBeLessThan(2_300);
     expect(log.join("\n")).toMatch(/Could not look at the usage of all databases/);
     expect((await fromAnother()).status).toBe(200);
     expect(looks).toBe(1);

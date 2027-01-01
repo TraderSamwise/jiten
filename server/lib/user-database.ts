@@ -31,7 +31,7 @@ const COUNT_TIMEOUT_MS = 2_000;
 /** Nor than this for a deletion, or the request would end before anybody is told that it failed. */
 const DELETE_TIMEOUT_MS = 6_000;
 /** Nor than this for the rows that were read, which the host is asked beside the token. */
-export const USAGE_TIMEOUT_MS = 1_500;
+const USAGE_TIMEOUT_MS = 1_500;
 
 /**
  * How many rows of a database may be read in a calendar month, unless `TURSO_ROWS_READ_A_MONTH` says otherwise. To
@@ -73,7 +73,8 @@ const unavailable = () => new ApiError(503, SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_C
 /** Asks the host about the organization. An answer with a status in `expected` is no failure. */
 export async function askHost(
   method: "GET" | "POST" | "PATCH" | "DELETE",
-  path: string,
+  // Without one it would be the organization itself.
+  path: "/usage" | "/databases" | `/databases/${string}`,
   expected: number[],
   body?: object,
 ): Promise<Response> {
@@ -235,7 +236,8 @@ export async function accessTo(
   mustExist = false,
 ): Promise<{ jwt: string; url: string }> {
   const name = nameOf(userId);
-  const path = `/databases/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
+  const path =
+    `/databases/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access` as const;
   const noted = isLimited(name);
   const rowsRead = rowsReadOf(name);
   let response = await askHost("POST", path, [404]);

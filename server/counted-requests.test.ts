@@ -58,7 +58,12 @@ const answers = async (url: string) =>
           examples: [{ japanese: "猫だ", reading: "", english: "", note: "" }],
         }),
       })
-    : Response.json({ jwt: "jwt" });
+    : url.endsWith("/usage")
+      ? Response.json({
+          organization: { usage: { storage_bytes: 1 } },
+          database: { usage: { rows_read: 1 } },
+        })
+      : Response.json({ jwt: "jwt" });
 const upstream = vi.fn(answers);
 
 /** Ten seconds into a window of any length. */
