@@ -19,7 +19,7 @@ import { shifted } from "./sync-local";
 import { hasUnsentChanges, queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as migrations from "./migrate-native";
-import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
+import { isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
 
@@ -355,7 +355,9 @@ describe("an index that cannot be made or dropped", () => {
   it.each(PLATFORMS)(
     "does not keep the app from opening on %s without any room",
     async (platform) => {
-      const step = USER_DB_MIGRATIONS.findIndex((sql) => sql.includes("idx_books_library"));
+      // Only for what makes it faster: a new column needs room, and the app needs the column.
+      const step = USER_DB_MIGRATIONS.findLastIndex((sql) => !isForSpeed(sql)) + 1;
+      expect(step).toBeLessThan(USER_DB_MIGRATIONS.length);
       const file = oldUserDb(step, platform);
       fill(file, step, platform);
       // All else that a launch writes once was written by the release before.

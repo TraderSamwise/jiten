@@ -5,15 +5,10 @@
  * See "A cloud that was lost" in docs/ARCHITECTURE.md.
  */
 import type { Client, InStatement } from "@libsql/client/web";
-import {
-  askServer,
-  sendClearing,
-  SESSIONS_CLEARED_UNTIL_KEY,
-  type ServerState,
-} from "./cleared-history";
+import { askServer, sendClearing, type ServerState } from "./cleared-history";
 import { isStorageFullError, serverRefusalMessage } from "./db-errors";
 import { generateId } from "./helpers";
-import { takeNothingAsSent } from "./sync-helpers";
+import { SESSIONS_CLEARED_UNTIL_KEY, takeNothingAsSent } from "./sync-helpers";
 import {
   CARDS_MOVED_KEY,
   COMPARED_VERSION_KEY,

@@ -359,6 +359,26 @@ describe("the statistics screen", () => {
     await settle();
   }
 
+  it("shows a day that was studied on another device, and where its words are", async () => {
+    at("Asia/Tokyo", "2026-05-14T12:00:00");
+    await answered(111, 0);
+    const before = Date.parse("2026-05-14T01:00:00.000Z") / 1000;
+    await db.runAsync(
+      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at,
+         duration_ms, total_items, correct_count, days)
+       VALUES ('s', 's', 'l', 'typing_game', '2026-05-14T01:00:00.000Z', 60000, 3, 2, ?)`,
+      [JSON.stringify([[360, before, before + 60, 4, 2, 1, 50_000]])],
+    );
+    await openToday();
+    for (const lookup of h.lookups.splice(0)) await act(async () => lookup.answer());
+    await settle();
+    expect(text()).toContain("Today5reviews75%accuracy");
+    expect(text()).toContain("5 reviews · 75%");
+    expect(text()).toContain("2/3 (67%) · 1 with help");
+    expect(text()).toContain("Studied on another device, where you can see the words.");
+    expect(text()).toContain("word111");
+  });
+
   it("names the words of the day it shows, whichever lookup is done last", async () => {
     at("Asia/Tokyo", "2026-05-14T12:00:00");
     await answered(111, 1);
