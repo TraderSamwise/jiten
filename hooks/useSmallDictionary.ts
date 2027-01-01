@@ -20,7 +20,6 @@ const known = new WeakMap<object, boolean>();
 interface SmallDictionary {
   /** That it is the small one, and what becomes of the full one. */
   text: string;
-  next: string;
   action: { label: string; onPress: () => void } | null;
 }
 
@@ -55,10 +54,10 @@ export function useSmallDictionary(): SmallDictionary | null {
     "The full dictionary is still to come.";
   const text = `Only the most common words are here so far. ${next}`;
   if (hasFailed && !refusal)
-    return { text, next, action: { label: "Try again", onPress: retryBackgroundDownloads } };
+    return { text, action: { label: "Try again", onPress: retryBackgroundDownloads } };
   if (full?.state === "deferred" && fullDownload) {
     const label = `Download now (${megabytes(fullDownload.sizeBytes)})`;
-    return { text, next, action: { label, onPress: fullDownload.startNow } };
+    return { text, action: { label, onPress: fullDownload.startNow } };
   }
-  return { text, next, action: null };
+  return { text, action: null };
 }

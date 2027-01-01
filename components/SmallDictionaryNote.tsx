@@ -26,7 +26,7 @@ export function SmallDictionaryLine({ onHide }: { onHide: () => void }) {
     <View className="mt-2 flex-row items-start gap-2 border-t border-border pt-2">
       <View className="flex-1">
         <Text className="text-xs text-muted-foreground">
-          {`Only common words are here so far, so this can be just a part of the word. ${small.next}`}
+          Only common words are here so far, so this can be just a part of the word.
         </Text>
         {small.action && (
           <Pressable onPress={small.action.onPress} className="self-start py-1">

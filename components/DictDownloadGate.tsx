@@ -64,6 +64,38 @@ function OpenElsewhere({ onUseHere }: { onUseHere: () => void }) {
   );
 }
 
+/** iOS waits for the connection by itself and tells nobody, so the bar would only stand still. */
+const SILENCE_MS = 15_000;
+
+function DownloadProgress({ progress }: { progress: number }) {
+  const [isSilent, setIsSilent] = useState(false);
+  useEffect(() => {
+    setIsSilent(false);
+    const timer = setTimeout(() => setIsSilent(true), SILENCE_MS);
+    return () => clearTimeout(timer);
+  }, [progress]);
+
+  const percent = `${Math.round(progress * 100)}%`;
+  return (
+    <>
+      <View className="w-full h-2 bg-secondary rounded-full mb-2 overflow-hidden">
+        <View
+          className="h-full bg-primary rounded-full"
+          style={{ width: percent as `${number}%` }}
+        />
+      </View>
+      <Text className="text-sm text-muted-foreground">{`Downloading... ${percent}`}</Text>
+      {isSilent && (
+        <AnnouncedText className="mt-2 text-sm text-muted-foreground text-center">
+          {`Nothing has arrived for a while. Check your connection.${
+            Platform.OS === "ios" ? " The download goes on by itself once it is back." : ""
+          }`}
+        </AnnouncedText>
+      )}
+    </>
+  );
+}
+
 export function DictDownloadGate({ children }: { children: React.ReactNode }) {
   const {
     dictDb,
@@ -164,19 +196,7 @@ export function DictDownloadGate({ children }: { children: React.ReactNode }) {
         )}
 
         {downloadStatus.state === "downloading" && (
-          <>
-            <View className="w-full h-2 bg-secondary rounded-full mb-2 overflow-hidden">
-              <View
-                className="h-full bg-primary rounded-full"
-                style={{
-                  width: `${Math.round(downloadStatus.progress * 100)}%`,
-                }}
-              />
-            </View>
-            <Text className="text-sm text-muted-foreground">
-              Downloading... {Math.round(downloadStatus.progress * 100)}%
-            </Text>
-          </>
+          <DownloadProgress progress={downloadStatus.progress} />
         )}
 
         {downloadStatus.state === "preparing" && (

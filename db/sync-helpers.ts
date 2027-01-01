@@ -2,6 +2,7 @@ import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
+import { KNOWN_VERSIONS, noteDeletedLists } from "./built-in-lists";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
@@ -82,6 +83,8 @@ export const MUTABLE_TABLES = [
   // lib/rtk-course.ts, so two devices opening one node converge on one row and
   // last-write-wins costs at most a re-crowned node.
   { name: "course_progress", pk: "id", timestampCol: "updated_at" },
+  // Written from `lists` before each sync, and into it after a pull. See db/built-in-lists.ts.
+  { name: "built_in_lists", pk: "id", timestampCol: "updated_at" },
   // app_flags removed — only contains local seeding flags, not user data
 ] as const;
 
@@ -168,8 +171,8 @@ async function clearTables(
 }
 
 /**
- * Rows of synced tables that the cloud has no copy of. Default lists are kept for
- * their settings and the user's place, which studying one without words resets.
+ * Rows of synced tables that the cloud has no copy of. Default lists are kept for their
+ * words, whose order the user's place goes by.
  * What they lack is added once a page needs them. `lists` is cleared before `list_entries`.
  * The starter book is sent once it is opened.
  */
@@ -179,7 +182,8 @@ const ONLY_HERE = {
   list_entries: "list_id IN (SELECT id FROM lists)",
   srs_cards: REPAIRED_HERE,
   app_flags: `key = '${REPAIR_FLAG}'`,
-  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')`,
+  sync_meta: `key IN ('${SENT_UNTIL_KEY}', '${SESSIONS_CLEARED_HERE_KEY}')
+    OR key LIKE '${KNOWN_VERSIONS}%'`,
 };
 
 /**
@@ -287,6 +291,8 @@ export async function deleteSelectedData(
   const now = new Date().toISOString();
 
   const deleteHere = async (tx: WrappedUserDb) => {
+    // The app makes these lists anew, so only this can tell the cloud that they were deleted.
+    if (categories.has("lists")) await noteDeletedLists(tx, now);
     for (const key of categories) {
       const cat = DATA_CATEGORIES[key];
       if (!cat) continue;

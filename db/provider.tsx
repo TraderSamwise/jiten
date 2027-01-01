@@ -161,6 +161,8 @@ const DICT_OPEN_RETRY_LIMIT = 6;
 /** On web, an open that takes longer may never end, so another may start in its place. */
 const DICT_OPEN_LIMIT_S = 30;
 const OPEN_ENDED_POLL_MS = 50;
+const NOT_REACHED =
+  "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -471,13 +473,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       );
       if (!onWifi && !hasAskedFor) return failed;
 
-      const withoutRoom: string[] = [];
+      /** By key, what each of them is called. */
+      const withoutRoom = new Map<string, string>();
       const fetchFile = async (
         key: string,
         fetchIt: (onProgress: (progress: number) => void) => Promise<void>,
       ) => {
         const reason = Platform.OS === "web" && whyNotStored(key);
         if (reason) throw new Error(reason);
+        withoutRoom.delete(key);
         updateBgItem(key, { state: "downloading", reason: undefined });
         console.log(`[DB] Downloading ${key} in background...`);
         try {
@@ -489,19 +493,19 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               key === "full-dict" ? plannedItems[0] : OPTIONAL_FILES[key as OptionalFile];
             noteNotStored(key, label, err);
           }
-          if (err instanceof NoRoomError) withoutRoom.push(err.file);
+          if (err instanceof NoRoomError) withoutRoom.set(key, err.file);
           throw err;
         }
       };
 
       const tellOfNoRoom = async () => {
-        const lacksRoom = withoutRoom.length > 0;
+        const lacksRoom = withoutRoom.size > 0;
         const wasTold = toldOfNoRoom.current;
         toldOfNoRoom.current = lacksRoom;
         if (Platform.OS !== "web" && (await isNewlyFull(lacksRoom)) && !wasTold) {
           alert(
             "Not enough room",
-            `This device has no room for: ${[...new Set(withoutRoom)].join(", ")}. Free up some space, and Jiten will download it when you come back.`,
+            `This device has no room for: ${[...withoutRoom.values()].join(", ")}. Free up some space, and Jiten will download it when you come back.`,
           );
         }
       };
@@ -512,17 +516,24 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         try {
           isReplacingDict.current = "full";
           let openedMini = dictOpenRef.current;
-          await fetchFile("full-dict", (onProgress) =>
-            downloadFullDictionary(
-              m,
-              onProgress,
-              async () => void (openedMini = await openedOldDict()),
-            ),
-          ).finally(() => (isReplacingDict.current = false));
-          if (Platform.OS !== "web") openedMini = await openedOldDict();
+          try {
+            // It can have come beside an earlier run since this one looked.
+            if (await isDictFull())
+              return updateBgItem("full-dict", { state: "ready", progress: 1 });
+            await fetchFile("full-dict", (onProgress) =>
+              downloadFullDictionary(
+                m,
+                onProgress,
+                async () => void (openedMini = await openedOldDict()),
+              ),
+            );
+            if (Platform.OS !== "web") openedMini = await openedOldDict();
 
-          // Mark as full before opening so openDictDb() picks the right file
-          await setDictFull();
+            // Mark as full before opening so openDictDb() picks the right file
+            await setDictFull();
+          } finally {
+            isReplacingDict.current = false;
+          }
           isFullAskedFor.current = false;
           // It is the published one, so there is no other update to offer.
           if (await checkForUpdate(m)) {
@@ -565,7 +576,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         await takeFull();
         await tellOfNoRoom();
       };
-      if (!isFull && (onWifi || isFullAskedFor.current)) await takeFull();
 
       /** False if it could not be had. */
       const takePart = async (file: keyof typeof PARTS, part: PartManifest | undefined) => {
@@ -621,10 +631,12 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         updateBgItem("course", { state: "pending", progress: 0 });
         await takeCourse();
       };
+      // Only now, as the course can be asked for while this is on its way.
+      if (!isFull && (onWifi || isFullAskedFor.current)) await takeFull();
       if (onWifi || isCourseAskedFor.current) await takeCourse();
       if (!onWifi) {
         // Without a word on the others, which had no turn.
-        if (withoutRoom.length > 0) await tellOfNoRoom();
+        if (withoutRoom.size > 0) await tellOfNoRoom();
         // The rest is still to come, if there was a return to the app meanwhile: perhaps on Wi-Fi.
         return true;
       }
@@ -818,11 +830,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       if (request !== firstOffers.current) return;
       if (dictDbRef.current || isReplacingDict.current) return;
       console.error("[DB] Manifest fetch error:", err);
-      const detail = err instanceof Error ? err.message : String(err);
       show({
         state: "error",
-        message:
-          err instanceof RefusedError ? detail : `Could not reach dictionary server: ${detail}`,
+        message: err instanceof RefusedError ? err.message : NOT_REACHED,
       });
     }
     setIsReady(true);

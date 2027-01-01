@@ -15,6 +15,14 @@ import {
 } from "./real-pages";
 
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
+let heardAloud: (words: string) => void;
+vi.mock("@/lib/voice-recognition", () => ({
+  useVoiceRecognition: ({ onResult }: { onResult: (words: string) => void }) => {
+    heardAloud = onResult;
+    return { isListening: true };
+  },
+  requestVoicePermissions: async () => true,
+}));
 const batch = vi.hoisted(() => {
   const round = {
     entry: { id: 1 },
@@ -312,6 +320,24 @@ it("the page of a book is not read out behind its settings", async () => {
   expect(isHidden()).toBe(true);
 });
 
+it("the settings of a book take the focus and give it back, and the book keeps its size", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  const room = () => screen.getByTestId("header-room").outerHTML;
+  const withBook = room();
+  // A usual space has no height in a browser, and large text would be higher than this.
+  expect(screen.getByTestId("header-room").textContent).toBe("\u00A0");
+  for (const close of ["Cancel", "Save"]) {
+    fireEvent.click(button("Reader settings"));
+    await settle();
+    expect(document.activeElement!.textContent).toBe("Reader Settings");
+    // No browser lays this out here: both headers have the same thing that says how high they are.
+    expect(room()).toBe(withBook);
+    fireEvent.click(button(close));
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("article"));
+  }
+});
+
 it("the button for the search mode names the mode", async () => {
   await openPage(<Header />);
   await pressKey(button("Search mode: words"), " ");
@@ -376,8 +402,43 @@ it("the rating that Enter gives keeps its name, and the typed answer is told", a
   fireEvent.change(reading, { target: { value: "neko" } });
   await settle(100);
   expect(button("Pass").textContent).toBe("Pass \u21B5");
-  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right");
+  expect(document.querySelector("[aria-live]")!.textContent).toBe("Right. 猫, ねこ, cat.");
   expect(button("Fail")).toBeTruthy();
+});
+
+it("the answer of a card is told as it turns, and not before or on the way back", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1");
+  await db.runAsync("DELETE FROM list_entries WHERE entry_id <> 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toBe("猫, ねこ, cat");
+  await pressKey(button("Show question"), " ");
+  expect(region.textContent).toBe("");
+});
+
+it("an answer that is said aloud is told, and is gone with another card", async () => {
+  await db.runAsync("UPDATE lists SET configured = 1, voice_mode = 1");
+  await useListsStore.getState().load(db);
+  await openPage(<StudyScreen />, LIST);
+  await settle(100);
+  const region = document.querySelector("[aria-live]")!;
+  region.replaceChildren();
+  act(() => heardAloud("ねこ"));
+  await settle(100);
+  expect(region.textContent).toBe("Right. 猫, ねこ, cat.");
+  fireEvent.click(button("Pass"));
+  await settle(400);
+  expect(region.textContent).toBe("");
+  // Turned, and left for the one before without a rating.
+  await pressKey(button("Show answer"), " ");
+  expect(region.textContent).toContain(", ");
+  fireEvent.click(button("Previous card"));
+  await settle(400);
+  expect(region.textContent).toBe("");
 });
 
 describe("a game does not tell the reading before it shows", () => {

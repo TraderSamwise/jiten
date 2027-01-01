@@ -14,8 +14,8 @@ if (region) {
 }
 
 /** Lets a screen reader say what changed away from its focus. */
-export function announce(message: string) {
-  if (!region) return;
+export function announce(message: string): () => void {
+  if (!region) return () => {};
   if (!region.isConnected) document.body.append(region);
   // A new element each time, or the same message twice would be read once.
   const line = document.createElement("div");
@@ -28,4 +28,5 @@ export function announce(message: string) {
   region.replaceChildren(line);
   // Or who reads on past the end of the page would find it there.
   setTimeout(() => line.remove(), SHOWN_MS);
+  return () => line.remove();
 }

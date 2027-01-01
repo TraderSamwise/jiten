@@ -57,10 +57,11 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Pressable } from "@/components/ui/pressable";
 import { focusField, TapArea } from "@/components/ui/tap-area";
 import { RATING_COLORS } from "@/components/rating-colors";
-import { PENDING_LETTER } from "@/components/typing-colors";
+import { letterClass } from "@/components/typing-colors";
 import { Text } from "@/components/ui/text";
 import { announce } from "@/lib/announce";
 import { announceAnswer } from "@/lib/announce-answer";
+import { spokenEntry, spokenKanji } from "@/lib/spoken-entry";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBackground } from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
@@ -290,18 +291,7 @@ function TypingInput({
         {[...mora].map((char, ci) => {
           const charIdx = start + ci;
           return (
-            <Text
-              key={ci}
-              className={`text-sm ${
-                charStatuses[charIdx] === "correct"
-                  ? "text-success"
-                  : charStatuses[charIdx] === "wrong"
-                    ? "text-destructive"
-                    : charStatuses[charIdx] === "pending"
-                      ? PENDING_LETTER
-                      : "text-muted-foreground"
-              }`}
-            >
+            <Text key={ci} className={`text-sm ${letterClass(charStatuses[charIdx])}`}>
               {char}
             </Text>
           );
@@ -349,7 +339,6 @@ function TypingInput({
     setDone(true);
     setWaitingFor(null);
     inputRef.current?.blur();
-    announceAnswer(wasCorrect, targetReading);
     onComplete(wasCorrect);
   }
 
@@ -385,16 +374,6 @@ function TypingInput({
     }
   }
 
-  // Color helper for kana chars
-  const charColorClass = (status: CharStatus) =>
-    status === "correct"
-      ? "text-success"
-      : status === "wrong"
-        ? "text-destructive"
-        : status === "pending"
-          ? PENDING_LETTER
-          : "text-muted-foreground";
-
   return (
     <Pressable
       pressedBy="pointer"
@@ -422,7 +401,7 @@ function TypingInput({
           ) : (
             <View className="flex-row">
               {targetChars.map((char, i) => (
-                <Text key={i} className={`text-sm ${charColorClass(charStatuses[i])}`}>
+                <Text key={i} className={`text-sm ${letterClass(charStatuses[i])}`}>
                   {char}
                 </Text>
               ))}
@@ -444,14 +423,7 @@ function TypingInput({
         <View className="flex-row">
           {displayChars.map((char, i) => {
             const color = getKanjiColor(displayChars, charStatuses, targetChars.length, i);
-            const colorClass =
-              color === "green"
-                ? "text-success"
-                : color === "red"
-                  ? "text-destructive"
-                  : color === "pending"
-                    ? PENDING_LETTER
-                    : "text-foreground";
+            const colorClass = letterClass(color, "text-foreground");
             return (
               <Text key={i} className={`text-3xl font-bold ${colorClass}`}>
                 {char}
@@ -463,10 +435,7 @@ function TypingInput({
         // The letters found so far, and a line for each that is missing: the reading is what is asked.
         <View aria-hidden={!readingRevealed} className="flex-row justify-center">
           {targetChars.map((char, i) => (
-            <Text
-              key={i}
-              className={`text-2xl font-bold ${charColorClass(charStatuses[i] ?? "untyped")}`}
-            >
+            <Text key={i} className={`text-2xl font-bold ${letterClass(charStatuses[i])}`}>
               {readingRevealed || charStatuses[i] === "correct" ? char : "＿"}
             </Text>
           ))}
@@ -638,6 +607,7 @@ const StudyCardView = React.memo(
         if (initialFlipped && !flipped) {
           // Parent wants us to flip (e.g. voice recognition correct)
           setFlipped(true);
+          tellAnswer();
           if (disableFlipAnimation) {
             flipProgress.value = 1;
           } else {
@@ -655,7 +625,27 @@ const StudyCardView = React.memo(
       }
     }, [initialFlipped]);
 
+    /** A screen reader stays on the button that turned the card, and the answer lies beside it. */
+    function tellAnswer() {
+      const answer =
+        item.kind === "entry" ? spokenEntry(item.entry) : spokenKanji(item.kanji, keywordText);
+      // Said aloud, it was right: a wrong one does not turn the card.
+      takeBackAnswer.current =
+        voiceStatus === "correct" ? announceAnswer(true, answer, true) : announce(answer);
+    }
+
+    // Turned back, or beside the next card, its answer is not to be found in the page.
+    const takeBackAnswer = useRef<(() => void) | null>(null);
+    useEffect(() => {
+      if (flipped && isCurrent) return () => takeBackAnswer.current?.();
+    }, [flipped, isCurrent]);
+
     function toggle() {
+      if (!flipped) tellAnswer();
+      turn();
+    }
+
+    function turn() {
       const wasFlipped = flipped;
       setFlipped(!wasFlipped);
       if (disableFlipAnimation) {
@@ -776,7 +766,12 @@ const StudyCardView = React.memo(
         keyword: clozeKeyword,
       });
       const handleTypingComplete = (wasCorrect: boolean) => {
-        toggle(); // flip the card
+        const answer =
+          item.kind === "entry"
+            ? spokenEntry(item.entry)
+            : spokenKanji(item.kanji, clozeKeyword ?? keywordText);
+        takeBackAnswer.current = announceAnswer(wasCorrect, answer, true);
+        turn();
         onTypingComplete(wasCorrect, isCloze);
       };
 

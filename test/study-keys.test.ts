@@ -865,7 +865,12 @@ describe.concurrent("a click on a card with a field", () => {
     for (const letter of typed) await app.key(letter);
     await app.click(button);
     expect(app.field(KEYWORD)).toBeUndefined();
+    // Told once, with the kanji that the story was about, and gone with the card.
+    const told = answer.endsWith(":1") ? "Right. 水, water." : "Wrong. The answer is 水, water.";
+    const heardAtOnce = () => app.heard.replaceAll(" | ", "");
+    expect(heardAtOnce().split(told)).toHaveLength(2);
     await app.key("Enter");
+    expect(heardAtOnce()).not.toContain(told);
     expect(await app.answers()).toEqual([answer]);
   });
 

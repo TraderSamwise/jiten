@@ -70,6 +70,7 @@ const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
 const TOOLBAR_SIDE_MARGIN = 8;
 const ADVANCED_FADE_MS = 180;
+const HEADER_ICON = 24;
 /** In percent of the book, for a screen reader. */
 const JUMP_STEP = 5;
 const LOOKUP_MODE_NAMES = { auto: "automatic", word: "words", name: "names" };
@@ -85,6 +86,28 @@ const unseen = (isUnseen: boolean) => ({
     } as object,
   }),
 });
+
+/**
+ * As high as the icons and as the texts that the header has in turn, whatever the size of text. Were
+ * it lower with the settings open, the book would get another size, and be laid out anew twice.
+ */
+function HeaderRoom() {
+  return (
+    <View aria-hidden pointerEvents="none" className="w-0 overflow-hidden" testID="header-room">
+      <View className="flex-row items-center">
+        <View className="py-2">
+          <View style={{ height: HEADER_ICON }} />
+        </View>
+        <View className="py-2">
+          <Text className="text-sm font-semibold" numberOfLines={1}>
+            {/* A browser gives a line of a usual space no height. */}
+            {"\u00A0"}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
 
 const EXTERNAL_DICTS = [
   {
@@ -758,6 +781,14 @@ export default function BookReaderScreen() {
     setDraftSettings(createSettingsDraft());
   }, [createSettingsDraft]);
 
+  // The button that opened them is gone. To the title, where Enter sets nothing off.
+  const settingsTitleRef = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !showSettings) return;
+    (settingsTitleRef.current as unknown as HTMLElement).focus();
+    return () => readerViewRef.current?.focus();
+  }, [readerViewRef, showSettings]);
+
   const toggleSettings = useCallback(() => {
     if (showSettings) {
       saveSettings();
@@ -850,17 +881,17 @@ export default function BookReaderScreen() {
         className="flex-row items-center px-2 pb-2 border-b border-border bg-background"
         style={webBgStyle}
       >
+        <HeaderRoom />
         {showSettings ? (
           <>
             <Pressable onPress={cancelSettings} className="px-3 py-2">
               <Text className="text-sm font-semibold text-primary">Cancel</Text>
             </Pressable>
-            <Text
-              className="flex-1 text-base font-medium text-foreground text-center"
-              numberOfLines={1}
-            >
-              Reader Settings
-            </Text>
+            <View ref={settingsTitleRef} tabIndex={-1} className="flex-1 web:outline-none">
+              <Text className="text-base font-medium text-foreground text-center" numberOfLines={1}>
+                Reader Settings
+              </Text>
+            </View>
             <Pressable onPress={saveSettings} className="px-3 py-2">
               <Text className="text-sm font-semibold text-primary">Save</Text>
             </Pressable>
@@ -868,7 +899,7 @@ export default function BookReaderScreen() {
         ) : (
           <>
             <Pressable onPress={() => goBack()} className="p-2" accessibilityLabel="Back">
-              <ChevronLeft size={24} className="text-foreground" />
+              <ChevronLeft size={HEADER_ICON} className="text-foreground" />
             </Pressable>
             <Text className="flex-1 text-base font-medium text-foreground" numberOfLines={1}>
               {book?.title ?? ""}
