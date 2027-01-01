@@ -51,13 +51,12 @@ async function boot(targetLocalChar = 0, html = BOOK) {
   undoListeners = [];
   vi.resetModules();
   post.mockClear();
+  const config = { targetLocalChar, sliceId: 1, totalChars: 0, pageAnimations: false };
   document.body.innerHTML =
+    `<script type="application/json" id="reader-config">${JSON.stringify(config)}</script>` +
     `<div id="raw">${html}</div>` +
     `<div id="content" style="font-size:10px;line-height:${LINE_WIDTH}px"><div id="page"></div></div>` +
     `<button id="btn-next"></button><span id="page-num"></span><button id="btn-prev"></button>`;
-  Object.assign(window, {
-    __READER_CONFIG__: { targetLocalChar, sliceId: 1, totalChars: 0, pageAnimations: false },
-  });
   await import("./index");
 }
 

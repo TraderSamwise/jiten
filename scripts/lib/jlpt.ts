@@ -84,3 +84,21 @@ export function loadJlptVocab(cacheDir: string): Map<number, number> {
   }
   return map;
 }
+
+export interface ListedWord {
+  id: number;
+  level: number;
+  /** In our ranking, 1 the most frequent. Infinity for a word that JMdict does not mark as common. */
+  frequencyRank: number;
+}
+
+/** The words of `data/jlpt-words.csv`. */
+export function readWordList(): ListedWord[] {
+  const list = fs.readFileSync(path.resolve(__dirname, "../../data/jlpt-words.csv"), "utf-8");
+  const rows = list.trim().split("\n").slice(1).map(parseCsvLine);
+  return rows.map(([id, , , level, rank]) => ({
+    id: Number(id),
+    level: Number(level),
+    frequencyRank: rank ? Number(rank) : Infinity,
+  }));
+}

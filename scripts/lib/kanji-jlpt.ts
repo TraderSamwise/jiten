@@ -1,7 +1,5 @@
 import type Database from "better-sqlite3";
-import * as fs from "fs";
-import * as path from "path";
-import { parseCsvLine } from "./jlpt";
+import { readWordList } from "./jlpt";
 
 const kanjiIn = (text: string) => new Set(text.match(/[\u4e00-\u9fff]/g));
 
@@ -54,11 +52,7 @@ const LEVEL_OF_OLD: Record<number, number> = { 4: 5, 3: 4, 1: 1 };
 const WORDS_FOR_N3 = 4;
 
 /** The level of each word in `data/jlpt-words.csv`, by its id. */
-export function readWordLevels(): Map<number, number> {
-  const list = fs.readFileSync(path.resolve(__dirname, "../../data/jlpt-words.csv"), "utf-8");
-  const rows = list.trim().split("\n").slice(1).map(parseCsvLine);
-  return new Map(rows.map(([id, , , level]) => [Number(id), Number(level)]));
-}
+export const readWordLevels = () => new Map(readWordList().map(({ id, level }) => [id, level]));
 
 /** Gives the words of `data/jlpt-words.csv` the level they have there, all others none. */
 export function setWordLevels(db: Database.Database): void {

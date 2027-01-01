@@ -1,6 +1,5 @@
 import { isClosedUserDbConnectionError, isDamageError, isStorageFullError } from "@/db/db-errors";
 import { STORAGE_FULL_MESSAGE } from "@/db/storage-full";
-import { outliveDeletion } from "@/db/built-in-lists";
 import { noteSessionsAdded, ownSessionId } from "@/db/cleared-history";
 import { takeNothingAsSent } from "@/db/sync-helpers";
 import { NotStoredError, writeForSure } from "@/db/sync-local";
@@ -8,7 +7,7 @@ import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
-import { type PlacedWord, putInOrder } from "./list-order";
+import { IS_SPARE_CARD, type PlacedWord, putInOrder } from "./list-order";
 import { isCourseList } from "./list-scope";
 import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
@@ -527,8 +526,12 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
       .sort(inListOrder)
       .map((entry, i): PlacedWord => [listId, entry.entry_id, entry.kanji_literal ?? "", i]),
   );
-  await putInOrder(db, [...listIds], words);
-  await outliveDeletion(db, [...listIds]);
+  await putInOrder(db, words);
+  // They were made in the order from before. The next session makes them anew.
+  await db.runAsync(
+    `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?)) AND ${IS_SPARE_CARD}`,
+    [JSON.stringify([...listIds].filter(getsCardsInSession))],
+  );
 }
 
 /** Dated 1970, a card without progress was made by the app, and stays where it is. */

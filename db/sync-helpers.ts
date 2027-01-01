@@ -2,7 +2,7 @@ import { REPAIRED_HERE, REPAIR_FLAG, SENT_UNTIL_KEY } from "./simple-repair";
 import { COMPARED_AT_KEY, STORED_KEY, writeForSure } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 import { isUpToDate } from "./user-migrations";
-import { noteChangedLists } from "./built-in-lists";
+import { noteDeletedLists } from "./built-in-lists";
 import { makeDefaultListId, UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
 
@@ -242,11 +242,7 @@ export const DATA_CATEGORIES: Record<
   string,
   { label: string; mutable: string[]; append: string[]; local?: string[] }
 > = {
-  lists: {
-    label: "Study Lists",
-    mutable: ["lists", "list_entries", "built_in_lists"],
-    append: [],
-  },
+  lists: { label: "Study Lists", mutable: ["lists", "list_entries"], append: [] },
   flashcards: { label: "Flashcards", mutable: ["srs_cards"], append: ["review_logs"] },
   books: { label: "Books", mutable: ["books", "furigana_pins"], append: [] },
   notes: {
@@ -295,7 +291,7 @@ export async function deleteSelectedData(
 
   const deleteHere = async (tx: WrappedUserDb) => {
     // The app makes these lists anew, so only this can tell the cloud that they were deleted.
-    if (categories.has("lists")) await noteChangedLists(tx);
+    if (categories.has("lists")) await noteDeletedLists(tx, now);
     for (const key of categories) {
       const cat = DATA_CATEGORIES[key];
       if (!cat) continue;
@@ -320,7 +316,7 @@ export async function deleteSelectedData(
     // Clear seeding flags so defaults can re-create if user wants
     if (categories.has("lists")) {
       await tx.runAsync(
-        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'rtk_lessons_seeded')`,
+        `DELETE FROM app_flags WHERE key IN ('default_lists_seeded_v3', 'default_vocab_lists_seeded_v2', 'vocab_lists_by_rank', 'rtk_lessons_seeded')`,
       );
     }
   };

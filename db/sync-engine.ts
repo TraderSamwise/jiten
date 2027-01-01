@@ -2,7 +2,7 @@ import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
 import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
-import { joinBuiltInLists, takeListsOfCloud } from "./built-in-lists";
+import { mergeBuiltInLists, noteSentLists, takeListsOfCloud } from "./built-in-lists";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
@@ -751,7 +751,7 @@ export async function sync(
     // 1. Ready the server, and agree on the columns both sides have
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
-    const joined = await joinBuiltInLists(localDb, turso);
+    const merged = await mergeBuiltInLists(localDb, turso);
     const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail. An empty date is from `takeNothingAsSent`.
@@ -760,7 +760,7 @@ export async function sync(
       db: localDb,
       turso,
       columns,
-      pulled: joined,
+      pulled: merged,
       refused: new Set(),
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
       known: new Map(knownRows.get(localDb)),
@@ -828,14 +828,19 @@ export async function sync(
     let seen: number | null = found && known === version ? version : null;
     let pushed = 0;
     if (outgoing.length > 0) {
+      const sentLists: SentRow[] = [];
       const onTaken = (rows: SentRow[]) => {
+        sentLists.push(...rows.filter((row) => row.table.name === "built_in_lists"));
         const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
         for (const table of MUTABLE_TABLES) {
           const left = push.get(table.name)?.filter((key) => !taken.has(nameOf(table, key)));
           if (left) push.set(table.name, left);
         }
       };
-      const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken);
+      const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken).finally(
+        // Without room the next sync asks the cloud.
+        () => noteSentLists(localDb, sentLists).catch(() => {}),
+      );
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
         const left = sent.left.filter((row) => row.table === table);

@@ -8,7 +8,7 @@ import {
   SESSIONS_CLEARED_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
-import { IS_CHANGED_BUILT_IN } from "./built-in-lists";
+import { IS_CHANGED_BUILT_IN, IS_NOT_NOTED } from "./built-in-lists";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -61,10 +61,9 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
-  // Of a list changed in an earlier build the next sync writes the first note.
-  const noted = `SELECT EXISTS (SELECT 1 FROM lists WHERE ${IS_CHANGED_BUILT_IN}
-    AND id NOT IN (SELECT id FROM built_in_lists)) AS lacking`;
-  if ((await readRow<{ lacking: number }>(db, noted, [])).lacking) return true;
+  // Changed during the last sync, or in a build before these were sent.
+  const isLeft = `SELECT EXISTS (SELECT 1 FROM lists WHERE ${IS_NOT_NOTED}) AS found`;
+  if ((await readRow<{ found: number }>(db, isLeft, [])).found) return true;
   return hasRowsDated(db, pushedAt);
 }
 

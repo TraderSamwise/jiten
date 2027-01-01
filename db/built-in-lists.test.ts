@@ -22,7 +22,7 @@ import { createTestDb } from "@/test/test-db";
 import { setDataOwner } from "./data-owner";
 import { getUserDrizzle } from "./drizzle";
 import { addMissingCards } from "./missing-cards";
-import { deleteSelectedData, resetLocalUserData } from "./sync-helpers";
+import { deleteSelectedData, resetLocalUserData, softDelete } from "./sync-helpers";
 import { hasUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 
@@ -34,12 +34,18 @@ const KANJI = [..."日月火水木金土山川田"];
 const LISTS = ["JLPT N5 Words", "JLPT N5 Kanji", "Jouyou Grade 1"].map(makeDefaultListId);
 const [N5] = LISTS;
 
-/** One with the words and kanji in this order, by the app's own queries. */
-function dictionary(words: number[], kanji: string[]): SQLite.SQLiteDatabase {
+/** One with the words and kanji in this order, by the app's own queries, or with these ranks. */
+function dictionary(words: number[], kanji: string[], ranked?: number[]): SQLite.SQLiteDatabase {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE entries (id INTEGER PRIMARY KEY, priority INTEGER, jlpt_level INTEGER);
     CREATE TABLE kanji_characters (literal TEXT, frequency_rank INTEGER, jlpt_level INTEGER, grade INTEGER)`);
   words.forEach((id, i) => db.prepare("INSERT INTO entries VALUES (?, ?, 5)").run(id, -i));
+  if (ranked) {
+    db.exec("ALTER TABLE entries ADD COLUMN list_rank INTEGER");
+    ranked.forEach((id, i) =>
+      db.prepare("UPDATE entries SET list_rank = ? WHERE id = ?").run(i + 1, id),
+    );
+  }
   kanji.forEach((literal, i) =>
     db.prepare("INSERT INTO kanji_characters VALUES (?, ?, 5, 1)").run(literal, i),
   );
@@ -320,6 +326,372 @@ describe("two devices that never told each other of a list", () => {
     await website.sync();
     expect(await read(website.db, N5)).toEqual({ place: 30, perSession: 20 });
   });
+});
+
+describe("a dictionary that ranks the words of the lists", () => {
+  // N4 has nobody's place, and N5 is begun.
+  const N4 = makeDefaultListId("JLPT N4 Words");
+  const BY_RANK = WORDS.toSorted((a, b) => (a % 7) - (b % 7) || a - b);
+  const withN4 = (ranked?: number[]) => {
+    const levels = dictionary(WORDS, KANJI, ranked);
+    const query = (sql: string, params: unknown[] = []) =>
+      /FROM entries WHERE jlpt_level/.test(sql) && params[0] === 4
+        ? levels.getAllAsync(sql, [5] as never)
+        : levels.getAllAsync(sql, params as never);
+    return { ...levels, getAllAsync: query } as unknown as SQLite.SQLiteDatabase;
+  };
+  const order = async ({ db }: Device, list: string) =>
+    (
+      await db.getAllAsync<{ entry_id: number }>(
+        "SELECT entry_id FROM list_entries WHERE list_id = ? ORDER BY position, added_at, id",
+        [list],
+      )
+    ).map((row) => row.entry_id);
+
+  it.each([
+    ["before", true],
+    ["after", false],
+  ])("orders only the list that nobody has begun (phone syncs %s it)", async (_, isFirst) => {
+    const phone = await addDevice(withN4());
+    await visitLists(phone);
+    const words = await study(phone, N5, 12);
+    const other = await addDevice(withN4(BY_RANK));
+    await visitLists(other);
+    expect(await order(other, N5)).toEqual(BY_RANK);
+    if (isFirst) await phone.sync();
+    await other.sync();
+
+    phone.dict = withN4(BY_RANK);
+    await visitLists(phone);
+    for (const device of [phone, other, phone, other]) await device.sync();
+    for (const device of [phone, other]) {
+      await visitLists(device);
+      expect(await passed(device, N5)).toEqual(words);
+      expect((await order(device, N5)).slice(0, 12)).toEqual(words);
+      expect(await order(device, N4)).toEqual(BY_RANK);
+      expect(await read(device.db, N4)).toMatchObject({ place: 0 });
+    }
+    // The rest stays as it was on the phone, and goes by the rank on the other.
+    expect(await order(phone, N5)).toEqual(WORDS);
+    const rest = BY_RANK.filter((id) => !words.includes(id));
+    expect(await order(other, N5)).toEqual([...words, ...rest]);
+    expect(countInCloud("built_in_lists")).toBe(1);
+
+    const more = await study(other, N5, 5);
+    await other.sync();
+    await phone.sync();
+    expect(more).toEqual(rest.slice(0, 5));
+    expect(await passed(phone, N5)).toEqual([...words, ...more]);
+  });
+});
+
+describe("a finished list", () => {
+  it("is finished on the other device, which asks only what it has more", async () => {
+    const a = await addDevice(OLD);
+    await visitLists(a);
+    expect(await study(a, N5, 100)).toEqual(WORDS);
+    await a.sync();
+    const more = [900, 901];
+    const b = await addDevice(dictionary([...more, ...WORDS.toReversed()], KANJI));
+    await visitLists(b);
+    await b.sync();
+    expect(await passed(b, N5)).toEqual(WORDS);
+    expect(await study(b, N5, 100)).toEqual(more);
+    await b.sync();
+    await a.sync();
+    expect(await passed(a, N5)).toEqual([...WORDS, ...more]);
+  });
+
+  it("starts over on both once it does on one", async () => {
+    const a = await addDevice(OLD);
+    const b = await addDevice(NEW);
+    for (const device of [a, b]) await visitLists(device);
+    await study(a, N5, 100);
+    for (const device of [a, b]) await device.sync();
+    // Past the end the next session begins at the first word again.
+    const [first] = (await ask(b, N5, 1)).map(wordOf);
+    expect(first).toBe(1);
+    for (const device of [b, a]) await device.sync();
+    for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place: 0 });
+  });
+});
+
+it("keeps the place and the mode when the cards or another list are deleted in between", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  const words = await study(a, N5, 4);
+  await changeList(getUserDrizzle(a.db), N5, (at) =>
+    a.db.runAsync("UPDATE lists SET flashcard_mode = 'srs', updated_at = ? WHERE id = ?", [at, N5]),
+  );
+  await addMissingCards(a.db, N5);
+  await a.db.runAsync("UPDATE srs_cards SET state = 2, updated_at = ? WHERE entry_id < 5", [now()]);
+  await a.db.runAsync(
+    "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('own', 'x', ?, ?)",
+    [now(), now()],
+  );
+  for (const device of [a, b]) await device.sync();
+  pass(1000);
+  await deleteSelectedData(b.db, null, new Set(["flashcards"]));
+  await softDelete(b.db, "lists", "id = ?", ["own"]);
+  for (const device of [b, a, b]) await device.sync();
+  for (const device of [a, b]) {
+    expect(await passed(device, N5)).toEqual(words);
+    const live = "SELECT COUNT(*) AS n FROM srs_cards WHERE state = 2 AND deleted_at IS NULL";
+    expect(await device.db.getFirstAsync(live)).toEqual({ n: 0 });
+    expect(
+      await device.db.getFirstAsync("SELECT flashcard_mode AS mode FROM lists WHERE id = ?", [N5]),
+    ).toEqual({ mode: "srs" });
+  }
+});
+
+it("writes nothing for these lists, here or there, if nothing has changed", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  await study(a, N5, 4);
+  for (const device of [a, b, a, b]) await device.sync();
+  const version = () =>
+    server.prepare("SELECT value FROM sync_meta WHERE key = 'push_version'").get();
+  const before = version();
+  for (const { db, sync } of [a, b]) {
+    for (const table of ["lists", "list_entries", "built_in_lists", "srs_cards"])
+      for (const event of ["INSERT", "UPDATE", "DELETE"])
+        await db.runAsync(
+          `CREATE TRIGGER no_${event}_${table} BEFORE ${event} ON ${table} BEGIN SELECT RAISE(ABORT, 'a write'); END`,
+        );
+    for (let i = 0; i < 3; i++) await sync();
+  }
+  expect(version()).toEqual(before);
+});
+
+describe("a list changed on two devices that do not know of each other yet", () => {
+  /** Two that are in step, at place 5. */
+  async function inStep() {
+    const phone = await addDevice(OLD);
+    const website = await addDevice(NEW);
+    for (const device of [phone, website]) await visitLists(device);
+    await study(phone, N5, 5);
+    for (const device of [phone, website]) await device.sync();
+    return [phone, website];
+  }
+  const expectBoth = async (devices: Device[], place: number) => {
+    for (let i = 0; i < 2; i++) for (const device of devices) await device.sync();
+    const words = await passed(devices[0], N5);
+    for (const device of devices) {
+      expect(await read(device.db, N5)).toMatchObject({ place });
+      expect(await passed(device, N5)).toEqual(words);
+    }
+    expect(inCloud(N5).place).toBe(place);
+  };
+  /** Its push does not get through. */
+  async function syncBreaksOff({ db }: Device) {
+    const turso = connect(server);
+    const broken = new Proxy(turso, {
+      get: (target, key) =>
+        key === "migrate"
+          ? async () => {
+              throw new TypeError("Network request failed");
+            }
+          : Reflect.get(target, key).bind(target),
+    }) as Client;
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    expect(await sync(db, broken, { userId: "me" })).toMatchObject({ ok: false });
+    pass(1000);
+  }
+
+  it.each([true, false])(
+    "keeps a place whose first sync broke off (the cloud had one: %s)",
+    async (hasPlace) => {
+      const phone = await addDevice(OLD);
+      const website = await addDevice(NEW);
+      for (const device of [phone, website]) await visitLists(device);
+      await study(phone, N5, 30);
+      if (hasPlace) {
+        await study(website, N5, 1);
+        await website.sync();
+      }
+      await syncBreaksOff(phone);
+      await study(website, N5, 1);
+      await website.sync();
+      await syncBreaksOff(phone);
+      await expectBoth([phone, website], 30);
+    },
+  );
+
+  it("keeps the larger one if the smaller is from during the first sync of a new device", async () => {
+    const [phone] = await inStep();
+    const fresh = await addDevice(NEW);
+    await visitLists(fresh);
+    const { sync } = await import("./sync-engine");
+    let isStudied = false;
+    const turso = new Proxy(connect(server), {
+      get: (target, key) => {
+        const value = Reflect.get(target, key);
+        if (key !== "execute") return value.bind(target);
+        return async (statement: { sql: string }) => {
+          const answer = await target.execute(statement as never);
+          if (/FROM built_in_lists WHERE id IN/.test(statement.sql) && !isStudied) {
+            isStudied = true;
+            await study(fresh, N5, 1);
+          }
+          return answer;
+        };
+      },
+    }) as Client;
+    pass(1000);
+    await sync(fresh.db, turso, { userId: "me" });
+    expect(isStudied).toBe(true);
+    await expectBoth([phone, fresh], 5);
+  });
+
+  it("keeps the larger one over a later push of a device that has not heard of it", async () => {
+    const [phone, website] = await inStep();
+    await study(phone, N5, 20);
+    await phone.sync();
+    await study(website, N5, 1);
+    const { sync } = await import("./sync-engine");
+    pass(1000);
+    await sync(website.db, connect(server), { userId: "me", background: true });
+    await expectBoth([phone, website], 25);
+  });
+
+  it("settles between three devices that bring two to the same state at once", async () => {
+    const devices = [];
+    for (const [words, dict] of [
+      [2, OLD],
+      [20, NEW],
+      [30, OLD],
+    ] as const) {
+      const device = await addDevice(dict);
+      await visitLists(device);
+      await study(device, N5, words);
+      devices.push(device);
+    }
+    const [first, second, third] = devices;
+    await setNew(first, N5, 7);
+    await first.sync();
+    await syncBreaksOff(third);
+    await second.sync();
+    await expectBoth([first, third, second], 30);
+  });
+
+  it("goes back where the other device knew of the larger place", async () => {
+    const [phone, website] = await inStep();
+    await changeList(getUserDrizzle(website.db), N5, async () => {});
+    await website.db.runAsync("UPDATE lists SET study_position = 0, updated_at = ? WHERE id = ?", [
+      now(),
+      N5,
+    ]);
+    await expectBoth([website, phone], 0);
+    await study(phone, N5, 3);
+    await expectBoth([phone, website], 3);
+  });
+});
+
+describe("with a clock that was ahead", () => {
+  it.each(["another device", "this device"])(
+    "sends what is studied after the lists were deleted on %s",
+    async (where) => {
+      const a = await addDevice(OLD);
+      const b = await addDevice(NEW);
+      for (const device of [a, b]) await visitLists(device);
+      await study(a, N5, 5);
+      for (const device of [a, b]) await device.sync();
+      const real = Date.now();
+      pass(3_600_000);
+      await deleteSelectedData(a.db, null, new Set(["lists"]));
+      await a.sync();
+      vi.setSystemTime(real + 5000);
+      await b.sync();
+      await visitLists(a);
+      const device = where === "this device" ? a : b;
+      const words = await study(device, N5, 4);
+      for (let i = 0; i < 2; i++) for (const { sync } of [device, a, b]) await sync();
+      for (const each of [a, b]) expect(await passed(each, N5)).toEqual(words);
+    },
+  );
+});
+
+it("keeps the place while a step of an update waits for the next launch", async () => {
+  const website = await addDevice(NEW);
+  await visitLists(website);
+  await setNew(website, N5, 20);
+  const phone = await addDevice(OLD);
+  await visitLists(phone);
+  const words = await study(phone, N5, 12);
+  pass(1000);
+  await setNew(website, N5, 21);
+  await website.sync();
+  await phone.db.runAsync("PRAGMA user_version = 50");
+  await phone.sync();
+  expect(await passed(phone, N5)).toEqual(words);
+  await website.sync();
+  expect(await passed(website, N5)).toEqual(words);
+});
+
+it("leaves the cards of a study session where the order changes", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  await addMissingCards(b.db, N5);
+  const ids = async () =>
+    (await b.db.getAllAsync<{ id: string }>("SELECT id FROM srs_cards ORDER BY id")).map(
+      (card) => card.id,
+    );
+  const before = await ids();
+  await study(a, N5, 4);
+  for (const device of [a, b]) await device.sync();
+  expect(await ids()).toEqual(before);
+  const next = await b.db.getAllAsync<{ entry_id: number }>(
+    "SELECT entry_id FROM srs_cards ORDER BY created_at LIMIT 6",
+  );
+  expect(next.map((card) => card.entry_id)).toEqual([1, 2, 3, 4, 60, 59]);
+});
+
+it("tells of an edit made during a sync as of one that was not sent", async () => {
+  const a = await addDevice(OLD);
+  await visitLists(a);
+  await study(a, N5, 2);
+  const { sync } = await import("./sync-engine");
+  pass(1000);
+  const turso = new Proxy(connect(server), {
+    get: (target, key) => {
+      const value = Reflect.get(target, key);
+      if (key !== "batch") return value.bind(target);
+      return async (statements: unknown, mode: unknown) => {
+        if (/SUM\(/.test(JSON.stringify(statements))) await study(a, N5, 1);
+        return target.batch(statements as never, mode as never);
+      };
+    },
+  }) as Client;
+  expect(await sync(a.db, turso, { userId: "me" })).toMatchObject({ ok: true });
+  await a.db.runAsync(
+    "INSERT OR REPLACE INTO sync_meta VALUES ('unsent_changes_queued', '1'), ('last_sync_completed_at', ?)",
+    [now()],
+  );
+  expect(inCloud(N5).place).toBe(2);
+  expect(await hasUnsentChanges(a.db)).toBe(true);
+  await a.sync();
+  expect(inCloud(N5).place).toBe(3);
+  expect(await hasUnsentChanges(a.db)).toBe(false);
+});
+
+it("sends nothing of lists deleted before the first sign-in", async () => {
+  const a = await addDevice(OLD);
+  await visitLists(a);
+  const words = await study(a, N5, 5);
+  await a.sync();
+  const b = await addDevice(NEW);
+  await b.db.runAsync("DELETE FROM sync_meta");
+  await visitLists(b);
+  await study(b, N5, 2);
+  await deleteSelectedData(b.db, null, new Set(["lists"]));
+  await visitLists(b);
+  await setDataOwner(b.db, "me");
+  for (const device of [b, a]) await device.sync();
+  for (const device of [a, b]) expect(await passed(device, N5)).toEqual(words);
 });
 
 describe("deleting the lists", () => {
