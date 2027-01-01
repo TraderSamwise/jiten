@@ -79,8 +79,8 @@ function RestToCome({ size }: { size: string | null }) {
   return (
     <Text className="mt-4 text-center text-xs text-muted-foreground">
       {Platform.OS === "web"
-        ? `The rest, about ${size}, then follows by itself while you use Jiten.`
-        : `The rest, about ${size}, then follows by itself once you are on Wi-Fi.`}
+        ? `Another ${size} follows while you use Jiten.`
+        : `Another ${size} follows once you are on Wi-Fi.`}
     </Text>
   );
 }
@@ -182,7 +182,8 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
               label={`Download Dictionary (${sizeToFetch(downloadStatus.manifest)})`}
               onPress={startDownload}
             />
-            <RestToCome size={sizeOfRest(downloadStatus.manifest)} />
+            {/* Who had a dictionary has the other files as well. */}
+            {!isDictOutdated && <RestToCome size={sizeOfRest(downloadStatus.manifest)} />}
           </>
         )}
 

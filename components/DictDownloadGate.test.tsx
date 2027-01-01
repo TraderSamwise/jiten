@@ -58,25 +58,31 @@ it("does so too if the dictionary was open long before them", () => {
 });
 
 describe("the first download", () => {
-  const open = (os: string, rest: string | null) => {
+  const open = (os: string, rest: string | null, isDictOutdated = false) => {
     Object.assign(Platform, { OS: os });
     const downloadStatus = { state: "needs-download", manifest: {} };
-    Object.assign(h, { rest, database: { isReady: true, downloadStatus } });
+    Object.assign(h, { rest, database: { isReady: true, downloadStatus, isDictOutdated } });
     render(<DictDownloadGate>the pages</DictDownloadGate>);
   };
   afterEach(() => Object.assign(Platform, { OS: "web" }));
 
   it("says beforehand how much follows, and on phones that it waits for Wi-Fi", () => {
     open("web", "248 MB");
-    expect(screen.getByText(/^The rest, about 248 MB, .* while you use Jiten\.$/)).toBeTruthy();
+    expect(screen.getByText("Another 248 MB follows while you use Jiten.")).toBeTruthy();
     cleanup();
     open("ios", "437 MB");
-    expect(screen.getByText(/^The rest, about 437 MB, .* once you are on Wi-Fi\.$/)).toBeTruthy();
+    expect(screen.getByText("Another 437 MB follows once you are on Wi-Fi.")).toBeTruthy();
   });
 
   it("does not speak of more where none follows", () => {
     open("ios", null);
     expect(screen.getByText("Download Dictionary (31 MB)")).toBeTruthy();
-    expect(screen.queryByText(/The rest/)).toBeNull();
+    expect(screen.queryByText(/^Another/)).toBeNull();
+  });
+
+  it("names no size to who only needs a newer dictionary, and has the rest", () => {
+    open("ios", "437 MB", true);
+    expect(screen.getByText(/needs a newer dictionary/)).toBeTruthy();
+    expect(screen.queryByText(/^Another/)).toBeNull();
   });
 });

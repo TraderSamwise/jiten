@@ -347,7 +347,7 @@ export function WordDetail({ entryId }: WordDetailProps) {
             <Text className="text-sm text-muted-foreground">Generating examples...</Text>
           </View>
         )}
-        {examplesError && (
+        {examplesError && !needsAccount && (
           <AnnouncedText className="text-sm text-destructive py-2">{examplesError}</AnnouncedText>
         )}
         {examples?.examples.map((example, i) => (

@@ -21,8 +21,8 @@ const h = vi.hoisted(() => ({
   accountDeletion: undefined as AccountDeletion | undefined,
   isFocused: true,
   onFocus: new Set<() => void>(),
-  /** Where the router was sent. */
   isSignedOut: false,
+  /** Where the router was sent. */
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
   tellFromBook: (_message: string) => {},
@@ -365,7 +365,7 @@ export function closePage() {
   h.isFocused = true;
 }
 
-/** Before the page is opened. Nobody signs out while one is open here. */
+/** An open page hears of it as it is next drawn. */
 export const signOut = () => (h.isSignedOut = true);
 
 /** What the pages of the book in the web view tell the app. */
