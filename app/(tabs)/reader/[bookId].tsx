@@ -822,8 +822,10 @@ export default function BookReaderScreen() {
   const [leftBehind, setLeftBehind] = useState<ReaderSelectionTooltip | null>(null);
   const handleBookLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
+    // Hidden, as behind the page of a word on the website. It comes back as it was.
+    if (width === 0 || height === 0) return;
     const nextHeight = Math.ceil(height);
-    if (nextHeight > 0) setReaderHeight(nextHeight);
+    setReaderHeight(nextHeight);
     const size = `${Math.round(width)}x${nextHeight}`;
     if (size !== bookSizeRef.current) setLeftBehind(copyTooltip);
     bookSizeRef.current = size;

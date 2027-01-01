@@ -113,6 +113,8 @@ it("keeps the popup when the book gets another size, without the toolbar beside 
   await settle(60);
   expect(screen.queryByText(/About a cat/)).not.toBeNull();
 
+  // Hidden behind the page of a word, and back.
+  await layOutBook(0, 0);
   await layOutBook(820, 1000);
   expect(isToolbarOpen()).toBe(true);
   await layOutBook(1180, 640);
