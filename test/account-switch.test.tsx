@@ -366,6 +366,7 @@ vi.mock("expo-router", () => ({
   Stack: Object.assign(() => null, { Screen: () => null }),
   useRouter: () => ({ replace() {} }),
   useSegments: () => [],
+  useNavigationContainerRef: () => ({}),
 }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: () => null }));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
