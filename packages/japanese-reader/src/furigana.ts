@@ -1087,7 +1087,7 @@ export async function resolveFuriganaBatch(
     formsOf(part)
       .filter(({ guessed }) => !guessed)
       .map(({ word }) => word);
-  // Whatever is looked up below is asked for, or a word would be read by what else is on its page. One of these
+  // What is looked up below has to be asked for here, or a word is read by what else is on its page. One of these
   // parts is the noun before する as well, 脱出 in 脱出す.
   for (const surface of surfaceToDeinflected.keys())
     for (const part of partsWithLevel(surface))
