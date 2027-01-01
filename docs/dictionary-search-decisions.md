@@ -39,7 +39,7 @@ Every one of the 22,575 common words has an `entries.jlpt_level`: from a frequen
 `source` in `data/jlpt-words.csv`). That is the nearest thing to a frequency that the dictionary has.
 
 `frequencyOf()` is the one place that turns it into SQL: a level is worth 10, the length 0 to 7
-within it, and words that are not common stay below all of these. Kana, kanji, romaji, conjugated forms and every tier
+within it, and words that are not common stay below all of these, but for the 15 that have a level from version 30 on, such as 伯父さん. Kana, kanji, romaji, conjugated forms and every tier
 of the English search use it. It is in the SQL because each of those queries has a `LIMIT`:
 one kana begins thousands of words, and an order applied afterwards cannot bring back what was
 cut off.

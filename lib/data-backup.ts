@@ -8,7 +8,12 @@ import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
 import { isCourseList } from "./list-scope";
-import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
+import {
+  builtInListName,
+  IS_SPARE_CARD,
+  makeDefaultListId,
+  UNTOUCHED_DATE,
+} from "./seed-default-lists";
 
 export interface BackupResult {
   tables: Record<string, any[]>;
@@ -543,8 +548,7 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
   );
   // They were made in the order from before. The next session makes them anew.
   await db.runAsync(
-    `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?))
-       AND updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`,
+    `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?)) AND ${IS_SPARE_CARD}`,
     [JSON.stringify([...listIds].filter(getsCardsInSession))],
   );
 }

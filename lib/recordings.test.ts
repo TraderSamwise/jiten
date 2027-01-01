@@ -1,4 +1,5 @@
 /** The recordings that the website fetches in packs, over a host and a store that are made up. */
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SQLiteDatabase } from "expo-sqlite";
 
@@ -41,8 +42,17 @@ const PACKS: Record<string, ArrayBuffer> = {
   [`${HOST}.0`]: pack({ 10: "ten", 12: "twelve" }),
   [`${HOST}.1`]: pack({ 11: "eleven" }),
 };
+/** As the small dictionary: 200 is marked as common, but none of its spellings. */
+const words = new Database(":memory:").exec(
+  `CREATE TABLE entries (id, common);
+   CREATE TABLE kana (entry_id, common);
+   CREATE TABLE kanji (entry_id, common);
+   INSERT INTO entries VALUES (10, 1), (11, 1), (12, 1), (200, 1);
+   INSERT INTO kana VALUES (10, 1), (11, 1), (12, 0), (200, 0);
+   INSERT INTO kanji VALUES (10, 0), (12, 1), (200, 0);`,
+);
 const dictDb = {
-  getFirstAsync: async (_: string, [id]: number[]) => (id < 100 ? { 1: 1 } : null),
+  getFirstAsync: async (sql: string, params: number[]) => words.prepare(sql).get(params) ?? null,
 } as unknown as SQLiteDatabase;
 
 let asked: string[];
@@ -78,7 +88,8 @@ it("plays a word from its pack, and the next of the same pack without the host",
 });
 
 it("knows without the host who has a recording", async () => {
-  expect([await recordings.has(10), await recordings.has(200)]).toEqual([true, false]);
+  const have = await Promise.all([10, 11, 12, 200].map(recordings.has));
+  expect(have).toEqual([true, true, true, false]);
   recordings.prepare(200);
   expect(await recordings.read(200)).toBeNull();
   expect(asked).toEqual([]);

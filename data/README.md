@@ -16,10 +16,12 @@ Pure frequency-based ranking covers most entries that are not in Waller's lists,
 
 ## Files
 
-| File               | Description                                          |
-| ------------------ | ---------------------------------------------------- |
-| `jlpt-words.csv`   | Final combined JLPT classifications (22,590 entries) |
-| `jlpt-audit-*.csv` | Audit override records with reasoning                |
+| File                 | Description                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `jlpt-words.csv`     | Final combined JLPT classifications (22,590 entries)                                            |
+| `jlpt-audit-*.csv`   | Audit override records with reasoning                                                           |
+| `tatoeba-counts.csv` | How often each word stands in Tatoeba's Japanese index, for the order of the word lists         |
+| `word-sets.csv`      | Words that the word lists keep together, in this order, where they stand at the latest, and why |
 
 ## File format
 
@@ -91,6 +93,10 @@ Until December 2026 frequency filled up N5 to 800 words and N4 to 1,500, after W
 - **A second reader** judged 100 words of each part without seeing a level. Of the first 53 were the same and 47 one apart, of the second 83 and 17. They then read all of them, and most of what they would change was taken in.
 
 `jlpt-audit-frequency.csv` also has 15 basic words of Waller's lists that JMdict does not mark as common, such as お酒 and おじさん, and that had no level. Four more of N5 and N4 are mix-ups in the numbering and stay without: これ and それ are the interjections there, マッチ is the sports match, and 然る is "a certain". So do Waller's 506 words of N3 to N1 that are not common.
+
+#### Greetings
+
+Waller's lists have おはよう, こんばんは, さようなら and お願いします at N2 and ありがとう at N3, though every course begins with them. So `jlpt-audit-greetings.csv` puts 24 greetings of the first weeks at N5, each in all its forms that are listed, おはよう and おはようございます, and よろしくお願いします, which goes with はじめまして. Only よろしくお願いいたします stays at N3. 行ってらっしゃい, おかえり, かしこまりました and おめでとう are N4. ごめんなさい has no level, as JMdict does not mark it as common, but ごめん has.
 
 #### Everyday words that frequency had made too hard
 
@@ -172,10 +178,17 @@ The command downloads the Waller CSVs and frequency data (cached in `.cache/`), 
 
 The newspaper data (`JMdict_e.gz`) is only there as it is today, so a rebuild moves some ranks and a few levels at the edge of N3, N2 and N1. For an audit alone, run the script before and after with the same `.cache/`, and take over only the levels that differ. The ranks in the file are those of December 2026.
 
-Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` changes has none: it waits for [the dictionary after 29](../docs/ARCHITECTURE.md#jlpt-levels). The copy of the list in the jiten-data repository is updated by hand.
+Changed levels reach a dictionary that is already built, and the ones on phones, only through a migration, as `db/jlpt-level-corrections.ts` is for version 27. What `jlpt-audit-frequency.csv` and `jlpt-audit-greetings.csv` change has none: it comes with [the published dictionary from version 30 on](../docs/ARCHITECTURE.md#jlpt-levels). A change after that needs a step of its own. The copy of the list in the jiten-data repository is updated by hand.
+
+### The order of the word lists
+
+`tatoeba-counts.csv` is made by `yarn build:word-counts <folder>` from `jpn_indices.csv` and `jpn_sentences.tsv` of [Tatoeba](https://tatoeba.org/downloads), and the built dictionary. The index names the word behind each piece of a sentence. Where several words have the spelling, and the index gives no reading, the easiest one counts, then the most frequent. A sentence that is there twice counts once, and a word that is not in the file was not seen. The present one is of the download of 2026-12-29, the same as for `packages/japanese-reader/src/word-costs.ts`, which has the sums of the two files.
+
+How the order is made from it is in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#built-in-lists).
 
 ## License
 
+- **Tatoeba counts**: counted in the sentences and the index of [Tatoeba](https://tatoeba.org), CC BY 2.0 FR
 - **JMdict data**: CC-BY-SA 4.0 (Electronic Dictionary Research and Development Group)
 - **Waller JLPT vocab**: via [mjuhanne/yomichan-jlpt-vocab](https://github.com/mjuhanne/yomichan-jlpt-vocab)
 - **JPDB frequency data**: from [jpdb.io](https://jpdb.io) via [MarvNC/jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list)
