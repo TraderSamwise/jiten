@@ -59,11 +59,13 @@ interface ScoredEntry {
   matchedGloss?: string;
   /** The query, or a base form of it, is a whole meaning. */
   isWhole?: boolean;
+  /** The query itself is a whole meaning. */
+  isTyped?: boolean;
   /** A base form of the query is a whole meaning. */
   isBase?: boolean;
   /** An adjective whose first sense has the query as a whole meaning. */
   isAdjective?: boolean;
-  /** A noun whose first sense has a base form of the query as a whole meaning. */
+  /** A noun whose very first meaning is a base form of the query. */
   isNounForOne?: boolean;
   /** The JLPT level, 5 the easiest, or 0. */
   level?: number;
@@ -264,7 +266,13 @@ function computeGlossBonus(
   senseIndex: number,
   isCommon: boolean,
   synonyms?: string[],
-): { score: number; matchedGloss: string | null; isTyped: boolean; isBase: boolean } {
+): {
+  score: number;
+  matchedGloss: string | null;
+  isTyped: boolean;
+  isBase: boolean;
+  isFirstBase: boolean;
+} {
   const senseBonus = senseIndex === 0 ? 3000 : 1000;
   const exactBonus = isCommon ? 5000 : 0;
   try {
@@ -273,6 +281,7 @@ function computeGlossBonus(
     let bestGloss: string | null = null;
     let isTyped = false;
     let isBase = false;
+    let isFirstBase = false;
     let gi = 0;
     for (const g of parsed) {
       if (g.lang !== "eng") continue;
@@ -284,6 +293,7 @@ function computeGlossBonus(
         if (isExact || isAnnotated) {
           if (q === query) isTyped = true;
           else isBase = true;
+          if (q !== query && gi === 0) isFirstBase = true;
           const posFactor = gi === 0 ? 1.0 : 0.5;
           // Stemmed variants get slightly less bonus than exact query
           const stemPenalty = q === query ? 1.0 : 0.9;
@@ -335,9 +345,9 @@ function computeGlossBonus(
       }
       gi++;
     }
-    return { score: best, matchedGloss: bestGloss, isTyped, isBase };
+    return { score: best, matchedGloss: bestGloss, isTyped, isBase, isFirstBase };
   } catch {}
-  return { score: 0, matchedGloss: null, isTyped: false, isBase: false };
+  return { score: 0, matchedGloss: null, isTyped: false, isBase: false, isFirstBase: false };
 }
 
 /** Find the first English gloss that contains the query (fallback for tier 3 / OR results). */
@@ -1123,7 +1133,7 @@ async function applyGlossBonus(
       if (si === 0) {
         isAdjective = result.isTyped && /"adj-/.test(part_of_speech ?? "");
         isNounForOne =
-          result.isBase &&
+          result.isFirstBase &&
           /"n"/.test(part_of_speech ?? "") &&
           !/"adj-(i|na)"/.test(part_of_speech ?? "");
       }
@@ -1137,6 +1147,7 @@ async function applyGlossBonus(
       score: 2000 + r.frequency + bonus + tierBonus,
       matchedGloss: matchedGloss ?? undefined,
       isWhole: isTyped || isBase,
+      isTyped,
       isBase,
       isAdjective,
       isNounForOne,
@@ -1201,16 +1212,17 @@ const EASY = 4;
  */
 function withEasyWordFirst(query: string, results: ScoredEntry[]): ScoredEntry[] {
   const word = query.toLowerCase();
-  if (word.includes(" ") || baseForms(word).length === 0) return results;
-  const bestOf = (words: ScoredEntry[]): ScoredEntry | undefined =>
-    words.reduce((a, b) => (b.score > a.score ? b : a), words[0]);
-  const top = bestOf(results);
-  if (!top) return results;
-  const easy = isFormOfVerb(word)
-    ? bestOf(results.filter((r) => r.isAdjective && r.level! >= EASY))
-    : bestOf(results.filter((r) => r.isNounForOne && !top.isBase));
-  if (!easy || (!easy.isAdjective && easy.level! <= top.level!)) return results;
-  return results.map((r) => (r === easy ? { ...r, score: top.score + 1 } : r));
+  if (results.length === 0 || word.includes(" ") || baseForms(word).length === 0) return results;
+  const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);
+  const top = results.reduce(better);
+  const isEasier = isFormOfVerb(word)
+    ? (r: ScoredEntry) =>
+        /(ed|ing)$/.test(word) && r.isAdjective && r.level! >= EASY && !top.isTyped
+    : (r: ScoredEntry) => r.isNounForOne && r.level! > top.level! && !top.isBase;
+  const easier = results.filter(isEasier);
+  if (easier.length === 0) return results;
+  const first = easier.reduce(better);
+  return results.map((r) => (r === first ? { ...r, score: top.score + 1 } : r));
 }
 
 /**

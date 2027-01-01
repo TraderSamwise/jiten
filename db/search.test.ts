@@ -1174,10 +1174,22 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       expect(await search("shoes")).toEqual(words);
     });
 
-    test("no easier noun passes one that is first for its own singular", async () => {
-      add(6100000, "犬", 3, "n", "dog");
-      add(6100001, "ペット", 5, "n", "pet; dog");
-      expect(await search("dogs")).toEqual(["犬", "ペット"]);
+    test("an easier adjective passes no word that has the meaning itself first", async () => {
+      add(6100000, "意外", 3, "adj-na", "unexpected");
+      add(6100001, "急", 5, "adj-na", "sudden; unexpected");
+      expect(await search("unexpected")).toEqual(["意外", "急"]);
+    });
+
+    test("broken, a form that does not end in -ed or -ing, has its verb first", async () => {
+      add(6100000, "壊す", 4, "v5s", "to break");
+      add(6100001, "駄目", 5, "adj-na", "no good; broken");
+      expect(await search("broken")).toEqual(["壊す", "駄目"]);
+    });
+
+    test("no noun that only means one of them among others comes first", async () => {
+      add(6100000, "資源", 3, "n", "resources");
+      add(6100001, "仕方", 5, "n", "way; resource");
+      expect(await search("resources")).toEqual(["資源", "仕方"]);
     });
 
     test("no easier noun passes one that also means one of them", async () => {
