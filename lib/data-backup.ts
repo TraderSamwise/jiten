@@ -7,6 +7,7 @@ import { generateId } from "@/db/helpers";
 import type { WrappedUserDb } from "@/db/user-db";
 import { BACKFILL_LIST_POSITIONS } from "@/db/user-migrations";
 import { countInWords, wordOf } from "./doubled-words";
+import { isCourseList } from "./list-scope";
 import { builtInListName, makeDefaultListId, UNTOUCHED_DATE } from "./seed-default-lists";
 
 export interface BackupResult {
@@ -505,10 +506,16 @@ async function syncState(db: WrappedUserDb, now: string) {
 }
 
 /**
+ * New cards are asked in the order in which they were made. A session gives every word of these
+ * lists one that lacks it, in the order of the list. It does not for a lesson of the course.
+ */
+const getsCardsInSession = (listId: unknown) =>
+  typeof listId === "string" && !!builtInListName(listId) && !isCourseList(listId);
+
+/**
  * Brings the words of these built-in lists into the order of the file, which the place in its row
  * is a number of. The dictionary here can have another. Words that the file lacks come last.
- * Cards without progress that were made here are in the old order, and the next session makes them
- * anew. Without the casts SQLite looks through the whole file for each word: 36 s for 20,000.
+ * Without the casts SQLite looks through the whole file for each word: 36 s for 20,000.
  */
 async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: any[]) {
   const inFile = new Map<unknown, any[]>([...listIds].map((id) => [id, []]));
@@ -534,12 +541,17 @@ async function takeOrderOfFile(db: WrappedUserDb, listIds: Set<unknown>, rows: a
      UPDATE list_entries SET position = ordered.place FROM ordered WHERE ordered.id = list_entries.id`,
     [JSON.stringify(words)],
   );
+  // They were made in the order from before. The next session makes them anew.
   await db.runAsync(
     `DELETE FROM srs_cards WHERE list_id IN (SELECT value FROM json_each(?))
        AND updated_at = '${UNTOUCHED_DATE}' AND state = 0 AND simple_stage IS NULL`,
-    [JSON.stringify([...listIds])],
+    [JSON.stringify([...listIds].filter(getsCardsInSession))],
   );
 }
+
+/** Dated 1970, a card without progress was made by the app, and stays where it is. */
+const isSpareCard = (row: any) =>
+  row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
 
 /**
  * What to do with a backed-up row: the row to write, `revive` this device's own
@@ -552,11 +564,9 @@ function resolveRow(row: any, local: LocalVersion | undefined, syncedAt: string 
   // Backups from before `deleted_at` was exported cannot say which of their rows
   // were already deleted.
   const unmarked = row.deleted_at === undefined;
-  // Dated 1970, a card without progress was made by the app, and stays here.
-  const isSpareCard =
-    row.updated_at === UNTOUCHED_DATE && row.state === 0 && row.simple_stage == null;
   const untouched =
-    isSpareCard || (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
+    isSpareCard(row) ||
+    (!!row.is_default && [row.created_at, UNTOUCHED_DATE].includes(row.updated_at));
   const theirs: string = untouched ? "" : (row.updated_at ?? "");
   const ours = local && !local.untouched ? (local.updated_at ?? "") : "";
 
@@ -938,6 +948,11 @@ async function restoreTables(
             [shared && deleted < now ? now : shift(deleted, 1), row[pk]],
           );
           written++;
+          // Its words went with it, and its place counts also those that the file lacks.
+          if (tableName === "lists" && row.is_default)
+            await db.runAsync("UPDATE list_entries SET deleted_at = NULL WHERE list_id = ?", [
+              row[pk],
+            ]);
         } else {
           kept++;
         }
@@ -1074,6 +1089,10 @@ async function restoreTables(
         // allows that in a TEXT PRIMARY KEY — and then poison sync, which keys
         // on it. Skip it rather than write it.
         if (row[pk] == null) continue;
+        if (tableName === "srs_cards" && isSpareCard(row) && getsCardsInSession(row.list_id)) {
+          kept++;
+          continue;
+        }
         if (cards && !cards.has(row.card_id)) {
           rowErrors.push(`No card for review ${row.id}`);
           continue;

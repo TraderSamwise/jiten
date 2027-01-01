@@ -272,6 +272,61 @@ describe("a restored backup", () => {
     },
   );
 
+  it.each<Mode>(["srs", "simple_srs"])(
+    "brings new words in the order here in %s if the place here is the newer one",
+    async (mode) => {
+      const other = createTestDb();
+      await visitLists(other, after);
+      await addMissingCards(other, N5);
+      const file = await backupOf(other);
+      await study(device, mode);
+      await importBackup(device, file);
+      expect(await nextNew(device, mode)).toEqual([101, 102, 103, 104, 105]);
+    },
+  );
+
+  it("brings back every word of a list that was deleted here, also those that the file lacks", async () => {
+    const file = await backupOf(device);
+    const other = createTestDb();
+    await visitLists(other, dictionary([...WORDS.slice(0, 50), 300, ...WORDS.slice(50)]));
+    await study(other, "add_order");
+    const [next] = await ask(other, 1);
+    await deleteSelectedData(other, null, new Set(["lists"]));
+    await importBackup(other, file);
+    expect((await ask(other, 1))[0].id).toBe(next.id);
+    expect(await wordsOf(other)).toHaveLength(191);
+  });
+
+  it("leaves the cards of a lesson that is studied as a list", async () => {
+    const lesson = makeDefaultListId("RTK Lesson 1");
+    const unseen = () =>
+      device.getAllAsync("SELECT id FROM srs_cards WHERE list_id = ? AND state = 0", [lesson]);
+    await device.runAsync(
+      `INSERT INTO lists (id, name, is_default, created_at, updated_at)
+       VALUES (?, 'RTK Lesson 1', 1, ?, ?)`,
+      [lesson, MADE, MADE],
+    );
+    for (const [i, kanji] of ["一", "二", "三"].entries())
+      await device.runAsync(
+        `INSERT INTO list_entries (id, list_id, entry_id, kanji_literal, position, added_at)
+         VALUES (?, ?, 0, ?, ?, ?)`,
+        [kanji, lesson, kanji, i, MADE],
+      );
+    const later = new Date().toISOString();
+    await device.runAsync("UPDATE lists SET study_position = 1, updated_at = ?", [later]);
+    const file = await backupOf(device);
+    await device.runAsync("UPDATE lists SET study_position = 0, updated_at = ?", [MADE]);
+    await addMissingCards(device, lesson);
+    await device.runAsync(
+      "UPDATE srs_cards SET state = 2, updated_at = ? WHERE kanji_literal = '一'",
+      [MADE],
+    );
+    const before = await unseen();
+    expect(before).toHaveLength(2);
+    await importBackup(device, file);
+    expect(await unseen()).toEqual(before);
+  });
+
   it("takes no longer for a long list than for a short one, word by word", async () => {
     const many = Array.from({ length: 20_000 }, (_, i) => i + 1);
     const full = createTestDb();
