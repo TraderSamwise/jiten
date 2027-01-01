@@ -77,7 +77,7 @@ ${css}</style>
 <div id="content"><div id="page"${hasFurigana ? ' class="furigana-active"' : ""}></div></div>
 <div id="page-controls" lang="en">
   <button id="btn-next" aria-label="Next page">\u2039</button>
-  <button id="page-num"></button>
+  <button id="page-num" aria-label="Go to another place"></button>
   <button id="btn-prev" aria-label="Previous page">\u203A</button>
 </div>
 <script>${readerBundle}</script>

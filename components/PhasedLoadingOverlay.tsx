@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Animated, Easing, View } from "react-native";
-import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { useAnnouncement } from "@/hooks/useAnnouncement";
 
 function getStepPercent(step: number, totalSteps: number): number {
   if (totalSteps <= 0) return 0;
@@ -35,6 +35,9 @@ export function PhasedLoadingOverlay({
   const [slideAnimation] = useState(() => new Animated.Value(startPosition));
   const [fadeAnimation] = useState(() => new Animated.Value(0));
   const [translateYAnimation] = useState(() => new Animated.Value(10));
+
+  // Not the title, which names every step and would still be read out once the book is there.
+  useAnnouncement(visible && "Loading book");
 
   useEffect(() => {
     if (!visible) return;
@@ -101,7 +104,7 @@ export function PhasedLoadingOverlay({
           transform: [{ translateY: translateYAnimation }],
         }}
       >
-        <AnnouncedText className="text-base font-semibold text-foreground">{title}</AnnouncedText>
+        <Text className="text-base font-semibold text-foreground">{title}</Text>
         <Text className="mt-1 text-center text-sm text-muted-foreground">{detail}</Text>
 
         <View

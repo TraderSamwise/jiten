@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { readingAsWritten } from "@tradersamwise/jiten-reader-core";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useSharedValue,
@@ -17,7 +18,7 @@ import { EntrySummary } from "@/components/EntrySummary";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
 import { emptyLookupMessage } from "@/lib/lookup-empty-state";
-import { getDisplayText, getEnglishGloss, getTargetReading } from "@/lib/typing-utils";
+import { getEnglishGloss } from "@/lib/typing-utils";
 import { displayKanjiForSurface, pageSpellingNote } from "@/lib/entry-surface";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { BookmarkPopover } from "@/components/BookmarkPopover";
@@ -239,13 +240,21 @@ function renderMatchMeta(result: LookupResult, entry: DictEntry): React.ReactNod
   );
 }
 
+/** Spelled and read as the popup shows it, which goes by the page. */
+function spokenAs(entry: DictEntry, result: LookupResult | null): (string | null | undefined)[] {
+  if (result?.countReading) return [result.matchedText, result.countReading];
+  const kanji = displayKanjiForSurface(entry.kanji, result?.matchedText);
+  const kana = entry.kana.map(({ text }) => text);
+  return [kanji, readingAsWritten(kanji ?? "", kana)];
+}
+
 /** What a lookup found, for a screen reader: the popup comes up away from its focus. */
 function describePanel({ panelEntry, panelWordResult, panelIsNameResult }: PanelPayload): string {
   const name = panelIsNameResult && panelWordResult?.nameMatches?.[0];
   const parts = name
     ? [name.kanji, name.kana, name.translation]
     : panelEntry
-      ? [getDisplayText(panelEntry), getTargetReading(panelEntry), getEnglishGloss(panelEntry)]
+      ? [...spokenAs(panelEntry, panelWordResult), getEnglishGloss(panelEntry)]
       : [];
   return [...new Set(parts.filter(Boolean))].join(", ");
 }
@@ -630,7 +639,8 @@ export function DictionaryPopup({
       }
     });
 
-  if (!mounted) return null;
+  // Closed, it is drawn once more without its results, and would tell that there are none.
+  if (!mounted || !visible) return null;
 
   function renderLookupPanel(
     payload: PanelPayload | null,

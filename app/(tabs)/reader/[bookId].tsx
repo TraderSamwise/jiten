@@ -376,11 +376,24 @@ function JumpSlider({
   };
 
   const step = (by: number) => setPercent((now) => Math.max(0, Math.min(100, now + by)));
+  const jump = () => onJump(percent);
   const actions: Record<string, () => void> = {
     increment: () => step(JUMP_STEP),
     decrement: () => step(-JUMP_STEP),
-    activate: () => onJump(percent),
+    // iOS has an event for its double tap, and would list this one by name.
+    ...(Platform.OS === "android" && { activate: jump }),
   };
+  // The book goes on to the left, as its pages do.
+  const keys: Record<string, () => void> = {
+    ArrowLeft: actions.increment,
+    ArrowRight: actions.decrement,
+    Enter: jump,
+    Escape: onDismiss,
+  };
+  // The button that opens it is in the book's own page, which it covers.
+  useEffect(() => {
+    if (Platform.OS === "web") (trackRef.current as unknown as HTMLElement).focus();
+  }, []);
 
   const bg = isDark ? "#1c1c1e" : "#f2f2f7";
   const trackBg = isDark ? "#3a3a3c" : "#d1d1d6";
@@ -449,6 +462,11 @@ function JumpSlider({
           aria-valuenow={percent}
           aria-valuetext={`${percent}%`}
           accessibilityActions={Object.keys(actions).map((name) => ({ name }))}
+          onAccessibilityTap={jump}
+          {...(Platform.OS === "web" && {
+            tabIndex: 0,
+            onKeyDown: (e: KeyboardEvent) => keys[e.key]?.(),
+          })}
           onAccessibilityAction={(e) => actions[e.nativeEvent.actionName]?.()}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
@@ -897,7 +915,11 @@ export default function BookReaderScreen() {
               }}
             >
               {/* Not read out behind what covers it. */}
-              <View style={{ flex: 1 }} aria-hidden={showSettings || showJumpSlider}>
+              <View
+                style={{ flex: 1 }}
+                collapsable={false}
+                aria-hidden={showSettings || showJumpSlider}
+              >
                 <ReaderView ref={readerViewRef} {...readerViewProps} />
               </View>
               {showSettings && (
@@ -1324,8 +1346,14 @@ export default function BookReaderScreen() {
               <JumpSlider
                 initialPercent={jumpPercent}
                 isDark={isDark}
-                onJump={jumpToPercent}
-                onDismiss={dismissJumpSlider}
+                onJump={(percent) => {
+                  void jumpToPercent(percent);
+                  readerViewRef.current?.focus();
+                }}
+                onDismiss={() => {
+                  dismissJumpSlider();
+                  readerViewRef.current?.focus();
+                }}
               />
             )}
 

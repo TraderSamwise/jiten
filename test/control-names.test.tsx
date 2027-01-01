@@ -2,9 +2,17 @@
 
 /** Everything that can be pressed or typed into says what it is, on every main page. */
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, pressKey, settle, type UserDb } from "./real-pages";
+import {
+  closePage,
+  openDatabases,
+  openPage,
+  pressKey,
+  settle,
+  tapPercentage,
+  type UserDb,
+} from "./real-pages";
 
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 const batch = vi.hoisted(() => {
@@ -66,6 +74,7 @@ import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { StudyProgressBar } from "@/components/ProgressBar";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFlagsStore } from "@/stores/flags";
@@ -204,6 +213,67 @@ describe("every control has a name", () => {
     const [previous, next] = ["Previous entry", "Next entry"].map(button);
     expect([previous.disabled, next.disabled]).toEqual([true, false]);
   });
+});
+
+describe("a tapped word is told", () => {
+  const told = () => document.querySelector("[aria-live]")!.textContent;
+  const form = (text: string) => ({ text, common: true, tags: [], romaji: null });
+  const see = {
+    id: 1,
+    common: true,
+    jlptLevel: null,
+    kanji: [form("見る"), form("観る")],
+    kana: [form("みる")],
+    senses: [],
+    pitchAccents: [],
+  };
+  const popup = (visible: boolean, results: object[]) => (
+    <DictionaryPopup
+      visible={visible}
+      onClose={() => {}}
+      query="観る"
+      results={results as React.ComponentProps<typeof DictionaryPopup>["results"]}
+    />
+  );
+
+  it("as the page has it, and closing it says nothing", async () => {
+    const found = [{ entries: [see], matchedText: "観る", deinflectReasons: [] }];
+    const { rerender } = render(popup(true, found));
+    await settle();
+    expect(told()).toBe("観る, みる");
+    rerender(popup(false, []));
+    await settle();
+    expect(told()).toBe("観る, みる");
+  });
+
+  it("with the reading of a count", async () => {
+    const count = { matchedText: "18歳", countReading: "じゅうはっさい", deinflectReasons: [] };
+    render(popup(true, [{ ...count, entries: [see] }]));
+    await settle();
+    expect(told()).toBe("18歳, じゅうはっさい");
+  });
+});
+
+it("the slider of a book has a name and a value, and the keys move it", async () => {
+  await openPage(<BookScreen />, { bookId: "b" });
+  await tapPercentage();
+  const slider = screen.getByRole("slider", { name: "Place in the book" });
+  expect(document.activeElement).toBe(slider);
+  const at = () => Number(slider.getAttribute("aria-valuenow"));
+  const start = at();
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  fireEvent.keyDown(slider, { key: "ArrowLeft" });
+  fireEvent.keyDown(slider, { key: "ArrowRight" });
+  expect(at()).toBe(start + 5);
+  expect(slider.getAttribute("aria-valuetext")).toBe(`${start + 5}%`);
+  fireEvent.keyDown(slider, { key: "Escape" });
+  await settle();
+  expect(screen.queryByRole("slider")).toBeNull();
+});
+
+it("the progress of a list is told", async () => {
+  await openPage(<StudyProgressBar learned={12} learning={30} total={100} />);
+  expect(screen.getByRole("img", { name: "12 learned, 30 in learning, of 100" })).toBeTruthy();
 });
 
 it("a lookup without a result is told", async () => {

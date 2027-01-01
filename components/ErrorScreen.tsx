@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   version: {
     textAlign: "center",
     fontSize: 11,
-    color: "#999",
+    color: "#666",
     marginTop: 20,
     marginBottom: 16,
   },

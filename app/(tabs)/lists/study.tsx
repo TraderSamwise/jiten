@@ -149,7 +149,7 @@ const FLIP_DURATION = 300;
 interface FloatingRating {
   key: number;
   label: string;
-  color: string;
+  className: string;
   x: number;
   y: number;
 }
@@ -157,13 +157,13 @@ interface FloatingRating {
 // ─── Floating rating label (floats up from button and fades) ───
 function RatingFloat({
   label,
-  color,
+  className,
   screenX,
   screenY,
   onDone,
 }: {
   label: string;
-  color: string;
+  className: string;
   screenX: number;
   screenY: number;
   onDone: () => void;
@@ -198,7 +198,9 @@ function RatingFloat({
         style,
       ]}
     >
-      <Text style={{ color, fontWeight: "800", fontSize: 18 }}>{label}</Text>
+      <Text className={className} style={{ fontWeight: "800", fontSize: 18 }}>
+        {label}
+      </Text>
     </Animated.View>
   );
 }
@@ -2135,14 +2137,14 @@ function StudyScreen() {
     if (!buttonAnimationEnabled) return;
     const label =
       which === "fail" ? "Fail" : which === "hard" ? "Hard" : which === "easy" ? "Easy!" : "Pass";
-    const color =
+    const className =
       which === "fail"
-        ? "#ef4444"
+        ? "text-destructive"
         : which === "hard"
-          ? "#f59e0b"
+          ? "text-warning"
           : which === "easy"
-            ? "#3b82f6"
-            : "#22c55e";
+            ? "text-link"
+            : "text-success";
     const button =
       which === "fail"
         ? failButtonRef.current
@@ -2152,7 +2154,7 @@ function StudyScreen() {
             (which === "easy" && easyButtonRef.current) || passButtonRef.current;
     measureInViewport(button, (x, y, width) => {
       const key = ++floatingKeyRef.current;
-      setFloatingRatings((prev) => [...prev, { key, label, color, x: x + width / 2, y: y }]);
+      setFloatingRatings((prev) => [...prev, { key, label, className, x: x + width / 2, y: y }]);
     });
   }
 
@@ -3935,7 +3937,7 @@ function StudyScreen() {
         <RatingFloat
           key={fr.key}
           label={fr.label}
-          color={fr.color}
+          className={fr.className}
           screenX={fr.x}
           screenY={fr.y}
           onDone={() => setFloatingRatings((prev) => prev.filter((r) => r.key !== fr.key))}

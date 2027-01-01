@@ -17,7 +17,7 @@ interface GlossGroupCardProps {
 }
 
 export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: GlossGroupCardProps) {
-  const bookmarkAccentClass = "text-[#756c2c] dark:text-[#b4aa62]";
+  const bookmarkAccentClass = "text-[#756c2c] dark:text-[#c9bf78]";
   const tokenBoxClass = "h-7 items-center justify-center overflow-hidden rounded px-1.5";
   const commonTokenClass = `${tokenBoxClass} bg-green-100 dark:bg-green-900`;
   const bookmarkedTokenClass = tokenBoxClass;

@@ -138,7 +138,8 @@ describe.each<Mode>(["light", "dark"])("in %s", (mode) => {
   });
 
   it("shows the letter being typed otherwise than a right one", () => {
-    expect(color(pending(), mode)).not.toEqual(color("text-success", mode));
+    const [typed, right] = [pending(), "text-success"].map((name) => color(name, mode));
+    expect(contrast(typed, right)).toBeGreaterThanOrEqual(1.5);
   });
 
   it("shows the label of a button that deletes", () => {
