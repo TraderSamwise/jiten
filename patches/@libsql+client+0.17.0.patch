@@ -1,0 +1,26 @@
+diff --git a/node_modules/@libsql/client/lib-cjs/http.js b/node_modules/@libsql/client/lib-cjs/http.js
+index 32a606c..7f3edff 100644
+--- a/node_modules/@libsql/client/lib-cjs/http.js
++++ b/node_modules/@libsql/client/lib-cjs/http.js
+@@ -172,6 +172,8 @@ class HttpClient {
+                 let resultsPromise;
+                 const stream = this.#client.openStream();
+                 try {
++                    // As in batch(): a text that many statements share goes out once (jiten patch).
++                    new sql_cache_js_1.SqlCache(stream, sqlCacheCapacity).apply(hranaStmts);
+                     const batch = stream.batch(false);
+                     resultsPromise = (0, hrana_js_1.executeHranaBatch)("deferred", version, batch, hranaStmts, true);
+                 }
+diff --git a/node_modules/@libsql/client/lib-esm/http.js b/node_modules/@libsql/client/lib-esm/http.js
+index 527d326..97d256c 100644
+--- a/node_modules/@libsql/client/lib-esm/http.js
++++ b/node_modules/@libsql/client/lib-esm/http.js
+@@ -138,6 +138,8 @@ export class HttpClient {
+                 let resultsPromise;
+                 const stream = this.#client.openStream();
+                 try {
++                    // As in batch(): a text that many statements share goes out once (jiten patch).
++                    new SqlCache(stream, sqlCacheCapacity).apply(hranaStmts);
+                     const batch = stream.batch(false);
+                     resultsPromise = executeHranaBatch("deferred", version, batch, hranaStmts, true);
+                 }
