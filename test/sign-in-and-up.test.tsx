@@ -11,10 +11,15 @@ vi.mock("react-native", () => {
   return {
     View: Box,
     KeyboardAvoidingView: Box,
+    ScrollView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     TextInput: () => null,
     Platform: { OS: "web" },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
