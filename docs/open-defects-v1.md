@@ -106,10 +106,6 @@ Fixed by `lib/hydrate-user-stores.ts`, which loads both, called from that same
 effect and from `db/sync-provider.tsx` in place of its own copy of the pair.
 Pinned by `lib/hydrate-user-stores.test.ts` (prove-failed).
 
-**Still open, and the owner's call**: `highlightableLists` filters out the
-default list, and `useBookmarkStore.load` filters `l.is_default = 0`, so words
-saved only to the default list are never highlighted and nothing says why. The
-two filters agree with each other, so this is a deliberate design that has
-never been stated rather than a bug — but a user with one list, the default
-one, sees a highlighting setting that does nothing at all.
-Tracked as JTN-25.
+**Decided (JTN-25): the built-in lists stay unmarked.** `highlightableLists`
+and `useBookmarkStore.load` both leave them out, and a word can only be saved to
+a list of one's own. Who has no word in such a list is told so below the switch.
