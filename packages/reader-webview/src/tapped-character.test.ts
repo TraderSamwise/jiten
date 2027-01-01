@@ -282,36 +282,39 @@ it("cuts no kanji in half in the text around a drag", () => {
       expect(part.isWellFormed(), `${from}`).toBe(true);
 });
 
-describe("a selection that ends at a word with a reading", () => {
-  const select = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+describe("a selection beside a word with a reading", () => {
+  const TEXT = `<p>それで${RUBY}は</p>`;
+  type Point = [index: number, part: number, right?: number];
+  /** What is selected from one point to another, in text that has none yet. */
+  const select = (from: Point, to: Point) => {
+    const at = show(TEXT);
+    const [start, end] = [from, to].map(([index, part, right = 0]) => {
+      const { x, y } = at(index, part);
+      return { x: x + right, y };
+    });
+    if (to[2]) document.elementFromPoint = () => state.pageEl!.querySelector("rt");
     const said = vi.fn<(message: string) => void>();
     vi.stubGlobal("ReactNativeWebView", { postMessage: said });
-    beginDrag(from.x, from.y);
-    dragTo(to.x, to.y);
-    reportDragged(from.x, from.y);
-    return said.mock.calls.map(([raw]) => JSON.parse(raw).text);
+    beginDrag(start.x, start.y);
+    dragTo(end.x, end.y);
+    reportDragged(start.x, start.y);
+    return said.mock.calls.map(([raw]) => JSON.parse(raw).text).join();
   };
 
-  it("has the word, behind its last character", () => {
-    const at = show(`<p>それで${RUBY}は</p>`);
-    expect(select(at(0, 0.2), at(3, 0.2))).toEqual(["それで"]);
-    expect(select(at(0, 0.2), at(3, 0.8))).toEqual(["それで杏"]);
-    expect(select(at(0, 0.2), at(4, 0.8))).toEqual(["それで杏子"]);
+  it("has the word if it ends behind its last character", () => {
+    expect(select([0, 0.2], [3, 0.2])).toBe("それで");
+    expect(select([0, 0.2], [3, 0.8])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8])).toBe("それで杏子");
   });
 
-  it("begins at the character before it as well, over both its halves", () => {
-    const at = show(`<p>それで${RUBY}は</p>`);
-    expect(select(at(2, 0.2), at(4, 0.8))).toEqual(["で杏子"]);
-    expect(select(at(2, 0.8), at(4, 0.8))).toEqual(["杏子"]);
-    expect(select(at(2, 0.8), at(0, 0.2))).toEqual(["それで"]);
+  it("has as much of the word as is beside the point on its reading", () => {
+    expect(select([0, 0.2], [3, 0.8, 15])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8, 15])).toBe("それで杏子");
   });
 
-  it("has the word with the point on its reading, as far as that is beside it", () => {
-    const at = show(`<p>それで${RUBY}は</p>`);
-    const reading = state.pageEl!.querySelector("rt")!;
-    const beside = (point: { x: number; y: number }) => ({ x: point.x + 15, y: point.y });
-    document.elementFromPoint = () => reading;
-    expect(select(at(0, 0.2), beside(at(4, 0.8)))).toEqual(["それで杏子"]);
-    expect(select(at(0, 0.2), beside(at(3, 0.8)))).toEqual(["それで杏"]);
+  it("begins at the character before the word, over both its halves", () => {
+    expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
+    expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
+    expect(select([2, 0.8], [0, 0.2])).toBe("それで");
   });
 });
