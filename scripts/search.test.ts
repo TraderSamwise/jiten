@@ -1000,6 +1000,32 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
     });
   });
 
+  describe("Romaji as learners write it", () => {
+    test.each([
+      ["okii", "大きい"],
+      ["gakko", "学校"],
+      ["shimbun", "新聞"],
+      ["kyo", "今日"],
+      ["onna no ko", "女の子"],
+      ["ki o tsukete", "気を付けて"],
+      ["moshi moshi", "もしもし"],
+      ["nonde", "飲む"],
+      ["ikimasho", "行く"],
+    ])("'%s' → %s first", async (query, word) => {
+      const [first] = await searchDictionary(db, query);
+      expect([...first.kanjiTexts, ...first.kanaTexts]).toContain(word);
+    });
+
+    test.each([
+      ["koko", "ここ"],
+      ["kara", "から"],
+      ["soda", "サイダー"],
+    ])("'%s' is read as it is written: %s", async (query, word) => {
+      const results = await searchDictionary(db, query);
+      expect(results.slice(0, 2).flatMap((r) => r.kanaTexts)).toContain(word);
+    });
+  });
+
   describe("A text with no entry of its own", () => {
     test.each([
       ["東京に行く", "東京", "東京"],
