@@ -1204,6 +1204,10 @@ So a push with such rows has the cloud note which of them it takes (`leaveReceip
 - **Two phones with the same mark**, as one was set up from the backup of the other, read each other's notes. So that of a list has a number made from what it says (`readContents()`), and counts only if the version with that date says the same here. That of a size has the time at which it was chosen.
 - **No other device is woken.** The note comes before the changes are counted, so it raises no version.
 - **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived, and can put its size over one that another device chose meanwhile. If it is cut off before that, the one after it knows better.
+- **Not covered, for a book whose size is unsure** (found in random runs, never seen in use). Each needs an answer that was lost and a book that was dated here since:
+  - **The cloud answers from a copy that lags behind**, older than the upload that arrived. Then the device takes the size from before, and the chosen one is lost on all devices. That can only be if the database has copies in other places.
+  - **Two windows sync the same database at once**, and one has just taken a later size while the other still waits for the answer about the one before. The sizes then differ until the next page is read.
+  - **The cloud is lost, or a backup made on the device is restored, before the next sync.** Then what is here stays, as in every other case after a loss, and a size that another device chose since is replaced.
 
 #### A cloud that was lost
 
