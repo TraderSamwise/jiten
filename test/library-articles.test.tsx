@@ -258,6 +258,8 @@ it("reads no text to show the books", async () => {
 it("keeps the switch on an iPhone that has no articles", async () => {
   h.os = "ios";
   render(library());
+  // Nobody knows yet whether there are books.
+  expect(screen.queryByText(/No books yet/)).toBeNull();
   fireEvent.click(await screen.findByText("Articles"));
   expect(screen.getByText(/No articles yet/)).toBeTruthy();
 });
