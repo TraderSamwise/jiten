@@ -23,6 +23,27 @@ export function requireWholeDatabase(header: Uint8Array, size: number): void {
   throw new NotWholeError();
 }
 
+/** What SQLite says of a damaged file. Not "malformed" alone, as JSON and FTS say so too. */
+export const isDamage = (err: unknown) =>
+  /malformed database schema|disk image is malformed|not a database/i.test(String(err));
+
+/** Reads every page, as a file of the right size can be damaged anywhere. */
+async function requireSound(filename: string): Promise<void> {
+  const SQLite = await import("expo-sqlite");
+  const db = await SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+  try {
+    const row = await db.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check(1)");
+    if (row?.quick_check === "ok") return;
+    console.warn(`[DB] ${filename} is damaged:`, row?.quick_check);
+  } catch (err) {
+    if (!isDamage(err)) throw err;
+    console.warn(`[DB] ${filename} is damaged:`, err);
+  } finally {
+    await db.closeAsync();
+  }
+  throw new NotWholeError();
+}
+
 export class NotWholeError extends Error {
   constructor() {
     super(
@@ -202,6 +223,7 @@ async function install(options: InstallOptions): Promise<void> {
       Uint8Array.from(atob(header), (char) => char.charCodeAt(0)),
       size,
     );
+    await requireSound(`${filename}${DOWNLOAD_SUFFIX}`);
     await check?.(`${filename}${DOWNLOAD_SUFFIX}`);
     await fileSystem.moveAsync({ from: downloadPath, to: `${installedPath}${READY_SUFFIX}` });
     await finishInstall(filename);

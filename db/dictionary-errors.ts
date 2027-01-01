@@ -1,4 +1,5 @@
 import type { SQLiteDatabase } from "expo-sqlite";
+import { isDamage } from "./install-db-file";
 
 const METHODS = [
   "getAllAsync",
@@ -8,17 +9,15 @@ const METHODS = [
   "prepareAsync",
 ] as const satisfies (keyof SQLiteDatabase)[];
 
-/** Not "malformed" alone, as JSON and FTS have errors of their own that say so. */
-const IS_DAMAGE = /malformed database schema|disk image is malformed|not a database/i;
-
 const errors = new WeakSet<object>();
 let tell: ((err: unknown) => void) | null = null;
+/** For `knowErrorsOf()` the dictionary: the user is told. */
+export const tellOfDamage = (err: unknown) => tell?.(err);
 
 /** From a file that was downloaded. On web SQLite words it as it does for the user's database. */
 export const isDictionaryError = (err: unknown) => errors.has(Object(err));
 
-export const isDictionaryDamage = (err: unknown) =>
-  isDictionaryError(err) && IS_DAMAGE.test(String(err));
+export const isDictionaryDamage = (err: unknown) => isDictionaryError(err) && isDamage(err);
 
 /** Hears of it also where the page that asked catches the error, as most do. */
 export function onDictionaryDamage(listener: (err: unknown) => void): () => void {
@@ -28,8 +27,8 @@ export function onDictionaryDamage(listener: (err: unknown) => void): () => void
   };
 }
 
-/** Lets it be known where its errors come from. Of a damaged `dictionary` the user is told. */
-export function knowErrorsOf(db: SQLiteDatabase, isDictionary = false): SQLiteDatabase {
+/** Lets it be known where its errors come from, and that it is damaged. */
+export function knowErrorsOf(db: SQLiteDatabase, onDamage: (err: unknown) => void): SQLiteDatabase {
   const methods = db as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   for (const name of METHODS) {
     const run = methods[name]?.bind(db);
@@ -39,7 +38,7 @@ export function knowErrorsOf(db: SQLiteDatabase, isDictionary = false): SQLiteDa
         return await run(...args);
       } catch (err) {
         errors.add(Object(err));
-        if (isDictionary && isDictionaryDamage(err)) tell?.(err);
+        if (isDamage(err)) onDamage(err);
         throw err;
       }
     };

@@ -682,6 +682,19 @@ async function hasStoredDbPayload(
   return nativeDbFileExists(filename);
 }
 
+// ─── Files that turned out to be damaged ───
+
+type OptionalFile = "audio" | keyof typeof PARTS;
+const damagedKey = (file: OptionalFile) => `${file}-db-damaged`;
+
+/** It stays in use, as most of it can still be read, until the next run has fetched it anew. */
+export const noteDamaged = (file: OptionalFile) => AsyncStorage.setItem(damagedKey(file), "true");
+const isDamaged = async (file: OptionalFile) =>
+  (await AsyncStorage.getItem(damagedKey(file))) !== null;
+async function forgetDamage(file: OptionalFile): Promise<void> {
+  if (await isDamaged(file)) await AsyncStorage.removeItem(damagedKey(file));
+}
+
 // ─── Audio DB support ───
 
 export async function getAudioVersion(): Promise<number | null> {
@@ -696,6 +709,7 @@ const publishedAudio = (manifest: DictManifest) => manifest.audioVersion ?? FIRS
 export async function isAudioReady(manifest: DictManifest): Promise<boolean> {
   const installed = await getAudioVersion();
   if (installed === null || installed < publishedAudio(manifest)) return false;
+  if (await isDamaged("audio")) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
 
@@ -724,6 +738,7 @@ export async function downloadAudio(
     });
   }
 
+  await forgetDamage("audio");
   await AsyncStorage.setItem(AUDIO_VERSION_KEY, String(publishedAudio(manifest)));
 }
 
@@ -806,7 +821,8 @@ const PARTS = {
   },
 };
 
-function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyof typeof PARTS]) {
+function handle(file: keyof typeof PARTS) {
+  const { label, versionKey, storageKey, filename } = PARTS[file];
   const isStored = async (isGood: (version: number) => boolean) => {
     const version = await AsyncStorage.getItem(versionKey);
     return version !== null && isGood(parseInt(version, 10))
@@ -814,7 +830,8 @@ function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyo
       : false;
   };
   return {
-    isReady: (version: number) => isStored((installed) => installed >= version),
+    isReady: async (version: number) =>
+      (await isStored((installed) => installed >= version)) && !(await isDamaged(file)),
     isInstalled: () => isStored(() => true),
     /** `setVersion()` afterwards makes it count. */
     async download(
@@ -827,6 +844,7 @@ function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyo
       } else {
         await installDbFile({ label, url, sizeBytes, filename, onProgress });
       }
+      await forgetDamage(file);
     },
     setVersion: (version: number) => AsyncStorage.setItem(versionKey, String(version)),
     async open(): Promise<import("expo-sqlite").SQLiteDatabase> {
@@ -853,7 +871,7 @@ export const {
   download: downloadStrokesDb,
   setVersion: setStrokesVersion,
   open: openStrokesDb,
-} = handle(PARTS.strokes);
+} = handle("strokes");
 
 export const {
   isReady: isExtendedReady,
@@ -861,7 +879,7 @@ export const {
   download: downloadExtendedDb,
   setVersion: setExtendedVersion,
   open: openExtendedDb,
-} = handle(PARTS.extended);
+} = handle("extended");
 
 export const {
   isReady: isCourseReady,
@@ -870,4 +888,4 @@ export const {
   setVersion: setCourseVersion,
   open: openCourseDb,
   remove: removeCourseDb,
-} = handle(PARTS.course);
+} = handle("course");

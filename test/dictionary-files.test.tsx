@@ -1139,6 +1139,69 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect(device.downloads).toEqual([FILES.full]);
   });
 
+  describe("a file of the right size that is damaged", () => {
+    const PARTS = ["audio", "strokes", "extended"] as const;
+    const each = <T,>(value: (part: (typeof PARTS)[number]) => T) =>
+      Object.fromEntries(PARTS.map((part) => [part, value(part)]));
+    const begin = async () => {
+      start();
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await settle();
+    };
+
+    it("does not take the place of one that is installed, and is fetched again", async () => {
+      const sound = { ...device.served };
+      for (const part of PARTS) device.served[FILES[part]] = damagedBytes();
+      const newer = { strokes: 2, extended: 2, version: DICT_VERSION };
+      Object.assign(manifest, newer, { audioVersion: DICT_VERSION + 1 });
+      await begin();
+      expect(await labels()).toMatchObject(each((part) => `old ${part}`));
+      expect(jobs()).toEqual(each(() => "error"));
+      device.served = sound;
+      act(() => shown.current.retryBackgroundDownloads());
+      await waitFor(() => expect(jobs()).toEqual(each(() => "ready")));
+      expect(await labels()).toMatchObject(each((part) => `new ${part}`));
+    });
+
+    it("is no first dictionary", async () => {
+      storage._clear();
+      device.served[FILES.mini] = damagedBytes();
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toMatchObject({
+        state: "error",
+        message: expect.stringMatching(/did not arrive whole/),
+      });
+      expect(await getStoredDictVersion()).toBeNull();
+    });
+
+    it("is fetched anew on Wi-Fi once that shows, and in use until then", async () => {
+      device.onWifi = false;
+      for (const part of PARTS)
+        fs.writeFileSync(path.join(sqliteDir(), FILES[part]), damagedBytes());
+      await begin();
+      const { audioDb, strokesDb, extendedDb } = shown.current;
+      for (const db of [audioDb, strokesDb, extendedDb])
+        await expect(db!.getFirstAsync("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(shown.current.extendedDb).not.toBeNull();
+      expect(device.downloads).toEqual([]);
+
+      cleanup();
+      device.onWifi = true;
+      await begin();
+      await waitFor(async () =>
+        expect(await labels()).toMatchObject(each((part) => `new ${part}`)),
+      );
+      cleanup();
+      await begin();
+      expect(device.downloads).toHaveLength(3);
+    });
+  });
+
   describe("an update of the full dictionary that does not come through", () => {
     const cut = (bytes: Buffer) => bytes.subarray(0, 100);
     it.each<[string, () => void, RegExp | null]>([
@@ -2205,6 +2268,20 @@ describe("in a browser", () => {
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
     await act(() => shown.current.startDownload());
     expect((await labels()).dict).toBe("new mini");
+  });
+
+  it("fetches a file again that does not open, on Try again", async () => {
+    await setStored({ "audio-db-version": DICT_VERSION });
+    idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+    idb.store("dictionary-strokes", new Uint8Array(damagedBytes("schema")));
+    start();
+    await waitFor(() => expect(jobs().strokes).toBe("error"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    cleanup();
+    start();
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    expect(device.downloads).toEqual([FILES.strokes]);
   });
 
   describe("from a host that has the files in parts", () => {

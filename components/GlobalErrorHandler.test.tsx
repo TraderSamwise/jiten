@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GlobalErrorHandler, notifyDbError } from "@/components/GlobalErrorHandler";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { noteUserDbError } from "@/db/db-errors";
-import { knowErrorsOf } from "@/db/dictionary-errors";
+import { knowErrorsOf, tellOfDamage } from "@/db/dictionary-errors";
 
 vi.mock("@/components/ErrorScreen", () => ({
   ErrorScreen: ({ message, primaryAction, secondaryAction }: any) => (
@@ -78,7 +78,7 @@ const damage = async (isDictionary = true) => {
   const error = new Error("Error code 11: database disk image is malformed");
   const db = knowErrorsOf(
     { getAllAsync: () => Promise.reject(error) } as unknown as SQLiteDatabase,
-    isDictionary,
+    isDictionary ? tellOfDamage : () => {},
   );
   await act(async () => void (await db.getAllAsync("SELECT 1").catch(() => {})));
   return error;

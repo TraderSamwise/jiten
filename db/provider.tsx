@@ -16,6 +16,7 @@ import {
   hasInstalledAudioDb,
   isDictFull,
   setDictFull,
+  noteDamaged,
   noteSmallVersion,
   fetchManifest,
   downloadDictionary,
@@ -53,8 +54,8 @@ import { readFileVersion, runClientDictMigrations } from "./dict-client-migratio
 import { classifyOpenError } from "./db-errors";
 import { loadFrames, type Course } from "./course";
 import { asFirstDownload } from "./first-download";
-import { knowErrorsOf } from "./dictionary-errors";
-import { NoRoomError, openDbFile } from "./install-db-file";
+import { knowErrorsOf, tellOfDamage } from "./dictionary-errors";
+import { isDamage, NoRoomError, openDbFile } from "./install-db-file";
 import {
   isNewlyFull,
   noteNotStored,
@@ -422,7 +423,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
 
   /** Opens the file for whoever holds `claim`, and keeps no copy if that was lost meanwhile. */
   const openClaimedDict = useCallback(async (claim: DictOpen, onlyFull = false) => {
-    const db = knowErrorsOf(await openDictDb(onlyFull), true);
+    const db = knowErrorsOf(await openDictDb(onlyFull), tellOfDamage);
     if (dictOpenRef.current === claim) return db;
     discard(db);
     throw new DatabaseElsewhereError();
@@ -441,9 +442,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
    * the file was replaced or closed meanwhile.
    */
   const ensureOptionalDb = useCallback(async (file: OptionalFile) => {
+    /** Not of one that another has replaced meanwhile. */
+    const noteDamage = () => {
+      if (optionalOpensRef.current[file] !== opening) return;
+      console.warn(`[DB] ${OPTIONAL_FILES[file].label} is damaged and will be fetched anew`);
+      noteDamaged(file).catch((err) => console.warn("[DB] Could not note the damage:", err));
+    };
     const opening = (optionalOpensRef.current[file] ??= OPTIONAL_FILES[file]
       .open()
-      .then((db) => knowErrorsOf(db)));
+      .then((db) => knowErrorsOf(db, noteDamage)));
     try {
       const db = await opening;
       // The same course stays the same object: an open lesson starts over with another one.
@@ -459,6 +466,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       else setExtendedDb(db);
       return true;
     } catch (err) {
+      if (isDamage(err)) noteDamage();
       if (optionalOpensRef.current[file] === opening) delete optionalOpensRef.current[file];
       throw err;
     }
