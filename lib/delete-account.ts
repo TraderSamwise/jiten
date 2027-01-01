@@ -94,7 +94,7 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
   return {
     async check() {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
-      // The server refuses then, but only once the cloud is empty.
+      // The server refuses then, but only after the cloud was cleared.
       const token = await requireSession(
         clerk,
         userId,

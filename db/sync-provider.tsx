@@ -292,7 +292,7 @@ export function SyncProvider({
   const queuedUnsentRef = useRef(false);
   const tursoRef = useRef<Client | null>(null);
   const [tursoClient, setTursoClient] = useState<Client | null>(null);
-  /** Counts how often the cloud was told to remove all, whether or not that is known to work. */
+  /** Raised by each try to remove all from the cloud, whether or not it was told or that worked. */
   const clearingsRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loopTickRef = useRef(0);
@@ -654,6 +654,11 @@ export function SyncProvider({
     [userDb, reconciled, withoutSync, requireCloud],
   );
 
+  const endBackoff = useCallback(() => {
+    if (userDb && backoffRef.current) noteBackoff(userDb, null).catch(() => {});
+    backoffRef.current = null;
+  }, [userDb]);
+
   const clearCloud = useCallback(async () => {
     if (!isRealUser) throw new Error("This app does not sync, so it cannot clear the cloud.");
     if (!userDb || !reconciled)
@@ -674,6 +679,8 @@ export function SyncProvider({
         throw new Error(`Nothing on this device was cleared. ${reasonOf(err)}`, { cause: err });
       });
       if (turso) await requireCloud();
+      // If the account stays after all, what goes now is not to wait for hours to be sent again.
+      endBackoff();
       await (turso ? emptyCloud(turso, noteCleared) : noteCleared());
     } catch (err) {
       const reason = reasonOf(err);
@@ -687,7 +694,7 @@ export function SyncProvider({
     setTursoClient(null);
     await forgetTursoToken(userId);
     return isEmptied;
-  }, [connect, isRealUser, reconciled, requireCloud, userDb, userId]);
+  }, [connect, endBackoff, isRealUser, reconciled, requireCloud, userDb, userId]);
 
   const syncWithChoice = useCallback(
     async (choice: SyncChoice) => {
@@ -812,8 +819,7 @@ export function SyncProvider({
       const noteSuccess = () => {
         setSyncStatus("idle");
         failureRef.current = null;
-        if (backoffRef.current) noteBackoff(userDb, null).catch(() => {});
-        backoffRef.current = null;
+        endBackoff();
         setLastError(null);
         setLastSyncAt(new Date().toISOString());
         lastSyncCompletedRef.current = Date.now();
@@ -915,7 +921,7 @@ export function SyncProvider({
         runQueuedSync();
       }
     },
-    [userDb, userId, isRealUser, reconciled, connect, resetInterval, runQueuedSync],
+    [userDb, userId, isRealUser, reconciled, connect, endBackoff, resetInterval, runQueuedSync],
   );
 
   // Public triggerSync: always marks dirty before syncing

@@ -1661,6 +1661,26 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect([...h.storage.keys()]).toEqual([]);
     });
 
+    it("sends all again at once if the account stays, also after hours without the cloud", async () => {
+      await signIn();
+      const { client, db } = h.clouds.ann;
+      const before = await rows(h.device);
+      const blocked = Object.assign(new Error("blocked"), { code: "BLOCKED" });
+      const refused = vi.spyOn(client, "execute").mockRejectedValue(blocked);
+      // The next try is hours away by then.
+      await pass(5 * 60 * 60_000);
+      refused.mockRestore();
+      let left: string[] | undefined;
+      h.deleteAccount = async () => {
+        left = await inCloud();
+        throw new Error("try later");
+      };
+      await deleteAccount();
+      expect(left).toEqual([]);
+      await pass(60_000);
+      expect(await rows(db)).toEqual(before);
+    });
+
     it.each([
       ["with the data here", false],
       ["also if the data here cannot be cleared", true],
