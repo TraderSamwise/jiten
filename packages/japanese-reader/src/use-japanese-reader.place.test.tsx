@@ -1719,6 +1719,60 @@ describe("a novel in pieces, with readings of its own", () => {
       await reader.close();
     });
 
+    test("and not as the next page is being turned already", async () => {
+      const reader = await open(
+        { rawContent: NOVEL, source: "aozora", totalChars: 0 },
+        { pageAnimations: true },
+      );
+      const turn = async () => {
+        reader.next();
+        await reader.settle();
+        await reader.animate(300);
+        await reader.settle();
+      };
+      for (let turned = 0; turned < 39; turned++) await turn();
+      const { state } = await import("../../reader-webview/src/state");
+      const at = state.sliceCharOffset;
+      const { ReactNativeWebView: hears } = window as unknown as {
+        ReactNativeWebView: { postMessage: (raw: string) => void };
+      };
+      const { postMessage } = hears;
+      let isTurned = false;
+      hears.postMessage = (raw) => {
+        postMessage(raw);
+        if (isTurned || !raw.includes("pageRendered")) return;
+        isTurned = true;
+        reader.next();
+      };
+      reader.next();
+      await reader.settle();
+      // The first turn has ended, and the second has not.
+      await reader.animate(240);
+      expect(isTurned).toBe(true);
+      expect(state.sliceCharOffset).toBe(at);
+      await reader.settle();
+      await reader.animate(300);
+      expect(state.sliceCharOffset).toBeGreaterThan(at);
+      await reader.close();
+    });
+
+    test("and not while a selection has shifted the page", async () => {
+      const reader = await openNovel();
+      await read(reader, "next", 39);
+      const { state } = await import("../../reader-webview/src/state");
+      const { expandPageForHighlight } = await import("../../reader-webview/src/pagination");
+      const at = state.sliceCharOffset;
+      reader.next();
+      await reader.settle();
+      state.pageEl!.scrollTo = (({ left }: ScrollToOptions) =>
+        (state.pageEl!.scrollLeft = left!)) as Element["scrollTo"];
+      expandPageForHighlight();
+      expect(state.shiftOffset).not.toBe(0);
+      await reader.animate(0);
+      expect(state.sliceCharOffset).toBe(at);
+      await reader.close();
+    });
+
     test("and not while a word is highlighted", async () => {
       const reader = await openNovel();
       await read(reader, "next", 39);

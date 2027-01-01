@@ -11,6 +11,9 @@ const h = vi.hoisted(() => ({
   params: {} as object,
   push: null as unknown as (path: string) => void,
   useSearchInAddress: vi.fn(),
+  announce: vi.fn(),
+  firstWord: undefined as string | undefined,
+  small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
 }));
@@ -25,13 +28,15 @@ vi.mock("react-native", () => {
     ),
     ActivityIndicator: () => <i>busy</i>,
     Platform: { OS: "web" },
-    SectionList: ({ sections, ListEmptyComponent }: any) => (
+    SectionList: ({ sections, ListHeaderComponent, ListEmptyComponent }: any) => (
       <div>
+        {ListHeaderComponent}
         {sections.length === 0
           ? ListEmptyComponent
           : sections.flatMap((s: any) => s.data.map((e: any) => <p key={e.id}>{e.id}</p>))}
       </div>
     ),
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("@shopify/flash-list", () => ({
@@ -51,6 +56,7 @@ vi.mock("expo-router", () => {
     useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
   };
 });
+vi.mock("@/lib/announce", () => ({ announce: h.announce }));
 vi.mock("@/hooks/useSearchInAddress", () => ({ useSearchInAddress: h.useSearchInAddress }));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -67,12 +73,12 @@ vi.mock("@/components/CounterCard", () => ({
 }));
 vi.mock("@/db/provider", () => ({ useDatabase: () => h.databases }));
 vi.mock("@/components/DictUpdateOffer", () => ({ DictUpdateOffer: () => null }));
-vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => null }));
+vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => h.small }));
 vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/db/search", () => ({
   searchDictionary: async (_db: unknown, query: string) => {
     await h.answer;
-    return { japanese: [{ id: `word ${query}` }], english: [] };
+    return { japanese: [{ id: `word ${query}` }], english: [], firstWord: h.firstWord };
   },
 }));
 vi.mock("@/db/name-search", () => ({
@@ -137,6 +143,7 @@ beforeEach(() => {
   h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
   h.params = {};
   h.answer = Promise.resolve();
+  h.firstWord = undefined;
   h.push = push.mockClear();
 });
 afterEach(() => {
@@ -245,6 +252,33 @@ it.each([
     expect(text()).not.toContain("busy");
   },
 );
+
+it("says for which word the results are if no entry is for the whole text", async () => {
+  await open("normal");
+  h.firstWord = "東京";
+  await type("東京に行く");
+  expect(text()).toContain("No entry for the whole text. Results for 東京:word 東京に行く");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith(
+    "No entry for the whole text. Results for 東京: 1 result",
+  );
+  h.small = { text: "Only common words." };
+  await type("鰯雲");
+  expect(text()).toContain("Results for 東京:Only common words.word 鰯雲");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith(
+    "No entry for the whole text. Only common words. Results for 東京: 1 result",
+  );
+  h.small = null;
+  h.firstWord = undefined;
+  await type("東京");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith("1 result");
+  expect(text()).not.toContain("No entry");
+});
 
 describe("a search by radicals", () => {
   const radical = (name: string) => fireEvent.click(screen.getByText(name));

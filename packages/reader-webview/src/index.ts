@@ -69,13 +69,14 @@ declare const window: Window & {
 
   // Keyboard
   document.addEventListener("keydown", function (e: KeyboardEvent) {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      nextPage();
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      prevPage();
-    }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Escape") return;
+    // With an arrow they are the browser's, which goes back.
+    if (e.altKey || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    // First, as it closes the popup about the page that is left.
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: "key", key: e.key }));
+    if (e.key === "ArrowLeft") nextPage();
+    else if (e.key === "ArrowRight") prevPage();
   });
 
   // Prevent mouse wheel / trackpad scrolling

@@ -3,6 +3,7 @@ import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "@/lib/utils";
 import { Text } from "./text";
+import { COLUMN_WIDTHS, useIsTablet } from "@/lib/use-container-width";
 
 /** None at all on web: the focus trap of react-native-web also stops at a tabindex of -1. */
 const NO_FOCUS = Platform.OS === "web" ? (null as unknown as undefined) : -1;
@@ -71,10 +72,11 @@ function Dialog({
   onDismiss,
   backgroundCloses = true,
   actions,
-  maxWidth = 500,
+  maxWidth = COLUMN_WIDTHS.form,
   children,
 }: DialogProps) {
   const insets = useSafeAreaInsets();
+  const isTablet = useIsTablet();
   return (
     <Modal
       visible={visible}
@@ -92,7 +94,9 @@ function Dialog({
         <View
           className="z-10 shrink overflow-hidden rounded-2xl border border-border bg-background"
           style={
-            Platform.OS === "web" ? { maxWidth, width: "100%", alignSelf: "center" } : undefined
+            Platform.OS === "web" || isTablet
+              ? { maxWidth, width: "100%", alignSelf: "center" }
+              : undefined
           }
         >
           {/* Not in what scrolls: Chrome lets that take the focus, and it would come first. */}
