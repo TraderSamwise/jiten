@@ -270,9 +270,14 @@ export function counterBehindWhat(text: string): string | null {
   return NO_COUNTER_BUT.test(text) ? null : (BEHIND_WHAT.exec(text)?.[0] ?? null);
 }
 
-/** Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. */
-const NUMBERED_WORD =
-  /^(?:部(?:[屋門隊]|署(?!名)|分(?![かけ]))|大(?:会(?![談議見社])|陸|学(?![問説]))|世[代帯]|言語|種目|球団|分野(?![球菜原]))/;
+/**
+ * Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. But 一部|屋根, 四大|会計,
+ * 九大|学長, 一言|語る, 二世|代表 and 十分|野外 are cut where they should be.
+ */
+const NUMBERED_WORD = new RegExp(
+  "^(?:部(?:屋(?![根外内台敷号])|門(?![下外])|隊(?!員)|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食])|陸(?![軍上])|学(?![問説長派部生園者都寮]))|" +
+    "世(?:代(?![表理わ])|帯(?!同))|言語(?![らりるれろっ])|種目(?![立新標的安]|を引)|球団(?![子体])|分野(?![球菜原外心性営次党]))",
+);
 const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
 
 /** Whether `span` is a number and the first kanji of such a word: 2部 in 2部屋, 4大 in 4大会 and 4分 in 4分野. */
@@ -306,7 +311,7 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
 
 /** 三時頃, 何時頃, ７時半頃 and 中旬頃. */
 const POINT_IN_TIME =
-  /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|[年月日時分歳才])半?|[上中下]旬)$/;
+  /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|年代|[ヶヵカケか箇]月|[年月日時分歳才週代])(?:半|過ぎ)?|[上中下]旬|元年|[月年代](?:初め|始め|末|半ば))$/;
 
 /** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ. */
 export function readingBehindTime(before: string, char: string): string | null {

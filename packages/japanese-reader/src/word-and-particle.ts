@@ -66,18 +66,24 @@ export function beginsWithHourAndParticle(text: string): boolean {
   return HOUR_AND_PARTICLE.test(text);
 }
 
-/** 夕食は何時ごろですか. But 何時頃からか is いつごろ. */
-const ABOUT_WHAT_HOUR = /^何時(?:ごろ|頃)(?!からか|からとも)/;
-/** 何時か分かりますか, 何時かな and 何時か？, and not 何時か行きたい and 何時か知らないうちに, いつか. */
-const WHAT_HOUR_IS_IT =
-  /^何時か(?:お?(?:分か|判|解り|わか)|ご存|知り(?!合)|教えて|調べ|確か|[ねな](?!い)|しら|[？?])/;
-const NOW = /(?:^|[^ぁ-ん])(?:今|いま)(?:は|って)?、?$/;
+/** 夕食は何時ごろですか. But 何時頃からか, 何時頃の作品 and 何時頃建てられた are いつごろ. */
+const ABOUT_WHAT_HOUR =
+  /^何時(?:ごろ|頃)(?!からか|からとも|の(?![便予バ列飛電ご])|に?(?:建|造|作ら|生ま|書かれ|描かれ))/;
+/** 何時か分かりますか, 何時かな and 何時か？, and not 何時か分かる日, 何時かなくなる and 何時か知らないうちに, いつか. */
+const WHAT_HOUR_IS_IT = new RegExp(
+  "^何時か(?:お?(?:分か|わか|判|解)(?:りま|りです|りにな|らな|らん|らへん|んな|る[？?])|ご存|知り(?:ま|た)|知って(?:い?る[？?]|い?ま)|" +
+    "教えて(?![あい]げ|や)|確認し|調べて(?:くだ|下さ|お)|忘れ(?:た(?!頃|ころ)|ちゃ|まし)|書いてあ|" +
+    "(?:ね|なあ?|しら)(?:[ぁぇーえ。、！？!?」』]|$)|[？?])",
+);
+/** With 今 in front less is enough: 今、何時か。 and 今何時かを聞く, but 今は何時か会える. */
+const IS_ASKED = /^何時か(?:$|[。、」』]|を|が(?!来)|と(?:聞|訊|尋|き))/;
+const NOW = /(?:^|[^ぁ-ん昨])(?:今|いま)(?:は|って)?、?$/;
 
 /** Whether `text` asks the hour with 何時 and some kana that the dictionary has as いつごろ and いつか. */
 export function asksTheHour(text: string, before: string): boolean {
   if (!text.startsWith("何時")) return false;
   if (HOUR_AND_PARTICLE.test(text) || ABOUT_WHAT_HOUR.test(text)) return true;
-  return WHAT_HOUR_IS_IT.test(text) || (/^何時か(?!ら)/.test(text) && NOW.test(before));
+  return WHAT_HOUR_IS_IT.test(text) || (IS_ASKED.test(text) && NOW.test(before));
 }
 
 /** また and a verb or noun that the dictionary also has as one word, mostly written 又 or 股. */
