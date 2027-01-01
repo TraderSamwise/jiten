@@ -160,18 +160,21 @@ it("counts the answers of the course among those of all lists only with it", asy
     ["_smart_default-rtk-lesson-1", "flashcard", "s5"],
     ["_smart_mine", "flashcard", "s6"],
   ];
-  for (const [list, mode, session] of answers) {
-    await db.runAsync(
-      `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
-       VALUES (?, 0, ?, ?, 1, ?, ?)`,
-      [session, list, mode, session, NOW],
-    );
-    await db.runAsync(
-      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
-       VALUES (?, ?, ?, ?, ?, 1000, 1, 1)`,
-      [session, session, list, mode, NOW],
-    );
-  }
+  const store = async () => {
+    for (const [list, mode, session] of answers) {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
+         VALUES (?, 0, ?, ?, 1, ?, ?)`,
+        [session, list, mode, session, NOW],
+      );
+      await db.runAsync(
+        `INSERT OR IGNORE INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
+         VALUES (?, ?, ?, ?, ?, 1000, 1, 1)`,
+        [session, session, list, mode, NOW],
+      );
+    }
+  };
+  await store();
   const today = getLogicalToday(0);
   const counted = async () => ({
     today: (await getTodaySummary(db)).reviews,
@@ -191,14 +194,10 @@ it("counts the answers of the course among those of all lists only with it", asy
     streak: 1,
   });
   // A day on which only the course was studied counts for the streak all the same.
-  await db.runAsync("DELETE FROM practice_events WHERE id IN ('s1', 's2', 's6')");
+  for (const table of ["practice_events", "practice_sessions"])
+    await db.runAsync(`DELETE FROM ${table} WHERE id IN ('s1', 's2', 's6')`);
   expect(await counted()).toMatchObject({ today: 0, streak: 1 });
-  for (const [list, mode, session] of answers)
-    await db.runAsync(
-      `INSERT OR IGNORE INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
-       VALUES (?, 0, ?, ?, 1, ?, ?)`,
-      [session, list, mode, session, NOW],
-    );
+  await store();
   setFlag(true);
   expect(await counted()).toMatchObject({ today: 6, sessions: 6, activity: [6] });
 });
