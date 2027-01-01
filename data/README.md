@@ -244,7 +244,7 @@ No source is good enough by itself, so they only gave the candidates, and every 
 | `wiktionary` | the mark `count=` of the nouns in the English [Wiktionary](https://en.wiktionary.org/)                                | 143        |
 | `tatoeba`    | the noun beside a number with the counter, 本を三冊 or 三冊の本, in the sentences of [Tatoeba](https://tatoeba.org/)  | 242        |
 | `aozora`     | the same in 100 books of [Aozora Bunko](https://www.aozora.gr.jp/)                                                    | 106        |
-| `by hand`    | everyday nouns, two in three of them N5 to N3, for which none of these has the counter                                | 442        |
+| `by hand`    | everyday nouns, five in six of them N5 to N3, for which none of these has the counter                                 | 442        |
 
 - **The sources err.** Of 174 pairs of Wiktionary six were wrong, such as コッペパン with 斤. Counting alone is worse:
   a number stands beside many nouns that it does not count, as in 仕事は三人で.
