@@ -65,15 +65,18 @@ recovery.phone = {
     makeReady();
     const db = open({ name: USER_DB });
     let wrapped: WrappedUserDb | null = null;
-    const close = async () => {
-      if (!beside.delete(close)) return;
-      await (wrapped ? wrapped.alone(async () => db.close()) : db.close());
-    };
+    let closing: Promise<void> | undefined;
+    // Among the others until it is closed, as a backup can keep it waiting.
+    const close = () =>
+      (closing ??= (async () => {
+        await (wrapped ? wrapped.alone(async () => db.close()) : db.close());
+      })().finally(() => beside.delete(close)));
     beside.add(close);
     try {
       wrapped = wrapUserDb(db, { shouldNotifyError: () => false });
       const table = await wrapped.getFirstAsync("SELECT name FROM sqlite_master LIMIT 1");
       if (!table) throw new Error("There is nothing in it");
+      if (closing) throw new Error("A reset has closed it");
       return { db: wrapped, close };
     } catch (err) {
       await close();
@@ -81,11 +84,14 @@ recovery.phone = {
     }
   },
   async reset() {
+    let isTooLate = false;
     const closeAll = async () => {
       await lastClosed;
+      // The user was told that nothing was done, and may be at a backup.
+      if (isTooLate) return;
       await Promise.all([...beside].map((close) => close()));
     };
-    await withLimit(closeAll(), CLOSE_LIMIT_MS);
+    await withLimit(closeAll(), CLOSE_LIMIT_MS, () => (isTooLate = true));
     putUserDbAside();
   },
   forget: deletePutAside,
