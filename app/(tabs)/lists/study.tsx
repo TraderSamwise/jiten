@@ -1109,8 +1109,11 @@ interface Ahead {
   isMore: boolean;
   /** How many new cards the learner may add, beyond the limit. */
   moreNew: number;
+  isUnknown?: boolean;
 }
 const NOTHING_AHEAD: Ahead = { isMore: false, moreNew: 0 };
+/** If it cannot be counted, another load can tell, or say why not. */
+const UNKNOWN_AHEAD: Ahead = { isMore: true, moreNew: 0, isUnknown: true };
 
 /** A card in a learning step, which comes back as the step ends. */
 interface CardReturn {
@@ -2060,17 +2063,18 @@ function StudyScreen() {
   useEffect(() => {
     if (sessionPhase !== "done" || sessionMode === "add_order") return setAhead(null);
     if (!userDb || !listId) return setAhead(NOTHING_AHEAD);
+    if (loading) return; // which may end here again, with other words
     let isCurrent = true;
     lookAhead(userDb, listId)
       .catch((err) => {
-        console.warn("could not look for more cards:", err);
-        return NOTHING_AHEAD;
+        console.error("could not look for more cards:", err);
+        return UNKNOWN_AHEAD;
       })
       .then((found) => isCurrent && setAhead(found));
     return () => {
       isCurrent = false;
     };
-  }, [sessionPhase, sessionMode, userDb, listId, recount, returns, lastSyncAt]);
+  }, [sessionPhase, sessionMode, userDb, listId, loading, recount, returns, lastSyncAt]);
 
   /** Goes on after the end of a session. */
   function continueStudying() {
@@ -2145,12 +2149,14 @@ function StudyScreen() {
   /** What another load would find, now or later today, and the new cards it would leave. */
   async function lookAhead(user: WrappedUserDb, id: string): Promise<Ahead> {
     const lacking = unresolvableIdsRef.current;
+    await repairCards(user, id);
     if (sessionMode === "simple_srs") {
       const { newCap, dueRows, newRows } = await readSimplePools(user, id);
       const unseen = await countCards(user, cardsIn(scope), "simple_stage IS NULL", lacking);
       return {
         isMore: dueRows.length + newRows.length > 0,
-        moreNew: newCap === UNLIMITED ? 0 : Math.min(newCap, unseen - newRows.length),
+        // The button begins the allowance anew, so it brings those left of this one too.
+        moreNew: unseen > newRows.length ? Math.min(newCap, unseen) : 0,
       };
     }
     const { learningRows, reviewRows } = await readFsrsDue(user);
@@ -2206,6 +2212,18 @@ function StudyScreen() {
     return { newCap, ...pools };
   }
 
+  /** Makes it one card for each word. Those that there are can be studied without it. */
+  async function repairCards(user: WrappedUserDb, id: string) {
+    await dropSpareCards(user, scope).catch((err) =>
+      console.warn("could not drop the spare cards:", err),
+    );
+    // A single-list act: under a scope there is no one list to stamp the new cards with.
+    if (scope.multi) return;
+    await addMissingCards(user, id).catch((err) =>
+      console.warn("could not add the missing cards:", err),
+    );
+  }
+
   async function loadQueue() {
     if (!dictDb || !userDb || !list || !listId) return;
     setLoading(true);
@@ -2222,18 +2240,7 @@ function StudyScreen() {
     isLoadingQueueRef.current = true;
     revealTimeRef.current = 0;
     try {
-      if (sessionMode !== "add_order") {
-        await dropSpareCards(userDb, scope).catch((err) =>
-          console.warn("could not drop the spare cards:", err),
-        );
-      }
-      // A single-list act: under a scope there is no one list to stamp the new
-      // cards with. The cards there are can be studied without it.
-      if (sessionMode !== "add_order" && !scope.multi) {
-        await addMissingCards(userDb, listId).catch((err) =>
-          console.warn("could not add the missing cards:", err),
-        );
-      }
+      if (sessionMode !== "add_order") await repairCards(userDb, listId);
 
       if (sessionMode === "add_order") {
         let lacking = 0;
@@ -3613,7 +3620,7 @@ function StudyScreen() {
   }
 
   if (sessionPhase === "done") {
-    const { isMore, moreNew } = ahead ?? NOTHING_AHEAD;
+    const { isMore, moreNew, isUnknown } = ahead ?? NOTHING_AHEAD;
     const isOfferingMore = moreNew > 0;
     const isInOrder = sessionMode === "add_order";
     const hasAnswered = givenRef.current.length > 0;
@@ -3632,7 +3639,7 @@ function StudyScreen() {
                   ? "List finished!"
                   : hasAnswered
                     ? "All done!"
-                    : isMore
+                    : isMore && !isUnknown
                       ? "More to study!"
                       : "Nothing to study!"}
               </Text>
@@ -3645,11 +3652,13 @@ function StudyScreen() {
                       ? "This list has no words yet."
                       : isInOrder
                         ? "There is nothing left to ask in this list."
-                        : isMore
-                          ? "There are cards to study now."
-                          : isOfferingMore
-                            ? `No cards are due, and ${isSimpleSrs ? "the new cards of this session" : "today's new cards"} are done.`
-                            : "No cards are due and no new cards remain."}
+                        : isUnknown
+                          ? "What is left to study could not be counted."
+                          : isMore
+                            ? "There are cards to study now."
+                            : isOfferingMore
+                              ? `No cards are due, and ${isSimpleSrs ? "the new cards of this session" : "today's new cards"} are done.`
+                              : "No cards are due and no new cards remain."}
               </Text>
             </>
           )}

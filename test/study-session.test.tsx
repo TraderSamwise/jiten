@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LIST,
   comeBack,
+  endSync,
   entriesRead,
   flip,
   has,
@@ -1319,8 +1320,24 @@ describe("the end of a session", () => {
       await finish();
       expect(has("Study 2 more new cards")).toBe(true);
       await remove(bench, 4, new Date().toISOString());
-      await comeBack();
+      await endSync();
       expect([has(/more new card/), has("Return to List")]).toEqual([false, true]);
+    });
+
+    it("lets the learner look for more if it cannot be counted", async () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const bench = await openBench({ mode, words: 3, list });
+      await openStudy();
+      await finish();
+      expect(has("Continue Studying")).toBe(false);
+      const fail = bench.hold((sql) => sql.startsWith("SELECT COUNT(*)"));
+      await comeBack();
+      fail(new Error("disk I/O error"));
+      await settle();
+      expect(has("Continue Studying")).toBe(true);
+      expect(errors).toHaveBeenCalled();
+      await press("Continue Studying");
+      expect(has("No cards are due and no new cards remain.")).toBe(true);
     });
 
     it("says that there is more as the next day begins", async () => {
@@ -1333,7 +1350,6 @@ describe("the end of a session", () => {
       await openStudy();
       expect([has("Nothing to study!"), has("Continue Studying")]).toEqual([true, false]);
       await wait(DAY);
-      await comeBack();
       expect([has("Nothing to study!"), has("More to study!")]).toEqual([false, true]);
       await press("Continue Studying");
       expect(shown()).not.toBeNull();

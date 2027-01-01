@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   listId: "list" as string | undefined,
   markDirty: () => {},
   noteClock: () => {},
+  lastSyncAt: null as string | null,
   /** Has each open screen told that it is in view again. */
   focused: new Map<() => Leave, Leave>(),
   goBack: () => {},
@@ -183,7 +184,11 @@ vi.mock("@/db/provider", () => ({
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ userId: "local", isSignedIn: true }) }));
 vi.mock("@/db/sync-provider", () => ({
-  useSync: () => ({ markDirty: () => h.markDirty(), noteClock: () => h.noteClock() }),
+  useSync: () => ({
+    lastSyncAt: h.lastSyncAt,
+    markDirty: () => h.markDirty(),
+    noteClock: () => h.noteClock(),
+  }),
 }));
 vi.mock("@/db/search", () => ({
   getEntries: async (_db: unknown, ids: number[]) => {
@@ -281,6 +286,13 @@ export const twinLooks = () => h.twinLooks;
 /** Words the installed dictionary does not have. */
 export function lackWords(...ids: number[]) {
   h.missing = ids;
+}
+
+/** A sync is done. */
+export async function endSync() {
+  h.lastSyncAt = new Date().toISOString();
+  redraw();
+  await settle();
 }
 
 /** What happens when the screen announces a change to the sync. */
