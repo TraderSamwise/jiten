@@ -1,6 +1,6 @@
 import type { WrappedUserDb } from "./user-db";
 import { getDayStartISO, getLogicalToday } from "@/lib/day-boundary";
-import { cardsIn, EVERY_LIST } from "@/lib/list-scope";
+import { cardsIn, SCHEDULED_LISTS } from "@/lib/list-scope";
 import {
   dateToSrsEpochDays,
   endOfLogicalDayEpochDays,
@@ -30,12 +30,11 @@ export async function countDueByList(
     `SELECT c.list_id AS listId, l.new_per_session AS newPerSession, COUNT(*) AS due,
        SUM(l.flashcard_mode = 'simple_srs' AND c.simple_stage = 0) AS learning
      FROM srs_cards c JOIN lists l ON l.id = c.list_id
-     WHERE c.deleted_at IS NULL AND l.deleted_at IS NULL AND CASE l.flashcard_mode
+     WHERE ${cardsIn(SCHEDULED_LISTS).clause} AND c.deleted_at IS NULL AND CASE l.flashcard_mode
          WHEN 'srs' THEN c.state IN (1, 2, 3) AND c.due < ?
          WHEN 'simple_srs' THEN c.simple_n < ? AND (c.simple_stage = 0 OR c.simple_stage = 1
            AND (c.simple_interval IS NULL OR c.simple_n - c.simple_interval < ?))
          END
-       AND ${cardsIn(EVERY_LIST).clause}
      GROUP BY c.list_id`,
     [
       endOfLogicalDayISO(dayResetHour),

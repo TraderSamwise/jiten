@@ -92,6 +92,14 @@ export const isWordIn = (entryId = "entry_id", literal = "kanji_literal") =>
 
 export const EVERY_LIST: ListScope = { clause: "1", args: [], multi: true };
 
+/** Those with a schedule. By their ids, so that `cardsIn()` reads only the words of these. */
+export const SCHEDULED_LISTS: ListScope = {
+  clause: `list_id IN (
+    SELECT id FROM lists WHERE flashcard_mode IN ('srs', 'simple_srs') AND deleted_at IS NULL)`,
+  args: [],
+  multi: true,
+};
+
 /**
  * The cards of these lists, for a query on `srs_cards`, without those of words that were
  * removed. Another device may have reviewed such a word since, and then its card lives on:
