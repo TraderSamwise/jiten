@@ -23,8 +23,14 @@ export type { StreakInfo };
 export const ANSWER_LIMIT_MS = 60_000;
 // Earlier builds stored a time below zero if the clock was set back meanwhile.
 const ANSWER_MS = `CASE WHEN response_ms >= 0 THEN MIN(response_ms, ${ANSWER_LIMIT_MS}) END`;
-/** Of a session, whose stored duration says how long its screen was open. */
-const SESSION_MS = `MAX(0, MIN(duration_ms, MAX(total_items, 1) * ${ANSWER_LIMIT_MS}))`;
+/**
+ * Of a session, whose stored duration says how long its screen was open. `answers` are those on this
+ * device. Without them nothing tells how many there were if all were after help.
+ */
+function timeOf({ durationMs, totalItems }: SessionSummary, answers = 0): number {
+  const given = Math.max(totalItems, answers);
+  return Math.max(0, given > 0 ? Math.min(durationMs, given * ANSWER_LIMIT_MS) : durationMs);
+}
 /** Right after help: practice, but in no accuracy, as typing what is shown proves nothing. */
 const IS_HELPED = "(correct = 1 AND COALESCE(assisted, 0) = 1)";
 
@@ -201,7 +207,7 @@ export async function getRecentSessions(
   const answers = answersOf(listId);
   const sessions = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
+            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions WHERE ${answers.clause} ORDER BY started_at DESC LIMIT ?`,
     [...answers.args, limit],
@@ -209,17 +215,22 @@ export async function getRecentSessions(
   if (sessions.length === 0) return sessions;
 
   // Until January 2027 a summary counted answers after help as if they had been wrong.
-  const graded = await userDb.getAllAsync<{ sessionId: string; total: number; correct: number }>(
-    `SELECT session_id as sessionId, SUM(NOT ${IS_HELPED}) as total,
-            SUM(correct AND NOT ${IS_HELPED}) as correct
+  const rows = await userDb.getAllAsync<Omit<DailyActivity, "day"> & { sessionId: string }>(
+    `SELECT session_id as sessionId, COUNT(*) as reviews,
+            SUM(correct AND NOT ${IS_HELPED}) as correct, SUM(${IS_HELPED}) as helped
      FROM practice_events WHERE session_id IN (SELECT value FROM json_each(?))
-     GROUP BY session_id HAVING SUM(${IS_HELPED}) > 0`,
+     GROUP BY session_id`,
     [JSON.stringify(sessions.map((s) => s.sessionId))],
   );
-  const gradedIn = new Map(graded.map((row) => [row.sessionId, row]));
+  const answersIn = new Map(rows.map((row) => [row.sessionId, row]));
+  const none = { reviews: 0, correct: 0, helped: 0 };
   return sessions.map((session) => {
-    const found = gradedIn.get(session.sessionId);
-    return found ? { ...session, totalItems: found.total, correctCount: found.correct } : session;
+    const { reviews, correct, helped } = answersIn.get(session.sessionId) ?? none;
+    return {
+      ...session,
+      ...(helped > 0 && { totalItems: reviews - helped, correctCount: correct }),
+      durationMs: timeOf(session, reviews),
+    };
   });
 }
 
@@ -505,7 +516,7 @@ export async function getDaySessionsWithEvents(
   ];
   const sessionRows = await userDb.getAllAsync<SessionSummary>(
     `SELECT session_id as sessionId, list_id as listId, practice_mode as practiceMode,
-            started_at as startedAt, ${SESSION_MS} as durationMs, total_items as totalItems,
+            started_at as startedAt, duration_ms as durationMs, total_items as totalItems,
             correct_count as correctCount
      FROM practice_sessions WHERE ${ofThese} ORDER BY started_at ASC`,
     args,
@@ -581,7 +592,7 @@ export async function getDaySessionsWithEvents(
       sessionId: sessKey === "__ungrouped__" ? null : sessKey,
       practiceMode: sessInfo?.practiceMode ?? sessEvents[0]?.practiceMode ?? "flashcard",
       startedAt: isBegunHere ? sessInfo.startedAt : sessEvents[0].reviewedAt,
-      durationMs: sessInfo ? Math.round(sessInfo.durationMs * share) : null,
+      durationMs: sessInfo ? Math.round(timeOf(sessInfo, answersIn.get(sessKey)) * share) : null,
       totalItems: sessEvents.length,
       correctCount: right.length - helpedCount,
       helpedCount,

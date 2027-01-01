@@ -42,7 +42,7 @@ export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
           const totalH = (d.reviews / maxReviews) * (chartHeight - 4);
           const correctH = d.reviews > 0 ? (d.correct / d.reviews) * totalH : 0;
           const helpedH = d.reviews > 0 ? (d.helped / d.reviews) * totalH : 0;
-          const incorrectH = totalH - correctH - helpedH;
+          const incorrectH = Math.max(0, totalH - correctH - helpedH);
           return (
             <React.Fragment key={d.day}>
               {/* Incorrect portion (top) */}

@@ -215,6 +215,22 @@ describe("what a game adds to the practice", () => {
     expect((await events(bench))[0].response_ms).toBeLessThan(5000);
   });
 
+  it("takes no pause into the time of an answer, also of a swipe let go in it", async () => {
+    const bench = await begin("zen");
+    await wait(2000);
+    await press("Pause");
+    await wait(30_000);
+    await match();
+    await wait(30_000);
+    await press("Resume");
+    await wait(3000);
+    await match();
+    const [first, second] = (await events(bench)).map((row) => row.response_ms);
+    expect(first).toBeLessThan(3000);
+    expect(second).toBeGreaterThanOrEqual(3000);
+    expect(second).toBeLessThan(4000);
+  });
+
   it("asks before it ends a timed game, and goes on if not", async () => {
     const bench = await begin("timed");
     await match();

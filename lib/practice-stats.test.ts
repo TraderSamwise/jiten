@@ -631,6 +631,22 @@ describe("answers after help", () => {
     expect(await getCurrentStreak(db, LIST, 0)).toMatchObject({ current: 1 });
   });
 
+  test("have their part in the time of the session, which is at most a minute for each", async () => {
+    await createList(LIST, "List");
+    const minutes = (n: number) => n * 60_000;
+    for (let i = 0; i < 5; i++)
+      await insertPracticeEvent(i, true, onDay(1), { listId: LIST, sessionId: "s", assisted: 1 });
+    await insertSession("s", LIST, onDay(1), { durationMs: minutes(4), totalItems: 0 });
+    // Of another device, without its answers.
+    await insertSession("t", LIST, onDay(2), { durationMs: minutes(4), totalItems: 0 });
+    const times = async () => (await getRecentSessions(db, LIST)).map((s) => s.durationMs);
+    const day = onDay(1).slice(0, 10);
+    expect(await times()).toEqual([minutes(4), minutes(4)]);
+    expect((await getDaySessionsWithEvents(db, day, LIST, 0))[0].durationMs).toBe(minutes(4));
+    await db.runAsync("UPDATE practice_sessions SET duration_ms = ?", [minutes(600)]);
+    expect((await times())[1]).toBe(minutes(5));
+  });
+
   test("alone give no accuracy, and no leech", async () => {
     await createList(LIST, "List");
     await addListEntry(LIST, 1);

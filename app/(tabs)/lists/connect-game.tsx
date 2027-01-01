@@ -129,8 +129,10 @@ function ConnectGameScreen() {
     const session = sessionRef.current;
     if (!state || !session || !drizzleDb || !listId) return;
     // The time since the last one, as several words are up at once. Without the pauses.
-    const responseMs = Date.now() - state.turnAt;
-    state.turnAt = Date.now();
+    // Also of a swipe that is let go in one.
+    const at = state.pausedFor.size > 0 ? state.pausedAt : Date.now();
+    const responseMs = at - state.turnAt;
+    state.turnAt = at;
     // Nobody is playing yet.
     if (!correct && accuracyOf(state) === null) return;
     countAnswer(session, { correct });
