@@ -766,10 +766,11 @@ const StudyCardView = React.memo(
         keyword: clozeKeyword,
       });
       const handleTypingComplete = (wasCorrect: boolean) => {
-        takeBackAnswer.current =
+        const answer =
           item.kind === "entry"
-            ? announceAnswer(wasCorrect, spokenEntry(item.entry), true)
-            : announceAnswer(wasCorrect, clozeKeyword ?? "");
+            ? spokenEntry(item.entry)
+            : spokenKanji(item.kanji, clozeKeyword ?? keywordText);
+        takeBackAnswer.current = announceAnswer(wasCorrect, answer, true);
         turn();
         onTypingComplete(wasCorrect, isCloze);
       };
