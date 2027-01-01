@@ -225,6 +225,7 @@ beforeEach(() => {
       (55, '日菓子', 'ひがし', 'fem', 'Higashi', 2),
       (56, '比嘉氏', 'ひがし', 'surname', 'Higashi', NULL),
       (57, '陽菓子', 'ひがし', 'fem', 'Higashi', 7),
+      (60, '東, 東し', 'ひがし', 'place', 'Higashi', 3),
       (58, NULL, 'マリア', 'fem', 'Maria', NULL),
       (61, '高木', 'たかき', 'surname', 'Takaki', 25),
       (62, '高木, 髙木', 'たかぎ', 'surname', 'Takagi', 278),
@@ -798,12 +799,12 @@ describe("a name's page", () => {
 
   it("knows a reading that the data has for several spellings at once", async () => {
     const view = await open(<NameDetail nameId={61} />);
-    expect(text()).toContain("高木たかきSurnameTakakiUsually read たかぎ.");
+    expect(text()).toContain("高木たかきSurnameTakakiAs a person's name usually read たかぎ.");
     expect(text()).toContain("Other readings of 高木たかぎSurnameこうきGiven nameたかぎPlace");
     expect(text()).not.toContain("たかぎやま");
     view.rerender(<NameDetail nameId={62} />);
     await settle();
-    expect(text()).toContain("This is the usual reading.");
+    expect(text()).toContain("The usual reading as a person's name.");
     expect(text()).toContain("Other readings of 高木, 髙木たかきSurnameこうきGiven name");
   });
 

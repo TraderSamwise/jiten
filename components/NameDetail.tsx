@@ -44,10 +44,11 @@ export function NameDetail({ nameId }: { nameId: number }) {
         {usual && (
           <Text className="mt-2 text-center text-sm text-muted-foreground">
             {usual.kana === kana ? (
-              "This is the usual reading."
+              "The usual reading as a person's name."
             ) : (
               <>
-                Usually read <Text className="text-sm text-muted-foreground">{usual.kana}</Text>.
+                As a person&apos;s name usually read{" "}
+                <Text className="text-sm text-muted-foreground">{usual.kana}</Text>.
               </>
             )}
           </Text>

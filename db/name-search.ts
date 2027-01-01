@@ -292,7 +292,7 @@ export interface NamePage {
   name: NameEntry;
   /** How else its kanji are read, as far as that is known the usual ones first. */
   readings: NameEntry[];
-  /** If one reading of these kanji is clearly the usual one, this or another. */
+  /** If these kanji have a reading that is clearly the usual one for people, this or another. */
   usual: NameEntry | null;
   /** How else people with this reading write their names, the most frequent ones first. */
   spellings: NameEntry[];
@@ -321,7 +321,7 @@ export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<Na
   );
   const sameKana = await read(
     "WHERE kana = ? AND kanji IS NOT NULL AND count IS NOT NULL ORDER BY count DESC, id LIMIT ?",
-    [own.kana, MOST_OTHER_SPELLINGS + 1],
+    [own.kana, 2 * MOST_OTHER_SPELLINGS],
   );
   const [first] = sameKanji;
   const next = sameKanji.find((row) => row.kana !== first.kana);
@@ -334,7 +334,7 @@ export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<Na
     readings: sameKanji.filter((row) => row.kana !== own.kana).map(toNameEntry),
     usual: isUsual ? toNameEntry(first) : null,
     spellings: sameKana
-      .filter((row) => row.id !== id)
+      .filter((row) => !row.kanji!.split(", ").some((text) => kanji.includes(text)))
       .slice(0, MOST_OTHER_SPELLINGS)
       .map(toNameEntry),
   };

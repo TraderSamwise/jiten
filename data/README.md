@@ -400,7 +400,7 @@ shared names and fall on no particular reading.
 ## What the counts are not
 
 **Undercounts, not probabilities.** A fifth of the input finds no consistent
-split and contributes nothing. Two consequences, both load-bearing:
+split and contributes nothing. Three consequences, all load-bearing:
 
 - **Never compare counts across spellings.** 高遠's 4 and 洋子's 267 say nothing
   about each other. The reader uses them only to order readings of one spelling.
