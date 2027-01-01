@@ -77,6 +77,8 @@ describe.skipIf(!hasBothDbs)("with the dictionary", () => {
     "うちは二[ふた]部屋[へや]しかない。",
     "四[よん]大会[たいかい]ぶりの優勝[ゆうしょう]",
     "二[に]世帯[せたい]が住[す]む。",
+    "何[なん]部屋[へや]ありますか。",
+    "数[すう]世帯[せたい]が住[す]む。",
   ])("the page reads %s", async (page) => {
     const html = `<p>${page.replace(/\[.*?\]/g, "")}</p>`;
     const found = await resolveFuriganaBatch(

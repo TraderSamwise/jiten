@@ -1161,6 +1161,27 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
+### A counter behind a number is read as one, 三軒 けん
+
+With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
+kanji is alone, 六杯 さかずき, 三軒 のき, 二羽 はね, ２頭 あたま, and 何 before them なに (JTN-294). 37 more have their reading now (`BY_ITSELF` in `counts.ts`), chosen by reading every place of them in Tatoeba
+and the books. No count of theirs is put together, as none was checked: 三軒 is さん and けん, and not さんげん.
+
+- **何 is なん and 数 すう** before most of them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. 何 stays なに in 何色, 何国, 何語, 何町 and 何等, before a longer word, 何位牌, and before
+  what is no counter there, 何足りない, 何話した, 何首突っ込んでるの (`NO_COUNTER_BUT`).
+- **The 一 of a word is no number**, 世界一足が速い, 万一話がこじれたら and 安全第一床に注意, nor is one in another line, cell or note, 二<br>話は. PS5等 is など.
+- **社 behind a letter or katakana** is しゃ, Ａ社 and ボーイング社.
+- **Not** 五分の一位, 五万位 くらい, 幾条 いくすじ, 統一等 and 三石, where 三百石 is こく.
+- **Left out** are 輪, 刀 and 夫, which mostly stand in names there, お三輪 and 三刀屋, 家, which is いえ today, and 対, which is たい in ３対１.
+
+In the 26,306 lines with such a kanji behind a number 1,076 places changed, 243 of them in Tatoeba. A reader who did not know the answers judged 100 places: of 70 that changed 69 are right
+and one is not, 二十五位であった for about 25 years. That was before the rules of the review. Of 200 sentences written for it, a quarter of them notices, web pages and mails, 168 were right and 188
+are, and none was lost. Neither had what a review then found, 世界一足が速い, 何足りない and a number in the line above: the rules above are of it. A tap answers the same but for 国 and 型, which have no
+entry read so, and as before says すう for 数 in 数足りない and 一足 in 世界一足が速い.
+
+**Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
+何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
+
 ### A lone kanji is the word it is the usual spelling of
 
 本 had もと over it and answered もと on a tap, 字 あざ, 詩 うた, 門 と, 案 つくえ (JTN-190). A tap on 僕 answered
@@ -3256,8 +3277,7 @@ Tap consistency is as before in both modes, 99.0% with 55 pairs in word mode on 
 
 **Still wrong:**
 
-- **何 before a counter that `counts.ts` does not list**, 何軒, 何杯, 何泊, 何便, 何羽, 何箱, 何段, 何曲: なに in both, about 100 places. The next small
-  dictionary has 162 more counter rows. **To be counted again with it.**
+- **何 before a counter that `counts.ts` did not list**, 何軒, 何杯, 何便, 何羽: mended since, see "A counter behind a number is read as one".
 - **今本を読む, 今道を横切る and 今成田空港に** stay names, 9 places. No word cuts 今本, and it was seen as a name 6 times.
 - **立代り, 置戸棚, 追廻り and 立昇った** have a name of one kanji now, where they had one of two.
 
@@ -3327,7 +3347,7 @@ something behind it says so, 何時か分かりますか, 何時かな and 何�
 **頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139.
 
 **A number takes no kanji of the next word for its own**, 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野 (`NUMBERED_WORD` in `counts.ts`), 26 places. They are named, as 2部構成 and
-三年生 are right. 一部屋 and 二部屋 are ひと and ふた, and 4 and 7 before such a word よん and なな.
+三年生 are right. 一部屋 and 二部屋 are ひと and ふた, and 4 and 7 before such a word よん and なな, 何 なん and 数 すう.
 
 **Rejected:**
 
