@@ -465,7 +465,7 @@ describe("a story landing while the learner is writing their own", () => {
 });
 
 describe("without the strokes tier", () => {
-  it("waits while the stroke data is still coming, and says so", () => {
+  it("waits while the stroke order is still coming, and says so", () => {
     render(
       <MeetFrame
         frame={frame}
@@ -481,7 +481,7 @@ describe("without the strokes tier", () => {
         onSkip={() => {}}
       />,
     );
-    expect(screen.getByText("stroke data is loading…")).toBeTruthy();
+    expect(screen.getByText("the stroke order is loading…")).toBeTruthy();
     expect(screen.getByText("Generate").closest("button")?.disabled).toBe(true);
   });
 });

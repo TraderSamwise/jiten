@@ -41,7 +41,7 @@ const MAX_GLOBAL_DAILY_LIMIT = 1_000_000;
 const REQUEST_LIMITS = {
   /** In units, so 20 of the larger requests. The app sends them one after the other. */
   ai: { limit: 40, seconds: 60 },
-  /** A device asks once a day, and twice a minute for as long as it gets none. */
+  /** A device asks once a day, and older apps twice a minute for as long as they get none. */
   tursoToken: { limit: 60, seconds: 600 },
   /** What Vercel answers from its own copy is not counted. A school can share an address. */
   proxy: { limit: 300, seconds: 600 },

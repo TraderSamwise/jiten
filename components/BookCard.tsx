@@ -7,6 +7,12 @@ import type { Book } from "@/db/types";
 import { siteOf } from "@/lib/web-address";
 import { useFeature } from "@/stores/flags";
 
+const SOURCES: Record<string, string> = {
+  aozora: "Aozora Bunko",
+  syosetu: "Syosetu",
+  import: "Your file",
+};
+
 interface BookCardProps {
   book: Book;
   onPress: () => void;
@@ -61,7 +67,9 @@ export const BookCard = React.memo(function BookCard({ book, onPress }: BookCard
         )}
         {isSourceShown && (
           <View className="rounded-full bg-muted px-2 py-0.5">
-            <CardDescription className="text-xs capitalize">{book.source}</CardDescription>
+            <CardDescription className="text-xs">
+              {SOURCES[book.source] ?? book.source}
+            </CardDescription>
           </View>
         )}
         {(book.readComplete || book.totalChars > 0) && (
