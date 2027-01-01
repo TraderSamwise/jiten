@@ -75,6 +75,8 @@ function listTitle(title: string, shown: number, total: number): string {
 const STROKES = "stroke order";
 const PRIMITIVES = "primitive elements";
 
+/** In percent, as shown. Below it the list is mostly of kanji that look nothing like this one. */
+const LOOKS_SIMILAR = 50;
 const NOT_SAVED = "That did not save. Try again.";
 /** A few old forms in the spellings of words, such as 屛, are in no kanji list we have. */
 const NO_DETAILS = "The dictionary has no details on this kanji.";
@@ -245,7 +247,11 @@ export function KanjiDetail({ literal }: KanjiDetailProps) {
           console.warn("[KanjiDetail] could not load the kanji", err);
           setAbsence("This kanji could not be loaded.");
         });
-      getSimilarKanjiAsync(dictDb, literal).then(setSimilar).catch(orNote("similar kanji"));
+      getSimilarKanjiAsync(dictDb, literal)
+        .then((found) =>
+          setSimilar(found.filter(({ score }) => Math.round(score * 100) >= LOOKS_SIMILAR)),
+        )
+        .catch(orNote("similar kanji"));
       getSimilarByMeaningAsync(dictDb, literal)
         .then(setSimilarMeaning)
         .catch(orNote("similar kanji"));
