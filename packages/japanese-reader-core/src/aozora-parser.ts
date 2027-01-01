@@ -1,4 +1,11 @@
-import { readLine, textOf, type Piece, type TextFormat } from "./book-notation";
+import {
+  describedPicture,
+  pictureIn,
+  readLine,
+  textOf,
+  type Piece,
+  type TextFormat,
+} from "./book-notation";
 import { describedCharacter } from "./gaiji";
 import { escapeHtmlText, htmlToText } from "./html-text";
 
@@ -56,6 +63,30 @@ function replaceGaiji(xhtml: string, character: (note: string) => string): strin
 export function aozoraXhtmlToText(xhtml: string, { gaijiNotes = true } = {}): string {
   return htmlToText(replaceGaiji(xhtml, (note) => (gaijiNotes ? `※${note}` : "※")));
 }
+
+/**
+ * What the page has where a picture is, as no book here comes with its pictures. The stylesheet
+ * draws the words, so they are no text: they count in no place, and no dictionary is asked.
+ * `description` is HTML already.
+ */
+function pictureHtml(description: string): string {
+  const words = description ? `picture: ${description}` : "picture";
+  return `<span class="picture" role="img" aria-label="${words}" data-words="[${words}]"></span>`;
+}
+
+const altOf = (img: string) => describedPicture(/\balt="([^"]*)"/i.exec(img)?.[1] ?? "");
+/** After `replaceGaiji`, or in a text that says so itself, these are all pictures. */
+const PICTURES = /<img\b(?![^>]*\bclass="gaiji")[^>]*>/gi;
+
+/** Each picture of a download also as the note that Aozora's text has for it. */
+const notePictures = (xhtml: string) =>
+  xhtml.replace(PICTURES, (img) => {
+    // A bracket of its own could end the note too early.
+    const words = altOf(img)
+      .replace(/[［］「」（）]/g, " ")
+      .trim();
+    return `${img}［＃${words || "挿絵"}（picture.png）入る］`;
+  });
 
 /** Every kind of emphasis dot, which are all shown as the one. In capitals before 2010. */
 const DOT_NAMES =
@@ -137,7 +168,6 @@ function noteBlocks(xhtml: string): string {
       if (!closes) open.push(note ? [...notes(), note].slice(-DEEPEST) : notes());
       return note;
     });
-  // One with only a picture that is not shown is blank too.
   const isBlank = (line: string) => aozoraXhtmlToText(line).trim() === "";
   return noteLines(xhtml.split(LINES), { lead: LEAD, isBlank, follow, notes }).join("");
 }
@@ -197,7 +227,8 @@ export function noteBlockLines(text: string): string {
 
 /** A download with what we show of its layout also in the notes that Aozora's own text has for it. */
 export function noteFormatting(xhtml: string): string {
-  return noteBlocks(noteEmphasis(xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "))));
+  const inLines = xhtml.replace(/<[^<>]*>/g, (tag) => tag.replace(/\n/g, " "));
+  return noteBlocks(notePictures(noteEmphasis(inLines)));
 }
 
 const LINE_BREAKS = /<br\b[^>]*>/gi;
@@ -245,7 +276,7 @@ const DOTS = new RegExp(`(<(?:em|strong) class=")${DOT_NAMES}"`, "gi");
 
 /**
  * The markup of an Aozora book as the page shows it: with its blocks along the lines, a character
- * for each gaiji, and without the editors' notes and the other pictures, which a download lacks.
+ * for each gaiji, words for each other picture, which a download lacks, and without the editors' notes.
  */
 export function showAozoraMarkup(html: string): string {
   const shown = replaceGaiji(html, describedCharacter)
@@ -255,7 +286,7 @@ export function showAozoraMarkup(html: string): string {
       return word.replace(/※/g, () => describedCharacter(described.shift() ?? ""));
     })
     .replace(NOTE_TAGS, "")
-    .replace(/<img\b[^>]*>/gi, "");
+    .replace(PICTURES, (img) => pictureHtml(altOf(img)));
   return endWithText(turnBlocks(shown).replace(DOTS, '$1bouten"'));
 }
 
@@ -289,6 +320,8 @@ function withNote(
   isFirst: boolean,
   scale: number,
 ): string {
+  const picture = pictureIn(note);
+  if (picture !== null) return html + pictureHtml(escapeHtmlText(picture).replace(/"/g, "&quot;"));
   // The dots or the line go on the word before the note, which only repeats it.
   const [, quoted = "", left, dots] = EMPHASIS_NOTE.exec(note) ?? [];
   const word = textOf(readLine(quoted, "aozora"));

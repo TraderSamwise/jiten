@@ -149,13 +149,17 @@ function isStripped(source: string, rawContent: string, format: TextFormat): boo
 
 /** What the page shows of a text, a line for each that is not blank. */
 function textShown({ rawText, format, lines }: TextModel): string {
-  return lines
-    .map(({ index }) => {
-      const end = rawText.indexOf("\n", index);
-      const line = rawText.slice(index, end < 0 ? rawText.length : end);
-      return textOf(readLine(line, format as TextFormat));
-    })
-    .join("\n");
+  return (
+    lines
+      .map(({ index }) => {
+        const end = rawText.indexOf("\n", index);
+        const line = rawText.slice(index, end < 0 ? rawText.length : end);
+        return textOf(readLine(line, format as TextFormat));
+      })
+      // A line with only a picture shows no text.
+      .filter((line) => line !== "")
+      .join("\n")
+  );
 }
 
 /**

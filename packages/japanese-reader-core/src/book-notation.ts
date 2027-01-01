@@ -89,6 +89,26 @@ export function readLine(line: string, format: TextFormat): Piece[] {
   return pieces;
 }
 
+/** ［＃挿絵（fig1.png、横320×縦240）入る］, ［＃「湯島の図」のキャプション付きの図（fig2.png）入る］ and ［＃家系図入る］. */
+const PICTURE_NOTE = /^［＃(.*?)(（[^（）]*\.(?:png|jpe?g|gif|bmp)[^（）]*）)?入る］$/i;
+/** What says no more than that it is a picture. */
+const ANY_PICTURE = /^(?:挿し?絵|さし絵|図版?|絵|写真|画像)?$/;
+const IS_PICTURE = /(?:図版?|絵|写真|画像|地図|楽譜)$/;
+
+/** What a picture shows, by the words that Aozora has for it: 湯島の図, or nothing if they say no more than 挿絵. */
+export function describedPicture(words: string): string {
+  const [, caption] = /^「(.+)」のキャプション付きの.*$/.exec(words) ?? [];
+  const described = (caption ?? words).trim();
+  return ANY_PICTURE.test(described) ? "" : described;
+}
+
+/** The words for the picture that stands where a note is, or null if the note is on something else. */
+export function pictureIn(note: string | undefined): string | null {
+  const [, words, file] = PICTURE_NOTE.exec(note ?? "") ?? [];
+  if (words === undefined || (!file && !IS_PICTURE.test(words))) return null;
+  return describedPicture(words);
+}
+
 /** Whether any word of a text has a reading. Its notes are none. */
 export function hasReadings(text: string, format: TextFormat): boolean {
   if (format === "plain" || !text.includes("《")) return false;

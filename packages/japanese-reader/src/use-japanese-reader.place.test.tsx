@@ -676,6 +676,38 @@ describe.each(BOOKS)("a book %s", (_kind, rawContent) => {
   );
 });
 
+test.each([0, 700, TEXT.length - PAGE])(
+  "a book with pictures has the words for each once, opened at %i and read both ways",
+  async (charOffset) => {
+    const note = (i: number) => `［＃${i}番の図（fig.png）入る］`;
+    // On lines of their own, before the text of a line and after it.
+    const rawContent = LINES.map((line, i) =>
+      i % 3 ? line : [`${line}\n${note(i)}`, `${note(i)}${line}`, `${line}${note(i)}`][(i / 3) % 3],
+    ).join("\n");
+    const all = LINES.flatMap((_, i) => (i % 3 ? [] : [`[picture: ${i}番の図]`]));
+    const reader = await open({ rawContent, charOffset });
+    const check = () => {
+      const shown = [...document.querySelectorAll<HTMLElement>("#page .picture")].map(
+        ({ dataset }) => dataset.words!,
+      );
+      const from = all.indexOf(shown[0]);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(all.slice(from, from + shown.length));
+    };
+    check();
+    for (const turn of [reader.next, reader.back]) {
+      for (let turned = 0; turned < 12; turned++) {
+        const before = placeOf(firstLine());
+        turn();
+        await reader.settle();
+        check();
+        expect(Math.abs(placeOf(firstLine()) - before) % LINE).toBe(0);
+      }
+    }
+    await reader.close();
+  },
+);
+
 test("a download that ends in blank lines ends on the page with its last text", async () => {
   // As it was stored: the line breaks after the text are counted.
   const book = {

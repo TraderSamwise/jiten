@@ -126,6 +126,13 @@ p.o-midashi ruby rt {
   outline-offset: -1px;
 }
 
+/* In place of a picture. Drawn, as it is no text of the book. */
+.picture::after {
+  content: attr(data-words);
+  font-size: 0.8em;
+  opacity: 0.65;
+}
+
 /* Drawn, since a line without readings has no room for the browser's dots, and grows. Placed from
    the middle, as the box of some fonts is wider than their characters. */
 .bouten {
