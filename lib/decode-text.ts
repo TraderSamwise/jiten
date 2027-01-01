@@ -156,9 +156,6 @@ export function unusualPart(text: string, unreadable: number): string {
   return `${from > 0 ? "…" : ""}${part}${from + 60 < characters.length ? "…" : ""}`;
 }
 
-/** Of old Macs, mainframes and pages, and the two of Unicode. */
-const OTHER_LINE_ENDS = /\r(?!\n)|[\v\f\x85\u2028\u2029]/g;
-
 /**
  * The text of a file, and whether its encoding is a guess, so that `isUnusual()` tells something.
  * `unreadable` is the share of its characters that are none in that encoding.
@@ -176,14 +173,17 @@ export function decodeFile(bytes: Uint8Array): {
     for (const byte of bytes) if (byte === 0x3f) unreadable--;
     unreadable = Math.max(0, unreadable) / decoded.length;
   }
-  return { text: decoded.replace(OTHER_LINE_ENDS, "\n"), isGuess, unreadable };
+  return { text: decoded.replace(/\r(?!\n)/g, "\n"), isGuess, unreadable };
 }
 
 /**
  * The text in a file or page, whichever encoding Japanese text comes in it has.
- * Every line ends in LF, or in CR and LF, since nothing past here splits at another end.
+ * A line that ends in a lone CR ends in LF, since nothing past here splits at CR.
  */
 export const decodeText = (bytes: Uint8Array): string => decodeFile(bytes).text;
+
+/** A text whose lines end in LF also where it has a rarer end: that of a page, NEL, or Unicode's two. */
+export const endLines = (text: string): string => text.replace(/[\v\f\x85\u2028\u2029]/g, "\n");
 
 /**
  * Whether what came out is no text: a PDF or an RTF, or a file with a NUL near its start, as EPUB,

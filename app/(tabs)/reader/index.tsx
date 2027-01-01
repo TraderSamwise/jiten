@@ -20,7 +20,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
 import { tellNotSaved } from "@/lib/not-saved";
-import { decodeFile, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
+import { decodeFile, endLines, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { softDelete } from "@/db/sync-helpers";
@@ -158,7 +158,7 @@ export default function LibraryScreen() {
       const asset = result.assets[0];
 
       const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
-      const content = webPageFileToText(text);
+      const content = endLines(webPageFileToText(text));
       if (!/[^\s\0-\x1f\u200b-\u200f\u2060\ufeff]/.test(content))
         throw new Error("There is no text in this file.");
       if (isNoText(content))

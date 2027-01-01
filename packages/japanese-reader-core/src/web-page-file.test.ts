@@ -45,6 +45,16 @@ describe("webPageFileToText", () => {
       "<p><ruby>駅<rt>えき</rt>の戸</p><p>山に<ruby>雨<rt>あめ</rt></ruby>が</p>",
       "｜駅《えき》の戸\n\n山に｜雨《あめ》が",
     ],
+    ["<p><ruby>駅<rt>えき</rt>の戸<br>が開く。</p>", "｜駅《えき》の戸\nが開く。"],
+    ["<ruby><p>駅</p><rt>えき</rt></ruby>の戸", "｜駅《えき》の戸"],
+    ["<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>の駅", "｜東《とう》｜京《きょう》の駅"],
+    ["<ruby>駅<rp>(</rp><rt>えき</rt><rp>)</rp></ruby>の戸", "｜駅《えき》の戸"],
+    ["<ruby>駅<rt>えき</p><p>戸が開く。", "｜駅《えき》\n\n戸が開く。"],
+    ["<ruby>駅<rtc>station</rtc></ruby>の戸", "駅stationの戸"],
+    [
+      `<img src="data:image/png;base64,${"A".repeat(5000)}" class="gaiji" alt="※(「口＋它」、第3水準1-14-88)">`,
+      "※［＃「口＋它」、第3水準1-14-88］",
+    ],
     ["<ruby>駅<rt>えき</rt>と<ruby>雨<rt>あめ</rt></ruby>", "｜駅《えき》と｜雨《あめ》"],
     ["1 < 2 と <3", "1 < 2 と <3"],
     ["一<!-- x > --><!-- y -->二<!-- z", "一二"],
@@ -80,6 +90,19 @@ describe("webPageFileToText", () => {
     webPageFileToText(piece.repeat(200_000));
     webPageFileToText(`<html><body>${piece.repeat(200_000)}></ruby></body></html>`);
     webPageFileToText(`<html><body><ruby>${"駅の戸".repeat(200_000)}</ruby></body></html>`);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it.each([
+    ["an end that is missing", "<ruby>駅<rt>えき</rt>", ""],
+    ["its end at the end of the page", "<ruby>駅<rt>えき</rt>", "</ruby>"],
+    ["only another kind of reading", "<ruby>駅<rtc>えき</rtc>", "</ruby>"],
+  ])("is quick with much text behind a reading with %s", (_what, before, after) => {
+    const start = performance.now();
+    const text = webPageFileToText(
+      `<html><body>${before}${"の戸が開く。<br>\n".repeat(50_000)}${after}</body></html>`,
+    );
+    expect(text.split("\n")).toHaveLength(50_000);
     expect(performance.now() - start).toBeLessThan(2000);
   });
 

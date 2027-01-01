@@ -212,6 +212,14 @@ describe("an import", () => {
     expect(alerts).not.toHaveBeenCalled();
   });
 
+  it("reads a list with an unusual line end in its name", async () => {
+    const pasted = { ...file, list: { ...file.list, name: "New\u2028\x85list" } };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(pasted)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
   it("reads a file that an editor has saved in UTF-16", async () => {
     const bytes = new Uint8Array(Buffer.from(`\ufeff${JSON.stringify(file)}`, "utf16le"));
     vi.stubGlobal("fetch", async () => new Response(bytes));

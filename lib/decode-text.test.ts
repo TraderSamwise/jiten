@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Encoding from "encoding-japanese";
 import { describe, expect, it } from "vitest";
-import { decodeFile, decodeText, isUnusual, unusualPart } from "./decode-text";
+import { decodeFile, decodeText, endLines, isUnusual, unusualPart } from "./decode-text";
 
 const TEXT = "　吾輩は猫である。名前はまだ無い。\r\nどこで生れたかとんと見当がつかぬ。\r\n";
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -149,7 +149,10 @@ describe("decodeText", () => {
   });
 
   it.each(["\v", "\f", "\x85", "\u2028", "\u2029"])("ends a line at %j", (end) => {
-    expect(decodeText(utf8(`一${end}二${end}${end}三`))).toBe("一\n二\n\n三");
+    const text = `一${end}二${end}${end}三`;
+    expect(endLines(text)).toBe("一\n二\n\n三");
+    // Not in every file: JSON can have some of them in a name.
+    expect(decodeText(utf8(text))).toBe(text);
   });
 
   it("gives nothing for an empty file", () => {

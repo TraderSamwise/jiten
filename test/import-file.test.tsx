@@ -126,6 +126,7 @@ describe.each(["web", "ios", "android"])("importing a file on %s", (os) => {
     ["UTF-8 with a damaged character", damaged, null],
     ["UTF-8 that was cut off in a character", utf8(TEXT + "猫").slice(0, -1), TEXT + "\ufffd"],
     ["lines that end in CR", utf8("一\r二"), "一\n二"],
+    ["lines that end as Unicode has it", utf8("一\u2028二"), "一\n二"],
   ])("reads %s", async (_name, file, text) => {
     await importFile(file);
     const [book, ...others] = await books();

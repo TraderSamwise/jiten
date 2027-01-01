@@ -76,24 +76,33 @@ function simplify(html: string): string {
 
   let out = "";
   let pre = 0;
-  /** The `rt` or `rp` that is open, and whether a word with a reading is. Many pages do not end them. */
-  let open = "";
+  /** Whether a word with a reading is open, and its reading. Many pages do not end them. */
   let isInRuby = false;
-  const close = () => {
-    if (open) out += `</${open}>`;
-    open = "";
+  let isInReading = false;
+  /** What is next is the bracket of an `<rp>`, for browsers that do not know readings. */
+  let isBracket = false;
+  const endReading = () => {
+    if (isInReading) out += "</rt>";
+    isInReading = false;
   };
-
   const endRuby = () => {
-    close();
+    endReading();
     if (isInRuby) out += "</ruby>";
     isInRuby = false;
+  };
+  /** Whether the `<ruby>` that `at` is in has a reading from there on. */
+  const hasReading = (at: number) => {
+    let reading = find("<rt", at);
+    while (reading >= 0 && lower[reading + 3] === "c") reading = find("<rt", reading + 3);
+    const isBefore = (end: number) => end < 0 || reading < end;
+    return reading >= 0 && isBefore(find("</ruby", at)) && isBefore(find("<ruby", at));
   };
 
   for (let at = 0; at < html.length; ) {
     const next = find("<", at);
     const text = nameCharacters(html.slice(at, next < 0 ? html.length : next));
-    out += pre > 0 ? text.replace(/\r\n?|\n/g, "<br>") : text;
+    if (!isBracket) out += pre > 0 ? text.replace(/\r\n?|\n/g, "<br>") : text;
+    isBracket = false;
     if (next < 0) break;
     if (html.startsWith("<!--", next)) {
       const end = find("-->", next);
@@ -113,27 +122,28 @@ function simplify(html: string): string {
       if (end < 0) break;
       at = find(">", end) + 1 || html.length;
     } else if (name === "img") {
-      // One that stands for a character. Any other is no tag for the text, nor is one of any length.
-      const shown = replaceGaiji(html.slice(next, Math.min(at, next + 2000)), (note) => `※${note}`);
+      // One that stands for a character, also if the picture itself is in the tag. Any other is no text.
+      const tag = html.slice(next, at).replace(/\ssrc\s*=\s*(?:"[^"]*"|'[^']*')/i, "");
+      const shown = tag.length < 2000 ? replaceGaiji(tag, (note) => `※${note}`) : "<";
       if (!shown.startsWith("<")) out += shown;
-    } else if (name === "rt" || name === "rp") {
-      if (!slash) {
-        close();
-        open = name;
-        out += `<${name}>`;
-      } else if (name === open) close();
+    } else if (name === "rt") {
+      endReading();
+      isInReading = isInRuby && !slash;
+      if (isInReading) out += "<rt>";
+      // What is behind the last reading is no part of a word, and can be all the rest of a page.
+      else if (!hasReading(at)) endRuby();
+    } else if (name === "rp") {
+      endReading();
+      isBracket = !slash;
     } else if (name === "ruby") {
       endRuby();
-      // One without a reading is only text.
-      const reading = slash ? -1 : find("<rt", at);
-      const end = find("</ruby", at);
-      isInRuby = reading >= 0 && (end < 0 || reading < end);
+      isInRuby = !slash && hasReading(at);
       if (isInRuby) out += "<ruby>";
     } else if (name === "rb") {
-      close();
+      endReading();
     } else if (BREAKS_LINE.test(name)) {
-      // No word goes on in the next line.
-      if (name !== "br") endRuby();
+      // No reading goes on in the next block.
+      if (isInReading && name !== "br") endRuby();
       if (name === "pre") pre = Math.max(0, pre + (slash ? -1 : 1));
       out += `<${slash}${name}>`;
     }
