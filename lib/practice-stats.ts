@@ -916,14 +916,12 @@ export function practiceModeLabel(mode: string): string {
       return "Type Flash";
     case "voice":
       return "Voice";
+    // A session is named by its first answer, and a round of the course mixes its steps.
     case "rtk_recognise":
-      return "Course: Meaning";
     case "rtk_identify":
-      return "Course: Kanji";
     case "rtk_assemble":
-      return "Course: Parts";
     case "rtk_write":
-      return "Course: Writing";
+      return "Course";
     case "rtk_cloze":
       return "Cloze";
     default:

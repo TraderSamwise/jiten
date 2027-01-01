@@ -149,12 +149,26 @@ describe("meeting a frame", () => {
     expect(editor()).toBeNull();
   });
 
-  it("says what a story is for, until there is one", () => {
-    view(nothing);
-    expect(screen.getByText(/^Make up a short story that ties the .* to “/)).toBeTruthy();
-    cleanup();
-    view(nothing, "a [tree] stands");
-    expect(screen.queryByText(/^Make up a short story/)).toBeNull();
+  it.each([
+    ["with parts", [{ primitiveId: 1, glyph: "見", keyword: "see" }], "the parts"],
+    ["without parts", [], "the shape of the kanji"],
+  ])("says what a story is for, of a kanji %s, until there is one", (_, primitives, what) => {
+    const parts = primitives as unknown as React.ComponentProps<typeof MeetFrame>["primitives"];
+    const page = (canGenerate: boolean, story: string | null) => (
+      <MeetFrame
+        {...{ frame, story, canGenerate, primitives: parts, keyword: null, generation: nothing }}
+        {...{ onGenerate() {}, onSave() {}, onKeep() {}, onSkip() {} }}
+        onKeyword={async () => {}}
+      />
+    );
+    const says = () => screen.queryByText(/^Make up a short story/)?.textContent;
+    // Nobody knows yet whether it has any.
+    const { rerender } = render(page(false, null));
+    expect(says()).toBeUndefined();
+    rerender(page(true, null));
+    expect(says()).toContain(`ties ${what} to “`);
+    rerender(page(true, "a [tree] stands"));
+    expect(says()).toBeUndefined();
   });
 
   it("shows a story it already has, and offers to move on", () => {
@@ -473,7 +487,7 @@ describe("a story landing while the learner is writing their own", () => {
 });
 
 describe("without the strokes tier", () => {
-  it("waits while the stroke order is still coming, and says so", () => {
+  it("waits while the parts are still coming, and says so", () => {
     render(
       <MeetFrame
         frame={frame}

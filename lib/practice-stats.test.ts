@@ -883,12 +883,9 @@ describe("buildConfusionClusters", () => {
   });
 });
 
-test("the steps of the course are named by what they ask for", () => {
+test("a round of the course is named as the course, whichever step it began with", () => {
   const steps = ["recognise", "identify", "assemble", "write"];
-  expect(steps.map((step) => practiceModeLabel(`rtk_${step}`))).toEqual([
-    "Course: Meaning",
-    "Course: Kanji",
-    "Course: Parts",
-    "Course: Writing",
-  ]);
+  expect(new Set(steps.map((step) => practiceModeLabel(`rtk_${step}`)))).toEqual(
+    new Set(["Course"]),
+  );
 });

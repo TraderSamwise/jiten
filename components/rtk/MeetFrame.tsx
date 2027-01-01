@@ -284,14 +284,14 @@ export function MeetFrame({
                 className="text-base text-foreground"
               />
             </View>
-          ) : (
+          ) : canGenerate ? (
             <Text className="text-center text-sm text-muted-foreground">
               {primitives.length > 0
                 ? `Make up a short story that ties the parts to “${shown}”. `
                 : `Make up a short story that ties the shape of the kanji to “${shown}”. `}
               Later you are shown that word and recall the kanji, and the story brings it back.
             </Text>
-          )}
+          ) : null}
 
           {failed ? (
             <AnnouncedText className="text-sm text-destructive">{generation.message}</AnnouncedText>
