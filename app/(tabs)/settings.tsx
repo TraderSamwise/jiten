@@ -469,7 +469,7 @@ export default function SettingsScreen() {
                   setExportStatus("done");
                   setTimeout(() => setExportStatus("idle"), 2000);
                   if (backup.unread.length > 0) {
-                    alert("Partial export", `Could not be read: ${describeUnread(backup.unread)}.`);
+                    alert("Partial export", `Could not be read: ${describeUnread(backup)}.`);
                   }
                 } catch (err) {
                   setExportStatus("error");

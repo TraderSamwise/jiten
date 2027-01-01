@@ -586,7 +586,7 @@ describe("the text of a book", () => {
   it("says that a table is not whole, also if the index knows of no other row", async () => {
     const db = device();
     await add(db, "list");
-    const { tables, failed, unread } = await attemptBackup({
+    const backup = await attemptBackup({
       ...db,
       getAllAsync: async (sql: string, params: never) => {
         if (/FROM lists\b.*LIMIT 5000/.test(sql))
@@ -594,9 +594,9 @@ describe("the text of a book", () => {
         return db.getAllAsync(sql, params);
       },
     } as never);
-    expect(tables.lists).toHaveLength(1);
-    expect(failed).toEqual(["some lists"]);
-    expect(describeUnread(unread)).toBe("some lists");
+    expect(backup.tables.lists).toHaveLength(1);
+    expect(backup.failed).toEqual(["some lists"]);
+    expect(describeUnread(backup)).toBe("some lists");
   });
 
   it.each([

@@ -399,14 +399,15 @@ export const nothingRead = (): BackupResult => ({
 const inFull = (n: number) => n.toLocaleString("en-US");
 
 /** "12 of 4,300 reviews, all 31 lists, some answers" */
-export const describeUnread = (unread: Unread[]): string =>
-  unread
-    .map(({ what, rows, of }) => {
-      if (of !== null && rows === of) return `all ${of > 1 ? `${inFull(of)} ` : ""}${what}`;
-      if (rows === null || of === null) return `${rows === null ? "some" : inFull(rows)} ${what}`;
-      return `${inFull(rows)} of ${inFull(of)} ${what}`;
-    })
-    .join(", ");
+export function describeUnread({ succeeded, unread }: BackupResult): string {
+  if (succeeded.length === 0) return "everything";
+  const describe = ({ what, rows, of }: Unread) => {
+    if (of !== null && rows === of) return `all ${of > 1 ? `${inFull(of)} ` : ""}${what}`;
+    if (rows === null || of === null) return `${rows === null ? "some" : inFull(rows)} ${what}`;
+    return `${inFull(rows)} of ${inFull(of)} ${what}`;
+  };
+  return unread.map(describe).join(", ");
+}
 
 /**
  * For a book behind a damaged text, where most of its row lies. The index of the library has all but
@@ -481,7 +482,7 @@ async function withShortFile<T>(db: WrappedUserDb, work: () => Promise<T>): Prom
   try {
     return await work();
   } finally {
-    await set("OFF");
+    await set("RESET"); // Off alone leaves the connection as if there were no tables.
   }
 }
 

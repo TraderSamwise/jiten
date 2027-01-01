@@ -42,33 +42,72 @@ export async function readPart<T extends object>(
   }
 }
 
-const BROKEN: Part<never> = { rows: [], isWhole: false };
-
-/** Where the rows are, in order, by the first index that can be read whole. Null if none can. */
-async function findPlaces(db: WrappedUserDb, table: string): Promise<number[] | null> {
-  const indexes = await readPart<{ name: string }>(
-    db,
-    `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '${table}'`,
-    1,
-  );
-  for (const { name } of indexes.rows) {
-    const query = `SELECT rowid AS _place FROM ${table} INDEXED BY ${name}`;
-    // One that has only some of the rows cannot be asked for all.
-    const { rows, isWhole } = await readPart<Place>(db, query, 1).catch(() => BROKEN);
-    if (isWhole) return rows.map(({ _place }) => _place).sort((a, b) => a - b);
-  }
-  return null;
-}
-
 export interface Reading {
   read: number;
   /** How many rows cannot be read. Null if there are some, and nothing tells how many. */
   lost: number | null;
 }
 
+/** Without what follows a row that is out of turn: a page can have the content of another one. */
+function inTurn({ rows, isWhole }: Part<Row & Place>, lowest: number, highest = Infinity) {
+  let before = lowest - 1;
+  const wrong = rows.findIndex(({ _place }) => {
+    const isWrong = !(_place > before && _place <= highest);
+    before = _place;
+    return isWrong;
+  });
+  if (wrong < 0) return { rows, isWhole };
+  // Those that were ahead of it came from that page.
+  let end = wrong;
+  while (end > 0 && rows[end - 1]._place >= rows[wrong]._place) end--;
+  return { rows: rows.slice(0, end), isWhole: false };
+}
+
 /**
- * Gives the rows of `SELECT <columns> FROM <table>` in parts, and in the end how many there were.
- * `elsewhere` is asked for a row that cannot be read, as an index can have most of it.
+ * Where the rows are, in order, by the index that knows of the most, or null if none can be read
+ * whole. And the highest place that any of them gave.
+ */
+async function findPlaces(
+  db: WrappedUserDb,
+  table: string,
+): Promise<{ places: number[] | null; top: number }> {
+  const { rows: indexes } = await readPart<{ name: string }>(
+    db,
+    `SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = '${table}'`,
+    1,
+  );
+  let places: number[] | null = null;
+  let top = 0;
+  for (const { name } of indexes) {
+    const ask = <T extends object>(what: string) =>
+      // One that has only some of the rows by its definition cannot be asked for all.
+      readPart<T>(db, `SELECT ${what} FROM ${table} INDEXED BY ${name}`, 1).catch(() => null);
+    const count = await ask<{ n: number }>("COUNT(*) AS n");
+    if (count?.isWhole && count.rows[0].n <= (places?.length ?? -1)) continue;
+    const found = await ask<Place>("rowid AS _place");
+    for (const { _place } of found?.rows ?? []) top = Math.max(top, _place);
+    if (found?.isWhole) places = found.rows.map(({ _place }) => _place).sort((a, b) => a - b);
+  }
+  return { places, top };
+}
+
+/** The first of these sorted numbers that is not below `least`, by its place among them. */
+function firstFrom(sorted: number[], least: number): number {
+  let [from, to] = [0, sorted.length];
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (sorted[middle] < least) from = middle + 1;
+    else to = middle;
+  }
+  return from;
+}
+
+/** The rows from one rowid to another. */
+type Range = [low: number, high: number];
+
+/**
+ * Gives the rows of `SELECT <columns> FROM <table>` in parts, each once, and in the end how many
+ * there were. `elsewhere` is asked for a row that cannot be read, as an index can have most of it.
  */
 export async function* readAroundDamage(
   db: WrappedUserDb,
@@ -79,84 +118,110 @@ export async function* readAroundDamage(
   const width = columns.length + 1;
   const select = `SELECT rowid AS _place, ${columns.join(", ")} FROM ${table}`;
   const withoutPlace = (rows: (Row & Place)[]) => rows.map(({ _place, ...row }) => row);
-  const count = async () => {
-    const { rows } = await readPart<{ n: number }>(db, `SELECT COUNT(*) AS n FROM ${table}`, 1);
-    return rows[0]?.n ?? 0;
-  };
 
-  let read = 0;
+  // Most tables are whole, and this is all. By the smallest index, which is another copy.
+  const sums = await readPart<{ n: number; sum: number }>(
+    db,
+    `SELECT COUNT(*) AS n, COALESCE(SUM(rowid), 0) AS sum FROM ${table}`,
+    2,
+  );
+  const given: number[] = [];
+  let sum = 0;
   let after = 0;
-  const before = await count();
-  for (let isWhole = true; isWhole; ) {
+  let isWhole = true;
+  for (let isMore = true; isWhole && isMore; ) {
     const query = `${select} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`;
     const part = await readPart<Row & Place>(db, query, width, [after]);
-    if (part.rows.length > 0) {
-      yield withoutPlace(part.rows);
-      read += part.rows.length;
-      after = part.rows[part.rows.length - 1]._place;
+    const { rows, ...state } = inTurn(part, after + 1);
+    if (rows.length > 0) yield withoutPlace(rows);
+    for (const { _place } of rows) {
+      given.push(_place);
+      sum += _place;
+      after = _place;
     }
-    isWhole = part.isWhole;
-    if (isWhole && part.rows.length < PAGE) {
-      // An index can still name rows that the table has lost. Not those deleted meanwhile.
-      const lost = before > read ? Math.min(before, await count()) - read : 0;
-      return { read, lost: Math.max(0, lost) };
-    }
+    isWhole = state.isWhole;
+    isMore = rows.length === PAGE;
   }
+  if (isWhole && sums.rows[0]?.n === given.length && sums.rows[0].sum === sum)
+    return { read: given.length, lost: 0 };
 
-  // From here on by halves, the largest first, so that what is whole between two damaged pages is
-  // found early. Without an index any number can be a place.
-  const places = (await findPlaces(db, table))?.filter((place) => place > after) ?? null;
+  const { places, top } = await findPlaces(db, table);
   const last = await readPart<Place>(
     db,
     `SELECT rowid AS _place FROM ${table} ORDER BY rowid DESC LIMIT 1`,
     1,
   );
-  const highest = last.rows[0]?._place ?? 2 * after + 10 * PAGE;
-  const placeAt = (i: number) => places?.[i] ?? after + 1 + i;
-  const size = places ? places.length : Math.max(0, highest - after);
-  const sizeOf = ([from, to]: [number, number]) => to - from;
-  let parts: [from: number, to: number][] = [];
-  for (let from = 0; from < size; from += PAGE) parts.push([from, Math.min(from + PAGE, size)]);
+  if (!places && given.length === 0 && last.rows.length === 0)
+    return { read: 0, lost: isWhole ? 0 : null };
 
-  let rescued = 0;
-  let reads = 0;
-  const unread: [number, number][] = [];
-  while (parts.length > 0) {
-    const halves: typeof parts = [];
-    for (const [from, to] of parts.sort((a, b) => sizeOf(b) - sizeOf(a))) {
-      if (reads++ >= MOST_READS) {
-        unread.push([from, to]);
-        continue;
-      }
-      const query = `${select} WHERE rowid BETWEEN ? AND ? ORDER BY rowid`;
-      const range = [placeAt(from), placeAt(to - 1)];
-      const part = await readPart<Row & Place>(db, query, width, range);
-      if (part.rows.length > 0) yield withoutPlace(part.rows);
-      rescued += part.rows.length;
-      if (part.isWhole) continue;
-      // What came before it broke off is read.
-      const reached = part.rows[part.rows.length - 1]?._place ?? -1;
-      let next = from;
-      while (next < to && placeAt(next) <= reached) next++;
-      if (to - next <= 1) {
-        if (next < to) unread.push([next, to]);
-        continue;
-      }
-      const middle = next + Math.floor((to - next) / 2);
-      halves.push([next, middle], [middle, to]);
-    }
-    parts = halves;
+  const has = new Set(given);
+  /** Those of a range that the index knows of and that were not given yet. */
+  const lackingIn = ([low, high]: Range) =>
+    places!.slice(firstFrom(places!, low), firstFrom(places!, high + 1)).filter((p) => !has.has(p));
+  // Without a whole index, there can be some more than any of them gave.
+  const guess = Math.max(top, after) + 2 * PAGE;
+  const highest = Math.max(last.rows[0]?._place ?? (places ? 0 : guess), top);
+
+  // By halves, the largest first, so that what is whole between two damaged pages is found early.
+  // The index only says where to cut, as it can lack rows that are there. Without one any number
+  // can be a place.
+  let ranges: Range[] = [];
+  const cutAt = (starts: number[], [low, high]: Range) =>
+    starts.forEach((start, i) => ranges.push([i ? start : low, (starts[i + 1] ?? high + 1) - 1]));
+  const everyPage = (all: number[]) => all.filter((_, i) => i % PAGE === 0);
+  if (!isWhole && after < highest) {
+    const rest: Range = [after + 1, highest];
+    const starts = places
+      ? everyPage(lackingIn(rest))
+      : Array.from({ length: Math.ceil((highest - after) / PAGE) }, (_, i) => after + 1 + i * PAGE);
+    cutAt(starts.length > 0 ? starts : [after + 1], rest);
   }
-  // If the index knows of none that is missing, it has lost the same as the table.
-  if (!places || rescued === size) return { read: read + rescued, lost: null };
+  const before = places ? lackingIn([0, isWhole ? highest : after]) : [];
+  everyPage(before).forEach((start, i) =>
+    ranges.push([start, before[Math.min((i + 1) * PAGE, before.length) - 1]]),
+  );
 
-  if (elsewhere)
-    for (const [from, to] of unread)
-      for (let i = from; i < to; i++) {
-        const row = await elsewhere(placeAt(i));
-        if (!row) continue;
-        yield [row];
-        rescued++;
+  for (let reads = 0; ranges.length > 0 && reads < MOST_READS; ) {
+    const halves: Range[] = [];
+    for (const [low, high] of ranges.sort((a, b) => b[1] - b[0] - (a[1] - a[0]))) {
+      if (reads++ >= MOST_READS) break;
+      // For one row without a look at the next, which can be on a damaged page.
+      const isOne = low === high;
+      const which = isOne ? "rowid = ?" : "rowid BETWEEN ? AND ? ORDER BY rowid";
+      const args = isOne ? [low] : [low, high];
+      const query = `${select} WHERE ${which}`;
+      const part = inTurn(await readPart<Row & Place>(db, query, width, args), low, high);
+      const rows = part.rows.filter(({ _place }) => !has.has(_place));
+      if (rows.length > 0) yield withoutPlace(rows);
+      for (const { _place } of rows) has.add(_place);
+      // What came before it broke off is read. A page with the content of another one can end it
+      // without a word.
+      const from = part.isWhole && !places ? high + 1 : (part.rows.at(-1)?._place ?? low - 1) + 1;
+      const lacking = places ? lackingIn([low, high]) : [];
+      if (places ? lacking.length === 0 : from >= high) continue;
+      if (low === high) continue;
+      if (lacking.length === 1) halves.push([lacking[0], lacking[0]]);
+      else {
+        const middle = places ? lacking[lacking.length >> 1] : from + ((high - from + 1) >> 1);
+        if (middle > from) halves.push([from, middle - 1]);
+        if (middle > low) halves.push([middle, high]);
       }
-  return { read: read + rescued, lost: size - rescued };
+    }
+    ranges = halves;
+  }
+
+  const lost = places ? lackingIn([0, highest]) : [];
+  for (const place of elsewhere ? lost : []) {
+    const row = await elsewhere!(place);
+    if (!row) continue;
+    yield [row];
+    has.add(place);
+  }
+  // Also as rows came or went while this was reading.
+  if (isWhole && lost.length === 0) return { read: has.size, lost: 0 };
+  // If the index lacks rows that are there, or knows of none that is missing though the table broke
+  // off, it says nothing of how many there were.
+  const known = new Set(places);
+  const isShort = lost.length === 0 || [...has].some((place) => !known.has(place));
+  return { read: has.size, lost: isShort ? null : lost.filter((p) => !has.has(p)).length };
 }

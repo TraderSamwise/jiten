@@ -58,14 +58,21 @@ afterEach(() => {
   while (open.length) open.pop()!.close();
 });
 /** What a backup gives of it, by either driver, with what is said of it. */
-async function backUp(platform: string, spoilt: number[]) {
-  const file = Buffer.from(intact);
+async function backUp(
+  platform: string,
+  spoilt: number[],
+  { from = intact, prepare = (_file: Buffer) => {} } = {},
+) {
+  const file = Buffer.from(from);
   for (const page of spoilt) file.fill(0xa5, (page - 1) * PAGE, page * PAGE);
+  prepare(file);
   const raw = new Database(file);
+  const asked = vi.spyOn(raw, "prepare");
   const db = platform === "phone" ? createNativeTestDb(raw) : createTestDb(raw);
   open.push(db);
-  const { tables, unread, failed } = await (db as WrappedUserDb).alone(attemptBackup);
-  return { tables, failed, said: describeUnread(unread) };
+  const backup = await (db as WrappedUserDb).alone(attemptBackup);
+  const { tables, failed } = backup;
+  return { tables, failed, said: describeUnread(backup), statements: asked.mock.calls.length, raw };
 }
 const middle = <T>(all: T[]) => all[Math.floor(all.length / 2)];
 
@@ -106,6 +113,82 @@ describe.each(["phone", "browser"])("a backup of a damaged database on a %s", (p
     expect(without.said).toBe("some answers");
   });
 
+  it.each([
+    ["the last ones", "rowid > 4500"],
+    ["some after the damage", "rowid BETWEEN 3300 AND 3340"],
+    ["every tenth", "rowid % 10 = 0"],
+  ])("leaves out no row that an index lacks (%s)", async (_, lacking) => {
+    // Every index without these rows: they go while the indexes look at them, and not the table.
+    const db = new Database(intact);
+    db.unsafeMode();
+    const all = db.prepare("SELECT name, sql FROM sqlite_master WHERE tbl_name = ? AND type = ?");
+    const named = all.all("practice_events", "index") as { name: string; sql: string | null }[];
+    db.exec(`PRAGMA writable_schema = ON;
+      CREATE TABLE part AS SELECT * FROM practice_events WHERE NOT (${lacking});
+      DROP TABLE part`);
+    for (const { name, sql } of named)
+      if (sql)
+        db.exec(
+          `DROP INDEX ${name}; ${sql} WHERE NOT (${lacking.replaceAll("rowid", "entry_id")})`,
+        );
+    for (const { name, sql } of named)
+      if (sql) db.prepare("UPDATE sqlite_master SET sql = ? WHERE name = ?").run(sql, name);
+    const from = db.serialize();
+    db.close();
+    const key = rootOf("sqlite_autoindex_practice_events_1");
+    const { tables, said } = await backUp(platform, [middle(pagesOf("practice_events")), key], {
+      from,
+    });
+    expect(tables.practice_events.length).toBeGreaterThan(ROWS - 80);
+    expect(said).toBe("some answers");
+  });
+
+  it("gives up at once on a file that cannot be read at all", async () => {
+    const { failed, said, statements } = await backUp(platform, [
+      ...[...roots.values()].filter((page) => page > 1),
+    ]);
+    expect(failed).toHaveLength(14);
+    expect(said).toBe("everything");
+    expect(statements).toBeLessThan(400);
+  });
+
+  it("takes each row once if a page has the older content of another", async () => {
+    const pages = pagesOf("practice_events");
+    const [early, late] = [pages[5], pages.at(-5)!];
+    for (const [to, from] of [
+      [early, late],
+      [late, early],
+    ]) {
+      const { tables, said } = await backUp(platform, [], {
+        prepare: (file) => void file.copy(file, (to - 1) * PAGE, (from - 1) * PAGE, from * PAGE),
+      });
+      const ids = tables.practice_events.map(({ id }) => id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.length).toBeGreaterThan(ROWS - 80);
+      expect(said).toBe(`${ROWS - ids.length} of 6,000 answers`);
+    }
+  });
+
+  it("says nothing of rows that come and go meanwhile", async () => {
+    const raw = new Database(Buffer.from(intact));
+    const db = platform === "phone" ? createNativeTestDb(raw) : createTestDb(raw);
+    open.push(db);
+    let n = 0;
+    const backup = await attemptBackup({
+      ...(db as WrappedUserDb),
+      getAllAsync: async (sql: string, params: never) => {
+        const rows = await db.getAllAsync(sql, params);
+        if (/practice_events/.test(sql)) {
+          raw.exec(`DELETE FROM practice_events WHERE rowid = ${100 + ++n};
+            INSERT INTO practice_events (id, entry_id, practice_mode, correct, reviewed_at)
+              VALUES ('new${n}', 1, 'flashcard', 1, '')`);
+        }
+        return rows;
+      },
+    } as never);
+    expect([backup.failed, backup.unread]).toEqual([[], []]);
+  });
+
   it("says that a whole table is lost", async () => {
     const { tables, failed, said } = await backUp(platform, [rootOf("practice_events")]);
     expect(tables.practice_events).toBeUndefined();
@@ -134,11 +217,12 @@ it("has what is left of a file that was cut off, by the engine of the phones", a
   fs.writeFileSync(file, intact.subarray(0, intact.length - 4 * PAGE));
   const raw = new Libsql(file);
   const db = createNativeTestDb(raw);
-  const { tables, unread } = await (db as WrappedUserDb).alone(attemptBackup);
+  const backup = await (db as WrappedUserDb).alone(attemptBackup);
+  const { tables } = backup;
   expect(tables.practice_events).toHaveLength(ROWS);
   expect(tables.lists).toHaveLength(60);
   expect(tables.books).toHaveLength(5);
-  expect(describeUnread(unread)).toBe("1 of 5 texts of books");
+  expect(describeUnread(backup)).toBe("1 of 5 texts of books");
   expect(raw.prepare("PRAGMA writable_schema").all()).toEqual([
     expect.objectContaining({ writable_schema: 0 }),
   ]);

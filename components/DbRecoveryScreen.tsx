@@ -237,7 +237,7 @@ export function DbRecoveryScreen({ error, onRetry, onDismiss }: DbRecoveryScreen
         {backupState === "done" && backup && (
           <Text style={s.successText}>
             Backed up {backup.succeeded.length} table{backup.succeeded.length !== 1 ? "s" : ""}
-            {backup.unread.length > 0 && `. Could not be read: ${describeUnread(backup.unread)}`}
+            {backup.unread.length > 0 && `. Could not be read: ${describeUnread(backup)}`}
             {(error.source === DATABASE_INIT || isDamageError(error.message)) &&
               ". What was already lost is not in it."}
           </Text>
