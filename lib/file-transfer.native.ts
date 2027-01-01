@@ -1,6 +1,8 @@
+import type { DocumentPickerAsset } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import { shareAsync } from "expo-sharing";
 import { Platform, Share } from "react-native";
+import type { FileToRead } from "./backup-reader";
 
 export async function saveAndShareFile(
   filename: string,
@@ -45,5 +47,24 @@ function writeWhole(file: File, pieces: Iterable<string>) {
   } catch (err) {
     if (unfinished.exists) unfinished.delete();
     throw err;
+  }
+}
+
+export async function withPickedFile<T>(
+  { uri }: DocumentPickerAsset,
+  work: (file: FileToRead) => Promise<T>,
+): Promise<T> {
+  const file = new File(uri);
+  const handle = file.open();
+  try {
+    return await work({
+      size: file.size,
+      read: async (from, length) => {
+        handle.offset = from;
+        return handle.readBytes(length);
+      },
+    });
+  } finally {
+    handle.close();
   }
 }

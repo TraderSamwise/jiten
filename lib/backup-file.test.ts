@@ -2,13 +2,22 @@
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { DocumentPickerAsset } from "expo-document-picker";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WrappedUserDb } from "@/db/user-db";
 import { createTestDb } from "@/test/test-db";
 import { saveBackupFile } from "./backup-file";
+import { fileOfText, openBackup, UnreadableBackupError } from "./backup-reader";
 import { attemptBackup, importBackup } from "./data-backup";
-import { saveAndShareFile as saveOnPhone } from "./file-transfer.native";
-import { saveAndShareFile as saveInBrowser } from "./file-transfer.web";
+import {
+  saveAndShareFile as saveOnPhone,
+  withPickedFile as pickedOnPhone,
+} from "./file-transfer.native";
+import {
+  saveAndShareFile as saveInBrowser,
+  withPickedFile as pickedInBrowser,
+} from "./file-transfer.web";
 import { jsonPieces, PIECE_LENGTH } from "./json-pieces";
 
 const phone = vi.hoisted(() => ({
@@ -18,6 +27,7 @@ const phone = vi.hoisted(() => ({
   action: "sharedAction",
   shareError: null as object | null,
   isReadOnly: false,
+  open: 0,
   shared: [] as string[],
   share: (_uri: string) => {},
 }));
@@ -30,8 +40,9 @@ vi.mock("expo-file-system", async () => {
   ];
   class File {
     at: string;
-    constructor(directory: string, name: string) {
-      this.at = paths.join(directory, name);
+    constructor(directory: string, name?: string) {
+      // The picker gives the address of a file.
+      this.at = name ? paths.join(directory, name) : urls.fileURLToPath(directory);
     }
     get uri() {
       return urls.pathToFileURL(this.at).href;
@@ -49,13 +60,24 @@ vi.mock("expo-file-system", async () => {
     }
     open() {
       const handle = files.openSync(this.at, "r+");
+      phone.open++;
       return {
+        offset: 0,
+        readBytes(length: number) {
+          const bytes = new Uint8Array(length);
+          const count = files.readSync(handle, bytes, 0, length, this.offset);
+          this.offset += count;
+          return bytes.subarray(0, count);
+        },
         writeBytes: (bytes: Uint8Array) => {
           phone.free -= bytes.length;
           if (phone.free < 0) throw new Error("No space left on device");
           files.writeSync(handle, bytes);
         },
-        close: () => files.closeSync(handle),
+        close: () => {
+          phone.open--;
+          files.closeSync(handle);
+        },
       };
     }
     delete() {
@@ -170,6 +192,138 @@ describe("a backup file", () => {
     expect((await attemptBackup(fromOld)).tables).toEqual(tables);
     for (const db of [old, fromNew, fromOld]) db.close();
   });
+});
+
+/** Restores a file as the page does, once picked. */
+const restoreOn = {
+  phone: async (db: WrappedUserDb, text: string) => {
+    const at = path.join(phone.cache, "picked.json");
+    fs.writeFileSync(at, text);
+    return pickedOnPhone({ uri: pathToFileURL(at).href } as DocumentPickerAsset, (file) =>
+      importBackup(db, file),
+    );
+  },
+  browser: (db: WrappedUserDb, text: string) =>
+    pickedInBrowser({ file: new File([text], "picked.json") } as DocumentPickerAsset, (file) =>
+      importBackup(db, file),
+    ),
+};
+
+/** Each written by the app of its time, from the same few rows. */
+const FORMATS = ["march-2026", "december-2026-indented", "january-2027-compact"];
+const fixture = (name: string) =>
+  fs.readFileSync(path.resolve(__dirname, `../test/fixtures/backups/${name}.json`), "utf8");
+
+describe.each(["phone", "browser"] as const)("a file picked in a %s", (place) => {
+  it.each(FORMATS)("of %s is restored with all that it has", async (name) => {
+    const db = createTestDb();
+    const text = fixture(name);
+    const result = await restoreOn[place](db, text);
+    expect(result).toMatchObject({ failed: [], refusedRows: 0 });
+    const all = async (sql: string) =>
+      (await db.getAllAsync<object>(sql)).map((row) => Object.values(row));
+    expect(
+      await all("SELECT id, name, study_position FROM lists ORDER BY created_at, name"),
+    ).toEqual([
+      ["default-jlpt-n4-words", "JLPT N4 Words", 0],
+      ["default-jlpt-n5-words", "JLPT N5 Words", 2],
+      ["own", 'Words from "こころ" {1}', 0],
+    ]);
+    expect(
+      await all("SELECT entry_id, kanji_literal FROM list_entries ORDER BY list_id, position"),
+    ).toEqual([...[1000, 1001, 1002, 2000, 2001].map((id) => [id, null]), [0, "水"]]);
+    expect(await all("SELECT id, stability, lapses FROM srs_cards ORDER BY id")).toEqual([
+      ["card-0", 4.25, 0],
+      ["card-1", 4.25, 1],
+    ]);
+    // In March a backup did not have the texts yet.
+    const hasText = name !== "march-2026";
+    expect(await all("SELECT title, raw_content, char_offset FROM books")).toEqual([
+      ["こころ", hasText ? "私はその人を常に\n「先生」と呼んでいた。\t}],{" : null, 12],
+    ]);
+    expect(await all("SELECT mnemonic FROM user_kanji_notes")).toEqual([["Water *flows* — 𠮷"]]);
+    const { tables } = JSON.parse(text);
+    const inOrder = (rows: { id: string }[]) => rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+    for (const table of ["review_logs", "practice_events", "practice_sessions", "game_scores"])
+      if (tables[table])
+        expect(
+          inOrder(await db.getAllAsync(`SELECT ${Object.keys(tables[table][0])} FROM ${table}`)),
+        ).toEqual(inOrder(tables[table]));
+    expect(phone.open).toBe(0);
+    db.close();
+  });
+
+  it.each(FORMATS)("of %s changes nothing if it is cut off or from a newer app", async (name) => {
+    const db = createTestDb();
+    await restoreOn[place](db, fixture(name));
+    await db.runAsync("INSERT INTO sync_meta VALUES ('last_pushed_at', '2026-12-31')");
+    await db.runAsync("UPDATE lists SET name = 'mine', updated_at = '2026-01-01' WHERE id = 'own'");
+    const everything = async () => {
+      const tables = await db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      );
+      return Promise.all(tables.map(({ name }) => db.getAllAsync(`SELECT * FROM ${name}`)));
+    };
+    const before = await everything();
+    const text = fixture(name);
+    const broken = [
+      ...[0, 0.1, 0.5, 0.8, 0.99].map((part) => text.slice(0, Math.floor(text.length * part))),
+      text.replace('"typed_answer"', "typed_answer").replace('"rating"', "rating"),
+      text.replace(/"version": ?1/, '"version":3'),
+    ];
+    for (const file of broken)
+      await expect(restoreOn[place](db, file)).rejects.toThrow(UnreadableBackupError);
+    await expect(restoreOn[place](db, broken.at(-1)!)).rejects.toThrow("Update the app");
+    expect(await everything()).toEqual(before);
+    expect(phone.open).toBe(0);
+    db.close();
+  });
+});
+
+it("takes a row once that the history of a damaged device has twice, far from each other", async () => {
+  const db = createTestDb();
+  const { tables } = JSON.parse(fixture("january-2027-compact"));
+  const [log] = tables.review_logs;
+  const [event] = tables.practice_events;
+  const many = (row: object, name: string) =>
+    Array.from({ length: 6000 }, (_, i) => ({ ...row, id: `${name}${i}` }));
+  tables.review_logs = [log, ...many(log, "l"), log];
+  tables.practice_events = [event, ...many(event, "e"), event];
+  const text = JSON.stringify({ version: 1, tables });
+  const { historyOf } = await openBackup(fileOfText(text));
+  for (const table of ["review_logs", "practice_events"]) {
+    let batches = 0;
+    for await (const rows of historyOf(table)) batches += rows.length > 0 ? 1 : 0;
+    expect(batches).toBeGreaterThan(1);
+  }
+  expect(await importBackup(db, text)).toMatchObject({ failed: [], refusedRows: 0 });
+  for (const [table, row] of Object.entries({ review_logs: log, practice_events: event })) {
+    const columns = Object.keys(row);
+    expect(await db.getAllAsync(`SELECT ${columns} FROM ${table} WHERE id = ?`, [row.id])).toEqual([
+      row,
+    ]);
+    expect(await db.getAllAsync(`SELECT id FROM ${table}`)).toHaveLength(6001);
+  }
+  db.close();
+});
+
+it("a restore is undone if the file can no longer be read in the midst of it", async () => {
+  const db = createTestDb();
+  const bytes = new TextEncoder().encode(fixture("december-2026-indented"));
+  let reads = 0;
+  const file = {
+    size: bytes.length,
+    read: async (from: number, length: number) => {
+      // Once to the end, and then again for the history.
+      if (++reads > 1) throw new Error("The file is gone.");
+      return bytes.subarray(from, from + length);
+    },
+  };
+  await expect(importBackup(db, file)).rejects.toThrow("The file is gone.");
+  expect(reads).toBe(2);
+  for (const table of ["lists", "srs_cards", "sync_meta"])
+    expect(await db.getAllAsync(`SELECT * FROM ${table}`)).toEqual([]);
+  db.close();
 });
 
 const failing = function* () {
