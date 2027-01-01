@@ -27,8 +27,8 @@ it("passes on messages and what the content policy refuses, before any other scr
   /** jsdom knows no such event. */
   class Violation extends Event {
     readonly blockedURI: string;
-    constructor(type: string, init: { blockedURI: string }) {
-      super(type);
+    constructor(type: string, init: EventInit & { blockedURI: string }) {
+      super(type, init);
       this.blockedURI = init.blockedURI;
     }
   }
@@ -45,6 +45,11 @@ it("passes on messages and what the content policy refuses, before any other scr
 
   const heard = vi.fn();
   parent.document.addEventListener("securitypolicyviolation", heard);
-  ownDocument.dispatchEvent(new Violation("securitypolicyviolation", { blockedURI: "inline" }));
-  expect(heard).toHaveBeenCalledWith(expect.objectContaining({ blockedURI: "inline" }));
+  ownDocument.dispatchEvent(
+    new Violation("securitypolicyviolation", { blockedURI: "inline", bubbles: true }),
+  );
+  // It has to rise to the window, where the app listens.
+  expect(heard).toHaveBeenCalledWith(
+    expect.objectContaining({ blockedURI: "inline", bubbles: true }),
+  );
 });

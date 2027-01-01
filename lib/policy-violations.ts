@@ -14,11 +14,12 @@ const DIRECTIVES = [
 /** What stands in the place of an address. */
 const NOT_ADDRESSES = ["inline", "eval", "wasm-eval", "data", "blob", "about", "filesystem"];
 
-/** Only code of the app, or of its services, asks for these. */
+/** No book or article asks for these, unless in the reader. The app does, or an extension of the browser. */
 const CHOSEN_BY_THE_APP = ["script-src", "script-src-elem", "worker-src", "frame-src"];
 /** Hosts that can be named anywhere. A book or the picture of an article can be on any other. */
+const WEBSITE = "jiten.tokyo";
 const SERVICES = [
-  ...["jiten.tokyo", "clerk.com", "clerk.accounts.dev", "cloudflare.com", "turso.io"],
+  ...[WEBSITE, "clerk.com", "clerk.accounts.dev", "cloudflare.com", "turso.io"],
   ...["sentry.io", "m3edge.workers.dev", "vercel.live", "vercel.com"],
 ];
 
@@ -34,8 +35,14 @@ export interface Violation {
   source: { filename: string; lineno: number; colno: number } | null;
 }
 
-const hostOf = (address: string) =>
-  /^(?:https?|wss?):\/\/([a-z0-9.-]{1,100})(?=[:/?#]|$)/i.exec(address)?.[1];
+function urlOf(address: string): URL | null {
+  try {
+    const url = new URL(address);
+    return /^(?:https?|wss?):$/.test(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The service that a host belongs to. No name below it, as that of a user's database is one. */
 const serviceOf = (host: string) =>
@@ -43,7 +50,7 @@ const serviceOf = (host: string) =>
 
 function blockedOf({ blockedURI, documentURI, effectiveDirective }: ViolationEvent): string {
   if (NOT_ADDRESSES.includes(blockedURI)) return blockedURI;
-  const host = hostOf(blockedURI);
+  const host = urlOf(blockedURI)?.hostname;
   if (!host) return "something else";
   const service = serviceOf(host);
   if (service) return service;
@@ -53,14 +60,15 @@ function blockedOf({ blockedURI, documentURI, effectiveDirective }: ViolationEve
 }
 
 function sourceOf({ sourceFile, lineNumber, columnNumber }: ViolationEvent): Violation["source"] {
-  const [, path, name] =
-    /^https?:\/\/[^/?#]+(\/[^?#]*\/)([\w.@-]{1,100}\.js)(?:[?#]|$)/.exec(sourceFile) ?? [];
-  if (!name) return null;
+  const url = urlOf(sourceFile);
+  const [, folder, name] = /^(.*\/)([\w.@-]{1,100}\.js)$/.exec(url?.pathname ?? "") ?? [];
+  if (!url || !name) return null;
   const place = { lineno: lineNumber, colno: columnNumber };
   const [, bundle] = /-([0-9a-f]{32})\.js$/.exec(name) ?? [];
-  if (bundle && path === "/_expo/static/js/web/")
+  if (bundle && folder === "/_expo/static/js/web/")
     return { filename: `app:///${bundle}.js`, ...place };
-  const service = serviceOf(hostOf(sourceFile) ?? "");
+  // Any other address of the website itself is that of a page.
+  const service = url.hostname === WEBSITE ? undefined : serviceOf(url.hostname);
   return service ? { filename: `${service}/${name}`, ...place } : null;
 }
 

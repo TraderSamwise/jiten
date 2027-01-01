@@ -505,6 +505,11 @@ describe("what the content policy refuses", () => {
     for (let i = 0; i < 20; i++) window.dispatchEvent(event({ lineNumber: i }));
     await settle();
     expect(post).toHaveBeenCalledTimes(5);
+    // Nor are there more once the page is loaded again.
+    await hear();
+    window.dispatchEvent(event({ lineNumber: 99 }));
+    await settle();
+    expect(post).toHaveBeenCalledTimes(5);
     captureException(thrown("x", {}, `Error: x\n    at a (${ENTRY}:1:1)`));
     await settle();
     expect(post).toHaveBeenCalledTimes(6);

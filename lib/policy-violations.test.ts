@@ -29,6 +29,7 @@ describe("the host", () => {
     ["script-src-elem", "https://new.example.org/a/b.js?c=d", "new.example.org"],
     ["worker-src", "https://new.example.org", "new.example.org"],
     ["frame-src", "https://new.example.org:8443/x", "new.example.org"],
+    ["frame-src", "https://mysecret:pw@new.example.org/", "new.example.org"],
     ["connect-src", "https://img.clerk.com/eyJmysecret", "clerk.com"],
     ["connect-src", "wss://ws.sentry.io/1?mysecret", "sentry.io"],
   ])("of %s is known: %s", (effectiveDirective, blockedURI, host) => {
@@ -84,6 +85,7 @@ describe("the file", () => {
   it.each([
     ["the page itself", "https://jiten.tokyo/dictionary?q=mysecret"],
     ["a page with a name like a script", "https://jiten.tokyo/dictionary?q=mysecret.js"],
+    ["one with such a name at its end", "https://jiten.tokyo/reader/word/mysecret.js?x=1"],
     ["the reader's page", "about"],
     ["a script of another site", "https://blog.example.org/mysecret.js"],
     ["none", ""],
