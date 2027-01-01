@@ -550,10 +550,12 @@ describe("a letter size", () => {
 
   it("does not date an old place as the newest in a backup that is made during a sync", async () => {
     await choose(tablet, 26);
+    let wasDuring = false;
     const read = tablet.getAllAsync;
     const during = vi.spyOn(tablet, "getAllAsync").mockImplementation(async (sql, params) => {
       const rows = await read.call(tablet, sql, params);
-      if (!/^SELECT id, title, author/.test(sql)) return rows as never;
+      if (!/SELECT rowid AS _place, id, title, author/.test(sql)) return rows as never;
+      wasDuring = true;
       during.mockRestore();
       // The place from there comes, and the upload of the size breaks off.
       await readTo(phone, 5);
@@ -562,6 +564,7 @@ describe("a letter size", () => {
       return rows as never;
     });
     const { tables } = await attemptBackup(tablet);
+    expect(wasDuring).toBe(true);
     tablet = await addDevice();
     await importBackup(tablet, JSON.stringify({ version: 1, tables }));
     await syncAll(tablet, phone, tablet);
