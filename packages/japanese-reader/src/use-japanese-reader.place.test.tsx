@@ -15,7 +15,7 @@ vi.mock("react-native", async () => ({
 }));
 
 import { firstLine, installLayout, layout, shownText } from "../../../test/vertical-layout";
-import type { ReaderBookSource } from "./backend";
+import type { JapaneseReaderBackend, ReaderBookSource } from "./backend";
 import type { ReaderBookRecord } from "./types";
 import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
 
@@ -69,7 +69,13 @@ const app = AppState as unknown as { _simulateChange: (to: string) => void; _res
 
 const undo: (() => void)[] = [];
 
-async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = false } = {}) {
+async function open(
+  row: Partial<ReaderBookRecord> = {},
+  {
+    pageAnimations = false,
+    backend = BACKEND,
+  }: { pageAnimations?: boolean; backend?: JapaneseReaderBackend } = {},
+) {
   const rawContent = row.rawContent ?? MODEL_BOOK;
   const book: ReaderBookRecord = {
     id: "b1",
@@ -104,7 +110,7 @@ async function open(row: Partial<ReaderBookRecord> = {}, { pageAnimations = fals
       useJapaneseReader({
         bookId: "b1",
         bookSource: source,
-        backend: BACKEND,
+        backend,
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
@@ -800,6 +806,61 @@ test("a way back that is overtaken by a jump that fails is still there", async (
   await reader.settle();
   expect(placeOf(firstLine())).toBe(280);
   expect(result.current.wayBack).toBe("50.0");
+  await reader.close();
+});
+
+test("a way back that a repaint overtakes is gone once the page is there", async () => {
+  /** The questions to the dictionary that wait, in their order, or null while none has to. */
+  let waiting: (() => void)[] | null = null;
+  const ask = async <T,>(answer: T) => {
+    const queue = waiting;
+    if (queue) await new Promise<void>((resolve) => queue.push(resolve));
+    return answer;
+  };
+  const db = { getAllAsync: () => ask([]), getFirstAsync: () => ask(null) };
+  const backend = { dictDb: db, extendedDb: db } as unknown as JapaneseReaderBackend;
+  const reader = await open({ charOffset: 700 }, { backend });
+  const { result } = reader.hook;
+  await act(() => result.current.jumpToPercent(20));
+  await reader.settle();
+  const queue: (() => void)[] = (waiting = []);
+  let back: Promise<void> | undefined;
+  // Still being rendered as the readings change, which takes longer.
+  act(() => void (back = result.current.goWayBack()));
+  reader.repaint();
+  await reader.think();
+  expect(queue.length).toBeGreaterThan(0);
+  while (queue.length > 0) {
+    queue.shift()!();
+    await reader.think();
+  }
+  waiting = null;
+  await act(() => back!);
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(700);
+  expect(result.current.wayBack).toBeNull();
+  await reader.close();
+});
+
+test("a way back that fails is gone if the jump before it never landed", async () => {
+  const reader = await open({ charOffset: 700 });
+  const { result } = reader.hook;
+  // To a place that is rendered anew.
+  for (let turned = 0; turned < 2; turned++) {
+    reader.next();
+    await reader.settle();
+  }
+  let jump: Promise<void> | undefined;
+  act(() => void (jump = result.current.jumpToPercent(5)));
+  rendering.fails = true;
+  await act(async () => {
+    await expect(result.current.goWayBack()).rejects.toThrow("no room");
+    await jump;
+  });
+  rendering.fails = false;
+  await reader.settle();
+  expect(placeOf(firstLine())).toBe(770);
+  expect(result.current.wayBack).toBeNull();
   await reader.close();
 });
 

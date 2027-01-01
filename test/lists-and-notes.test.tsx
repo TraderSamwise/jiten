@@ -991,18 +991,63 @@ describe("the bookmark menu", () => {
     expect(h.markDirty).toHaveBeenCalled();
   });
 
-  it("makes one list however often Create is tapped", async () => {
-    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+  const createList = async (name: string) => {
     fireEvent.click(screen.getByText("New List..."));
-    fireEvent.change(screen.getByPlaceholderText("List name..."), { target: { value: " N5 " } });
+    fireEvent.change(screen.getByPlaceholderText("List name..."), { target: { value: name } });
     const create = screen.getByText("Create");
     fireEvent.click(create);
     fireEvent.click(create);
     await settle();
+  };
+  const words = (sql = "deleted_at IS NULL") =>
+    h.userDb.getAllAsync(
+      `SELECT l.name, e.entry_id, e.kanji_literal FROM list_entries e
+       JOIN lists l ON l.id = e.list_id WHERE e.${sql}`,
+    );
+
+  it.each([
+    ["word", { entryId: 7 }, { entry_id: 7, kanji_literal: null }],
+    ["kanji", { kanjiLiteral: "食" }, { entry_id: 0, kanji_literal: "食" }],
+  ])("makes one list with the %s in it, however often Create is tapped", async (_, of, saved) => {
+    const toggled = vi.fn();
+    await useListsStore.getState().load(h.userDb); // without the lists of the test before
+    await show(<BookmarkPopover visible onClose={() => {}} {...of} onListToggled={toggled} />);
+    await createList(" N5 ");
     expect(await h.userDb.getAllAsync("SELECT name FROM lists WHERE id <> 'one'")).toEqual([
       { name: "N5" },
     ]);
     expect(screen.getAllByText("N5")).toHaveLength(1);
+    expect(await words()).toEqual([{ name: "N5", ...saved }]);
+    expect(screen.getAllByText("tick")).toHaveLength(1);
+    expect(toggled.mock.calls.map(([, added]) => added)).toEqual([true]);
+    expect(useListsStore.getState().lists.find((list) => list.name === "N5")?.entryCount).toBe(1);
+
+    fireEvent.click(screen.getByText("N5"));
+    await settle();
+    expect(await words()).toEqual([]);
+    expect(screen.queryByText("tick")).toBeNull();
+  });
+
+  it("shows the new list without the word if that could not be saved", async () => {
+    const write = h.userDb.runAsync;
+    h.userDb.runAsync = async (sql, params) => {
+      if (/insert into "?list_entries/i.test(sql)) throw new Error("refused");
+      return write(sql, params);
+    };
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    await show(<BookmarkPopover visible onClose={() => {}} entryId={7} />);
+    await createList("N5");
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).toHaveBeenCalledOnce();
+    expect([screen.queryByText("N5"), screen.queryByText("tick")]).toEqual([
+      expect.anything(),
+      null,
+    ]);
+    h.userDb.runAsync = write;
+    fireEvent.click(screen.getByText("N5"));
+    await settle();
+    expect(await words()).toHaveLength(1);
   });
 
   it("takes no other name while a list is being created, as that would be lost", async () => {

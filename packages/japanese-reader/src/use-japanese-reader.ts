@@ -1278,6 +1278,8 @@ export function useJapaneseReader({
       } else {
         scrollPosRef.current = jumpTo;
         pendingReadCompleteRef.current = false;
+        // Here, as a repaint can have taken the place of the way back that was pressed.
+        if (leftRef.current?.charOffset === jumpTo) setLeft(null);
       }
       reloadRef.current = null;
       postReload(
@@ -1286,7 +1288,7 @@ export function useJapaneseReader({
         { repaint: jumpTo === null },
       );
     },
-    [abandonReload, newSlice, postReload, renderSliceHtml, updateReaderLoadStage],
+    [abandonReload, newSlice, postReload, renderSliceHtml, setLeft, updateReaderLoadStage],
   );
 
   const flushReadingProgress = useCallback(async () => {
@@ -2225,9 +2227,11 @@ export function useJapaneseReader({
   const goWayBack = useCallback(async () => {
     const left = leftRef.current;
     if (!left) return;
-    await jumpTo(left.charOffset);
-    // Another jump can have overtaken it, and then failed.
-    if (leftRef.current === left && scrollPosRef.current === left.charOffset) setLeft(null);
+    await jumpTo(left.charOffset).finally(() => {
+      // Another jump can have overtaken it, and then failed. Or it failed itself, and so did the
+      // one that it is to undo.
+      if (leftRef.current === left && scrollPosRef.current === left.charOffset) setLeft(null);
+    });
   }, [jumpTo, setLeft]);
 
   const wayBack = left && ((left.charOffset / totalCharsRef.current) * 100).toFixed(1);

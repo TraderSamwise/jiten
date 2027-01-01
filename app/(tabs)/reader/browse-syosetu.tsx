@@ -1,3 +1,4 @@
+import { countOf } from "@/lib/describe-count";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, ActivityIndicator } from "react-native";
 import { FlashList } from "@shopify/flash-list";
@@ -88,7 +89,7 @@ export default function BrowseSyosetuScreen() {
   const renderItem = useCallback(
     ({ item }: { item: SyosetuNovel }) => {
       const status = item.isComplete ? "Complete" : "Ongoing";
-      const chapters = `${item.totalChapters} chapters`;
+      const chapters = countOf(item.totalChapters, "chapter");
 
       return (
         <PressableCard onPress={() => handleNovelPress(item)} className="mb-2">
