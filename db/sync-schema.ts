@@ -70,7 +70,7 @@ function isRemoteRelevant(sql: string): boolean {
   const t = sql.trim().toUpperCase();
   if (t.startsWith("CREATE INDEX") || t.startsWith("CREATE UNIQUE INDEX"))
     return sql.includes("_updated");
-  if (t.startsWith("CREATE TRIGGER")) return false;
+  if (t.startsWith("CREATE TRIGGER") || t.startsWith("DROP INDEX")) return false;
   if (t.startsWith("UPDATE ") || t.startsWith("DELETE ")) return false;
   return true;
 }
