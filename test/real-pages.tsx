@@ -392,19 +392,22 @@ export function closeExtendedDb() {
 export const databases = () => h.databases as any;
 
 /** Before a page opens: the small dictionary, which has every word but `lacking`. */
-export function openSmallDictionary(...lacking: number[]) {
-  const small = dictionary();
+const dictionaryWithout = (lacking: number[]) => {
+  const db = dictionary();
   for (const table of ["entries", "kanji", "kana", "senses"])
-    small
-      .prepare(
-        `DELETE FROM ${table} WHERE ${table === "entries" ? "id" : "entry_id"} IN (SELECT value FROM json_each(?))`,
-      )
-      .run(JSON.stringify(lacking));
-  h.databases = { ...h.databases, dictDb: queries(small) };
+    db.prepare(
+      `DELETE FROM ${table} WHERE ${table === "entries" ? "id" : "entry_id"} IN (SELECT value FROM json_each(?))`,
+    ).run(JSON.stringify(lacking));
+  return db;
+};
+export function openSmallDictionary(...lacking: number[]) {
+  h.databases = { ...h.databases, dictDb: queries(dictionaryWithout(lacking)) };
 }
-/** It takes the place of the small one, under the page. */
-export async function openFullDictionary() {
-  h.databases = { ...h.databases, dictDb: queries(dictionary()) };
+/** It takes the place of the small one, under the page, and has words that are not common too. */
+export async function openFullDictionary(...lacking: number[]) {
+  const full = dictionaryWithout(lacking);
+  full.exec("UPDATE entries SET common = 0 WHERE id = 4");
+  h.databases = { ...h.databases, dictDb: queries(full) };
   await act(async () => h.onDatabases.forEach((listener) => listener()));
   await settle(200);
 }
