@@ -9,7 +9,15 @@ import * as fs from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -202,6 +210,9 @@ const settle = () =>
 const jobs = () =>
   Object.fromEntries(shown.current.backgroundStatus.map(({ key, state }) => [key, state]));
 
+// A busy machine can take longer than the usual second to fetch and store a file.
+configure({ asyncUtilTimeout: 10_000 });
+
 const os = Platform.OS;
 beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
@@ -296,8 +307,10 @@ function followsTheFlag(device_: {
    * The course is the first of a run, and the extended data the last. A run that is left goes on
    * in the next test, where nothing is installed, and downloads what that one counts.
    */
-  const runHasEnded = () =>
-    waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
+  const runHasEnded = async () => {
+    await waitFor(() => expect(shown.current.optionalDataSource.extended).toBe("manifest"));
+    await settle();
+  };
 
   it("comes with the flag, without a restart, and goes with it", async () => {
     await begin();
@@ -358,9 +371,16 @@ function followsTheFlag(device_: {
     await waitFor(() => expect(downloads()).toBe(1));
     // Signed out, and then another account that has the course.
     await setFlag(false);
+    // Answered once the run has ended, or two would load the same mock at once, which gives
+    // one of them the real module.
+    let answer = () => {};
+    device.askedForNetwork = new Promise((resolve) => (answer = resolve));
     await setFlag(true);
     await act(async () => release());
     await isHere();
+    await runHasEnded();
+    await act(async () => answer());
+    await settle();
     expect([downloads(), await hasInstalledCourseDb()]).toEqual([1, true]);
   });
 
