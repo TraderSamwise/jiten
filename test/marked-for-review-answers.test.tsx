@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import {
+  has,
   LIST,
   leaveStudy,
   openBench,
@@ -103,13 +104,13 @@ describe.each(["srs", "simple_srs"] as const)("Marked for Review of a list (%s)"
   const schedules = ({ db }: StudyBench) =>
     db.getAllAsync("SELECT * FROM srs_cards WHERE list_id IN (?, ?) ORDER BY id", [LIST, OTHER]);
 
-  it("has its number of cards in the header once", async () => {
+  it("has the number of its cards in the header, and calls no word new", async () => {
     const bench = await openLists();
     await flag(bench, 1, LIST, 2);
     await flag(bench, 2, LIST, 1);
     await chooseFlagged(bench, LIST);
     await openStudy();
-    expect(document.body.textContent).toMatch(/0 \/ 2(?! \()/);
+    expect(has(/^0 \/ 2$/)).toBe(true);
   });
 
   it("counts for the list the word was flagged in, and for no other that holds it", async () => {

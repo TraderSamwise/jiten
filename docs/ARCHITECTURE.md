@@ -768,7 +768,7 @@ A list that is made already gets this order once (`orderUntouchedLists()`), if n
 
 - **When.** Each time the lists are looked up as made, so once per start, and in a sync as soon as it has brought cards, also if it then breaks off. Both are needed, as the lists do not wait for a sync: with the Lists page open at the first sign-in, or as the device is refreshed from the cloud, they are made before the cards are there, and lists from before the first sign-in are not made again.
 - **Only a card with progress counts**, in FSRS or in the simple mode. A word studied only in the mode that the list does not use now is a new one there, as it was in sessions before, and is counted so. The first session of a list gives every word of it a card, and earlier builds sent those too. By them a short list would get all words of a longer one from another device.
-- **Only at the end, and without a new date of the list**, so the place in it stays. A finished list that is studied in order is not finished any more then, and asks the added words before it starts over. A word is added once, also by two at a time: one statement looks and writes.
+- **Only at the end, and without a new date of the list**, so the place in it stays. A finished list that is studied in order is not finished any more then, and asks the added words. A word is added once, also by two at a time: one statement looks and writes.
 - **Not** a word that the dictionary on the device lacks, one that has a removed row there, or any word to a list that has none yet, which would then pass for made. Nor while a step of an update has yet to run, as one of them gives the words their positions.
 - **Cost.** With 5,000 cards in the N1 list of 10,300 words 30 ms if nothing is missing, and 190 ms to add 1,000 words.
 
@@ -1511,13 +1511,13 @@ On web a download from which nothing comes for 30 seconds fails (`fetchBody()`),
 
 A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
 
-A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first download runs (`isFirstDownloadRunning()`), which would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
+A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary, the first one or one in the place of one that is too old (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
-A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one.
+A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one. If the installed one is below `DICT_BASE_VERSION`, the gate says once it is drawn, whatever its state, that lists, books and progress are kept, also at later starts (`dict-db-outdated` in AsyncStorage), when nothing else tells this phone from a new one.
 
 Audio, strokes and extended data are each opened once and stay open until the file is replaced or the databases move to another window (`ensureOptionalDb()` in `db/provider.tsx`). On web every open copies the whole file into SQLite's memory, which ends at 2 GB. When every return to the tab opened audio and strokes again, the seventh filled it. Our patch to expo-sqlite makes an open that finds no room there fail. Without it, the file was written over all open databases, `user.db` included, and none worked until a reload.
 
@@ -1977,11 +1977,14 @@ Neither table syncs. The server gets the empty columns with the next set-up, and
 A list studied in order (`add_order`) has no schedule, only the learner's place in it.
 
 - **The place is a word.** `lists.study_position` counts the words up to it, **as of the date of the list row** (`updated_at`): entries removed after that date were counted, those removed before were not. That number syncs, and from it any device can tell the word, as it can for a place stored by an earlier version. The device that wrote the row also notes in `app_flags` (`study_place:<list id>`) which entry the count stands for. The note holds only while the row has that same count and date
-- **Whatever writes the list row has to write a count that is right by then**, since the new date says the removals so far are not in it. Wrap any `UPDATE lists` on a user's list in `changeList()`, or set the count itself, as Reset Progress does. Restoring a backup does not yet: see the last point
-- **Removing a word never writes the list.** A sync takes the newer version of the whole row, so on a device that has yet to sync it would undo the progress and settings made on another. The stored count is put right by the next word passed. Until then "Studied" and "Remaining" are off by the words removed. An exported list has the right count (`countStudied()`)
+- **Whatever writes the list row has to write a count that is right by then**, since the new date says the removals so far are not in it. Wrap any `UPDATE lists` on a user's list in `changeList()`, or set the count itself. Restoring a backup does not yet: see the last point
+- **Removing a word never writes the list.** A sync takes the newer version of the whole row, so on a device that has yet to sync it would undo the progress and settings made on another. The stored count is put right by the next word passed. So a page asks `readOrderProgress()`, which goes by the word, and not the count. An exported list has the right count (`countStudied()`)
 - **Words to ask again** are noted too, until they are passed: those that were failed, and those that the dictionary lacked, since a fuller one may still be downloading. The next session asks them first, then goes on after the place. They are only known on the device they were met on
 - **Words the dictionary lacks** are passed over, but the place moves only once a later word is passed
-- Past the end the list starts over, once no word to ask again is left
+- **Past the end the list is finished**, once no word to ask again is left. The session says so, and the list starts over only if the learner chooses it. `startOver()` looks once more whether anything is left to ask: another screen, a sync or a fuller dictionary can have changed that since. If words are left that the dictionary lacks, the session does not call the list finished, but it can be started over. Until 1 January 2027 it began again by itself, which looked as if all progress was lost
+- **Starting over can be taken back by another device**, in a [built-in list](#built-in-lists): if that one passed a word meanwhile without knowing of it, or changed the settings, the larger place wins on both, as for any two changes, and that is the one from before. Who started over does so again. A device that changed nothing follows. In the user's own list the later change wins
+- **The count begins anew with the round**, and the session says so beside the button. So "learned" is the place of this round, the same everywhere and on every device. The note also has how often the list was finished before, which only this device knows. Reset Progress forgets that (`resetPlace()`)
+- **How many words are left** (`readOrderProgress()`) is what the Study button and the statistics say: those after the place, and before it those to ask again. Words the dictionary lacks are among them
 - **The counter and the bar count showings.** A failed word comes back at the end of the batch, and that showing adds one to the total at once: 2 / 10 becomes 3 / 11. So the last card is always the last number
 - **What the dates cannot tell.** The place read from another device's row is off by one word for each word before it that was removed on one side of the row's date while the count was made on the other. That happens when: the word was removed on one device, and later another device, which had not synced the removal yet, passed a word or changed the list; the same word was removed on a second device too, after the first had counted without it, since the later removal date wins; an app from before `changeList()` changed the list after a removal; or the clocks of the devices differ by more than the time between the two. The first and the third were so before this note existed. The second asks words again that were passed. With clocks that differ, a removal on the device that is ahead asks passed words again, and one on the device that is behind skips words, as it did before. Restoring a backup can also give a list row a new date with its old count, which skips one word for each word removed. Only the word itself on the synced row would settle all of these, which needs a column
 
@@ -2066,9 +2069,15 @@ Simple spaced repetition with a day-based epoch and fixed interval multipliers.
   `simple_run` on the row — it used to live in a screen ref, so a card answered once a
   session never graduated at all
 - **Continuous session**: no checkpoint screen — session flows until all pools and deque are exhausted
-- **Progress bar**: tracks only due cards (not new cards) — turns green when all due cards graduated
-  - Counter: `completedDueCards / totalDueAtStart (totalInList)`
-  - `simpleDueIdsRef` tracks which cards were due at start; `completedSrsIdsRef` tracks graduated due cards
+- **The top of a session** (`lib/session-progress.ts`, in FSRS too) counts the cards that are done for
+  today, "12 / 20 due · 3 / 10 new", as the Study button names them. Smart Review and Marked for
+  Review have only "3 / 10": their cards look new, but the learner knows the words
+  - The bar counts the right answers still needed: one for a card under review, three for a new one
+    here, and in FSRS as many as the scheduler asks (`fsrsStepsLeft()`): two with the default steps.
+    So it moves before the first new word is done. Here it goes back when a new word is failed. In
+    FSRS it stays, as a wrong answer there leaves no more to do than a right one. A due card that is failed does not take it below
+    where it was
+  - The bar and the number of due cards turn green once those are done, also while new ones are left
 - Session length is dynamic — failing cards extends the session, new cards trickle in continuously
 
 **Repair:** `db/simple-repair.ts` lifts cards the pre-fix lapse rule ratcheted to the floor.
