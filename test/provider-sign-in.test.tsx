@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   apple: undefined as any,
   browser: undefined as any,
   replace: undefined as any,
+  noteNothingElsewhere: undefined as any,
 }));
 vi.mock("react-native", () => {
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
@@ -66,6 +67,9 @@ vi.mock("@/components/ui/button", () => ({
 vi.mock("@/lib/env", () => ({ env: h.env }));
 vi.mock("@/lib/native-guard", () => ({
   isNativeModuleAvailable: (name: string) => name === "ExpoAppleAuthentication" && h.hasSheet,
+}));
+vi.mock("@/lib/nothing-elsewhere", () => ({
+  noteNothingElsewhere: (userId: string) => h.noteNothingElsewhere(userId),
 }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ replace: (to: string) => h.replace(to) }) }));
@@ -127,6 +131,7 @@ beforeEach(async () => {
     isConfirmed: true,
     setActive: vi.fn(async () => {}),
     replace: vi.fn(),
+    noteNothingElsewhere: vi.fn(async () => {}),
     apple: vi.fn(async () => ({ identityToken: "token" })),
     browser: vi.fn(async (_: string, back: string) => ({
       type: "success",
@@ -141,7 +146,11 @@ beforeEach(async () => {
     },
   });
   script.reload = () => COMPLETE;
-  script.signUp = () => ({ status: "complete", created_session_id: "new account" });
+  script.signUp = () => ({
+    status: "complete",
+    created_session_id: "new account",
+    created_user_id: "new user",
+  });
   clerk = await startClerk(({ method, path }) => {
     if (method === "GET") return script.reload();
     return path.endsWith("sign_ups") ? script.signUp() : script.signIn();
@@ -227,6 +236,7 @@ describe("Apple's sheet on an iPhone", () => {
     script.signIn = () => COMPLETE;
     await start();
     await opens("old account");
+    expect(h.noteNothingElsewhere).not.toHaveBeenCalled();
     expect(requests()).toMatchObject([
       ["POST /client/sign_ins", { strategy: "oauth_token_apple", token: "token" }],
     ]);
@@ -248,6 +258,9 @@ describe("Apple's sheet on an iPhone", () => {
     script.signIn = () => verification("transferable", "external_account_not_found");
     await start();
     await opens("new account");
+    // The sync begins with the session, and has to know by then.
+    expect(h.noteNothingElsewhere).toHaveBeenCalledExactlyOnceWith("new user");
+    expect(h.noteNothingElsewhere).toHaveBeenCalledBefore(h.setActive);
     expect(requests().at(-1)).toMatchObject(["POST /client/sign_ups", { transfer: "true" }]);
   });
 

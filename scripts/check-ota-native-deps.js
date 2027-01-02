@@ -73,10 +73,13 @@ function isNativePackage(name) {
 
 /**
  * Loaded only after the app has seen that the build has the native part, so that builds from before
- * can have its JavaScript. Each with the test that holds that.
+ * can have its JavaScript. Each with the tests that hold that.
  */
 const ASKED_FOR_FIRST = new Map([
-  ["expo-apple-authentication", "test/build-without-apple.test.ts"],
+  [
+    "expo-apple-authentication",
+    "test/build-without-apple.test.ts and test/provider-sign-in.test.tsx",
+  ],
 ]);
 
 const PLATFORM = "ios"; // The only one that gets updates, see eas-release.config.json.
@@ -250,8 +253,8 @@ async function main() {
 
     const inBuild = buildLock.get(`${name}@${asked[name]}`) ?? buildLock.get(name);
     if (!inBuild && ASKED_FOR_FIRST.has(name)) {
-      const test = ASKED_FOR_FIRST.get(name);
-      console.log(`${name}: not present in build ${buildNumber}, which ${test} allows for`);
+      const tests = ASKED_FOR_FIRST.get(name);
+      console.log(`${name}: not present in build ${buildNumber}, which ${tests} allow for`);
       continue;
     }
     if (!inBuild) {
