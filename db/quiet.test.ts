@@ -13,6 +13,7 @@ const native = vi.hoisted(() => {
   const waiting: { sql: string; end: (rows?: object[]) => void; fail: () => void }[] = [];
   return {
     waiting,
+    opened: 0,
     closed: 0,
     /** What ran as the app was loaded again. In the app it would crash. */
     atReload: [] as string[][],
@@ -44,12 +45,16 @@ vi.mock("expo-file-system/legacy", () => ({
   getInfoAsync: async () => ({ exists: false }),
 }));
 vi.mock("expo-sqlite", () => ({
-  openDatabaseAsync: async () => ({
-    getAllAsync: native.query,
-    getFirstAsync: native.query,
-    execAsync: native.query,
-    closeAsync: async () => void native.closed++,
-  }),
+  openDatabaseAsync: async () => {
+    native.opened++;
+    return {
+      getAllAsync: native.query,
+      getFirstAsync: native.query,
+      runAsync: native.query,
+      execAsync: native.query,
+      closeAsync: async () => void native.closed++,
+    };
+  },
 }));
 vi.mock("expo-updates", () => ({
   checkForUpdateAsync: async () => ({ isAvailable: true }),
@@ -138,6 +143,78 @@ it("waits for what runs alone to its end, and not for what waits behind it", asy
   end("COMMIT");
   await settle();
   expect(native.atReload).toEqual([[]]);
+});
+
+it.each(["getAllAsync", "getFirstAsync", "runAsync", "execAsync"] as const)(
+  "waits for %s of a dictionary, and lets none begin",
+  async (method) => {
+    const ask: (sql: string) => Promise<unknown> = dictDb[method];
+    void ask("one");
+    void restartApp("");
+    await settle();
+    void ask("another");
+    await settle();
+    expect([names(), native.atReload]).toEqual([["one"], []]);
+    end("one");
+    await settle();
+    expect([names(), native.atReload]).toEqual([[], [[]]]);
+  },
+);
+
+it("opens no file of a dictionary meanwhile", async () => {
+  const before = native.opened;
+  void dictDb.getAllAsync("a search");
+  void restartApp("");
+  await settle();
+  void openDbFile("dictionary-strokes.db");
+  await settle();
+  expect(native.opened).toBe(before);
+});
+
+it("holds back again what was about to go on", async () => {
+  const goOn = await quietDatabases();
+  void dictDb.getAllAsync("a search");
+  goOn();
+  void quietDatabases();
+  await settle();
+  expect(names()).toEqual([]);
+});
+
+it("reloads once for all who ask, and fails for all", async () => {
+  let refuse = () => {};
+  native.reload = () => {
+    native.atReload.push([]);
+    return new Promise((_, reject) => (refuse = () => reject(new Error("no update"))));
+  };
+  void restartApp("Please close Jiten.");
+  await settle();
+  void restartApp("Please close Jiten.");
+  await settle();
+  expect(native.atReload).toHaveLength(1);
+  refuse();
+  await settle();
+  expect(alert).toHaveBeenCalledTimes(2);
+  native.reload = reload;
+  void restartApp("");
+  await settle();
+  expect(native.atReload).toHaveLength(2);
+});
+
+it("lets the app be used while the reload waits for an update on its way", async () => {
+  let answer = () => {};
+  native.reload = async () => void (await new Promise<void>((resolve) => (answer = resolve)));
+  void restartApp("");
+  await settle();
+  void userDb.runAsync("an answer");
+  await vi.advanceTimersByTimeAsync(2_900);
+  await settle();
+  expect(names()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(200);
+  await settle();
+  expect(names()).toEqual(["an answer"]);
+  answer();
+  await settle();
+  expect(alert).not.toHaveBeenCalled();
 });
 
 it("does not mind a query that fails", async () => {

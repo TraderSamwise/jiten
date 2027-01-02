@@ -151,6 +151,9 @@ describe("on a phone", () => {
     await after(3);
     expect(h.reload).toHaveBeenCalledOnce();
     expect(h.alert).not.toHaveBeenCalled();
+    // Until the app has started anew, another tap would get the same restart.
+    await vi.dynamicImportSettled();
+    await after(1);
     h.reload.mockRejectedValueOnce(new Error("not in this build"));
     await act(async () => void fireEvent.click(offer()!));
     await after(3);
