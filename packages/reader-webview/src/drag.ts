@@ -6,6 +6,8 @@ import {
   nodeOffsetToAbsolute,
   placeOfChar,
   resolveCaretAt,
+  resolveCharacterAt,
+  resolveSelectionEndAt,
 } from "./text";
 import { isJapanese } from "./japanese";
 
@@ -13,12 +15,17 @@ declare const window: Window & {
   ReactNativeWebView: { postMessage(msg: string): void };
 };
 
-/** The character at a point where a selection can begin, if one is there. */
+const isOnJapanese = (at: { node: Node; offset: number } | null) =>
+  at?.node.nodeType === Node.TEXT_NODE && isJapanese(at.node.textContent!, at.offset);
+
+/** A selection begins in the gap beside the character at a point, if that is one of Japanese. */
 export function beginDrag(x: number, y: number): void {
   const caret = resolveCaretAt(x, y);
-  const begins =
-    caret?.node.nodeType === Node.TEXT_NODE && isJapanese(caret.node.textContent!, caret.offset);
-  state.dragStart = begins ? globalOf(caret) : null;
+  // Behind the last character of a text, as before a word with a reading, is none in the same node.
+  const begins = isOnJapanese(caret) || isOnJapanese(resolveCharacterAt(x, y));
+  const gap = resolveSelectionEndAt(x, y);
+  state.dragStart =
+    caret && gap && begins ? { onward: globalOf(caret), backward: globalOf(gap) } : null;
   state.dragEnd = null;
 }
 
@@ -31,13 +38,15 @@ export function endDrag(): void {
 
 function draggedRange(): [number, number] | null {
   if (state.dragStart === null || state.dragEnd === null) return null;
-  const ends = [state.dragStart, state.dragEnd].map((at) => at - state.sliceCharOffset);
-  const [from, to] = [Math.min(...ends), Math.max(...ends)];
+  const { onward, backward } = state.dragStart;
+  const isBackward = state.dragEnd < backward;
+  const from = (isBackward ? state.dragEnd : onward) - state.sliceCharOffset;
+  const to = (isBackward ? backward : state.dragEnd) - state.sliceCharOffset;
   return to > from ? [from, to] : null;
 }
 
 export function dragTo(x: number, y: number): void {
-  const caret = resolveCaretAt(x, y);
+  const caret = resolveSelectionEndAt(x, y);
   if (caret?.node.nodeType !== Node.TEXT_NODE) return;
   const end = globalOf(caret);
   clearHighlight();

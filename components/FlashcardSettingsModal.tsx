@@ -506,8 +506,8 @@ export function FlashcardSettingsModal({
               setInputMode("voice");
             } else {
               alert(
-                "Permission Required",
-                "Microphone and speech recognition permissions are needed for voice mode.",
+                "Voice is not allowed yet",
+                "With Voice you say the answer, so Jiten needs the microphone and speech recognition. Open the settings of your device, find Jiten there and allow both.",
               );
             }
           }}

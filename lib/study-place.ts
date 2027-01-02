@@ -140,6 +140,19 @@ async function writeNote(db: UserDrizzle, listId: string, note: Note) {
   );
 }
 
+/**
+ * A merge dates the list a little ahead (`mergeList()`). Under the very date that is noted for the
+ * upload, a change would count as sent.
+ */
+async function dateOfChange(db: UserDrizzle, listId: string): Promise<string> {
+  const now = new Date();
+  const isNoted = await firstValue(
+    db,
+    sql`SELECT 1 FROM built_in_lists WHERE id = ${listId} AND updated_at = ${now.toISOString()}`,
+  );
+  return new Date(+now + (isNoted ? 1 : 0)).toISOString();
+}
+
 /** The list last: refused or cut off before it, the learner is still where they were. */
 async function writePlace(
   db: UserDrizzle,
@@ -147,7 +160,7 @@ async function writePlace(
   { after, owed, timesFinished }: StudyPlace,
 ) {
   const count = await countTo(db, listId, after);
-  const updatedAt = new Date().toISOString();
+  const updatedAt = await dateOfChange(db, listId);
   const note = { after, owed, timesFinished, count };
   await writeNote(db, listId, { ...note, at: updatedAt });
   await db.run(
@@ -352,7 +365,7 @@ export function changeList(
     const place = await readPlace(db, listId);
     // Before the change: cut off after it, its date would vouch for the old count.
     const count = place.after ? await writePlace(db, listId, place) : 0;
-    const updatedAt = new Date().toISOString();
+    const updatedAt = await dateOfChange(db, listId);
     await change(updatedAt);
     if (place.after) {
       const { at } = await readList(db, listId);

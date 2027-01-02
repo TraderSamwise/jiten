@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useSegments } from "expo-router";
 import { useIsFocused } from "@react-navigation/native";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { hasHadOwner } from "@/db/data-owner";
-import { useDatabase } from "@/db/provider";
 import { useUserDb } from "@/db/user-provider";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
+import { useIsUnderBanner } from "@/hooks/useIsUnderBanner";
 import { useAuth, useIsSignedOut } from "@/lib/auth";
 import { X } from "@/lib/icons";
 
@@ -58,14 +57,7 @@ export function SignedOutNotice() {
   const segments = useSegments() as string[];
   // A start at "/" has expo-router put other tabs below the ones in use.
   const isOnScreen = useIsFocused();
-  const insets = useSafeAreaInsets();
-  const { backgroundStatus } = useDatabase();
-
-  // Where no home bar leaves it room below the tabs, `BackgroundDownloadBanner` lies here.
-  const isUnderBanner =
-    Platform.OS !== "web" &&
-    insets.bottom === 0 &&
-    backgroundStatus.some(({ state }) => state === "downloading" || state === "importing");
+  const isUnderBanner = useIsUnderBanner();
   const isShown =
     hasLeft &&
     isOnScreen &&

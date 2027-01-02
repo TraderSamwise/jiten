@@ -340,6 +340,10 @@ describe("a letter size", () => {
           hasPulled = /title.* FROM books WHERE id IN/.test(sql);
           return result;
         },
+        migrate: async (...sent: Parameters<Client["migrate"]>) => {
+          if (hasPulled) throw new TypeError("Network request failed");
+          return turso.migrate(...sent);
+        },
       });
       expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
       expect(hasPulled).toBe(true);
@@ -549,6 +553,72 @@ describe("a letter size", () => {
     await expectAll({ place: 0, size: 26 }, phone, tablet);
   });
 
+  describe("chosen elsewhere after a restore here that no sync has followed yet", () => {
+    /** A backup that changes nothing about the book, or has no books at all. */
+    const restoreOn = async (db: Db, books?: object[]) => {
+      const { tables } = await attemptBackup(db);
+      pass();
+      await importBackup(db, JSON.stringify({ version: 1, tables: { ...tables, books } }));
+    };
+
+    it.each([
+      ["without books", () => []],
+      ["with the book as it is here", () => undefined],
+    ])("stays if somebody reads on here, with a file %s", async (_, books) => {
+      const { tables } = await attemptBackup(phone);
+      await restoreOn(phone, books() ?? tables.books);
+      await choose(tablet, 26);
+      await syncAll(tablet);
+      await readTo(phone, 5);
+      await syncAll(phone, tablet, phone);
+      await expectAll({ place: 5, size: 26 }, phone, tablet);
+    });
+
+    it("stays too if the sync after the restore broke off, and the file was restored twice", async () => {
+      await restoreOn(phone, []);
+      expect(await syncOn(phone, cutOff())).toMatchObject({ ok: false });
+      await restoreOn(phone, []);
+      await choose(tablet, 26);
+      await syncAll(tablet);
+      await readTo(phone, 5);
+      expect(await syncOn(phone, cutOff())).toMatchObject({ ok: false });
+      await syncAll(phone, tablet, phone);
+      await expectAll({ place: 5, size: 26 }, phone, tablet);
+    });
+
+    it("gives way to one that was chosen here since", async () => {
+      await restoreOn(phone, []);
+      await choose(tablet, 26);
+      await syncAll(tablet);
+      await choose(phone, 30);
+      await syncAll(phone, tablet, phone);
+      await expectAll({ place: 0, size: 30 }, phone, tablet);
+    });
+  });
+
+  it("does not make a restore fail if the sizes here cannot be read", async () => {
+    const { tables } = await attemptBackup(tablet);
+    const read = phone.getAllAsync;
+    vi.spyOn(phone, "getAllAsync").mockImplementation(async (sql, params) => {
+      if (/^SELECT id, font_size AS size FROM books$/.test(sql)) throw new Error("malformed");
+      return read.call(phone, sql, params) as never;
+    });
+    const result = await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    expect(result.failed).toEqual([]);
+    await syncAll(phone, tablet);
+  });
+
+  it("that a backup brings is kept, also if another backup follows before the next sync", async () => {
+    await choose(tablet, 26);
+    const { tables } = await attemptBackup(tablet);
+    await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    await importBackup(phone, JSON.stringify({ version: 1, tables: { ...tables, books: [] } }));
+    tablet = await addDevice();
+    await addNote(tablet);
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
   it("does not date an old place as the newest in a backup that is made during a sync", async () => {
     await choose(tablet, 26);
     let wasDuring = false;
@@ -702,6 +772,43 @@ describe("a letter size", () => {
       await expectAll({ place: 0, size: 31 }, phone, tablet);
     });
 
+    it("as another window has gone to another one and back meanwhile", async () => {
+      await choose(phone, 30);
+      await syncAll(phone);
+      server = createSyncServer();
+      await choose(tablet, 53);
+      await syncAll(tablet);
+      server = createSyncServer();
+      expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await choose(tablet, 54);
+        await choose(tablet, 53);
+        await syncAll(tablet);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place: 0, size: 53 }, phone, tablet);
+    });
+
+    it("nor if a page was read there, and this one was unsure", async () => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await readTo(tablet, 5);
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone);
+      await expectAll({ place: 5, size: 30 }, phone, tablet);
+    });
+
     it("nor if a page was read there, and this one waited for the size to go with it", async () => {
       await choose(phone, 30);
       await syncAll(phone);
@@ -739,6 +846,41 @@ describe("a letter size", () => {
     server = createSyncServer();
     await syncAll(phone, tablet, phone);
     await expectAll({ place: 0, size: 30 }, phone, tablet);
+  });
+
+  it("is the same everywhere if two devices fill a lost cloud, and the upload of one broke off", async () => {
+    await choose(phone, 30);
+    await syncAll(phone);
+    server = createSyncServer();
+    await choose(tablet, 53);
+    await syncAll(tablet);
+    // Both sizes have the same date now, and neither device has heard of the other's.
+    server = createSyncServer();
+    expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    await syncAll(phone, tablet, phone);
+    await expectAll({ place: 0, size: 30 }, phone, tablet);
+    expect(await syncOnceSettled(phone, tablet)).toEqual({ books: 0, versions: 0 });
+  });
+
+  it("chosen elsewhere stays if this device had read on, and its upload to a new cloud broke off", async () => {
+    await readTo(phone, 5);
+    await syncAll(phone);
+    await choose(tablet, 40);
+    server = createSyncServer();
+    expect(await syncOn(phone, cutOff())).toMatchObject({ ok: false });
+    await syncAll(tablet, phone, tablet);
+    await expectAll({ place: 5, size: 40 }, phone, tablet);
+  });
+
+  it("of a backup stays after an upload to a cloud that was empty", async () => {
+    server = createSyncServer();
+    await syncAll(phone);
+    await choose(tablet, 40);
+    pass();
+    const { tables } = await attemptBackup(tablet);
+    await importBackup(phone, JSON.stringify({ version: 1, tables }));
+    await syncAll(phone, tablet);
+    await expectAll({ place: 0, size: 40 }, phone, tablet);
   });
 
   it("survives a cloud that lost its notes too", async () => {

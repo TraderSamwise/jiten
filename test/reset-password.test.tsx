@@ -51,6 +51,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
+import { forgetNothingElsewhere, isNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { startClerk, type Refusal } from "./clerk-server";
 
 const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
@@ -69,6 +70,7 @@ const refuse = (status: number, code: string, long_message?: string, field?: str
 };
 
 beforeEach(async () => {
+  await forgetNothingElsewhere("ann");
   Object.assign(script, {
     sign_ins: () => ({
       status: "needs_first_factor",
@@ -316,7 +318,9 @@ it("says so for a sign-up too", async () => {
   clerk.server.isOnline = true;
   script.sign_ups = () => ({ status: "missing_requirements" });
   script.prepare_verification = () => ({});
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
   click("Sign Up");
   await sees(/We sent a verification code to/);
   clerk.server.isOnline = false;
@@ -501,11 +505,16 @@ it("takes an address and a code with a space behind it, as a phone's keyboard le
     ["POST /client/sign_ins", { identifier: "ann@example.test" }],
     ["POST /client/sign_ups", { email_address: "ann@example.test" }],
   ]);
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
+  expect(await isNothingElsewhere("ann")).toBe(false);
   type("Verification code", "123456 ");
   click("Verify Email");
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
+  // Nothing of a new account can be elsewhere, which a sync without a connection has to know.
+  expect(await isNothingElsewhere("ann")).toBe(true);
 });
 
 it("has one way back from the mailed code, to the password", async () => {

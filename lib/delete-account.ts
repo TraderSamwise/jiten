@@ -94,7 +94,7 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
   return {
     async check() {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
-      // The server refuses then, but only once the cloud is empty.
+      // The server refuses then, but only after the cloud was cleared.
       const token = await requireSession(
         clerk,
         userId,
@@ -111,7 +111,7 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
       await requireSession(
         clerk,
         userId,
-        "You are no longer signed in to this account, so it was not deleted now. Your data is no longer in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded again. If that is not possible, the account is gone.",
+        "You are no longer signed in to this account, so it was not deleted now. Your data may no longer be in the cloud, but it is still on this device.\n\nPlease sign in again, and it is uploaded if it is missing there. If that is not possible, the account is gone.",
       );
       let hasFailed = false;
       try {
@@ -132,7 +132,7 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
         return;
       }
       throw new UnclearAccountError(
-        "There was no clear answer, so your account may or may not have been deleted. Your data is no longer in the cloud, but it is still on this device.\n\nPlease try again in a few minutes. If you are signed out by then, try to sign in: if that is not possible, the account is gone. If you keep the account, your data is uploaded again.",
+        "There was no clear answer, so your account may or may not have been deleted. Your data may no longer be in the cloud, but it is still on this device.\n\nPlease try again in a few minutes. If you are signed out by then, try to sign in: if that is not possible, the account is gone. If you keep the account, your data is uploaded if it is missing there.",
       );
     },
   };
