@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
       /** In milliseconds. */
       loadsFor?: number;
       /** What does, if it does not load at once: its text, a script at its end, or a picture. */
-      hangs?: "text" | "script" | "picture";
+      hangs?: "text" | "script" | "picture" | "text written anew";
       sends?: string[];
       /** Right after it was read. */
       breaks?: boolean;
@@ -142,8 +142,8 @@ vi.mock("react-native-webview", () => ({
       };
       const { hangs = "picture" } = page;
       let state: DocumentReadyState =
-        loadsFor === 0 ? "complete" : hangs === "text" ? "loading" : "interactive";
-      let isParsed = loadsFor === 0 || hangs === "picture";
+        loadsFor === 0 ? "complete" : hangs.startsWith("text") ? "loading" : "interactive";
+      let isParsed = loadsFor === 0 || hangs === "picture" || hangs === "text written anew";
       Object.defineProperty(dom.window.performance, "timing", {
         value: {
           get domContentLoadedEventStart() {
@@ -596,14 +596,17 @@ describe("sharing an article", () => {
       expect(await books()).toHaveLength(1);
     });
 
-    it("knows a page again that its link led on to", async () => {
+    const end = "https://www.example.com/a/neko";
+    it.each([
+      ["from Safari", { preprocessingResults: { ...PAGE, url: end } }],
+      ["by the same link", { url: AT }],
+    ])("knows a page again that its link led on to, shared %s", async (_, again) => {
       const { db } = h;
       h.db = null;
-      const end = "https://www.example.com/a/neko";
       h.pages[AT] = { url: end, html: ARTICLE };
       const { rerender } = open({ url: AT });
       await waitFor(() => expect([...h.shared!.values()][0]).toContain(end));
-      render(<ShareExtension {...({ preprocessingResults: { ...PAGE, url: end } } as any)} />);
+      render(<ShareExtension {...(again as any)} />);
       h.params = arrive(h.openHostApp.mock.lastCall![0]);
       rerender(<ImportArticleScreen />);
       await act(async () => {});
@@ -653,7 +656,7 @@ describe("sharing an article", () => {
         act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
       async function openHanging(
         html: string,
-        hangs: "text" | "script" | "picture",
+        hangs: "text" | "script" | "picture" | "text written anew",
         loadsFor = 1_000_000,
       ) {
         h.pages[AT] = { html, laterHtml: ARTICLE, loadsFor, hangs };
@@ -689,7 +692,7 @@ describe("sharing an article", () => {
         await isStored();
       });
 
-      it.each(["text", "script"] as const)(
+      it.each(["text", "script", "text written anew"] as const)(
         "never takes what is there for the whole while a %s is still coming",
         async (hangs) => {
           await openHanging(body(`<p>似た記事。${LONG.repeat(4)}</p>`), hangs);

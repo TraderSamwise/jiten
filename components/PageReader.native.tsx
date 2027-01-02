@@ -39,7 +39,10 @@ if (!window["${mark}"]) {
     const isWhole = document.readyState === "complete";
     // Never while the text itself is still coming, or a script of the page that may write it: half
     // of it, or what stands there meanwhile, would pass for all. This event waits for both.
-    const isParsed = performance.timing.domContentLoadedEventStart > 0 && patience >= 0;
+    const isParsed =
+      patience >= 0 &&
+      performance.timing.domContentLoadedEventStart > 0 &&
+      document.readyState !== "loading"; // Again, if the page writes itself anew.
     if (!document.body || !(isWhole || isParsed)) return setTimeout(look, 200);
     ExtensionPreprocessingJS.run({
       completionFunction(found) {

@@ -77,8 +77,8 @@ const LATE_MS = 10_000;
 /** What the share button brought and is not stored yet, for the article that takes its place. */
 interface Waiting {
   name: string;
-  /** The address of its page, or else its text: it can be shared once more. */
-  what: string;
+  /** The addresses of its page, or else its text: it can be shared once more. */
+  what: string[];
 }
 
 interface ImportArticleProps {
@@ -115,7 +115,7 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
     const tellLost = (what?: string) => {
       const lost = waiting.current;
       waiting.current = null;
-      if (lost && lost.what !== what)
+      if (lost && !lost.what.includes(what ?? ""))
         alert("Not saved", `${lost.name} was not saved yet. Please share it again.`);
     };
     readArticle(params)
@@ -126,7 +126,7 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
           const what = address ?? addressOf(article?.url) ?? article?.content;
           tellLost(what);
           const name = address ? plainSiteOf(address) : `"${article?.title || "Your article"}"`;
-          if (params.file && name && what) waiting.current = { name, what };
+          if (params.file && name && what) waiting.current = { name, what: [what] };
           if (address) setAddress(address);
           else setArrived(found);
         },
@@ -141,7 +141,8 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
   async function takePage(article: SharedArticle) {
     if (!article.content?.trim()) return setArrived({ reason: "unread" });
     // A link can lead on to another address, which Safari then gives for the same page.
-    if (waiting.current) waiting.current.what = addressOf(article.url) ?? waiting.current.what;
+    const end = addressOf(article.url);
+    if (end) waiting.current?.what.push(end);
     try {
       const { keepArticle } = await import("@/lib/share-extension/article-file");
       keepArticle(params.file, article);
