@@ -3,10 +3,10 @@
  * place. The devices still have everything, and bring it back.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type Database from "better-sqlite3";
+import Database from "better-sqlite3";
 import type { Client } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
-import { createTestDb, withStatements } from "@/test/test-db";
+import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { oldSync } from "@/test/old-app";
 import { requireKnownCloud } from "./lost-cloud";
 import { noteSessionsAdded } from "./cleared-history";
@@ -18,6 +18,7 @@ vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/sentry", () => ({ captureException: () => {} }));
 
 interface Device {
+  raw: Database.Database;
   db: ReturnType<typeof createTestDb>;
   sync: (
     turso?: Client,
@@ -30,15 +31,16 @@ const opened: { close: () => void }[] = [];
 const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
 const now = () => new Date().toISOString();
 
-async function addDevice(): Promise<Device> {
+async function addDevice(copyOf?: Device): Promise<Device> {
   // What the engine keeps in memory is of one device.
   vi.resetModules();
   const { sync } = await import("./sync-engine");
-  const db = createTestDb();
+  const raw = copyOf ? new Database(copyOf.raw.serialize()) : createMigratedDb();
+  const db = createTestDb(raw);
   opened.push(db);
-  await setDataOwner(db, "me");
+  if (!copyOf) await setDataOwner(db, "me");
   return {
-    db,
+    ...{ raw, db },
     sync: async (turso = connect(server), background = false) => {
       pass(1000);
       const result = await sync(db, turso, { userId: "me", background });
@@ -563,6 +565,62 @@ describe("an older copy in place of the account's database", () => {
       await expectInStep(a, b);
       expect(inCloud().sessions).toEqual([{ id: "later" }, { id: "s" }]);
       expect(await notes(b)).toContain("火");
+    }
+  });
+
+  it.each([0, 1])(
+    "is noticed by a phone that was set up from the other's backup; further uploads: %i",
+    async (more) => {
+      const a = await addDevice();
+      await fill(a);
+      await a.sync();
+      await a.sync();
+      // So both count in the same mark.
+      const b = await addDevice(a);
+      const c = await addDevice();
+      await expectInStep(a, b, c);
+      const copy = server.serialize();
+      await study(b, "later");
+      await saveNote(b, "火");
+      await b.sync();
+      const version = Number(meta("push_version"));
+      newServer(copy);
+      // The first had not heard of that, and brings count and version back to where they were.
+      for (let n = Number(meta("push_version")); n < version + more; n++) {
+        await saveNote(a, `a${n}`);
+        await a.sync();
+      }
+      await saveNote(b, "木");
+      await b.sync();
+      for (const { sync } of [c, a, b, c]) await sync();
+      for (const device of [a, b, c]) {
+        expect(await notes(device)).toEqual(expect.arrayContaining(["木", "水", "火"]));
+        expect((await contents(device)).sessions).toEqual([{ id: "later" }, { id: "s" }]);
+      }
+    },
+  );
+
+  it("is noticed by such a phone also if it had put off the news of others", async () => {
+    const a = await addDevice();
+    await fill(a);
+    for (let n = 0; n < 2; n++) await a.sync();
+    const [b, c] = [await addDevice(a), await addDevice()];
+    await expectInStep(a, b, c);
+    await saveNote(c, "一");
+    await c.sync();
+    const copy = server.serialize();
+    await study(b, "later");
+    await saveNote(b, "火");
+    // In the background it sends, and looks for news only ten minutes after the last time.
+    expect(await b.sync(connect(server), true)).toMatchObject({ ok: true, pushed: 2 });
+    expect(await notes(b)).not.toContain("一");
+    newServer(copy);
+    await saveNote(a, "木");
+    await a.sync();
+    for (const { sync } of [b, c, a, b, c]) await sync();
+    for (const device of [a, b, c]) {
+      expect(await notes(device)).toEqual(expect.arrayContaining(["一", "木", "水", "火"]));
+      expect((await contents(device)).sessions).toEqual([{ id: "later" }, { id: "s" }]);
     }
   });
 
