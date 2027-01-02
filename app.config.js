@@ -23,6 +23,9 @@ const UNLINKED_DATA = [
   "OtherDiagnosticData", // Error reports, on phones from build 27 on.
 ];
 
+/** What people see: on the home screen, in the share sheet and in iOS's questions. `name` is the Xcode project's. */
+const DISPLAY_NAME = "Jiten";
+
 /** A list that somebody exported, in a file that ends in .jiten. */
 const LIST_TYPE = "tokyo.jiten.list";
 const LIST_MIME = "application/vnd.jiten.list+json";
@@ -49,6 +52,7 @@ module.exports = {
       bundleIdentifier: "tokyo.jiten.mobile",
       buildNumber: String(APP_VERSION.buildNumber),
       infoPlist: {
+        CFBundleDisplayName: DISPLAY_NAME,
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
@@ -153,10 +157,8 @@ module.exports = {
       [
         "@jamsch/expo-speech-recognition",
         {
-          microphonePermission:
-            "Allow $(PRODUCT_NAME) to use the microphone for voice-controlled flashcards.",
-          speechRecognitionPermission:
-            "Allow $(PRODUCT_NAME) to use speech recognition for voice-controlled flashcards.",
+          microphonePermission: `Allow ${DISPLAY_NAME} to use the microphone for voice-controlled flashcards.`,
+          speechRecognitionPermission: `Allow ${DISPLAY_NAME} to use speech recognition for voice-controlled flashcards.`,
         },
       ],
       [
@@ -173,6 +175,7 @@ module.exports = {
           ],
         },
       ],
+      ["./plugins/with-share-extension-name", DISPLAY_NAME],
     ],
     experiments: {
       typedRoutes: true,
