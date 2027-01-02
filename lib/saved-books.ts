@@ -326,8 +326,8 @@ export async function addImported(
 }
 
 /**
- * Delete a book. Its text goes at once if no other device can know the book, which was only
- * previewed or is on a device that never synced. Otherwise a later sync drops it.
+ * Marks it as deleted, for the other devices to hear. Its text goes at once if this device does not
+ * tell the cloud of it, and else later, see "The text of a deleted book" in docs/ARCHITECTURE.md.
  */
 export async function deleteBook(db: WrappedUserDb, bookId: string) {
   const now = new Date().toISOString();
