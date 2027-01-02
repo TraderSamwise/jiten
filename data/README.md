@@ -423,7 +423,7 @@ split and contributes nothing. Three consequences, all load-bearing:
 
 ```bash
 yarn build:name-freq           # add --refresh to ignore the .cache copies
-yarn build:extended            # folds it into names.name_freq
+yarn build:names               # folds it into names.name_freq
 ```
 
 The first needs `assets/dictionary-extended.db` present, because it validates

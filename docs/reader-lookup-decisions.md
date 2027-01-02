@@ -3551,6 +3551,8 @@ kana behind other nouns, 154,292 endings, were set behind 22 of the words, and t
 **Accepted:** some phrases can be either, and have the verb now. 手洗って、, 爪切ってない？ and 先行って。 can name the noun, 朝食ってない can ask for the breakfast and 先行って来た？ for the letter, 手洗っていいですか can ask whether it is good, 頭痛そう and 体重すぎる are
 taken for 痛そう and 重すぎる, 前進め is the command, 先行ってます is 行っています, and 三年生まれに見る is 三年|生まれ.
 
+**Rare, right before and wrong now:** って before a word that begins with て, 昼食っててきとうに, and a few words right behind the noun, 体重いとも簡単に and 外見てっきり. Of 12 such words none stands so in the texts.
+
 **Still so:** 外出ない and 外見ない have the noun, as the noun with ない is said too, and so have 外出すぎる, 外出なさい and 外出そう. 先行って、待ってて and 先行ってない have 先行, as behind nouns written so alone 、 and ない mostly follow the noun. 上着て, 水着て, 下見て, 国立って, 次回して and 右折れて are joined, as is any word that is not named.
 
 ### A particle does not begin a word that the next character knows better
@@ -4424,7 +4426,27 @@ With names off no page changes: 480,532 parts of the texts up to 8 characters ha
 
 - **Nobody was seen with 47,617 spellings of several readings.** The readings of their kanji in the names that people were seen with can rank them, 斗 と and 菜 な. Of 6,342 given names taken out of the counts the first entry is right for 2,776 and the best by kanji for 4,707,
   if it has to be four times as likely. It would change 6,651 of 19,237 given names, 歳三 さいぞう to としぞう, so it belongs in the data. Not for places: of 42 that the ruby of the books can judge 22 were better and 20 worse.
-- **290 entries have two spellings in one field**, "高木, 髙木", and no page finds them. So 高木 is たかき, with 25 people, and たかぎ with 278 is lost, as are 辻本 つじもと and 松崎 まつざき.
+- **290 entries have two spellings in one field.** See the next section.
+
+### One row for each spelling and reading of a name
+
+JMnedict has entries with several spellings and readings, and the extended data kept each as one row, `高木, 髙木` and `ヴェネツィア, ベネチア` (JTN-362). No page and no tap looks for such a text. So 高木さん was たかき, with 25
+people, as たかぎ with 278 was not found, and チャールズ, エリザベス and ジェームズ answered チャー, リザベス and ジェー. Where the spelling stood alone, all readings were over it: 白居易 はくきょい, はっきょい.
+
+`yarn build:names` writes a row for each pair (`scripts/lib/name-rows.ts`), 744,909 for 743,184 entries, and 28 counts of 863 people have a row of their own again. 1,308 rows were joined, 288 in the spelling and 1,032 in the
+reading, 12 of them in both. A reading that is for one of the spellings only stays with that.
+
+- **The first row has the id of the entry**, and each further one 10,000,000 more (`lib/name-forms.ts`). Only the address of a name's page has the id, so links stay good. Table and columns are as before, and the search for names, the
+  pages and the taps of builds 27 and 28 were run on the new file: they read it, and find more than in the old one.
+- **The search in English finds the first row alone**, or "Genghis Khan" would be ten lines. The page of a name shows its other forms.
+
+Measured with names on, the same code with the old file and the new. On the pages of Tatoeba and the books 263 places change, and each was read: 鴎外, 柳田国男 and 大佛次郎 are whole now, and others lose a second
+reading or get the one that more people have. Of 5,400 taps in such names, drawn from 58,385, 201 change, 3 of them for the worse, and of 4,227 random taps one. The file has 117.1 MB for 117.3, and search, page and tap take as long as before.
+
+**Accepted:**
+
+- **坂田三吉, 阪田三吉 and 内田百間 by tap.** The page has the whole name now, but a tap has one kanji, where it had the surname. So it is with 渋沢栄一 and 三船敏郎, which were in the data before: see JTN-251.
+- **A place outside of Japan has its first reading only**, 定州 チョンジュ, a town in Korea, also in a book about China. 釋き, a verb, is a name as before, しゃく for えき.
 
 ### A name gives way where its letters are other words
 

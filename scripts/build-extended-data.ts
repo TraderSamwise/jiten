@@ -16,7 +16,7 @@ import * as path from "path";
 import Database from "better-sqlite3";
 import WordNet from "node-wordnet";
 import wordnetDb from "wordnet-db";
-import { downloadFile, CACHE_DIR, ASSETS_DIR } from "./lib/download";
+import { CACHE_DIR, ASSETS_DIR } from "./lib/download";
 import {
   COUNTER_CSV_PATH,
   insertCounterReadings,
@@ -24,7 +24,7 @@ import {
   readCounterMeanings,
 } from "./lib/counter-readings";
 import { nextExtendedVersion, setExtendedVersion } from "./lib/extended-version";
-import { loadNameFrequencies } from "./lib/name-frequency";
+import { buildNameSearch, insertNameRows, readNameRows } from "./lib/name-rows";
 
 const DICT_DB_PATH = path.join(ASSETS_DIR, "dictionary.db");
 const EXT_DB_PATH = path.join(ASSETS_DIR, "dictionary-extended.db");
@@ -82,11 +82,7 @@ function buildIndexes(db: InstanceType<typeof Database>) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_ext_counter_kanji ON counter_readings(counter_kanji)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_ext_counter_id ON counter_readings(counter_id)");
 
-  // FTS5 index for translation search
-  db.exec(
-    "CREATE VIRTUAL TABLE IF NOT EXISTS names_fts USING fts5(translation, content=names, content_rowid=id)",
-  );
-  db.exec("INSERT INTO names_fts(names_fts) VALUES('rebuild')");
+  buildNameSearch(db);
   console.log("  FTS5 index built");
 }
 
@@ -198,134 +194,6 @@ async function insertSynonyms(db: InstanceType<typeof Database>): Promise<number
   return pairs.length;
 }
 
-// ─── Names (JMnedict) ───
-
-interface JMnedictEntry {
-  id: string;
-  kanji: { text: string; tags: string[] }[];
-  kana: { text: string; tags: string[]; appliesToKanji: string[] }[];
-  translation: {
-    type: string[];
-    related: string[][];
-    translation: { lang: string; text: string }[];
-  }[];
-}
-
-interface JMnedictData {
-  version: string;
-  dictDate: string;
-  words: JMnedictEntry[];
-}
-
-async function getJmnedictUrl(): Promise<string> {
-  console.log("  Resolving latest jmdict-simplified release...");
-  const res = await fetch(
-    "https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest",
-    { headers: { Accept: "application/vnd.github.v3+json" } },
-  );
-  if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
-  const release = (await res.json()) as {
-    assets: { name: string; browser_download_url: string }[];
-  };
-  const asset = release.assets.find(
-    (a) => a.name.startsWith("jmnedict-all-") && a.name.endsWith(".json.tgz"),
-  );
-  if (!asset) throw new Error("Could not find jmnedict-all tgz in latest release");
-  console.log(`  Found: ${asset.name}`);
-  return asset.browser_download_url;
-}
-
-async function insertNames(db: InstanceType<typeof Database>): Promise<number> {
-  console.log("\n=== Building names ===\n");
-
-  // Download JMnedict
-  const tgzPath = path.join(CACHE_DIR, "jmnedict-all.json.tgz");
-  if (!fs.existsSync(tgzPath)) {
-    const url = await getJmnedictUrl();
-    await downloadFile(url, tgzPath);
-  } else {
-    console.log(`  Using cached: ${path.basename(tgzPath)}`);
-  }
-
-  // Extract
-  console.log("  Extracting...");
-  const { execSync } = await import("child_process");
-  const extractDir = path.join(CACHE_DIR, "jmnedict");
-  fs.mkdirSync(extractDir, { recursive: true });
-  execSync(`tar -xzf "${tgzPath}" -C "${extractDir}"`, { stdio: "inherit" });
-  const files = fs
-    .readdirSync(extractDir)
-    .filter((f) => f.endsWith(".json") && f.startsWith("jmnedict"));
-  if (files.length === 0) throw new Error("No jmnedict JSON found after extraction");
-  const jsonPath = path.join(extractDir, files[0]);
-
-  // Parse
-  console.log("  Parsing JMnedict JSON...");
-  const data: JMnedictData = JSON.parse(fs.readFileSync(jsonPath, "utf-8"));
-  console.log(`  ${data.words.length} name entries loaded`);
-
-  // Bulk insert into DB
-  console.log("  Inserting into DB...");
-  const nameFreq = loadNameFrequencies();
-  console.log(`  ${nameFreq.size} name reading counts loaded`);
-
-  const insert = db.prepare(
-    "INSERT OR REPLACE INTO names (id, kanji, kana, name_type, translation, category, name_freq) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  );
-
-  const insertMany = db.transaction((entries: JMnedictEntry[]) => {
-    for (const entry of entries) {
-      const id = parseInt(entry.id, 10);
-      const kanji = entry.kanji.map((k) => k.text);
-      const kana = entry.kana.map((k) => k.text);
-
-      const types = new Set<string>();
-      const translations: string[] = [];
-      for (const tr of entry.translation) {
-        for (const t of tr.type) types.add(t);
-        for (const tl of tr.translation) {
-          if (tl.lang === "eng") translations.push(tl.text);
-        }
-      }
-
-      const nameType = types.size > 0 ? [...types].join(",") : null;
-      let category = "other";
-      if (nameType && /\b(surname|fem|masc|given|person)\b/.test(nameType)) {
-        category = "person";
-      } else if (nameType && /\b(place|station)\b/.test(nameType)) {
-        category = "place";
-      }
-
-      // Matched per spelling before the list is joined, so the 288 entries
-      // with several spellings are not left uncounted. Entries listing several
-      // readings get nothing: the count says how often a spelling takes ONE
-      // reading, and such a row does not stand for one.
-      let freq: number | null = null;
-      if (category === "person" && kana.length === 1) {
-        for (const k of kanji) {
-          const count = nameFreq.get(`${k}\t${kana[0]}`);
-          if (count !== undefined && (freq === null || count > freq)) freq = count;
-        }
-      }
-
-      insert.run(
-        id,
-        kanji.length > 0 ? kanji.join(", ") : null,
-        kana.join(", "),
-        nameType,
-        translations.length > 0 ? translations.join("; ") : null,
-        category,
-        freq,
-      );
-    }
-  });
-
-  insertMany(data.words);
-  console.log(`  ${data.words.length} name entries inserted`);
-
-  return data.words.length;
-}
-
 // ─── Main ───
 
 async function main() {
@@ -348,7 +216,9 @@ async function main() {
   createSchema(db);
 
   const synonymCount = await insertSynonyms(db);
-  const nameCount = await insertNames(db);
+  console.log("\n=== Building names ===\n");
+  const names = await readNameRows();
+  insertNameRows(db, names);
   insertCounterReadings(db, counters);
 
   setExtendedVersion(db, version);
@@ -366,7 +236,7 @@ async function main() {
   const dbSize = fs.statSync(EXT_DB_PATH).size;
   console.log(`\n  Written: ${EXT_DB_PATH} (${(dbSize / 1024 / 1024).toFixed(1)} MB)`);
   console.log(
-    `  ${synonymCount} synonyms, ${nameCount} names, ${counters.length} counter readings`,
+    `  ${synonymCount} synonyms, ${names.length} names, ${counters.length} counter readings`,
   );
 
   // Update manifest
