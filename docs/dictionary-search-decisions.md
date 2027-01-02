@@ -111,8 +111,13 @@ Words, kanji and names had a second search for the website, from when its SQLite
 meanings with `LIKE` and `GLOB`. Nothing runs it any more, so it is gone, and the tests that ran both ways run once.
 5,339 searches gave the same words, lists, kanji and names before and after, with dictionaries 33 and 27.
 
-- **Given up: a search where SQLite has no full-text search.** It now fails there, as everything else would that the
-  dictionaries have tables for. The build of the extended dictionary stops too, and no longer leaves the table out.
+- **Given up: a search where SQLite has no full-text search.** It now fails there. The build of the extended dictionary
+  stops too, and no longer leaves the table out.
+- **Every dictionary has the tables since 2026-02-11.** The words' table was there from the first, the kanji's came that
+  day with the kanji index itself, and the names' on 2026-03-01 with the first file of names that is downloaded whole.
+  The small dictionary has had the first two since there is one (version 21). One from before that day has no kanji at
+  all: words are found in it, a search for kanji fails as it did before, and the page of the dictionary says that it
+  needs an update.
 - **Three sections below are about that second search alone** and stay for what they measured: "Synonyms are asked for
   the common words first", "In a phrase the word with the fewest texts is looked for first", and the times of "An outdated
   search stops".
@@ -181,10 +186,11 @@ entry for entry, before and after the first version, and 319 and 318 of such que
 
 ## In a phrase the word with the fewest texts is looked for first (2027-01-02)
 
-This too was the search without full-text search. Each word of a phrase was looked for in all 249,000 meanings, with its synonyms, and then the
-entries were kept that have them all. Now only the word with the fewest texts is looked for in all meanings. The entries
-it finds are then asked, one by one, whether they have the other words too. What is found is the same: 238 searches of two
-words or more gave the same results, entry for entry, with dictionary 33, and as many with dictionary 23.
+This too was the search without full-text search. Each word of a phrase was looked for in all 249,000
+meanings, with its synonyms, and then the entries were kept that have them all. Since this change only the word with the
+fewest texts was looked for in all meanings, and the entries it found were asked, one by one, whether they have the other
+words too. What was found stayed the same: 238 searches of two words or more gave the same results, entry for entry,
+with dictionary 33, and as many with dictionary 23.
 
 In Chromium with the website's SQLite, the statements that changed, with dictionary 33 (processor time, the fastest of two or
 three runs; the texts are those of the synonym statement, for all words of the phrase):
@@ -298,15 +304,14 @@ was the same code: 11,814 queries in kana and kanji gave exactly the same lists 
 0.1, except for conjugated romaji (71.2 instead of 73.0).
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
-87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search; without
-it, 140 to 470 ms, there is no difference beyond the noise of 2%. How long an English search takes is
-[below](#time).
+87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search. How long an
+English search takes is [below](#time).
 
 ### Search inside a list
 
 The JLPT lists are split by the same level, so the limit of an English step would leave out the
 low ones as a block: "of" found 6 words of N1 instead of 690. Where a limit cuts something off,
-`matchByFrequency()` therefore asks a second time for the words of the list alone. Now all of
+`matchGlosses()` is therefore asked a second time for the words of the list alone. Now all of
 them are found, 1,600 for "of". For the broadest queries in a list of 10,575 words that takes up
 to twice as long as before (0.15 to 0.3 s on a desktop for "a"). The glosses are read with one
 query for each word, up to 12,800 instead of 5,000, which may cost more on a phone.
@@ -1139,9 +1144,8 @@ the change. Before, it was 82.6% for the names in English, and within 1.3 points
 
 Where several names fit a query, the commonest counts as right for people, and for places the one that is meant.
 The lists for all queries in kana and kanji are exactly the same as before. No list lost a name that it still has
-room for. The time is the same for most queries, in Node 0.2 ms with
-full-text search, and 60 ms without where the names in kana do not fill the list. One or two letters that are no
-kana take longer, as so many names have them: "s" 94 to 115 ms with full-text search, and 93 to 161 ms without.
+room for. The time is the same for most queries, in Node 0.2 ms. One or two letters that are no
+kana take longer, as so many names have them: "s" 94 to 115 ms.
 
 ### Accepted losses
 

@@ -818,7 +818,7 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
 - **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
-- **Meaning:** finds every word of the list too. The English search looks at the 1,000 to 2,000 most common matches of the dictionary, and where that limit cuts some off, `matchByFrequency()` asks a second time in the same way.
+- **Meaning:** finds every word of the list too. The English search looks at the 1,000 to 2,000 most common matches of the dictionary, and where that limit cuts some off, `matchGlosses()` is asked a second time in the same way.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 

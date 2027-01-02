@@ -27,11 +27,11 @@ export interface ClientDictMigration {
    * grow the image was not. Growth reaches `memdbEnlarge`, and in the
    * wa-sqlite that the website had until 2027 that either trapped the whole
    * wasm instance with "memory access out of bounds" or — if the buffer was
-   * given headroom — silently returned a malformed image. Measured then against the published v23 dict:
-   * `ALTER TABLE ADD COLUMN` committed with `integrity_check` still ok, while
-   * `CREATE INDEX` and a 2 MB insert both trapped. With SQLite's own package, which
-   * it has now, all three worked on the v33 dict in Node. No browser was tried,
-   * so the rule stays.
+   * given headroom — silently returned a malformed image. Measured then against
+   * the published v23 dict: `ALTER TABLE ADD COLUMN` committed with
+   * `integrity_check` still ok, while `CREATE INDEX` and a 2 MB insert both
+   * trapped. With SQLite's own package, which it has now, all three worked on the
+   * v33 dict in Node. No browser was tried, so the rule stays.
    *
    * One such trap is not survivable. Every database in the app shares a single
    * SQLite worker and a single wasm instance, so trapping it here takes the

@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { afterEach, beforeEach, describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { normalizeAsOnIPhone } from "../test/normalize-on-iphone";
 import { getKanji, getSimilarKanji, searchKanjiAsync, getSimilarByMeaning } from "./kanji-search";
 
