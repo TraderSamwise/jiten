@@ -696,7 +696,11 @@ describe("sharing an article", () => {
         "never takes what is there for the whole while a %s is still coming",
         async (hangs) => {
           await openHanging(body(`<p>似た記事。${LONG.repeat(4)}</p>`), hangs);
-          await at(31_000);
+          await at(12_000);
+          // What was read is kept first, in its own time. The limit would come before that is seen.
+          await act(async () => void (await new Promise((resolve) => setImmediate(resolve))));
+          expect([...h.shared!.values()].join()).not.toContain("似た記事");
+          await at(19_000);
           vi.useRealTimers();
           await isRefused();
         },
