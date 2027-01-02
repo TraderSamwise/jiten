@@ -401,9 +401,11 @@ describe("seedDefaultListsIfNeeded", () => {
   });
 
   test.each([
-    ["in the order of the course if it was not begun", 0, ["c2", "c3"]],
-    ["at the end if it was", 1, ["c3", "c2"]],
-  ])("fills a lesson that Learn has put a kanji in, %s", async (_, place, kanji) => {
+    ["in the order of the course if it was not begun", 0, undefined, ["c2", "c3"]],
+    ["in that order too after Reset Progress", 0, null, ["c2", "c3"]],
+    ["at the end if it was", 1, undefined, ["c3", "c2"]],
+    ["at the end if its first word was failed", 0, "rtk-entry:2:c3", ["c3", "c2"]],
+  ])("fills a lesson that Learn has put a kanji in, %s", async (_, place, after, kanji) => {
     const id = makeDefaultListId("RTK Lesson 2");
     await db.runAsync(
       `INSERT INTO lists (id, name, is_default, study_position, created_at, updated_at)
@@ -415,6 +417,11 @@ describe("seedDefaultListsIfNeeded", () => {
        VALUES ('rtk-entry:2:c3', ?, 0, 'c3', 4, 'a')`,
       [id],
     );
+    if (after !== undefined)
+      await db.runAsync("INSERT INTO app_flags (key, value) VALUES (?, ?)", [
+        `study_place:${id}`,
+        JSON.stringify({ after }),
+      ]);
     await seedDefaultListsIfNeeded(db, dictDb, course(2));
     expect(
       await db.getAllAsync(

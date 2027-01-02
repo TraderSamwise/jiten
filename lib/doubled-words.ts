@@ -92,8 +92,9 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
   );
   const note: Note | null = row ? JSON.parse(row.value) : null;
   const isNoted = note?.at === updated_at && note.count === study_position;
+  // An earlier build noted no `upTo`, as the count went up to `after`.
   const upTo = note?.upTo === undefined ? note?.after : note.upTo;
-  const noted = isNoted && upTo ? wordsUpTo.get(upTo) : undefined;
+  const noted = isNoted && note.after ? (upTo ? wordsUpTo.get(upTo) : 0) : undefined;
   const count =
     noted ??
     countInWords(
@@ -107,17 +108,16 @@ async function dropDoublesOf(db: WrappedUserDb, { id, study_position, updated_at
 
   if (note) {
     const staying = (ids: string[]) => [...new Set(ids.map((id) => staysFor.get(id) ?? id))];
+    // Not the first copy of a word, which can lie far before it.
+    const last = (words = 0) => stay[words - 1] ?? null;
     const kept: Note = {
       ...note,
       owed: staying(note.owed),
-      failed: Object.fromEntries(
-        Object.entries(note.failed ?? {}).map(([id, since]) => [staysFor.get(id) ?? id, since]),
-      ),
-      ...(noted && {
+      failed: staying(note.failed ?? []),
+      ...(noted !== undefined && {
         count,
-        upTo: stay[count - 1],
-        // Not the first copy of that word, which can lie far before it.
-        after: stay[wordsUpTo.get(note.after!)! - 1] ?? note.after,
+        upTo: last(count),
+        after: last(wordsUpTo.get(note.after!)) ?? note.after,
       }),
     };
     await db.runAsync("UPDATE app_flags SET value = ? WHERE key = ?", [

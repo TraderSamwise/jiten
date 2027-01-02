@@ -202,7 +202,7 @@ describe.each(LISTS)("the place in %s", (list) => {
   });
 });
 
-it("a word that was failed is asked on the other device too, in its own order, and then no more", async () => {
+it("a word that was failed is asked on the other device too, in its own order", async () => {
   const a = await addDevice(OLD);
   const b = await addDevice(NEW);
   for (const device of [a, b]) await visitLists(device);
@@ -226,7 +226,31 @@ it("a word that was failed is asked on the other device too, in its own order, a
   expect(all).toContain(wordOf(failed));
   await b.sync();
   await a.sync();
-  for (const device of [a, b]) expect(await ask(device, N5, 1)).toEqual([]);
+  expect(await ask(b, N5, 1)).toEqual([]);
+  // That it was passed elsewhere nobody can tell for sure.
+  expect((await ask(a, N5, 1)).map(wordOf)).toEqual([wordOf(failed)]);
+});
+
+it("a word that was failed does not take the place back when all others were passed elsewhere", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  await study(a, N5, 25);
+  const [failed] = await ask(a, N5, 1);
+  await answerInPlace(getUserDrizzle(a.db), N5, failed.id, false);
+  for (const { id } of (await ask(a, N5, 4)).slice(1)) {
+    pass(1000);
+    await answerInPlace(getUserDrizzle(a.db), N5, id, true);
+  }
+  // Up to the failed one, from the other end.
+  expect(await study(b, N5, 34)).not.toContain(wordOf(failed));
+  for (const device of [a, b, a, b]) await device.sync();
+  const { place } = (await read(b.db, N5))!;
+  expect(place).toBeGreaterThanOrEqual(59);
+  expect((await ask(a, N5, 9)).map(wordOf)).toEqual([wordOf(failed)]);
+  await setNew(a, N5, 5);
+  for (const device of [a, b, a, b]) await device.sync();
+  for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place });
 });
 
 describe("a built-in list in the cloud", () => {
