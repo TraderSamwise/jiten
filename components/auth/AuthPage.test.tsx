@@ -46,9 +46,9 @@ it("counts where the sheet of iOS begins, or that much would stay under the keyb
   expect(h.outer).toMatchObject({ behavior: "padding", keyboardVerticalOffset: 30 });
 });
 
-it("stays clear of the bars of Android, which has no sheet", async () => {
+it("stays clear of the bars of Android, which has no sheet, and settles there once it was turned", async () => {
   await show("android");
-  expect(h.outer).toMatchObject({ behavior: "height", keyboardVerticalOffset: 0 });
+  expect(h.outer).toMatchObject({ behavior: "padding", keyboardVerticalOffset: 0 });
   expect(h.inner.contentContainerStyle.paddingVertical).toBeGreaterThan(48);
 });
 

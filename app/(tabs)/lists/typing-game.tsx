@@ -4,7 +4,6 @@ import {
   TextInput,
   ScrollView,
   KeyboardAvoidingView,
-  Platform,
   useWindowDimensions,
   type NativeSyntheticEvent,
   type TextInputKeyPressEventData,
@@ -1124,11 +1123,8 @@ function TypingGameScreen() {
       )}
 
       {phase === "playing" && (
-        <KeyboardAvoidingView
-          className="flex-1"
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={insets.top + HEADER_HEIGHT}
-        >
+        // Without an offset, as it is laid out from the top of the window. Not "height", see study.tsx.
+        <KeyboardAvoidingView className="flex-1" behavior="padding">
           {/* Progress */}
           <View className="flex-row items-center justify-between px-4 py-2">
             {correctCount + assistedCount + incorrectCount > 0 ? (

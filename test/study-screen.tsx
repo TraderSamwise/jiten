@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
   kanji: [] as string[],
   /** The words whose pages were opened in the tab of the session. */
   opened: [] as number[],
+  /** What the part above the keyboard was told of it. */
+  keyboardRoom: {} as Record<string, unknown>,
 }));
 
 vi.mock("react-native", async () => {
@@ -70,7 +72,10 @@ vi.mock("react-native", async () => {
       visible ? React.createElement("div", null, children) : null,
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
-    KeyboardAvoidingView: box,
+    KeyboardAvoidingView: (props: Props) => {
+      h.keyboardRoom = props;
+      return box(props);
+    },
     TextInput: ({ value, onChangeText, onKeyPress, onSubmitEditing, placeholder }: Props) =>
       React.createElement("input", {
         value,
@@ -583,6 +588,8 @@ export function tap(label: string | RegExp) {
 }
 
 /** The words that were looked up since the last call. */
+/** How a screen makes room for the keyboard. */
+export const keyboardRoom = () => h.keyboardRoom;
 export const wordsOpened = () => h.opened.splice(0);
 export const wordsPrepared = () => h.prepared.splice(0);
 

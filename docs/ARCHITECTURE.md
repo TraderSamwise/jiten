@@ -260,6 +260,11 @@ path. Two things it is not: `syncBookmarkHighlights` takes bare _surfaces_ and h
 every occurrence, so it cannot express a per-occurrence span; and there is no whole-book
 pass to hook, by design.
 
+**The marks for saved words** come from `analysePage()`, which looks up every stretch of the loaded
+text that could be a word. That takes a second or more on a phone, on the thread that also answers
+taps, so its loops await `givingWay()`, which lets those in between every 16 ms. One analysis runs at a
+time, and the next one keeps what it found: pages turned meanwhile would otherwise begin it anew.
+
 #### Key modules
 
 | File                                          | Purpose                                                                                                                      |
@@ -656,6 +661,8 @@ The website is at most 960 wide, the app on an iPad as wide as the window. From 
 - **800:** words, also in the popup of a book, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
 
 Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+
+**Room for the keyboard** is made by React Native's `KeyboardAvoidingView` with `behavior="padding"`, on Android too: "height" goes by the first layout, and never settles on Android once the window was turned to a higher one. It measures from the top of the screen it is in. So a page that begins at the top of the window, with a header of its own, needs no offset, and with one it would leave that much above the keyboard. Only the sign-in has one on iOS, where it is a sheet that begins lower.
 
 **In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. The back scrolls from its top where it is higher than the card, as with a long meaning or large text, and is in the middle of it otherwise. A meaning that was asked has as many lines there as fit, so that the answer stays in view below it (`linesOfMeaning()` in `lib/card-faces.ts`), unless the card has a story, as nobody knows how long that is. As the answer it is whole, and so is a keyword. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
 
@@ -1812,7 +1819,8 @@ is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retr
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the
 requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
-mail to support with the answer in it; the kanji stories have none yet.
+mail to support with the answer in it. A kanji story has it while it is in the editor as it came.
+Once it is saved it is the learner's own note, and nothing tells it from one they wrote.
 
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
