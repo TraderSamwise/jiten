@@ -53,6 +53,46 @@ of the times are too long. Before and after took turns, so they can be compared,
 the first row, where nothing has changed. The number of statements before does not depend on the computer. The
 one after does: the faster it is, the more of an old search has run when the next letter comes.
 
+## Synonyms are asked for the common words first (2027-01-01)
+
+Without full-text search one statement took most of the time of an English word: the one for its synonyms. For "dog" it
+looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Now it asks
+only for the common words, a tenth of all, and that decides what follows:
+
+- **200 common words or more:** that is the answer.
+- **50 to 199:** a second statement goes through the others in the order of their ids and stops when there are 200. Words
+  that are not common and have no level all have the frequency 0, so that is their order. The 15 that have a level count
+  as common here.
+- **Fewer than 50** (a quarter of the limit): the one statement as before, for all words. Often few others match
+  then, so the second statement would seldom stop early, and it is the slower way to look at everything.
+
+What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
+entry for entry, before and after the first version, and 319 and 318 of such queries with the way back to the one statement.
+
+- **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
+  home" took four times as long that way, and "half past" five times. Phrases keep the one statement.
+- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster for most words, those
+  with fewer than 50 common matches: 112 against 169 ms in the middle of 21 such words, in Node.
+- **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
+  website's SQLite, the fastest of 6 to 14 runs of the synonym statements took 100 to 200 ms more for most of these:
+  "gentleman" 409 to 549 ms, "toothbrush" 465 to 569, "naturalism" 510 to 701, "hypnosis" 295 to 507.
+- **Words with many get faster:** "get" 1,770 to 183 ms, "walk" 2,166 to 282, "dog" 2,407 to 801, "canteen" 479 to 158,
+  "umbrella" 531 to 339. The computer was busy for all of these, and medians differed by up to four times between runs.
+- **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
+  that have 13 texts or more. 200 words in all are there for 129 of them.
+- **In a JLPT or own list the limit is 2,000,** so a quarter of it is 500. The app's lists are searched without synonyms, so
+  only a phrase of five or more content words could come here.
+
+### Tried and rejected
+
+- **`instr()` for `LIKE`:** the same rows in about three quarters of the time, which is too little.
+- **All words in the order of their frequency, in one statement:** it has to sort all of them first, and that alone took
+  longer than the common words now take.
+- **Always the second statement, from more texts on:** no number of texts is safe. "humanism" with 7 and "magnetism" with 8
+  took three to five times as long in Chromium. How many common words match decides it, not how many texts there are.
+- **The senses in the order they are stored, so that no sorting is needed:** about one and a half times as long, and one
+  sense in each dictionary is out of order.
+
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
 **From version 32 of the dictionary they go by `entries.frequency`**, on the same scale: see
@@ -704,14 +744,15 @@ Typing the 2,169 beginnings of words with a level that have kanji and end in kan
 show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
 looking for a verb or adjective that goes on in kana it was 262 and 21.
 
-Names, with dictionary 33: of 7,508 sentences of Tatoeba that begin with a kanji 45 show a name, found nothing
-before, and begin with that name. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in 明日雪が降る. The person in full
+Names, with dictionary 33: of 7,638 sentences of Tatoeba that begin with a kanji 46 show a name and begin with it. 45 of
+them found nothing before, and 項羽 only 項. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in
+明日雪が降る. It can also cut a name short, as 田中稔 in 田中稔子さんは. The person in full
 replaces a letter in 2 of 67,911 that begin with two kanji or more, 三島由紀夫 and 項羽, both rightly. No query of the
 sweep in Japanese shows a name, and of 8,505 texts in kana only ファト・フード, シリアン・コントロール and フスト・フード do.
 Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five for
 跨がる such as 跨がた. Without the rule on what follows it was 402. With か, ら and ね among the endings 64 of 6,025
 beginnings and wrong endings of words with two kanji or more showed a name, and 24 without them. Not cutting a name
-in katakana takes 7 of 350 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
+in katakana takes 7 of 351 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
 ヒルトン in ヒルトンホテルに.
 
 ### Time
