@@ -57,7 +57,7 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
         <View className="flex-row items-start justify-between gap-3 mt-1">
           <View className="flex-1">
             {entry.common ? (
-              <View className="flex-row items-center gap-2">
+              <View className="flex-row flex-wrap items-center gap-2">
                 {kanjiText && (
                   <View className={commonTokenClass}>
                     <Text
@@ -77,7 +77,7 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
                       className={
                         isSingleEntryBookmarked
                           ? bookmarkedTokenClass
-                          : "flex-row items-center gap-1"
+                          : "flex-row flex-wrap items-center gap-1"
                       }
                       style={isSingleEntryBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
                     >
@@ -106,8 +106,8 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
               <View
                 className={
                   isSingleEntryBookmarked
-                    ? `flex-row items-center gap-2 ${BOOKMARK_HIGHLIGHT_CLASS}`
-                    : "flex-row items-center gap-2"
+                    ? `flex-row flex-wrap items-center gap-2 ${BOOKMARK_HIGHLIGHT_CLASS}`
+                    : "flex-row flex-wrap items-center gap-2"
                 }
                 style={isSingleEntryBookmarked ? BOOKMARK_HIGHLIGHT_STYLE : undefined}
               >
@@ -116,7 +116,7 @@ export const GlossGroupCard = React.memo(function GlossGroupCard({ group }: Glos
                 )}
                 {kana &&
                   (accents.length > 0 ? (
-                    <View className="flex-row items-center gap-1">
+                    <View className="flex-row flex-wrap items-center gap-1">
                       {accents.map((pa, i) => (
                         <PitchAccent key={i} accent={pa} />
                       ))}

@@ -223,6 +223,7 @@ export const BubbleView = React.memo(function BubbleView({
           <PitchAccent
             accent={pitchAccent}
             fontSize={16}
+            oneLine
             lineColor={bubble.matched ? "#ffffff" : bubble.collected ? "#fef9c3" : "#f4f4f5"}
             renderMora={(mora) => (
               <Text

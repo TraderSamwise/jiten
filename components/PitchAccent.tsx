@@ -15,6 +15,8 @@ interface PitchAccentProps {
   renderMora?: (mora: string, moraIndex: number) => React.ReactNode;
   /** Ignore global settings and always show lines + type. Used by the settings guide. */
   forceShow?: boolean;
+  /** For a place with the height of one line. Else a long reading goes on in the next. */
+  oneLine?: boolean;
 }
 
 const DEFAULT_FONT = 14;
@@ -37,6 +39,7 @@ export function PitchAccent({
   lineColor,
   renderMora,
   forceShow,
+  oneLine,
 }: PitchAccentProps) {
   const showLines = useAtomValue(showPitchAccentAtom);
   const showType = useAtomValue(showPitchAccentTypeAtom);
@@ -55,7 +58,13 @@ export function PitchAccent({
   const isOdaka = pitchNumber > 0 && lastHigh;
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: oneLine ? "nowrap" : "wrap",
+        alignItems: "flex-end",
+      }}
+    >
       {morae.map((mora, i) => {
         const isHigh = getMoraPitch(i, pitchNumber, morae.length);
         const nextHigh =

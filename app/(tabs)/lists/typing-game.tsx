@@ -1194,7 +1194,7 @@ function TypingGameScreen() {
             )}
             <TextInput
               ref={inputRef}
-              className="h-12 rounded-lg border border-border bg-background px-4 text-foreground text-lg placeholder:text-muted-foreground"
+              className="min-h-12 rounded-lg border border-border bg-background px-4 py-0 text-foreground text-lg placeholder:text-muted-foreground"
               value={typedRomaji}
               onChangeText={handleInput}
               onKeyPress={handleKeyPress}

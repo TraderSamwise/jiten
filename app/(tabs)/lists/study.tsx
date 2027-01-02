@@ -490,7 +490,7 @@ function TypingInput({
       {/* Visible TextInput -- triggers virtual keyboard on mobile */}
       <TextInput
         ref={inputRef}
-        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 py-0 text-center text-foreground text-lg placeholder:text-muted-foreground"
+        className="mt-4 w-48 min-h-10 rounded-lg border border-border bg-background px-3 py-0 text-center text-foreground text-lg placeholder:text-muted-foreground"
         value={typedRomaji}
         onChangeText={handleInput}
         onSubmitEditing={handleSubmitEditing}
@@ -4064,9 +4064,15 @@ function StudyScreen() {
             <Pressable
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.fail}`}
             >
-              <Text className="font-medium text-white text-xs">Again</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Again
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.again}</Text>
               )}
@@ -4074,9 +4080,15 @@ function StudyScreen() {
             <Pressable
               ref={hardButtonRef}
               onPress={() => rate(() => handleHard())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.hard}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.hard}`}
             >
-              <Text className="font-medium text-white text-xs">Hard</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Hard
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.hard}</Text>
               )}
@@ -4084,9 +4096,15 @@ function StudyScreen() {
             <Pressable
               ref={passButtonRef}
               onPress={() => rate(() => handlePass(false))}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.pass}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.pass}`}
             >
-              <Text className="font-medium text-white text-xs">Good</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Good
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.good}</Text>
               )}
@@ -4094,9 +4112,15 @@ function StudyScreen() {
             <Pressable
               ref={easyButtonRef}
               onPress={() => rate(() => handleEasy())}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.easy}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.easy}`}
             >
-              <Text className="font-medium text-white text-xs">Easy</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Easy
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.easy}</Text>
               )}
@@ -4112,7 +4136,7 @@ function StudyScreen() {
               ref={failButtonRef}
               onPress={() => rate(() => handleFail())}
               accessibilityLabel={ratingName("Fail", isFsrsMode && intervalLabels?.again)}
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${RATING_COLORS.fail} ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.fail} ${preSelectedRating === "fail" ? "border-2 border-red-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {preSelectedRating === "fail" ? "Fail \u21B5" : "Fail"}
@@ -4131,7 +4155,7 @@ function StudyScreen() {
                   ? ratingName("Easy", isFsrsMode && intervalLabels?.easy)
                   : ratingName("Pass", isFsrsMode && intervalLabels?.good)
               }
-              className={`flex-1 items-center justify-center rounded-lg h-14 ${longPressActive ? RATING_COLORS.held : RATING_COLORS.pass} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
+              className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${longPressActive ? RATING_COLORS.held : RATING_COLORS.pass} ${preSelectedRating === "pass" ? "border-2 border-green-300" : ""}`}
             >
               <Text className="font-medium text-white">
                 {longPressActive ? "Easy!" : preSelectedRating === "pass" ? "Pass \u21B5" : "Pass"}
