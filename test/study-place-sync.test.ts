@@ -1,11 +1,17 @@
 /** The place in a sequential list that several devices study, through the real sync engine. */
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import { setDataOwner } from "@/db/data-owner";
 import { getUserDrizzle, type UserDrizzle } from "@/db/drizzle";
 import { removeEntryFromList } from "@/lib/quick-bookmark";
 import { deleteList } from "@/lib/delete-list";
-import { answerInPlace, changeList, nextSequentialCards, undoInPlace } from "@/lib/study-place";
+import {
+  answerInPlace,
+  changeList,
+  nextSequentialCards,
+  readOrderProgress,
+  undoInPlace,
+} from "@/lib/study-place";
 import { connect, createSyncServer } from "./sync-server";
 import { createTestDb } from "./test-db";
 
@@ -61,6 +67,12 @@ class Device {
 
   /** The word a session would ask first. */
   next = async () => (await this.words())[0];
+
+  /** How many words are left, and the next three. */
+  place = async () => ({
+    left: (await readOrderProgress(this.drizzle, LIST)).left,
+    next: (await this.words()).slice(0, 3),
+  });
 
   /** Answers that many words, from the next one on. */
   async study(count: number, correct = true) {
@@ -182,12 +194,15 @@ it("stays on the device that studied when others remove words", async () => {
   expect(await b.next()).toBe(8);
 });
 
-it("asks failed words again only on the device they were failed on", async () => {
-  await a.study(1, false);
-  await answerInPlace(a.drizzle, LIST, "w2", true);
+it("still asks a word again that was failed here after another device had passed it", async () => {
+  await a.study(3);
   await syncAll();
-  expect(await a.next()).toBe(1);
-  expect(await b.next()).toBe(3);
+  await b.study(5);
+  await a.study(1, false);
+  await syncAll();
+  expect(await a.next()).toBe(4);
+  await a.study(1);
+  expect(await a.next()).toBe(9);
 });
 
 it.each([
@@ -312,4 +327,112 @@ it("can be deleted with its list while a sync writes what it pulled", async () =
     const lists = await db.getAllAsync("SELECT id FROM lists WHERE deleted_at IS NULL");
     expect(lists).toEqual([{ id: "other" }]);
   }
+});
+
+describe("words that were failed, and not passed before the learner left", () => {
+  /** The words that a session asks, to the end of the list or up to so many. */
+  async function ask(device: Device, answers: number, failing: number[] = []) {
+    const asked: number[] = [];
+    const wrong = new Set(failing);
+    while (asked.length < answers) {
+      const word = await device.next();
+      if (word === undefined) break;
+      // The session goes on behind a failed word, which it asks again at the end of its ten.
+      const at = wrong.size > 0 && wrong.has(word) ? word : undefined;
+      later();
+      await answerInPlace(device.drizzle, LIST, `w${word}`, at === undefined);
+      asked.push(word);
+      if (at !== undefined) {
+        wrong.delete(word);
+        for (let next = word + 1; next < word + 4 && asked.length < answers; next++) {
+          later();
+          const isWrong = wrong.delete(next);
+          await answerInPlace(device.drizzle, LIST, `w${next}`, !isWrong);
+          asked.push(next);
+        }
+      }
+    }
+    return asked;
+  }
+
+  it("are asked on the other device, which then goes on", async () => {
+    // 21 and 22 wrong, 23 and 24 right.
+    await ask(a, 24, [21, 22]);
+    expect(await a.place()).toMatchObject({ left: 38, next: [21, 22, 25] });
+    await syncAll();
+    // What was passed behind them is asked again there, and nothing is left out.
+    expect(await b.place()).toMatchObject({ left: 40, next: [21, 22, 23] });
+    expect(await a.place()).toMatchObject({ left: 38, next: [21, 22, 25] });
+
+    expect(await ask(b, 99)).toHaveLength(40);
+    await syncAll();
+    for (const device of [a, b]) expect(await device.place()).toMatchObject({ left: 0 });
+  });
+
+  it("no longer hold the place back once they are passed", async () => {
+    await ask(a, 24, [21, 22]);
+    expect(await a.list()).toMatchObject({ place: 20 });
+    await answerInPlace(a.drizzle, LIST, "w21", true);
+    expect(await a.list()).toMatchObject({ place: 21 });
+    await answerInPlace(a.drizzle, LIST, "w22", true);
+    expect(await a.list()).toMatchObject({ place: 24 });
+    await syncAll();
+    expect(await b.next()).toBe(25);
+  });
+
+  it("hold it back again when the answer that passed them is taken back", async () => {
+    await ask(a, 24, [21]);
+    const passed = await answerInPlace(a.drizzle, LIST, "w21", true);
+    await undoInPlace(a.drizzle, LIST, passed);
+    expect(await a.list()).toMatchObject({ place: 20 });
+    expect(await a.place()).toMatchObject({ next: [21, 25, 26] });
+    const failed = await answerInPlace(a.drizzle, LIST, "w25", false);
+    await answerInPlace(a.drizzle, LIST, "w26", true);
+    await undoInPlace(a.drizzle, LIST, { ...failed, to: "w26" });
+    expect((await a.place()).next[0]).toBe(21);
+  });
+
+  it("leave the learner where they are when the list is renamed elsewhere", async () => {
+    await ask(a, 24, [21]);
+    await syncAll();
+    await b.change("name = 'New'");
+    await syncAll();
+    expect(await a.list()).toMatchObject({ name: "New", place: 20 });
+    expect(await a.place()).toMatchObject({ left: 37, next: [21, 25, 26] });
+  });
+
+  it("do not hold it back once they are removed from the list", async () => {
+    await ask(a, 24, [21]);
+    await a.remove(21);
+    await a.study(1);
+    await syncAll();
+    expect(await b.next()).toBe(26);
+  });
+
+  it("do not take it back by far if only a fuller dictionary brought them", async () => {
+    a.lacks = [5];
+    await a.study(30);
+    a.lacks = [];
+    expect(await a.next()).toBe(5);
+    await a.study(1, false);
+    expect(await a.list()).toMatchObject({ place: 31 });
+    expect(await a.next()).toBe(5);
+  });
+
+  it("do not hide that another device starts over, also if it was the first word", async () => {
+    await ask(a, 3, [1]);
+    await syncAll();
+    expect((await a.place()).next).toEqual([1, 4, 5]);
+    await b.change("study_position = 0");
+    await syncAll();
+    expect((await a.place()).next).toEqual([1, 2, 3]);
+  });
+
+  it("do not keep another device from starting over", async () => {
+    await ask(a, 60, [60]);
+    await syncAll();
+    await b.change("study_position = 0");
+    await syncAll();
+    expect((await a.place()).next).toEqual([1, 2, 3]);
+  });
 });

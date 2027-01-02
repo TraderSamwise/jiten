@@ -202,6 +202,33 @@ describe.each(LISTS)("the place in %s", (list) => {
   });
 });
 
+it("a word that was failed is asked on the other device too, in its own order, and then no more", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  const first = await study(a, N5, 2);
+  const [failed, ...behind] = await ask(a, N5, 3);
+  for (const [{ id }, isRight] of [[failed, false], ...behind.map((row) => [row, true])] as [
+    SequentialRow,
+    boolean,
+  ][]) {
+    pass(1000);
+    await answerInPlace(getUserDrizzle(a.db), N5, id, isRight);
+  }
+  await a.sync();
+  await b.sync();
+  expect(await passed(b, N5)).toEqual(first);
+  // The phone itself goes on behind what it passed.
+  const next = (await ask(a, N5, 1)).map(wordOf);
+  expect(next).toEqual([wordOf(failed), expect.anything()]);
+
+  const all = await study(b, N5, WORDS.length);
+  expect(all).toContain(wordOf(failed));
+  await b.sync();
+  await a.sync();
+  for (const device of [a, b]) expect(await ask(device, N5, 1)).toEqual([]);
+});
+
 describe("a built-in list in the cloud", () => {
   it("is there once it was changed, with only the words up to the place", async () => {
     const a = await addDevice(OLD);

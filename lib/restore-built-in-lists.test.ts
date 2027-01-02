@@ -464,10 +464,13 @@ describe.each([
       await dropDoubledWords(here);
       const once = await everything(here);
       expect(await kanji()).toEqual(["月", "水"]);
-      expect(await list(here)).toMatchObject({ study_position: 3 });
+      // Up to 日, as 月 was failed.
+      expect(await list(here)).toMatchObject({ study_position: 1 });
       expect(await words(here)).toEqual(KANJI);
       await dropDoubledWords(here);
       expect(await everything(here)).toEqual(once);
+      await answerInPlace(drizzle, N5, (await next())[0].id, true);
+      expect(await list(here)).toMatchObject({ study_position: 3 });
     });
 
     test("keep the place when an answer from before the repair is taken back", async () => {
