@@ -12,7 +12,9 @@ import { changeDataOwner } from "@/db/data-owner";
 import { endSyncPause, pauseSync } from "@/db/sync-pause";
 import type { WrappedUserDb } from "@/db/user-db";
 import { useAiAllowed } from "@/hooks/useAiAllowed";
+import { useAuth } from "@/lib/auth";
 import { UnclearAccountError, type AccountDeletion } from "@/lib/delete-account";
+import { forgetNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { reasonOf } from "@/lib/reason-of";
 
 interface DeleteAccountModalProps {
@@ -23,17 +25,22 @@ interface DeleteAccountModalProps {
 
 export function DeleteAccountModal({ visible, onClose, accountDeletion }: DeleteAccountModalProps) {
   const userDb = useUserDb();
+  const { userId } = useAuth();
   const { withoutSync, clearCloud } = useSync();
   const [isAiAllowed, setAiAllowed] = useAiAllowed();
   /** Nobody may sign out before the outcome is known, see `lib/delete-account.ts`. */
   const [deleting, setDeleting] = useState(false);
   const close = deleting ? () => {} : onClose;
 
-  /** The cloud first: once the account is gone, nobody can clear it any more. */
+  /**
+   * The cloud first: once the account is gone, this device cannot clear it any more. False if it is not
+   * available: the server then deletes it by itself when it hears that the account is gone.
+   */
   async function deleteWholeAccount(db: WrappedUserDb, account: AccountDeletion) {
+    let isEmptied: boolean;
     try {
       await account.check();
-      await clearCloud();
+      isEmptied = await clearCloud();
     } catch (err) {
       if (err instanceof UnclearAccountError) throw err;
       throw new Error(`Your account was not deleted. ${reasonOf(err)}`);
@@ -50,6 +57,7 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
         isDeleted = true;
         // The device keeps this by the id of the account, which would stay behind.
         if (isAiAllowed) setAiAllowed(false);
+        if (userId) await forgetNothingElsewhere(userId);
       });
       recovery.phone?.forget();
     } catch (err) {
@@ -57,20 +65,29 @@ export function DeleteAccountModal({ visible, onClose, accountDeletion }: Delete
       if (err instanceof UnclearAccountError) throw err;
       // Else it need not wait. If this fails, it waits for a few minutes.
       if (!isDeleted) await endSyncPause(db).catch(() => {});
+      if (isDeleted)
+        throw new Error(
+          `Your account ${isEmptied ? "and its cloud data were" : "was"} deleted, but the data on this device could not be cleared: ${reasonOf(err)}${isEmptied ? "" : "\n\nThe server now deletes its data in the cloud by itself."}`,
+        );
       throw new Error(
-        isDeleted
-          ? `Your account and its cloud data were deleted, but the data on this device could not be cleared: ${reasonOf(err)}`
-          : `Your account was not deleted: ${reasonOf(err)}\n\nYour data is no longer in the cloud, but it is still on this device. Please try again. Otherwise the next sync uploads it again.`,
+        `Your account was not deleted: ${reasonOf(err)}\n\nYour data may no longer be in the cloud, but it is still on this device. Please try again. If you keep the account, your data is uploaded if it is missing there.`,
       );
     }
+    return isEmptied;
   }
 
   async function handleDelete() {
     if (!userDb) return;
     setDeleting(true);
     try {
-      await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
+      const isEmptied = await withoutSync(() => deleteWholeAccount(userDb, accountDeletion));
       onClose();
+      alert(
+        "Account deleted",
+        isEmptied
+          ? "Your account is deleted, with all its data in the cloud and on this device."
+          : "Your account is deleted, with all its data on this device. The server now deletes its data in the cloud by itself.",
+      );
     } catch (err) {
       alert("Delete Error", reasonOf(err));
     } finally {

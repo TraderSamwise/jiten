@@ -23,6 +23,8 @@ type Condition = { sql: string; args: string[] };
 
 /** One of the two databases: how to ask it, and which of its rows take part. */
 interface Side {
+  /** Where it matters how many rows are read. */
+  isServer?: boolean;
   ask: (statements: { sql: string; args: string[] }[]) => Promise<Row[][]>;
   takesPart: (table: string) => Condition;
 }
@@ -45,6 +47,9 @@ const TABLES = [
   ...MUTABLE_TABLES.map((table) => ({ ...table, appendOnly: false })),
   ...CLOUD_APPEND_TABLES.map((table) => ({ ...table, appendOnly: true })),
 ];
+
+/** The large ones, which have an index by date on the server too. */
+const BY_DATE = ["list_entries", "srs_cards"];
 
 /** Rows of one day that are worth a second look before listing them all. */
 const LARGE_DAY = 500;
@@ -78,6 +83,21 @@ function pushable(name: string): Condition {
   return both({ sql: filter, args: [] }, { sql: ALSO[name] ?? "1", args: [] });
 }
 
+/** Whether a first compare would find anything to send, whatever its date. */
+export async function hasAnythingToCompare(db: WrappedUserDb): Promise<boolean> {
+  for (const { name } of TABLES) {
+    const { sql, args } = pushable(name);
+    const row = await db.getFirstAsync<{ found: number }>(
+      `SELECT EXISTS (SELECT 1 FROM ${name} WHERE ${sql}) AS found`,
+      args,
+    );
+    // Native gives no row for a read that failed.
+    if (!row) throw new Error("The database could not be read.");
+    if (row.found) return true;
+  }
+  return false;
+}
+
 const thisDevice = (db: WrappedUserDb): Side => ({
   ask: async (statements) => {
     const answers: Row[][] = [];
@@ -101,6 +121,7 @@ async function theServer(db: WrappedUserDb, turso: Client): Promise<Side> {
     args: dropped.map((book) => book.id),
   };
   return {
+    isServer: true,
     ask: async (statements) =>
       statements.length === 0
         ? []
@@ -132,6 +153,33 @@ function mark(pk: string, at: string): string {
   return `${row} * ${row} % 1000000007`;
 }
 
+const DAY = 10;
+
+/**
+ * The sums of each day, one day after the other through the index by date. To group all rows by
+ * their day, SQLite sorts them, and the server reads each row twice. `isWhole()` has to confirm the
+ * answer: a date can hold anything, and with a NUL in one the search never gets past it.
+ */
+function sumsByDay({ name, pk, timestampCol: at }: Scope["table"], { sql, args }: Condition) {
+  // No character comes after that one. A date that is shorter than a day is a group by itself.
+  const end = `iif(length(day) < ${DAY}, day, day || char(1114111))`;
+  const firstDay = (where: string) =>
+    `(SELECT substr(${at}, 1, ${DAY}) FROM ${name} WHERE ${at} ${where} ORDER BY ${at} LIMIT 1)`;
+  return {
+    // After the last day comes a NULL. UNION stops without it at a day that was there already.
+    sql: `WITH RECURSIVE days(day) AS (
+        SELECT ${firstDay(">= ''")} UNION
+        SELECT ${firstDay(`> ${end}`)} FROM days WHERE day IS NOT NULL)
+      SELECT day AS name, (SELECT json_array(COUNT(*), SUM(${mark(pk, at)})) FROM ${name}
+        WHERE ${at} >= day AND ${at} <= ${end} AND substr(${at}, 1, ${DAY}) = day AND ${sql}) AS sums
+      FROM days`,
+    args,
+  };
+}
+
+/** Whether the search for days went on until there was no later date. */
+const isWhole = (rows: Row[]) => rows.some(({ name }) => name === null);
+
 /** Sum up both sides of each scope in groups. */
 async function sumUp(
   sides: readonly [Side, Side],
@@ -139,17 +187,36 @@ async function sumUp(
   groupBy: (table: Scope["table"]) => string,
 ): Promise<Group[][]> {
   const [here, there] = await Promise.all(
-    sides.map((side) =>
-      side.ask(
-        scopes.map(({ table, where }) => {
-          const { sql, args } = both(side.takesPart(table.name), where);
-          return {
-            sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,
-            args,
-          };
+    sides.map(async (side) => {
+      const grouped = ({ table, where }: Scope) => {
+        const { sql, args } = both(side.takesPart(table.name), where);
+        return {
+          sql: `SELECT ${groupBy(table)} AS name, COUNT(*) AS n, SUM(${mark(table.pk, table.timestampCol)}) AS sum FROM ${table.name} WHERE ${sql} AND ${table.timestampCol} IS NOT NULL GROUP BY 1`,
+          args,
+        };
+      };
+      const isByDay = ({ table, where }: Scope) =>
+        side.isServer && where === everything && BY_DATE.includes(table.name);
+      const answers = await side.ask(
+        scopes.map((scope) =>
+          isByDay(scope)
+            ? sumsByDay(scope.table, side.takesPart(scope.table.name))
+            : grouped(scope),
+        ),
+      );
+      const unsure = scopes.flatMap((scope, i) =>
+        isByDay(scope) && !isWhole(answers[i]) ? i : [],
+      );
+      const again = unsure.length > 0 ? await side.ask(unsure.map((i) => grouped(scopes[i]))) : [];
+      unsure.forEach((i, n) => (answers[i] = again[n]));
+      return answers.map((rows) =>
+        rows.flatMap((row) => {
+          if (row.sums === undefined) return row;
+          const [n, sum] = JSON.parse(String(row.sums));
+          return n > 0 ? { name: row.name, n, sum } : [];
         }),
-      ),
-    ),
+      );
+    }),
   );
   return scopes.map((_, i) => {
     const [ours, theirs] = [here[i], there[i]].map(
@@ -201,7 +268,7 @@ export async function compare(db: WrappedUserDb, turso: Client): Promise<Differe
   const sides = [thisDevice(db), await theServer(db, turso)] as const;
 
   const tables = TABLES.map((table): Scope => ({ table, where: everything }));
-  const days = await sumUp(sides, tables, (table) => `substr(${table.timestampCol}, 1, 10)`);
+  const days = await sumUp(sides, tables, (table) => `substr(${table.timestampCol}, 1, ${DAY})`);
   const planned = days.map((groups, i) => daysToList(TABLES[i], groups));
   const list = planned.flatMap((plan) => plan.list);
 
@@ -219,6 +286,24 @@ export async function compare(db: WrappedUserDb, turso: Client): Promise<Differe
   });
 
   return byRow(db, sides, list);
+}
+
+/** The same, but only of these rows. */
+export async function compareRows(
+  db: WrappedUserDb,
+  turso: Client,
+  rows: KeysByTable,
+): Promise<Difference> {
+  const scopes = TABLES.flatMap((table) => {
+    const keys = rows.get(table.name) ?? [];
+    if (keys.length === 0) return [];
+    const where = {
+      sql: `${table.pk} IN (SELECT value FROM json_each(?))`,
+      args: [JSON.stringify(keys)],
+    };
+    return { table, where, there: keys.length };
+  });
+  return byRow(db, [thisDevice(db), await theServer(db, turso)], scopes);
 }
 
 /** Of these words, those that the server has in a list of the user's own. */

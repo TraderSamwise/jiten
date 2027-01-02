@@ -164,7 +164,8 @@ function memoryExtendedDb(kyouko: string, maruki: string): Database.Database {
   const db = new Database(":memory:");
   db.exec(`
     CREATE TABLE names (
-      kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
+      id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT,
+      name_freq INTEGER
     );
     CREATE TABLE counter_readings (
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT

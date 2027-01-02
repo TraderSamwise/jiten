@@ -1744,6 +1744,8 @@ describe("when it compares", () => {
     server.exec("DELETE FROM user_kanji_notes");
     await saveNote(b, "火", "from b");
     await syncOn(b);
+    // Nobody uploaded that, so only the compare of everything finds it, which is once a week.
+    await a.db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_whole_at'");
     await syncOn(a);
     expect(onServer("SELECT literal FROM user_kanji_notes")).toHaveLength(2);
   });
@@ -2315,6 +2317,20 @@ describe("the text of a deleted book", () => {
     await settle();
     expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
     expect(onServer("SELECT updated_at FROM books")).toEqual(updated);
+  });
+
+  it("goes as late with Delete Data, as other devices have the book too", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await settle();
+    await deleteSelectedData(a.db, a.turso!, new Set(["books"]));
+    await settle();
+    pass(29 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 1 }));
+    pass(2 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
   });
 
   it("comes back with the book, if a device that had not heard of it read on", async () => {

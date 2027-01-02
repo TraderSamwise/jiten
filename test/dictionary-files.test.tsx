@@ -48,6 +48,8 @@ vi.mock("@/lib/confirm", () => ({
 }));
 const announce = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/announce", () => ({ announce }));
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sentry", () => ({ captureException }));
 vi.mock("expo-updates", () => ({ reloadAsync: async () => void device.reloads++ }));
 
 // `require` does not go through the mocks above.
@@ -151,6 +153,7 @@ import {
   sizeOfRest,
   sizeOfUpdate,
 } from "@/db/dict-download";
+import { forgetDamagedArrivals } from "@/db/damaged-downloads";
 import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
@@ -160,7 +163,7 @@ import { device, fileSystem, sqlite } from "./native-files";
 const app = AppState as unknown as { _simulateChange: (state: string) => void };
 const storage = AsyncStorage as unknown as Props;
 /** A database whose only content is `label`, in WAL mode as the published ones are. */
-function databaseBytes(label: string): Buffer {
+function databaseBytes(label: string, version?: number): Buffer {
   const file = path.join(device.root, "build.db");
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
@@ -174,6 +177,7 @@ function databaseBytes(label: string): Buffer {
     CREATE VIEW kana AS SELECT 7 entry_id, 1 common;
     CREATE TABLE frames (literal TEXT, number INTEGER, keyword TEXT, lesson INTEGER);
     INSERT INTO frames VALUES ('一', 1, '${label}', 1)`);
+  if (version) db.prepare("INSERT INTO dict_meta VALUES ('version', ?)").run(String(version));
   db.close();
   const bytes = fs.readFileSync(file);
   fs.rmSync(file);
@@ -271,6 +275,7 @@ const os = Platform.OS;
 beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
+  captureException.mockClear();
   Object.assign(device, { onWifi: true, downloads: [], undeletable: "", open: [], alerts: [] });
   device.free = Infinity;
   device.askedForNetwork = Promise.resolve();
@@ -284,6 +289,7 @@ beforeEach(async () => {
   Object.assign(manifest, PUBLISHED);
   useFlagsStore.setState({ account: [] });
   storage._clear();
+  await forgetDamagedArrivals();
   vi.stubGlobal("fetch", async (url: string) => {
     const file = path.basename(url);
     if (file !== "dict-manifest.json") {
@@ -1029,6 +1035,427 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     expect((await labels()).dict).toBe("new full");
   });
 
+  describe("with a small dictionary that is older than the full one", () => {
+    const PUBLISHED_NOW = DICT_VERSION + 1;
+    const pathOf = (file: string) => path.join(sqliteDir(), file);
+    const begin = async () => {
+      start();
+      const isSettled = () => !/checking|preparing/.test(shown.current.downloadStatus.state);
+      await waitFor(() => expect(isSettled()).toBe(true));
+      act(() => shown.current.triggerBackgroundDownloads());
+      await settle();
+    };
+    /** The full one opens from the `n`th time on. */
+    const openFrom = (n: number) => {
+      const open = sqlite.openDatabaseAsync;
+      let tries = 0;
+      vi.spyOn(sqlite, "openDatabaseAsync").mockImplementation(async (name, options) => {
+        if (name === "dictionary-full.db" && ++tries < n) throw new Error("disk I/O error");
+        return open(name, options);
+      });
+    };
+    const smallOf = (version: number) =>
+      fs.writeFileSync(pathOf("dictionary.db"), databaseBytes("old mini", version));
+    beforeEach(async () => {
+      device.onWifi = false;
+      manifest.version = PUBLISHED_NOW;
+      await setStored({ "dict-db-version": PUBLISHED_NOW });
+      smallOf(DICT_VERSION);
+    });
+
+    it("opens the small one if the full one is lost, and offers the update", async () => {
+      fs.rmSync(pathOf("dictionary-full.db"));
+      await begin();
+      expect((await labels()).dict).toBe("old mini");
+      expect(shown.current.downloadStatus).toMatchObject({ update: { version: PUBLISHED_NOW } });
+      expect([jobs()["full-dict"], device.downloads]).toEqual(["deferred", []]);
+    });
+
+    it("does not open a small one that is too old for the app, and says why", async () => {
+      fs.rmSync(pathOf("dictionary-full.db"));
+      smallOf(DICT_BASE_VERSION - 1);
+      await begin();
+      expect(shown.current).toMatchObject({ dictDb: null, isDictOutdated: true });
+      expect(shown.current.downloadStatus.state).toBe("needs-download");
+      expect(device.downloads).toEqual([]);
+    });
+
+    it("opens the full one again after a start at which it did not open", async () => {
+      openFrom(2);
+      await begin();
+      expect((await labels()).dict).toBe("old mini");
+      // Its words are missed meanwhile, and can be had at once.
+      expect([jobs()["full-dict"], device.downloads]).toEqual(["deferred", []]);
+      cleanup();
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.downloadStatus.state).toBe("ready");
+      expect(jobs()["full-dict"]).toBeUndefined();
+    });
+
+    it("keeps the full one that did not open though the small one is too old", async () => {
+      smallOf(DICT_BASE_VERSION - 1);
+      openFrom(2);
+      await begin();
+      expect(shown.current.dictDb).toBeNull();
+      // And not that another tab has it, as a browser says of such an error.
+      const message = expect.stringMatching(/does not open. Connect to the internet/);
+      expect(shown.current.downloadStatus).toEqual({ state: "error", message });
+      cleanup();
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+    });
+
+    it("brings the full one up to date at the next start, if the app is newer", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION });
+      for (const [file, label] of [
+        ["dictionary.db", "old mini"],
+        ["dictionary-full.db", "old full"],
+      ])
+        fs.writeFileSync(pathOf(file), databaseBytes(label, DICT_BASE_VERSION));
+      openFrom(2);
+      const origins = () =>
+        shown.current.dictDb!.getAllAsync("SELECT glyph_origin FROM kanji_characters");
+      for (const label of ["old mini", "old full", "old full"]) {
+        await begin();
+        expect((await labels()).dict).toBe(label);
+        expect(await origins()).toEqual([]);
+        cleanup();
+      }
+    });
+
+    it.each([
+      ["a new one cannot take its place", "dictionary-full.db.ready"],
+      ["an older build gave it up", "dictionary-full.db"],
+    ])("takes no full one for lost of which %s", async (_, file) => {
+      const full = fs.readFileSync(pathOf("dictionary-full.db"));
+      fs.rmSync(pathOf("dictionary-full.db"));
+      fs.writeFileSync(pathOf(file), full);
+      if (file === "dictionary-full.db") await AsyncStorage.removeItem("dict-db-full");
+      smallOf(DICT_BASE_VERSION - 1);
+      const move = vi.spyOn(fileSystem, "moveAsync").mockRejectedValue(new Error("no"));
+      await begin();
+      expect(await AsyncStorage.getItem("dict-db-version")).toBe(String(PUBLISHED_NOW));
+      expect(fs.existsSync(pathOf(file))).toBe(true);
+      cleanup();
+      move.mockRestore();
+      await setStored({ "dict-db-full": "true" });
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect([shown.current.downloadStatus.state, device.downloads]).toEqual(["ready", []]);
+    });
+
+    it("says that the full one is missing if it did not open, without a connection too", async () => {
+      openFrom(2);
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
+      await begin();
+      expect(jobs()["full-dict"]).toBe("error");
+    });
+
+    it("does not fetch an update again that is there and does not open", async () => {
+      manifest.version = PUBLISHED_NOW + 1;
+      await begin();
+      openFrom(Infinity);
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toEqual({ state: "ready", opensAtNextStart: true });
+      device.onWifi = true;
+      for (let i = 0; i < 2; i++) {
+        await act(async () => app._simulateChange("background"));
+        await act(async () => app._simulateChange("active"));
+        await settle();
+      }
+      expect(device.downloads).toEqual([FILES.full]);
+    });
+
+    it("opens after an update of the app though there is no room to note it", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION });
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key.startsWith("dict-db")) throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.downloadStatus.state).not.toBe("error");
+    });
+
+    it("says that the phone is full, and opens once there is room", async () => {
+      const open = sqlite.openDatabaseAsync;
+      let isFull = true;
+      device.free = 0;
+      // As SQLite does: the file opens, and the first read fails.
+      vi.spyOn(sqlite, "openDatabaseAsync").mockImplementation(async (name, options) => {
+        const db = (await open(name, options)) as { getFirstAsync: (sql: string) => unknown };
+        const read = db.getFirstAsync;
+        const getFirstAsync = async (sql: string, ...rest: []) => {
+          if (isFull) throw new Error("disk I/O error");
+          return read(sql, ...rest);
+        };
+        return { ...db, getFirstAsync };
+      });
+      start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+      await screen.findByText(/There is no storage left on this device. Free up some space/);
+      expect(shown.current.dictDb).toBeNull();
+      // Sentry hears why, of both files.
+      expect(captureException.mock.calls).toEqual([
+        [
+          expect.objectContaining({ message: "disk I/O error" }),
+          { tags: { type: "database", source: "dictionary_init" } },
+        ],
+        [expect.objectContaining({ cause: captureException.mock.calls[0][0] }), expect.anything()],
+      ]);
+
+      isFull = false;
+      device.free = Infinity;
+      act(() => app._simulateChange("background"));
+      act(() => app._simulateChange("active"));
+      await screen.findByText("the app");
+      expect((await labels()).dict).toBe("old full");
+      expect(device.downloads).toEqual([]);
+    });
+
+    it("opens a good one though its first read fails", async () => {
+      const open = sqlite.openDatabaseAsync;
+      let failures = 1;
+      smallOf(DICT_BASE_VERSION - 1);
+      vi.spyOn(sqlite, "openDatabaseAsync").mockImplementation(async (name, options) => {
+        const db = (await open(name, options)) as { getFirstAsync: (sql: string) => unknown };
+        const read = db.getFirstAsync;
+        const getFirstAsync = async (sql: string, ...rest: []) => {
+          if (name === "dictionary-full.db" && failures-- > 0) throw new Error("disk I/O error");
+          return read(sql, ...rest);
+        };
+        return { ...db, getFirstAsync };
+      });
+      await begin();
+      expect(failures).toBeLessThan(0);
+      expect((await labels()).dict).toBe("old full");
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it("does not blame a dictionary if something else fails", async () => {
+      vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("the storage cannot be read"));
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("error"));
+      expect(shown.current.downloadStatus).toMatchObject({ message: "the storage cannot be read" });
+    });
+
+    it("says how to get one if the full one never opens and the small one is too old", async () => {
+      const online = fetch;
+      vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
+      smallOf(DICT_BASE_VERSION - 1);
+      openFrom(Infinity);
+      const press = async (name: string | RegExp) => {
+        await act(async () => void fireEvent.click(screen.getByText(name)));
+        await settle();
+      };
+      for (let i = 0; i < 2; i++) {
+        cleanup();
+        start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
+        await screen.findByText(/does not open. Connect to the internet, then tap Retry/);
+        await press("Retry");
+        expect(screen.getByText(/could not reach its dictionary server. Check/)).toBeTruthy();
+      }
+      vi.stubGlobal("fetch", online);
+      await press("Retry");
+      expect(device.downloads).toEqual([]);
+      await press(/^Download Dictionary/);
+      await screen.findByText("the app");
+      expect((await labels()).dict).toBe("new mini");
+    });
+
+    it("fetches a full one anew that does not open, on Wi-Fi", async () => {
+      device.onWifi = true;
+      fs.writeFileSync(pathOf("dictionary-full.db"), "no database");
+      openFrom(2);
+      await begin();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("ready"));
+      expect((await labels()).dict).toBe("new full");
+      expect(device.downloads.filter((file) => file === FILES.full)).toHaveLength(1);
+    });
+  });
+
+  it("names the recordings in the size of an update only if they come with it", async () => {
+    const MB = 1024 * 1024;
+    const update = { version: 99, url: "", sizeBytes: 100 * MB, audioVersion: 99 };
+    const withAudio = { ...update, audioSizeBytes: 200 * MB };
+    expect(await sizeOfUpdate(withAudio)).toBe("300 MB");
+    device.onWifi = false;
+    expect(await sizeOfUpdate(withAudio)).toBe("100 MB");
+  });
+
+  it("can be updated after a tap at which the version could not be read", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    const read = vi.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("read failed"));
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus.state).toBe("error");
+    read.mockRestore();
+    await act(() => shown.current.startDownload());
+    expect((await labels()).dict).toBe("new full");
+  });
+
+  it("fetches no update again that came while the app was drawn anew", async () => {
+    device.onWifi = false;
+    manifest.version = DICT_VERSION + 1;
+    let arrive = () => {};
+    device.whileDownloading = () => new Promise<void>((resolve) => (arrive = resolve));
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    act(() => void shown.current.startDownload());
+    await settle();
+    cleanup();
+    start();
+    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+    await act(async () => arrive());
+    await settle();
+    await act(() => shown.current.startDownload());
+    expect(shown.current.downloadStatus).toEqual({ state: "ready" });
+    expect((await labels()).dict).toBe("new full");
+    expect(device.downloads).toEqual([FILES.full]);
+  });
+
+  describe("a file of the right size that is damaged", () => {
+    const PARTS = ["audio", "strokes", "extended"] as const;
+    const each = <T,>(value: (part: (typeof PARTS)[number]) => T) =>
+      Object.fromEntries(PARTS.map((part) => [part, value(part)]));
+    const begin = async () => {
+      start();
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await settle();
+    };
+
+    it("does not take the place of one that is installed, and is fetched again", async () => {
+      const sound = { ...device.served };
+      for (const part of PARTS) device.served[FILES[part]] = damagedBytes();
+      const newer = { strokes: 2, extended: 2, version: DICT_VERSION };
+      Object.assign(manifest, newer, { audioVersion: DICT_VERSION + 1 });
+      await begin();
+      expect(await labels()).toMatchObject(each((part) => `old ${part}`));
+      expect(jobs()).toEqual(each(() => "error"));
+      device.served = sound;
+      act(() => shown.current.retryBackgroundDownloads());
+      await waitFor(() => expect(jobs()).toEqual(each(() => "ready")));
+      expect(await labels()).toMatchObject(each((part) => `new ${part}`));
+    });
+
+    it("is fetched twice at most however often the app starts, and Settings says why", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      for (let i = 0; i < 4; i++) {
+        cleanup();
+        await begin();
+        await comeBack();
+      }
+      expect(await labels()).toMatchObject({ strokes: "old strokes" });
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      cleanup();
+      start(<SettingsScreen />);
+      await settle();
+      act(() => shown.current.triggerBackgroundDownloads());
+      await screen.findByText(
+        /Stroke order: The download arrived damaged twice, so it is not repeated/,
+      );
+
+      // The user can have it once more, and a newer one comes by itself.
+      fireEvent.click(screen.getByText("Try again"));
+      await waitFor(() => expect(device.downloads).toHaveLength(3));
+      await settle();
+      device.served[FILES.strokes] = databaseBytes("newest strokes");
+      manifest.strokes = 3;
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).strokes).toBe("newest strokes"));
+      expect(device.downloads).toHaveLength(4);
+    });
+
+    it("is fetched twice at most while the phone can store nothing", async () => {
+      device.served[FILES.strokes] = damagedBytes();
+      manifest.strokes = 2;
+      const setItem = AsyncStorage.setItem;
+      vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+        if (key === "downloads-damaged") throw new Error("database or disk is full");
+        return setItem(key, value);
+      });
+      await begin();
+      for (let i = 0; i < 4; i++) await comeBack();
+      expect(device.downloads).toEqual([FILES.strokes, FILES.strokes]);
+      const strokes = shown.current.backgroundStatus.find(({ key }) => key === "strokes");
+      expect(strokes).toMatchObject({
+        state: "error",
+        reason: expect.stringMatching(/damaged twice/),
+      });
+    });
+
+    it("is fetched anew though an update of the dictionary is on offer", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.audio), damagedBytes());
+      manifest.version = DICT_VERSION + 1;
+      await begin();
+      await shown.current.audioDb!.getFirstAsync("SELECT label FROM word").catch(() => {});
+      cleanup();
+      await begin();
+      await waitFor(async () => expect((await labels()).audio).toBe("new audio"));
+      expect(shown.current.downloadStatus.state).toBe("needs-download");
+      expect(device.downloads).toEqual([FILES.audio]);
+    });
+
+    it("says nothing of the file that has taken its place", async () => {
+      fs.writeFileSync(path.join(sqliteDir(), FILES.strokes), damagedBytes());
+      manifest.strokes = 2;
+      await begin();
+      const old = device.open.find(({ name }) => name === FILES.strokes)!;
+      expect(old).toBeDefined();
+      await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+      // A page can still ask the one that was open before.
+      const read = (old.db as NonNullable<typeof shown.current.strokesDb>).getFirstAsync;
+      await expect(read("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(device.downloads).toEqual([FILES.strokes]);
+    });
+
+    it("is no first dictionary", async () => {
+      storage._clear();
+      device.served[FILES.mini] = damagedBytes();
+      start();
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
+      await act(() => shown.current.startDownload());
+      expect(shown.current.downloadStatus).toMatchObject({
+        state: "error",
+        message: expect.stringMatching(/arrived damaged/),
+      });
+      expect(await getStoredDictVersion()).toBeNull();
+    });
+
+    it("is fetched anew on Wi-Fi once that shows, and in use until then", async () => {
+      device.onWifi = false;
+      for (const part of PARTS)
+        fs.writeFileSync(path.join(sqliteDir(), FILES[part]), damagedBytes());
+      await begin();
+      const { audioDb, strokesDb, extendedDb } = shown.current;
+      for (const db of [audioDb, strokesDb, extendedDb])
+        await expect(db!.getFirstAsync("SELECT label FROM word")).rejects.toThrow("malformed");
+      cleanup();
+      await begin();
+      expect(shown.current.extendedDb).not.toBeNull();
+      expect(device.downloads).toEqual([]);
+
+      cleanup();
+      device.onWifi = true;
+      await begin();
+      await waitFor(async () =>
+        expect(await labels()).toMatchObject(each((part) => `new ${part}`)),
+      );
+      cleanup();
+      await begin();
+      expect(device.downloads).toHaveLength(3);
+    });
+  });
+
   describe("an update of the full dictionary that does not come through", () => {
     const cut = (bytes: Buffer) => bytes.subarray(0, 100);
     it.each<[string, () => void, RegExp | null]>([
@@ -1038,7 +1465,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         /did not arrive whole/,
       ],
       ["finds no room", () => void (device.free = 0), /not enough room .*Full dictionary/],
-      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /did not arrive whole/],
+      ["is damaged", () => device.served[FILES.full].fill(0xff, 4096), /arrived damaged/],
       [
         "is still under way",
         () => void (device.whileDownloading = () => new Promise(() => {})),
@@ -1845,7 +2272,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
     start(<SettingsScreen />);
     await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
     act(() => shown.current.triggerBackgroundDownloads());
-    await screen.findByText("Downloaded once you are on Wi-Fi: Audio.");
+    await screen.findByText("Will be downloaded once you are on Wi-Fi: Audio.");
     expect(jobs().strokes).toBe("deferred");
     expect(screen.queryByText("Try again")).toBeNull();
     device.onWifi = true;
@@ -2237,6 +2664,53 @@ describe("in a browser", () => {
     expect((await labels()).dict).toBe("new mini");
   });
 
+  it("fetches a file that never opens once more, and again only on Try again", async () => {
+    device.served[FILES.extended] = damagedBytes("schema");
+    manifest.extended = 2;
+    const fetched = () => device.downloads.filter((file) => file === FILES.extended).length;
+    start();
+    await waitFor(() => expect(shown.current.extendedDb).not.toBeNull());
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(() => expect(jobs().extended).toBe("error"));
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      await returnToTab();
+      await settle();
+    }
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(2);
+    await act(async () => shown.current.retryBackgroundDownloads());
+    await settle();
+    expect(fetched()).toBe(3);
+    // A newer one has its tries as well.
+    device.served[FILES.extended] = databaseBytes("newest extended");
+    manifest.extended = 3;
+    cleanup();
+    start();
+    await settle();
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).extended).toBe("newest extended"));
+    expect(fetched()).toBe(4);
+  });
+
+  it("fetches a file again that does not open, on Try again", async () => {
+    await setStored({ "audio-db-version": DICT_VERSION });
+    idb.store("dictionary-audio", new Uint8Array(databaseBytes("old audio")));
+    idb.store("dictionary-strokes", new Uint8Array(damagedBytes("schema")));
+    start();
+    await waitFor(() => expect(jobs().strokes).toBe("error"));
+    act(() => shown.current.triggerBackgroundDownloads());
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    cleanup();
+    start();
+    await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
+    expect(device.downloads).toEqual([FILES.strokes]);
+  });
+
   describe("from a host that has the files in parts", () => {
     const PART = 10_000;
     const partsIn = (file: string) => Math.ceil(device.served[file].length / PART);
@@ -2488,7 +2962,7 @@ describe("in a browser", () => {
     await waitFor(() => expect(jobs().extended).toBe("ready"));
     expect(idb.values).toEqual(installed);
     expect((await labels()).strokes).toBe("old dictionary-strokes");
-    expect(device.alerts).toEqual([expect.stringContaining("Stroke data")]);
+    expect(device.alerts).toEqual([expect.stringContaining("Stroke order")]);
   });
 
   describe("when the browser fails to store a file though there is room", () => {
@@ -2792,6 +3266,16 @@ describe("in a browser", () => {
       expect(await AsyncStorage.getItem("audio-packs")).not.toBeNull();
       await deleteDownloadedData();
       expect([await AsyncStorage.getItem("audio-packs"), idb.values.size]).toEqual([null, 0]);
+    });
+
+    it("says nothing in Settings of a file that does not open beside the packs", async () => {
+      const { default: SettingsScreen } = await import("@/app/(tabs)/settings");
+      idb.store("dictionary-audio", new Uint8Array(damagedBytes("schema")));
+      await setStored({ "audio-db-version": 1 });
+      start(<SettingsScreen />);
+      await waitFor(() => expect(jobs().audio).toBe("error"));
+      await waitFor(() => expect(shown.current.recordings).not.toBeNull());
+      expect(screen.queryByText(/Could not be loaded/)).toBeNull();
     });
 
     it("goes on with a file that is there from before until it is deleted", async () => {

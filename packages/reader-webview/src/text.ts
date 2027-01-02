@@ -180,6 +180,37 @@ export function resolveCaretAt(x: number, y: number): { node: Node; offset: numb
 }
 
 /**
+ * Where a selection ends at a point: in the gap that the browser names, also behind the last character of
+ * a word with a reading, where a tap would have the word. Over its reading and in the white beside that,
+ * where the browser names a gap in the reading, it is the gap beside the point.
+ */
+export function resolveSelectionEndAt(x: number, y: number): { node: Node; offset: number } | null {
+  let caret = document.caretRangeFromPoint(x, y);
+  const named = caret?.startContainer;
+  const on = [document.elementFromPoint(x, y), named, named?.parentElement] as (Element | null)[];
+  const ruby = on.find((at) => at?.closest?.("rt"))?.closest("ruby");
+  const box = ruby && nearestCharacterBox(ruby, x, y);
+  if (box) caret = document.caretRangeFromPoint((box.left + box.right) / 2, y);
+  const node = caret?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return resolveCaretAt(x, y);
+  return { node, offset: caret!.startOffset };
+}
+
+/** Of a word with a reading, which a browser may break over two lines, the character nearest to a point. */
+function nearestCharacterBox(ruby: Element, x: number, y: number): DOMRect | null {
+  let [nearest, least]: [DOMRect | null, number] = [null, Infinity];
+  const walker = textWalker(ruby);
+  while (walker.nextNode()) {
+    for (let i = 0; i < walker.currentNode.textContent!.length; i++) {
+      const box = boxOf(walker.currentNode, i, i + 1);
+      const distance = Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2);
+      if (distance < least) [nearest, least] = [box, distance];
+    }
+  }
+  return nearest;
+}
+
+/**
  * Whether a rect sits on the column the reader is showing.
  *
  * Pagination keeps the neighbouring columns laid out and clipped, so a caret
@@ -192,8 +223,11 @@ export function isOnVisiblePage(rect: DOMRect): boolean {
   return centre >= pageRect.left && centre <= pageRect.right;
 }
 
-/** The letter a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
-function letterBefore(node: Node, offset: number): Range | null {
+const LETTER = /[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u;
+const ANY_CHARACTER = /[^\p{M}ﾞﾟ][\p{M}ﾞﾟ]*$/u;
+
+/** The character a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
+function characterBefore(node: Node, offset: number, kind: RegExp): Range | null {
   const walker = textWalker(state.pageEl!);
   walker.currentNode = node;
   let end = offset;
@@ -204,7 +238,7 @@ function letterBefore(node: Node, offset: number): Range | null {
   // Only the end of it, since a text node can be a whole book.
   const from = Math.max(0, end - 16);
   const text = walker.currentNode.textContent!.slice(from, end);
-  const start = text.search(/[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u);
+  const start = text.search(kind);
   if (!isJapanese(text, start)) return null;
   const range = document.createRange();
   range.setStart(walker.currentNode, from + start);
@@ -224,10 +258,15 @@ export function resolveCharacterAt(x: number, y: number): { node: Node; offset: 
   if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return behind;
   // A long reading hangs over the characters beside its word.
   if (document.elementFromPoint(x, y)?.closest("rt")) return behind;
-  const letter = letterBefore(node, caret!.startOffset);
+  const letter = characterBefore(node, caret!.startOffset, LETTER);
   if (!letter || !isOnVisiblePage(letter.getBoundingClientRect())) return behind;
   if (distanceTo(letter, x, y) >= distanceTo(characterRange(behind), x, y)) return behind;
   return { node: letter.startContainer, offset: letter.startOffset };
+}
+
+/** Whether a point is on a character of Japanese, be it a 。, that the gap it is nearest to is behind. */
+export function isOnJapaneseBefore(gap: { node: Node; offset: number }, x: number, y: number) {
+  return distanceTo(characterBefore(gap.node, gap.offset, ANY_CHARACTER), x, y) < Infinity;
 }
 
 function characterRange(at: { node: Node; offset: number } | null): Range | null {

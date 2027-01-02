@@ -66,6 +66,7 @@ import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
 import { alert, confirm } from "@/lib/confirm";
+import { describeLoadFailure } from "@/lib/describe-failure";
 import { tellNotSaved } from "@/lib/not-saved";
 import { useFeature } from "@/stores/flags";
 import { describeMissingText, setBookSaved } from "@/lib/saved-books";
@@ -758,6 +759,12 @@ export default function BookReaderScreen() {
     ],
   );
 
+  const tellPartFailed = useCallback((part: "next" | "previous", err: unknown) => {
+    const what = part === "next" ? "The next part of the book" : "The part before this page";
+    const failure = describeLoadFailure(err, what);
+    if (failure) alert("Page not turned", `${failure}\n\nTurn the page again to retry.`);
+  }, []);
+
   const reader = useJapaneseReader({
     bookId: bookId ?? "",
     bookSource,
@@ -765,6 +772,7 @@ export default function BookReaderScreen() {
     settings: readerSettings,
     settingsActions: readerSettingsActions,
     isDark,
+    onPartFailed: tellPartFailed,
   });
 
   const {
@@ -962,18 +970,14 @@ export default function BookReaderScreen() {
     ["nonJouyou", "Other"],
   ];
 
-  const furiganaRuleSections: {
-    title: string;
-    rules: [ReaderFuriganaRule, string][];
-  }[] = [
-    {
-      title: "Show When",
-      rules: [
-        ["matchAnyKanji", "Kanji"],
-        ["matchWordLevel", "Word level"],
-        ["matchIrregularReading", "Irregular"],
-      ],
-    },
+  const furiganaRules: [ReaderFuriganaRule, string, string][] = [
+    ["matchAnyKanji", "By kanji", "Words with a kanji of these levels."],
+    ["matchWordLevel", "By word", "Words of these levels."],
+    [
+      "matchIrregularReading",
+      "Special readings",
+      "Words of these levels that are not read as their kanji usually are, such as 今日 (きょう).",
+    ],
   ];
 
   const readingPatternRules: [ReaderFuriganaRule, string][] = [
@@ -1168,62 +1172,64 @@ export default function BookReaderScreen() {
                     </View>
                   ) : null}
 
-                  {furiganaRuleSections.map(({ title, rules }) => (
-                    <View key={title} className="gap-2">
-                      <Text className="text-xs text-muted-foreground text-center uppercase tracking-wide">
-                        {title === "Show When" ? "Show Furigana" : title}
-                      </Text>
-                      {rules.map(([rule, label]) => (
-                        <View
-                          key={rule}
-                          className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 gap-2"
-                        >
-                          <View className="flex-row items-center justify-between gap-3">
-                            <Text className="text-sm font-medium text-foreground">{label}</Text>
-                            <Text className="text-[11px] text-muted-foreground">
-                              {formatSelectedLevels(rule)}
-                            </Text>
-                          </View>
-                          <View className="flex-row flex-wrap gap-1.5">
-                            {matchLevelOptions.map(([level, levelLabel]) => (
-                              <Pressable
-                                key={`${rule}-${level}`}
-                                accessibilityLabel={`${label}, ${levelLabel}`}
-                                selected={draftSettings.furiganaRuleLevels[rule][level]}
-                                onPress={() =>
-                                  setDraftSettings((prev) => ({
-                                    ...prev,
-                                    furiganaRuleLevels: {
-                                      ...prev.furiganaRuleLevels,
-                                      [rule]: {
-                                        ...prev.furiganaRuleLevels[rule],
-                                        [level]: !prev.furiganaRuleLevels[rule][level],
-                                      },
+                  <View className="gap-2">
+                    <Text className="text-xs text-muted-foreground text-center uppercase tracking-wide">
+                      Show Furigana
+                    </Text>
+                    <Text className="text-xs text-muted-foreground text-center">
+                      A word gets furigana if one of these fits.
+                    </Text>
+                    {furiganaRules.map(([rule, label, about]) => (
+                      <View
+                        key={rule}
+                        className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3 gap-2"
+                      >
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="text-sm font-medium text-foreground">{label}</Text>
+                          <Text className="text-[11px] text-muted-foreground">
+                            {formatSelectedLevels(rule)}
+                          </Text>
+                        </View>
+                        <Text className="text-xs text-muted-foreground">{about}</Text>
+                        <View className="flex-row flex-wrap gap-1.5">
+                          {matchLevelOptions.map(([level, levelLabel]) => (
+                            <Pressable
+                              key={`${rule}-${level}`}
+                              accessibilityLabel={`${label}, ${levelLabel}`}
+                              selected={draftSettings.furiganaRuleLevels[rule][level]}
+                              onPress={() =>
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  furiganaRuleLevels: {
+                                    ...prev.furiganaRuleLevels,
+                                    [rule]: {
+                                      ...prev.furiganaRuleLevels[rule],
+                                      [level]: !prev.furiganaRuleLevels[rule][level],
                                     },
-                                  }))
-                                }
-                                className={`px-3 py-1.5 rounded-full border ${
+                                  },
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-full border ${
+                                draftSettings.furiganaRuleLevels[rule][level]
+                                  ? "bg-foreground border-foreground"
+                                  : "bg-background/40 border-border"
+                              }`}
+                            >
+                              <Text
+                                className={`text-xs font-medium ${
                                   draftSettings.furiganaRuleLevels[rule][level]
-                                    ? "bg-foreground border-foreground"
-                                    : "bg-background/40 border-border"
+                                    ? "text-background"
+                                    : "text-muted-foreground"
                                 }`}
                               >
-                                <Text
-                                  className={`text-xs font-medium ${
-                                    draftSettings.furiganaRuleLevels[rule][level]
-                                      ? "text-background"
-                                      : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {levelLabel}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
+                                {levelLabel}
+                              </Text>
+                            </Pressable>
+                          ))}
                         </View>
-                      ))}
-                    </View>
-                  ))}
+                      </View>
+                    ))}
+                  </View>
 
                   <View className="rounded-2xl border border-border/70 bg-muted/20 px-3 py-3">
                     <SwitchRow

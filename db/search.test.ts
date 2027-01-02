@@ -1124,6 +1124,32 @@ describe("searchDictionary without full-text search, as on web", () => {
     expect(await searchPage("hurry")).toEqual(["急ぐ", "急ぎ"]);
   });
 
+  test("a search that nobody waits for any more runs no further statement", async () => {
+    await load();
+    const web = await import("./search");
+    let statements = 0;
+    let wanted = Infinity;
+    const counted = {
+      getAllAsync: async (sql: string, params: unknown[]) => {
+        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
+        statements++;
+        return raw.prepare(sql).all(...params);
+      },
+    } as unknown as SQLiteDatabase;
+    const search = () =>
+      web.searchDictionary(counted, "rob banks", 50, counted, () => statements < wanted);
+    const { englishMatches } = await search();
+    expect(englishMatches?.map((match) => headword(match.entry))).toContain("強盗");
+    const all = statements;
+    expect(all).toBeGreaterThan(8);
+    for (wanted = 0; wanted < all; wanted++) {
+      statements = 0;
+      await expect(search()).rejects.toThrow("The search is outdated");
+      // Romaji and English are asked for side by side.
+      expect(statements).toBeLessThanOrEqual(wanted + 1);
+    }
+  });
+
   test("the signs and names of the stored JSON do not match every entry", async () => {
     for (const query of ["[", ",", ":", '"', "\\", "}, {"]) expect(await search(query)).toEqual([]);
     expect(await search("lang")).toEqual([]);
@@ -1379,6 +1405,68 @@ describe.each(["with", "without"])("searchDictionary on English word forms, %s f
       add(6100000, "修士", 1, "n", "master's");
       add(6100001, "名人", 3, "n", "master");
       expect(await search("master's")).toEqual(["修士", "名人"]);
+    });
+
+    test.each([
+      [5, ["公園", "パーク"]],
+      [3, ["公園", "パーク"]],
+      [2, ["パーク", "公園"]],
+      [undefined, ["パーク", "公園"]],
+    ])(
+      "a (public) park of level %s stands with a rarer park of level 3 as %j",
+      async (level, words) => {
+        add(6100000, "パーク", 3, "n", "park");
+        add(6100001, "公園", level ?? 0, "n", "(public) park");
+        add(6100002, "遊園", 1, "n", "garden; park");
+        raw.prepare("UPDATE entries SET priority = 60 WHERE id = 6100000").run();
+        expect((await search("park")).filter((word) => word !== "遊園")).toEqual(words);
+      },
+    );
+
+    test("a harder word with a note stays just behind the first", async () => {
+      add(6100000, "パーク", 3, "n", "park");
+      add(6100001, "公園", 2, "n", "(public) park");
+      add(6100002, "遊園", 3, "n", "garden", "park");
+      expect(await search("park")).toEqual(["パーク", "公園", "遊園"]);
+    });
+
+    test("a harder word with a note stays behind a first one that has more than the word", async () => {
+      add(6100000, "園芸", 3, "n", "garden; big park");
+      add(6100001, "公園", 2, "n", "(public) big park");
+      expect(await search("big park")).toEqual(["園芸", "公園"]);
+    });
+
+    test.each([
+      ["not the same word", "few", "n", ["(a) few"]],
+      ["not the same word", "little", "n", ["(a) little"]],
+      ["the opposite", "anything", "n", ["(not) anything"]],
+      ["in a later sense", "park", "n", ["garden", "(public) park"]],
+      ["not the whole meaning", "park", "n", ["(public) park bench"]],
+      ["for an adverb with と", "slowly", "adv adv-to", ["(dragging) slowly"]],
+    ])("a meaning with a note stays behind: %s", async (_, query, pos, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", 5, pos, ...senses);
+      expect(await search(query)).toEqual(["甲", "乙"]);
+    });
+
+    test.each(["get", "become", "grow", "feel"])("to %s angry is first for angry", async (verb) => {
+      add(6100000, "怒号", 1, "n", "angry");
+      add(6100001, "怒る", 4, "v5r", `to ${verb} angry; to be mad`);
+      expect(await search("angry")).toEqual(["怒る", "怒号"]);
+    });
+
+    test.each([
+      ["of the same level", "angry", 3, ["to get angry"]],
+      ["in a later sense", "angry", 5, ["to scold", "to get angry"]],
+      ["as a later meaning", "angry", 5, ["to scold; to get angry"]],
+      ["with more behind it", "angry", 5, ["to get angry at"]],
+      ["which is a direction", "off", 5, ["to get off"]],
+      ["which is a direction", "up", 5, ["to get up"]],
+      ["which is a small word", "to", 5, ["to get to"]],
+    ])("a verb for becoming stays behind: %s", async (_, query, level, senses) => {
+      add(6100000, "甲", 3, "n", query);
+      add(6100001, "乙", level, "v5r", ...senses);
+      expect((await search(query))[0]).toBe("甲");
     });
 
     test.each([

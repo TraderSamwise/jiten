@@ -114,10 +114,10 @@ const ask = ({ db }: Device, list: string, limit: number) =>
   nextSequentialCards(getUserDrizzle(db), list, limit, async (rows) => rows);
 
 /** Passes the next words of a list, and says which. */
-async function study(device: Device, list: string, limit: number): Promise<Word[]> {
+async function study(device: Device, list: string, limit: number, ms = 1000): Promise<Word[]> {
   const rows = await ask(device, list, limit);
   for (const { id } of rows) {
-    pass(1000);
+    pass(ms);
     await answerInPlace(getUserDrizzle(device.db), list, id, true);
   }
   return rows.map(wordOf);
@@ -555,6 +555,10 @@ describe("a list changed on two devices that do not know of each other yet", () 
     }
     expect(inCloud(N5).place).toBe(place);
   };
+  const dateOf = async ({ db }: Device) =>
+    (await db.getFirstAsync<{ at: string }>("SELECT updated_at AS at FROM lists WHERE id = ?", [
+      N5,
+    ]))!.at;
   /** Its push does not get through. */
   async function syncBreaksOff({ db }: Device) {
     const turso = connect(server);
@@ -627,6 +631,30 @@ describe("a list changed on two devices that do not know of each other yet", () 
     await sync(website.db, connect(server), { userId: "me", background: true });
     await expectBoth([phone, website], 25 + 1);
   });
+
+  it.each([
+    ["an answer", 1, 10, (device: Device) => study(device, N5, 1, 0)],
+    ["a setting", 0, 20, (device: Device) => setNew(device, N5, 20)],
+  ])(
+    "sends %s from the very millisecond that a merge has dated the list",
+    async (_, answers, perSession, change) => {
+      const [phone, website] = await inStep();
+      await setNew(phone, N5, 10);
+      await study(phone, N5, 1);
+      await phone.sync();
+      await study(website, N5, 2);
+      const { sync } = await import("./sync-engine");
+      expect(await sync(website.db, connect(server), { userId: "me" })).toMatchObject({ ok: true });
+      const dated = await dateOf(website);
+      expect(Date.parse(dated)).toBeGreaterThan(Date.now());
+      vi.setSystemTime(Date.parse(dated));
+      await change(website);
+      expect((await dateOf(website)) > dated).toBe(true);
+      await expectBoth([phone, website], 8 + answers);
+      for (const { db } of [phone, website])
+        expect(await read(db, N5)).toMatchObject({ perSession });
+    },
+  );
 
   it("settles between three devices that bring two to the same state at once", async () => {
     const devices = [];

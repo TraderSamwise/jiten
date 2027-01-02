@@ -11,6 +11,7 @@ import {
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
+import { GameNeedsAccount } from "@/components/GameNeedsAccount";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { BlankSentence } from "@/components/fill-blank/BlankSentence";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
@@ -331,11 +332,7 @@ function FillBlankScreen() {
             />
           </View>
 
-          {!canPlay && (
-            <Text className="text-sm text-destructive text-center mb-4">
-              Questions are written fresh each round, so this game needs you signed in and online.
-            </Text>
-          )}
+          {!canPlay && <GameNeedsAccount />}
           {startError && (
             <AnnouncedText className="text-sm text-destructive text-center mb-4">
               {startError}

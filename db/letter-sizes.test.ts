@@ -340,6 +340,10 @@ describe("a letter size", () => {
           hasPulled = /title.* FROM books WHERE id IN/.test(sql);
           return result;
         },
+        migrate: async (...sent: Parameters<Client["migrate"]>) => {
+          if (hasPulled) throw new TypeError("Network request failed");
+          return turso.migrate(...sent);
+        },
       });
       expect(await syncOn(tablet, cut)).toMatchObject({ ok: false });
       expect(hasPulled).toBe(true);

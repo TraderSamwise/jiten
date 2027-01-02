@@ -41,7 +41,7 @@ const MAX_GLOBAL_DAILY_LIMIT = 1_000_000;
 const REQUEST_LIMITS = {
   /** In units, so 20 of the larger requests. The app sends them one after the other. */
   ai: { limit: 40, seconds: 60 },
-  /** A device asks once a day, and twice a minute for as long as it gets none. */
+  /** A device asks once a day, every 5 minutes without a database, and twice a minute after an error. */
   tursoToken: { limit: 60, seconds: 600 },
   /** What Vercel answers from its own copy is not counted. A school can share an address. */
   proxy: { limit: 300, seconds: 600 },
@@ -56,6 +56,8 @@ const SIZE_TABLE = "database_size_limits";
 const TIMEOUT_MS = 5_000;
 /** For a request that is answered even if it could not be counted. */
 const SHORT_TIMEOUT_MS = 1_000;
+/** For what is done anyway if it takes longer. */
+const NOTE_TIMEOUT_MS = 300;
 
 export interface DailyQuotaResult {
   limit: number;
@@ -83,6 +85,9 @@ export class GlobalQuotaExceededError extends ApiError {
     super(429, "Jiten's shared daily AI limit has been reached.");
   }
 }
+
+/** Nobody can say what was used, and trying again in a moment need not help. */
+const cannotCount = () => new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
 
 /** At least one, for a limit that ends just now. */
 export const secondsUntil = (epochSeconds: number) =>
@@ -243,7 +248,7 @@ function canCount(isForAi: boolean): boolean {
     warnedUnconfigured = true;
     console.warn("[quota] TURSO_QUOTA_DB_URL/TURSO_QUOTA_DB_TOKEN unset: nothing is counted");
   }
-  if (isForAi && !isUncountedAiAllowed) throw new ApiError(503, AI_UNAVAILABLE, "ai_unavailable");
+  if (isForAi && !isUncountedAiAllowed) throw cannotCount();
   return false;
 }
 
@@ -272,43 +277,99 @@ export const noteSizeLimit = (name: string, limit: string) =>
 export const forgetSizeLimit = (name: string) =>
   onSizeLimits(`DELETE FROM ${SIZE_TABLE} WHERE name = :name`, { name });
 
+type Window = { ends_at: number; name: string; who: string };
+const windowOf = (seconds: number, name: string, who: string): Window => ({
+  ends_at: (Math.floor(Date.now() / 1000 / seconds) + 1) * seconds,
+  name,
+  who,
+});
+
+/** What this process counted while the database did not answer. */
+const countedHere = new Map<string, number>();
+/** Far more than one process meets in a window. */
+const MAX_COUNTED_HERE = 10_000;
+
+const keyOf = ({ ends_at, name, who }: Window) => `${ends_at} ${name} ${who}`;
+
+/** As `add()`, for this process alone. */
+function addHere(window: Window, cost: number, limit: number): number | null {
+  const key = keyOf(window);
+  const total = (countedHere.get(key) ?? 0) + cost;
+  if (total > limit) return null;
+  if (countedHere.size >= MAX_COUNTED_HERE) countedHere.clear();
+  countedHere.set(key, total);
+  return total;
+}
+
+/** Whether `isFirstIn()` was asked for `name` in the current stretch of `seconds`. No, if that cannot be read. */
+export async function isNotedIn(seconds: number, name: string): Promise<boolean> {
+  const window = windowOf(seconds, name, "server");
+  if (countedHere.has(keyOf(window))) return true;
+  if (!isQuotaDbConfigured()) return false;
+  try {
+    const db = getClient();
+    await ensureTables(db, NOTE_TIMEOUT_MS);
+    const sql = `SELECT 1 FROM ${REQUEST_TABLE} WHERE ends_at = :ends_at AND name = :name AND who = :who`;
+    return (await withLimit(db.execute({ sql, args: window }), NOTE_TIMEOUT_MS)).rows.length > 0;
+  } catch (err) {
+    console.error(`[quota] Could not read the note of ${name}:`, err);
+    return false;
+  }
+}
+
 /**
- * Count a request of `who`, a user or an address, and throw if there were too many of late.
- * If it cannot be counted, only the AI refuses: a sync or a book must not depend on this.
+ * Whether nobody asked this yet for `name` in the current stretch of `seconds`, in this process or any other. Of the
+ * others it does not know while the database does not answer.
+ */
+export async function isFirstIn(seconds: number, name: string): Promise<boolean> {
+  const window = windowOf(seconds, name, "server");
+  if (addHere(window, 1, 1) === null) return false;
+  if (!isQuotaDbConfigured()) return true;
+  try {
+    return (await add(REQUEST_TABLE, window, 1, 1, NOTE_TIMEOUT_MS)) !== null;
+  } catch (err) {
+    console.error(`[quota] Could not note ${name}:`, err);
+    return true;
+  }
+}
+
+/**
+ * Count a request of `who`, a user or an address, and throw if there were too many of late. If the
+ * database does not answer, the AI refuses. A sync or a book must not depend on it, so each process
+ * goes by what it has counted itself then.
  */
 export async function countRequest(name: RequestLimit, who: string, cost = 1): Promise<void> {
   const isForAi = name === "ai";
   if (!canCount(isForAi)) return;
   const { limit, seconds } = REQUEST_LIMITS[name];
-  const endsAt = (Math.floor(Date.now() / 1000 / seconds) + 1) * seconds;
+  const window = windowOf(seconds, name, who);
   let total: number | null;
   try {
-    const keys = { ends_at: endsAt, name, who };
-    total = await add(REQUEST_TABLE, keys, cost, limit, isForAi ? TIMEOUT_MS : SHORT_TIMEOUT_MS);
+    total = await add(REQUEST_TABLE, window, cost, limit, isForAi ? TIMEOUT_MS : SHORT_TIMEOUT_MS);
   } catch (err) {
     console.error(`[quota] Could not count a request (${name}):`, err);
-    if (!isForAi) return;
-    throw new ApiError(503, "Could not check your AI limit. Try again in a moment.");
+    if (isForAi) throw cannotCount();
+    total = addHere(window, cost, limit);
   }
-  if (total === null) throw new TooManyRequestsError(endsAt);
+  if (total === null) throw new TooManyRequestsError(window.ends_at);
 }
 
-/** Charge a user for one request. */
+/** Charge a user for one request. With null for an account whose age is not known. */
 export async function consumeDailyUserQuota(
   userId: string,
   endpoint: ApiQuotaEndpoint,
-  isNewAccount = false,
+  isNewAccount: boolean | null = false,
 ): Promise<DailyQuotaResult> {
   const day = getUtcDay();
   const bucket = getQuotaBucket(endpoint);
   const usual = parseDailyLimit(bucket);
-  const limit = isNewAccount ? Math.min(usual, NEW_ACCOUNT_DAILY_LIMIT) : usual;
+  const limit = isNewAccount === false ? usual : Math.min(usual, NEW_ACCOUNT_DAILY_LIMIT);
   const cost = getEndpointCost(endpoint);
   const quota = {
     limit,
     resetAt: getDailyResetEpochSeconds(day),
     cost,
-    isNewAccount: limit < usual,
+    isNewAccount: !!isNewAccount && limit < usual,
   };
 
   if (!canCount(true)) return { ...quota, remaining: limit - cost };
@@ -320,7 +381,7 @@ export async function consumeDailyUserQuota(
   } catch (err) {
     // Fail closed: an unreachable counter must not become an open tap.
     console.error("[quota] Could not record per-user usage:", err);
-    throw new ApiError(503, "Could not check your daily AI limit. Try again in a moment.");
+    throw cannotCount();
   }
 
   if (applied === null) {
@@ -355,7 +416,7 @@ export async function consumeGlobalDailyQuota(units: number): Promise<GlobalQuot
     used = await add(GLOBAL_TABLE, { day }, cost, limit);
   } catch (err) {
     console.error("[quota] Could not record service-wide usage:", err);
-    throw new ApiError(503, "Could not check today's AI limit. Try again in a moment.");
+    throw cannotCount();
   }
 
   if (used === null) throw new GlobalQuotaExceededError(limit, resetAt);
@@ -405,6 +466,7 @@ export function rateLimitHeaders(quota: DailyQuotaResult): Record<string, string
 export function resetQuotaState(): void {
   client = null;
   tablesReady = false;
+  countedHere.clear();
   warnedUnconfigured = false;
   isUncountedAiAllowed = false;
 }

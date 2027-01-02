@@ -20,7 +20,7 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
 import { tellNotSaved } from "@/lib/not-saved";
-import { decodeFile, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
+import { decodeFile, endLines, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
 import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
@@ -71,6 +71,7 @@ export default function LibraryScreen() {
   const userDb = useUserDb();
   const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
+  const [isRead, setIsRead] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
@@ -92,6 +93,7 @@ export default function LibraryScreen() {
       );
       console.log(`[Reader] loadBooks: got ${rows.length} books`);
       setBooks(rows.map(parseBookRow));
+      setIsRead(true);
     } catch (err) {
       console.error("[Reader] loadBooks FAILED:", err);
     }
@@ -157,8 +159,9 @@ export default function LibraryScreen() {
       const asset = result.assets[0];
 
       const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
-      const content = webPageFileToText(text);
-      if (!content.trim()) throw new Error("There is no text in this file.");
+      const content = endLines(webPageFileToText(text));
+      if (!/[^\s\0-\x1f\u200b-\u200f\u2060\ufeff]/.test(content))
+        throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
@@ -232,6 +235,8 @@ export default function LibraryScreen() {
   const hasRecent = recentItems.length > 0;
 
   const sections = useMemo(() => {
+    // A section without books still counts as something, and then nothing says that there is none.
+    if (isRead && !hasRecent && savedItems.length === 0) return [];
     if (!hasRecent) {
       // No unsaved items — flat list, no section headers
       return [{ title: "", data: savedItems }];
@@ -240,7 +245,7 @@ export default function LibraryScreen() {
     result.push({ title: RECENT, data: recentItems });
     if (savedItems.length > 0) result.push({ title: "Saved", data: savedItems });
     return result;
-  }, [hasRecent, recentItems, savedItems]);
+  }, [isRead, hasRecent, recentItems, savedItems]);
 
   const renderBook = useCallback(
     ({ item }: { item: Book }) => {

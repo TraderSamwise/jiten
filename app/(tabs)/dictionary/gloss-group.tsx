@@ -36,7 +36,10 @@ export default function GlossGroupScreen() {
     };
   }, [dictDb, ids, attempt]);
 
-  const renderItem = useCallback(({ item }: { item: DictEntry }) => <EntryCard entry={item} />, []);
+  const renderItem = useCallback(
+    ({ item }: { item: DictEntry }) => <EntryCard entry={item} showsMarks />,
+    [],
+  );
 
   return (
     <View className="flex-1 bg-background">

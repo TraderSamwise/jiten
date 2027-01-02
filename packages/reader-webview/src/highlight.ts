@@ -99,6 +99,11 @@ export const isHighlighted = () => activeCharRange !== null;
  */
 export function moveTextPositions(by: number): void {
   state.lastTapCharOffset += by;
+  if (state.dragStart !== null) {
+    state.dragStart.onward += by;
+    state.dragStart.backward += by;
+  }
+  if (state.dragEnd !== null) state.dragEnd += by;
   if (!activeCharRange) return;
   activeCharRange = { start: activeCharRange.start + by, end: activeCharRange.end + by };
 }
@@ -230,6 +235,8 @@ export function applyHighlight(startDelta: number, len: number): void {
 
 export function highlightAbsRange(absStart: number, absEnd: number): void {
   if (absEnd <= absStart) return;
+  // Whoever looks at a word waits for no turn any more.
+  state.turnAwaited = null;
   activeCharRange = {
     start: state.sliceCharOffset + absStart,
     end: state.sliceCharOffset + absEnd,

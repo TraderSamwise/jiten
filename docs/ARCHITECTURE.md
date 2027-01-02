@@ -266,6 +266,7 @@ pass to hook, by design.
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `packages/reader-webview/src/pagination.ts`   | Page measurement, navigation, scroll alignment, streaming content swap                                                       |
 | `packages/reader-webview/src/state.ts`        | Global state: current page, column width, char offsets, DOM refs                                                             |
+| `packages/reader-webview/src/drag.ts`         | The selection by mouse or finger, in positions that stay with their characters                                               |
 | `packages/reader-webview/src/highlight.ts`    | CSS Highlight API (with Safari `.highlight` class fallback) for word selection                                               |
 | `packages/reader-webview/src/text.ts`         | Tree walker for visible text (skips `<rt>`), caret resolution from tap position                                              |
 | `packages/reader-webview/src/touch.ts`        | Swipe detection (page turns), tap (dictionary lookup), drag select, long press                                               |
@@ -356,7 +357,7 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Phase A: Find entry IDs by kanji table search
    - Phase B: Batch fetch kanji forms, kana readings, common flags
    - Phase C: Select best match per surface (prefer common entries, deinflect conjugated forms)
-   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `irregularReading` flag.
+   - Returns `FuriganaEntry` objects with `kanjiPart`, `reading`, `kanjiPartLen`, optional `wordJlpt` (word-level JLPT), and optional `readingPattern`.
 
 4. **Strip okurigana** — `stripOkurigana()` isolates the kanji portion from inflected words (e.g., 食べる → kanji=食, reading=た) so `<ruby>` wraps only the kanji. Kana in front of them are left out too, お金 → かね over 金, by `withReading()`, which names them in `data-front`. 来る is read as the form on the page (来た → き), not as its dictionary form.
 
@@ -366,32 +367,17 @@ Generates `<ruby>` annotations for kanji based on user's JLPT level settings. Th
    - Respects paragraph boundaries (never matches across `</p><p>`)
    - Applies three-tier word-level JLPT filtering (see below)
 
-#### Level filtering algorithm
+#### Which words get furigana
 
-When `kanjiSet.all` is true (user selected "All"), every matched word gets furigana. Otherwise the algorithm uses three pieces of data — the kanji-level filter set, the word's `wordJlpt`, and the `irregularReading` flag — to decide per-word:
+`shouldShowFuriganaForSurface()` shows a word if one of these fits. Each row of the settings has levels of its own:
 
-**1. Kanji match + word-level suppression (Category B)**
+- **By kanji**: it has a kanji of these levels.
+- **By word**: the word itself is of these levels.
+- **Special readings**: a word of these levels that is not read as its kanji are elsewhere, 今日 (きょう) and 部屋 (へや).
+- Under "Advanced furigana": a word of these levels that is read mostly by kun-readings, mostly by on-readings, or by both.
+- Counters and names have switches of their own. With names off a name gets none, whatever fits.
 
-If any kanji in the surface matches the enabled kanji set, the word is a candidate. But if `wordJlpt` is easier (higher number) than all enabled levels, furigana is suppressed. Example: user enables N2, 綺麗 has N2 kanji but is N5 vocabulary — everyone knows this word, no furigana needed.
-
-**2. No kanji match + irregular reading (Category A)**
-
-If no kanji matches the filter but the word has `irregularReading: true` and its `wordJlpt` is in `enabledLevels`, furigana is shown. This catches jukujikun and non-standard readings where you can't sound out the word from the kanji. Example: 今朝 (けさ) — both kanji are N5 but the reading is unpredictable.
-
-**3. No kanji match + standard reading (Category C)**
-
-If no kanji matches and the reading is standard (derivable from on/kun readings), no furigana. The word may be hard vocabulary but you can read the kanji. Example: 世話 (せわ) — N5 kanji, standard reading, furigana wouldn't help.
-
-**Fallback**: If `wordJlpt` is null (no JLPT data), the word falls back to kanji-level filtering only (show if any kanji matches, skip otherwise).
-
-#### Partial level example
-
-With only N3 enabled:
-
-- 反省会 (反=N5, 省=N3, 会=N5) — 省 matches N3 → shows furigana (whole word gets はんせいかい)
-- 今朝 (今=N5, 朝=N5, word=N3, irregular) — no kanji match but irregular + N3 word → shows furigana
-- 世話 (世=N5, 話=N5, word=N3, standard) — no kanji match, standard reading → no furigana
-- 綺麗 (綺=N2, 麗=N2, word=N5) with N2 enabled — kanji match but word is N5 (easier) → no furigana
+"Other" is a kanji or word without a JLPT level. The last two rows ask `classifyReaderReadingPattern()` (`packages/japanese-reader-core`), which splits the reading among the readings of the kanji. It knows voiced sounds (しんぱい), doubled ones (きって), the stems of verbs (うけつけ) and 々. A reading that cannot be split is special, and so are some that only seem to split (一人, 友達).
 
 ### Dictionary lookup in reader
 
@@ -474,7 +460,7 @@ The size is in the row of the book, and there the newest row wins with all that 
 - **When nothing tells which size is the later one**, the size here stays, unless the book is newer in the cloud, or is one of which this device [is unsure](#an-answer-that-was-lost). That is so for a size from an older build that was not sent before the update, for one in a backup, and after the cloud was lost, as it can be an older copy. So the first sync after each of these asks for the sizes of all books, and notes those that differ. `letter_sizes_noted` says that this is done, and `takeNothingAsSent()` clears it. After a restore it holds the ids of the books whose size the file changed, or that came with it, and only of these the size here stays: of the others it was known already, so a size that another device chooses before the next sync counts as later (`keepSizesNoted()`). A device without room cannot note it and asks again with each sync. If that first sync then breaks off, the next ones ask for all sizes again until one gets through, as the cloud may have had no books yet: another device can be the first to send a book, with another size under the same date, and that size is then taken. The same goes for the first sync after a restore. In a backup, a book with a size that the cloud has yet to hear is dated 1 ms later (`dateNewSizes()`), so that it also replaces the same version on the device that it is restored to.
 - **It counts as unsent** for an account switch and a hard sync (`hasUnsentChanges()`, `hasChangedSince()`). That of a book that is only previewed stays on the device until the book is saved.
 - **Older builds** still date the row, and send the size they know if they read on before they have heard of a new one. Those from before the compare, up to Build 25, hear of a size only with the next place, as the row is older than their last sync.
-- **Not covered:** a size that is chosen after the app was rolled back to an older build, if it was not sent before the next update: nothing then asks for the sizes again. A backup with such a size replaces a size that was chosen on the same device since, if no sync came between. A device without room cannot take the size from the cloud, and sends a place that was read there with the old one. Saving a book to the library or taking it out dates the row too, and sends the place that the device has. If one device sends a place in the very moment in which another sends a size, or its place arrives late, the size can be lost, and has to be chosen again. The shortest case: one device reads a page, another chooses a size, both sync at once, and the row with the page arrives last. The same happens if the answer to the upload of the size was lost: until the cloud began to note [what it took](#an-answer-that-was-lost), the size was then sent a second time, which could save it by chance. The shortest case of that: one device chooses a size, the answer is lost, and a device on OTA 48 that has not heard of it reads a page and syncs. A hard sync of a device with a new size for a book that is dated in the future is refused once, as if the book had been changed meanwhile.
+- **Not covered:** a size that is chosen after the app was rolled back to an older build, if it was not sent before the next update: nothing then asks for the sizes again. Nor does such a build settle the ids that a restore left in `letter_sizes_noted`, so after the next update a size that another device chose meanwhile can be undone once. A backup with such a size replaces a size that was chosen on the same device since, if no sync came between. A device without room cannot take the size from the cloud, and sends a place that was read there with the old one. Saving a book to the library or taking it out dates the row too, and sends the place that the device has. If one device sends a place in the very moment in which another sends a size, or its place arrives late, the size can be lost, and has to be chosen again. So can a size if the upload of an earlier one, which was given up, arrives just as that device syncs again. The shortest case: one device reads a page, another chooses a size, both sync at once, and the row with the page arrives last. The same happens if the answer to the upload of the size was lost: until the cloud began to note [what it took](#an-answer-that-was-lost), the size was then sent a second time, which could save it by chance. The shortest case of that: one device chooses a size, the answer is lost, and a device on OTA 48 that has not heard of it reads a page and syncs. A hard sync of a device with a new size for a book that is dated in the future is refused once, as if the book had been changed meanwhile.
 
 ### Reader settings (`stores/settings.ts`)
 
@@ -659,6 +645,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 | `app/(tabs)/lists/_layout.tsx`    | Lists stack with automatic `SafeBackButton`                                |
 | `app/(tabs)/reader/_layout.tsx`   | Reader stack with automatic `SafeBackButton`                               |
 | `components/DictionaryHeader.tsx` | Custom dictionary header with search + back button                         |
+| `components/ResultList.tsx`       | List of what a search found                                                |
 
 ## Widths on a tablet
 
@@ -699,6 +686,10 @@ This is especially likely when:
 - Restoring a large number of items from cache (hundreds at once)
 - Programmatically scrolling to a deep offset (`scrollToOffset`)
 - `estimatedItemSize` is missing or inaccurate (forces more dynamic measurement)
+
+### Results of a search start at the top
+
+FlashList keeps the row in place that is on top of the screen when rows come in above it (`maintainVisibleContentPosition`, on by default), on phones and on the web. For the results of another search that is wrong: 大阪 came in above 大坂, unseen, and the list seemed to be the old one. So the lists of kanji, names and counters are a `ResultList`, which switches it off and starts at the top once other results are there. The list of words, a `SectionList`, does the same with `useStartAtTop()`.
 
 ### Rules for FlashList on web
 
@@ -805,7 +796,7 @@ Pages that ask at the same time take turns, and the later ones find the lists ma
   4. Write a test for each of the two beside "has what was chosen elsewhere once it is added", with the note deleted, and with a value other than the default put back.
 - **Not covered: two uploads in the same moment**, or one that arrives late. A device looks what the cloud has and then sends its row, and if another device sends one in between, the cloud keeps the row with the later date as a whole. Then a setting, or the words up to the place, are lost, and have to be chosen or studied again. The shortest case: one device changes the number of new words, another studies three words after that, both sync at once, and the number is the old one again. If the first one studies and the other then changes the number, the three words can be lost. OTA 48 and earlier builds do the same, and keep only the larger place if two devices studied. Until the cloud began to note [what it took](#an-answer-that-was-lost), a change whose answer was lost was sent a second time, which could save it by chance. The shortest case of that: one device studies two words, the answer is lost, and a device on OTA 48 that has not heard of it has studied three others and syncs. Then only those three count.
 - **If the cloud loses its rows** while several devices are in use, a smaller place can win: the device that sends first may be one that has not heard of the larger one. Not if [the whole database was lost](#a-cloud-that-was-lost), which every device on this build notices.
-- **A merged row** is dated after both, by 1 ms and one for each word up to the place. So it does not win over what a third device has changed since, and of two devices that merge the same row at once the one with the larger place has the later date.
+- **A merged row** is dated after both, by 1 ms and one for each word up to the place. So it does not win over what a third device has changed since, and of two devices that merge the same row at once the one with the larger place has the later date. An answer or a setting in the very millisecond of that date is dated 1 ms later (`dateOfChange()`), or it would count as sent. Not covered is Delete Data in that very millisecond: the other devices keep the list as it was.
 - **Delete Data** marks the rows deleted (`noteDeletedLists()`). The lists themselves are made anew at once, so nothing in `lists` would tell of it. On every device they stay, with the place at the beginning again and the settings that they have there; a new device has them with the settings of a new list. What is studied or restored from a backup after that is dated after the deletion, whatever the clock says.
 - **Only on the device** are the words to ask again, as for any [list studied in order](#sequential-lists-libstudy-placets).
 
@@ -1080,9 +1071,8 @@ The app syncs user data (lists, flashcards, books, corrected readings, summaries
 
 ```
 User signs up (Clerk)
-  → Clerk fires user.created webhook
-  → Server creates the user's own database (server/lib/user-database.ts)
-  → App asks the server for access: a token, and which database it is for
+  → Once there is something to send, the app asks the server for access: a token, and which database it is for
+  → Server creates the user's own database, if there is none yet (server/lib/user-database.ts)
   → Client connects to that database via libsql
   → Sync engine pushes/pulls changes bidirectionally
 ```
@@ -1107,7 +1097,7 @@ On the website Clerk checks that whoever signs up is no bot. The sign-up page ha
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
-`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew.
+`signOut()` also forgets how this device reaches the account's cloud data (`forgetTursoToken()`), and so does deleting the account. The first sync after signing in again sets it up anew. "Sign Out" in Settings goes through `endSession()` (`lib/end-session.ts`), which first asks the sign-in service for a token: without a connection Clerk ends the session on a phone in the app only, and the next start would bring it back. If the server has no such session any more, `signOut()` ends it here.
 
 **An account belongs to one instance of Clerk**, and so do its session and its cloud. `clerkInstance()` (`lib/clerk-instance.ts`) reads the instance's host from the publishable key. Clerk stores its session on a phone under a fixed name, so `lib/auth.tsx` adds the host to it, and no instance is ever sent another's session. For the data on the device see [Account change detection](#account-change-detection).
 
@@ -1139,11 +1129,13 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is one request to the host.
-- **A database that is missing** is made there and then, so nobody waits for a webhook that failed. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
-- **`user.created`** (Clerk's webhook, `/api/provision-db`) makes it in the same way, so that it is there before the app asks.
-- **`user.deleted`** (the same webhook) deletes it at the host. One that is not there counts as deleted. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, see [Account change detection](#account-change-detection), and this also does away with what another device sent since.
-- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 500 or 503, and Clerk sends it again: 8 times in about 28 hours. A `user.created` that comes after `user.deleted` makes nothing, as Clerk no longer knows the user. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is two requests to the host, at the same time: for the token, and for the rows read.
+- **A database that is missing** is made there and then, which is how every one begins. A sign-up alone makes none, nor does an app that has nothing to send: it asks with `?existing=1`, and the answer is 404 with the code `no_database`. Builds before that ask without it, and get theirs at once. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
+- **`user.deleted`** (Clerk's webhook, `/api/provision-db`) deletes it at the host. One that is not there counts as deleted, as of an account that never synced. What else Clerk says, `user.created` too, is answered and ignored. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, unless the cloud was not available, see [Account change detection](#account-change-detection). This does away with what was left, and with what another device sent since. If any of this fails, Sentry is told why, once a day and process. A delivery whose signature cannot be checked, as with a wrong or missing `CLERK_WEBHOOK_SECRET`, is only in the log and in Clerk's dashboard.
+- **No room at the host.** Its plan has a limit of databases, and of rows read and written in a month. If it refuses a database or a token, or does not answer, the answer is 503 with the code `sync_unavailable`, and [the app asks less and less](#a-cloud-without-room). Once a database was made the server counts them all. From 70 on it tells Sentry, and again at each ten more, and it does when a database is refused, each once a day and process (`server/lib/warn-lead.ts`). Whether that becomes an email is set in Sentry's alert rules. That needs `EXPO_PUBLIC_SENTRY_DSN` on the server too; without it only the log has it. That the month is used up is reported by the app, as an error that begins with `BLOCKED:`.
+- **The plan as a whole** (`server/lib/plan-usage.ts`). Once an hour, beside a token, the server looks at what all databases together have used of the host's plan. At 50, 75 and 90% it tells Sentry, each once a day, and at the next look if Sentry did not take it. The limits stand in the code, and have to change with the plan.
+- **Rows read.** Beside each token the server asks the host how many rows were read of that database this month. Above `TURSO_ROWS_READ_A_MONTH` it gives none until the next month, and answers 503 with `sync_unavailable`; the app then does as [without room](#a-cloud-without-room). Without the setting that is 50 million. To compare all of two years of data with the cloud reads about 45,000, and 70,000 in builds up to OTA 52, so that is at least 700 times. The account can be deleted all the same, see [Account change detection](#account-change-detection). Sentry is told once a day and process, without the name of the account. If the host does not say within 1.5 seconds how many it was, the token is given, and Sentry is told of that too.
+- **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 503, and Clerk sends it again: 8 times in about 28 hours. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
 - **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The request that makes a database writes its row only after it has asked Clerk again whether there is such a user. The token waits 0.3 seconds at most to read the row, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
 - **What remains.** An empty database, if the account is deleted while its database is made and the look-up or the delete after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. The row with its size limit, in both of these cases, if every try to delete the row itself fails, if it is written within seconds of the deletion, or if the server has no counters by then. On paid plans the host can restore a deleted database for up to five days.
 
@@ -1151,14 +1143,15 @@ The server alone names the database: `user-` and the first 128 bits of the SHA-2
 
 **Server-side env vars** (set in Vercel dashboard):
 
-| Variable               | Purpose                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TURSO_API_TOKEN`      | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                                                                                                                         |
-| `TURSO_ORG`            | Turso organization slug                                                                                                                                                                                                                                                                                                                                              |
-| `TURSO_GROUP`          | Database group name (cluster)                                                                                                                                                                                                                                                                                                                                        |
-| `CLERK_SECRET_KEY`     | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                                                                                                                         |
-| `CLERK_JWT_KEY`        | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then. It can go in as a single line, with its line breaks left out, so that none of it is lost on the way |
-| `CLERK_WEBHOOK_SECRET` | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                                                                                                                          |
+| Variable                  | Purpose                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TURSO_API_TOKEN`         | Turso platform API token (from `turso auth api-tokens mint`)                                                                                                                                                                                                                                                                                                         |
+| `TURSO_ORG`               | Turso organization slug                                                                                                                                                                                                                                                                                                                                              |
+| `TURSO_GROUP`             | Database group name (cluster)                                                                                                                                                                                                                                                                                                                                        |
+| `TURSO_ROWS_READ_A_MONTH` | Optional. Rows that may be read of one user's database in a calendar month, 50,000,000 without it                                                                                                                                                                                                                                                                    |
+| `CLERK_SECRET_KEY`        | Clerk secret key, to verify session tokens and look up users                                                                                                                                                                                                                                                                                                         |
+| `CLERK_JWT_KEY`           | Clerk's public key in PEM form, to verify session tokens without a request to Clerk. Without it, or if a token is not signed with it, Clerk is asked for its keys. Change or remove it when Clerk changes its key, as tokens of the old one are good until then. It can go in as a single line, with its line breaks left out, so that none of it is lost on the way |
+| `CLERK_WEBHOOK_SECRET`    | Webhook signing secret from Clerk dashboard                                                                                                                                                                                                                                                                                                                          |
 
 ### Turso client (`db/turso-client.ts`)
 
@@ -1190,7 +1183,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
-**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
+**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where this device does not tell the cloud of the deletion (`IS_DELETION_SENT`), since no account has had the books here or the book was only previewed, `deleteBook()` and Delete Data empty it here at once. If the cloud knows the book all the same, as after a restored backup, its copy of the text stays.
 
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
@@ -1199,7 +1192,10 @@ Every step checks, or follows a check, that this device's data is recorded as be
 A date says when a row was edited, not when it reached the server, so no record of the last sync can tell what this device has missed. A compare looks at the rows themselves. Each side adds up its rows by day (a count, and a checksum over keys and times of day), and only days that differ are listed row by row. Two sets of rows that add up to the same are taken for equal and stay apart, so the checksum must not add up keys or times as they are: rows restored or imported together share a date, and the keys of notes are single characters. Of a key it takes the last five characters, so an id that is made from another one has to end in another way. A day with more than 500 rows on both sides, as an import leaves, is first split by the last two characters of the key. What is left of a day may be any number of rows, as on a new device after an import, so they are listed 20,000 at a time by key.
 
 - **When.** The server raises `push_version` with every batch of a push that changed something. A device compares when that is not the version it last knew: at once when the app is opened or the user asks, and otherwise at most every ten minutes (`COMPARE_INTERVAL_MS`). It also does the first time after an update, after a repair or a restored backup, and when the clock was set back. After its own push it knows the new version without comparing, if nobody else pushed in between. So a single device never compares again after the first time. Were a compare found to miss something, a new name for its mark (`COMPARED_VERSION_KEY`) has every device do one more.
-- **Cost.** A compare reads every row on the server, and Turso bills rows read. If the cloud has words of a built-in list newer under its old id, each compare also asks which of them are in a list of the user's own: 220 KB for 11,000 words. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
+- **Only what was changed** (`db/changed-rows.ts`). Each batch of an upload that raises `push_version` also leaves a note in the cloud's `sync_meta`, in the same transaction: `changed_rows:<version>` has the ids of its rows. So a compare asks for the rows of the notes since the version it knows, and for those that were refused here before, and not for the whole library. A version has one note, whoever uploads at the same moment.
+- **Of everything, it still is** if a note is missing, as after an older build or the move of cards to new list ids, or if the notes are longer than 1 MB; where the list above says "the first time", "after a repair" and so on; and before a hard sync. A note has a random tag, and the device remembers that of the version it knows (`compared_at_tag`): an older copy of the cloud that has counted on past that version has another one. The notes of the last 200 uploads stay, so a device that was away longer compares everything.
+- **Once a week it is of everything too** (`compared_whole_at`), with the first news after the week has turned, which is at another time for each device (`isWholeDue()`). It is there for what a fault of ours, or a change to a row without a new date, leaves different without anyone knowing: that stays for a week at most, if other devices upload meanwhile. It only counts once the sync got through.
+- **Cost.** A compare of everything reads every row on the server once. SQLite sorts rows to group them, and each of them is then counted twice, so the days of the two large tables are added up one after the other, through the index by date (`sumsByDay()`). In tables without that index this would read far more. If that search does not get to the last day, as with a damaged date that has a NUL in it, the rows are grouped after all. With two years of study that is about 45,000 rows, and about 850 for 150 cards that were studied on another device. `test/rows-read.test.ts` counts them, and fails if they become more. If the cloud has words of a built-in list newer under its old id, each compare also asks which of them are in a list of the user's own: 220 KB for 11,000 words. Between compares, a push takes the rows edited since `last_pushed_at`, which costs no reads. It looks back five minutes further, because rows written together can carry the time at which the writing began.
 - **When the sync then fails.** While the server is full or refuses writes, the app tries again every 30 seconds, and nothing would record that it had compared. So what a compare found is kept in memory until a sync gets through (`foundBefore()`, with `LastFound` in `db/last-found.ts`), less the rows that have arrived since. For ten minutes the tries in the background go on with it instead of comparing, and send what was edited since by its date. The app compares anew when it is opened, when the user asks, and after a restored backup or a hard sync, which clear `compared_at`. A device too full to store `compared_at` goes by `last_change_stored` instead, which both change as well (`markOf()`). Code that changes a row without a date of now is only noticed by the next compare. A compare that itself fails is tried again.
 - **A clock that was set back.** While it is behind `last_pushed_at`, or behind `compared_at`, what is edited looks as if it had been sent, or found by the compare. Each `markDirty()`, each answer in a study session, and each try of a sync before it asks for a connection, looks for that (`noteClockSetBack()`), and clears `compared_at_version` and a `compared_at` in the future, and drops what an earlier compare left in memory. So the next sync to get through compares, even once the clock has caught up, and until then an account switch warns (`hasUnsentChanges()`). After one sync that got through, `last_pushed_at` is right again. A hard sync does not go by any of this: it [always compares first](#hard-sync-componentshardsyncmodaltsx). **Not covered:** an edit that is not noted, and one made while a sync runs that then gets through, if by its date it is more than five minutes older than the start of the upload: the end of that sync takes the note away. The latter also has no warning if the clock went back during that sync. An edit is not noted if the app was closed between the two writes, or if the device had no room for the note. Such an edit stays on the device until the next compare, which news from another device or a hard sync brings. An account switch before that does not know of it, and then it is lost for good. The same goes for a practice session that ended, by the slow clock, more than five minutes before the last sync to get through: sessions are only sent by date, so no compare finds it, and only a hard sync still sends it.
 - **What takes part.** What the push filters let through, on both sides. An unsaved book on the server takes part as well, unless this device had it and dropped it to make room. If a book removed elsewhere is dropped here after a download that was cut off, a try that goes on with the earlier compare can bring it back under Recent, at the place the other device had. Nothing is lost, so this is left as it is. The starter book does not until it is changed, nor does a card dated 1970 (`UNTOUCHED_DATE`) that has no progress, nor an entry whose list is gone.
@@ -1504,9 +1500,19 @@ If the server refuses the token in use and no new one can be had, the sync fails
 - No access to the account's database yet: announced only if the next try fails too, so that the wait for a new account's database is not reported as a failure
 - Anything else, a refused token included: the error banner, for 15 seconds
 
-A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that reads the whole library; the others leave it to the ten minutes between compares.
+A silent sync that fails for the same reason as the last one does not announce it again. A sync the user asked for always says why it failed. Settings shows the latest reason under Sync Now until a sync gets through. Only the first of these tries compares at once, since that can read the whole library; the others leave it to the ten minutes between compares.
 
-No external dependencies (NetInfo, exponential backoff). Nothing remembers being offline: each tick finds out for itself.
+Until a first sync has got through, somebody who has just signed in sees none of the account's data. So after a failure the first page of each tab says that it is still to come, with a button to try now (`components/FirstSyncNotice.tsx`, `isFirstSyncLate` of the sync provider). That covers a hard sync that cleared the device and could not download. The wait for a new account's database is left out as above, and so is an account that has nothing elsewhere (`lib/nothing-elsewhere.ts`): one that was made on this device, or for which the server has said `no_database`. That is kept for the next start, until a sync with the cloud is complete. The notice ends once the download is through (`onAllPulled` of `sync()`), which `has_pulled_all` in `sync_meta` keeps: a full cloud can refuse the upload for good.
+
+No external dependencies (NetInfo). Nothing remembers being offline: each tick finds out for itself.
+
+#### An account without a database
+
+Before a sync connects it asks `needsCloud()` (`db/unsent-changes.ts`): whether this device has a row that a first compare would send, whatever its date, may hold something else unsent, or has ever synced. If not, no database is made for the account, and without one the sync ends as if it had found nothing new. It looks again like any other sync, so what another device sends arrives as always. `last_sync_completed_at` is not stored then, as there is no cloud that has anything. A device that has synced always gets a database, since it may be all that can fill a new one if the old one is gone. Deleting such an account makes none either.
+
+#### A cloud without room
+
+The server can have no database for an account (`sync_unavailable`), and the database can refuse reads or writes until the month is over (`BLOCKED`, the host's word). Either way the app goes on without the sync and keeps everything, and says "Syncing is not available at the moment" once, at a moment when the app is in view. Settings says it for as long as it lasts. It asks again after a minute, and then waits twice as long each time, up to 6 hours (`db/sync-backoff.ts`). That is kept in `sync_meta`, so that a start of the app or a return to it neither asks sooner nor says it again. Whoever asks for a sync gets a try at once, and the answer. The first sync that gets through sends all that waited, and ends it. A try to delete the account that gets through to the cloud ends the waiting too. `test/cloud-without-room.test.tsx` has a cloud that refuses.
 
 #### Account change detection
 
@@ -1542,13 +1548,13 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
 - **Deleting the account** ("Delete Account" in Settings, `deleteWholeAccount()` in `components/DeleteAccountModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
   1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
-  2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, and so does the database itself. If this fails, the account stays, and so does the data on the device.
-  3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud has nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
-  - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if it ended without an error, Clerk's server knew the session just before, nobody signed out meanwhile, and the user or the session is gone afterwards. The dialog cannot be closed until then. If the server refuses, the account is still there, and the user reads why. The data is then sent again within half a minute. Anything else is unclear (`UnclearAccountError`), also a session that has ended: the user is told so, and the device keeps its data.
-  - **No sync for five minutes** after the cloud was told to remove the rows, and again from just before the account is asked to go (`db/sync-pause.ts`), unless Clerk refuses. It is kept in the database, so it also holds after a restart and in another window. A sync before a late request arrives would compare and take the cloud to have it all, and one before a late deletion would send the data of an account that is about to go.
+  2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, without the ids in the [notes of changed rows](#comparing), and so does the database itself. If this fails, the account stays, and so does the data on the device. Only if the cloud is not available at the moment does it go on all the same, since that can last for weeks: the server gives no access (`sync_unavailable`), or the host refuses reads or writes (`BLOCKED`). The rows then go with the database, which the server deletes when Clerk tells it of the deletion. The user is told that.
+  3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud may have nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
+  - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if it ended without an error, Clerk's server knew the session just before, nobody signed out meanwhile, and the user or the session is gone afterwards. The dialog cannot be closed until then. If the server refuses, the account is still there, and the user reads why. What the cloud lacks is then sent again within half a minute. If the cloud was not available, or the server then gives no access, that waits as any sync does, see [A cloud without room](#a-cloud-without-room). Anything else is unclear (`UnclearAccountError`), also a session that has ended: the user is told so, and the device keeps its data.
+  - **No sync for five minutes** after the rows were to go from the cloud, and again from just before the account is asked to go (`db/sync-pause.ts`), unless Clerk refuses. It is kept in the database, so it also holds after a restart and in another window. A sync before a late request arrives would compare and take the cloud to have it all, and one before a late deletion would send the data of an account that is about to go.
   - **After that a sync has to connect anew**, with a new session token, which only an account that still exists gets. Nothing connects during the pause but another try to delete the account, and a connection asked for before the pause is not used. If the account is deleted later than those five minutes after an unclear answer, and the device has synced by then, what it sent goes with the database.
   - **What stays on the device.** If the app ends just after the account is gone, or the outcome was unclear, the device keeps the data and the note of whose it is. The next account to sign in is asked before it goes.
-  - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it if it had yet to see something that others sent before. That ends when Clerk ends its session.
+  - **Other devices** hear nothing of it, as the server's version stays the same: a new one would have them compare and send everything again. A device that is still signed in keeps its data, sends what is changed on it, and sends all of it only with its next compare of everything, which is once a week and only if yet another device has sent something. That ends when Clerk ends its session.
   - **Late requests.** The statements that remove the rows carry a date by the server's clock, two minutes on, after which they do nothing. So one that arrives later than that cannot empty the cloud after all.
 
 "Use cloud" at a first sign-in asks once more before it deletes what is on the device, since the cloud of a new account is empty. Both pages of that question have a way out: to sign out, which changes nothing on the device or in the cloud, so the next sign-in asks again. The second leads back to the first. The "merge" option proceeds with normal LWW + append sync — local and remote data coexist, with conflicts resolved by timestamp. There is no "use local": it left the same rows as "merge", though in the refresh dialog it also compared everything and sent practice sessions again, and replacing the cloud's data would delete it on every other device. `hasLocalData()` excludes default/seeded lists and books so they don't falsely trigger the prompt.
@@ -1560,12 +1566,16 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `last_sync_completed_at`  | ISO timestamp of last successful sync                                                            |
 | `compared_at_version`     | The server's version when this device last knew all it holds                                     |
 | `compared_at`             | When it last compared                                                                            |
+| `compared_at_tag`         | That version, and the tag of its [note of changed rows](#comparing)                              |
+| `compared_whole_at`       | When it last compared everything                                                                 |
+| `has_pulled_all`          | `"1"` once this device has had all that the cloud had                                            |
 | `last_pushed_at`          | Edits since then go with the next push                                                           |
 | `last_pulled_at`          | When this device last held all that the server had                                               |
 | `last_seen_push_version`  | As older builds use it, for a rollback                                                           |
 | `remote_schema_version`   | Last remote migration confirmed on the server                                                    |
 | `columns_cache`           | Columns both sides have, by table (JSON)                                                         |
 | `sync_paused_until`       | No sync before that, after an account deletion began                                             |
+| `sync_unavailable`        | When to ask [a cloud without room](#a-cloud-without-room) again, and whether that was told       |
 | `refused_rows`            | Versions of rows one side would not take (JSON)                                                  |
 | `losing_pairs`            | Ids to delete with the next push (JSON)                                                          |
 | `data_owner`              | Whose the local data is: `<user id>@<host of Clerk>`                                             |
@@ -1573,7 +1583,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `removed_book:<id>`       | Taken out of the library, here or elsewhere                                                      |
 | `letter_size:<id>`        | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
 | `letter_size_unsure:<id>` | The version of a book whose letter size got there, if it was dated here since                    |
-| `letter_sizes_noted`      | This build has noted each size here that the cloud did not have                                  |
+| `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON)  |
 | `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
 | `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
 | `mark_in_cloud`           | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
@@ -1591,6 +1601,9 @@ They also need the manifest, which nothing else waits for: an installed dictiona
 The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
+
+   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update, or the page for one that is too old. A full file that is there and does not open is not given up: the small one opens that time, if it is not too old, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
+
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
 
@@ -1620,6 +1633,8 @@ A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up 
 A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary, the first one or one in the place of one that is too old (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
+
+**A file of the right size can be damaged inside.** A phone has SQLite read all of a download (`PRAGMA quick_check`) before it takes the place of the installed one. That finds what harms the structure of the file. It does not find all that is lost inside of a recording or a drawing: of 150 copies of the recordings with a page of zeros it let 71 pass, and SQLite reads those without an error. Only a checksum would find them. It takes 1.2 seconds for the full dictionary on a busy computer. A browser does not check, as it would hold the file in memory twice. Damage that SQLite notices when the file is opened or read later: a damaged dictionary is told to the user (below). Of the recordings, the strokes, the extended data and the course it is noted (`noteDamaged()`), and the next run of the background downloads fetches the file anew, on a phone on Wi-Fi as ever. Until then it stays in use, as most of it can be read. That is done once for each published version. A download that a phone refuses has two tries for each version (`db/damaged-downloads.ts`), however often the app starts; Settings then says why it is not downloaded again. "Try again" there allows more. On the website with the recordings in packs an old file with all of them is not fetched anew; it can be deleted in Settings.
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
@@ -1751,7 +1766,7 @@ Tables that never leave the device are listed as `local` and cleared here only: 
 
 Everything chosen is deleted here in one transaction. It and a change of account run with foreign keys off, as SQLite otherwise deletes one row after the other to look for rows that depend on it: over ten seconds for 400,000 reviews. So nothing goes along with its parent, and each table has to be named. The same test fills every table there is and fails if a change of account leaves a row in one.
 
-A row that is marked deleted keeps its content, in the cloud too, as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
+A row that is marked deleted keeps its content, in the cloud too, except for [the text of a book](#sync-engine-dbsync-enginets), as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
 
 ### Key files
 
@@ -1816,7 +1831,7 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 
 A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
 each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
-Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the 30 units hold, without a word of a new account, and it is asked again a minute later at the earliest.
 An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
@@ -1847,7 +1862,8 @@ Rows are keyed by UTC day, so counters reset without a job; stale rows are prune
 process. Two deliberate behaviours:
 
 - **Fails closed.** If the counter database can't be reached, AI routes return 503 rather
-  than running uncapped — every AI feature depends on it being up.
+  than running uncapped — every AI feature depends on it being up. The app says that the AI is
+  not available (`ai_unavailable`).
 - **Needs the counter database.** With the env vars unset the AI routes return 503. Only the
   local dev server answers without counting (`allowUncountedAi()` in `server/dev.ts`), so
   self-hosters need a libSQL database for the counters too.
@@ -1859,16 +1875,16 @@ shared budget.
 
 `countRequest()` counts these in `request_counts` too, in windows that begin at fixed times:
 
-| Route              | Limit in 10 minutes                    | Why this many                                                                                              |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/api/turso-token` | 60 for a user                          | A device asks once a day, and every 30 seconds for as long as it gets none                                 |
-| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten |
+| Route              | Limit in 10 minutes                    | Why this many                                                                                                 |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/api/turso-token` | 60 for a user                          | A device asks once a day, every 5 minutes and at a return without a database, every 30 seconds after an error |
+| `/proxy/*`         | 300 for an IPv4 address or an IPv6 /64 | A book or a chapter is one request, a search one for each pause in typing, and a list of 1000 chapters ten    |
 
 - **The proxy** is only used by the website. What Vercel answers from its own copy never gets
   to the function, so it is not counted. No address is stored, only a keyed hash that changes
   each day. Rows of windows that are over are removed when a server process starts.
 - **Syncs and books do not depend on the counters**, nor wait for them for more than a second
-  or two.
+  or two. Requests are still limited then.
 - **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
   limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
   goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
@@ -2049,6 +2065,12 @@ In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `loca
 Syosetu answers the production server with a 403 for every page of a novel, whatever headers it sends, so there novels open only in the native app. In development they open, as the proxy runs on your own computer. The search works. The website says so (`NOVELS_REFUSED` in `lib/syosetu-api.ts`).
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
+
+### Deployments of the website
+
+Vercel deploys `master` alone (`git.deploymentEnabled` in `vercel.json`), so a pull request has no preview. To get one on purpose, run `vercel pull`, `vercel build` and `vercel deploy --prebuilt` in a checkout of the branch: that builds on your own computer and nothing at Vercel.
+
+Of `master` it builds only what is in the website: `scripts/skip-website-build.sh` skips a commit if nothing but docs, tests, `*.md` and `.github/` changed since the last deployment. A change in `public/`, `api/`, `server/` or `packages/` always builds. If a variable was changed at Vercel and not the code, deploy again with "Use project's Ignore Build Step" unchecked, or the build is skipped.
 
 ## SRS and Day Boundary
 
@@ -2483,7 +2505,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 24 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. That of 參 has two strokes stored twice, and the count of 耂 is that of 老. So do not take the count from the diagrams alone.
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. So do not take the count from the diagrams alone.
 
 #### JLPT levels
 
@@ -2548,6 +2570,8 @@ After a major update, upload to the [jiten-data](https://github.com/TraderSamwis
 ```bash
 yarn publish:dict
 ```
+
+First run `sqlite3 <file> 'PRAGMA quick_check'` for each: a phone refuses a file for which that does not say `ok`, and goes on asking for it.
 
 `scripts/publish-dict.mjs` uploads the files with a new version, compares each byte for byte at the address the released app uses (`EXPO_PUBLIC_DICT_MANIFEST_URL` in `.env.production`), puts all of them on the website's host and compares them there, and uploads the manifest last. An app that read a new version and got the old file would keep that one as the new version for good. If a file does not match after three minutes, it stops without the manifest, and no phone takes anything; run it again.
 
@@ -2639,7 +2663,7 @@ yarn migrate:dict  # the steps after 12: levels, the origins of kanji, and what 
 - **The audio is optional and costs real money.** Only with `GOOGLE_TTS_API_KEY` set are all common words read aloud by the Google Cloud API. If any of them got none, without the key or after a failure of the service, a `dictionary-audio.db` that is there stays as it is, with its version, and `yarn tsx scripts/audio/patch-missing-audio.ts` adds what it lacks. If there is none, the file has what was made, and may be empty. `yarn publish:dict` refuses an empty one: take the published file.
   - Audio made again from a full `.cache/` is the same file, but gets a new version, and every app downloads it again. Keep the old `audioVersion` in the manifest then.
   - An empty or damaged file counts as one that is there, so a build with gaps does not replace it. Delete it first.
-- **The sources** are the newest releases, unless `.cache/` has them. [data/README.md](../data/README.md#regenerating) names the one that the published dictionary is from.
+- **Words and kanji come from a named release** of jmdict-simplified, `JMDICT_RELEASE` in `scripts/lib/jmdict-release.ts`, which the published dictionary is from too. [data/README.md](../data/README.md#regenerating) says how to raise it. The strokes come from a named release of KanjiVG, `KANJIVG_RELEASE` in `scripts/kanji/build-kanji-tables.ts`. It is newer than the one of strokes file 4: a build changes 參, 悠 and 縱 and adds 橅, so that file needs version 5 when it is published.
 
 #### Principle: always patch, never rebuild
 

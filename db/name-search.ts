@@ -2,11 +2,25 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
+import { withSyllabicN } from "@/lib/syllabic-n";
 import type { NameEntry } from "./types";
+import { whileWanted } from "./while-wanted";
 
 export type NameFilter = "all" | "person" | "place";
 
+/**
+ * In the data, `category` is "person" for whatever is also a name of people, such as 東京, which
+ * somebody who looks for a place wants all the same. The + keeps SQLite off the index on category,
+ * which is slower than any of the others.
+ */
+const IN_FILTER: Record<NameFilter, string> = {
+  all: "",
+  person: " AND +category = 'person'",
+  place: " AND (+category = 'place' OR name_type LIKE '%place%')",
+};
+
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
+const HIRAGANA = /^[ぁ-ゖー]+$/;
 
 /** False once a query found it missing. Others under way at the time find it missing too. */
 let fts5Available = true;
@@ -16,6 +30,7 @@ let fts5Available = true;
  * Japanese input → prefix match on kanji and kana columns (indexed).
  * English/romaji input → romaji→kana prefix match + FTS5 on translation (with LIKE fallback).
  * Results are merged, deduped, and ranked: whole names before those that only begin with the input.
+ * It runs to its end, unless `isWanted` says no before one of its statements: then it is rejected.
  * See docs/dictionary-search-decisions.md.
  */
 export async function searchNames(
@@ -23,25 +38,57 @@ export async function searchNames(
   query: string,
   limit: number = 30,
   filter: NameFilter = "all",
+  isWanted: () => boolean = () => true,
 ): Promise<NameEntry[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  // The + keeps SQLite off the index on category, which is slower than any of the others.
-  const categoryClause = filter !== "all" ? " AND +category = ?" : "";
-  const categoryParam = filter !== "all" ? [filter] : [];
+  const categoryClause = IN_FILTER[filter];
 
-  try {
-    if (hasJapanese(trimmed)) {
-      const names = await searchByPrefix(extDb, trimmed, limit, categoryClause, categoryParam);
-      return names.map(toNameEntry);
-    } else {
-      return await searchEnglishRomaji(extDb, trimmed, limit, categoryClause, categoryParam);
-    }
-  } catch {
-    // Names table may not exist yet
-    return [];
-  }
+  const db = whileWanted(extDb, isWanted);
+  const search = hasJapanese(trimmed) ? searchByPrefix : searchEnglishRomaji;
+  const names = await search(db, trimmed, limit, categoryClause);
+  // In kanji there is nothing to choose between, and katakana is for what is written in it: カナダ.
+  const isBySound = HIRAGANA.test(trimmed) || !hasJapanese(trimmed);
+  const sorted = filter === "place" && isBySound ? await knownFirst(db, names) : names;
+  return sorted.map(toNameEntry);
+}
+
+/** What the names of known places also come with, and its reading, from a station to a prefecture. */
+const KNOWN_BY = [
+  ["駅", "えき"],
+  ["区", "く"],
+  ["市", "し"],
+  ["府", "ふ"],
+  ["県", "けん"],
+];
+
+/**
+ * Of the places that are the whole text, a prefecture comes first, then a city, a ward, and one
+ * with a station: 大阪府 and 大阪市 tell 大阪 from 大坂, which more people are called. Only if
+ * that is read alike: 河辺駅 is かべえき and says nothing of 河辺, こうべ, and 五日市 is not the
+ * city of 五日. The others stay as they are.
+ */
+async function knownFirst(extDb: SQLiteDatabase, names: NameRow[]): Promise<NameRow[]> {
+  const whole = names.filter(isWhole);
+  if (whole.length < 2) return names;
+  const spellings = whole.flatMap(({ kanji }) => kanji?.split(", ")[0] ?? []);
+  const asked = spellings.flatMap((spelling) => KNOWN_BY.map(([end]) => spelling + end));
+  const found = await extDb.getAllAsync<{ kanji: string; kana: string }>(
+    `SELECT kanji, kana FROM names WHERE kanji IN (${asked.map(() => "?").join(", ")})`,
+    asked,
+  );
+  const known = new Set(found.map(({ kanji, kana }) => `${kanji} ${kana}`));
+  const weigh = ({ kanji, kana }: NameRow) =>
+    KNOWN_BY.reduce(
+      (sum, [end, read], i) =>
+        known.has(`${kanji?.split(", ")[0]}${end} ${kana}${read}`) ? sum + 2 ** i : sum,
+      0,
+    );
+  const weight = new Map(whole.map((name) => [name, weigh(name)]));
+  const isAsTyped = ({ place }: NameRow) => Number(place < AS_ON_SIGNS);
+  whole.sort((a, b) => isAsTyped(b) - isAsTyped(a) || weight.get(b)! - weight.get(a)!);
+  return [...whole, ...names.filter((name) => !isWhole(name))];
 }
 
 /** Sorts after every other character, so it ends the range of the names with one prefix. */
@@ -62,7 +109,6 @@ async function searchByPrefix(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
   spellings: string[] = [],
 ): Promise<NameRow[]> {
   const hiragana = toHiragana(input);
@@ -79,7 +125,7 @@ async function searchByPrefix(
        CASE
          WHEN kanji = ? OR kana IN (${marks}) THEN CASE WHEN ${uncounted} THEN 2 ELSE 0 END
          WHEN kana IN (?, ?) THEN 1
-         ELSE 3
+         ELSE 4
        END AS place
      FROM names
      WHERE (${sources.map(([column]) => `${column} >= ? AND ${column} < ?`).join(" OR ")}
@@ -94,7 +140,6 @@ async function searchByPrefix(
       katakana,
       ...sources.flatMap(([, text]) => [text, text + LAST_CHARACTER]),
       ...whole,
-      ...categoryParam,
       limit,
     ],
   );
@@ -103,21 +148,44 @@ async function searchByPrefix(
 /** More spellings than any name needs, so that a long text does not ask for thousands. */
 const MOST_SPELLINGS = 250;
 
+/** Longer than any name that somebody writes so, as for words. */
+const MOST_LETTERS_ON_SIGNS = 30;
+
+/**
+ * What the text means if it is written as on signs and in passports: しんばし for shimbashi,
+ * じゅんいち for junichi, はっち for hatchi, and ちゅうおう for chuo. Without what it says as it is,
+ * as that is searched for already, and is most of the time for one or two letters.
+ */
+function asOnSigns(romaji: string): string[] {
+  if (romaji.length > MOST_LETTERS_ON_SIGNS) return [];
+  const typed = toHiragana(romaji);
+  const kana = withSyllabicN(romaji.replace(/tch/g, "cch"))
+    .map((spelling) => toHiragana(spelling))
+    .filter((spelling) => KANA.test(spelling) && !spelling.startsWith("ん"))
+    // The one as typed last: longer names are looked for that begin with the first.
+    .reverse();
+  const known = new Set([typed, ...(KANA.test(typed) ? withLongVowels(typed) : [])]);
+  return [...new Set([...kana, ...kana.flatMap((each) => withLongVowels(each, true))])]
+    .filter((spelling) => !known.has(spelling))
+    .slice(0, MOST_SPELLINGS);
+}
+
 /**
  * The names that lose their long vowels in most romaji: とうきょう for ときょ (Tokyo), and おおた
- * for おた (Ota). An お is part of a long vowel only after the first sign: ひろおか is Hirooka, and
- * nobody writes it Hiroka.
+ * for おた (Ota). An お is part of a long vowel only after the first sign, as ひろおか is Hirooka.
+ * On signs it can be one `anywhere`: 東大阪 is Higashiosaka.
  */
-function withLongVowels(hiragana: string): string[] {
+function withLongVowels(hiragana: string, anywhere = false): string[] {
   let spellings = [""];
   const kana = [...hiragana];
   for (const [at, sign] of kana.entries()) {
     const vowel = toRomaji(sign).at(-1);
     const next = kana[at + 1] ?? "";
     const endings = [""];
-    if (/[ou]/.test(vowel ?? "") && !/[うおー]/.test(next)) endings.push("う");
+    const isLong = /[うおー]/.test(next) && !(anywhere && next === "お");
+    if (/[ou]/.test(vowel ?? "") && !isLong) endings.push("う");
     // Also before an う: おおうち, Ouchi.
-    if (vowel === "o" && at === 0 && !/[おー]/.test(next)) endings.push("お");
+    if (vowel === "o" && (at === 0 || anywhere) && !/[おー]/.test(next)) endings.push("お");
     spellings = spellings.flatMap((start) => endings.map((ending) => start + sign + ending));
     if (spellings.length > MOST_SPELLINGS) return [];
   }
@@ -128,27 +196,20 @@ function withLongVowels(hiragana: string): string[] {
  * English/romaji input:
  * 1. Convert to hiragana → prefix match on kana (fast, indexed)
  * 2. FTS5 MATCH on translation (with LIKE fallback)
- * 3. Merge + dedup: whole names, then whole translations, then the rest, each with kana first
+ * 3. What the text means if it is written as on signs
+ * 4. Merge + dedup: whole names, then whole translations, then whole names of 3, then the rest
  */
 async function searchEnglishRomaji(
   extDb: SQLiteDatabase,
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
-): Promise<NameEntry[]> {
+): Promise<NameRow[]> {
   const hiragana = toHiragana(input.toLowerCase());
 
   // 1. Romaji→kana prefix match (fast, uses B-tree index)
   const results = KANA.test(hiragana)
-    ? await searchByPrefix(
-        extDb,
-        hiragana,
-        limit,
-        categoryClause,
-        categoryParam,
-        withLongVowels(hiragana),
-      )
+    ? await searchByPrefix(extDb, hiragana, limit, categoryClause, withLongVowels(hiragana))
     : [];
   const seen = new Set(results.map((name) => name.id));
 
@@ -160,7 +221,6 @@ async function searchEnglishRomaji(
       input,
       remaining + seen.size, // fetch extra to account for dedup
       categoryClause,
-      categoryParam,
     );
     for (const row of translationRows) {
       if (!seen.has(row.id)) {
@@ -170,16 +230,26 @@ async function searchEnglishRomaji(
     }
   }
 
-  const isWhole = ({ place }: NameRow) => place < 3;
-  return [...results.filter(isWhole), ...results.filter((name) => !isWhole(name))]
-    .slice(0, limit)
-    .map(toNameEntry);
+  const spellings = asOnSigns(input.toLowerCase());
+  if (spellings.length > 0) {
+    const [first, ...others] = spellings;
+    const names = await searchByPrefix(extDb, first, limit, categoryClause, others);
+    for (const name of names) {
+      const at = results.findIndex(({ id }) => id === name.id);
+      // It may be there as one that only begins with the text, or has it in its translation.
+      if (at >= 0 && (isWhole(results[at]) || !isWhole(name))) continue;
+      if (at >= 0) results.splice(at, 1);
+      results.push(isWhole(name) ? { ...name, place: AS_ON_SIGNS } : name);
+    }
+  }
+
+  return results.sort((a, b) => rankOf(a) - rankOf(b)).slice(0, limit);
 }
 
-/** 0 for a name that is the text, as in "Kōbe; Kobe" or "Sapporo (city)", and 3 for the others. */
+/** 0 for a name that is the text, as in "Kōbe; Kobe" or "Sapporo (city)", and 4 for the others. */
 const TRANSLATION_PLACE = `CASE
   WHEN instr('; ' || lower(translation) || ';', ?) OR instr('; ' || lower(translation), ?) THEN 0
-  ELSE 3
+  ELSE 4
 END AS place`;
 const asWholeTranslation = (input: string) => {
   const start = `; ${input.toLowerCase()}`;
@@ -192,19 +262,18 @@ async function searchTranslation(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   if (!fts5Available) {
-    return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);
+    return searchTranslationLike(extDb, input, limit, categoryClause);
   }
 
   try {
-    return await searchTranslationFts(extDb, input, limit, categoryClause, categoryParam);
+    return await searchTranslationFts(extDb, input, limit, categoryClause);
   } catch (e) {
     if (String(e).includes("no such module: fts5")) {
       console.warn("[Names] FTS5 not available, falling back to LIKE");
       fts5Available = false;
-      return searchTranslationLike(extDb, input, limit, categoryClause, categoryParam);
+      return searchTranslationLike(extDb, input, limit, categoryClause);
     }
     throw e;
   }
@@ -216,7 +285,6 @@ async function searchTranslationFts(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   // In quotes everything is text: Shin'ichirou is the words "shin" and "ichirou".
   const ftsQuery = `"${input.replace(/"/g, "")}"*`;
@@ -229,7 +297,7 @@ async function searchTranslationFts(
      WHERE names_fts MATCH ?${categoryClause}
      ORDER BY place, rank
      LIMIT ?`,
-    [...asWholeTranslation(input), ftsQuery, ...categoryParam, limit],
+    [...asWholeTranslation(input), ftsQuery, limit],
   );
 }
 
@@ -239,7 +307,6 @@ async function searchTranslationLike(
   input: string,
   limit: number,
   categoryClause: string,
-  categoryParam: string[],
 ): Promise<NameRow[]> {
   const lower = input.toLowerCase();
   return extDb.getAllAsync<NameRow>(
@@ -251,10 +318,7 @@ async function searchTranslationLike(
        ELSE 2
      END, LENGTH(kana) ASC
      LIMIT ?`,
-    [
-      ...asWholeTranslation(input),
-      ...[`%${lower}%`, ...categoryParam, `${lower}%`, `% ${lower}%`, limit],
-    ],
+    [...asWholeTranslation(input), ...[`%${lower}%`, `${lower}%`, `% ${lower}%`, limit]],
   );
 }
 
@@ -264,9 +328,14 @@ interface NameRow {
   kana: string;
   name_type: string | null;
   translation: string | null;
-  /** Below 3 if it is the whole name that was searched for, and not only begins so. */
+  /** Below 4 if it is the whole name that was searched for, and not only begins so. 3 as on signs. */
   place: number;
 }
+
+const isWhole = ({ place }: NameRow) => place < 4;
+const AS_ON_SIGNS = 3;
+/** Whole names as typed, whole names as on signs, and the rest. */
+const rankOf = ({ place }: NameRow) => Math.max(place, AS_ON_SIGNS - 1);
 
 /**
  * Exact name lookup for reader fallback: matches kanji = ? or kana = ? (or hiragana-converted).

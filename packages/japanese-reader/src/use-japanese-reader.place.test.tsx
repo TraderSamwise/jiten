@@ -20,14 +20,18 @@ import {
   caretFromPoint,
   firstLine,
   installLayout,
-  layout,
   layOut,
+  layout,
   pointOn,
   shownText,
 } from "../../../test/vertical-layout";
 import type { JapaneseReaderBackend, ReaderBookSource, ReaderSqlDb } from "./backend";
 import type { ReaderBookRecord } from "./types";
-import { useJapaneseReader, type JapaneseReaderSettings } from "./use-japanese-reader";
+import {
+  useJapaneseReader,
+  type JapaneseReaderSettings,
+  type UseJapaneseReaderOptions,
+} from "./use-japanese-reader";
 
 const rendering = vi.hoisted(() => ({ fails: false }));
 vi.mock("@tradersamwise/jiten-reader-core", async (importActual) => {
@@ -84,7 +88,12 @@ async function open(
   {
     pageAnimations = false,
     backend = BACKEND,
-  }: { pageAnimations?: boolean; backend?: JapaneseReaderBackend } = {},
+    onPartFailed,
+  }: {
+    pageAnimations?: boolean;
+    backend?: JapaneseReaderBackend;
+    onPartFailed?: UseJapaneseReaderOptions["onPartFailed"];
+  } = {},
 ) {
   const rawContent = row.rawContent ?? MODEL_BOOK;
   const book: ReaderBookRecord = {
@@ -128,6 +137,7 @@ async function open(
         settings,
         settingsActions: SETTINGS_ACTIONS,
         isDark: true,
+        onPartFailed,
       }),
     { initialProps: props },
   );
@@ -1044,6 +1054,75 @@ test("a download that ends in blank lines ends on the page with its last text", 
   expect(shownText()).toContain(TEXT.at(-1));
 });
 
+describe("a download that begins with a blank line, as Aozora's do", () => {
+  const book = { rawContent: `<br />\n${RUBY_BOOK}`, source: "aozora" as const, totalChars: 0 };
+  const isBackOff = () => document.querySelector<HTMLButtonElement>("#btn-prev")!.disabled;
+  const turn = async (reader: Awaited<ReturnType<typeof open>>, way: "next" | "back") => {
+    reader[way]();
+    await reader.settle();
+  };
+
+  test("has no empty page before its first, opened again after a page on and back", async () => {
+    const reader = await open(book);
+    await turn(reader, "next");
+    await turn(reader, "back");
+    const { charOffset, totalChars } = await reader.close();
+    // The line break has a place too. People have this one saved.
+    expect(charOffset).toBe(1);
+    cleanup();
+    vi.useRealTimers();
+    const again = await open({ ...book, charOffset, totalChars });
+    const first = shownText();
+    expect(first[0]).toBe(TEXT[0]);
+    expect(isBackOff()).toBe(true);
+    await turn(again, "back");
+    expect(shownText()).toBe(first);
+    await turn(again, "next");
+    expect(shownText()[0]).toBe(TEXT[first.length]);
+    expect(isBackOff()).toBe(false);
+    await turn(again, "back");
+    expect(shownText()).toBe(first);
+    await again.close();
+  });
+
+  test.each([1, 2, 3, 4, 5])("nor for who leafs back to it from line %i on", async (line) => {
+    const reader = await open({ ...book, charOffset: PAGE * 20 + LINE * line });
+    let pages = "";
+    for (let turned = 0; turned < 40 && !isBackOff(); turned++) {
+      await turn(reader, "back");
+      expect(shownText()).not.toBe("");
+      pages = shownText() + pages;
+    }
+    expect(isBackOff()).toBe(true);
+    expect(pages.startsWith(TEXT.slice(0, PAGE))).toBe(true);
+    await reader.close();
+  });
+
+  test("but has the page with a picture that stands before its text", async () => {
+    const img = '<img class="illustration" src="fig.png" alt="表紙" />';
+    const reader = await open({
+      ...book,
+      rawContent: `<br />\n${img}${book.rawContent}`,
+      charOffset: 2,
+    });
+    const { state } = await import("../../reader-webview/src/state");
+    const shown = shownText();
+    // Its words begin on the first line of what is loaded, and go on over the page.
+    const wordsOn = (lines: number) =>
+      new DOMRect(layout.contentWidth - state.pageEl!.scrollLeft - 20 * lines, 0, 20 * lines, 70);
+    const picture = state.pageEl!.querySelector(".picture")!;
+    picture.getClientRects = () => [wordsOn(1)] as unknown as DOMRectList;
+    picture.getBoundingClientRect = () => wordsOn(20);
+    reader.resize();
+    await reader.settle();
+    expect(isBackOff()).toBe(false);
+    await turn(reader, "back");
+    expect(shownText()).not.toBe(shown);
+    expect(isBackOff()).toBe(true);
+    await reader.close();
+  });
+});
+
 describe("a book source that is still to come", () => {
   const openWith = (source: ReaderBookSource | null) =>
     renderHook(
@@ -1234,8 +1313,7 @@ describe("9: earlier pages arriving", () => {
     const reader = await open({ charOffset: 1050 - LINE * 2 });
     const opened = placeOf(firstLine());
     // To the start of what is loaded before the hook has heard of any turn.
-    for (let i = 0; i < 12; i++) reader.back();
-    expect(firstLine()).toBe("");
+    while (firstLine() !== "") reader.back();
     const lastShown = shownText().at(-1);
     await reader.settle();
     const place = placeOf(firstLine());
@@ -1255,6 +1333,65 @@ describe("9: earlier pages arriving", () => {
     const shown = shownText();
     await reader.settle();
     expect(shownText()).toBe(shown);
+  });
+});
+
+describe("a selection that text arrives in front of meanwhile", () => {
+  const pointer = {
+    mouse: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) =>
+      new MouseEvent(`mouse${type}`, { clientX: x, clientY: y, buttons: type === "up" ? 0 : 1 }),
+    finger: (type: "down" | "move" | "up", { x, y }: { x: number; y: number }) => {
+      const event = new Event({ down: "touchstart", move: "touchmove", up: "touchend" }[type]);
+      const touches = [{ clientX: x, clientY: y }];
+      return Object.assign(event, {
+        touches: type === "up" ? [] : touches,
+        changedTouches: touches,
+      });
+    },
+  };
+
+  test.each(["mouse", "finger"] as const)("is what was selected, by %s", async (by) => {
+    document.caretRangeFromPoint = caretFromPoint;
+    document.elementFromPoint = () => document.getElementById("page");
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    const reader = await open({ charOffset: PAGE * 32 });
+    const { state } = await import("../../reader-webview/src/state");
+    while (state.currentPage > 6) {
+      reader.back();
+      await reader.settle();
+    }
+    const start = state.sliceCharOffset;
+    // The page has told of this turn, and the hook has yet to hear it.
+    reader.back();
+    const shown = shownText();
+    const from = TEXT.indexOf(shown[8]);
+    const send = (type: "down" | "move" | "up", place: number) => {
+      for (const [node, lines] of layOut().lines)
+        for (const i of lines.keys())
+          if (node.textContent![i] === TEXT[place])
+            state.contentEl!.dispatchEvent(pointer[by](type, pointOn(node, i, 0.2)));
+    };
+    const said: Record<string, unknown>[] = [];
+    const { ReactNativeWebView: hears } = window as unknown as {
+      ReactNativeWebView: { postMessage: (raw: string) => void };
+    };
+    const { postMessage } = hears;
+    hears.postMessage = (raw) => {
+      said.push(JSON.parse(raw));
+      postMessage(raw);
+    };
+    send("down", from);
+    send("move", from + 3);
+    await reader.settle();
+    expect(state.sliceCharOffset).toBeLessThan(start);
+    expect(shownText()).toBe(shown);
+    send("move", from + 5);
+    send("up", from + 5);
+    expect(said.find(({ type }) => type === "selection")).toMatchObject({
+      text: TEXT.slice(from, from + 5),
+      place: from,
+    });
+    await reader.close();
   });
 });
 
@@ -1553,7 +1690,9 @@ describe("a novel in pieces, with readings of its own", () => {
     const { state } = await import("../../reader-webview/src/state");
     let arrive = () => {};
     held = new Promise((resolve) => (arrive = resolve));
-    while (!state.btnNext!.disabled) {
+    // Up to the last page that is loaded.
+    for (let last = ""; last !== shownText(); ) {
+      last = shownText();
       reader.next();
       await reader.settle();
     }
@@ -1561,43 +1700,317 @@ describe("a novel in pieces, with readings of its own", () => {
     await reader.settle();
     arrive();
     await reader.settle();
-    expect(state.btnNext!.disabled).toBe(false);
+    const filled = shownText();
+    reader.next();
+    await reader.settle();
+    expect(shownText()).not.toBe(filled);
     await reader.close();
   });
 
-  test("is asked for again by the next press, if the dictionary failed as it was rendered", async () => {
-    let isBroken = false;
-    const answer = async () => {
-      if (isBroken) throw new Error("disk I/O error");
-      return [];
-    };
-    const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
-    const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
-    const reader = await open(
-      { rawContent, source: "import", totalChars: 0 },
-      { backend: { dictDb } },
-    );
-    await act(async () => reader.repaint());
-    await reader.settle();
-    const { state } = await import("../../reader-webview/src/state");
-    const press = async () => {
-      reader.next();
+  describe("pressed on as the text behind the page is still to come", () => {
+    const FULL = LINE * 5;
+    /** Opens in the middle, and holds what is asked of the dictionary from then on. */
+    async function openAndHold(paragraph = FULL, pageAnimations = false, line = 0) {
+      let held: Promise<void> | undefined;
+      const answer = async () => {
+        await held;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const rawContent = ALL.replace(new RegExp(`.{${paragraph}}`, "g"), "$&\n");
+      const reader = await open(
+        {
+          rawContent,
+          source: "import",
+          charOffset: FULL * 60 + LINE * line,
+          totalChars: ALL.length,
+        },
+        { backend: { dictDb }, pageAnimations },
+      );
+      await act(async () => reader.repaint());
       await reader.settle();
-    };
-    const end = state.loadedEndChar;
-    isBroken = true;
-    for (let pressed = 0; pressed < 10; pressed++) await press();
-    expect(state.loadedEndChar).toBe(end);
-    const last = shownText();
-    isBroken = false;
-    await press();
-    expect(state.loadedEndChar).toBeGreaterThan(end);
-    // The page fills up, and the next one can be turned to.
-    expect(shownText().startsWith(last)).toBe(true);
-    await press();
-    expect(shownText().startsWith(last)).toBe(false);
-    expect(kanjiOf(rawContent)).toContain(kanjiOf(document.getElementById("page")!.textContent!));
-    await reader.close();
+      const { state } = await import("../../reader-webview/src/state");
+      let arrive = () => {};
+      held = new Promise((resolve) => (arrive = resolve));
+      const press = async (way: "next" | "back", times = 1) => {
+        for (let pressed = 0; pressed < times; pressed++) {
+          reader[way]();
+          await reader.settle();
+        }
+      };
+      /** To the last page that is loaded, or to the first. */
+      const toEdge = async (way: "next" | "back") => {
+        for (let last = ""; last !== shownText(); ) {
+          last = shownText();
+          await press(way);
+        }
+        state.turnAwaited = null;
+      };
+      const comes = async () => {
+        arrive();
+        held = undefined;
+        await reader.settle();
+      };
+      return { reader, state, press, toEdge, comes };
+    }
+    test.each([
+      ["back", 1],
+      ["back", 4],
+      ["next", 1],
+      ["next", 4],
+    ] as const)("turns one page once that is there: %s, %i presses", async (way, presses) => {
+      const { reader, press, toEdge, comes } = await openAndHold();
+      await toEdge(way);
+      const edge = kanjiOf(shownText());
+      expect(edge).toHaveLength(FULL);
+      await press(way, presses);
+      expect(kanjiOf(shownText())).toBe(edge);
+      await comes();
+      const turned = kanjiOf(shownText());
+      expect(turned).toHaveLength(FULL);
+      expect(ALL).toContain(way === "next" ? edge + turned : turned + edge);
+      await reader.close();
+    });
+
+    test("turns once, as the part comes a second after the press, and pages move", async () => {
+      const { reader, state, press, comes } = await openAndHold(300, true);
+      // The last of these comes as the page is still on its way to the last one that is loaded.
+      while (state.currentPage < state.totalPages) await press("next");
+      await press("next");
+      await reader.animate(1000);
+      await reader.settle();
+      const edge = kanjiOf(shownText());
+      await comes();
+      await reader.animate(1000);
+      await reader.settle();
+      const turned = kanjiOf(shownText());
+      expect(ALL).toContain(edge + turned);
+      await reader.animate(3000);
+      expect(kanjiOf(shownText())).toBe(turned);
+      await reader.close();
+    });
+
+    test("asks for more five pages before the edge, and goes on until they are there", async () => {
+      const reader = await openNovel();
+      const { state } = await import("../../reader-webview/src/state");
+      for (let turned = 0; turned < 30; turned++) {
+        expect(state.totalPages - state.currentPage).toBeGreaterThanOrEqual(5);
+        reader.next();
+        await reader.settle();
+      }
+      await reader.close();
+    });
+
+    test("does not turn by itself where nobody pressed", async () => {
+      const { reader, toEdge, comes } = await openAndHold();
+      await toEdge("back");
+      const first = shownText();
+      await comes();
+      expect(shownText()).toBe(first);
+      await reader.close();
+    });
+
+    test.each(["next", "back"] as const)(
+      "turns from a page that is not full to the text beside what it showed: %s",
+      async (way) => {
+        const { reader, press, toEdge, comes } = await openAndHold(300, false, 2);
+        await toEdge(way);
+        const edge = kanjiOf(shownText());
+        expect(edge.length).toBeLessThan(FULL - LINE);
+        await press(way, 3);
+        await comes();
+        const turned = kanjiOf(shownText());
+        expect(turned.length).toBeGreaterThan(FULL - LINE);
+        expect(ALL).toContain(way === "next" ? edge + turned : turned + edge);
+        // And the pages go on from there.
+        await press(way);
+        const further = kanjiOf(shownText());
+        expect(ALL).toContain(way === "next" ? turned + further : further + turned);
+        await reader.close();
+      },
+    );
+
+    test("turns no further as more comes later", async () => {
+      const { reader, press, toEdge, comes } = await openAndHold(300);
+      await toEdge("next");
+      await press("next");
+      await comes();
+      // Read on to the next edge, where more comes without a press.
+      for (let turned = 0; turned < 12; turned++) {
+        const before = kanjiOf(shownText());
+        await press("next");
+        const after = kanjiOf(shownText());
+        expect(ALL.indexOf(after) - ALL.indexOf(before)).toBeLessThanOrEqual(FULL);
+      }
+      await reader.close();
+    });
+
+    test.each([
+      ["turned back", ({ press }) => press("back")],
+      [
+        "looked at a word",
+        async ({ state }) => {
+          const { applyHighlight, clearHighlight } =
+            await import("../../reader-webview/src/highlight");
+          state.lastTapCharOffset = state.sliceCharOffset + 5;
+          applyHighlight(0, 2);
+          clearHighlight();
+        },
+      ],
+      ["begun to swipe", async ({ state }) => void (state.dragMode = "swiping")],
+      [
+        "changed the size of the window",
+        async ({ reader }) => {
+          reader.resize();
+          await reader.settle();
+        },
+      ],
+    ] as [string, (it: Awaited<ReturnType<typeof openAndHold>>) => Promise<void>][])(
+      "turns no page for somebody who has %s meanwhile",
+      async (_, act) => {
+        const it = await openAndHold();
+        await it.toEdge("next");
+        await it.press("next");
+        await act(it);
+        const shown = shownText();
+        await it.comes();
+        expect(shownText()).toBe(shown);
+        await it.reader.close();
+      },
+    );
+
+    test("passes nothing over as the page gets wider before the text comes", async () => {
+      const { reader, press, toEdge, comes } = await openAndHold();
+      await toEdge("next");
+      await press("next");
+      const edge = kanjiOf(shownText());
+      layout.contentWidth *= 2;
+      reader.resize();
+      await comes();
+      expect(kanjiOf(shownText()).startsWith(edge)).toBe(true);
+      await reader.close();
+    });
+  });
+
+  describe("whose dictionary fails as a part of it is rendered", () => {
+    async function openWithReadings() {
+      const fault = { error: null as Error | null, held: undefined as Promise<void> | undefined };
+      const answer = async () => {
+        await fault.held;
+        if (fault.error) throw fault.error;
+        return [];
+      };
+      const dictDb: ReaderSqlDb = { getAllAsync: answer, getFirstAsync: async () => null };
+      const rawContent = COUNTED.replace(/（）/g, "").replace(/\n+/g, "\n");
+      const onPartFailed = vi.fn<NonNullable<UseJapaneseReaderOptions["onPartFailed"]>>();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const reader = await open(
+        { rawContent, source: "import", totalChars: 0 },
+        { backend: { dictDb }, onPartFailed },
+      );
+      await act(async () => reader.repaint());
+      await reader.settle();
+      await reader.jump(50);
+      await reader.settle();
+      const { state } = await import("../../reader-webview/src/state");
+      const press = async (button: "btnNext" | "btnPrev", times = 1) => {
+        for (let pressed = 0; pressed < times; pressed++) {
+          state[button]!.click();
+          await reader.settle();
+        }
+      };
+      const isWhole = () =>
+        kanjiOf(rawContent).includes(kanjiOf(document.getElementById("page")!.textContent!));
+      const text = kanjiOf(rawContent);
+      return { reader, state, fault, onPartFailed, press, isWhole, text };
+    }
+
+    test("tells so once, and the next press brings what is after the page", async () => {
+      const { reader, state, fault, onPartFailed, press, isWhole, text } = await openWithReadings();
+      const end = state.loadedEndChar;
+      const error = (fault.error = new Error("disk I/O error"));
+      // Nothing is said as long as each press turns a page.
+      for (let last = ""; last !== shownText(); ) {
+        expect(onPartFailed).not.toHaveBeenCalled();
+        last = shownText();
+        await press("btnNext");
+      }
+      await press("btnNext", 3);
+      expect(state.loadedEndChar).toBe(end);
+      expect(onPartFailed.mock.calls).toEqual([["next", error]]);
+      const last = shownText();
+      fault.error = null;
+      await press("btnNext");
+      expect(state.loadedEndChar).toBeGreaterThan(end);
+      // The press turns, and passes nothing over.
+      expect(text).toContain(kanjiOf(last) + kanjiOf(shownText()));
+      expect(isWhole()).toBe(true);
+
+      fault.error = new Error("another");
+      await press("btnNext", 12);
+      expect(onPartFailed.mock.calls.slice(1)).toEqual([["next", fault.error]]);
+      await reader.close();
+    });
+
+    test("tells so once at the first page that is loaded, and the next press brings what is before", async () => {
+      const { reader, state, fault, onPartFailed, press, isWhole } = await openWithReadings();
+      const start = state.sliceCharOffset;
+      fault.error = new Error("disk I/O error");
+      // It has been asked for on the pages before too.
+      while (state.currentPage > 2) await press("btnPrev");
+      expect(onPartFailed).not.toHaveBeenCalled();
+      await press("btnPrev", 5);
+      expect(onPartFailed.mock.calls).toEqual([["previous", fault.error]]);
+      const first = shownText();
+      fault.error = null;
+      await press("btnPrev", 2);
+      expect(state.sliceCharOffset).toBeLessThan(start);
+      expect(shownText()).not.toBe(first);
+      expect(isWhole()).toBe(true);
+      await reader.close();
+    });
+
+    test("tells so, if it fails only after the press", async () => {
+      const { reader, state, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      fault.error = new Error("disk I/O error");
+      // Asked for on the way to the first page that is loaded.
+      while (state.currentPage > 1) await press("btnPrev");
+      await press("btnPrev", 2);
+      expect(onPartFailed).not.toHaveBeenCalled();
+      answer();
+      await reader.settle();
+      expect(onPartFailed.mock.calls).toEqual([["previous", fault.error]]);
+      await reader.close();
+    });
+
+    test("tells nobody who has gone elsewhere meanwhile", async () => {
+      const { reader, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      await press("btnNext", 12);
+      fault.held = undefined;
+      await reader.jump(20);
+      await reader.settle();
+      fault.error = new Error("disk I/O error");
+      answer();
+      await reader.settle();
+      expect(onPartFailed).not.toHaveBeenCalled();
+      await reader.close();
+    });
+
+    test("tells nobody who has closed the book", async () => {
+      const { reader, fault, onPartFailed, press } = await openWithReadings();
+      let answer = () => {};
+      fault.held = new Promise((resolve) => (answer = resolve));
+      fault.error = new Error("disk I/O error");
+      await press("btnNext", 12);
+      await reader.close();
+      answer();
+      await reader.think();
+      expect(onPartFailed).not.toHaveBeenCalled();
+    });
   });
 
   describe("lets go of pages that were read long ago", () => {
@@ -1854,6 +2267,10 @@ describe("a novel in pieces, with readings of its own", () => {
       };
       for (let turned = 0; turned < 39; turned++) await turn();
       const { state } = await import("../../reader-webview/src/state");
+      // Nothing goes yet, up to a page with two more behind it.
+      state.dragMode = "selecting";
+      while (state.currentPage + 1 >= state.totalPages) await turn();
+      state.dragMode = "idle";
       const at = state.sliceCharOffset;
       const { ReactNativeWebView: hears } = window as unknown as {
         ReactNativeWebView: { postMessage: (raw: string) => void };

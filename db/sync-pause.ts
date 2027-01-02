@@ -1,5 +1,5 @@
 /**
- * No sync for a while, once the cloud is told to remove an account's rows. That request, and
+ * No sync for a while, once an account's rows are to go from the cloud. That request, and
  * the one that deletes the account, can still arrive after the app has given up on them. Kept
  * in the database, as the app can end meanwhile, or another window take over.
  */

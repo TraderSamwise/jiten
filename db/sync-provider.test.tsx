@@ -30,6 +30,7 @@ const mockSync = vi.fn().mockResolvedValue({ ok: true, pulled: 0, pushed: 0 });
 const mockClockCheck = vi.fn(async (..._: unknown[]) => {});
 
 vi.mock("./sync-engine", () => ({
+  REFUSED_KEY: "refused_rows",
   sync: (...args: any[]) => mockSync(...args),
   isNetworkError: (err: unknown) => /Failed to fetch/.test(String(err)),
   noteClockSetBack: (...args: unknown[]) => mockClockCheck(...args),
@@ -616,7 +617,7 @@ describe("SyncProvider", () => {
     expect(await renew("mock-token")).toEqual({ ...access, jwt: "new" });
     expect(vi.mocked(getCloudAccess).mock.lastCall).toEqual([
       ...["test-user", expect.any(Function), env.API_BASE_URL],
-      "mock-token",
+      ...["mock-token", false],
     ]);
 
     vi.mocked(getCloudAccess).mockReturnValueOnce(new Promise(() => {}));

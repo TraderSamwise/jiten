@@ -147,9 +147,9 @@ export function nextCardLine(
   resetHour: number,
   now: Date = new Date(),
 ): string {
-  if (!nextDueAt) return "Every crowned frame is scheduled.";
+  if (!nextDueAt) return "Every kanji from Learn is scheduled.";
   const next = new Date(nextDueAt);
-  if (Number.isNaN(next.getTime())) return "Every crowned frame is scheduled.";
+  if (Number.isNaN(next.getTime())) return "Every kanji from Learn is scheduled.";
   const cutoff = new Date(dueThrough);
   if (next < cutoff) return `Next card in ${formatInterval(next, now)}.`;
   const [today, day] = [cutoff, next].map((end) => new Date(end.getTime() - 1));

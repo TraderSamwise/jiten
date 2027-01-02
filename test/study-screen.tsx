@@ -81,11 +81,12 @@ vi.mock("react-native", async () => {
           if (event.key === "Enter") onSubmitEditing?.();
         },
       }),
-    Pressable: ({ children, onPress, onPressIn, onPressOut, disabled }: Props) =>
+    Pressable: ({ children, onPress, onPressIn, onPressOut, disabled, ...rest }: Props) =>
       React.createElement(
         "div",
         {
           role: "button",
+          "aria-label": rest.accessibilityLabel,
           onMouseDown: onPressIn,
           onMouseUp: onPressOut,
           onClick: (event: Props) => {
@@ -183,6 +184,7 @@ vi.mock("@/lib/voice-recognition", () => ({
     h.hear = asked.enabled ? asked.onResult : null;
     return { isListening: asked.enabled };
   },
+  isVoiceRecognitionAvailable: () => true,
   requestVoicePermissions: async () => true,
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));
@@ -520,6 +522,10 @@ export async function coverPage() {
   });
 }
 
+export function onGoBack(look: () => void) {
+  h.goBack = look;
+}
+
 /** Another window takes the user's database, or hands it back. */
 export async function holdUserDb(held: boolean) {
   const db = h.userDb ?? takenDb;
@@ -541,7 +547,7 @@ export async function leaveStudy() {
   h.twinLooks = [];
   h.kanji = [];
   h.dictDb = {};
-  h.noteClock = h.markDirty = () => {};
+  h.noteClock = h.markDirty = h.goBack = redraw = () => {};
   cleanup();
   await settle();
 }

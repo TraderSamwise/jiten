@@ -1,6 +1,7 @@
 import { toHiragana, toKatakana } from "wanakana";
 import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
 import { withoutDots } from "@/lib/japanese-surface";
+import { isCrudeSense, markOfSense } from "@/lib/sense-tags";
 import { getTargetReading } from "@/lib/typing-utils";
 import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
@@ -149,6 +150,12 @@ export function accentOf(entry: DictEntry): PitchAccent | null {
   return accent ? { ...accent, reading: withoutDots(reading) } : null;
 }
 
+/** The senses a card asks for: 犬 is not learned as "loser; asshole". The page of the word has them all. */
+const sensesToLearn = ({ senses }: DictEntry) => {
+  const firstPlain = senses.findIndex(({ misc }) => !markOfSense(misc));
+  return senses.filter(({ misc }, i) => firstPlain === -1 || i < firstPlain || !isCrudeSense(misc));
+};
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
@@ -157,11 +164,13 @@ export function getFaceText(entry: DictEntry, face: CardFace): string {
       return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
-      const parts = entry.senses.map((sense, i) => {
+      const senses = sensesToLearn(entry);
+      const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ");
-        return entry.senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
+        return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");
     }

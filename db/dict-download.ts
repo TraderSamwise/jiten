@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import { runClientDictMigrations } from "./dict-client-migrations";
+import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
+import { forgetDamagedArrivals } from "./damaged-downloads";
 import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
@@ -8,6 +9,7 @@ import {
   deleteDbFile,
   finishInstall,
   installDbFile,
+  isOnDisk,
   NotWholeError,
   openDbFile,
   requireWholeDatabase,
@@ -17,6 +19,7 @@ import { DatabaseElsewhereError, ensureLockAvailable, watchHandOver } from "./we
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 import type { AudioPacks } from "@/lib/audio-packs";
 import { partsOf } from "@/lib/file-parts";
+import { isOnWifi } from "@/lib/wifi";
 import { withLimit } from "@/lib/with-limit";
 
 /** With an `update` it is about one that is offered beside the dictionary in use. */
@@ -116,7 +119,7 @@ export async function setDictFull(): Promise<void> {
   await AsyncStorage.setItem(FULL_DB_KEY, "true");
 }
 
-export async function clearDictFull(): Promise<void> {
+async function clearDictFull(): Promise<void> {
   await AsyncStorage.removeItem(FULL_DB_KEY);
 }
 
@@ -190,6 +193,7 @@ async function dropFullDictionary(): Promise<void> {
 
 /** Everything that was downloaded, and nothing of the user's. The app has to start again then. */
 export async function deleteDownloadedData(): Promise<void> {
+  await forgetDamagedArrivals();
   // First, so that no start takes what is half deleted for installed.
   await AsyncStorage.multiRemove([
     VERSION_KEY,
@@ -200,6 +204,7 @@ export async function deleteDownloadedData(): Promise<void> {
     OLD_AUDIO_VERSION_KEY,
     AUDIO_PACKS_KEY,
     ...Object.values(PARTS).map(({ versionKey }) => versionKey),
+    ...OPTIONAL_KEYS.flatMap((file) => [damagedKey(file), refetchedKey(file)]),
   ]);
   if (Platform.OS === "web") {
     forgetNotStored();
@@ -214,6 +219,20 @@ export async function deleteDownloadedData(): Promise<void> {
     });
   }
   if (failed.length > 0) throw new Error(`Could not delete ${failed.join(", ")}.`);
+}
+
+/**
+ * An update brings the full file alone, and the version on record is then that one's. Once it is
+ * lost, the small file that is left answers for itself: it may be too old, or have an update.
+ */
+export async function noteSmallVersion(): Promise<void> {
+  // Whatever its mark says: it may still be on its way to its place, or have failed to open once.
+  if (Platform.OS === "web" || (await isOnDisk(FULL_DB_NAME))) return;
+  const noted = await getLocalVersion();
+  if (noted === null) return;
+  const small = await openDbFile(DB_NAME);
+  const own = await readFileVersion(small).finally(() => small.closeAsync());
+  if (own !== null && own < noted) await AsyncStorage.setItem(VERSION_KEY, String(own));
 }
 
 /** Get the locally stored dict version (for use by provider init). */
@@ -272,11 +291,15 @@ export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): strin
   return bytes > 0 ? megabytes(bytes) : null;
 }
 
-/** Of all that an accepted update brings: the full dictionary, and newer audio. */
+/** Of what an accepted update brings now: the full dictionary, and on Wi-Fi newer audio. */
 export async function sizeOfUpdate(manifest: DictManifest): Promise<string> {
   // The website with packs never takes another file with all recordings.
   const hasPacks = Platform.OS === "web" && !!manifest.audioPacks;
-  const bringsAudio = !hasPacks && (await hasInstalledAudioDb()) && !(await isAudioReady(manifest));
+  const bringsAudio =
+    !hasPacks &&
+    (await hasInstalledAudioDb()) &&
+    !(await isAudioReady(manifest)) &&
+    (await isOnWifi());
   return megabytes(manifest.sizeBytes + (bringsAudio ? (manifest.audioSizeBytes ?? 0) : 0));
 }
 
@@ -671,6 +694,32 @@ async function hasStoredDbPayload(
   return nativeDbFileExists(filename);
 }
 
+// ─── Files that turned out to be damaged ───
+
+type OptionalFile = "audio" | keyof typeof PARTS;
+const damagedKey = (file: OptionalFile) => `${file}-db-damaged`;
+/** Which published version was fetched in the place of a damaged one. */
+const refetchedKey = (file: OptionalFile) => `${file}-db-refetched`;
+
+/** It stays in use, as most of it can still be read, until the next run has fetched it anew. */
+export const noteDamaged = (file: OptionalFile) => AsyncStorage.setItem(damagedKey(file), "true");
+
+/** Once for a version: one that arrives damaged again is so where it is published, or in storage. */
+export const isToFetchAnew = async (file: OptionalFile, version: number): Promise<boolean> =>
+  (await AsyncStorage.getItem(damagedKey(file))) !== null &&
+  (await AsyncStorage.getItem(refetchedKey(file))) !== String(version);
+
+/** After `version` was fetched, and once nothing reads the damaged file any more. */
+export async function noteFetchedAnew(file: OptionalFile, version: number): Promise<void> {
+  if (!(await isToFetchAnew(file, version))) return;
+  await AsyncStorage.setItem(refetchedKey(file), String(version));
+  await AsyncStorage.removeItem(damagedKey(file));
+}
+
+/** For the user, who wants it tried once more. */
+export const allowFetchingAnew = () =>
+  AsyncStorage.multiRemove(OPTIONAL_KEYS.map((file) => refetchedKey(file)));
+
 // ─── Audio DB support ───
 
 export async function getAudioVersion(): Promise<number | null> {
@@ -680,11 +729,13 @@ export async function getAudioVersion(): Promise<number | null> {
   return old === null ? null : Math.min(parseInt(old, 10), FIRST_AUDIO_VERSION);
 }
 
-const publishedAudio = (manifest: DictManifest) => manifest.audioVersion ?? FIRST_AUDIO_VERSION;
+export const publishedAudio = (manifest: DictManifest) =>
+  manifest.audioVersion ?? FIRST_AUDIO_VERSION;
 
 export async function isAudioReady(manifest: DictManifest): Promise<boolean> {
   const installed = await getAudioVersion();
   if (installed === null || installed < publishedAudio(manifest)) return false;
+  if (await isToFetchAnew("audio", publishedAudio(manifest))) return false;
   return hasStoredDbPayload("dictionary-audio", AUDIO_DB_NAME);
 }
 
@@ -776,13 +827,13 @@ export const storeAudioPack = (address: string, pack: ArrayBuffer) =>
 
 const PARTS = {
   strokes: {
-    label: "Stroke data",
+    label: "Stroke order",
     versionKey: "strokes-db-version",
     storageKey: "dictionary-strokes",
     filename: "dictionary-strokes.db",
   },
   extended: {
-    label: "Extended data",
+    label: "Names and counters",
     versionKey: "ext-db-version",
     storageKey: "dictionary-extended",
     filename: "dictionary-extended.db",
@@ -795,7 +846,10 @@ const PARTS = {
   },
 };
 
-function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyof typeof PARTS]) {
+const OPTIONAL_KEYS = ["audio", ...Object.keys(PARTS)] as OptionalFile[];
+
+function handle(file: keyof typeof PARTS) {
+  const { label, versionKey, storageKey, filename } = PARTS[file];
   const isStored = async (isGood: (version: number) => boolean) => {
     const version = await AsyncStorage.getItem(versionKey);
     return version !== null && isGood(parseInt(version, 10))
@@ -803,7 +857,9 @@ function handle({ label, versionKey, storageKey, filename }: (typeof PARTS)[keyo
       : false;
   };
   return {
-    isReady: (version: number) => isStored((installed) => installed >= version),
+    isReady: async (version: number) =>
+      (await isStored((installed) => installed >= version)) &&
+      !(await isToFetchAnew(file, version)),
     isInstalled: () => isStored(() => true),
     /** `setVersion()` afterwards makes it count. */
     async download(
@@ -842,7 +898,7 @@ export const {
   download: downloadStrokesDb,
   setVersion: setStrokesVersion,
   open: openStrokesDb,
-} = handle(PARTS.strokes);
+} = handle("strokes");
 
 export const {
   isReady: isExtendedReady,
@@ -850,7 +906,7 @@ export const {
   download: downloadExtendedDb,
   setVersion: setExtendedVersion,
   open: openExtendedDb,
-} = handle(PARTS.extended);
+} = handle("extended");
 
 export const {
   isReady: isCourseReady,
@@ -859,4 +915,4 @@ export const {
   setVersion: setCourseVersion,
   open: openCourseDb,
   remove: removeCourseDb,
-} = handle(PARTS.course);
+} = handle("course");

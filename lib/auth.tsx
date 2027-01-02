@@ -8,7 +8,7 @@ import {
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 
 import { clerkInstance } from "@/lib/clerk-instance";
-import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
+import { accountDeletion, isSessionGone, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { isTokenOf } from "@/lib/token-claims";
 import { forgetTursoToken } from "@/lib/turso-token";
@@ -71,6 +71,8 @@ function useClerkAuthAdapter(): AuthState {
       if (userId) await forgetTursoToken(userId);
       await storeFlags([]);
       await signOut().catch(async (err) => {
+        // Nothing is left to end but what the app shows, or nobody could leave it.
+        if (isSessionGone(err)) return clerk.setActive({ session: null });
         // Clerk can also fail once the account has left.
         if (userId && clerk.user?.id === userId) await storeFlags(useFlagsStore.getState().account);
         throw err;

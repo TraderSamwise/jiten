@@ -1,21 +1,26 @@
 // @vitest-environment jsdom
 
 /** Searches on the dictionary screen that end after the field, the mode or the dictionary changed. */
-import React from "react";
+import React, { useImperativeHandle } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSearchStore, type SearchMode } from "@/stores/search";
 
 const h = vi.hoisted(() => ({
+  keepsRowInPlace: true,
+  scrollToOffset: vi.fn(),
   databases: { dictDb: null as unknown, extendedDb: null as unknown, isReady: true } as object,
   params: {} as object,
   push: null as unknown as (path: string) => void,
   useSearchInAddress: vi.fn(),
   announce: vi.fn(),
   firstWord: undefined as string | undefined,
+  firstName: undefined as object | undefined,
   small: null as { text: string } | null,
   /** What every query waits for before it answers. */
   answer: Promise.resolve(),
+  /** Whether the screen still waits for its last search for a word or a name. */
+  isWanted: undefined as (() => boolean) | undefined,
 }));
 
 vi.mock("react-native", () => {
@@ -28,25 +33,37 @@ vi.mock("react-native", () => {
     ),
     ActivityIndicator: () => <i>busy</i>,
     Platform: { OS: "web" },
-    SectionList: ({ sections, ListHeaderComponent, ListEmptyComponent }: any) => (
-      <div>
-        {ListHeaderComponent}
-        {sections.length === 0
-          ? ListEmptyComponent
-          : sections.flatMap((s: any) => s.data.map((e: any) => <p key={e.id}>{e.id}</p>))}
-      </div>
-    ),
+    SectionList: (props: any) => {
+      const { sections, renderItem, ListHeaderComponent, ListEmptyComponent, ref } = props;
+      const scrollTo = ({ y, animated }: any) => h.scrollToOffset({ offset: y, animated });
+      useImperativeHandle(ref, () => ({ getScrollResponder: () => ({ scrollTo }) }));
+      return (
+        <div>
+          {ListHeaderComponent}
+          {sections.length === 0
+            ? ListEmptyComponent
+            : sections.flatMap((s: any) =>
+                s.data.map((item: any) => <p key={item.id}>{renderItem({ item, section: s })}</p>),
+              )}
+        </div>
+      );
+    },
     useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: ({ data, renderItem, keyExtractor, ListEmptyComponent }: any) => (
-    <div>
-      {data.length === 0
-        ? ListEmptyComponent
-        : data.map((item: any) => <p key={keyExtractor(item)}>{renderItem({ item })}</p>)}
-    </div>
-  ),
+  FlashList: (props: any) => {
+    const { data, renderItem, keyExtractor, ListEmptyComponent, ref } = props;
+    h.keepsRowInPlace = !props.maintainVisibleContentPosition?.disabled;
+    useImperativeHandle(ref, () => ({ scrollToOffset: h.scrollToOffset }));
+    return (
+      <div>
+        {data.length === 0
+          ? ListEmptyComponent
+          : data.map((item: any) => <p key={keyExtractor(item)}>{renderItem({ item })}</p>)}
+      </div>
+    );
+  },
 }));
 vi.mock("expo-router", () => {
   const router = { push: (path: string) => h.push(path) };
@@ -64,7 +81,9 @@ vi.mock("@/components/ui/text", () => ({
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
-vi.mock("@/components/EntryCard", () => ({ EntryCard: () => null }));
+vi.mock("@/components/EntryCard", () => ({
+  EntryCard: ({ entry, showsMarks }: any) => entry.id + (showsMarks ? " with its marks" : ""),
+}));
 vi.mock("@/components/GlossGroupCard", () => ({ GlossGroupCard: () => null }));
 vi.mock("@/components/KanjiCard", () => ({ KanjiCard: ({ kanji }: any) => kanji.literal }));
 vi.mock("@/components/NameCard", () => ({ NameCard: ({ name }: any) => name.id }));
@@ -76,15 +95,30 @@ vi.mock("@/components/DictUpdateOffer", () => ({ DictUpdateOffer: () => null }))
 vi.mock("@/hooks/useSmallDictionary", () => ({ useSmallDictionary: () => h.small }));
 vi.mock("@/lib/icons", () => ({ X: () => null }));
 vi.mock("@/db/search", () => ({
-  searchDictionary: async (_db: unknown, query: string) => {
+  searchDictionary: async (
+    _db: unknown,
+    query: string,
+    _limit: number,
+    _extDb: unknown,
+    isWanted: () => boolean,
+  ) => {
+    h.isWanted = isWanted;
     await h.answer;
-    return { japanese: [{ id: `word ${query}` }], english: [], firstWord: h.firstWord };
+    const { firstWord, firstName } = h;
+    return { japanese: firstName ? [] : [{ id: `word ${query}` }], firstWord, firstName };
   },
 }));
 vi.mock("@/db/name-search", () => ({
-  searchNames: async (_db: unknown, query: string) => {
+  searchNames: async (
+    _db: unknown,
+    query: string,
+    _limit: number,
+    filter: string,
+    isWanted: () => boolean,
+  ) => {
+    h.isWanted = isWanted;
     await h.answer;
-    return [{ id: `name ${query}` }];
+    return [{ id: `name ${query}${filter === "all" ? "" : ` (${filter})`}` }];
   },
 }));
 vi.mock("@/db/counter-search", () => ({
@@ -143,7 +177,7 @@ beforeEach(() => {
   h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
   h.params = {};
   h.answer = Promise.resolve();
-  h.firstWord = undefined;
+  h.firstWord = h.firstName = undefined;
   h.push = push.mockClear();
 });
 afterEach(() => {
@@ -153,7 +187,7 @@ afterEach(() => {
 });
 
 describe.each([
-  ["normal", "word neko", "Type to search the dictionary"],
+  ["normal", "word neko with its marks", "Type to search the dictionary"],
   ["kanji", "犬", "Search by English meaning or Japanese reading"],
   ["names", "name neko", "Search Japanese names"],
   ["counter", "counter neko", "Search counters by word, reading, or meaning"],
@@ -224,6 +258,25 @@ describe.each([
   });
 });
 
+it.each([
+  ["a word", "normal", "the next letter", () => store().setQuery("neko")],
+  ["a word", "normal", "another mode", () => store().setSearchMode("kanji")],
+  ["a word", "normal", "leaving the page", () => cleanup()],
+  ["a name", "names", "the next letter", () => store().setQuery("neko")],
+  ["a name", "names", "a tap on another group", () => store().setNameFilter("place")],
+  ["a name", "names", "another mode", () => store().setSearchMode("kanji")],
+  ["a name", "names", "leaving the page", () => cleanup()],
+] as const)("a search for %s in %s mode can stop at %s", async (_what, mode, _when, go) => {
+  await open(mode);
+  const answer = hold();
+  await type("nek");
+  expect(h.isWanted?.()).toBe(true);
+  const { isWanted } = h;
+  act(go);
+  expect(isWanted?.()).toBe(false);
+  await answer();
+});
+
 it("does not show words found before for what was typed in another mode since", async () => {
   await open("normal");
   await type("neko");
@@ -267,6 +320,19 @@ it.each([
   },
 );
 
+it("shows the name that a text begins with", async () => {
+  await open("normal");
+  h.firstWord = "田中";
+  h.firstName = { id: "name 田中" };
+  await type("田中さんが来た");
+  expect(text()).toContain("No entry for the whole text. Results for 田中:name 田中");
+  await settle();
+  await settle();
+  expect(h.announce).toHaveBeenLastCalledWith(
+    "No entry for the whole text. Results for 田中: 1 result",
+  );
+});
+
 it("has an example of each kind on the first page, until something is typed", async () => {
   await open("normal");
   const shown = () => ["water", "食べる", "arigatou"].filter((each) => screen.queryByText(each));
@@ -305,6 +371,74 @@ it("says for which word the results are if no entry is for the whole text", asyn
   expect(h.announce).toHaveBeenLastCalledWith("1 result");
   expect(text()).not.toContain("No entry");
 });
+
+describe("the names of one group", () => {
+  const tap = (group: string) => act(async () => void fireEvent.click(screen.getByText(group)));
+  const answerAtOnce = () => act(() => vi.advanceTimersByTimeAsync(1));
+
+  it("go at once when another is tapped, and its own are asked for without a pause", async () => {
+    await open("names");
+    await type("osaka");
+    expect(text()).toContain("name osaka");
+    const answer = hold();
+    await tap("Places");
+    expect(text()).not.toContain("name osaka");
+    expect(text()).toContain("busy");
+    expect(text()).not.toContain("No names found");
+    await answer();
+    expect(text()).toContain("name osaka (place)");
+    expect(text()).not.toContain("busy");
+    await tap("All");
+    await answerAtOnce();
+    expect(text()).toMatch(/name osaka(?! \()/);
+  });
+
+  it("are those of the last tap, whatever answers last", async () => {
+    await open("names");
+    await type("osaka");
+    const places = hold();
+    await tap("Places");
+    await answerAtOnce();
+    const people = hold();
+    await tap("People");
+    await answerAtOnce();
+    await people();
+    expect(text()).toContain("name osaka (person)");
+    await places();
+    expect(text()).toContain("name osaka (person)");
+    expect(text()).not.toContain("(place)");
+  });
+
+  it("stay if their own button is tapped again", async () => {
+    await open("names");
+    await type("osaka");
+    await tap("All");
+    expect(text()).toContain("name osaka");
+    expect(text()).not.toContain("busy");
+  });
+});
+
+it.each(["normal", "kanji", "names", "counter"] as const)(
+  "what is found in %s mode is read from the top, and not from a row of the last search",
+  async (mode) => {
+    const page = await open(mode);
+    await type("neko");
+    if (mode !== "normal") expect(h.keepsRowInPlace).toBe(false);
+    h.scrollToOffset.mockClear();
+    const answer = hold();
+    await type("inu");
+    // The old ones stay until then, where somebody may be reading.
+    expect(h.scrollToOffset).not.toHaveBeenCalled();
+    await answer();
+    expect(h.scrollToOffset).toHaveBeenCalledExactlyOnceWith({ offset: 0, animated: false });
+    // The same search, with a space behind it or in a newer file, under somebody who reads.
+    await type("inu ");
+    h.databases = { dictDb: dictionary(), extendedDb: {}, isReady: true };
+    page.rerender(<SearchScreen />);
+    await settle();
+    expect(h.scrollToOffset).toHaveBeenCalledOnce();
+  },
+);
 
 describe("a search by radicals", () => {
   const radical = (name: string) => fireEvent.click(screen.getAllByText(name)[0]);
@@ -491,7 +625,7 @@ it("says why the data of names is not tried again in this tab", async () => {
     isReady: true,
     backgroundStatus: [{ key: "extended", state: "error" }],
   };
-  noteNotStored("extended", "Extended data", new NotStoredError(new RangeError("too big")));
+  noteNotStored("extended", "Names and counters", new NotStoredError(new RangeError("too big")));
   await open("names");
   expect(text()).toContain("not enough memory for it. Close other tabs");
   expect(screen.queryByText("Try again")).toBeNull();

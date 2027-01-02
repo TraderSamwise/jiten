@@ -5359,6 +5359,16 @@ remainder that asks which of them are saved. The reader holds the analysis
 against the HTML it was taken from, so a toggle repaints without re-reading.
 A test counts the queries: zero after the first pass.
 
+**Text that arrives is read alone** (JTN-328). A page grows by a piece every few turns, and each time all of it was
+read again. `analysePage` keeps what was read by stretch of text and asks the dictionary only about the others. It does
+not go piece by piece, though four samples gave the same marks that way: equal stretches are judged together over the
+page, by the readings shown over them, by what stands in front of them, and a greeting by what is behind it. So each is
+kept with those three (`settingOf`), and read again where one of them has changed. A word across the seam of two pieces
+needs no rule, as its stretch is a new one once both are there.
+
+Over all of 吾輩は猫である, as a download and as a text file, 112 pages were compared with a fresh reading: 5,592 marks,
+all at the same places and for the same entries. Only the list of reasons names an entry fewer times in 13 of them.
+
 That left the part the user was actually looking at. The button could not
 change until the write had landed — a MAX(position), two INSERTs, and on the
 way out two UPDATEs and a SELECT — so the stores now move first and an undo
@@ -5439,182 +5449,6 @@ appearing or disappearing — it counts whether two taps agree on a span. So the
 or order. Not a proof that no tap can move, but none does here.
 `check:tap-consistency` itself is unmoved at 98.0% / 128, and `sweep:render`
 moves 30 of 100 chunks, which is the 33 readings reaching the page.
-
-## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
-
-The fourth case above, 敷きこんで, is not the guard. The dictionary has no
-敷き込む, and きこんで (four characters, squared: 16) beats 敷き + こんで
-(4 + 9), so the boundary lands after the 敷 and the kanji is left outside its
-own highlight.
-
-Scoring such a token as one character shorter — `(n-1)²` — fixes it, keeps
-あぐらをかいた and もてあまし, and was still not worth shipping. On the corpus
-it split longer kana-spelled words into fragments: だまっていれば became
-まっていれば, ふくれている became くれている, 申し付けられた became けられ,
-構いません became いません, and 居させる became いさせる — nine new wrong spans
-against two fixed. The cheap variants are worse: weighting the token linearly
-instead loses あぐらをかいた and もてあまし, which are the same shape and are
-right.
-
-敷きこんで stayed wrong, pinned as `knownRed` in the fixture with あぐらをかいた
-beside it as the case that rules the cheap fixes out. **It is right since JTN-295**: no kana may begin
-inside a form, and きこんで begins inside 敷き ("A word that no mark reached").
-
-**It is a dictionary gap, and that is checkable.** The same shape with the
-compound present is right:
-
-| text       | compound in JMdict | きこんで painted   |
-| ---------- | ------------------ | ------------------ |
-| 敷きこんで | no 敷き込む        | yes, until JTN-295 |
-| 書きこんで | 書き込む           | no                 |
-| 持ちこんで | 持ち込む           | no                 |
-
-So nothing here needs a cleverer rule; it needs the entry. What it also
-exposed is the cost of confirmation not being positional: put 敷きこんで and
-書きこんで in one sentence and きこんで is painted **twice**, the second time
-inside a token that is correct on its own, because the surface was confirmed
-somewhere else on the page. That half survives a dictionary fix. Case 37.
-
-### A reading the user pins, for one book, over everything the dictionary says
-
-**Taken 2026-10-01**, as
-[furigana-pin-plan-v1.md](furigana-pin-plan-v1.md).
-
-Some readings no ranking settles. 杏子 is きょうこ in the novel Sam is reading
-and the apricot in the next one; frequency got the automatic answer as far as
-it goes (above) and cannot go further, because the page carries no evidence
-either way. So the reader asks: long-press a kanji run, choose from every
-reading the dictionaries know, and that book remembers it.
-
-**The key is the kanji run as the page spells it** — the base of the ruby the
-press landed in, or the run of kanji around the character under the finger. Not
-an entry id: an id cannot say "show no furigana here", cannot hold a reading no
-entry carries, and is not what the user pressed. The value is the reading, and
-the empty reading is that suppression.
-
-**A pin ignores the furigana settings.** Names are off by default, so a pinned
-name reading that obeyed the filter would do nothing and look broken.
-
-**The picker offers; it does not choose.** Nothing in `furiganaReadingCandidates`
-filters a reading for being unlikely — that is the whole reason the user is
-being asked. What it does do is rank, and the one rule there matters: **a name
-reading leads only where the spelling has settled on it**, by the same two
-thresholds `isDominantNameReading` already uses (a 0.6 share of at least 5
-sightings). Without that floor every spelling that is also somebody's surname
-leads with the surname, and the first row is what the sheet preselects:
-
-| run  | first candidate without the floor | with it  |
-| ---- | --------------------------------- | -------- |
-| 杏子 | きょうこ (26 of 33)               | きょうこ |
-| 後味 | ごみ (surname, uncounted)         | あとあじ |
-| 大人 | やまと (1 sighting)               | おとな   |
-| 一日 | いちひ                            | いちにち |
-
-What the floor costs is 高遠: たかとお in 4 of 4 sightings, settled but under
-the minimum of 5, so the picker leads with こうえん — 高遠 is also a word — and
-たかとお is one row below it. Raising the floor to catch it would let a single
-sighting decide, which is what the floor exists to prevent.
-
-(**Corrected 2026-10-02**: this paragraph used to say the resolver still read
-高遠 as たかとお. It does not, and had already stopped when the sentence was
-written — `resolveFuriganaBatch` answers こうえん. The reason is the ordinary
-scoring, not the multi-type hole recorded under "Rejected" below: with its
-`surname` term restored 高遠 reaches 83, still under 90, because four listed
-readings earn nothing on the question of whether a name is what is on the
-page.)
-
-**Every kana row of an entry is offered**, not the first: 今日 is きょう,
-こんにち, こんち and こんじつ, and the one the resolver picked is exactly what
-is being overruled. Katakana stays as written — 煙草 really is タバコ. What
-JMdict's kana column holds that is _not_ a reading is refused: 16,774 rows
-carry a non-kana character (粁 is listed キロ・メートル, and the interpunct
-U+30FB sits inside the katakana block), 日 carries んち from a compound, and
-JMnedict lists 日 as the place name にっ. The four single-kanji forms ending in
-っ — 叱, 𠮟, 突, 吹 — go with them; each is a reading that only exists inside a
-compound.
-
-**Accepted limits**, each pinned by a test:
-
-- JMdict restricts some readings to some spellings (`re_restr`) and
-  `scripts/build-dictionary.ts` drops the field, so the picker offers ひるこ
-  for 恵比寿 though it belongs to 蛭子. Harmless in a list the user chooses
-  from; fixing it means rebuilding the dictionary.
-- A pin matches its run **everywhere in that book**. 杏子 the character and 杏子
-  the apricot in one novel cannot differ. The same unbuilt positional work as
-  the bookmark spans above.
-- A re-imported copy of a book is a new id and starts with no pins.
-
-**The gate is `yarn sweep:render`**, added for this. `yarn sweep:furigana`
-resolves readings and cannot see a change to the code that turns them into
-ruby, which is where the pin pass lives. Over the whole corpus, with every rule
-on and names and counters off so that surfaces are rejected and cast their
-shadows, the pin pass changes **0 of 100 chunks** when no reading is pinned.
-`check:tap-consistency` unchanged at 98.0% / 128.
-
-Three things the renderer alone cannot get right, each with a test that fails
-without it: one pin makes the page carry furigana, so the line height and how
-many characters fit on a page change with it; the slice cache key and the
-re-render snapshot carry the pins, or a pinned page keeps serving the reading it
-had; and a slice with a pin but nothing extractable still has to be painted.
-
-### A bookmark is painted where it was confirmed, not wherever its characters appear
-
-The matcher used to hand the painter a flat SET of surfaces, and the painter
-painted every occurrence of each. So a word confirmed in one place lit up in
-another: つい, confirmed as the adverb at the head of a sentence, was painted
-again inside について further along the same line; きこんで, confirmed inside
-敷きこんで because the dictionary has no 敷き込む, was painted inside 書きこんで
-as well. That was fixture case 37, named and left unbuilt since
-2026-10-01.
-
-The matcher now emits positions. `confirmRuns` records where each confirmable
-surface sits inside its run, `placeAccepted` keeps the ones the accept loop
-admitted — longest first at a shared start, so 助手席 still beats 助手 — and
-the painter paints those offsets and nothing else.
-
-**Positions are keyed by the run's text, not by a character index into the
-page.** The matcher scans an HTML string and the painter walks the DOM, and
-the two will not reliably count to the same number — one sees `&amp;amp;`, the
-other sees `&amp;`; one sees the chunk the reader prefetched, the other the
-part of it that is laid out. They do agree on what the characters ARE.
-`segmentRun` is a pure function of the run, so identical run text always
-segments identically and a lookup by text is exact wherever it succeeds.
-
-Two consequences had to be handled rather than hoped away:
-
-- **The tap's text window cannot be used to find a placement.** It is fifteen
-  characters back and twenty forward, so the run it contains is clipped at both
-  ends, and until JTN-244 it was fused with that of the next paragraph too. The
-  webview now reports the tapped run and the tap's offset within it
-  (`tappedRun`), and `bookmarksInsideSpan` takes run coordinates.
-- **The matcher's copy of the page has to be cut where the DOM is cut.** The
-  reader appended prefetched HTML to its copy while `replaceOffscreenContent`
-  deleted the DOM from the last laid-out character, so the paragraph at the
-  seam was a truncated prefix in the page and whole in the matcher — and an
-  exact lookup silently drops every highlight in it. `truncateHtmlAtVisibleChars`
-  makes the two the same string. Guessing instead — falling back to a
-  placement whose run merely STARTS with the one on the page — was written and
-  thrown away: a truncated 助手 prefix-matches an unrelated 助手を呼ぶ and
-  paints a span the matcher never placed, which is the bug this whole change
-  exists to remove.
-
-Measured over `test/corpus/bocchan.txt` against the proxy list
-(`yarn proxy:bookmarks` — the reader's own list is on the device):
-**11,074 → 7,078 painted characters, 29.7% → 19.0%**, 5,655 → 3,592 boxes. The
-accepted surface set is unchanged at 1,267; only where they are painted moved.
-Every one of the 328 "added" boxes is the surviving half of a box that lost its
-neighbour, and exactly **three characters** are newly painted, all three
-extensions of a span that was being cut short: 正直 → 正直に twice, and
-一つつい → 一つついて.
-
-`check:tap-consistency` unchanged at 98.0% / 128. `sweep:furigana` and
-`sweep:render` byte-identical.
-
-**One trade, named and accepted.** 年 in 八つという年の差 is no longer painted,
-because the page's segmentation reads 年の差 as the word. The 年 inside
-十数年にわたる still is, because 十数年 is not in the dictionary and 十数 + 年
-is how that run segments. The rule — the characters have to be a word HERE —
-is the one that was already decided; positions are what finally enforce it.
 
 ### A saved word is marked where its spelling means it
 
@@ -5749,85 +5583,36 @@ dictionary as 子供 is, so nothing tells the two apart.
 風邪をひいた for 弾く and とった in 年をとった for 撮る. The phrase says how its words are read, and not which they are. It is about 2% of the new marks in
 Tatoeba and 0.8% in the books. So are でない in でないと for 出る and おき in 2日おきに for 沖.
 
-### Saving a word shows it before it is written
+### A word reads the same on every page
 
-Bookmarking in the reader got slow when highlighting learned to read the
-page: every toggle re-ran the whole matcher, and the matcher is ~130ms per
-4,000 characters on a laptop with a synchronous dictionary. Measured where it
-goes: deinflecting every substring of the page is ~51ms and the four batched
-SQL passes ~47ms, and **none of it depends on what is bookmarked**.
+2027-01-01. The reader asks for the furigana of all words of a page at once, without those it has from the pages before. In three places what it got
+for a word depended on the others in that question, so a word could change from page to page, and with the pages that were read before:
 
-So the pass is split. `analyseHtmlForBookmarks` reads the page — what each
-stretch of characters could be, which entries those words belong to, and
-where the page says a word — and `matchAnalysedBookmarks` is the synchronous
-remainder that asks which of them are saved. The reader holds the analysis
-against the HTML it was taken from, so a toggle repaints without re-reading.
-A test counts the queries: zero after the first pass.
+- **The order of names.** Names are asked for 500 at a time, by kanji and by kana, and the first of equal readings is taken. With より in an earlier
+  part than 寄 the surname より came first, otherwise たかより. The same decided whether 手 or 早 is a surname, and so what stands over the word behind it.
+  Names now have the order of the dictionary, and 依 is やすし and 寄 たかより on every page.
+- **The level of a word.** A word of no JLPT level has the level of its part, 共に in と共に and 嫌 in 嫌に, which settings that show furigana for some
+  levels only go by. That part was looked up in what was asked for with the word. It always stands on the same page, but the reader does not ask again
+  for what it has from an earlier page, and then the word had no level.
+- **A noun before する.** 脱出す is known for 脱出する without its る only if 脱出 was asked for.
 
-That left the part the user was actually looking at. The button could not
-change until the write had landed — a MAX(position), two INSERTs, and on the
-way out two UPDATEs and a SELECT — so the stores now move first and an undo
-puts them back if the write throws. The same for the list popover's tick,
-which is the control that actually un-bookmarks.
+Each word of half of Bocchan, of 300 paragraphs of Chinese novels in translation, of 240 of other books and texts, and of 1,500 sentences of Tatoeba
+was read by itself and with its page, with names or counters or both on, 1,430,087 times. **3,137 answers were different: 794 words had another level,
+25 were a surname or not, 10 had another reading, and one was a noun before する or not.** In 989,778 answers of the new code for such a sample none is.
 
-Two things that forced themselves out of hiding:
+With names and counters on, 13 of 5,219 lines read differently when the same lines were put on other pages, now none. **The readings that one of
+two pages had before, and no page has now:** 寄 より (たかより), 廷 てい (ただす), 施 し and す (えい), 鄒 そう (しゅう), 妖 よう (あや), 溜 ため (たまり), 慕 もと (しのぶ),
+欣 こん (きん), and 祝部 ほう (いわい), the one in brackets being the one that is left. Against the pages in their order that is 9 lines. **Several are
+worse, 廷 in 宋朝廷の and 寄 in 寄らば, and accepted here** (朝廷の is ちょうてい on every page; of 宋朝廷の the page takes 宋朝, and 廷 is left over): nobody was counted with these names, most pages had the reading in brackets already, and the
+first in the dictionary is no better a guess than chance was. Which reading of such a name is the likely one is a question of its own.
 
-- **The store had to learn which lists hold a key.** `remove` used to drop a
-  key outright and a separate COUNT decided whether it should; now
-  `listIdsByKey` is maintained on every add and remove, and a key stops being
-  bookmarked when the last list lets it go. That also closed a quieter bug:
-  the old COUNT spanned default and soft-deleted lists, which `load()`
-  excludes, so an entry in a default list stayed "bookmarked" until the next
-  hydrate silently flipped it off.
-- **Reconciling against the database is only safe when nothing else is in
-  flight.** Tap-remove from one list and tap-add to another, and the first
-  write's reconcile reads the database before the second's insert lands and
-  deletes a membership the user just asked for. A per-key in-flight count
-  skips it; the test watches every store transition and fails if the word
-  blinks off.
+Of two names with the same kanji and kana the second is no longer dropped. Among the 15 such pairs that changes 杜甫 only, now a given name and no
+surname, still とほ.
 
-The ~8,500-id version string the reader rebuilt on every toggle — sorted and
-joined, about 60KB — is now a 32-bit mix summed over the ids with the count in
-front, one walk and no array.
-
-### A word spelled exactly as the page spells it keeps the page
-
-後味が悪い is the set phrase and ごみ is a JMnedict surname nobody has been
-observed to use, and the reader printed ごみ over it. Queue `0cfac0-16`, which
-is `0cfac0-10` met a second time.
-
-The name wins on its type alone — `surname` is worth 18 — and the only thing
-standing against it is the discount a word earns for being spelled exactly the
-way the page spells it. That was 16, which left 後味 at exactly 93 against a
-threshold of 90 — and the threshold is inclusive, so 17, 18 and 19 all still
-print ごみ. **20** is the smallest number that fixes it, and it lands 後味 at 89.
-
-That is a tie-break, not a rule about frequency. What it moves are spellings
-where JMdict has an exact kanji form for a word and JMnedict has a name with no
-observed use. Measured over all **67,299** corpus surfaces, **34 change**, none
-gained or lost a reading, and every one was read:
-
-- **16 only lose a `[name]` tag they should never have carried**, the reading
-  unchanged: 団子 だんご, 沙汰 さた, 鬼瓦 おにがわら, 敷石 しきいし, 旗本
-  はたもと, 沢庵 たくあん, 頭巾 ずきん, 道楽 どうらく, 釣竿 つりざお, 錠前
-  じょうまえ, 談義 だんぎ, 潮水 しおみず, 沙門 しゃもん, 毛頭 もうとう, 木鉢
-  きばち, 小間物 こまもの, 別段 べつだん, 万両 まんりょう, 丸木 まるき.
-- **15 change the printed reading, all of them to the word**: 人声 じんせい →
-  ひとごえ, 出立 でだち → しゅったつ, 田楽 たらが → でんがく, 階下 かいした →
-  かいか, 西日 にしにち → にしび, 本立 もとだつ → ほんたて, 船中 ふななか →
-  せんちゅう, 船端 ふなば → ふなばた, 遠国 とおくに → えんごく, 金満 かねみつ
-  → きんまん, 仰山 おおやま → ぎょうさん, 依怙 えご → えこ.
-- **One regression, named and accepted**: 肋骨 ろっこつ → あばらぼね. ろっこつ
-  is the reading in practice and it was reaching it through JMnedict. The word
-  entry lists あばらぼね first and the build keeps JMdict's order, so taking the
-  word hands back the rarer of its two readings. The cause is the kana order,
-  not this discount.
-- **One artefact**: 間物 まもの → あいだもの, a substring of 小間物 that is not
-  a word either way.
-
-杏子 is unmoved at きょうこ — the frequency work's own case — and
-`check:tap-consistency` is unmoved at 98.0% / 128. `sweep:render` moves 30 of
-100 chunks, which is the 34 readings reaching the page.
+`sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
+the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
+novels, all 20 together 1 % and 5 % longer. A page opened first asks as many queries for as many words as before. One that is read after others
+sends the word dictionary 2 to 9 % more values, the parts above and the entries found for them, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
 
 ### A book's text is escaped where it becomes HTML, and nowhere else
 
@@ -7493,6 +7278,36 @@ the ones on そう get worse: そうもない, そうにない and そうだ are
 and ～てみる are second words with entries of their own, and both halves resolve.
 ～まして and ～ましたら work on godan verbs only; Bocchan has them on no other class.
 The prohibitive ～な is a sentence particle everywhere else.
+
+### A special reading is one that cannot be split among the kanji
+
+"Special readings" in the settings of a book went by JMdict's tags `ateji`, `gikun`, `iK` and `ik` on
+any spelling or reading of the entry. So 自転車 was special, as じでんしゃ is listed as irregular, and
+部屋, 一人 and 友達 were not. Now `classifyReaderReadingPattern()` decides, which gave the rows under
+"Advanced furigana" already. It had taken every voiced on-reading for irregular (心配, 先方), and
+受付, 切手, 物語 and 時々 too, so these are split now. The tags are not read any more.
+
+Of the 122 spellings in the official table of special readings (常用漢字表, 付表) 101 cannot be split.
+The other 21 seem to be regular, as 人 has り from 一人 itself, and are listed in the code.
+
+**Measured** with dictionary v33. Of 18,077 words with a level 599 are special, where 469 were: 404 came
+and 274 went. In Bocchan, with every level on, "Special readings" shows 278 words where it showed 208.
+Gone are 大, 婆さん, 面倒, 座敷 and 馬鹿, new are 一人 (26), 部屋 (22), 二人, 大人 and 田舎者. "Mostly
+onyomi" has 185 more and loses none, 人間, 心配 and 立派. "Mostly kunyomi" has 186 more and loses 42,
+"Mixed on/kun" 51 and 3, all of them special now. With every rule on, all 100 pages are the same, and so are the
+5,560 resolved surfaces but for their pattern. The order of the words of a lone kanji asks the same function:
+of 991 kanji with several words 41 have another pattern for one, and none of 988 taps on them changed.
+
+**Kept as it was:** which saved words are painted where a page has them in kana. せいぜい and だんだん would
+have been lost with their 々, and さんぽ and えんぴつ with their voiced sound, so that question is asked with
+`isPlain`. 上手 is found in kana now, and words with a long vowel in katakana are not, 段ボール.
+
+**What a reader of today's books will notice:** 日本 is special, with 日本人, 日本語 and twenty more, as no reading of
+日 is に. So is 天皇 (てんのう).
+
+**Accepted:** a word written with a digit is not judged, １人 and ２０日, as before, though 一人 and 二十日 are
+special. A few old spellings with short okurigana count as special, 疑ぐる and 断わる. 薔薇 is not
+special, as the dictionary lists ばら for its first kanji.
 
 ## Open
 

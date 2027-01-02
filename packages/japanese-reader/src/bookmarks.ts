@@ -349,11 +349,15 @@ function findOnyomiOnlyKanaReadings(
       const forms = entryKanjiForms.get(entryId) ?? [];
       if (forms.length === 0) continue;
       // Every spelling has to be on-reading. One kun spelling and the kana is
-      // a way the word is written.
+      // a way the word is written. Plain, as せいぜい and だんだん are written so.
       const everyFormIsOnyomi = forms.every(
         (kanjiForm) =>
-          classifyReaderReadingPattern({ kanjiForm, kanaForm: reading, kanjiByLiteral }) ===
-          "mostly_onyomi",
+          classifyReaderReadingPattern({
+            kanjiForm,
+            kanaForm: reading,
+            kanjiByLiteral,
+            isPlain: true,
+          }) === "mostly_onyomi",
       );
       if (everyFormIsOnyomi) onyomiOnly.add(`${entryId}\u0000${reading}`);
     }
@@ -863,11 +867,76 @@ const emptyAnalysis = (): BookmarkAnalysis => ({
  * The matcher's reading of the page, before anything is known about what is
  * saved. `matchAnalysedBookmarks` turns it into highlights.
  */
-export async function analyseHtmlForBookmarks(
+export function analyseHtmlForBookmarks(
   dictDb: ReaderSqlDb,
   html: string,
 ): Promise<BookmarkAnalysis> {
-  const runs = extractVisibleRuns(html);
+  return analyseRuns(dictDb, html, extractVisibleRuns(html));
+}
+
+/** Runs that were analysed together, each by its text, with what decided about it beside that. */
+interface AnalysedRuns {
+  analysis: BookmarkAnalysis;
+  settings: ReadonlyMap<string, string>;
+}
+/** A page that grows and is let go of, without asking the dictionary again about what stays. */
+export type PageAnalysis = readonly AnalysedRuns[];
+
+/** What `confirmRuns()` goes by beside the text of a run, over all places where that text stands. */
+function settingOf(html: string, runs: VisibleRun[]): string {
+  const text = runs[0].chars.join("");
+  // A run goes on over a line break, which is an end for what is behind a greeting.
+  const behindGreetings = ({ at }: VisibleRun) =>
+    at
+      .filter((_, i) => i >= 2 && isGreeting(text.slice(i - 2, i + 1)))
+      .map((place) => characterBehind(html, place + 1))
+      .join("\0");
+  return JSON.stringify([
+    MAY_END_NOUN.exec(runs.map(({ inFront }) => inFront).join(""))?.[0],
+    [...new Set(runs.map(({ ruby }) => JSON.stringify(ruby)))].sort(),
+    [...new Set(runs.map(behindGreetings))].sort(),
+  ]);
+}
+
+export async function analysePage(
+  dictDb: ReaderSqlDb,
+  html: string,
+  earlier: PageAnalysis = [],
+): Promise<PageAnalysis> {
+  const runsOf = new Map<string, VisibleRun[]>();
+  for (const run of extractVisibleRuns(html)) {
+    const text = run.chars.join("");
+    const same = runsOf.get(text);
+    if (same) same.push(run);
+    else runsOf.set(text, [run]);
+  }
+  const unknown = new Map([...runsOf].map(([text, runs]) => [text, settingOf(html, runs)]));
+  const kept = earlier.flatMap(({ analysis, settings }) => {
+    const same = [...settings].filter(([text, setting]) => unknown.get(text) === setting);
+    for (const [text] of same) unknown.delete(text);
+    return same.length > 0 ? [{ analysis, settings: new Map(same) }] : [];
+  });
+  if (unknown.size === 0) return kept;
+  const runs = [...unknown.keys()].flatMap((text) => runsOf.get(text)!);
+  return [...kept, { analysis: await analyseRuns(dictDb, html, runs), settings: unknown }];
+}
+
+/** The highlights on a page, as `matchAnalysedBookmarks` finds them. */
+export const matchPage = (
+  page: PageAnalysis,
+  bookmarks: ReaderBookmarkMembership,
+): BookmarkPlacements[] =>
+  page.flatMap(({ analysis, settings }) => {
+    const isThere = ([text]: [string, RunOccurrence[]]) => settings.has(text);
+    const occurrences = new Map([...analysis.occurrences].filter(isThere));
+    return matchAnalysedBookmarks({ ...analysis, occurrences }, bookmarks).placements;
+  });
+
+async function analyseRuns(
+  dictDb: ReaderSqlDb,
+  html: string,
+  runs: VisibleRun[],
+): Promise<BookmarkAnalysis> {
   const candidates = [...extractBookmarkCandidateSurfaces(runs)];
   if (candidates.length === 0) return emptyAnalysis();
   // A bookmark is nearly always saved from an inflected form, because that is

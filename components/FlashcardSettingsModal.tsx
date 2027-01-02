@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, TextInput, useWindowDimensions } from "react-native";
+import { Linking, View, TextInput, useWindowDimensions } from "react-native";
 import { useAtom } from "jotai";
 import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
@@ -16,8 +16,8 @@ import {
   flashcardSwipeAnimationAtom,
   flashcardButtonAnimationAtom,
 } from "@/stores/settings";
-import { alert } from "@/lib/confirm";
-import { requestVoicePermissions } from "@/lib/voice-recognition";
+import { alert, confirm } from "@/lib/confirm";
+import { isVoiceRecognitionAvailable, requestVoicePermissions } from "@/lib/voice-recognition";
 import { useSync } from "@/db/sync-provider";
 import { withoutKeyword } from "@/lib/card-faces";
 import { validSteps } from "@/lib/learning-steps";
@@ -46,10 +46,22 @@ const FACE_OPTIONS: { key: CardFace; label: string }[] = [
   { key: "mnemonic", label: "Mnemonic" },
 ];
 
-const MODE_OPTIONS: { key: FlashcardMode; label: string }[] = [
-  { key: "add_order", label: "Sequential" },
-  { key: "simple_srs", label: "Simple SRS" },
-  { key: "srs", label: "FSRS" },
+const MODE_OPTIONS: { key: FlashcardMode; label: string; about: string }[] = [
+  {
+    key: "add_order",
+    label: "Sequential",
+    about: "Every card once, in the order of the list. Those you miss are asked again.",
+  },
+  {
+    key: "simple_srs",
+    label: "Simple SRS",
+    about: "Cards you know come back later and later, and those you miss come back soon.",
+  },
+  {
+    key: "srs",
+    label: "FSRS",
+    about: "Like Simple SRS, but it works out for each card when you would begin to forget it.",
+  },
 ];
 
 /** Of "Sequential" and of "Normal". On the narrowest phone they fit beside each other so. */
@@ -329,7 +341,7 @@ export function FlashcardSettingsModal({
     >
       {/* Mode toggle */}
       <Text className="mt-3 text-sm font-medium text-muted-foreground mb-2">Mode</Text>
-      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-4">
+      <View role="group" accessibilityLabel="Mode" className="flex-row flex-wrap gap-2 mb-2">
         {MODE_OPTIONS.map(({ key, label }) => (
           <Choice
             key={key}
@@ -341,6 +353,10 @@ export function FlashcardSettingsModal({
           />
         ))}
       </View>
+
+      <Text className="mb-4 text-xs text-muted-foreground">
+        {MODE_OPTIONS.find(({ key }) => key === mode)?.about}
+      </Text>
 
       {/* Learning steps (FSRS only) */}
       {mode === "srs" && (
@@ -485,15 +501,20 @@ export function FlashcardSettingsModal({
           selected={inputMode === "voice"}
           minWidth={INPUT_WIDTH}
           onPress={async () => {
-            const granted = await requestVoicePermissions();
-            if (granted) {
-              setInputMode("voice");
-            } else {
-              alert(
-                "Permission Required",
-                "Microphone and speech recognition permissions are needed for voice mode.",
+            if (!isVoiceRecognitionAvailable())
+              return alert("Voice does not work here", "You need the Jiten app for it.");
+            if (await requestVoicePermissions()) return setInputMode("voice");
+            const wantsSettings = await confirm(
+              "Voice is not allowed yet",
+              "With Voice you say the answer, so Jiten needs the microphone and speech recognition. Allow what is off in the settings, then choose Voice again.\n\nOpen the settings now?",
+            );
+            if (wantsSettings)
+              await Linking.openSettings().catch(() =>
+                alert(
+                  "The settings did not open",
+                  "Please open them yourself, and find Jiten there.",
+                ),
               );
-            }
           }}
           className="flex-1"
         />
@@ -524,8 +545,8 @@ export function FlashcardSettingsModal({
       ) : null}
       {inputMode === "cloze" ? (
         <Text className="mb-1 text-xs text-muted-foreground">
-          Kanji cards are asked as your own mnemonic with the keyword blanked. A frame you have not
-          written a story for is asked as usual.
+          A kanji card shows your own story, and you fill in its keyword. A kanji without a story is
+          asked as usual.
         </Text>
       ) : null}
     </Dialog>

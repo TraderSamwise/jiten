@@ -14,6 +14,11 @@ export const state = {
   suppressClick: false,
   dragMode: "idle" as "idle" | "undecided" | "swiping" | "selecting",
 
+  // Where a selection by mouse or finger began and where it is. Global, as lastTapCharOffset. One that
+  // begins on a word with a reading has all of it onward, and backward what is before the point.
+  dragStart: null as { onward: number; backward: number } | null,
+  dragEnd: null as number | null,
+
   // Highlight-scroll: extra shift when dragging near page edge
   shiftOffset: 0,
   lastShiftTime: 0,
@@ -50,6 +55,7 @@ export const state = {
 
   // Pages turned on, less those turned back, since the document started or they were repeated.
   turnsSinceStart: 0,
+  turnAwaited: null as "next" | "previous" | null, // pressed where the text behind is yet to come
 
   // Page animation setting
   pageAnimations: true,

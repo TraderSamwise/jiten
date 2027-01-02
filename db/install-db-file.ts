@@ -23,12 +23,42 @@ export function requireWholeDatabase(header: Uint8Array, size: number): void {
   throw new NotWholeError();
 }
 
+/** What SQLite says of a damaged file. Not "malformed" alone, as JSON and FTS say so too. */
+export const isDamage = (err: unknown) =>
+  /malformed database schema|disk image is malformed|not a database/i.test(String(err));
+
+/** Reads every page, as a file of the right size can be damaged anywhere. */
+async function requireSound(filename: string): Promise<void> {
+  const SQLite = await import("expo-sqlite");
+  const db = await SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+  try {
+    const row = await db.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check(1)");
+    if (row?.quick_check === "ok") return;
+    console.warn(`[DB] ${filename} is damaged:`, row?.quick_check);
+  } catch (err) {
+    // The last two come of damage too: to the first page, or to the tables of a search index.
+    const isOther = !/unsupported file format|vtable constructor failed/i.test(String(err));
+    if (!isDamage(err) && isOther) throw err;
+    console.warn(`[DB] ${filename} is damaged:`, err);
+  } finally {
+    await db.closeAsync();
+  }
+  throw new DamagedDownloadError();
+}
+
 export class NotWholeError extends Error {
-  constructor() {
-    super(
-      "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
-    );
+  constructor(
+    message = "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
+  ) {
+    super(message);
     this.name = "NotWholeError";
+  }
+}
+
+/** Of the right size, and damaged inside. */
+export class DamagedDownloadError extends NotWholeError {
+  constructor(message = "The download arrived damaged. Please try again, now or later.") {
+    super(message);
   }
 }
 
@@ -79,6 +109,14 @@ const pathOf = async (filename: string) => {
   const { documentDirectory } = await import("expo-file-system/legacy");
   return `${documentDirectory}SQLite/${filename}`;
 };
+
+/** Whether it is installed, or whole and still to be put in its place. */
+export async function isOnDisk(filename: string): Promise<boolean> {
+  const { getInfoAsync } = await import("expo-file-system/legacy");
+  const path = await pathOf(filename);
+  const files = await Promise.all([path, `${path}${READY_SUFFIX}`].map((uri) => getInfoAsync(uri)));
+  return files.some((file) => file.exists && file.size > 0);
+}
 
 /** By path. Nothing of it is lost if the app is killed: the next one goes on. */
 const finishing = new Map<string, Promise<void>>();
@@ -202,6 +240,7 @@ async function install(options: InstallOptions): Promise<void> {
       Uint8Array.from(atob(header), (char) => char.charCodeAt(0)),
       size,
     );
+    await requireSound(`${filename}${DOWNLOAD_SUFFIX}`);
     await check?.(`${filename}${DOWNLOAD_SUFFIX}`);
     await fileSystem.moveAsync({ from: downloadPath, to: `${installedPath}${READY_SUFFIX}` });
     await finishInstall(filename);
