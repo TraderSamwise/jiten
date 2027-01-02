@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { Platform, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { Tabs, useRouter } from "expo-router";
 import { BottomTabBar } from "@react-navigation/bottom-tabs";
 import { useIsFocused } from "@react-navigation/native";
 import { useColorScheme } from "nativewind";
+import type { LucideIcon } from "lucide-react-native";
 import { Search, BookOpen, BookText, GraduationCap, Settings } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
@@ -21,6 +22,11 @@ import { useFeature } from "@/stores/flags";
 export { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const isWeb = Platform.OS === "web";
+
+/** From this width on the names of the tabs stand beside the signs, and below it under them. */
+const NAMES_BESIDE = 768;
+/** Of a sign with its name under it. The bar stays as high as it is, as its height counts for every page. */
+const SMALL_SIGN = 21;
 
 export default function TabLayout() {
   const userDb = useUserDb();
@@ -50,6 +56,14 @@ export default function TabLayout() {
 
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
+  const { width } = useWindowDimensions();
+  const isBelow = isWeb && width < NAMES_BESIDE;
+  const sign = (Sign: LucideIcon) => {
+    const draw = ({ color, size }: { color: string; size: number }) => (
+      <Sign color={color} size={isBelow ? SMALL_SIGN : size} />
+    );
+    return draw;
+  };
   const activeTint = isDark ? "#fafafa" : "#18181b";
 
   return (
@@ -96,12 +110,13 @@ export default function TabLayout() {
                   marginHorizontal: 8,
                   marginTop: 8,
                   marginBottom: 16,
-                  paddingTop: 10,
-                  paddingBottom: 10,
+                  paddingTop: isBelow ? 1 : 10,
+                  paddingBottom: isBelow ? 1 : 10,
                   overflow: "hidden",
                 },
+                tabBarIconStyle: isBelow ? { height: SMALL_SIGN } : undefined,
                 tabBarLabelStyle: {
-                  fontSize: 13,
+                  fontSize: isBelow ? 11 : 13,
                   fontWeight: "500" as const,
                 },
               }
@@ -113,7 +128,7 @@ export default function TabLayout() {
           options={{
             title: "Dictionary",
             headerShown: false,
-            tabBarIcon: ({ color, size }) => <Search color={color} size={size} />,
+            tabBarIcon: sign(Search),
           }}
         />
         <Tabs.Screen
@@ -121,7 +136,7 @@ export default function TabLayout() {
           options={{
             title: "Lists",
             headerShown: false,
-            tabBarIcon: ({ color, size }) => <BookOpen color={color} size={size} />,
+            tabBarIcon: sign(BookOpen),
           }}
         />
         <Tabs.Screen
@@ -130,7 +145,7 @@ export default function TabLayout() {
             title: "Learn",
             href: hasRtk ? undefined : null,
             headerShown: false,
-            tabBarIcon: ({ color, size }) => <GraduationCap color={color} size={size} />,
+            tabBarIcon: sign(GraduationCap),
           }}
         />
         <Tabs.Screen
@@ -138,14 +153,14 @@ export default function TabLayout() {
           options={{
             title: "Reader",
             headerShown: false,
-            tabBarIcon: ({ color, size }) => <BookText color={color} size={size} />,
+            tabBarIcon: sign(BookText),
           }}
         />
         <Tabs.Screen
           name="settings"
           options={{
             title: "Settings",
-            tabBarIcon: ({ color, size }) => <Settings color={color} size={size} />,
+            tabBarIcon: sign(Settings),
             headerStyle: webHeaderStyle,
           }}
         />
