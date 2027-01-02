@@ -1170,12 +1170,12 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
   });
 
   describe.skipIf(mode === "FTS5")("A word with many synonyms", () => {
-    async function askedFirstForCommon(query: string) {
+    async function askedFirstForCommon(query: string, part = "EXISTS") {
       const asked: { sql: string; params: string[]; rows: unknown[] }[] = [];
       const noted = {
         getAllAsync: async (sql: string, params: string[] = []) => {
           const rows = await db.getAllAsync(sql, params);
-          if (sql.includes("EXISTS")) asked.push({ sql, params, rows: [...rows] });
+          if (sql.includes(part)) asked.push({ sql, params, rows: [...rows] });
           return rows;
         },
         getFirstAsync: (sql: string, params: string[] = []) => db.getFirstAsync(sql, params),
@@ -1195,6 +1195,16 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       const all = await db.getAllAsync(sql.replace(">= 100", ">= 0"), params);
       expect(all).toHaveLength(200);
       expect(asked.flatMap(({ rows }) => rows)).toEqual(all);
+    });
+
+    test("hypnosis: with few common words, all words are asked for in one statement", async () => {
+      const asked = await askedFirstForCommon("hypnosis", "senses s WHERE");
+      expect(asked).toHaveLength(2);
+      const [common, all] = asked;
+      expect(common.rows.length).toBeLessThan(50);
+      expect(all.sql).not.toContain("EXISTS");
+      expect(all.rows.length).toBeGreaterThan(common.rows.length);
+      expect(all.rows.slice(0, common.rows.length)).toEqual(common.rows);
     });
 
     test("a phrase is asked for in all words at once", async () => {

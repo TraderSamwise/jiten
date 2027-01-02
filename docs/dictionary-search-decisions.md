@@ -57,18 +57,26 @@ one after does: the faster it is, the more of an old search has run when the nex
 
 Without full-text search one statement took most of the time of an English word: the one for its synonyms. For "dog" it
 looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Now it asks
-only for the common words, a tenth of all. If these are fewer than 200, a second statement goes through the others in the
-order of their ids and stops at the 200th: words that are not common all have the frequency 0, so that is their order.
+only for the common words, a tenth of all, and that decides what follows:
+
+- **200 common words or more:** that is the answer.
+- **50 to 199:** a second statement goes through the others in the order of their ids and stops when there are 200. Words
+  that are not common and have no level all have the frequency 0, so that is their order. The 15 that have a level count
+  as common here.
+- **Fewer than 50** (a quarter of the limit): the one statement as before, for all words. Few others match then either,
+  so the second statement would hardly ever stop early, and it is the slower way to look at everything.
 
 What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
 entry for entry, before and after.
 
-- **Only for one word.** Few words match a phrase, so the second statement has to go through all of them: "go home" took
-  four times as long that way, and "half past" five times. Phrases keep the one statement.
-- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster where the word is
-  rare and nothing stops the second statement early.
-- **Some rare words take longer:** 3 of 79 words with five texts or more, by 30 to 90 ms of processor time in Node
-  (hypnosis, estrogen, inborn). The median of the 79 takes a quarter of the time it took.
+- **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
+  home" took four times as long that way, and "half past" five times. Phrases keep the one statement.
+- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster.
+- **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
+  website's SQLite, the fastest of 6 to 14 runs of the synonym statements took 100 to 200 ms more for most of these:
+  "gentleman" 409 to 549 ms, "toothbrush" 465 to 569, "naturalism" 510 to 701, "hypnosis" 295 to 507.
+- **Words with many get faster:** "get" 1,770 to 183 ms, "walk" 2,166 to 282, "dog" 2,407 to 801, "canteen" 479 to 158,
+  "umbrella" 531 to 339. The computer was busy for all of these, and medians differed by up to four times between runs.
 - **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
   that have 13 texts or more. 200 words in all are there for 129 of them.
 
@@ -77,6 +85,10 @@ entry for entry, before and after.
 - **`instr()` for `LIKE`:** the same rows in about three quarters of the time, which is too little.
 - **All words in the order of their frequency, in one statement:** it has to sort all of them first, and that alone took
   longer than the common words now take.
+- **Always the second statement, from more texts on:** no number of texts is safe. "humanism" with 7 and "magnetism" with 8
+  took three to five times as long. How many common words match decides it, not how many texts there are.
+- **The senses in the order they are stored, so that no sorting is needed:** about one and a half times as long, and one
+  sense in each dictionary is out of order.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
