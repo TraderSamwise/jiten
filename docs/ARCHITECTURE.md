@@ -2067,6 +2067,12 @@ Syosetu answers the production server with a 403 for every page of a novel, what
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
 
+### Deployments of the website
+
+Vercel deploys `master` alone (`git.deploymentEnabled` in `vercel.json`), so a pull request has no preview. To get one on purpose, run `vercel pull`, `vercel build` and `vercel deploy --prebuilt` in a checkout of the branch: that builds on your own computer and nothing at Vercel.
+
+Of `master` it builds only what is in the website: `scripts/skip-website-build.sh` skips a commit if nothing but docs, tests, `*.md` and `.github/` changed since the last deployment. A change in `public/`, `api/`, `server/` or `packages/` always builds. If a variable was changed at Vercel and not the code, deploy again with "Use project's Ignore Build Step" unchecked, or the build is skipped.
+
 ## SRS and Day Boundary
 
 ### Day reset hour

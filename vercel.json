@@ -1,4 +1,11 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "master": true
+    }
+  },
+  "ignoreCommand": "sh scripts/skip-website-build.sh",
   "installCommand": "rm -rf node_modules/expo-sqlite && yarn install --check-files",
   "functions": {
     "api/**/*.ts": {
