@@ -2,16 +2,18 @@
  * Surface-form helpers shared by the AI games, which all have to reconcile a
  * conjugated form the model wrote against the headword it was asked about.
  *
- * Dependency-free on purpose: this is imported by Vercel function code under
+ * Without packages or `@/` on purpose: this is imported by Vercel function code under
  * `server/`, which resolves relative paths only.
  */
+
+import { inOneWidth } from "./one-width";
 
 export const KANA_ONLY = /^[ぁ-ゖァ-ヺーヽヾゝゞ]+$/;
 /** 𠮟, 﨑 and 々 too, but not 〆. */
 export const HAS_KANJI = /\p{Script=Han}/u;
 
 /** For comparing what the model wrote with what it was given: Tシャツ is Ｔシャツ. */
-export const normalizeWord = (text: string) => text.normalize("NFKC").trim();
+export const normalizeWord = (text: string) => inOneWidth(text).trim();
 
 /** Nobody says, or types, the dots of シー・エム. */
 export const withoutDots = (reading: string) => reading.replace(/・/g, "");

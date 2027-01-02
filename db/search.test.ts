@@ -6,6 +6,7 @@ import { toRomaji } from "wanakana";
 import { getEntries, getEntry, searchDictionary, searchListEntries } from "./search";
 import type { DictEntry } from "@/db/types";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
+import { normalizeAsOnIPhone } from "../test/normalize-on-iphone";
 
 /** Which entry it is, by its own first spelling: a card has その for 其の, the search has found 其の. */
 const headword = ({ kanji, kana }: DictEntry) => kanji[0]?.text ?? reading({ kana });
@@ -975,6 +976,12 @@ describe("searchDictionary on other ways to write a word", () => {
     ["静かすぎて", "静か"],
   ])("%s finds %s first", async (query, word) => {
     expect((await search(query))[0]).toBe(word);
+  });
+
+  test("half-width letters find their word on an iPhone too", async () => {
+    const spy = normalizeAsOnIPhone();
+    const found = await search("ﾃﾚﾋﾞ").finally(() => spy.mockRestore());
+    expect(found[0]).toBe("テレビ");
   });
 
   test("the word as it was typed comes before the same reading in katakana", async () => {
