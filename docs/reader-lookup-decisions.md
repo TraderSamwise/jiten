@@ -3526,7 +3526,7 @@ lists its readings as before. Accepted: 二種目の薬, the second kind, is に
 ### 朝食べた is a morning and a verb
 
 Speech leaves the particle out, and then a common word appears where there is none: 朝食べた was ちょうしょく on the page and by tap, 頭痛い ずつう, お金持ってる かねもち and 先行ってて せんこう
-(JTN-243). A rule for every common word was counted first. In all of Tatoeba and three sets of books (339,063 lines) a clear form of a verb or adjective begins inside a word of kanji in 1,651 places that the page
+(JTN-243). A rule for every common word was counted first. In all of Tatoeba and three sets of books (339,044 lines) a clear form of a verb or adjective begins inside a word of kanji in 1,651 places that the page
 does not join. Most are 仕事|がある and 奥様|に. Without those that go on with a particle, する, って and the like 476 are left, and about 40 of them are two words. The others are 以来|ずっと, 理解|いただく, 絶対|うまく,
 新聞|くらい, 反対|って and old spellings, 通過ぎた とおりすぎた, which are wrong either way.
 
@@ -3537,11 +3537,13 @@ kana, 歯磨, 金持, 面持, 子持, 爪切, 手洗, 缶切, 魚釣, 物置, �
 - **The verb has to be clear**, by the same test as for rare words: 頭痛|くらい, 体重|いくつ, 本書|いただく and 夜空|いっぱい stay, and so does 朝食|用.
 - **Some are clear at once** (`VERB_AT_ONCE`), 食べ behind any of the meals, 手|動かして, 頭|上がらない, and って where it hardly quotes the word, 先|行って and 爪|切って. 外食って高い stays.
 - **年生まれ** is 年 and 生まれ, 三年|生まれ and 何年|生まれ, and **元来た** is 元|来た before a kanji only, 元|来た道, as 元来|たいへん and 元来|ただの石 have the word.
+- **It costs next to nothing.** On 321 places drawn from Tatoeba a tap makes 126.3 queries and a drag 112.6, both as before, in 4.7 ms for 4.6 and 3.7 for 3.7 at the median. Around the named words a tap makes
+  174.4 for 168.7 and takes 6.6 ms for 5.9, and a drag 149.1 for 141.7 and 3.6 for 2.8. The page asks nothing more, as it has looked up all of these already.
 - Page, tap and drag ask the same. A drag over 頭 in 頭痛い answers 頭, and one over 頭痛 still answers 頭痛.
 
-In the texts 40 places change on the page, 35 of them in Tatoeba, and 95 taps. Each was read and each is better. 108 phrases with the nouns themselves were tried too, and three are worse. They are the accepted ones.
+In the texts 42 places change on the page, 35 of them in Tatoeba, and 95 taps. Each was read and each is better. Two of them are 野良くさい, a rare word that くさい had cut. Some 160 phrases with the nouns themselves were tried too, and three kinds are worse. They are the accepted ones.
 
-**Accepted:** 先行って何？ asks about the word, 外食ってきもい is cut as 食ってき, and 三年生まれに見る is 三年|生まれ.
+**Accepted:** 先行って何？ and 先行ってなに？ ask about the word, 外食ってきもい is cut as 食ってき, and 三年生まれに見る is 三年|生まれ.
 
 **Still so:** 上着て, 水着て, 下見て and 国立って have the noun, as 国立って is mostly the word with って, and 外出ない has 外出, as な follows a noun too. 次回して is 次回. Any word that is not named stays joined, 右折れて.
 
