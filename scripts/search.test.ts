@@ -1211,8 +1211,19 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(found).toEqual(expect.arrayContaining(ids));
     });
 
-    test("a phrase is asked for in all words at once", async () => {
-      expect(await askedFirstForCommon("go home")).toEqual([]);
+    test("a phrase: the word with the fewest texts finds the words, in any order of the two", async () => {
+      const asked = await askedFirstForCommon("go home");
+      const turned = await askedFirstForCommon("home go");
+      expect(asked).toHaveLength(3);
+      expect(turned.map(({ rows }) => rows)).toEqual(asked.map(({ rows }) => rows));
+      const [synonyms] = asked.slice(-1);
+      expect(turned[2]).toEqual(synonyms);
+      expect(synonyms.params.slice(0, 2)).toEqual(["%go%", "%home%"]);
+      const each = synonyms.sql
+        .replace("EXISTS (SELECT 1", "e.id IN (SELECT s.entry_id")
+        .replace("s.entry_id = e.id AND ", "");
+      expect(each).not.toContain("= e.id");
+      expect(await db.getAllAsync(each, synonyms.params)).toEqual(synonyms.rows);
     });
 
     test("only common words have a priority, so the others are in the order of their ids", async () => {
