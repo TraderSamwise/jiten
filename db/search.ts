@@ -887,7 +887,7 @@ async function matchByFrequency(
   const most = (source: string, by: string, count: number) =>
     db.getAllAsync<GlossMatch>(`${select} FROM ${source} ${by} LIMIT ?`, [...args, count]);
   let rows = byEntry ? await most(`${byEntry} AND ${frequency} >= ${COMMON}`, order, limit) : [];
-  // If few common words match, few others do, and going through all of these would take longest.
+  // If few common words match, often few others do, and looking for these one by one takes longest.
   if (rows.length < limit / 4) rows = await most(from, order, limit);
   else if (rows.length < limit) {
     // All others have the frequency 0. In the order of their ids SQLite can stop at the limit.

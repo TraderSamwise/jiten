@@ -63,15 +63,16 @@ only for the common words, a tenth of all, and that decides what follows:
 - **50 to 199:** a second statement goes through the others in the order of their ids and stops when there are 200. Words
   that are not common and have no level all have the frequency 0, so that is their order. The 15 that have a level count
   as common here.
-- **Fewer than 50** (a quarter of the limit): the one statement as before, for all words. Few others match then either,
-  so the second statement would hardly ever stop early, and it is the slower way to look at everything.
+- **Fewer than 50** (a quarter of the limit): the one statement as before, for all words. Often few others match
+  then, so the second statement would seldom stop early, and it is the slower way to look at everything.
 
 What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
-entry for entry, before and after.
+entry for entry, before and after the first version, and 319 and 318 of such queries with the way back to the one statement.
 
 - **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
   home" took four times as long that way, and "half past" five times. Phrases keep the one statement.
-- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster.
+- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster for most words, those
+  with fewer than 50 common matches: 205 against 278 ms in the middle of 20 such words, in Node.
 - **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
   website's SQLite, the fastest of 6 to 14 runs of the synonym statements took 100 to 200 ms more for most of these:
   "gentleman" 409 to 549 ms, "toothbrush" 465 to 569, "naturalism" 510 to 701, "hypnosis" 295 to 507.
@@ -79,6 +80,8 @@ entry for entry, before and after.
   "umbrella" 531 to 339. The computer was busy for all of these, and medians differed by up to four times between runs.
 - **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
   that have 13 texts or more. 200 words in all are there for 129 of them.
+- **In a JLPT or own list the limit is 2,000,** so a quarter of it is 500. The app's lists are searched without synonyms, so
+  only a phrase of five or more words could come here.
 
 ### Tried and rejected
 
@@ -86,7 +89,7 @@ entry for entry, before and after.
 - **All words in the order of their frequency, in one statement:** it has to sort all of them first, and that alone took
   longer than the common words now take.
 - **Always the second statement, from more texts on:** no number of texts is safe. "humanism" with 7 and "magnetism" with 8
-  took three to five times as long. How many common words match decides it, not how many texts there are.
+  took three to five times as long in Chromium. How many common words match decides it, not how many texts there are.
 - **The senses in the order they are stored, so that no sorting is needed:** about one and a half times as long, and one
   sense in each dictionary is out of order.
 

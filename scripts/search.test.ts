@@ -1205,6 +1205,10 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(all.sql).not.toContain("EXISTS");
       expect(all.rows.length).toBeGreaterThan(common.rows.length);
       expect(all.rows.slice(0, common.rows.length)).toEqual(common.rows);
+      const { englishMatches } = await search(db, "hypnosis", 50, extDb);
+      const found = englishMatches?.map((match) => match.entry.id);
+      const ids = (all.rows as { entry_id: number }[]).map((row) => row.entry_id);
+      expect(found).toEqual(expect.arrayContaining(ids));
     });
 
     test("a phrase is asked for in all words at once", async () => {
