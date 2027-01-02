@@ -295,7 +295,7 @@ it.each([
   h.params = { q: "cat" };
   await open(mode);
   await type("neko");
-  expect(h.useSearchInAddress).toHaveBeenLastCalledWith(kept);
+  expect(h.useSearchInAddress).toHaveBeenLastCalledWith(kept, expect.any(Function));
 });
 
 it.each([
@@ -654,8 +654,13 @@ it.each(["names", "counter"] as const)(
   },
 );
 
-it("takes the first of two searches in an address", async () => {
-  h.params = { q: ["neko", "inu"] };
-  await open("normal");
-  expect(text()).toContain("word neko");
-});
+it.each(["normal", "kanji", "radical"] as const)(
+  "searches for the words of a link, also after a search in %s mode",
+  async (mode) => {
+    await open(mode);
+    if (mode !== "radical") await type("inu");
+    act(() => h.useSearchInAddress.mock.lastCall![1]("neko"));
+    await settle();
+    expect(text()).toContain("word neko");
+  },
+);

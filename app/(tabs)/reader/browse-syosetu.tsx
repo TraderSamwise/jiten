@@ -34,7 +34,7 @@ export default function BrowseSyosetuScreen() {
   const params = useTextParams<{ q?: string }>();
   const initialQ = params.q ?? "";
   const [query, setQuery] = useState(initialQ);
-  useSearchInAddress(query);
+  useSearchInAddress(query, setQuery);
   const [found, setFound] = useState<Found | null>(initialQ === cached?.query ? cached : null);
   const [searching, setSearching] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

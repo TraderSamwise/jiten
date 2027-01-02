@@ -33,10 +33,13 @@ const PAGES = [
 const ENTRY = `
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import { getActionFromState } from "@react-navigation/native";
+import { store } from "expo-router/build/global-state/router-store";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { Stack, usePathname } from "expo-router";
 import { useSearchStore } from "@/stores/search";
 import { useSearchInAddress } from "@/hooks/useSearchInAddress";
+import { useTextParams } from "@/hooks/useTextParams";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
@@ -56,10 +59,18 @@ window.setFlags = (account) => useFlagsStore.setState({ account });
 
 /** Keeps what is searched for in the address, as the dictionary's start page does. */
 function Search() {
-  const query = useSearchStore((s) => s.query);
-  useSearchInAddress(query);
+  const { q = "" } = useTextParams();
+  const { query, searchMode, searchForWords } = useSearchStore();
+  useSearchInAddress(searchMode === "normal" ? query : q, searchForWords);
   return <Page />;
 }
+window.search = useSearchStore;
+// What a phone does with a link while the app is open.
+window.openLink = (link) => {
+  const { linking, navigationRef } = store;
+  const state = linking.getStateFromPath(link, linking.config);
+  navigationRef.current.dispatch(getActionFromState(state, linking.config));
+};
 function Page() {
   // As it was at first: a page below the one on the screen would otherwise show that one's.
   const [path] = useState(usePathname());
@@ -373,6 +384,23 @@ export class WebApp {
     const { KeyboardEvent } = this.dom.window;
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
     this.visible("input").at(-1)!.dispatchEvent(enter);
+    await this.settle();
+  }
+
+  /** What is searched for, and as what. */
+  get searched(): string {
+    const { searchMode, query } = (this.dom.window as any).search.getState();
+    return `${searchMode}: ${query}`;
+  }
+
+  async setSearchMode(mode: string) {
+    (this.dom.window as any).search.getState().setSearchMode(mode);
+    await this.settle();
+  }
+
+  /** From outside, with the app open. */
+  async openLink(link: string) {
+    (this.dom.window as any).openLink(link);
     await this.settle();
   }
 
