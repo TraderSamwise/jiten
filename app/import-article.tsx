@@ -68,7 +68,11 @@ const REASONS = {
     "Jiten could not read that page. Check your connection. If the page opens in Safari, share it from there.",
   ],
   empty: ["Nothing to read", "No text was found on that page, so it was not saved."],
-  nothing: ["Nothing to read", "There was no page, link or text in what you shared."],
+  // Also of a link or a text from the share button of build 28, which leaves nothing of them.
+  nothing: [
+    "Nothing to read",
+    "No text came with what you shared. If it is a web page, open it in Safari and share it from there.",
+  ],
 } as const;
 
 /** The library opens much sooner, unless it is upgraded or does not open at all. */

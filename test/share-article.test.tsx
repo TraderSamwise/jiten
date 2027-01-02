@@ -791,6 +791,15 @@ describe("sharing an article", () => {
       expect(await shareAs({})).toBeNull();
       expect(h.alert).toHaveBeenCalledWith("Nothing to read", expect.stringMatching(/you shared/));
     });
+
+    it("says what helps if the share button of build 28 left nothing of a link", async () => {
+      const file = `${Date.now().toString(36)}-abc`;
+      h.shared!.set(`file:///group//articles/${file}.json`, "{}");
+      h.params = { file };
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
+      expect(h.alert.mock.calls).toEqual([["Nothing to read", expect.stringMatching(/Safari/)]]);
+    });
   });
 
   describe("that is a sign-in page", () => {

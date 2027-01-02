@@ -351,7 +351,7 @@ export default function LibraryScreen() {
             <View className="items-center py-16 px-8">
               <Text className="text-muted-foreground text-center">
                 No articles yet.{"\n\n"}Share a webpage using the share button, best from Safari,
-                then tap jiten to save it here.
+                then tap Jiten to save it here.
               </Text>
             </View>
           ) : (
