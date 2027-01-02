@@ -58,6 +58,9 @@ Measured on a busy machine, with Playwright's browsers on Linux: the median of t
   itself, which may not be finalized from outside, so `official-sqlite.js` knows its own. What is thrown inside the
   file layer passes straight through SQLite and leaves a half-done transaction, so every call there gives an error code.
   A `locateFile` made where SQLite starts would hold the memory of one that has ended.
+- **Where it cannot start, nothing changes.** With a `.wasm` that is missing, cut short, another page or never
+  answered, and with a worker that does not start, the website shows what it showed with the old SQLite. `user.db`
+  stays as it was, and a reload with the file whole again opens it.
 - **Given up: the pool of files that SQLite's package brings** (`opfs-sahpool`). It puts other sums over the names of
   its files, and the SQLite from before would take them for damaged and empty them. With it there is no way back.
 - **Given up: a second SQLite for the dictionary alone.** It would be two to keep in step, without a gain.
