@@ -256,14 +256,14 @@ describe("sharing an article", () => {
     expect(h.alert).not.toHaveBeenCalled();
   });
 
-  it("leaves no article in the folder for longer than an hour", async () => {
+  it("leaves no article in the folder for longer than a day", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     h.shared!.set("file:///group//articles/other.txt", "");
     await share({ title: "一", content: "一" });
-    now.mockReturnValue(1_800_000_000_000 + 59 * 60_000);
+    now.mockReturnValue(1_800_000_000_000 + 23 * 60 * 60_000);
     await share({ title: "二", content: "二" });
     expect(h.shared!.size).toBe(2);
-    now.mockReturnValue(1_800_000_000_000 + 61 * 60_000);
+    now.mockReturnValue(1_800_000_000_000 + 25 * 60 * 60_000);
     await share({ title: "三", content: "三" });
     expect([...h.shared!.values()].map((text) => JSON.parse(text).title)).toEqual(["二", "三"]);
   });
@@ -271,7 +271,7 @@ describe("sharing an article", () => {
   it("leads to the library without a word if the app gets the link again long after", async () => {
     await share({ title: "題", content: "本文" });
     cleanup();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60 * 60_000);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 60 * 60_000);
     clearOldArticles();
     expect(h.shared!.size).toBe(0);
     render(<ImportArticleScreen />);

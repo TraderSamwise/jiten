@@ -7,7 +7,7 @@ const APP_GROUP = "group.tokyo.jiten.mobile";
  * An article stays at least this long, as the app can start afresh while it opens it, for an update, and is
  * then given the same link once more.
  */
-const KEPT_MS = 60 * 60_000;
+const KEPT_MS = 24 * 60 * 60_000;
 
 /** Names begin with the time, so that nobody has to ask the file system for it. */
 const newName = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
