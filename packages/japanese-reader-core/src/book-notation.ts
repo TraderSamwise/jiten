@@ -32,16 +32,17 @@ const KANJI = "[々〆ヶ\\u4e00-\\u9fff\\u3400-\\u4dbf\\uf900-\\ufaff\\u{20000}
  * What is not simply text. A reading with no ｜ belongs to the kanji before it, where ※ is
  * one that the note after it describes. After kana, Latin letters or 〇, 《》 are brackets
  * around a name in anything but Aozora's books, and ruby would hide it with furigana off.
+ * The groups have no names, as the JavaScript of a phone gives none in `matchAll()`.
  */
 const NOTATION: Record<TextFormat, RegExp> = {
   aozora: new RegExp(
-    `[｜|](?<word>(?:${NOTE}|(?!［＃)[^｜|《])+)《(?<reading>[^》]+)》|` +
-      `(?<kanji>(?:${KANJI}|※(?:${NOTE}))+)《(?<kanjiReading>[^》]+)》|` +
+    `[｜|]((?:${NOTE}|(?!［＃)[^｜|《])+)《([^》]+)》|` +
+      `((?:${KANJI}|※(?:${NOTE}))+)《([^》]+)》|` +
       // A long run is taken at once, or each kanji in it would start another search.
       `(?:${KANJI}|※(?:${NOTE})){20,}|※?(?:${NOTE})`,
     "gu",
   ),
-  marked: /｜(?<word>[^｜|《》\n]+)《(?<reading>[^｜|《》\n]+)》/gu,
+  marked: /｜([^｜|《》\n]+)《([^｜|《》\n]+)》/gu,
   plain: /(?!)/g,
 };
 const NOTES = new RegExp(`※?(?:${NOTE})`, "g");
@@ -64,11 +65,11 @@ export function readLine(line: string, format: TextFormat): Piece[] {
   };
 
   for (const match of line.matchAll(NOTATION[format])) {
-    const { index: start, groups = {} } = match;
-    const reading = groups.reading ?? groups.kanjiReading;
+    const { index: start, 1: markedWord, 2: markedReading, 3: kanji, 4: kanjiReading } = match;
+    const reading = markedReading ?? kanjiReading;
     if (reading) {
-      const wordStart = groups.word ? start + 1 : start;
-      const word = readLine(groups.word ?? groups.kanji, format).map((piece) => ({
+      const wordStart = markedWord ? start + 1 : start;
+      const word = readLine(markedWord ?? kanji, format).map((piece) => ({
         ...piece,
         start: piece.start + wordStart,
         end: piece.end + wordStart,
