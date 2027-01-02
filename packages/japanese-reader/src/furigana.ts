@@ -9,6 +9,8 @@ import { toHiragana } from "wanakana";
 import {
   AUTO_NAME_ONLY_CONFIDENCE,
   computeAutoNameConfidence,
+  isDominantNameReading,
+  NAME_SEEN_OFTEN,
   nameMayOverrideCount,
   nameMayOverrideShorterWord,
   PROFESSION,
@@ -66,6 +68,7 @@ import { readingOfHou } from "./hou-or-kata";
 import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
+import { asSeenToday, isPersonHere, mayBePersonWithTitle, personOverWord } from "./names-by-hand";
 import { goesPastNoun } from "./noun-before-particle";
 import { personsReadOn } from "./person-names";
 import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
@@ -329,6 +332,8 @@ export interface NameMatch {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq: number | null;
+  /** The true count where `freq` is set by hand, 陽葵 ひまり. */
+  reallySeen?: number | null;
   /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
   isPlace?: boolean;
 }
@@ -706,9 +711,13 @@ async function batchLookupNames(
     const matches = inOrder.map((row) => ({
       kanjiForm: row.kanji ?? surface,
       kanaForm: row.kana,
-      nameType: row.name_type,
       translation: row.translation,
-      freq: row.name_freq ?? null,
+      ...asSeenToday({
+        kanjiForm: row.kanji,
+        kana: row.kana,
+        nameType: row.name_type,
+        freq: row.name_freq ?? null,
+      }),
     }));
     result.set(surface, matches);
   }
@@ -871,6 +880,26 @@ export function nameReadingDominance(
   }
   if (total === 0) return null;
   return { share: (best.freq ?? 0) / total, total };
+}
+
+/** Whether people were seen with one of `matches` as a given name, more than once or twice. */
+const isGivenNameSeen = (matches: NameMatch[]) =>
+  matches.some(({ freq, nameType }) => (freq ?? 0) > 2 && /given|fem|masc/.test(nameType ?? ""));
+
+/** How people are called who have the kanji of the word `surface`, 大作 だいさく, if that is clear. For `isPersonHere`. */
+function personWithWord(
+  surface: string,
+  matches: NameMatch[],
+  isCommon: boolean,
+): string | undefined {
+  const person = personOverWord(surface);
+  if (person && matches.some(({ kanaForm }) => kanaForm === person)) return person;
+  if (!mayBePersonWithTitle(surface, isCommon)) return undefined;
+  // 一宮 is a city, いちのみや, and 一宮さん mostly いちみや.
+  const people = matches.map((match) => ({ ...match, isPlace: false }));
+  const best = pickBestNameMatch(surface, people);
+  const isSettled = !!best && isDominantNameReading(nameReadingDominance(best, people));
+  return isSettled ? best.kanaForm : undefined;
 }
 
 /**
@@ -1247,6 +1276,10 @@ export async function resolveFuriganaBatch(
           isCounter: true,
           isCountedWord: !!word || undefined,
           isCommonWord,
+          // 八巻 is a hat, and 八巻さん やまき.
+          asPersonHere: word
+            ? personWithWord(surface, nameLookupMap.get(surface) ?? [], !!isCommonWord)
+            : undefined,
           wordJlpt: word?.jlptLevel ?? lookupMap.get(count?.counter ?? "")?.jlptLevel ?? undefined,
           fullKanjiForm: word || !count ? surface : count.counter,
           fullKanaForm: word || !count ? reading : count.counterReading,
@@ -1374,11 +1407,20 @@ export async function resolveFuriganaBatch(
         if (isOtherwiseAPerson(person?.freq ?? 0, bestNameMatch.freq ?? 0))
           entry.asPerson = person?.kanaForm;
       }
-      const seen = nameReadingDominance(bestNameMatch, nameMatches)?.total ?? 0;
+      // 舞台 cuts 愛舞 in 愛舞台, as nobody was really seen with it.
+      const counted = nameMatches.map((match) => ({
+        ...match,
+        freq: match.reallySeen === undefined ? match.freq : match.reallySeen,
+      }));
+      const seen = nameReadingDominance(bestNameMatch, counted)?.total ?? 0;
       if (seen >= NAME_SEEN_OFTEN) entry.isNameSeenOften = true;
+      if (seen === 0 && !bestNameMatch.isPlace) entry.isNameNeverSeen = true;
       // Many given names of today are listed without a class, 颯太.
       if (/given|fem|masc|person|unclass/.test(nameShown?.nameType ?? "")) entry.isGivenName = true;
     } else if (bestWordMatch) {
+      // It stays the word, which 石油 cuts in 大石油会社. Only its reading is the person's.
+      entry.asPersonHere = personWithWord(surface, nameMatches, !!isCommonWord);
+      if (isGivenNameSeen(nameMatches)) entry.isGivenNameToo = true;
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
@@ -2007,7 +2049,15 @@ export function applyFuriganaToHtml(
         const line = text === following ? text : textOfLineFrom(html, i);
         if (!entry.isName && isRareWordCutByWord(surface, text, furiganaMap, line)) continue;
 
-        if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
+        const asPerson =
+          settings.showNames &&
+          entry.asPersonHere &&
+          isPersonHere(surface, textOfLineBefore(html, at), textBehind, !!entry.isCommonWord)
+            ? entry.asPersonHere
+            : null;
+        // It is shown as a name is, whatever words are.
+        const shown = asPerson ? { ...entry, isName: true } : entry;
+        if (!shouldShowFuriganaForSurface(surfaceChars, shown, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
             longestRejectedSurfaceChars = surfaceChars;
           }
@@ -2043,6 +2093,7 @@ export function applyFuriganaToHtml(
             readingOfThis(surface, textBehind) ??
             placeOverWord(surface, textBehind) ??
             (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
+            asPerson ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2340,8 +2391,6 @@ function isRareWordCutByWord(
   return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
-/** A name seen so often is one before a word as well: 宮本 in 宮本家, though 本家 is a word. */
-const NAME_SEEN_OFTEN = 20;
 /** The end of a name and what shows that it is one: 吉さ in 純吉さん is no form of 吉い, nor 市中 a word in 横浜市中区. */
 const END_OF_NAME =
   /^(?:.(?:さん|さま|ちゃん|くん|たち|くらい|ぐらい|さえ)|人[達様]|平らし|市中区|川(?:[上下]流|沿|岸))/u;
@@ -2387,10 +2436,69 @@ function isNameCutByWord(
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(line.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
+  // 日本 and 山岳会 in 日本山岳会. But 梶山岳志 is a person.
+  const isBeforeGaku = /^岳[\p{Script=Han}\p{Script=Katakana}]/u.test(line.slice(name.length));
+  if (isBeforeGaku && name.endsWith("山") && !entry.isSurname) return true;
   if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
   return (
-    isCutByWord(name, text, furiganaMap) || endsInOthersNumeral(name, line, entry, furiganaMap)
+    isCutByWord(name, text, furiganaMap) ||
+    isCutByAnyWord(name, text, entry, furiganaMap, line) ||
+    endsInOthersNumeral(name, line, entry, furiganaMap)
   );
+}
+
+/** What stands before a noun and is no part of it: 大|遠忌, 二|町歩 and 今|金欠. */
+const BEFORE_NOUN = /^[大小新古本今又尚唯皆其是御総各元一二三四五六七八九十]/;
+
+/** What goes with any name, though 平家 is a word in 七平家, 義兄弟 in 三義兄弟, 土橋 in 三土橋 and 町着 in 大町着. */
+const BEHIND_ANY_NAME =
+  /^(?:[家着発行産線城橋町村館寺駅港組]|兄弟|姉妹|夫[妻婦人]|一家|博士|投手|議員|知事|大臣|将軍|上人|法師|方面|工場|銀行|大学)/;
+
+/**
+ * Whether a word in kanji that is not common begins in the name and runs on, behind the longest word in front. One of three
+ * kanji or more always cuts it, 太平記 in 本|太平記, but 太郎 and 三郎 end names. One of two only behind `BEFORE_NOUN`, as 良家
+ * is no word in 深良家, or where it is a count and nobody was seen with the name: 米|一升 and 縦|一列.
+ */
+function isCutByAnyWord(
+  name: string,
+  text: string,
+  entry: FuriganaEntry,
+  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
+  line: string,
+): boolean {
+  const behind = line.slice(name.length);
+  if (BEHIND_ANY_NAME.test(behind) || isPersonBefore(behind)) return false;
+  // 邦雄 is somebody in 今本邦雄, and 本邦 no word there.
+  const isGivenName = (length: number) => {
+    const given = furiganaMap.get(behind.slice(0, length));
+    if (given?.isGivenNameToo) return true;
+    return !!given?.isName && !!given.isGivenName && !given.isNameNeverSeen;
+  };
+  // 正 in 今中正さん as well, where a title tells it from 歩 in 二町歩.
+  const isOneKanji = /^\p{Script=Han}/u.test(behind) && TITLE.test(behind.slice(1));
+  if (isGivenName(3) || isGivenName(2) || isOneKanji) return false;
+  const kanji = /^\p{Script=Han}+/u.exec(text)?.[0] ?? "";
+  let from = name.length - 1;
+  while (from > 1 && !furiganaMap.has(name.slice(0, from))) from--;
+  const isOfCount = name.length === 2 && !!entry.isNameNeverSeen && ENDS_IN_ONE_NUMERAL.test(name);
+  for (let to = name.length + 1; to <= kanji.length; to++) {
+    const word = kanji.slice(from, to);
+    const found = furiganaMap.get(word);
+    if (!found || found.isName || found.fullKanjiForm !== word) continue;
+    // 北大 and 関大 are universities, and not in 大北大樹 and 一関大町.
+    if (word.length === 2 && word.endsWith("大")) continue;
+    // 三万一 in 憲三万一 is a number, and 三一 in 憲三一行 none.
+    if ([...word].every(isOfNumber)) continue;
+    const isBehindPrefix = from === 1 && BEFORE_NOUN.test(name);
+    // 球場 is the word in 嬉野球場 and 隊長 in 谷田部隊長, and not 野球場 and 部隊長.
+    const isLong =
+      word.length > 2 &&
+      !word.endsWith("郎") &&
+      !furiganaMap.get(text.slice(name.length, to))?.isCommonWord;
+    const mayCut = isLong || isOfCount || isBehindPrefix;
+    if (mayCut && !isCutByWord(word, text.slice(from), furiganaMap)) return true;
+  }
+  return false;
 }
 
 /** A numeral that a name ends in, and no number, 百八. */

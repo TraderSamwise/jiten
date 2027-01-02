@@ -68,6 +68,8 @@ export interface ReaderNameEntry {
    * SAME spelling — see docs/reader-lookup-decisions.md.
    */
   freq?: number | null;
+  /** The true count where `freq` is set by hand, 陽葵 ひまり, and nowhere else. */
+  reallySeen?: number | null;
   /** Whether a second entry proves it a place with this reading, 新宿 by 新宿駅. */
   isPlace?: boolean;
   /** Whether the text around speaks of this person again and again, 関羽. */
