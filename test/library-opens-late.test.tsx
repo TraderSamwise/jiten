@@ -36,7 +36,12 @@ vi.mock("@op-engineering/op-sqlite", () => ({ open: h.open, IOS_LIBRARY_PATH: "/
 vi.mock("expo-file-system");
 vi.mock("expo-file-system/legacy");
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync: h.openInBrowser }));
-vi.mock("expo-updates", () => ({ reloadAsync: h.reload }));
+vi.mock("expo-updates", () => ({
+  async reloadAsync() {
+    await h.reload();
+    await (await import("./new-start")).startAnew();
+  },
+}));
 vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: () => new Promise(() => {}) }));
 vi.mock("@/lib/backup-file", () => ({ saveBackupFile: async () => {} }));
 vi.mock("@/lib/announce", () => ({ announce: h.announce }));
@@ -142,10 +147,13 @@ describe("on a phone", () => {
     render(app("local"));
     await after(31);
     await act(async () => void fireEvent.click(offer()!));
+    expect(h.reload).not.toHaveBeenCalled();
+    await after(3);
     expect(h.reload).toHaveBeenCalledOnce();
     expect(h.alert).not.toHaveBeenCalled();
     h.reload.mockRejectedValueOnce(new Error("not in this build"));
     await act(async () => void fireEvent.click(offer()!));
+    await after(3);
     expect(h.alert).toHaveBeenCalledWith("Restart required", expect.stringContaining("close"));
   });
 

@@ -2,7 +2,7 @@
  * What the app asks of its databases on a phone, whichever package they are opened with. Both close
  * them as the app is loaded again, without a wait for a query on another thread, which crashes it.
  */
-const QUIET_LIMIT_MS = 5_000;
+const QUIET_LIMIT_MS = 3_000;
 
 const running = new Set<Promise<unknown>>();
 let held: Promise<void> | null = null;
@@ -26,7 +26,7 @@ export async function whenNotHeld<T>(work: () => Promise<T>): Promise<T> {
 
 /**
  * Holds back what is new, and waits for what runs, but not for ever: a reload may be the way out of
- * what hangs. The result lets the databases go on, for when the app is not loaded again after all.
+ * what hangs. The result lets the databases go on, if the app is not loaded again after all.
  */
 export async function quietDatabases(limitMs = QUIET_LIMIT_MS): Promise<() => void> {
   held ??= new Promise((resolve) => (letGo = resolve));

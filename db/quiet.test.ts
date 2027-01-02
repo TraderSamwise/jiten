@@ -154,7 +154,7 @@ it("does not wait for ever for one that hangs", async () => {
   void dictDb.getAllAsync("a search");
   void restartApp("");
   await settle();
-  await vi.advanceTimersByTimeAsync(4_900);
+  await vi.advanceTimersByTimeAsync(2_900);
   expect(native.atReload).toEqual([]);
   await vi.advanceTimersByTimeAsync(200);
   expect(native.atReload).toEqual([["a search"]]);
