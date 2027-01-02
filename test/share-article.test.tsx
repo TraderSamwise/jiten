@@ -99,6 +99,7 @@ vi.mock("@react-navigation/native", () => ({
 
 import ShareExtension from "@/ShareExtension";
 import ImportArticleScreen from "@/app/import-article";
+import { clearOldArticles } from "@/lib/share-extension/article-file";
 import { articleLink } from "@/lib/share-extension/article-link";
 
 // These two files leave it to the build to import React for their JSX.
@@ -267,7 +268,19 @@ describe("sharing an article", () => {
     expect([...h.shared!.values()].map((text) => JSON.parse(text).title)).toEqual(["二", "三"]);
   });
 
-  it.each(["abc-def", "../articles/abc-def", "", "a/b"])(
+  it("leads to the library without a word if the app gets the link again long after", async () => {
+    await share({ title: "題", content: "本文" });
+    cleanup();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60 * 60_000);
+    clearOldArticles();
+    expect(h.shared!.size).toBe(0);
+    render(<ImportArticleScreen />);
+    await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
+    expect(h.alert).not.toHaveBeenCalled();
+    expect(await h.db.getAllAsync("SELECT id FROM books")).toHaveLength(1);
+  });
+
+  it.each([`${Date.now().toString(36)}-def`, "../articles/abc-def", "", "a/b"])(
     "stores nothing for a link that names a file which is not there: %j",
     async (file) => {
       h.params = { file, title: "題", content: file ? "本文" : "" };

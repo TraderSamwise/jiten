@@ -4,14 +4,16 @@ import type { SharedArticle } from "./article-link";
 /** What the app and its share extension have in common, as in `app.config.js`. Nobody else gets there. */
 const APP_GROUP = "group.tokyo.jiten.mobile";
 /**
- * An article stays this long, as the app can start afresh while it opens it, for an update, and is
+ * An article stays at least this long, as the app can start afresh while it opens it, for an update, and is
  * then given the same link once more.
  */
 const KEPT_MS = 60 * 60_000;
 
 /** Names begin with the time, so that nobody has to ask the file system for it. */
 const newName = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-const timeOf = (name: string) => parseInt(name.split("-")[0], 36);
+/** Also of a time to come, as the clock can have been set back since. */
+const isRecent = (name: string) =>
+  Math.abs(Date.now() - parseInt(name.split("-")[0], 36)) < KEPT_MS;
 
 /** Where articles are left, without those of long ago. */
 function openFolder(): Directory {
@@ -20,10 +22,8 @@ function openFolder(): Directory {
   const folder = new Directory(shared, "articles");
   folder.create({ intermediates: true, idempotent: true });
   for (const file of folder.list()) {
-    // Also one of a time to come, as the clock can have been set back since.
-    const isRecent = Math.abs(Date.now() - timeOf(file.name)) < KEPT_MS;
     try {
-      if (!isRecent) file.delete();
+      if (!isRecent(file.name)) file.delete();
     } catch (err) {
       console.warn("[article-file] An old article stays:", err);
     }
@@ -40,9 +40,16 @@ export function leaveArticle(article: SharedArticle): string {
   return `import-article?file=${name}`;
 }
 
-/** The article that the share extension left under this name. Throws if there is none. */
-export async function readLeftArticle(name: string): Promise<SharedArticle> {
+/** For the start of the app. Opening the folder does it. */
+export const clearOldArticles = (): void => void openFolder();
+
+/**
+ * The article that the share extension left under this name, or null if that was long ago: the app
+ * gets its last link again whenever it starts afresh. Throws if there is none.
+ */
+export async function readLeftArticle(name: string): Promise<SharedArticle | null> {
   // A name, and no way to another folder.
   if (!/^[a-z\d]+-[a-z\d]+$/.test(name)) throw new Error("No article has such a name.");
+  if (!isRecent(name)) return null;
   return JSON.parse(await new File(openFolder(), `${name}.json`).text());
 }

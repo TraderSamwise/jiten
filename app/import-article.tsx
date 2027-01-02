@@ -31,7 +31,7 @@ export default function ImportArticleScreen() {
 }
 
 /** The app's own share button leaves the article in a file, which only that can do. Any other link has it. */
-async function readArticle(params: LinkParams): Promise<SharedArticle> {
+async function readArticle(params: LinkParams): Promise<SharedArticle | null> {
   if (!params.file) return articleFromLink(params);
   if (Platform.OS !== "ios") throw new Error("Only iOS has the share button.");
   const { readLeftArticle } = await import("@/lib/share-extension/article-file");
@@ -63,13 +63,15 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => clearTimeout(timer);
   }, []);
 
-  const [arrived, setArrived] = useState<{ article: SharedArticle | null } | null>(null);
+  const [arrived, setArrived] = useState<{ article: SharedArticle | null; isBroken?: true } | null>(
+    null,
+  );
   useEffect(() => {
     readArticle(params).then(
       (article) => setArrived({ article }),
       (err) => {
         console.warn("[import-article] Could not read the article:", err);
-        setArrived({ article: null });
+        setArrived({ article: null, isBroken: true });
       },
     );
   }, []);
@@ -83,7 +85,12 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (shown.current) router.replace("/reader" as any);
     };
 
-    const { article } = arrived;
+    const { article, isBroken } = arrived;
+    if (!article && !isBroken) {
+      // It was opened long ago, and is in the library if it was stored.
+      if (shown.current) router.replace("/reader" as any);
+      return;
+    }
     if (!article) {
       refuse("Article not saved", "It did not arrive whole. Please share it again.");
       return;
