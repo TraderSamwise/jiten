@@ -1315,6 +1315,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         isFirstAskedFor.current = false;
         if (Platform.OS !== "web") openedOld = await openedOldDict();
 
+        setDownloadStatus((status) =>
+          status.state === "preparing" ? { state: "preparing" } : status,
+        );
         // Whoever came back meanwhile opens the new file, and says when it is ready.
         if (dictOpenRef.current && dictOpenRef.current !== openedOld) {
           manifestForBg.current = m;

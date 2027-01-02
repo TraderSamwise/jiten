@@ -1000,6 +1000,18 @@ describe("DatabaseProvider", () => {
         expect(result.current.downloadStatus).toEqual({ state: "preparing" });
       });
 
+      it("says so too if a return to the tab is opening it by then", async () => {
+        const { result } = await downloadFirst();
+        dictDownloadMocks.isDictReady.mockResolvedValue(true);
+        await returnToTab();
+        await waitFor(() => expect(finishOpens).toHaveLength(1));
+        expect(result.current.downloadStatus).toEqual({ state: "preparing", isStoring: true });
+        await act(async () => store());
+        expect(result.current.downloadStatus).toEqual({ state: "preparing" });
+        await act(async () => finishOpens[0]());
+        expect(result.current.downloadStatus).toEqual({ state: "ready" });
+      });
+
       it("is told so after its first download as well", async () => {
         dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(NOT_LOADED);
         const { result } = await downloadFirst();
