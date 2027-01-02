@@ -53,6 +53,7 @@ import {
   queueUnsentChanges,
 } from "./unsent-changes";
 import { captureException } from "@/lib/sentry";
+import { useIsLate } from "@/hooks/useIsLate";
 import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import type { Client } from "@libsql/client/web";
 
@@ -215,21 +216,6 @@ const SyncContext = createContext<SyncContextType>({
  */
 const LATE_AFTER_S = 30;
 
-/** Counts the seconds rather than look at the clock, as a phone stops the app in the background. */
-function useIsLate(isOpening: boolean): boolean {
-  const [isLate, setIsLate] = useState(false);
-  useEffect(() => {
-    if (!isOpening) return;
-    let seconds = 0;
-    const timer = setInterval(() => ++seconds === LATE_AFTER_S && setIsLate(true), 1000);
-    return () => {
-      clearInterval(timer);
-      setIsLate(false);
-    };
-  }, [isOpening]);
-  return isOpening && isLate;
-}
-
 export function useSync() {
   return useContext(SyncContext);
 }
@@ -291,7 +277,7 @@ export function SyncProvider({
   const hasWaited = isConfirmed && waitingDb !== null;
   const isAsking = needsFirstSyncChoice || needsReconciliation;
   const isSettling = isRealUser && !!userDb && !reconciled && !isWaiting && !isAsking;
-  const isLibraryLate = useIsLate(useContext(IsUserDbOpeningContext) || isSettling);
+  const isLibraryLate = useIsLate(useContext(IsUserDbOpeningContext) || isSettling, LATE_AFTER_S);
 
   const mountedRef = useRef(true);
   useEffect(() => {

@@ -2546,12 +2546,13 @@ describe("in a browser", () => {
       });
       if (when !== "meanwhile") await bring();
       if (when === "before") {
-        vi.spyOn(sqlite, "deserializeDatabaseAsync").mockRejectedValueOnce(new Error("no memory"));
+        const open = vi.spyOn(sqlite, "deserializeDatabaseAsync");
+        for (let i = 0; i < 2; i++) open.mockRejectedValueOnce(new Error("no memory"));
+        const failed = { state: "error", message: "no memory" };
         await returnToTab();
-        expect(shown.current.downloadStatus).toMatchObject({
-          state: "error",
-          message: "no memory",
-        });
+        expect(shown.current.downloadStatus).toMatchObject(failed);
+        await act(() => shown.current.retryManifest());
+        expect(shown.current.downloadStatus).toMatchObject(failed);
       }
       await act(() => shown.current.retryManifest());
       expect(shown.current.downloadStatus.state).toBe(

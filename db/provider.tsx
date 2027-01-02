@@ -178,6 +178,15 @@ const OPEN_ENDED_POLL_MS = 50;
 const NOT_REACHED =
   "Jiten could not reach its dictionary server. Check your connection, then tap Retry.";
 
+/** SQLite or its worker. After a deploy only the page of today knows where they are. */
+const NOT_LOADED =
+  "A part of Jiten could not be loaded. Check your connection, then tap Retry. Your lists and books are not affected.";
+
+const NO_MEMORY =
+  "There is not enough memory to open Jiten. Close other tabs or apps, then tap Retry. Your lists and books are not affected.";
+const whyNotLoaded = (err: unknown) =>
+  /allocate memory|out of memory/i.test(String(err)) ? NO_MEMORY : NOT_LOADED;
+
 /** What Settings says of a file that arrived damaged. */
 const damageOf = (err: unknown) => (err instanceof DamagedDownloadError ? err.message : undefined);
 
@@ -445,6 +454,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const toldOfNoRoom = useRef(false);
   const openRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openRetryAttempt = useRef(0);
+  /** Times in a row that the stored dictionary itself was why it did not open. */
+  const failedOpens = useRef(0);
 
   const isDictOpening = useCallback(
     () => !dictDbRef.current && !!dictOpenRef.current && !dictOpenRef.current.overdue,
@@ -1026,6 +1037,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         }
 
         openRetryAttempt.current = 0;
+        failedOpens.current = 0;
         dictDbRef.current = db;
         maybeStartBackgroundDownloads();
         setDictDb(db);
@@ -1073,17 +1085,21 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
       }
 
       console.error("[DB] Init error:", err, (err as Partial<Error> | null)?.cause ?? "");
-      // In a browser the others mean that another tab has it.
-      if (Platform.OS !== "web" || kind === "fatal") reportInit(err);
+      if (kind === "fatal") failedOpens.current += 1;
+      // In a browser these mean that another tab has it.
+      if (Platform.OS !== "web" || (kind !== "lock" && kind !== "io")) reportInit(err);
       setIsReady(true);
       setDownloadStatus({
         state: "error",
         message:
           Platform.OS === "web" && (kind === "lock" || kind === "io")
             ? "opfs-lock"
-            : err instanceof Error
-              ? err.message
-              : "Failed to initialize",
+            : kind === "not-loaded"
+              ? whyNotLoaded(err)
+              : err instanceof Error
+                ? err.message
+                : "Failed to initialize",
+        mustReload: kind === "not-loaded",
       });
     } finally {
       if (opening) releaseDictOpen(opening);
@@ -1288,7 +1304,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           (progress) => setDownloadStatus({ state: "downloading", progress }),
           async (status) => {
             if (status !== "saving") return;
-            setDownloadStatus({ state: "preparing" });
+            setDownloadStatus({ state: "preparing", isStoring: true });
             openedOld = await openedOldDict();
           },
         ).finally(() => (isReplacingDict.current = false));
@@ -1299,6 +1315,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         isFirstAskedFor.current = false;
         if (Platform.OS !== "web") openedOld = await openedOldDict();
 
+        setDownloadStatus((status) =>
+          status.state === "preparing" ? { state: "preparing" } : status,
+        );
         // Whoever came back meanwhile opens the new file, and says when it is ready.
         if (dictOpenRef.current && dictOpenRef.current !== openedOld) {
           manifestForBg.current = m;
@@ -1322,6 +1341,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           if (lostClaim()) return discard(db);
         }
 
+        failedOpens.current = 0;
         dictDbRef.current = db;
         setDictDb(db);
         setIsDownloaded(true);
@@ -1336,17 +1356,22 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         // Whoever takes the databases back starts from what was downloaded.
         if (err instanceof DatabaseElsewhereError || lostClaim() || isDatabaseElsewhere()) return;
         console.error("[DB] Download error:", err);
+        const kind = classifyOpenError(err);
         if (isStored && dictDbRef.current) {
           setDownloadStatus({ state: "ready", opensAtNextStart: true });
           return;
         }
+        if (isStored && kind === "fatal") failedOpens.current += 1;
         setDownloadStatus({
           state: "error",
           message: isOpfsLockError(err)
             ? "opfs-lock"
-            : err instanceof Error
-              ? err.message
-              : "Download failed",
+            : kind === "not-loaded"
+              ? whyNotLoaded(err)
+              : err instanceof Error
+                ? err.message
+                : "Download failed",
+          mustReload: kind === "not-loaded",
           // The one in use stays, so this is told beside the app.
           update: dictDbRef.current ? m : undefined,
         });
@@ -1389,7 +1414,9 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         ({ action }) => action.type !== "full-download",
         () => true,
       );
-    if (isFirstAskedFor.current && (await isBrought())) return runInit();
+    // In a browser one that is stored may well open now, as after a reload. A phone has tried that.
+    const mayOpen = Platform.OS === "web" && failedOpens.current < 2;
+    if ((isFirstAskedFor.current || mayOpen) && (await isBrought())) return runInit();
     // One that does not open may have to be downloaded anew.
     setIsDownloaded(false);
     const m = await offerFirstDownload();

@@ -1,4 +1,5 @@
 import { inNewForms } from "@tradersamwise/jiten-reader-core";
+import { inOneWidth } from "./one-width";
 
 /**
  * The words of a title, a name or a query, however they are written: in small letters
@@ -6,7 +7,7 @@ import { inNewForms } from "@tradersamwise/jiten-reader-core";
  * ルイス・キャロル or サン＝テグジュペリ.
  */
 export const searchWords = (text: string) =>
-  inNewForms(text.normalize("NFKC"))
+  inNewForms(inOneWidth(text))
     .toLowerCase()
     .split(/[\s・=゠]+/)
     .filter(Boolean);

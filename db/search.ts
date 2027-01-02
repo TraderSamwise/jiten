@@ -1,6 +1,7 @@
 import * as SQLite from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
+import { inOneWidth } from "@/lib/one-width";
 import { withSyllabicN } from "@/lib/syllabic-n";
 import {
   autoLookupWithOffset,
@@ -215,7 +216,7 @@ function dropOuterQuotes(text: string): string {
 /** One spelling of what was typed: ﾃﾚﾋﾞ is テレビ, ｔａｂｅｒｕ is taberu, 食べる。 is 食べる. */
 export function normalizeQuery(query: string): string {
   // One character can become eighteen, so the result is cut as well.
-  const text = dropOuterQuotes(trimQuery(trimQuery(query).normalize("NFKC").replace(/[‘’]/g, "'")));
+  const text = dropOuterQuotes(trimQuery(inOneWidth(trimQuery(query)).replace(/[‘’]/g, "'")));
   if (!isInJapanese(text)) return text;
   return (
     text.replace(/^[\s「『【（(〜~・]+|[\s」』】）)（(。、．，.,！!？?…：:；;・]+$/g, "") || text

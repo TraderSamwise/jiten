@@ -490,7 +490,7 @@ function TypingInput({
       {/* Visible TextInput -- triggers virtual keyboard on mobile */}
       <TextInput
         ref={inputRef}
-        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 text-center text-foreground text-lg placeholder:text-muted-foreground"
+        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 py-0 text-center text-foreground text-lg placeholder:text-muted-foreground"
         value={typedRomaji}
         onChangeText={handleInput}
         onSubmitEditing={handleSubmitEditing}

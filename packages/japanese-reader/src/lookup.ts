@@ -12,6 +12,7 @@ import {
   AUTO_NAME_OVERRIDE_MIN_LENGTH,
   AUTO_NAME_ONLY_WITH_EXACT_WORD_CONFIDENCE,
   computeAutoNameConfidence,
+  isDominantNameReading,
   isWordsWithNo,
   AUTO_NAME_IN_HIRAGANA_MIN_SEEN,
   nameMayOverrideShorterWord,
@@ -73,6 +74,7 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { nameBeforeNumeral } from "./before-a-count";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
+import { isPersonHere, personOverWord } from "./names-by-hand";
 import { personInText, type TextNear } from "./person-names";
 import {
   isOtherwiseAPerson,
@@ -1990,11 +1992,52 @@ function scoreTapCandidate(
   return score;
 }
 
+/**
+ * `answer` with its word first, if that is how the whole name in front of it is read: 一葉 いちよう of 樋口一葉, where a
+ * person alone would rather be かずは.
+ */
+async function wordInFullName(
+  front: string,
+  answer: LookupResult | undefined,
+  extDb: ReaderSqlDb,
+): Promise<LookupResult | null> {
+  const word = answer?.alternateResults?.find(({ lookupKind }) => lookupKind === "word");
+  if (!word || answer?.lookupKind !== "name") return null;
+  const kana = word.entries[0]?.kana[0]?.text ?? "";
+  for (let length = 1; length <= 3 && isKanjiAt(front, front.length - length); length++) {
+    const [whole] = await lookupExactName(extDb, front.slice(-length) + word.matchedText);
+    if (whole?.kana.endsWith(kana)) {
+      const others = (answer.alternateResults ?? []).filter((other) => other !== word);
+      return { ...word, alternateResults: [word, ...others] };
+    }
+  }
+  return null;
+}
+
+/** Whether the page reads `word` as the person `name`, who is called otherwise: 正子 まさこ and 大作君 だいさく. */
+function isPersonOfPage(
+  word: LookupResult,
+  name: LookupResult,
+  front: string,
+  behind: string,
+): boolean {
+  const kana = name.nameMatches?.[0]?.kana;
+  const [entry] = word.entries;
+  return (
+    !!kana &&
+    entry?.kana[0]?.text !== kana &&
+    (kana === personOverWord(word.matchedText) ||
+      isDominantNameReading(nameReadingDominance(name))) &&
+    isPersonHere(word.matchedText, front, behind, !!entry?.common)
+  );
+}
+
 function chooseAutoLookupVariants(
   wordResult: LookupResult,
   nameResults: LookupResult[],
   nameCutsAWord = false,
   behind = "",
+  front = "",
 ): LookupResult[] {
   const taggedWord = asWordLookupResult(wordResult);
   if (nameResults.length === 0) return [taggedWord];
@@ -2010,12 +2053,15 @@ function chooseAutoLookupVariants(
       ? [bestName, taggedWord]
       : [taggedWord];
   }
-  const place =
-    bestName.matchedText === taggedWord.matchedText && placeOverWord(bestName.matchedText, behind);
-  if (place && bestName.nameMatches?.[0]?.kana === place)
+  const isSame = bestName.matchedText === taggedWord.matchedText;
+  const nameKana = bestName.nameMatches?.[0]?.kana ?? "";
+  const place = isSame && placeOverWord(bestName.matchedText, behind);
+  if (place && nameKana === place)
     return taggedWord.entries[0]?.kana[0]?.text === place
       ? [taggedWord, bestName]
       : [bestName, taggedWord];
+  if (isSame && !place && isPersonOfPage(taggedWord, bestName, front, behind))
+    return [bestName, taggedWord];
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -2105,14 +2151,16 @@ function chooseAutoLookupVariants(
 function attachAutoSelectionAlternates(
   wordResults: LookupResult[],
   nameMatchesByText: Map<string, LookupResult[]>,
-  behindOf: (word: string) => string,
+  aroundOf: (word: string) => { front: string; behind: string },
 ): LookupResult[] {
   return wordResults.map((result) => {
+    const { front, behind } = aroundOf(result.matchedText);
     const variants = chooseAutoLookupVariants(
       result,
       nameMatchesByText.get(result.matchedText) ?? [],
       false,
-      behindOf(result.matchedText),
+      behind,
+      front,
     );
     if (variants.length <= 1) return variants[0];
     return {
@@ -2162,8 +2210,9 @@ export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
   nameCutsAWord = false,
-  /** What stands behind the name. */
+  /** What stands behind the name, and in front of it. */
   behind = "",
+  front = "",
 ): LookupResult[] {
   const taggedWordResults = wordResults.map(asWordLookupResult);
   const taggedNameResults = nameResults.map(asNameLookupResult);
@@ -2176,6 +2225,7 @@ export function chooseAutoLookupResults(
     taggedNameResults,
     nameCutsAWord,
     behind,
+    front,
   );
   if (variants.length <= 1) {
     return variants[0]?.lookupKind === "name" ? taggedNameResults : taggedWordResults;
@@ -4127,6 +4177,7 @@ async function autoTapOnce(
     person ? [person] : isCutFromNoun ? names.map(asNoPlace) : names,
     cutsAWord,
     text.slice(behind),
+    front,
   );
   const givesWay =
     asScored[0]?.lookupKind === "name" &&
@@ -4136,7 +4187,15 @@ async function autoTapOnce(
       text.slice((topName.matchStart ?? 0) + topName.matchedText.length),
     ) ||
       (await isNameAcrossWords(text, topName, dictDb)));
-  const chosen = givesWay ? wordResults.map(asWordLookupResult) : asScored;
+  const inFullName =
+    !givesWay && extDb
+      ? await wordInFullName(text.slice(0, asScored[0]?.matchStart ?? 0), asScored[0], extDb)
+      : null;
+  const chosen = givesWay
+    ? wordResults.map(asWordLookupResult)
+    : inFullName
+      ? [inFullName]
+      : asScored;
   // The name that gives way stays second on the card.
   const second = givesWay ? [asNameLookupResult(topName)] : [];
   if (closedStarts.length === 0) {
@@ -4152,6 +4211,20 @@ async function autoTapOnce(
   if (cut)
     return [(await naOfAdjective(text, tapOffset, cut, dictDb, extDb, caches)) ?? cut, ...second];
   if (chosen[0]?.lookupKind === "name") return chosen;
+  // A tap on 田 of 本田家 finds the name 田家, and not that of its word.
+  const [word] = chosen;
+  if (extDb && word?.matchStart !== undefined && /^\p{Script=Han}{2,}$/u.test(word.matchedText)) {
+    const [front, behind] = [word.matchStart, word.matchStart + word.matchedText.length];
+    const around = [text.slice(0, front), text.slice(behind)] as const;
+    if (isPersonHere(word.matchedText, ...around, !!word.entries[0]?.common)) {
+      const [name] = await nameLookup(word.matchedText, extDb);
+      if (name?.matchedText === word.matchedText && isPersonOfPage(word, name, ...around)) {
+        const person = asNameLookupResult({ ...name, matchStart: front });
+        const both = { ...person, alternateResults: [person, asWordLookupResult(word)] };
+        return [(await wordInFullName(around[0], both, extDb)) ?? both];
+      }
+    }
+  }
   // After the choice, or a name もなか would win over the も that is left of the word 最中.
   const particle =
     (await particleBeforeWord(text, tapOffset, wordResults[0], dictDb, extDb, caches)) ??
@@ -4193,12 +4266,14 @@ export async function autoSelectionLookup(
   // A drag over 野 of 上野 answers 上野, which begins in front of it.
   const before = options?.prefix ?? "";
   const line = before + text + (options?.suffix ?? "");
-  const behindOf = (word: string) => {
+  const aroundOf = (word: string) => {
     const at = line.indexOf(word, Math.max(0, before.length - word.length + 1));
-    return at < 0 ? "" : line.slice(at + word.length);
+    return at < 0
+      ? { front: "", behind: "" }
+      : { front: line.slice(0, at), behind: line.slice(at + word.length) };
   };
   const namesOf = async (word: string) =>
-    (await nameLookup(word, extDb)).map((name) => asPersonBeforeTitle(name, behindOf(word)));
+    (await nameLookup(word, extDb)).map((name) => asPersonBeforeTitle(name, aroundOf(word).behind));
   const isOfWords = wordResults.some(
     ({ matchedText }) =>
       matchedText.length >= dragged.length ||
@@ -4222,7 +4297,13 @@ export async function autoSelectionLookup(
     nameMatchesByText.set(matchedText, nameLookups[index]);
   });
 
-  return attachAutoSelectionAlternates(wordResults, nameMatchesByText, behindOf);
+  const answers = attachAutoSelectionAlternates(wordResults, nameMatchesByText, aroundOf);
+  return Promise.all(
+    answers.map(
+      async (answer) =>
+        (await wordInFullName(aroundOf(answer.matchedText).front, answer, extDb)) ?? answer,
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------

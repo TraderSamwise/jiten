@@ -9,6 +9,7 @@
 import type * as SQLite from "expo-sqlite";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
 import { toHiragana, toKatakana } from "wanakana";
+import { inOneWidth } from "@/lib/one-width";
 import { ALSO_LISTED_KANJI } from "./also-listed-kanji";
 import { hasColumn } from "./dictionary-columns";
 import { allParts, hasPart, partsFromRows } from "./kradfile-parts";
@@ -177,8 +178,9 @@ const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 /** Kanji with this meaning, then those with this reading, in kana or in romaji. */
 export async function searchKanjiAsync(
   db: SQLite.SQLiteDatabase,
-  query: string,
+  typed: string,
 ): Promise<KanjiCharacter[]> {
+  const query = inOneWidth(typed);
   const isKana = KANA.test(query);
   const [byMeaning, byReading] = await Promise.all([
     isKana ? [] : searchKanjiByMeaning(db, query),
