@@ -452,16 +452,26 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       ["ate", "食べる"],
       ["bought", "買う"],
       ["died", "死ぬ"],
-      ["women", "女"],
       ["went home", "帰る"],
       ["cheaper", "安い"],
       ["studied", "勉強"],
       ["talking", "話す"],
       ["cats", "猫"],
-      ["added", "足す"],
     ])("'%s' → %s, by its base form", async (query, kanji) => {
       expectFirstKanji(await searchDictionary(db, query), kanji);
     });
+
+    test.each([
+      ["women", "女性", "女"],
+      ["added", "加える", "足す"],
+    ])(
+      "'%s' → %s first with a frequency, %s by level, by its base form",
+      async (query, ...words) => {
+        const [byFrequency, byLevel] = words;
+        const word = (await hasColumn(db, "entries", "frequency")) ? byFrequency : byLevel;
+        expectFirstKanji(await searchDictionary(db, query), word);
+      },
+    );
 
     test.each([
       ["crowded", "賑やか"],
