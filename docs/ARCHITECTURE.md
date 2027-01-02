@@ -835,7 +835,7 @@ On web, the app is capped at 960px content width (centered) with a full-bleed na
 
 ### How the web backdrop works
 
-The tab bar renders at the top of the viewport via Expo Router's tab navigator. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
+The tab bar renders at the top of the viewport via Expo Router's tab navigator. The names of the tabs stand beside their signs. In a window that is narrower than 768px and upright they are under them, and the signs are smaller, so that the bar has the same height everywhere. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
 
 The backdrop colors are centralized in `lib/navigation.ts` as `WEB_BACKDROP_COLORS` (light: `rgb(242, 242, 242)`, dark: `rgb(1, 1, 1)`) and must match `global.css`.
 
