@@ -1,4 +1,4 @@
-import { isKanji } from "@tradersamwise/jiten-reader-core";
+import { isKanji } from "../../packages/japanese-reader-core/src/japanese-text";
 import type { DictMigration } from "../migrate-dict";
 
 /**

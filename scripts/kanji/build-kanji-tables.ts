@@ -11,7 +11,7 @@
 import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
-import { isKanji } from "@tradersamwise/jiten-reader-core";
+import { isKanji } from "../../packages/japanese-reader-core/src/japanese-text";
 import { CACHE_DIR, downloadFile } from "../lib/download";
 import { getFromRelease } from "../lib/jmdict-release";
 import { parseKanjidic } from "./parse-kanjidic";
