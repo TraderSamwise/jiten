@@ -62,8 +62,8 @@ Current personal-account identifiers:
 
 ### The Name People See on iOS
 
-`DISPLAY_NAME` in `app.config.js`, "Jiten", stands under the icon, in iOS's questions about the microphone and
-speech recognition, and, by `plugins/with-share-extension-name.js`, in the share sheet. `name` stays "jiten",
+`DISPLAY_NAME` in `app.config.js`, "Jiten", stands under the icon, in iOS's questions about the microphone,
+speech recognition and a sign-in in the browser sheet, and, by `plugins/with-share-extension-name.js`, in the share sheet. `name` stays "jiten",
 as the Xcode project, its targets and the share extension's folder are called by it.
 
 ### iOS Scene Life Cycle
