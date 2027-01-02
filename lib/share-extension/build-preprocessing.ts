@@ -20,6 +20,12 @@ const outPath = resolve(__dirname, "preprocessing.js");
 
 writeFileSync(outPath, jsCode);
 
+// The same as text, for the page of a link that the app opens itself.
+writeFileSync(
+  resolve(__dirname, "page-script.ts"),
+  `// AUTO-GENERATED — do not edit. Run: yarn build:preprocessing\nexport const pageScript = ${JSON.stringify(jsCode)};\n`,
+);
+
 // Also copy to the iOS project if it exists (prebuild creates this copy)
 const iosCopy = resolve(projectRoot, "ios/jitenShareExtension/preprocessing.js");
 if (existsSync(iosCopy)) {

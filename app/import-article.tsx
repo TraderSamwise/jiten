@@ -3,6 +3,7 @@ import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { ArticleOffer } from "@/components/ArticleOffer";
+import { PageReader } from "@/components/PageReader";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
 import { useUserDb } from "@/db/user-provider";
@@ -12,6 +13,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
 import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
+import { plainSiteOf, webAddress } from "@/lib/web-address";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
 
@@ -63,15 +65,23 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => clearTimeout(timer);
   }, []);
 
-  const [arrived, setArrived] = useState<{ article: SharedArticle | null; isBroken?: true } | null>(
-    null,
-  );
+  const [arrived, setArrived] = useState<{
+    article: SharedArticle | null;
+    /** Why there is none. Without a reason it was opened long ago. */
+    reason?: "broken" | "unread";
+  } | null>(null);
+  /** The page that has to be read first. Only the app's own share button can ask for that. */
+  const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
     readArticle(params).then(
-      (article) => setArrived({ article }),
+      (article) => {
+        const link = params.file ? webAddress(article?.link) : null;
+        if (link) setAddress(link);
+        else setArrived({ article });
+      },
       (err) => {
         console.warn("[import-article] Could not read the article:", err);
-        setArrived({ article: null, isBroken: true });
+        setArrived({ article: null, reason: "broken" });
       },
     );
   }, []);
@@ -85,10 +95,17 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (shown.current) router.replace("/reader" as any);
     };
 
-    const { article, isBroken } = arrived;
-    if (!article && !isBroken) {
+    const { article, reason } = arrived;
+    if (!article && !reason) {
       // It was opened long ago, and is in the library if it was stored.
       if (shown.current) router.replace("/reader" as any);
+      return;
+    }
+    if (reason === "unread") {
+      refuse(
+        "Page not opened",
+        "Jiten could not read that page. Check your connection. If the page opens in Safari, share it from there.",
+      );
       return;
     }
     if (!article) {
@@ -168,7 +185,18 @@ function ImportArticle({ params }: { params: LinkParams }) {
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }}>
       <ActivityIndicator size="large" />
-      <Text className="mt-4 text-muted-foreground">Opening article…</Text>
+      <Text className="mt-4 text-muted-foreground">
+        {address ? `Opening ${plainSiteOf(address)}…` : "Opening article…"}
+      </Text>
+      {address && !arrived && (
+        <PageReader
+          address={address}
+          onRead={(article) =>
+            setArrived(article.content?.trim() ? { article } : { article: null, reason: "unread" })
+          }
+          onFail={() => setArrived({ article: null, reason: "unread" })}
+        />
+      )}
       {isLate && !userDb && (
         <AnnouncedText className="mt-4 text-center text-foreground">
           The article is not saved yet, as your library has not opened. If this stays so, close

@@ -21,6 +21,9 @@ const h = vi.hoisted(() => ({
   dispatch: vi.fn(),
   alert: vi.fn(),
   confirm: vi.fn(),
+  /** By address. Null is refused by the site, and what is not here never comes. */
+  pages: {} as Record<string, { url?: string; html: string; later?: string } | null>,
+  webViews: [] as any[],
   /** The folder that the app and the extension have in common, or null if iOS gives none. */
   shared: new Map() as Map<string, string> | null,
 }));
@@ -76,7 +79,7 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ActivityIndicator: () => null,
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: { create: (styles: unknown) => styles, absoluteFill: {} },
   Platform: { OS: "ios" },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -96,6 +99,32 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ dispatch: h.dispatch }),
   CommonActions: { reset: (state: unknown) => state },
 }));
+
+/** The web: what stands at an address, or why it does not come. */
+vi.mock("react-native-webview", () => ({
+  WebView: React.forwardRef((given: any, ref) => {
+    h.webViews.push(given);
+    const window = React.useRef<any>(null);
+    React.useImperativeHandle(ref, () => ({
+      injectJavaScript: (script: string) => window.current.eval(script),
+    }));
+    React.useEffect(() => {
+      const page = h.pages[given.source.uri];
+      if (!page) return void (page === null ? given.onHttpError() : undefined);
+      const { url = given.source.uri, html, later } = page;
+      const dom = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true });
+      window.current = dom.window;
+      (dom.window as any).ReactNativeWebView = {
+        postMessage: (data: string) => given.onMessage({ nativeEvent: { data, url } }),
+      };
+      if (later) setTimeout(() => (dom.window.document.body.innerHTML = later), 1500);
+      given.onLoad();
+      return () => dom.window.close();
+    }, []);
+    return null;
+  }),
+}));
+vi.mock("@/components/PageReader", () => import("@/components/PageReader.native"));
 
 import ShareExtension from "@/ShareExtension";
 import ImportArticleScreen from "@/app/import-article";
@@ -148,8 +177,9 @@ const press = async (name: string) => fireEvent.click(await screen.findByRole("b
 const importIt = () => press("Import");
 
 /** Share it, and open the link as expo-router does. */
-async function share(preprocessingResults: unknown) {
-  render(<ShareExtension {...({ preprocessingResults } as any)} />);
+const share = (preprocessingResults: unknown) => shareAs({ preprocessingResults });
+async function shareAs(shared: { preprocessingResults?: unknown; url?: string; text?: string }) {
+  render(<ShareExtension {...(shared as any)} />);
   h.params = arrive(h.openHostApp.mock.lastCall![0]);
   render(<ImportArticleScreen />);
   await waitFor(() =>
@@ -171,6 +201,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.db = createNativeTestDb();
   h.shared = new Map();
+  h.pages = {};
+  h.webViews = [];
 });
 afterEach(() => {
   cleanup();
@@ -339,6 +371,125 @@ describe("sharing an article", () => {
   it("stores nothing for a page with no text, and says so", async () => {
     expect(await share(readPage("<div></div>"))).toBeNull();
     expect(h.alert).toHaveBeenCalledWith("Nothing to read", expect.any(String));
+  });
+
+  describe("by its link alone, as from an app that is not Safari", () => {
+    const ARTICLE = `<title>猫の話</title><nav>メニュー</nav><article><h1>猫の話</h1><p>一。${LONG}</p><p>二。${LONG.repeat(2)}</p></article>`;
+
+    it.each([
+      ["as a link", { url: "https://example.com/neko", text: "猫の話" }],
+      ["as the only thing in a text", { text: " https://example.com/neko\n" }],
+      ["by plain http, which iOS does not load", { url: "http://example.com/neko" }],
+    ])("opens the page and stores its article, %s", async (_, shared) => {
+      h.pages["https://example.com/neko"] = {
+        url: "https://www.example.com/a/neko",
+        html: ARTICLE,
+      };
+      const book = await shareAs(shared);
+      expect(book).toMatchObject({
+        title: "猫の話",
+        source: "article",
+        source_url: "https://www.example.com/a/neko",
+      });
+      expect(book.raw_content).toContain(`一。${LONG}`);
+      expect(book.raw_content).not.toContain("メニュー");
+      expect(h.alert).not.toHaveBeenCalled();
+    });
+
+    it("takes a short article once it stays as it is", async () => {
+      h.pages["https://example.com/"] = {
+        html: `<title>題</title><article><p>${LONG}</p></article>`,
+      };
+      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce(), { timeout: 2500 });
+    });
+
+    it("waits for a page that gets its text late", async () => {
+      h.pages["https://example.com/"] = { html: "<title>題</title><p>…</p>", later: ARTICLE };
+      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce(), { timeout: 8000 });
+      expect((await h.db.getFirstAsync("SELECT * FROM books")).raw_content).toContain(LONG);
+    }, 10_000);
+
+    it.each([
+      ["refuses it", null],
+      ["has no text", { html: "<div></div>" }],
+    ])(
+      "says so if the site %s, and stores nothing",
+      async (_, page) => {
+        h.pages["https://example.com/"] = page;
+        render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
+        h.params = arrive(h.openHostApp.mock.lastCall![0]);
+        render(<ImportArticleScreen />);
+        await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"), { timeout: 8000 });
+        expect(h.alert).toHaveBeenCalledWith("Page not opened", expect.stringMatching(/Safari/));
+        expect(await h.db.getFirstAsync("SELECT id FROM books")).toBeNull();
+      },
+      10_000,
+    );
+
+    it("gives up on a page that never comes", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      render(<ShareExtension {...({ url: "https://example.com/" } as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.webViews).not.toHaveLength(0));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(31_000)));
+      vi.useRealTimers();
+      await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
+      expect(h.alert).toHaveBeenCalledWith("Page not opened", expect.any(String));
+    });
+
+    it("lets the page open no other app, and says nothing in its name", async () => {
+      h.pages["https://example.com/"] = { html: ARTICLE };
+      await shareAs({ url: "https://example.com/" });
+      const [given] = h.webViews;
+      const may = (url: string) => given.onShouldStartLoadWithRequest({ url });
+      expect(["https://a.jp/", "http://a.jp/", "about:srcdoc"].map(may)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(["itms-apps://x", "jiten://settings", "tel:1", "file:///etc"].map(may)).toEqual(
+        Array(4).fill(false),
+      );
+      // Else the WebView asks iOS to open what is not on its list, before it asks here.
+      expect(given.originWhitelist).toEqual(["*"]);
+      expect(given.incognito).toBe(true);
+      const page = { alert: () => "shown" } as any;
+      new Function("window", given.injectedJavaScriptBeforeContentLoaded)(page);
+      expect(page.alert()).toBeNull();
+    });
+
+    it("opens no page for a link of another app or a website", async () => {
+      for (const params of [
+        { link: "https://example.com/", url: "https://example.com/" },
+        arrive(articleLink({ link: "https://example.com/" })),
+      ]) {
+        vi.clearAllMocks();
+        h.params = params;
+        render(<ImportArticleScreen />);
+        await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
+        cleanup();
+      }
+      expect(h.webViews).toEqual([]);
+    });
+  });
+
+  it("stores a text as a text of its own, with its first line for a title", async () => {
+    const text = `吾輩は猫である。\n名前はまだ無い。https://example.com/`;
+    expect(await shareAs({ text })).toMatchObject({
+      title: "吾輩は猫である。",
+      raw_content: text,
+      source: "article",
+      source_url: "",
+    });
+    expect(h.webViews).toEqual([]);
+    expect(h.alert).not.toHaveBeenCalled();
   });
 
   describe("that is a sign-in page", () => {

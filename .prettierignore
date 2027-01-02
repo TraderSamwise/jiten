@@ -9,5 +9,6 @@ ios/
 data/rtk-primitives.json
 metro.config.js
 packages/reader-webview/bundle.ts
+lib/share-extension/page-script.ts
 lib/share-extension/preprocessing.js
 test/fixtures/backups/
