@@ -395,3 +395,37 @@ it.each([
   expect([withoutSearch(app.address), app.page]).toEqual(["/dictionary", "/dictionary 0"]);
   expect(app.shows("back")).toBe(false);
 });
+
+describe("once another window has had the databases", () => {
+  it.each([STUDY, "/lists/L1", "/reader/b", "/dictionary/word/1", "/settings", "/lists"])(
+    "the page that was open is there again: %s",
+    async (address) => {
+      app = await WebApp.open("/lists");
+      await app.follow((router) => router.push(address));
+      for (let time = 0; time < 2; time++) {
+        await app.leaveToAnotherWindow();
+        expect([app.address, app.page]).toEqual([address, `${address.split("?")[0]} 0`]);
+      }
+    },
+  );
+
+  it("a tab that was opened behind it goes back to where it was last, not to its first page", async () => {
+    app = await WebApp.open("/lists/L1", undefined, undefined, ["rtk"], false, true);
+    expect(app.shows("Tap")).toBe(false);
+    await app.setElsewhere(false);
+    expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 0"]);
+    await app.follow((router) => router.push("/"));
+    expect(app.address).toBe("/dictionary");
+    await app.follow((router) => router.push("/reader/b"));
+    await app.leaveToAnotherWindow();
+    expect([app.address, app.page]).toEqual(["/reader/b", "/reader/b 0"]);
+  });
+
+  it("its way up leads to the page above it, and the browser's back is not to it again", async () => {
+    app = await WebApp.open("/lists");
+    await app.follow((router) => router.push("/lists/L1"));
+    await app.leaveToAnotherWindow();
+    await app.press("back");
+    expect([app.address, app.page]).toEqual(["/lists", "/lists 0"]);
+  });
+});
