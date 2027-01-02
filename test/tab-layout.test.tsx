@@ -2,23 +2,29 @@
 /** Where the notices lie among the tabs, and what fits into the bar of the website. */
 import React from "react";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ OS: "ios", width: 390, options: {} as any }));
+const h = vi.hoisted(() => ({
+  OS: "ios",
+  window: { width: 390, height: 844 },
+  options: {} as any,
+  signs: [] as any[],
+}));
 vi.mock("react-native", () => ({
   Platform: {
     get OS() {
       return h.OS;
     },
   },
-  useWindowDimensions: () => ({ width: h.width }),
+  useWindowDimensions: () => h.window,
   View: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("expo-router", () => ({
   Tabs: Object.assign(
-    ({ tabBar, screenOptions }: any) => {
+    ({ tabBar, screenOptions, children }: any) => {
       const bar = tabBar({});
       h.options = screenOptions;
+      h.signs = React.Children.toArray(children).map(({ props }: any) => props.options.tabBarIcon);
       return screenOptions.tabBarPosition === "top" ? <>{bar} pages </> : <> pages {bar}</>;
     },
     { Screen: () => null },
@@ -61,22 +67,63 @@ it.each([
   expect(container.textContent!.trim().split(/\s+/).join(" ")).toBe(order);
 });
 
-it("has room for the names under the signs on a narrow website, in a bar of the same height", async () => {
-  h.OS = "web";
-  const { default: TabLayout } = await import("@/app/(tabs)/_layout");
-  const barAt = (width: number) => {
-    h.width = width;
-    cleanup();
+describe("the names of the tabs", () => {
+  const open = async (OS: string, width: number, height: number) => {
+    h.OS = OS;
+    h.window = { width, height };
+    const { default: TabLayout } = await import("@/app/(tabs)/_layout");
     render(<TabLayout />);
-    return h.options;
+    // The library asks for signs of 25.
+    const sizes = h.signs.map((draw) => draw({ color: "red", size: 25 }).props.size);
+    return { ...h.options, sizes };
   };
-  const { tabBarStyle, tabBarIconStyle } = barAt(767);
-  const { borderWidth, paddingTop, paddingBottom, ...bar } = tabBarStyle;
-  // The height of the bar and the padding of a tab are those of @react-navigation/bottom-tabs.
-  const inside = 49 - 2 * borderWidth - paddingTop - paddingBottom - 2 * 5;
-  const NAME = 13;
-  expect(inside).toBeGreaterThanOrEqual(tabBarIconStyle.height + NAME);
-  // Below it a line says what is being downloaded, and every page begins at the same place.
-  expect(barAt(768).tabBarStyle).toMatchObject(bar);
-  expect(bar).not.toHaveProperty("height");
+  const ALL = (size: number) => Array(5).fill(size);
+
+  it.each([
+    [320, 568],
+    [767, 1000],
+  ])("are under smaller signs on the website at %i x %i, and fit into the bar", async (...at) => {
+    const { tabBarStyle, tabBarLabelStyle, sizes, ...options } = await open("web", ...at);
+    expect(options.tabBarLabelPosition).toBe("below-icon");
+    expect(sizes).toEqual(ALL(options.tabBarIconStyle.height));
+    // The height of the bar and the padding of a tab are those of @react-navigation/bottom-tabs.
+    const { borderWidth, paddingTop, paddingBottom } = tabBarStyle;
+    const inside = 49 - 2 * borderWidth - paddingTop - paddingBottom - 2 * 5;
+    expect(inside).toBeGreaterThanOrEqual(sizes[0] + 1.3 * tabBarLabelStyle.fontSize);
+  });
+
+  it.each([
+    [667, 375],
+    [700, 600],
+    [768, 1024],
+  ])("are beside the signs on the website at %i x %i", async (...at) => {
+    const { tabBarStyle, sizes, ...options } = await open("web", ...at);
+    expect([options.tabBarLabelPosition, options.tabBarLabelStyle.fontSize]).toEqual([
+      "beside-icon",
+      13,
+    ]);
+    expect(sizes).toEqual(ALL(25));
+    expect(tabBarStyle).toMatchObject({ paddingTop: 10, paddingBottom: 10 });
+  });
+
+  it("leave the bar of the website as high, and every page where it is", async () => {
+    const around = ({ tabBarStyle: { height, marginTop, marginBottom } }: any) => [
+      height,
+      marginTop,
+      marginBottom,
+    ];
+    const upright = around(await open("web", 390, 844));
+    cleanup();
+    expect(upright).toEqual(around(await open("web", 1024, 768)));
+  });
+
+  it("are as the system has them in the app", async () => {
+    const { sizes, ...options } = await open("ios", 390, 844);
+    expect(sizes).toEqual(ALL(25));
+    expect(Object.keys(options).sort()).toEqual([
+      "freezeOnBlur",
+      "headerShown",
+      "tabBarActiveTintColor",
+    ]);
+  });
 });

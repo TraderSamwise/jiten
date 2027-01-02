@@ -23,8 +23,9 @@ export { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const isWeb = Platform.OS === "web";
 
-/** From this width on the names of the tabs stand beside the signs, and below it under them. */
-const NAMES_BESIDE = 768;
+/** The names of the tabs stand beside the signs, but under them where a phone is held upright. */
+const isUpright = ({ width, height }: { width: number; height: number }) =>
+  width < 768 && width <= height;
 /** Of a sign with its name under it. The bar stays as high as it is, as its height counts for every page. */
 const SMALL_SIGN = 21;
 
@@ -56,8 +57,7 @@ export default function TabLayout() {
 
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
-  const { width } = useWindowDimensions();
-  const isBelow = isWeb && width < NAMES_BESIDE;
+  const isBelow = isUpright(useWindowDimensions()) && isWeb;
   const sign = (Sign: LucideIcon) => {
     const draw = ({ color, size }: { color: string; size: number }) => (
       <Sign color={color} size={isBelow ? SMALL_SIGN : size} />
@@ -114,9 +114,11 @@ export default function TabLayout() {
                   paddingBottom: isBelow ? 1 : 10,
                   overflow: "hidden",
                 },
+                tabBarLabelPosition: isBelow ? "below-icon" : "beside-icon",
                 tabBarIconStyle: isBelow ? { height: SMALL_SIGN } : undefined,
                 tabBarLabelStyle: {
-                  fontSize: isBelow ? 11 : 13,
+                  // Five of them, with the course, have to fit into 320 points.
+                  ...(isBelow ? { fontSize: 10, letterSpacing: -0.1 } : { fontSize: 13 }),
                   fontWeight: "500" as const,
                 },
               }
