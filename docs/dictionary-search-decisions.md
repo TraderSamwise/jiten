@@ -19,17 +19,19 @@ dictionary word each stretch of text is:
   cases count, where it is at least three times as frequent as the next.
 - **By use** weighs a query by the number of times its word occurs.
 
-Limits: the sentences lean towards textbook Japanese, and 彼, 彼女 and 私 alone outweigh
-thousands of words. An English query has several good answers and only one of them counts, so
-the English figures are useful for comparison and too low taken alone. The queries from the
-JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
+### Examples from before version 32
 
-`yarn sweep:search` does this for the queries of `test/search-queries.txt`, where the right words are
-written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
-`--diff` lists each query with another first word. Queries of a new kind belong in that file.
+Two sections name words with the dictionaries of 2026-12-29, where equal matches went by the JLPT level: "Dictionary forms come
+before beginnings" and "Small faults". Since [version 32](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy) they
+go by frequency. 69 of their examples that put one Japanese word before another were tried again. With dictionary 23 all are still so, with 33
+55 are. In 14 the other word is first now:
 
-The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
-locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
+- **Mended:** つづけ 続ける before 続く, おえ 終える before 追う, 溶かせた 溶かす before 溶く (溶かされる and 溶かされた too), しまって 仕舞う before 閉まる, ないた 泣く
+  before 鳴く, なした 成す before 為す, 愛して 愛する before 愛す, "uchiwa" 団扇 before 内輪, "koku" 石 before 刻, and "timing", which gives タイミング.
+- **Neither better nor worse:** いった and いっている 言う before 行く, 開いて ひらく before あく.
+- **Worse:** 抱いて いだく before だく.
+
+The examples in English were not tried, but for "timing".
 
 ## An outdated search stops (2027-01-01)
 
@@ -286,6 +288,8 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
 
 ## Dictionary forms come before beginnings (2026-12-29)
 
+Some examples have turned since: see [Examples from before version 32](#examples-from-before-version-32).
+
 A conjugated form is looked up as the words it can be a form of. These used to rank below every
 word that begins with the query, a rule that had never been measured: 言った gave 言ったって and 死んだ
 gave 死んだふり, and where the beginnings fill the page the verb was dropped, so した, して and きた
@@ -418,6 +422,8 @@ list is the same.
 - **Common dictionary forms above rare whole matches:** see the end of the next section.
 
 ## Small faults (2026-12-29)
+
+Some examples have turned since: see [Examples from before version 32](#examples-from-before-version-32).
 
 Six faults were left over from the first section. Four are mended, each by a general rule:
 
@@ -594,7 +600,8 @@ home" took 1.1 s before and after, as the phrase with "go" was looked for alread
   木 first, "mountains" has 山 and not 山々, and "tens" has 十 and not 何十. "appearing" has 現れる and not 様.
   These four are the whole loss at N3.
 - **"words"** with dictionary 23 has 言, 語 and 単語 before 言葉.
-- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
+- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off, but
+  first with 33.
 - **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
   倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
 - **Adjectives in -ed and -ing** that are a later meaning of a word, place before and after: "entertaining" 面白い
