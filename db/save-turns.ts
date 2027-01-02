@@ -1,3 +1,4 @@
+import { isHeld, noteRunning } from "./quiet";
 import type { WrappedUserDb } from "./user-db";
 
 type Statements = Omit<WrappedUserDb, "alone">;
@@ -21,8 +22,8 @@ export function withTurns(
   };
   const inTurn = async <T>(statement: () => Promise<T>): Promise<T> => {
     // Not `noTurn()`: with no step in between, `alone` sees this as under way at once.
-    while (turn) await turn;
-    const result = statement();
+    while (turn ?? isHeld()) await (turn ?? isHeld());
+    const result = noteRunning(statement());
     running.add(result);
     try {
       return await result;
@@ -38,14 +39,14 @@ export function withTurns(
     getFirstAsync: (sql, params) => inTurn(() => app.getFirstAsync(sql, params)),
     runAsync: (sql, params) => inTurn(() => app.runAsync(sql, params)),
     alone: async (work) => {
-      while (turn) await turn;
+      while (turn ?? isHeld()) await (turn ?? isHeld());
       // Statements already under way end first: on web one takes several steps.
       const working = Promise.allSettled(running).then(() => work(ownDb));
       const ended = working.then(
         () => {},
         () => {},
       );
-      turn = ended;
+      turn = noteRunning(ended);
       try {
         return await working;
       } finally {
