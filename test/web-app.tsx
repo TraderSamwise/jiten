@@ -31,7 +31,7 @@ const PAGES = [
 ];
 
 const ENTRY = `
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ExpoRoot } from "expo-router/build/ExpoRoot";
 import { Stack, usePathname } from "expo-router";
@@ -40,6 +40,8 @@ import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
+import { ReturnToPage } from "@/components/ReturnToPage";
+import { isDatabaseElsewhere, subscribeToHandOver } from "@/db/web-lock";
 import { useAuth } from "@/lib/auth";
 import * as Start from "@/app/index";
 import * as SignUp from "@/app/sign-up";
@@ -82,10 +84,14 @@ function Root() {
   window.mountHistoryAgain = () => setMount(mount + 1);
   // As the app does, which builds its pages anew for another account.
   const { userId } = useAuth();
+  // Nor has it any while another window has the databases.
+  const isElsewhere = useSyncExternalStore(subscribeToHandOver, isDatabaseElsewhere);
   return hasFonts && (
     <>
       <BrowserHistory key={mount} />
-      <React.Fragment key={userId}><Stack /><LeaveAuthScreen /></React.Fragment>
+      {!isElsewhere && (
+        <React.Fragment key={userId}><Stack /><LeaveAuthScreen /><ReturnToPage /></React.Fragment>
+      )}
     </>
   );
 }
@@ -114,6 +120,16 @@ createRoot(document.getElementById("root")).render(<ExpoRoot context={context} /
 export const STUBS: Record<string, string> = {
   "@/db/user-provider": `const db = {}; export const useUserDb = () => db;`,
   "@/db/provider": `export const useDatabase = () => ({ extendedDb: null, backgroundStatus: [] });`,
+  /** They are here until `setElsewhere()`. */
+  "@/db/web-lock": `
+    const listeners = new Set();
+    let elsewhere = false;
+    window.setElsewhere = (is) => { elsewhere = is; listeners.forEach((tell) => tell()); };
+    export const isDatabaseElsewhere = () => elsewhere;
+    export const subscribeToHandOver = (tell) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    };`,
   /** Nobody is signed in until `signIn()`. */
   "@/lib/auth": `
     import { useSyncExternalStore } from "react";
@@ -361,6 +377,14 @@ export class WebApp {
   async signIn() {
     (this.dom.window as any).signIn("ann");
     await this.settle();
+  }
+
+  /** Another window takes the databases, and then this one takes them back. */
+  async leaveToAnotherWindow() {
+    for (const isElsewhere of [true, false]) {
+      (this.dom.window as any).setElsewhere(isElsewhere);
+      await this.settle();
+    }
   }
 
   async mountHistoryAgain() {
