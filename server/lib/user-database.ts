@@ -70,15 +70,16 @@ const WARN_AT = 70;
 /** The app goes on without the sync then, and Clerk sends its news again. */
 const unavailable = () => new ApiError(503, SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE);
 
-/** Asks the host about databases. An answer with a status in `expected` is no failure. */
-async function askHost(
+/** Asks the host about the organization. An answer with a status in `expected` is no failure. */
+export async function askHost(
   method: "GET" | "POST" | "PATCH" | "DELETE",
-  path: string,
+  // Without one it would be the organization itself.
+  path: "/usage" | "/databases" | `/databases/${string}`,
   expected: number[],
   body?: object,
 ): Promise<Response> {
   const response = await fetch(
-    `https://api.turso.tech/v1/organizations/${setting("TURSO_ORG")}/databases${path}`,
+    `https://api.turso.tech/v1/organizations/${setting("TURSO_ORG")}${path}`,
     {
       method,
       headers: {
@@ -96,7 +97,7 @@ async function askHost(
   const answer = await response.text().catch(String);
   console.error(`[user-database] Turso API error ${response.status}:`, answer.slice(0, 500));
   // Of all that it refuses, a limit of the plan is a new database's alone. Its status is not documented.
-  if (method === "POST" && !path && response.status < 500)
+  if (method === "POST" && path === "/databases" && response.status < 500)
     await warnLead("no-database", `Turso gives no new database (${response.status})`);
   throw because(`Turso answered ${response.status}`, unavailable());
 }
@@ -104,7 +105,7 @@ async function askHost(
 /** All databases of the plan count, not only those of users. Never throws. */
 async function warnOfManyDatabases(): Promise<void> {
   try {
-    const response = await withLimit(askHost("GET", "", []), COUNT_TIMEOUT_MS);
+    const response = await withLimit(askHost("GET", "/databases", []), COUNT_TIMEOUT_MS);
     const { length } = ((await response.json()) as { databases: unknown[] }).databases;
     const tens = Math.floor(length / 10) * 10;
     if (length >= WARN_AT)
@@ -155,7 +156,10 @@ async function isLimited(name: string): Promise<boolean | null> {
 async function limitSize(name: string): Promise<void> {
   try {
     const body = { size_limit: SIZE_LIMIT };
-    await withLimit(askHost("PATCH", `/${name}/configuration`, [], body), SIZE_LIMIT_TIMEOUT_MS);
+    await withLimit(
+      askHost("PATCH", `/databases/${name}/configuration`, [], body),
+      SIZE_LIMIT_TIMEOUT_MS,
+    );
     await noteLimited(name);
   } catch (err) {
     console.error(`[user-database] No size limit for ${name} yet:`, err);
@@ -166,7 +170,7 @@ async function limitSize(name: string): Promise<void> {
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
   try {
-    const asked = askHost("DELETE", `/${name}`, [404]);
+    const asked = askHost("DELETE", `/databases/${name}`, [404]);
     const { status } = await withLimit(asked, DELETE_TIMEOUT_MS).catch((err) => {
       throw err instanceof ApiError ? err : because("Turso took too long", unavailable());
     });
@@ -190,7 +194,7 @@ async function createDatabase(userId: string): Promise<boolean> {
   if (!(await isUser(userId))) return false;
   const name = nameOf(userId);
   const wanted = { name, group: setting("TURSO_GROUP"), size_limit: SIZE_LIMIT };
-  const { status } = await askHost("POST", "", [409], wanted);
+  const { status } = await askHost("POST", "/databases", [409], wanted);
   // Another request has made it, and looks after it.
   if (status === 409) return true;
   console.log(`[user-database] Created ${name}`);
@@ -212,7 +216,7 @@ interface DatabaseUsage {
 /** How many rows of it were read this month. Null if there is no such database, or the host does not say so in time. */
 async function rowsReadOf(name: string): Promise<number | null> {
   try {
-    const answer = askHost("GET", `/${name}/usage`, [404]).then((response) =>
+    const answer = askHost("GET", `/databases/${name}/usage`, [404]).then((response) =>
       response.ok ? (response.json() as Promise<DatabaseUsage>) : null,
     );
     const usage = await withLimit(answer, USAGE_TIMEOUT_MS);
@@ -233,7 +237,8 @@ export async function accessTo(
   mustExist = false,
 ): Promise<{ jwt: string; url: string }> {
   const name = nameOf(userId);
-  const path = `/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access`;
+  const path =
+    `/databases/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access` as const;
   const noted = isLimited(name);
   const rowsRead = rowsReadOf(name);
   let response = await askHost("POST", path, [404]);

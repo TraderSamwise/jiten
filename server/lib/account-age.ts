@@ -27,8 +27,8 @@ async function ask(userId: string): Promise<number | null> {
   }
 }
 
-/** Whether an account is in its first days. No, if that is not to be had in time. */
-export async function isNewAccount(userId: string): Promise<boolean> {
+/** Whether an account is in its first days. Null if that is not to be had in time. */
+export async function isNewAccount(userId: string): Promise<boolean | null> {
   let known = madeAt.get(userId);
   if (!known || ((await known.answer) === null && Date.now() - known.asked >= ASK_AGAIN_MS)) {
     if (madeAt.size >= MAX_REMEMBERED) madeAt.clear();
@@ -36,7 +36,7 @@ export async function isNewAccount(userId: string): Promise<boolean> {
     madeAt.set(userId, known);
   }
   const made = await known.answer;
-  if (made === null) return false;
+  if (made === null) return null;
   const firstOldDay = new Date(made);
   firstOldDay.setUTCDate(firstOldDay.getUTCDate() + NEW_FOR_DAYS);
   return getUtcDay() < getUtcDay(firstOldDay);
