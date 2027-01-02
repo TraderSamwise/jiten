@@ -9,6 +9,7 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
+import { beginDrag, dragTo, reportDragged } from "./drag";
 import { getSelectedText, placeOfChar, resolveCaretAt, resolveCharacterAt } from "./text";
 import { setupTouchHandlers } from "./touch";
 
@@ -279,4 +280,60 @@ it("cuts no kanji in half in the text around a drag", () => {
   for (const [from, to] of cuts)
     for (const part of Object.values(getSelectedText(from, to)))
       expect(part.isWellFormed(), `${from}`).toBe(true);
+});
+
+describe("a selection beside a word with a reading", () => {
+  type Point = [index: number, part: number, right?: number];
+  /** What is selected from one point to another, in text that has none yet. */
+  const select = (from: Point, to: Point, { before = "それで", on = "reading" } = {}) => {
+    const at = show(`<p>${before}${RUBY}は</p>`);
+    const [start, end] = [from, to].map(([index, part, right = 0]) => {
+      const { x, y } = at(index, part);
+      return { x: x + right, y };
+    });
+    const reading = state.pageEl!.querySelector("rt")!;
+    if (to[2] && on === "reading") document.elementFromPoint = () => reading;
+    const inReading = document.createRange();
+    inReading.setStart(reading, 1);
+    document.caretRangeFromPoint = (x, y) =>
+      on === "white" && x === end.x ? inReading : caretFromPoint(x, y);
+    const said = vi.fn<(message: string) => void>();
+    vi.stubGlobal("ReactNativeWebView", { postMessage: said });
+    beginDrag(start.x, start.y);
+    dragTo(end.x, end.y);
+    reportDragged(start.x, start.y);
+    return said.mock.calls.map(([raw]) => JSON.parse(raw).text).join();
+  };
+
+  it("has the word if it ends behind its last character", () => {
+    expect(select([0, 0.2], [3, 0.2])).toBe("それで");
+    expect(select([0, 0.2], [3, 0.8])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8])).toBe("それで杏子");
+  });
+
+  it("has as much of the word as is beside the point on its reading", () => {
+    expect(select([0, 0.2], [3, 0.8, 15])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8, 15])).toBe("それで杏子");
+  });
+
+  it("has it as well in the white beside that, where the browser names a gap in the reading", () => {
+    expect(select([0, 0.2], [4, 0.8, 15], { on: "white" })).toBe("それで杏子");
+  });
+
+  it("has it as well where the word goes over two lines", () => {
+    expect(select([0, 0.2], [4, 0.8, 8], { before: "それでは" })).toBe("それでは杏");
+    expect(select([0, 0.2], [5, 0.8, 8], { before: "それでは" })).toBe("それでは杏子");
+  });
+
+  it("begins at the character before the word, over both its halves", () => {
+    expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
+    expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
+    expect(select([2, 0.8], [0, 0.2])).toBe("それで");
+  });
+
+  it("has the word if it is made backwards from its last character", () => {
+    expect(select([4, 0.8], [1, 0.2])).toBe("れで杏子");
+    expect(select([4, 0.8], [4, 0.2])).toBe("子");
+    expect(select([4, 0.8], [5, 0.8])).toBe("杏子は");
+  });
 });
