@@ -74,7 +74,7 @@ import { tapInOldForms } from "./lookup-old-forms";
 import { nameBeforeNumeral } from "./before-a-count";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
 import { isOfNumber, NUMERAL } from "./numerals";
-import { hasTitleBehind, isPersonOverWord, mayBePersonWithTitle } from "./names-by-hand";
+import { isPersonHere, personOverWord } from "./names-by-hand";
 import { personInText, type TextNear } from "./person-names";
 import {
   isOtherwiseAPerson,
@@ -1997,6 +1997,7 @@ function chooseAutoLookupVariants(
   nameResults: LookupResult[],
   nameCutsAWord = false,
   behind = "",
+  front = "",
 ): LookupResult[] {
   const taggedWord = asWordLookupResult(wordResult);
   if (nameResults.length === 0) return [taggedWord];
@@ -2019,13 +2020,11 @@ function chooseAutoLookupVariants(
   if (place && nameKana === place)
     return isWordReadSo ? [taggedWord, bestName] : [bestName, taggedWord];
   // As on the page, 正子 まさこ and 大作君 だいさく.
-  const isTitled = () =>
-    hasTitleBehind(behind) &&
-    mayBePersonWithTitle(bestName.matchedText) &&
+  const isPerson =
+    nameKana === personOverWord(bestName.matchedText) ||
     isDominantNameReading(nameReadingDominance(bestName));
-  if (isSame && !place && !isWordReadSo)
-    if (isPersonOverWord(bestName.matchedText, nameKana) || isTitled())
-      return [bestName, taggedWord];
+  if (isSame && !place && !isWordReadSo && isPerson)
+    if (isPersonHere(bestName.matchedText, front, behind)) return [bestName, taggedWord];
   const wordExactSurface = topWordExactSurfaceMatch(taggedWord);
   const wordHasCommon = taggedWord.entries.some((entry) => entry.common);
   const nameConfidence = computeAutoNameConfidence(
@@ -2172,8 +2171,9 @@ export function chooseAutoLookupResults(
   wordResults: LookupResult[],
   nameResults: LookupResult[],
   nameCutsAWord = false,
-  /** What stands behind the name. */
+  /** What stands behind the name, and in front of it. */
   behind = "",
+  front = "",
 ): LookupResult[] {
   const taggedWordResults = wordResults.map(asWordLookupResult);
   const taggedNameResults = nameResults.map(asNameLookupResult);
@@ -2186,6 +2186,7 @@ export function chooseAutoLookupResults(
     taggedNameResults,
     nameCutsAWord,
     behind,
+    front,
   );
   if (variants.length <= 1) {
     return variants[0]?.lookupKind === "name" ? taggedNameResults : taggedWordResults;
@@ -4137,6 +4138,7 @@ async function autoTapOnce(
     person ? [person] : isCutFromNoun ? names.map(asNoPlace) : names,
     cutsAWord,
     text.slice(behind),
+    front,
   );
   const givesWay =
     asScored[0]?.lookupKind === "name" &&

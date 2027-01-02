@@ -68,12 +68,7 @@ import { readingOfHou } from "./hou-or-kata";
 import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
-import {
-  asSeenToday,
-  hasTitleBehind,
-  isPersonOverWord,
-  mayBePersonWithTitle,
-} from "./names-by-hand";
+import { asSeenToday, isPersonHere, mayBePersonWithTitle, personOverWord } from "./names-by-hand";
 import { goesPastNoun } from "./noun-before-particle";
 import { personsReadOn } from "./person-names";
 import { isOtherwiseAPerson, isPersonBefore, placeOverWord, readingsOfPlaces } from "./place-names";
@@ -1352,9 +1347,8 @@ export async function resolveFuriganaBatch(
       !!bestNameMatch &&
       (!bestWordMatch
         ? true
-        : isPersonOverWord(surface, bestNameMatch.kanaForm) ||
-          ((bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
-            (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE));
+        : (bestNameScore ?? Number.NEGATIVE_INFINITY) > bestWordMatch.score &&
+          (nameConfidence ?? 0) >= AUTO_NAME_ONLY_CONFIDENCE);
     const countOfName = useName ? namesAsCounts.get(countLikeName(surface) ?? "") : undefined;
     const nameShown = persons.get(surface) ?? bestNameMatch;
     const chosen = useName ? nameShown : bestWordMatch?.match;
@@ -1395,7 +1389,12 @@ export async function resolveFuriganaBatch(
     } else if (bestWordMatch) {
       const isSettled =
         !!bestNameMatch && isDominantNameReading(nameReadingDominance(bestNameMatch, nameMatches));
-      if (isSettled && mayBePersonWithTitle(surface)) entry.asTitled = bestNameMatch.kanaForm;
+      // It stays the word, which 石油 cuts in 大石油会社. Only its reading is the person's.
+      const person = personOverWord(surface);
+      if (person && nameMatches.some(({ kanaForm }) => kanaForm === person))
+        entry.asPersonHere = person;
+      else if (isSettled && mayBePersonWithTitle(surface))
+        entry.asPersonHere = bestNameMatch.kanaForm;
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
@@ -2060,7 +2059,11 @@ export function applyFuriganaToHtml(
             readingOfThis(surface, textBehind) ??
             placeOverWord(surface, textBehind) ??
             (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
-            (entry.asTitled && hasTitleBehind(textBehind) ? entry.asTitled : null) ??
+            (settings.showNames &&
+            entry.asPersonHere &&
+            isPersonHere(surface, textOfLineBefore(html, at), textBehind)
+              ? entry.asPersonHere
+              : null) ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2444,8 +2447,13 @@ function isCutByAnyWord(
     if (!found || found.isName || found.fullKanjiForm !== word) continue;
     // 三万一 in 憲三万一 is a number, and 三一 in 憲三一行 none.
     if ([...word].every(isOfNumber)) continue;
-    const isLong = word.length > 2 && !word.endsWith("郎");
-    const mayCut = isLong || isOfCount || (from === 1 && BEFORE_NOUN.test(name));
+    const isBehindPrefix = from === 1 && BEFORE_NOUN.test(name);
+    // 球場 is the word in 嬉野球場 and 隊長 in 谷田部隊長, and not 野球場 and 部隊長.
+    const isLong =
+      word.length > 2 &&
+      !word.endsWith("郎") &&
+      !furiganaMap.get(text.slice(name.length, to))?.isCommonWord;
+    const mayCut = isLong || isOfCount || isBehindPrefix;
     if (mayCut && !isCutByWord(word, text.slice(from), furiganaMap)) return true;
   }
   return false;

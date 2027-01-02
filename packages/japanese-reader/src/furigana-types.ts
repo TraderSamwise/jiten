@@ -59,8 +59,8 @@ export interface FuriganaEntry {
   frontKind?: FrontKind;
   /** How people are called whose name is a place too, にしみや for 西宮. */
   asPerson?: string;
-  /** How people are called who have the kanji of this word, だいさく for 大作 before a title. Not on names. */
-  asTitled?: string;
+  /** How people are called who have the kanji of this word, だいさく for 大作, see `isPersonHere`. Not on names. */
+  asPersonHere?: string;
   /** A name that nobody was seen with, which two words side by side often are: 米一 in 米一升. */
   isNameNeverSeen?: boolean;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */

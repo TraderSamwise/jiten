@@ -4,7 +4,6 @@ import type { ReaderSqlDb } from "./backend";
 import { nameReadingDominance, stripOkurigana } from "./furigana";
 import { normalizeDigitsToKanji } from "./numerals";
 import { lookupExactJapanese, lookupExactName } from "./lookup-db";
-import { isUsualReading } from "./names-by-hand";
 import type { NameMatch } from "./furigana";
 
 /**
@@ -137,6 +136,10 @@ async function nameCandidates(
     freq: row.freq ?? null,
   }));
 
+  const timesSeen = (row: (typeof rows)[number]) =>
+    row.reallySeen === undefined ? (row.freq ?? null) : row.reallySeen;
+  const total = rows.reduce((sum, row) => sum + (timesSeen(row) ?? 0), 0);
+
   const settled: FuriganaReadingCandidate[] = [];
   const rest: FuriganaReadingCandidate[] = [];
   rows.forEach((row, index) => {
@@ -149,8 +152,8 @@ async function nameCandidates(
       // Zero is not evidence against a reading — an uncounted one has not been
       // observed, not observed never. So it carries no count at all.
       note:
-        dominance && row.freq != null && !isUsualReading(row.kanji, row.kana)
-          ? `${row.freq} of ${dominance.total} sighting${dominance.total === 1 ? "" : "s"}`
+        total > 0 && timesSeen(row) != null
+          ? `${timesSeen(row)} of ${total} sighting${total === 1 ? "" : "s"}`
           : undefined,
     };
     // A name reading leads only where the spelling has SETTLED on it — 杏子

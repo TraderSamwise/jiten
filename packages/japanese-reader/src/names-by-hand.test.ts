@@ -8,12 +8,7 @@ import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } fr
 import { furiganaReadingCandidates } from "./furigana-pins";
 import { defaultReaderFuriganaSettings } from "./furigana-types";
 import { autoLookupWithOffset } from "./lookup";
-import {
-  asSeenToday,
-  hasTitleBehind,
-  isPersonOverWord,
-  mayBePersonWithTitle,
-} from "./names-by-hand";
+import { asSeenToday, isPersonHere } from "./names-by-hand";
 
 const wrap = (db: Database.Database): ReaderSqlDb => ({
   getAllAsync: async <T>(sql: string, params: unknown[] = []) =>
@@ -25,38 +20,51 @@ const wrap = (db: Database.Database): ReaderSqlDb => ({
 describe("the rules", () => {
   it("counts only the usual reading of a name as seen", () => {
     const row = { kanjiForm: "陽斗", nameType: "unclass", freq: null };
-    expect(asSeenToday({ ...row, kana: "はると" })).toEqual({ nameType: "given", freq: 20 });
+    expect(asSeenToday({ ...row, kana: "はると" })).toEqual({
+      nameType: "given",
+      freq: 20,
+      reallySeen: null,
+    });
     expect(asSeenToday({ ...row, kana: "ひと" })).toEqual({ nameType: "unclass", freq: null });
     expect(asSeenToday({ ...row, kanjiForm: null, kana: "はると" }).freq).toBeNull();
   });
 
-  it("takes a person for a word only as people are called", () => {
-    expect(isPersonOverWord("正子", "まさこ")).toBe(true);
-    expect(isPersonOverWord("正子", "しょうこ")).toBe(false);
-    expect(isPersonOverWord("麻衣", "まい")).toBe(false);
-  });
-
   it.each([
-    ["大作", "君は", true],
-    ["高峰", "さん", true],
-    ["博士", "さま", false],
-    ["次男", "さん", false],
-    ["瞳子", "さん", true],
-    ["神", "さま", false],
-    ["大作", "の映画", false],
-    ["新人", "選手", false],
-  ])("%s before %s: %s", (word, behind, is) => {
-    expect(mayBePersonWithTitle(word) && hasTitleBehind(behind)).toBe(is);
+    ["大作", "", "君が来た", true],
+    ["高峰", "", "さん", true],
+    ["瞳子", "", "さん", true],
+    ["大作", "", "の映画", false],
+    ["博士", "", "さま", false],
+    ["次男", "", "さん", false],
+    ["神", "", "さま", false],
+    ["新人", "", "選手", false],
+    // No title, but the word goes on.
+    ["文明", "", "様式", false],
+    ["真実", "", "様々だ", false],
+    ["希望", "", "さまざまな人", false],
+    ["西方", "", "君主", false],
+    ["相場", "", "氏名", false],
+    ["正子", "娘の", "が来た", true],
+    ["麻衣", "", "を着る", false],
+    ["光子", "単一", "の質量", false],
+    ["光子", "", "さん", true],
+    ["本田", "", "の家", true],
+    ["本田", "苗を", "に植える", false],
+    ["大輔", "弟の", "は", true],
+    ["大輔", "兵部", "は", false],
+  ])("%s behind '%s' and before %s: %s", (word, before, behind, is) => {
+    expect(isPersonHere(word, before, behind)).toBe(is);
   });
 });
 
+const dict = hasBothDbs ? new Database(DICT_DB_PATH, { readonly: true }) : null;
+const ext = hasBothDbs ? new Database(EXT_DB_PATH, { readonly: true }) : null;
+afterAll(() => {
+  dict?.close();
+  ext?.close();
+});
+
 describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
-  const dict = new Database(DICT_DB_PATH, { readonly: true });
-  const ext = new Database(EXT_DB_PATH, { readonly: true });
-  afterAll(() => {
-    dict.close();
-    ext.close();
-  });
   const every = { all: true, chars: new Set<string>() };
   const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
 
@@ -65,8 +73,8 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     const html = `<p>${text}</p>`;
     const words = await resolveFuriganaBatch(
       extractSurfacesFromHtml(html, every),
-      wrap(dict),
-      wrap(ext),
+      wrap(dict!),
+      wrap(ext!),
       { includeNames: showNames, includeCounters: false },
     );
     const settings = {
@@ -104,6 +112,13 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["小伝馬船が来た。", "[小伝馬 こでんま]"],
     ["九時大町着の汽車だ。", "[大町 おおまち]"],
     ["豊島区役所まで行く。", "[豊島区 としまく]"],
+    ["嬉野球場で見た。", "[嬉野 うれしの][球場 きゅうじょう]"],
+    ["谷田部隊長が来た。", "[谷田部 やたべ]"],
+    ["京本支店に行く。", "[京本 "],
+    ["大石油会社だ。", "[石油会社 せきゆがいしゃ]"],
+    ["山下りをする。", "[下 くだ]り"],
+    ["単一光子の質量だ。", "[光子 こうし]"],
+    ["三輪トラックに乗る。", "[三輪 さんりん]"],
     ["七平家の人だ。", "[七平 しちへい]"],
     ["憲三万一の事だ。", "[憲三 けんぞう]"],
   ])("%s keeps %s", async (text, ruby) => {
@@ -126,18 +141,25 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     const [first] = await autoLookupWithOffset(
       marked.replace("|", ""),
       marked.indexOf("|"),
-      wrap(dict),
-      wrap(ext),
+      wrap(dict!),
+      wrap(ext!),
     );
     const isName = first.lookupKind === "name";
     const read = isName ? first.nameMatches?.[0]?.kana : first.entries[0]?.kana[0]?.text;
     expect([first.matchedText, read]).toEqual([matched, kana]);
   });
 
-  it("does not say that people were seen with a reading that is set by hand", async () => {
-    const readings = await furiganaReadingCandidates("陽斗", wrap(dict), wrap(ext));
-    const usual = readings.find(({ reading }) => reading === "はると");
-    expect(usual).toBeDefined();
-    expect(usual?.note).toBeUndefined();
+  it("says how often people were really seen with a reading that is set by hand", async () => {
+    const notes = async (name: string) =>
+      (await furiganaReadingCandidates(name, wrap(dict!), wrap(ext!)))
+        .filter(({ source }) => source === "name")
+        .map(({ reading, note }) => `${reading} ${note}`);
+    expect(await notes("陽斗")).toContain("はると undefined");
+    expect(await notes("陽葵")).toEqual(
+      expect.arrayContaining(["ひまり 1 of 2 sightings", "はるき 1 of 2 sightings"]),
+    );
+    expect(await notes("陽大")).toEqual(
+      expect.arrayContaining(["ひなた undefined", "あきひろ 3 of 3 sightings"]),
+    );
   });
 });
