@@ -223,8 +223,11 @@ export function isOnVisiblePage(rect: DOMRect): boolean {
   return centre >= pageRect.left && centre <= pageRect.right;
 }
 
-/** The letter a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
-function letterBefore(node: Node, offset: number): Range | null {
+const LETTER = /[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u;
+const ANY_CHARACTER = /[^\p{M}ﾞﾟ][\p{M}ﾞﾟ]*$/u;
+
+/** The character a caret is behind, which may end another node. With its marks, as in か゚ and ﾊﾟ. */
+function characterBefore(node: Node, offset: number, kind: RegExp): Range | null {
   const walker = textWalker(state.pageEl!);
   walker.currentNode = node;
   let end = offset;
@@ -235,7 +238,7 @@ function letterBefore(node: Node, offset: number): Range | null {
   // Only the end of it, since a text node can be a whole book.
   const from = Math.max(0, end - 16);
   const text = walker.currentNode.textContent!.slice(from, end);
-  const start = text.search(/[\p{L}\p{N}][\p{M}ﾞﾟ]*$/u);
+  const start = text.search(kind);
   if (!isJapanese(text, start)) return null;
   const range = document.createRange();
   range.setStart(walker.currentNode, from + start);
@@ -255,10 +258,15 @@ export function resolveCharacterAt(x: number, y: number): { node: Node; offset: 
   if (node?.nodeType !== Node.TEXT_NODE || isInside(node, NOT_TEXT)) return behind;
   // A long reading hangs over the characters beside its word.
   if (document.elementFromPoint(x, y)?.closest("rt")) return behind;
-  const letter = letterBefore(node, caret!.startOffset);
+  const letter = characterBefore(node, caret!.startOffset, LETTER);
   if (!letter || !isOnVisiblePage(letter.getBoundingClientRect())) return behind;
   if (distanceTo(letter, x, y) >= distanceTo(characterRange(behind), x, y)) return behind;
   return { node: letter.startContainer, offset: letter.startOffset };
+}
+
+/** Whether a point is on a character of Japanese, be it a 。, that the gap it is nearest to is behind. */
+export function isOnJapaneseBefore(gap: { node: Node; offset: number }, x: number, y: number) {
+  return distanceTo(characterBefore(gap.node, gap.offset, ANY_CHARACTER), x, y) < Infinity;
 }
 
 function characterRange(at: { node: Node; offset: number } | null): Range | null {

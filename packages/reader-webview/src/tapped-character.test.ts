@@ -10,7 +10,13 @@ import {
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
 import { beginDrag, dragTo, reportDragged } from "./drag";
-import { getSelectedText, placeOfChar, resolveCaretAt, resolveCharacterAt } from "./text";
+import {
+  getSelectedText,
+  isOnJapaneseBefore,
+  placeOfChar,
+  resolveCaretAt,
+  resolveCharacterAt,
+} from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -294,9 +300,13 @@ describe("a selection beside a word with a reading", () => {
     const reading = state.pageEl!.querySelector("rt")!;
     if (to[2] && on === "reading") document.elementFromPoint = () => reading;
     const inReading = document.createRange();
+    // What a browser names for the blank below a line.
+    const behindFirst = document.createRange();
+    behindFirst.selectNodeContents(document.createTreeWalker(state.pageEl!, 4).nextNode()!);
+    behindFirst.collapse();
     inReading.setStart(reading, 1);
     document.caretRangeFromPoint = (x, y) =>
-      on === "white" && x === end.x ? inReading : caretFromPoint(x, y);
+      on === "white" && x === end.x ? inReading : (caretFromPoint(x, y) ?? behindFirst);
     const said = vi.fn<(message: string) => void>();
     vi.stubGlobal("ReactNativeWebView", { postMessage: said });
     beginDrag(start.x, start.y);
@@ -329,6 +339,19 @@ describe("a selection beside a word with a reading", () => {
     expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
     expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
     expect(select([2, 0.8], [0, 0.2])).toBe("それで");
+  });
+
+  it("begins over both halves of a 。 that ends a text, and not in the blank below it", () => {
+    expect(select([0, 0.2], [4, 0.8], { before: "た。" })).toBe("た。杏子は");
+    expect(select([1, 0.8], [3, 0.8], { before: "た。" })).toBe("杏子");
+    expect(select([1, 0.8], [0, 0.2], { before: "た。" })).toBe("た。");
+    expect(select([1, 1.8], [0, 0.2], { before: "た。</p><p>" })).toBe("");
+  });
+
+  it.each(["か\u309a", "ﾊﾟ", "葛\u{e0100}"])("begins on a character with a mark: %s", (marked) => {
+    const { x, y } = show(`<p>${marked}${RUBY}</p>`)(0, 0.8);
+    const node = document.querySelector("p")!.firstChild!;
+    expect(isOnJapaneseBefore({ node, offset: marked.length }, x, y)).toBe(true);
   });
 
   it("has the word if it is made backwards from its last character", () => {

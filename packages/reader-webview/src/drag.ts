@@ -6,7 +6,7 @@ import {
   nodeOffsetToAbsolute,
   placeOfChar,
   resolveCaretAt,
-  resolveCharacterAt,
+  isOnJapaneseBefore,
   resolveSelectionEndAt,
 } from "./text";
 import { isJapanese } from "./japanese";
@@ -21,9 +21,9 @@ const isOnJapanese = (at: { node: Node; offset: number } | null) =>
 /** A selection begins in the gap beside the character at a point, if that is one of Japanese. */
 export function beginDrag(x: number, y: number): void {
   const caret = resolveCaretAt(x, y);
-  // Behind the last character of a text, as before a word with a reading, is none in the same node.
-  const begins = isOnJapanese(caret) || isOnJapanese(resolveCharacterAt(x, y));
   const gap = resolveSelectionEndAt(x, y);
+  // Behind the last character of a text, as before a word with a reading, is none in the same node.
+  const begins = isOnJapanese(caret) || (gap !== null && isOnJapaneseBefore(gap, x, y));
   state.dragStart =
     caret && gap && begins ? { onward: globalOf(caret), backward: globalOf(gap) } : null;
   state.dragEnd = null;
