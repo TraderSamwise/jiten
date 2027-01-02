@@ -3537,21 +3537,21 @@ So **the words are named, each with the endings of its verb** (`noun-before-verb
 - **What follows is read to the end of the kana**, or to a word such as から and だろう, `PLAIN`. Whether a verb can begin there is not enough: 重い in 体重|いったん, 食おう in 朝食|おうちで, 出た in 外出|たのしかった and 書いた
   in 本書|いただく all are forms of common verbs. The first version asked only that and had each of them cut.
 - **って mostly quotes the noun**, 先行って|いつ, 手洗って|大事, 外食って|やっぱり and お金持って|感じ. It is the verb's only before a word that goes on with a て, each named to its end (`BEHIND_TTE`): 先|行って待つ, 先|行ってください, お金|持ってる,
-  but not 先行って|来週. At the end of a sentence it is the verb's too, 手|洗って。, and before a comma with nouns that are written otherwise alone, 手|洗って、 but 先行って、. In the texts って、 follows a noun far oftener than a verb.
+  but not 先行って|来週. At the end of a sentence it is the verb's too, 手|洗って。, and before a comma or ない with nouns that are written otherwise alone, 手|洗って、 but 先行って、. In the texts って、 follows a noun far oftener than a verb.
 - **値引 is not named**, as 値引く is a verb itself and ねび is right in 値引いて.
 - **年生まれ** is 年 and 生まれ, 三年|生まれ and 何年|生まれ, and **元来た** is 元|来た before a kanji only, 元|来た道, as 元来|たいへん and 元来|ただの石 have the word.
 - **Page, tap and drag ask the same function**, which sees only the word and the text behind it. So names, old kanji (晝食べた) and a number in front make no difference. Where markup splits the verb, 朝食<b>べた</b>, the noun gives way too, but 食 is しょく there, as it is without 朝. A drag over 頭 in 頭痛い answers 頭, and one over
   頭痛 still 頭痛. It asks the dictionary nothing: a tap makes 126.3 queries and a drag 112.6 as before, and the times do not differ.
 
-In the texts 42 places change on the page, 35 of them in Tatoeba, and 101 of the 8,100 taps on these words and right behind them. Each was read and each is better. 534 phrases with the nouns themselves, 朝食おいしい, 体重いっきに増えた and 頭痛くらい, answer on
-the page, by tap and by drag as they did before, and 335 with the verb are two words in each of the three. Both lists are in `noun-before-verb.test.ts`. Texts were asked too, as a list shows only what somebody thought of: the
-kana behind other nouns, 29,549 endings, were set behind 18 of the words, and the kana behind words in katakana and quotations, 5,555, behind 14 of them and って behind five. That found 外出|なさいます, 本書|いただけます, 外食|ってからかう and
-夜空|くたびれて.
+In the texts 42 places change on the page, 35 of them in Tatoeba, and 100 of the 8,100 taps on these words and right behind them. Each was read and each is better. 1,083 phrases with the nouns themselves, 朝食おいしい, 体重いっきに増えた and 頭痛くらい, answer on
+the page, by tap and by drag as they did before, and 353 with the verb are two words in each of the three, but for a drag over 溫 in 體溫めて, which finds nothing, as before. Both lists are in `noun-before-verb.test.ts`. Texts were asked too, as a list shows only what somebody thought of: the
+kana behind other nouns, 154,292 endings, were set behind 22 of the words, and the kana behind words in katakana and quotations, 5,555, behind 14 of them and って behind five. That found 外出|なさいます, 本書|いただけます, 外食|ってからかう,
+夜空|くたびれて and 中立|とうとう.
 
-**Accepted:** some phrases can be either, and have the verb now. 手洗って、 and 先行って。 can name the noun, 朝食ってない can ask for the breakfast, 手洗っていいですか can ask whether it is good, 頭痛そう and 体重すぎる are taken for 痛そう and 重すぎる, 前進め is the
-command, 先行ってます is 行っています, and 三年生まれに見る is 三年|生まれ.
+**Accepted:** some phrases can be either, and have the verb now. 手洗って、, 爪切ってない？ and 先行って。 can name the noun, 朝食ってない can ask for the breakfast and 先行って来た？ for the letter, 手洗っていいですか can ask whether it is good, 頭痛そう and 体重すぎる are
+taken for 痛そう and 重すぎる, 前進め is the command, 先行ってます is 行っています, and 三年生まれに見る is 三年|生まれ.
 
-**Still so:** 外出ない and 外見ない have the noun, as the noun with ない is said too, and so have 外出すぎる, 外出なさい and 外出そう. 先行って、待ってて has 先行. 上着て, 水着て, 下見て, 国立って, 次回して and 右折れて are joined, as is any word that is not named.
+**Still so:** 外出ない and 外見ない have the noun, as the noun with ない is said too, and so have 外出すぎる, 外出なさい and 外出そう. 先行って、待ってて and 先行ってない have 先行, as behind nouns written so alone 、 and ない mostly follow the noun. 上着て, 水着て, 下見て, 国立って, 次回して and 右折れて are joined, as is any word that is not named.
 
 ### A particle does not begin a word that the next character knows better
 
