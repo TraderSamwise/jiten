@@ -882,6 +882,10 @@ export function nameReadingDominance(
   return { share: (best.freq ?? 0) / total, total };
 }
 
+/** Whether people were seen with one of `matches` as a given name, more than once or twice. */
+const isGivenNameSeen = (matches: NameMatch[]) =>
+  matches.some(({ freq, nameType }) => (freq ?? 0) > 2 && /given|fem|masc/.test(nameType ?? ""));
+
 /** How people are called who have the kanji of the word `surface`, 大作 だいさく, if that is clear. For `isPersonHere`. */
 function personWithWord(
   surface: string,
@@ -1416,6 +1420,7 @@ export async function resolveFuriganaBatch(
     } else if (bestWordMatch) {
       // It stays the word, which 石油 cuts in 大石油会社. Only its reading is the person's.
       entry.asPersonHere = personWithWord(surface, nameMatches, !!isCommonWord);
+      if (isGivenNameSeen(nameMatches)) entry.isGivenNameToo = true;
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
     if (isCommonWord) entry.isCommonWord = true;
@@ -2466,6 +2471,7 @@ function isCutByAnyWord(
   // 邦雄 is somebody in 今本邦雄, and 本邦 no word there.
   const isGivenName = (length: number) => {
     const given = furiganaMap.get(behind.slice(0, length));
+    if (given?.isGivenNameToo) return true;
     return !!given?.isName && !!given.isGivenName && !given.isNameNeverSeen;
   };
   if (isGivenName(3) || isGivenName(2)) return false;
@@ -2477,6 +2483,8 @@ function isCutByAnyWord(
     const word = kanji.slice(from, to);
     const found = furiganaMap.get(word);
     if (!found || found.isName || found.fullKanjiForm !== word) continue;
+    // 北大 and 関大 are universities, and not in 大北大樹 and 一関大町.
+    if (word.length === 2 && word.endsWith("大")) continue;
     // 三万一 in 憲三万一 is a number, and 三一 in 憲三一行 none.
     if ([...word].every(isOfNumber)) continue;
     const isBehindPrefix = from === 1 && BEFORE_NOUN.test(name);

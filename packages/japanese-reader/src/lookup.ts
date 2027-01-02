@@ -1992,6 +1992,29 @@ function scoreTapCandidate(
   return score;
 }
 
+/**
+ * `answer` with its word first, if that is how the whole name in front of it is read: 一葉 いちよう of 樋口一葉, where a
+ * person alone would rather be かずは.
+ */
+async function wordInFullName(
+  text: string,
+  answer: LookupResult | undefined,
+  extDb: ReaderSqlDb,
+): Promise<LookupResult | null> {
+  const word = answer?.alternateResults?.find(({ lookupKind }) => lookupKind === "word");
+  const at = answer?.matchStart;
+  if (!answer || !word || answer.lookupKind !== "name" || at === undefined) return null;
+  const kana = word.entries[0]?.kana[0]?.text ?? "";
+  for (let from = at - 1; from >= Math.max(0, at - 3) && isKanjiAt(text, from); from--) {
+    const [whole] = await lookupExactName(extDb, text.slice(from, at) + word.matchedText);
+    if (whole?.kana.endsWith(kana)) {
+      const others = (answer.alternateResults ?? []).filter((other) => other !== word);
+      return { ...word, alternateResults: [word, ...others] };
+    }
+  }
+  return null;
+}
+
 /** Whether the page reads `word` as the person `name`, who is called otherwise: 正子 まさこ and 大作君 だいさく. */
 function isPersonOfPage(
   word: LookupResult,
@@ -4165,7 +4188,12 @@ async function autoTapOnce(
       text.slice((topName.matchStart ?? 0) + topName.matchedText.length),
     ) ||
       (await isNameAcrossWords(text, topName, dictDb)));
-  const chosen = givesWay ? wordResults.map(asWordLookupResult) : asScored;
+  const inFullName = !givesWay && extDb ? await wordInFullName(text, asScored[0], extDb) : null;
+  const chosen = givesWay
+    ? wordResults.map(asWordLookupResult)
+    : inFullName
+      ? [inFullName]
+      : asScored;
   // The name that gives way stays second on the card.
   const second = givesWay ? [asNameLookupResult(topName)] : [];
   if (closedStarts.length === 0) {
@@ -4188,8 +4216,11 @@ async function autoTapOnce(
     const around = [text.slice(0, front), text.slice(behind)] as const;
     if (isPersonHere(word.matchedText, ...around, !!word.entries[0]?.common)) {
       const [name] = await nameLookup(word.matchedText, extDb);
-      if (name?.matchedText === word.matchedText && isPersonOfPage(word, name, ...around))
-        return [asNameLookupResult({ ...name, matchStart: front }), word];
+      if (name?.matchedText === word.matchedText && isPersonOfPage(word, name, ...around)) {
+        const person = asNameLookupResult({ ...name, matchStart: front });
+        const both = { ...person, alternateResults: [person, asWordLookupResult(word)] };
+        return [(await wordInFullName(text, both, extDb)) ?? both];
+      }
     }
   }
   // After the choice, or a name もなか would win over the も that is left of the word 最中.

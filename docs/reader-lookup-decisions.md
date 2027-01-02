@@ -4358,8 +4358,8 @@ published lists of 2024 and 2025 print with a reading, 101 were read so, and 120
 
 **A person over a word** (`PERSON_OVER_WORD`). 23 words are persons at every place in the texts, or the word is read so too, 大石 and 山下, but for 牧野 below. Five of them are in no text and rest on the counts: 郁子 むべ, 清美 せいび, 俊彦 しゅんげん, 勇夫 ゆうふ and 竜馬 りゅうめ.
 Five are the word at some places, 兵部大輔 and 陸軍大輔 たいふ, 本田に植える ほんでん, 神田で稲を刈る しんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
-So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 478.
-Of the 157 common ones only 70 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, 照明さん lights the stage and 英雄様 is a hero. 神木様 and 二神様 are holy, though 二神さん is somebody, and 小熊ちゃん is a bear cub. Of the 321 uncommon ones all but 15, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
+So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are some 480.
+Of some 160 common ones only 70 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, 照明さん lights the stage and 英雄様 is a hero. 一葉さん is mostly the writer, いちよう. 神木様 and 二神様 are holy, though 二神さん is somebody, and 小熊ちゃん is a bear cub. Of some 320 uncommon ones all but 16, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
 文明様式 and 西方君主, which only begin like a title. 兵部大輔殿 is たいふ with a title too. **It stays the word and changes only its reading**, so that 石油会社 still cuts 大石 and 下り 山下. A tap asks it for the word it has found, or 田 of 本田家 would say ほんでん, as 田家 is a name.
 
 **A name that ends inside a word.** `isCutByWord` asks for a common word. Any word in kanji cuts a name now that fewer than 20 people were seen with, if it
@@ -4368,10 +4368,10 @@ Of the 157 common ones only 70 are so called, 高山 and 大作 (`CALLED_LIKE_CO
 - or stands behind 大, 小, 新, 本, 今, 又, 御, a numeral and the like: 大|遠忌, 二|町歩 and 今|金欠,
 - or is a count behind a name that nobody was seen with: 米|一升, 縦|一列.
 
-It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise. Nor does a word cut a surname before a given name that people have, 今本|邦雄 by 本邦.
+It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise. Nor does a word cut a surname before a given name that people have, 今本|邦雄 by 本邦 and 大北|大輔 by 北大, though 大輔 is a word: of 63,700 made-up full names with such a surname none is cut.
 
 With names off no page changes: 480,532 parts of the texts up to 8 characters have the same entry, and 67,817 lines the same page, with counters on and off. With names on two of these parts are read otherwise, 蓮太郎 and 竜之助, as the persons are found on the page. `sweep:furigana`, `sweep:render` and
-`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names. An automatic tap does not ask the setting, as before, so it says だいさく for 大作君 with names off too. In word mode none changes. Every word of the rule was tapped on each kanji before six words, 6,024 taps: 75 say otherwise than the page, as on master, and the same ones.
+`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names. An automatic tap does not ask the setting, as before, so it says だいさく for 大作君 with names off too. Where a whole name is listed it goes by that, 一徳 いっとく in 岸部一徳: in real full names, 3,590 taps, 499 are right now that were not, and none is wrong that was right. In word mode none changes. Every word of the rule was tapped on each kanji before six words, 6,024 taps: 75 say otherwise than the page, as on master, and the same ones.
 
 **Accepted:**
 
@@ -4386,6 +4386,7 @@ With names off no page changes: 480,532 parts of the texts up to 8 characters ha
 | 正子 and 愛子 as words     | まさこ, あいこ               | しょうし, midnight, and いとしご. In no text                                        |
 | 和子さま, 修造, 竜馬       | かずこ, しゅうぞう, りょうま | わこ, a young lord, しゅぞう, repair, and りゅうめ in shogi. In no text             |
 | 土方さん, 千家様, 町村さん | ひじかた, せんげ, まちむら   | どかた, a labourer, せんけ, a school of tea, and ちょうそん. Mostly they are people |
+| 三角ちゃんと書けた         | みすみ                       | さんかく, with the adverb ちゃんと. 真理ちゃんと遊ぶ is much more frequent          |
 | 真理先生, a novel          | まり                         | しんり                                                                              |
 
 **For the dictionary, not done here:**

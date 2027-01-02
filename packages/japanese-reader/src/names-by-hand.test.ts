@@ -34,6 +34,7 @@ describe("the rules", () => {
     ["大作", "", "君が来た", COMMON, true],
     ["高峰", "", "さん", COMMON, true],
     ["瞳子", "", "さん", false, true],
+    ["真理", "", "ちゃんと遊ぶ", COMMON, true],
     ["光子", "", "さん", false, true],
     ["正子", "娘の", "が来た", false, true],
     ["本田", "", "の家", false, true],
@@ -63,6 +64,9 @@ describe("the rules", () => {
     ["水上", "", "くんせい", COMMON, false],
     ["藤本", "", "植物", false, false],
     ["平生", "", "君は", false, false],
+    ["十時", "午前", "先生は", false, false],
+    ["一葉", "", "さんの日記", false, false],
+    ["宮内", "", "殿", false, false],
     // The word goes on.
     ["寛文", "", "様式", false, false],
     ["善行", "", "様々だ", false, false],
@@ -150,6 +154,10 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["八巻さんは明日来る。", "[八巻 やまき]"],
     ["百代さんは笑った。", "[百代 ももよ]"],
     ["一宮さんは笑った。", "[一宮 いちみや]"],
+    ["大北大輔が来た。", "[大北 おおきた]"],
+    ["今永和子さんに聞いた。", "[今永 いまなが][和子 かずこ]"],
+    ["一岡三郎が投げた。", "[一岡 いちおか][三郎 さぶろう]"],
+    ["一関大町に住む。", "[一関 いちのせき]"],
     ["今本邦雄が来た。", "[今本 いまもと][邦雄 くにお]"],
     ["愛舞台は広い。", "[舞台 ぶたい]"],
     ["陽大臣が来た。", "[大臣 だいじん]"],
@@ -171,6 +179,19 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
       "娘の[正子 まさこ]と[大作 だいさく]君。",
     );
     expect(await page("苗を本田に植える。", true, none)).toBe("苗を本田に植える。");
+  });
+
+  it("has the word as the other answer, whichever kanji is tapped", async () => {
+    const answers = (at: number) =>
+      autoLookupWithOffset("本田家の人。", at, wrap(dict!), wrap(ext!));
+    for (const at of [0, 1]) {
+      const found = await answers(at);
+      expect(found).toHaveLength(1);
+      expect(found[0].alternateResults?.map(({ lookupKind }) => lookupKind)).toEqual([
+        "name",
+        "word",
+      ]);
+    }
   });
 
   it("looks in front of a drag as well", async () => {
@@ -199,6 +220,8 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["清|一と行く。", "清一", "せいいち"],
     ["八|巻さんは明日来る。", "八巻", "やまき"],
     ["一|宮さんは笑った。", "一宮", "いちみや"],
+    ["大北|大輔が来た。", "大輔", "だいすけ"],
+    ["俳優の岸部一|徳さん。", "一徳", "いっとく"],
     ["一|生君を守る。", "一生", "いっしょう"],
   ])("a tap in %s: %s %s", async (marked, matched, kana) => {
     const [first] = await autoLookupWithOffset(

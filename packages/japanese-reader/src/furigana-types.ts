@@ -61,6 +61,8 @@ export interface FuriganaEntry {
   asPerson?: string;
   /** How people are called who have the kanji of this word, だいさく for 大作, see `isPersonHere`. Not on names. */
   asPersonHere?: string;
+  /** A word that people have as a given name as well, 大輔 and 三郎. */
+  isGivenNameToo?: boolean;
   /** A name that nobody was seen with, which two words side by side often are: 米一 in 米一升. */
   isNameNeverSeen?: boolean;
   /** A common word that is more than a counter or suffix: no count ends inside it, 番組 in 3番組. */
