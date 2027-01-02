@@ -1207,7 +1207,8 @@ A second reader took 200 of the changed places blind, each with both readings in
 had not met, 道の端に退いた, 生まれた年に三人 and 湿った風に, and the rules were narrowed until those had the reading of before again. What is still wrong of them: 雪 and a verb far behind it, a word that is not in a
 list, as 御帳 and food in katakana, and 教えられる側から見る, where a tap answers そばから as it did.
 
-**Left, and worse than before:** 気をつけて。辛いよ and 甲州葉の辛い煙草 as つら, 先手に加わるのをお止めなされた as や and 王の側に在った as がわ.
+**Left, and worse than before:** 気をつけて。辛いよ, 甲州葉の辛い煙草 and 辛いやつを一つ as つら; 煙が床から出る and 水が床から出なかった as とこ, which is right of who gets up; 一歩先を行った研究 as おこな; 劉表の側に,
+where 表 is the end of a name, as がわ; 先手に加わるのをお止めなされた as や; and 十分とかかわりを持つ as じゅっぷん.
 
 **Left:** 後 behind a noun, 手術後 and 彼は後に, 金をくれ, 額 at the head of a sentence, もう若くはない, which a tap takes for もしくは as before, and a verb whose object is further in front than 12 characters.
 
@@ -1226,7 +1227,7 @@ what stands around the count, for the page and for a tap.
 - **四 and 七 before 十分 are よん and なな**, 四十分 よんじゅっぷん, and し and しち only before another digit, 四五分.
 - **日 by itself behind a number is にち** and 日間 にちかん, where 四十日 had ひ.
 
-Together with the section above the page is read wrong in about 1.5 of 1,000 words with kanji of Tatoeba, where it was 3.3: 24,000 sentences at random, 81,930 such words, 483 that differ from the index, where it was 615,
+Together with the section above the page is read wrong in about 1.5 of 1,000 words with kanji of Tatoeba, where it was 3.3: 24,000 sentences at random, 81,930 such words, 482 that differ from the index, where it was 615,
 and about 120 real faults among them, each read. What is left most often is a word that takes the kana in front of it along, この間|違い あいだちがい, て形|を けい, と金|が きん and その気|の毒 けのどく, and then 止める, 種, 町中 and 綿.
 
 **Accepted, by name:** 一月も二月も has に over 二月, 三十日 is みそか nowhere, and 一日 alone stays いちにち, also where a diary means the first. 五分だ alone, 五分の, and 五分で without 終わる, 済む, 食べる, 作る, 着く or the like stay ごぶ.
