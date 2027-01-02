@@ -11,7 +11,6 @@ import type * as SQLite from "expo-sqlite";
 import { AppState, Platform } from "react-native";
 import {
   isDictReady,
-  wasDictOutdated,
   isAudioReady,
   hasInstalledAudioDb,
   isDictFull,
@@ -54,7 +53,7 @@ import {
   type PartManifest,
 } from "./dict-download";
 import { DICT_BASE_VERSION, DICT_VERSION } from "./dict-version";
-import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
+import { runClientDictMigrations } from "./dict-client-migrations";
 import { classifyOpenError, isStorageFullError } from "./db-errors";
 import { hasLittleRoom } from "./little-room";
 import { loadFrames, type Course } from "./course";
@@ -132,7 +131,7 @@ interface DatabaseContextType {
   };
   isReady: boolean;
   isDownloaded: boolean;
-  /** Nothing is open, since the dictionary that was here is too old for this version of the app. */
+  /** The installed dictionary is older than this version of the app wants, and is used all the same. */
   isDictOutdated: boolean;
   downloadStatus: DownloadStatus;
   backgroundStatus: BackgroundDownloadItem[];
@@ -247,7 +246,6 @@ async function openReadable(filename: string): Promise<SQLite.SQLiteDatabase> {
  */
 async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
   if (Platform.OS !== "web") {
-    let fullError: unknown;
     if (await isDictFull()) {
       try {
         const full = await openReadable("dictionary-full.db");
@@ -260,17 +258,11 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
         console.warn("[DB] Full DB open failed, falling back to mini:", err);
         reportInit(err);
         didFullFail = true;
-        fullError = err;
       }
     }
     const mini = await openReadable("dictionary.db").catch(async (err) => {
       throw await doesNotOpen(err);
     });
-    // The version on record is that of a full one that is there, so it does not tell of this one's.
-    if (((await readFileVersion(mini)) ?? DICT_BASE_VERSION) < DICT_BASE_VERSION) {
-      discard(mini);
-      throw await doesNotOpen(fullError);
-    }
     // What changed while a full one was in use, which has been lost since, passed it by.
     await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
     return mini;
@@ -444,7 +436,6 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
   const firstOffers = useRef(0);
   /** The first download was begun here, and there is no dictionary yet. */
   const isFirstAskedFor = useRef(false);
-  /** The installed dictionary was too old for this version of the app. */
   const [isDictOutdated, setIsDictOutdated] = useState(false);
   /** Beside the stored note, which a phone without any room may refuse. */
   const toldOfNoRoom = useRef(false);
@@ -649,6 +640,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           // It is the published one, so there is no other update to offer.
           if (await checkForUpdate(m)) {
             await setLocalVersion(m.version);
+            setIsDictOutdated(false);
             if (dictDbRef.current) setDownloadStatus({ state: "ready" });
           }
 
@@ -985,17 +977,15 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
     try {
       const { installed, action } = await neededAtStart();
 
-      // Only here must the user wait for the network: there is nothing this version can open.
+      // Only here must the user wait for the network: there is nothing to open.
       if (action.type === "full-download") {
-        // The note may be missing on a full device, and the version is there at the first start only.
-        if (installed != null || (await wasDictOutdated())) setIsDictOutdated(true);
         await offerFirstDownload();
         return;
       }
 
       // There is one by now, also if another window downloaded it.
       isFirstAskedFor.current = false;
-      setIsDictOutdated(false);
+      setIsDictOutdated(installed !== null && installed < DICT_BASE_VERSION);
       const published = askForManifest();
       if (!dictDbRef.current && !isDictOpening()) {
         const claim = (opening = claimDictOpen());

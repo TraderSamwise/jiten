@@ -8,9 +8,18 @@ import { sizeOfUpdate } from "@/db/dict-download";
 import { useDatabase } from "@/db/provider";
 import { dismissedDictUpdateAtom } from "@/stores/settings";
 
+const OUTDATED =
+  "This version of Jiten needs a newer dictionary than the one on this device. Until you have it, some words and details can be missing. Your lists, books and progress are not affected.";
+
+interface DictUpdateOfferProps {
+  /** Not if the app needs the update. */
+  isDismissible?: boolean;
+}
+
 /** Beside the app, which goes on with the installed dictionary until the new one is there. */
-export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boolean }) {
-  const { downloadStatus: status, backgroundStatus, startDownload } = useDatabase();
+export function DictUpdateOffer(props: DictUpdateOfferProps) {
+  const { downloadStatus: status, backgroundStatus, isDictOutdated, startDownload } = useDatabase();
+  const isDismissible = props.isDismissible && !isDictOutdated;
   const [dismissed, setDismissed] = useAtom(dismissedDictUpdateAtom);
 
   const update = "update" in status ? status.update : undefined;
@@ -46,6 +55,14 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
     );
   }
 
+  if (!update && isDictOutdated)
+    return (
+      <Card className="mb-4">
+        <Text className="text-sm text-foreground">
+          {`${OUTDATED} You can download it once there is a connection.`}
+        </Text>
+      </Card>
+    );
   if (!update || (isDismissible && dismissed === update.version)) return null;
   // The full dictionary is the new one, and is on its way by itself.
   const full = backgroundStatus.find((item) => item.key === "full-dict")?.state;
@@ -57,7 +74,9 @@ export function DictUpdateOffer({ isDismissible = false }: { isDismissible?: boo
       <Text className="text-sm text-foreground">
         {hasFailed
           ? "The dictionary was not updated. You can go on with the installed one."
-          : "A dictionary update is available."}
+          : isDictOutdated
+            ? OUTDATED
+            : "A dictionary update is available."}
       </Text>
       {hasFailed && (
         <Text className="mt-1 text-sm text-destructive">
