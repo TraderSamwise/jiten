@@ -1098,12 +1098,12 @@ Both pages have a button for each provider in `offeredProviders()` (`lib/provide
 | `EXPO_PUBLIC_APPLE_SIGN_IN`  | Apple                    |
 | `EXPO_PUBLIC_GOOGLE_SIGN_IN` | Google                   |
 
-They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. No client ID is in the app, as Clerk holds them.
+They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. Metro keeps files it has bundled with the old value, so the first update after a change is `yarn update --clear-cache`. No client ID is in the app, as Clerk holds them.
 
 - **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
 - **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
 - **On Android** there is no button.
-- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` keeps it so. Such a package may only be loaded where it is used, with `import()`.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` and `test/provider-sign-in.test.tsx` keep it so. Such a package may only be loaded where it is used, with `import()`.
 - **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
 - **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
 - **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.
@@ -2376,8 +2376,11 @@ number, resets the OTA counter to 0, and updates native version files.
 After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
 
 - **The newest build** gets its updates from `master`, as always.
-- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `patches/`, `ios/` and `lib/version.ts` stay as its build had them. For each update merge `master` into it, keep those, and run `yarn version:bump-ota && yarn update` there as well. It counts its updates by itself, and is never merged back.
-- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and a test holds that: `ASKED_FOR_FIRST` in the script names both.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
+  1. Merge `master` into it, and keep the branch's own version of those files. Git takes `master`'s without a conflict where only `master` has changed one, so look: `git diff HEAD^1 -- app.config.js eas.json plugins ios lib/version.ts` shows nothing after the merge. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
+  2. `yarn install && yarn check:ota-native-deps`, then push and wait for CI, which runs for `ota/` branches too.
+  3. `yarn version:bump-ota && yarn update`. Back on `master`, run `yarn install` again.
+- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and tests hold that: `ASKED_FOR_FIRST` in the script names it and them.
 - **The dictionary** and the server are the same for both, so neither may ask for the newer build.
 
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes

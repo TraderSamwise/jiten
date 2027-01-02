@@ -1,6 +1,6 @@
 /**
  * This code goes over the air to builds from before Apple's sheet, where a package that asks for
- * its native half as it loads takes the app down with it.
+ * its native half as it loads can take the app down with it.
  */
 import fs from "fs";
 import path from "path";
@@ -81,12 +81,14 @@ describe("a build without Apple's sheet", () => {
     const { outputFiles } = await build({
       absWorkingDir: ROOT,
       stdin: {
-        contents: `export { offeredProviders } from "@/lib/provider-sign-in";`,
+        contents: `export * from "@/lib/provider-sign-in";`,
         resolveDir: ROOT,
       },
       write: false,
       bundle: true,
       format: "cjs",
+      // So that an import() is a call of `require`, which can be seen.
+      supported: { "dynamic-import": false },
       external: [APPLE, "expo-crypto", "expo-web-browser"],
       alias: {
         "@": ROOT,
@@ -113,12 +115,21 @@ describe("a build without Apple's sheet", () => {
       ],
       logLevel: "silent",
     });
-    const offeredWith = (modules: Record<string, object>) => {
-      const module = { exports: {} as { offeredProviders: () => string[] } };
-      runInNewContext(outputFiles[0].text, { module, console, expo: { modules } });
-      return [...module.exports.offeredProviders()];
+    const loaded: string[] = [];
+    const require = (name: string) => {
+      loaded.push(name);
+      return {};
     };
-    expect(offeredWith({})).toEqual([]);
-    expect(offeredWith({ ExpoAppleAuthentication: {} })).toEqual(["apple", "google"]);
+    const offeredWith = async (modules: Record<string, object>) => {
+      const module = { exports: {} as { offeredProviders: () => string[] } };
+      runInNewContext(outputFiles[0].text, { module, require, console, expo: { modules } });
+      const offered = [...module.exports.offeredProviders()];
+      await new Promise((resolve) => setTimeout(resolve));
+      return offered;
+    };
+    expect(await offeredWith({})).toEqual([]);
+    expect(await offeredWith({ ExpoAppleAuthentication: {} })).toEqual(["apple", "google"]);
+    expect(outputFiles[0].text).toContain(`require("${APPLE}")`);
+    expect(loaded).not.toContain(APPLE);
   });
 });
