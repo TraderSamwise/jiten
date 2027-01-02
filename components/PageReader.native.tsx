@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
-import type { SharedArticle } from "@/lib/share-extension/article-link";
+import { MOST_CHARACTERS, type SharedArticle } from "@/lib/share-extension/article-link";
 import { pageScript } from "@/lib/share-extension/page-script";
+import { isNearby } from "@/lib/web-address";
 
 const LIMIT_MS = 30_000;
 /**
@@ -13,8 +14,6 @@ const LIMIT_MS = 30_000;
  */
 const PATIENCE_MS = [10_000, 15_000, 20_000];
 
-/** The app would show what a page says with these, above itself. */
-const SILENT = "window.alert = window.confirm = window.prompt = () => null; true;";
 /**
  * Reads the page once it is whole, and says so with `mark`, which no frame and no message of the page
  * has. Some pages get their text only after that, so a short one is read until it stays as it is, and
@@ -48,7 +47,11 @@ if (!window["${mark}"]) {
       completionFunction(found) {
         if (found.content.length > best.content.length) best = found;
         if (!isEnough(best.content.trim().length, isWhole)) setTimeout(look, 1000);
-        else window.ReactNativeWebView.postMessage(JSON.stringify({ mark: "${mark}", best }));
+        else {
+          // One more than is kept, so that the app sees that there was more.
+          best.content = best.content.slice(0, ${MOST_CHARACTERS + 1});
+          window.ReactNativeWebView.postMessage(JSON.stringify({ mark: "${mark}", best }));
+        }
       },
     });
   };
@@ -91,6 +94,14 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
     onRead({ ...best, url });
   }
 
+  function mayLoad({ url, isTopFrame }: { url: string; isTopFrame: boolean }) {
+    if (isNearby(url)) {
+      if (isTopFrame) onFail();
+      return false;
+    }
+    return /^(https?|about|data|blob):/i.test(url);
+  }
+
   return (
     <View
       // As large as the window: a page hides its text from a small one, and is read as it is shown.
@@ -104,15 +115,13 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
         source={{ uri: address }}
         // What is not on this list, iOS would open in another app.
         originWhitelist={["*"]}
-        onShouldStartLoadWithRequest={({ url }) => /^(https?|about|data|blob):/i.test(url)}
+        onShouldStartLoadWithRequest={mayLoad}
         // Nothing of the visit stays, and it is as if nobody had been there before.
         incognito
         setSupportMultipleWindows={false}
         mediaPlaybackRequiresUserAction
         allowsInlineMediaPlayback
         mediaCapturePermissionGrantType="deny"
-        injectedJavaScriptBeforeContentLoaded={SILENT}
-        injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         // Also as a page changes its address by itself, which can be long before it is whole.
         onLoad={() => read(-1)}
         onMessage={hear}

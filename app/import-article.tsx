@@ -10,7 +10,13 @@ import { useUserDb } from "@/db/user-provider";
 import { useTextParams } from "@/hooks/useTextParams";
 import { findPushedOutBy, importArticle, type ArticleData } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
-import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
+import {
+  articleFromLink,
+  LONGEST_NAME,
+  MOST_CHARACTERS,
+  shorten,
+  type SharedArticle,
+} from "@/lib/share-extension/article-link";
 import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { addressOf, withoutPage } from "@/lib/share-extension/without-page";
@@ -177,15 +183,16 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
       const [title, why] = REASONS[reason ?? "nothing"];
       return refuse(title, why);
     }
-    const { cut } = article;
     const textOf = (part: unknown) => (typeof part === "string" ? part : "");
     const data = {
-      title: textOf(article.title),
-      content: textOf(article.content),
+      title: shorten(textOf(article.title), LONGEST_NAME),
+      content: shorten(textOf(article.content), MOST_CHARACTERS),
       url: textOf(article.url),
-      byline: textOf(article.byline),
+      byline: shorten(textOf(article.byline), LONGEST_NAME),
       imageUrl: textOf(article.imageUrl),
     };
+
+    const cut = article.cut || data.content.length < textOf(article.content).length;
 
     const fail = (e: unknown) => {
       console.error("Article import failed:", e);

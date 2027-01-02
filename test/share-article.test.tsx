@@ -727,25 +727,50 @@ describe("sharing an article", () => {
       h.pages[AT] = { html: ARTICLE };
       await shareAs({ url: AT });
       const [given] = h.webViews;
-      const may = (url: string) => given.onShouldStartLoadWithRequest({ url });
+      const may = (url: string) => given.onShouldStartLoadWithRequest({ url, isTopFrame: false });
       expect(["https://a.jp/", "http://a.jp/", "about:srcdoc"].map(may)).toEqual([
         true,
         true,
         true,
       ]);
-      expect(["itms-apps://x", "jiten://settings", "tel:1", "file:///etc"].map(may)).toEqual(
-        Array(4).fill(false),
-      );
+      const refused = [
+        "itms-apps://x",
+        "jiten://settings",
+        "tel:1",
+        "file:///etc",
+        "http://[::1]/",
+      ];
+      expect(refused.map(may)).toEqual(refused.map(() => false));
       expect(given).toMatchObject({
         // Else the WebView asks iOS to open what is not on its list, before it asks here.
         originWhitelist: ["*"],
         incognito: true,
         mediaCapturePermissionGrantType: "deny",
-        injectedJavaScriptBeforeContentLoadedForMainFrameOnly: false,
       });
-      const page = { alert: () => 1, confirm: () => 1, prompt: () => 1 } as any;
-      new Function("window", given.injectedJavaScriptBeforeContentLoaded)(page);
-      expect([page.alert(), page.confirm(), page.prompt()]).toEqual([null, null, null]);
+    });
+
+    it("gives up at once on a page that leads to a device nearby", async () => {
+      h.pages[AT] = { html: ARTICLE, loadsFor: 1_000_000 };
+      open({ url: AT });
+      await waitFor(() => expect(h.webViews).not.toHaveLength(0));
+      const ask = { url: "http://192.168.1.1/", isTopFrame: true };
+      let may = true;
+      act(() => void (may = h.webViews[0].onShouldStartLoadWithRequest(ask)));
+      expect(may).toBe(false);
+      await isRefused();
+    });
+
+    it("keeps the beginning of a title that is far too long", async () => {
+      h.pages[AT] = { html: ARTICLE.replace("猫の話", "猫".repeat(1_000)) };
+      expect((await shareAs({ url: AT })).title).toBe("猫".repeat(300));
+    });
+
+    it.each(["page", "text"])("keeps the beginning of a %s that is far too long", async (what) => {
+      const text = "猫".repeat(1_999_999) + "😀終わり";
+      h.pages[AT] = { html: `<title>猫</title><article><p>${text}</p></article>` };
+      const book = await shareAs(what === "page" ? { url: AT } : { text });
+      expect(book.raw_content).toBe("猫".repeat(1_999_999));
+      expect(h.alert).toHaveBeenCalledWith("Article cut short", expect.any(String));
     });
 
     it("opens no page for a link of another app or a website", async () => {

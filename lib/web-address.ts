@@ -7,6 +7,15 @@ export function webAddress(address: string | null | undefined): string | null {
   }
 }
 
+/**
+ * Whether it is plain http to a device nearby, or to this one. That is all iOS lets the app load
+ * without https, and nothing that a page on the web has to lead to.
+ */
+export function isNearby(address: string): boolean {
+  const host = /^http:\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/:?#]*)/i.exec(address)?.[1];
+  return host !== undefined && /^(?:\[.*|[\d.]+|[^.]*\.?|.*\.local\.?)$/i.test(host);
+}
+
 /** The same for a question to the user. Any letter that could pass for another is spelled out. */
 export const plainSiteOf = (address: string) =>
   siteOf(address)?.replace(
