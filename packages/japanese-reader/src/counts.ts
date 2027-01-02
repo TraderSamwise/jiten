@@ -97,6 +97,8 @@ const BEHIND_NAN: Record<string, string> = {
 
 /** Counters that are only read by themselves behind a number, 三 and けん. No count of them was checked. */
 const BY_ITSELF: Record<string, string> = {
+  日: "にち",
+  日間: "にちかん",
   話: "わ",
   色: "しょく",
   床: "しょう",
@@ -148,7 +150,7 @@ const NO_COUNTER_BUT = new RegExp(
 /** Not in the counter table, where 番 would win over 番組 and 番地. They never change their sound. */
 const UNCHANGING = new Set(["番", "号"]);
 
-const ONE_TO_TEN = "一二三四五六七八九十";
+export const ONE_TO_TEN = "一二三四五六七八九十";
 const ANY_COUNTER = `(${Object.keys(COUNTERS)
   .sort((a, b) => b.length - a.length)
   .join("|")})`;
@@ -157,9 +159,13 @@ const ANY_NUMBER =
 const COUNT = new RegExp(ANY_NUMBER + ANY_COUNTER, "g");
 const ONLY_COUNT = new RegExp(`^${ANY_NUMBER}${ANY_COUNTER}$`);
 const COUNTER_NEXT = new RegExp(`^${ANY_COUNTER}`);
+/** 何マイル and 数ペニー. Not 何トンボ and 何センチメンタル. */
+const UNITS =
+  "(?:キロ|ミリ|センチ(?!メンタル)|メートル|マイル|フィート|ヤード|インチ|エーカー|ヘクタール|グラム|トン(?![ボネカガ])|ポンド|オンス|リットル|" +
+  "カロリー|ワット|ボルト|ドル(?!フィン)|セント|ペニー|ペンス|ユーロ|ルーブル|パーセント|ページ|ブロック|[かカヵヶケ]国|区画|株(?!式))";
 /** Not 何色 なにいろ, 何国, 何語, 何等, 何家, 何町, 何話した and 数珠つなぎ. */
 const BEHIND_WHAT = new RegExp(
-  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首間条節片丈弾]|話(?!し(?!か)|さ[なずせれ]|せ|そう|す(?!べて)|っ))`,
+  `^(?:[${AS_USUAL}羽軒頭社杯脚巻体種戸畳床足問位項基尾品首間条節片丈弾]|話(?!し(?!か)|さ[なずせれ]|せ|そう|す(?!べて)|っ)|${UNITS})`,
 );
 /** 数 is すう before these too, 数町 and 数か国. */
 const BEHIND_SOME = /^[町国色型城児音石]/;
@@ -330,6 +336,8 @@ const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数
 
 /** Whether `span` is a number and the first kanji of such a word: 2部 in 2部屋, 4大 in 4大会 and 4分 in 4分野. */
 export function cutsNumberedWord(span: string, behind: string): boolean {
+  // ごごいち, first thing in the afternoon, is no word in 午後一時.
+  if (span === "午後一") return behind.startsWith("時");
   return (
     ENDS_IN_NUMBER.test(span.slice(0, -1)) &&
     NUMBERED_WORD.test(span.slice(-1) + behind.slice(0, 3))
@@ -363,33 +371,6 @@ export function numberBeforeCounter(surface: string, behind: string): string | n
 /** 三時頃, 何時頃, ７時半頃 and 中旬頃. */
 const POINT_IN_TIME =
   /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|年代|[ヶヵカケか箇]月|[年月日時分歳才週代])(?:半|過ぎ)?|[上中下]旬|元年|[月年代](?:初め|始め|末|半ば))$/;
-
-/** What stands behind minutes, where 五分 by itself is ごぶ and 十分 じゅうぶん. ほど only behind 五 and 十: 一分ほど減る is いちぶ. */
-const BEHIND_MINUTES =
-  /^(?:間(?!に合|違|隔を)|前(?!向|もって|進)|後(?!悔|ろ|退)|以内|おき|ごと|毎|近く(?!で)|足らず)/;
-/** 打率三割五分前後, 三十七度五分ほど and 一寸五分以内: a tenth of what stands in front. */
-const TENTH_OF = /[割度寸尺厘]$/;
-const ABOUT = /^(?:前後|以内|近く|足らず|ほど|程)/;
-const MINUTES_TO_TEN =
-  "いっぷん にふん さんぷん よんぷん ごふん ろっぷん ななふん はっぷん きゅうふん じゅっぷん".split(
-    " ",
-  );
-const IN_MONTH = /^(?:末|[上中下]旬)/;
-
-/** How a count in kanji that is a word as well is read here: 五分 in 五分間, and 一月 in 一月末. Else null. */
-export function countInPlace(word: string, before: string, behind: string): string | null {
-  if (word === "一月") return IN_MONTH.test(behind) ? "いちがつ" : null;
-  const [, front, last] = /^([二三四五六七八九十]*)([一二三四五六七八九十])分$/.exec(word) ?? [];
-  if (!last || (TENTH_OF.test(before) && ABOUT.test(behind))) return null;
-  const isMinutes =
-    BEHIND_MINUTES.test(behind) ||
-    (/[五十]/.test(last) && /^(?:ほど|程)/.test(behind)) ||
-    (/あと$/.test(before) && /^(?:で|だ|しか|の(?![0-9０-９〇一二三四五六七八九十]))/.test(behind));
-  const inFront = front && kanjiNumeralReading(front);
-  return isMinutes && inFront !== null
-    ? `${inFront}${MINUTES_TO_TEN[ONE_TO_TEN.indexOf(last)]}`
-    : null;
-}
 
 /**
  * 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ,
