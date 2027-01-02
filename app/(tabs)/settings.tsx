@@ -374,7 +374,7 @@ export default function SettingsScreen() {
         </Text>
         <View className="flex-row items-center gap-3">
           <Pressable
-            className="w-8 h-8 items-center justify-center rounded border border-border"
+            className="min-w-8 min-h-8 items-center justify-center rounded border border-border"
             onPress={() => setDayResetHour(Math.max(0, dayResetHour - 1))}
             accessibilityLabel="Earlier reset time"
           >
@@ -384,7 +384,7 @@ export default function SettingsScreen() {
             {dayResetHour === 0 ? "12:00 AM" : `${dayResetHour}:00 AM`}
           </Text>
           <Pressable
-            className="w-8 h-8 items-center justify-center rounded border border-border"
+            className="min-w-8 min-h-8 items-center justify-center rounded border border-border"
             onPress={() => setDayResetHour(Math.min(6, dayResetHour + 1))}
             accessibilityLabel="Later reset time"
           >

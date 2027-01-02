@@ -172,8 +172,8 @@ export default function TabLayout() {
           name="settings"
           options={{
             title: "Settings",
-            // As in the other tabs, whose titles the system draws: the bar does not grow with it.
-            headerTitleAllowFontScaling: false,
+            // As in the other tabs, whose titles iOS draws: its bar does not grow with the text.
+            headerTitleAllowFontScaling: Platform.OS !== "ios",
             tabBarIcon: sign(Settings),
             headerStyle: webHeaderStyle,
           }}

@@ -23,7 +23,7 @@ function Field({ label, className, ...props }: FieldProps) {
   return (
     <TextInput
       className={cn(
-        "h-12 rounded-lg border border-border bg-background px-4 text-foreground mb-3 placeholder:text-muted-foreground",
+        "min-h-12 rounded-lg border border-border bg-background px-4 py-0 text-foreground mb-3 placeholder:text-muted-foreground",
         className,
       )}
       placeholder={label}

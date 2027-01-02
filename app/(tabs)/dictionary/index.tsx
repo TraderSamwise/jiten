@@ -177,7 +177,7 @@ function RadicalSearchView() {
               key={r}
               onPress={() => toggleRadical(r)}
               selected={selected}
-              className={`h-9 w-9 items-center justify-center rounded-lg active:opacity-70 ${
+              className={`min-h-9 min-w-9 items-center justify-center rounded-lg active:opacity-70 ${
                 selected ? "bg-primary" : "bg-secondary"
               }`}
             >

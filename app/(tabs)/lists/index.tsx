@@ -380,7 +380,7 @@ export default function ListsIndexScreen() {
       {showCreate && (
         <View className="flex-row items-center gap-2 pb-2" style={{ paddingHorizontal: rowSide }}>
           <TextInput
-            className="min-w-0 flex-1 h-10 rounded-lg border border-border bg-background px-3 text-foreground"
+            className="min-w-0 flex-1 min-h-10 rounded-lg border border-border bg-background px-3 py-0 text-foreground"
             placeholder="List name..."
             accessibilityLabel="List name"
             value={newName}

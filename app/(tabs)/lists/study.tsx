@@ -490,7 +490,7 @@ function TypingInput({
       {/* Visible TextInput -- triggers virtual keyboard on mobile */}
       <TextInput
         ref={inputRef}
-        className="mt-4 w-48 h-10 rounded-lg border border-border bg-background px-3 text-center text-foreground text-lg placeholder:text-muted-foreground"
+        className="mt-4 w-48 min-h-10 rounded-lg border border-border bg-background px-3 py-0 text-center text-foreground text-lg placeholder:text-muted-foreground"
         value={typedRomaji}
         onChangeText={handleInput}
         onSubmitEditing={handleSubmitEditing}
@@ -4066,7 +4066,13 @@ function StudyScreen() {
               onPress={() => rate(() => handleFail())}
               className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.fail}`}
             >
-              <Text className="font-medium text-white text-xs">Again</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Again
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.again}</Text>
               )}
@@ -4076,7 +4082,13 @@ function StudyScreen() {
               onPress={() => rate(() => handleHard())}
               className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.hard}`}
             >
-              <Text className="font-medium text-white text-xs">Hard</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Hard
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.hard}</Text>
               )}
@@ -4086,7 +4098,13 @@ function StudyScreen() {
               onPress={() => rate(() => handlePass(false))}
               className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.pass}`}
             >
-              <Text className="font-medium text-white text-xs">Good</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Good
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.good}</Text>
               )}
@@ -4096,7 +4114,13 @@ function StudyScreen() {
               onPress={() => rate(() => handleEasy())}
               className={`flex-1 items-center justify-center rounded-lg min-h-14 py-1 ${RATING_COLORS.easy}`}
             >
-              <Text className="font-medium text-white text-xs">Easy</Text>
+              <Text
+                className="font-medium text-white text-xs"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                Easy
+              </Text>
               {intervalLabels && (
                 <Text className="text-white text-[10px]">{intervalLabels.easy}</Text>
               )}
