@@ -55,7 +55,7 @@ export function BookmarkPopover({
   const [loading, setLoading] = useState(true);
   const [showNewList, setShowNewList] = useState(false);
   const [newListName, setNewListName] = useState("");
-  const { create, creating } = useCreateList();
+  const { create, creating, canCreate } = useCreateList();
   // Then that of the dialog itself: older Androids leave the navigation bar out of the first.
   const [windowHeight, setWindowHeight] = useState(() => Dimensions.get("window").height);
   const [headerHeight, setHeaderHeight] = useState(0);
@@ -181,7 +181,7 @@ export function BookmarkPopover({
                   onSubmitEditing={handleCreateList}
                   autoFocus
                 />
-                <Pressable onPress={handleCreateList} disabled={creating} className="px-2 py-1">
+                <Pressable onPress={handleCreateList} disabled={!canCreate} className="px-2 py-1">
                   <Text className="text-sm font-medium text-primary">
                     {creating ? "Creating..." : "Create"}
                   </Text>

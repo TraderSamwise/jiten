@@ -26,5 +26,6 @@ export function useCreateList() {
     }
   }
 
-  return { create, creating };
+  /** Not before the library is open, which can take seconds while the dictionary is fetched. */
+  return { create, creating, canCreate: userDb !== null && !creating };
 }
