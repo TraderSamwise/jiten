@@ -1561,36 +1561,36 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 
 ### Sync metadata (`sync_meta` table)
 
-| Key                       | Purpose                                                                                         |
-| ------------------------- | ----------------------------------------------------------------------------------------------- |
-| `last_sync_completed_at`  | ISO timestamp of last successful sync                                                           |
-| `compared_at_version`     | The server's version when this device last knew all it holds                                    |
-| `compared_at`             | When it last compared                                                                           |
-| `compared_at_tag`         | The last version known that has a [note of changed rows](#comparing), and the tag of that note  |
-| `compared_whole_at`       | When it last compared everything                                                                |
-| `has_pulled_all`          | `"1"` once this device has had all that the cloud had                                           |
-| `last_pushed_at`          | Edits since then go with the next push                                                          |
-| `last_pulled_at`          | When this device last held all that the server had                                              |
-| `last_seen_push_version`  | As older builds use it, for a rollback                                                          |
-| `remote_schema_version`   | Last remote migration confirmed on the server                                                   |
-| `columns_cache`           | Columns both sides have, by table (JSON)                                                        |
-| `sync_paused_until`       | No sync before that, after an account deletion began                                            |
-| `sync_unavailable`        | When to ask [a cloud without room](#a-cloud-without-room) again, and whether that was told      |
-| `refused_rows`            | Versions of rows one side would not take (JSON)                                                 |
-| `losing_pairs`            | Ids to delete with the next push (JSON)                                                         |
-| `data_owner`              | Whose the local data is: `<user id>@<host of Clerk>`                                            |
-| `sync_dirty`              | `"1"` if unsaved changes exist since last sync                                                  |
-| `removed_book:<id>`       | Taken out of the library, here or elsewhere                                                     |
-| `letter_size:<id>`        | When the letter size of a book was chosen here, or noted, until the cloud has it                |
-| `letter_size_unsure:<id>` | The version of a book whose letter size got there, if it was dated here since                   |
-| `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON) |
-| `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                  |
-| `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                               |
-| `mark_in_cloud`           | The key in the cloud that counts its pushes, the count known, version and tag of the last one   |
-| `last_change_stored`      | The mark of the last `writeForSure()`                                                           |
-| `sessions_cleared_until`  | The server's date that this device last carried out                                             |
-| `sessions_cleared_here`   | When the practice history was cleared here, until it is sent                                    |
-| `sessions_added_here`     | Sessions from a backup or before the first sign-in, and when                                    |
+| Key                       | Purpose                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| `last_sync_completed_at`  | ISO timestamp of last successful sync                                                            |
+| `compared_at_version`     | The server's version when this device last knew all it holds                                     |
+| `compared_at`             | When it last compared                                                                            |
+| `compared_at_tag`         | The last version known with a [note of changed rows](#comparing), and the tag of that note       |
+| `compared_whole_at`       | When it last compared everything                                                                 |
+| `has_pulled_all`          | `"1"` once this device has had all that the cloud had                                            |
+| `last_pushed_at`          | Edits since then go with the next push                                                           |
+| `last_pulled_at`          | When this device last held all that the server had                                               |
+| `last_seen_push_version`  | As older builds use it, for a rollback                                                           |
+| `remote_schema_version`   | Last remote migration confirmed on the server                                                    |
+| `columns_cache`           | Columns both sides have, by table (JSON)                                                         |
+| `sync_paused_until`       | No sync before that, after an account deletion began                                             |
+| `sync_unavailable`        | When to ask [a cloud without room](#a-cloud-without-room) again, and whether that was told       |
+| `refused_rows`            | Versions of rows one side would not take (JSON)                                                  |
+| `losing_pairs`            | Ids to delete with the next push (JSON)                                                          |
+| `data_owner`              | Whose the local data is: `<user id>@<host of Clerk>`                                             |
+| `sync_dirty`              | `"1"` if unsaved changes exist since last sync                                                   |
+| `removed_book:<id>`       | Taken out of the library, here or elsewhere                                                      |
+| `letter_size:<id>`        | When the letter size of a book was chosen here, or noted, until the cloud has it                 |
+| `letter_size_unsure:<id>` | The version of a book whose letter size got there, if it was dated here since                    |
+| `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON)  |
+| `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
+| `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
+| `mark_in_cloud`           | The key that counts its pushes there, the count known, and version and tag of its last push      |
+| `last_change_stored`      | The mark of the last `writeForSure()`                                                            |
+| `sessions_cleared_until`  | The server's date that this device last carried out                                              |
+| `sessions_cleared_here`   | When the practice history was cleared here, until it is sent                                     |
+| `sessions_added_here`     | Sessions from a backup or before the first sign-in, and when                                     |
 
 ### Background downloads and sync ordering
 
