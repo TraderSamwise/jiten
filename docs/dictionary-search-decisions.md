@@ -28,9 +28,8 @@ JLPT lists come from the words that the order prefers, so the ones picked by han
 written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
 `--diff` lists each query with another first word. Queries of a new kind belong in that file.
 
-`scripts/search.test.ts` says which words come first for the usual queries. It covers both paths: with
-full-text search, as on phones and on the web, and without it. CI runs it in the job `dictionary` with the
-published dictionary, and only warns if that cannot be downloaded. A dictionary that is not published yet
+`scripts/search.test.ts` says which words come first for the usual queries. CI runs it in the job `dictionary` with
+the published dictionary, and only warns if that cannot be downloaded. A dictionary that is not published yet
 has to be tested locally: with its two files in `assets/`, `yarn test:dictionary` runs the same tests, and
 without them it skips them.
 
@@ -106,9 +105,21 @@ Measured on a busy machine, with Playwright's browsers on Linux: the median of t
   its files, and the SQLite from before would take them for damaged and empty them. With it there is no way back.
 - **Given up: a second SQLite for the dictionary alone.** It would be two to keep in step, without a gain.
 
+## One way to search, with full-text search (2027-01-02)
+
+Words, kanji and names had a second search for the website, from when its SQLite had no full-text search: it read all
+meanings with `LIKE` and `GLOB`. Nothing runs it any more, so it is gone, and the tests that ran both ways run once.
+5,339 searches gave the same words, lists, kanji and names before and after, with dictionaries 33 and 27.
+
+- **Given up: a search where SQLite has no full-text search.** It now fails there, as everything else would that the
+  dictionaries have tables for. The build of the extended dictionary stops too, and no longer leaves the table out.
+- **Three sections below are about that second search alone** and stay for what they measured: "Synonyms are asked for
+  the common words first", "In a phrase the word with the fewest texts is looked for first", and the times of "An outdated
+  search stops".
+
 ## An outdated search stops (2027-01-01)
 
-A browser runs one statement after the other, and without full-text search an English word takes several slow
+A browser runs one statement after the other, and without full-text search an English word took several slow
 ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
 statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
 mode and when the page is closed, but not when another tab is opened. `searchNames` does the same, also after a tap
@@ -130,9 +141,9 @@ one after does: the faster it is, the more of an old search has run when the nex
 
 ## Synonyms are asked for the common words first (2027-01-01)
 
-Without full-text search one statement took most of the time of an English word: the one for its synonyms. For "dog" it
-looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Now it asks
-only for the common words, a tenth of all, and that decides what follows:
+This was the search without full-text search, which is gone. One statement took most of the time of an English word: the one for its synonyms. For "dog" it
+looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Then it asked
+only for the common words, a tenth of all, and that decided what follows:
 
 - **200 common words or more:** that is the answer.
 - **50 to 199:** a second statement goes through the others in the order of their ids and stops when there are 200. Words
@@ -170,7 +181,7 @@ entry for entry, before and after the first version, and 319 and 318 of such que
 
 ## In a phrase the word with the fewest texts is looked for first (2027-01-02)
 
-Without full-text search each word of a phrase was looked for in all 249,000 meanings, with its synonyms, and then the
+This too was the search without full-text search. Each word of a phrase was looked for in all 249,000 meanings, with its synonyms, and then the
 entries were kept that have them all. Now only the word with the fewest texts is looked for in all meanings. The entries
 it finds are then asked, one by one, whether they have the other words too. What is found is the same: 238 searches of two
 words or more gave the same results, entry for entry, with dictionary 33, and as many with dictionary 23.
@@ -281,12 +292,10 @@ moved the figures above by about one point at most. The comparison
 with the web below and what was tried and rejected were measured with the old levels. The web
 keeps those until the next published dictionary.
 
-The web has no full-text search and finds the English words another way. The Japanese part
-is the same code: 11,814 queries in kana and kanji give exactly the same lists on both. Of
-14,278 in letters, 99.0% have the same first word, and the figures above hold on the web within
-0.1, except for conjugated romaji (71.2 instead of 73.0). In 130 of the 139 others the two do not
-find the same words: the web finds text inside a word too, and stems differently. 134 of them
-differed before this order as well.
+The web had no full-text search then and found the English words another way. The Japanese part
+was the same code: 11,814 queries in kana and kanji gave exactly the same lists on both. Of
+14,278 in letters, 99.0% had the same first word, and the figures above held on the web within
+0.1, except for conjugated romaji (71.2 instead of 73.0).
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
 87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search; without
@@ -663,7 +672,7 @@ for the base forms is more work, but the meanings of all matches now come with o
 for each entry. One search in twenty takes over 80 ms, before 150, and the longest 0.8 s: "i" and "one's
 heart's content", which begin or hold words that stand in very many meanings. "go" took 50 to 260 ms, before 90 to 390. In Japanese and romaji most take 1 to 10 ms. Nothing was measured on a phone.
 
-Without full-text search, as in a browser, each base form is one more pass over all meanings. In Node, the
+Without full-text search, as a browser had it then, each base form was one more pass over all meanings. In Node, the
 fastest of five runs: "ate" took 250 ms before and 390 after, still less than "eat" itself with 890. "went
 home" took 1.1 s before and after, as the phrase with "go" was looked for already. A browser itself was not measured.
 

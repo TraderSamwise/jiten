@@ -313,8 +313,9 @@ describe("re-applying the migrations the way web now does", () => {
 //
 // Web has no dict file. The published bytes are deserialized into the wasm
 // heap with a buffer sized exactly to the image, and a write that has to grow
-// past that buffer traps the whole wasm instance — which every database in the
-// app shares, so the user DB and the audio/strokes/extended dicts die with it.
+// past that buffer trapped the whole wasm instance of the SQLite the site had
+// until 2027 — which every database in the app shares, so the user DB and the
+// audio/strokes/extended dicts died with it.
 // That is the "Database Error" screen jiten.tokyo showed from 2026-10-04, when
 // v25's CREATE INDEX landed, until this guard.
 describe("in-memory dict migrations (web)", () => {
@@ -381,8 +382,8 @@ describe("in-memory dict migrations (web)", () => {
   // The tripwire. `inMemorySafe: true` is a claim that the statement fits in
   // the pages the image already has, which only schema edits do. Writing rows
   // or building an index grows the file; measured on the published v23 dict,
-  // CREATE INDEX traps with "memory access out of bounds" and a 2 MB insert
-  // traps with "remainder by zero". Marking one of those safe would take web
+  // CREATE INDEX trapped with "memory access out of bounds" and a 2 MB insert
+  // with "remainder by zero", in the SQLite of 2026. Marking one of those safe could take web
   // down on the next boot, so the shape of the SQL is checked here rather than
   // left to the next author's memory.
   it("rejects growth statements in any migration claiming to be in-memory safe", () => {

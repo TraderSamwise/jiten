@@ -107,13 +107,6 @@ export const STOP_WORDS = new Set([
   "no",
 ]);
 
-/** Crude stemming for LIKE search: drop last char so "starve" → "starv" matches "starving" */
-function stemForLike(word: string): string {
-  const w = word.toLowerCase().replace(/%/g, "").replace(/_/g, "");
-  if (w.length >= 5) return w.slice(0, -1);
-  return w;
-}
-
 /** An English word and what it can be a form of: "passing" → ["passing", "pass", "passe"]. */
 const withBaseForms = (word: string): string[] => {
   const lower = word.toLowerCase();
@@ -122,7 +115,7 @@ const withBaseForms = (word: string): string[] => {
 
 /** Look up synonyms for a list of words from the synonyms table.
  *  Tries extendedDb first (v16+), falls back to main dict DB.
- *  maxPerWord caps synonyms per word to keep LIKE queries fast. */
+ *  maxPerWord caps synonyms per word to keep queries fast. */
 async function expandWithSynonyms(
   db: SQLite.SQLiteDatabase,
   words: string[],
@@ -847,9 +840,6 @@ async function findOverdone(
   return matches.filter((match) => match.score >= JAPANESE_SCORES[0]);
 }
 
-/** False once a query found it missing. Others under way at the time find it missing too. */
-let fts5Available = true;
-
 async function queryEntryRows(
   db: SQLite.SQLiteDatabase,
   whereClause: string,
@@ -868,55 +858,31 @@ interface GlossMatch {
 }
 
 /**
- * The most common `limit` entries that `from` selects, and all others of `list`. The JLPT
+ * The most common `limit` entries with a meaning that matches, and all others of `list`. The JLPT
  * lists are split by the level that orders this, so a limit alone would cut a whole list off.
- * `byEntry` selects the same as `from` but looks at one entry after the other, common ones first.
  */
-async function matchByFrequency(
-  db: SQLite.SQLiteDatabase,
-  from: string,
-  args: string[],
-  limit: number,
-  list?: Set<number>,
-  byEntry?: string,
-): Promise<GlossMatch[]> {
-  const level = (await columnsOfEntries(db)).has("jlpt_level") ? "e.jlpt_level" : "NULL";
-  const frequency = await frequencyOf(db);
-  const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${level} AS jlpt_level,
-                         ${frequency} AS frequency`;
-  const order = "ORDER BY frequency DESC, e.id";
-  const most = (source: string, by: string, count: number) =>
-    db.getAllAsync<GlossMatch>(`${select} FROM ${source} ${by} LIMIT ?`, [...args, count]);
-  let rows = byEntry ? await most(`${byEntry} AND ${frequency} >= ${COMMON}`, order, limit) : [];
-  // If few common words match, often few others do, and looking for these one by one takes longest.
-  if (rows.length < limit / 4) rows = await most(from, order, limit);
-  else if (rows.length < limit) {
-    // All others have the frequency 0. In the order of their ids SQLite can stop at the limit.
-    const others = `${byEntry} AND ${frequency} < ${COMMON}`;
-    rows = [...rows, ...(await most(others, "ORDER BY e.id", limit - rows.length))];
-  }
-  if (!list || rows.length < limit) return rows;
-  const ofList = await db.getAllAsync<GlossMatch>(
-    `${select} FROM ${from} AND e.id IN (SELECT value FROM json_each(?)) ${order}`,
-    [...args, JSON.stringify([...list])],
-  );
-  const found = new Set(rows.map((row) => row.entry_id));
-  return [...rows, ...ofList.filter((row) => !found.has(row.entry_id))];
-}
-
-const matchFts = (
+async function matchGlosses(
   db: SQLite.SQLiteDatabase,
   match: string,
   limit: number,
   list?: Set<number>,
-): Promise<GlossMatch[]> =>
-  matchByFrequency(
-    db,
-    "glosses_fts fts JOIN entries e ON fts.entry_id = e.id WHERE glosses_fts MATCH ?",
-    [match],
-    limit,
-    list,
+): Promise<GlossMatch[]> {
+  const level = (await columnsOfEntries(db)).has("jlpt_level") ? "e.jlpt_level" : "NULL";
+  const frequency = await frequencyOf(db);
+  const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${level} AS jlpt_level,
+                         ${frequency} AS frequency
+                  FROM glosses_fts fts JOIN entries e ON fts.entry_id = e.id
+                  WHERE glosses_fts MATCH ?`;
+  const order = "ORDER BY frequency DESC, e.id";
+  const rows = await db.getAllAsync<GlossMatch>(`${select} ${order} LIMIT ?`, [match, limit]);
+  if (!list || rows.length < limit) return rows;
+  const ofList = await db.getAllAsync<GlossMatch>(
+    `${select} AND e.id IN (SELECT value FROM json_each(?)) ${order}`,
+    [match, JSON.stringify([...list])],
   );
+  const found = new Set(rows.map((row) => row.entry_id));
+  return [...rows, ...ofList.filter((row) => !found.has(row.entry_id))];
+}
 
 /**
  * The base forms to look for. One that a word compares only counts where the word itself is no
@@ -943,7 +909,7 @@ async function wordsForBases(
   return rows.filter((row) => ids.has(row.entry_id));
 }
 
-async function searchEnglishFts(
+async function searchEnglish(
   db: SQLite.SQLiteDatabase,
   input: string,
   limit: number,
@@ -960,7 +926,7 @@ async function searchEnglishFts(
 
   // Tier 0: Exact word match — ensures entries with the exact token (e.g. "go")
   // aren't drowned out by prefix matches ("go*" → good, going, government, ...)
-  const tier0Rows = await matchFts(db, `"${cleaned}"`, limit * 2, list);
+  const tier0Rows = await matchGlosses(db, `"${cleaned}"`, limit * 2, list);
   const tier0 = await applyGlossBonus(db, tier0Rows, variants, 1500);
   for (const r of tier0) {
     seenIds.add(r.entryId);
@@ -970,7 +936,12 @@ async function searchEnglishFts(
   // The words it is a form of. Full-text search finds "cat" for "cats", but not "eat" for "ate".
   const bases = basesFor(variants, tier0);
   if (bases.length > 0) {
-    const baseRows = await matchFts(db, bases.map((w) => `"${w}"`).join(" OR "), limit * 2, list);
+    const baseRows = await matchGlosses(
+      db,
+      bases.map((w) => `"${w}"`).join(" OR "),
+      limit * 2,
+      list,
+    );
     const rows = await wordsForBases(db, unseen(baseRows), variants);
     for (const r of await applyGlossBonus(db, rows, [variants[0], ...bases], 1500)) {
       seenIds.add(r.entryId);
@@ -979,7 +950,7 @@ async function searchEnglishFts(
   }
 
   // Tier 1: Phrase prefix match (broader — catches partial word matches)
-  const tier1Rows = await matchFts(db, `"${cleaned}"*`, limit * 4, list);
+  const tier1Rows = await matchGlosses(db, `"${cleaned}"*`, limit * 4, list);
   const tier1 = await applyGlossBonus(db, unseen(tier1Rows), variants, 1000);
   for (const r of tier1) {
     if (!seenIds.has(r.entryId)) {
@@ -998,7 +969,7 @@ async function searchEnglishFts(
     });
     const stemAndQuery = stemmedGroups.join(" AND ");
     try {
-      const tier15Rows = await matchFts(db, stemAndQuery, limit * 4, list);
+      const tier15Rows = await matchGlosses(db, stemAndQuery, limit * 4, list);
       const tier15 = await applyGlossBonus(db, unseen(tier15Rows), variants, 750);
       for (const r of tier15) {
         if (!seenIds.has(r.entryId)) {
@@ -1012,7 +983,7 @@ async function searchEnglishFts(
   // Tier 2: AND of content words (only for multi-word queries)
   if (contentWords.length > 1) {
     const andQuery = contentWords.map((w) => `"${w}"*`).join(" AND ");
-    const tier2Rows = await matchFts(db, andQuery, limit * 4, list);
+    const tier2Rows = await matchGlosses(db, andQuery, limit * 4, list);
     const tier2 = await applyGlossBonus(db, unseen(tier2Rows), variants, 500);
     for (const r of tier2) {
       if (!seenIds.has(r.entryId)) {
@@ -1034,7 +1005,7 @@ async function searchEnglishFts(
     });
     const synQuery = groupQueries.join(" AND ");
     try {
-      const tier25Rows = await matchFts(db, synQuery, limit * 4, list);
+      const tier25Rows = await matchGlosses(db, synQuery, limit * 4, list);
       const tier25 = await applyGlossBonus(db, unseen(tier25Rows), variants, 250, allSyns);
       for (const r of tier25) {
         if (!seenIds.has(r.entryId)) {
@@ -1048,182 +1019,9 @@ async function searchEnglishFts(
   // Tier 3: OR fallback (only if tiers 1+2 returned < 5 results)
   if (allResults.length < 5 && contentWords.length > 1) {
     const orQuery = contentWords.map((w) => `"${w}"*`).join(" OR ");
-    const tier3Rows = await matchFts(db, orQuery, limit * 4, list);
+    const tier3Rows = await matchGlosses(db, orQuery, limit * 4, list);
     const tier3 = await applyGlossBonus(db, unseen(tier3Rows), variants, 0);
     // Bonus for matching more content words (entries matching 2/3 words rank above 1/3)
-    await addWordCountBonus(db, tier3, contentWords);
-    for (const r of tier3) {
-      if (!seenIds.has(r.entryId)) {
-        seenIds.add(r.entryId);
-        allResults.push(r);
-      }
-    }
-  }
-
-  return allResults;
-}
-
-/** What stands before each meaning in the stored JSON. */
-const GLOSS_KEYS = '"lang":"eng","text":';
-const GLOSSES_WITHOUT_KEYS = `REPLACE(s.glosses, '${GLOSS_KEYS}', '')`;
-
-/** Where to look for `text`: "la" and "text" are in the keys too, and so in every sense. */
-function glossColumn(text: string): string {
-  return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
-}
-
-/** One group of so many texts is found faster by asking for the common words first. */
-const MANY_TEXTS = 5;
-
-/** Entries that have, for each of `groups`, a sense with one of its texts, by frequency. */
-function matchGlosses(
-  db: SQLite.SQLiteDatabase,
-  groups: string[][],
-  limit: number,
-  list?: Set<number>,
-): Promise<GlossMatch[]> {
-  // The group with the fewest texts finds the words, and only these are asked for the other groups.
-  // A single letter is in most words, so a group with one comes last.
-  const hasLetter = (texts: string[]) => Number(texts.some((text) => text.length === 1));
-  const sorted = [...groups].sort((a, b) => hasLetter(a) - hasLetter(b) || a.length - b.length);
-  const conditions = sorted.map((texts) =>
-    texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR "),
-  );
-  const inSense = (condition: string) =>
-    `EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = e.id AND (${condition}))`;
-  const [fewest, ...others] = conditions;
-  const found = `e.id IN (SELECT s.entry_id FROM senses s WHERE ${fewest})`;
-  const from = `entries e WHERE ${[found, ...others.map(inSense)].join(" AND ")}`;
-  // Few words match a phrase, so asking for the common ones first would only take longer.
-  const byEntry =
-    groups.length === 1 && groups[0].length >= MANY_TEXTS
-      ? `entries e WHERE ${inSense(fewest)}`
-      : undefined;
-  const args = sorted.flat().map((text) => `%${text}%`);
-  return matchByFrequency(db, from, args, limit, list, byEntry);
-}
-
-/** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */
-const WORD_EDGE = "[^a-z0-9À-ỿ]";
-
-async function searchEnglishLike(
-  db: SQLite.SQLiteDatabase,
-  input: string,
-  limit: number,
-  extendedDb?: SQLite.SQLiteDatabase | null,
-  list?: Set<number>,
-): Promise<ScoredEntry[]> {
-  const cleaned = input
-    .toLowerCase()
-    .replace(/%/g, "")
-    .replace(/_/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  // These are in the stored JSON of every sense.
-  if (/^[\s[\]{},:"\\]*$/.test(cleaned)) return [];
-
-  const seenIds = new Set<number>();
-  const allResults: ScoredEntry[] = [];
-  const variants = stemmedQueryPhrases(input.toLowerCase());
-  const unseen = (rows: GlossMatch[]) => rows.filter((r) => !seenIds.has(r.entry_id));
-
-  // GLOB can say "no letter before or after", as in "dog (Canis familiaris)" and "to hurry".
-  // It has to look at every character, so LIKE sorts out most of the rows first.
-  const matchGlob = (text: string, end: string, most: number) =>
-    matchByFrequency(
-      db,
-      `senses s JOIN entries e ON s.entry_id = e.id
-       WHERE ${glossColumn(text)} LIKE ? AND LOWER(${GLOSSES_WITHOUT_KEYS}) GLOB ?`,
-      [`%${text}%`, `*${WORD_EDGE}${text.replace(/[*?[]/g, "[$&]")}${end}*`],
-      most,
-      list,
-    );
-
-  // Tier 0: Exact word — ensures entries with the exact word aren't
-  // drowned by prefix matches (e.g. "go" vs "good", "going", ...)
-  const tier0Rows = await matchGlob(cleaned, WORD_EDGE, limit * 2);
-  const tier0 = await applyGlossBonus(db, tier0Rows, variants, 1500);
-  for (const r of tier0) {
-    seenIds.add(r.entryId);
-    allResults.push(r);
-  }
-
-  const bases = basesFor(variants, tier0);
-  for (const base of bases) {
-    const baseRows = await matchGlob(base, WORD_EDGE, limit * 2);
-    const rows = await wordsForBases(db, unseen(baseRows), variants);
-    for (const r of await applyGlossBonus(db, rows, [variants[0], ...bases], 1500)) {
-      seenIds.add(r.entryId);
-      allResults.push(r);
-    }
-  }
-
-  // Tier 1: Full phrase LIKE (word-boundary prefix match)
-  const tier1Rows = await matchGlob(cleaned, "", limit * 4);
-  const tier1 = await applyGlossBonus(db, unseen(tier1Rows), variants, 1000);
-  for (const r of tier1) {
-    if (!seenIds.has(r.entryId)) {
-      seenIds.add(r.entryId);
-      allResults.push(r);
-    }
-  }
-
-  // Tier 1.5 (LIKE): Stemmed AND — catches inflected forms (e.g. "passing over" → "pass" AND "over")
-  const contentWords = cleaned.split(" ").filter((w) => !STOP_WORDS.has(w));
-  if (contentWords.length > 1) {
-    const tier15Rows = await matchGlosses(db, contentWords.map(withBaseForms), limit * 4, list);
-    const tier15 = await applyGlossBonus(db, unseen(tier15Rows), variants, 750);
-    for (const r of tier15) {
-      if (!seenIds.has(r.entryId)) {
-        seenIds.add(r.entryId);
-        allResults.push(r);
-      }
-    }
-  }
-
-  // Tier 2: AND of stemmed content words
-  if (contentWords.length > 1) {
-    const groups = contentWords.map((w) => [stemForLike(w)]);
-    const tier2Rows = await matchGlosses(db, groups, limit * 4, list);
-    const tier2 = await applyGlossBonus(db, unseen(tier2Rows), variants, 500);
-    for (const r of tier2) {
-      if (!seenIds.has(r.entryId)) {
-        seenIds.add(r.entryId);
-        allResults.push(r);
-      }
-    }
-  }
-
-  // Tier 2.5: Synonym-expanded AND (LIKE)
-  const synMapLike = await expandWithSynonyms(db, contentWords, 15, extendedDb);
-  const allSynsLike = [...synMapLike.values()].flat();
-  if (contentWords.length > 0) {
-    const groups = contentWords.map((w) => {
-      const syns = synMapLike.get(w.toLowerCase()) ?? [];
-      // Use stemmed original word + full synonym words (synonyms are already canonical forms).
-      // Filter out very short synonyms (<=3 chars) to avoid excessive LIKE false positives.
-      const parts: string[] = [stemForLike(w)];
-      for (const s of syns) {
-        if (s.length > 3 && !parts.includes(s)) parts.push(s);
-      }
-      return parts;
-    });
-    try {
-      const tier25Rows = await matchGlosses(db, groups, limit * 4, list);
-      const tier25 = await applyGlossBonus(db, unseen(tier25Rows), variants, 250, allSynsLike);
-      for (const r of tier25) {
-        if (!seenIds.has(r.entryId)) {
-          seenIds.add(r.entryId);
-          allResults.push(r);
-        }
-      }
-    } catch {}
-  }
-
-  // Tier 3: OR of stemmed content words (only if < 5 results)
-  if (allResults.length < 5 && contentWords.length > 1) {
-    const tier3Rows = await matchGlosses(db, [contentWords.map(stemForLike)], limit * 4, list);
-    const tier3 = await applyGlossBonus(db, unseen(tier3Rows), variants, 0);
     await addWordCountBonus(db, tier3, contentWords);
     for (const r of tier3) {
       if (!seenIds.has(r.entryId)) {
@@ -1344,29 +1142,6 @@ async function sensesOf(
   );
   for (const row of rows) senses.get(row.entry_id)!.push(row);
   return senses;
-}
-
-async function searchEnglish(
-  db: SQLite.SQLiteDatabase,
-  input: string,
-  limit: number,
-  extendedDb?: SQLite.SQLiteDatabase | null,
-  list?: Set<number>,
-): Promise<ScoredEntry[]> {
-  if (!fts5Available) {
-    return searchEnglishLike(db, input, limit, extendedDb, list);
-  }
-
-  try {
-    return await searchEnglishFts(db, input, limit, extendedDb, list);
-  } catch (e) {
-    if (String(e).includes("no such module: fts5")) {
-      console.warn("FTS5 not available, falling back to LIKE-based English search");
-      fts5Available = false;
-      return searchEnglishLike(db, input, limit, extendedDb, list);
-    }
-    throw e;
-  }
 }
 
 const better = (a: ScoredEntry, b: ScoredEntry) => (b.score > a.score ? b : a);

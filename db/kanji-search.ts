@@ -196,40 +196,15 @@ async function searchKanjiByMeaning(
 ): Promise<KanjiCharacter[]> {
   // Each word quoted, or full-text search reads "-", "&" and "(" as its own syntax.
   const words = query.split(/\s+/).map((word) => `"${word.replace(/"/g, "")}"`);
-  try {
-    const rows = await db.getAllAsync<Record<string, unknown>>(
-      `SELECT kc.* FROM kanji_meanings_fts fts
-       JOIN kanji_characters kc ON kc.literal = fts.literal
-       WHERE fts.meanings MATCH ? AND ${isListed("kc.literal")}
-       ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
-       LIMIT 50`,
-      [words.join(" ")],
-    );
-    return rows.map(rowToKanjiCharacter);
-  } catch (err) {
-    if (!String(err).includes("fts5")) throw err;
-    return searchKanjiByMeaningWithoutFts(db, query);
-  }
-}
-
-/** SQLite on web is built without full-text search. */
-async function searchKanjiByMeaningWithoutFts(
-  db: SQLite.SQLiteDatabase,
-  query: string,
-): Promise<KanjiCharacter[]> {
-  const words = query.toLowerCase().match(/[a-z0-9]+/g);
-  if (!words) return [];
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `SELECT * FROM kanji_characters
-     WHERE ${words.map(() => "meanings LIKE ?").join(" AND ")} AND ${isListed("literal")}
-     ORDER BY frequency_rank IS NULL, frequency_rank`,
-    words.map((word) => `%${word}%`),
+    `SELECT kc.* FROM kanji_meanings_fts fts
+     JOIN kanji_characters kc ON kc.literal = fts.literal
+     WHERE fts.meanings MATCH ? AND ${isListed("kc.literal")}
+     ORDER BY kc.frequency_rank IS NULL, kc.frequency_rank
+     LIMIT 50`,
+    [words.join(" ")],
   );
-  const patterns = words.map((word) => new RegExp(`\\b${word}(s|es|ed|ing)?\\b`, "i"));
-  return rows
-    .map(rowToKanjiCharacter)
-    .filter((kanji) => patterns.every((pattern) => pattern.test(kanji.meanings.join(", "))))
-    .slice(0, 50);
+  return rows.map(rowToKanjiCharacter);
 }
 
 /**
@@ -280,7 +255,7 @@ export async function getSimilarByMeaningAsync(
   const kanji = await getKanjiAsync(db, literal);
   if (!kanji || kanji.meanings.length === 0) return [];
 
-  // LIKE on the JSON meanings column, since SQLite on web has no FTS5.
+  // In its quotes it has to be a whole meaning: "sun" is not "Sunday".
   const likeClauses = kanji.meanings.map(() => `meanings LIKE ?`).join(" OR ");
   const likeParams = kanji.meanings.map((m) => `%"${m}"%`);
 

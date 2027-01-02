@@ -179,16 +179,9 @@ describe("getSimilarKanji", () => {
 });
 
 describe("searchKanjiAsync", () => {
-  let hasFts = true;
-  afterEach(() => {
-    hasFts = true;
-  });
   const search = async (query: string) => {
     const wrapped = {
-      getAllAsync: async (sql: string, params: unknown[]) => {
-        if (!hasFts && sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return db.prepare(sql).all(...params);
-      },
+      getAllAsync: async (sql: string, params: unknown[]) => db.prepare(sql).all(...params),
     } as unknown as SQLiteDatabase;
     return (await searchKanjiAsync(wrapped, query)).map((k) => k.literal);
   };
@@ -267,24 +260,18 @@ describe("searchKanjiAsync", () => {
     expect(await search("こう")).toHaveLength(60);
   });
 
-  describe("without full-text search", () => {
-    beforeEach(() => {
-      hasFts = false;
-    });
-
-    it.each([
-      ["quiet", ["安", "静", "穏"]],
-      ["light", ["灯"]],
-      ["counter for lights", ["灯"]],
-      ["left & right", ["緯"]],
-      ["low", ["安"]],
-      ["sui", ["水"]],
-      ["sun", ["日", "寸"]],
-      ["100%", []],
-      ["&", []],
-    ])("finds %s", async (query, expected) => {
-      expect(await search(query)).toEqual(expected);
-    });
+  it.each([
+    ["quiet", ["安", "静", "穏"]],
+    ["light", ["灯"]],
+    ["counter for lights", ["灯"]],
+    ["left & right", ["緯"]],
+    ["low", ["安"]],
+    ["sui", ["水"]],
+    ["sun", ["日", "寸"]],
+    ["100%", []],
+    ["&", []],
+  ])("finds %s", async (query, expected) => {
+    expect(await search(query)).toEqual(expected);
   });
 
   it("leaves out kanji that are in no list", async () => {
