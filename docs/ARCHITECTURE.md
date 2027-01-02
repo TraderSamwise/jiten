@@ -2399,6 +2399,15 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+#### Updates for two builds
+
+After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
+
+- **The newest build** gets its updates from `master`, as always.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `patches/`, `ios/` and `lib/version.ts` stay as its build had them. For each update merge `master` into it, keep those, and run `yarn version:bump-ota && yarn update` there as well. It counts its updates by itself, and is never merged back.
+- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and a test holds that: `ASKED_FOR_FIRST` in the script names both.
+- **The dictionary** and the server are the same for both, so neither may ask for the newer build.
+
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes
 is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
 with the last commit that released the build ("chore: release Build N"), and refuses with the name of each

@@ -79,7 +79,7 @@ beforeAll(() => {
   const lock = fs.readFileSync(at("yarn.lock"), "utf8");
   for (const name of ["expo-audio", "expo-crypto"])
     edit("yarn.lock", new RegExp(`(\n"?${name}@[^\n]*\n {2}version )"[^"]+"`), '$1"1.0.0"');
-  for (const name of ["expo-sharing", "expo-asset"])
+  for (const name of ["expo-sharing", "expo-asset", "expo-apple-authentication"])
     edit("yarn.lock", new RegExp(`\n"?${name}@[^\n]*(\n .*)+`), "");
   version(5, 0);
   commit("chore: release Build 5 (testflight)");
@@ -152,11 +152,13 @@ it("refuses native changes and names each", () => {
     .filter((line) => / build 5( |$)/.test(line) && !line.startsWith("What is about"));
 
   expect(status).toBe(1);
+  // The app asks whether the build has it before it loads anything of it.
+  expect(said).toContain("expo-apple-authentication: not present in build 5, which test/");
   expect(named).toEqual([
     expect.stringMatching(/^expo-audio: build 5 has 1\.0\.0, about to ship /),
+    expect.stringMatching(/^expo-crypto: build 5 has 1\.0\.0, about to ship /),
     expect.stringMatching(/^expo-sharing: not present in build 5 /),
     expect.stringMatching(/^expo-asset: not present in build 5 /),
-    expect.stringMatching(/^expo-crypto: build 5 has 1\.0\.0, about to ship /),
     "app config: ios.entitlements.a: new since build 5",
     "app config: ios.infoPlist.ITSAppUsesNonExemptEncryption: gone since build 5",
     "app config: ios.infoPlist.NSMicrophoneUsageDescription: changed since build 5",
