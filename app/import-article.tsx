@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
-import { CommonActions } from "@react-navigation/native";
 import { ArticleOffer } from "@/components/ArticleOffer";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -11,6 +10,7 @@ import { useTextParams } from "@/hooks/useTextParams";
 import { findPushedOutBy, importArticle, type ArticleData } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
+import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -113,37 +113,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (!shown.current) return;
       // Set library to articles tab so going back lands on the right tab
       setLibraryTab("articles");
-      // Reset the entire navigation tree atomically so the reader tab has
-      // the correct stack [index, [bookId]] — same as tapping an existing
-      // book. No intermediate screen flash, correct back gesture direction.
-      navigation.dispatch(
-        CommonActions.reset({
-          index: 0,
-          routes: [
-            {
-              name: "(tabs)",
-              state: {
-                // The reader's position in this list, which TabRouter remaps
-                // by route name — so a tab added elsewhere cannot move it.
-                index: 3,
-                routes: [
-                  { name: "dictionary" },
-                  { name: "lists" },
-                  { name: "learn" },
-                  {
-                    name: "reader",
-                    state: {
-                      index: 1,
-                      routes: [{ name: "index" }, { name: "[bookId]", params: { bookId } }],
-                    },
-                  },
-                  { name: "settings" },
-                ],
-              },
-            },
-          ],
-        }),
-      );
+      navigation.dispatch(openedIn("reader", { name: "[bookId]", params: { bookId } }));
     };
 
     // Only iOS has the share extension. Anywhere else the user is asked first.

@@ -1,5 +1,8 @@
 import { Platform } from "react-native";
 
+/** More than a phone may have memory for, and no book or list has as much. */
+export const MOST_BYTES = 50_000_000;
+
 /**
  * The bytes of a file that the user picked, for `decodeText()`. Not as UTF-8 text: of a file in
  * another encoding, iOS gives an error and Android a replacement character for each byte.

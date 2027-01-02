@@ -22,15 +22,16 @@ import { useUserDb } from "@/db/user-provider";
 import { useListsStore } from "@/stores/lists";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useCreateList } from "@/hooks/useCreateList";
+import { tellListNotImported, useListImport } from "@/hooks/useListImport";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { deleteList } from "@/lib/delete-list";
 import { decodeText } from "@/lib/decode-text";
-import { countOf, describeCount } from "@/lib/describe-count";
-import { readPickedFile } from "@/lib/read-picked-file";
+import { describeCount } from "@/lib/describe-count";
+import { MOST_BYTES, readPickedFile } from "@/lib/read-picked-file";
 import { inLearningOrder } from "@/lib/seed-default-lists";
 import { changeList } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
-import { parseListImport, importListToDb } from "@/lib/list-transfer";
+import { ImportProgress } from "@/components/ImportProgress";
 import { LoadFailed } from "@/components/LoadFailed";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { PreparingLists } from "@/components/BuiltInLists";
@@ -44,7 +45,6 @@ import type { WordList } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
 
 /** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
-const MOST_BYTES = 50_000_000;
 
 export default function ListsIndexScreen() {
   const side = useSidePadding("list");
@@ -56,7 +56,7 @@ export default function ListsIndexScreen() {
   const { dueIn, failure: dueFailure, countAgain } = useDueCounts();
   const removeList = useListsStore((s) => s.removeList);
   const updateList = useListsStore((s) => s.updateList);
-  const { triggerSync, withoutSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
+  const { triggerSync, markDirty, isDirty, syncWithChoice, syncStatus } = useSync();
   const [showCreate, setShowCreate] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
@@ -67,7 +67,7 @@ export default function ListsIndexScreen() {
   /** The list whose new name is being stored, which can take as long as a restore. */
   const [savingNameOf, setSavingNameOf] = useState<string | null>(null);
   const renameInputRef = useRef<TextInput>(null);
-  const [importing, setImporting] = useState<number | null>(null);
+  const { importList, importing } = useListImport(loadLists);
   /** Null, drawn as closed, until the user or the page opens or closes them. */
   const [defaultsExpanded, setDefaultsExpanded] = useState<boolean | null>(null);
   /** Not while they are closed: a screen reader and the Tab key would still find them. */
@@ -262,67 +262,15 @@ export default function ListsIndexScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const asset = result.assets[0];
-      // More than a phone may have memory for, and no list has as much.
       if ((asset.size ?? 0) > MOST_BYTES)
         throw new Error(
           "This file is too large for a list. If it is a backup, restore it in Settings, with Import Data.",
         );
 
-      const data = parseListImport(decodeText(await readPickedFile(asset.uri)));
-
-      const hasStudyHistory =
-        !!data.studyHistory?.srsCards?.length ||
-        !!data.simpleSrsData?.cards?.length ||
-        // Of a list studied in order that is all there is.
-        !!(data.studyHistory ?? data.simpleSrsData)?.studyPosition;
-      let importStudy = false;
-
-      const kanji = data.entries.filter((entry) => "kanjiLiteral" in entry).length;
-      const name =
-        data.list.name.length > 100 ? `${data.list.name.slice(0, 100)}…` : data.list.name;
-      let message = `"${name}" — ${describeCount(data.entries.length, kanji)}`;
-      if (hasStudyHistory) {
-        message += `\n\nThis file includes study progress. Import it?`;
-      }
-
-      const ok = await confirm("Import List", message);
-      if (!ok) return;
-
-      const unread = data.unreadableCards
-        ? `\n\nThe progress of ${countOf(data.unreadableCards, "word")} cannot be read, and is left out.`
-        : "";
-      if (hasStudyHistory) {
-        importStudy = await confirm(
-          "Study Progress",
-          `Include SRS cards and review history?${unread}`,
-        );
-      } else if (unread) alert("Study Progress", unread.trim());
-
-      setImporting(0);
-      try {
-        const newListId = await withoutSync(() =>
-          importListToDb(userDb, data, importStudy, setImporting),
-        );
-
-        // The list is stored, so what fails from here on is not the import.
-        try {
-          await loadLists();
-          await useBookmarkStore.getState().load(userDb);
-        } catch (err) {
-          console.warn("could not load the lists after an import:", err);
-          // Its account has left, and the next one has no such list to be shown.
-          if (isClosedUserDbConnectionError(err)) return;
-        }
-        triggerSync();
-
-        router.push(`/lists/${newListId}`);
-      } finally {
-        setImporting(null);
-      }
+      const id = await importList(decodeText(await readPickedFile(asset.uri)));
+      if (id) router.push(`/lists/${id}`);
     } catch (err) {
-      if (isClosedUserDbConnectionError(err) && !isElsewhereError(err)) {
-        alert("List not imported", "The account changed before the import began.");
-      } else alert("Import Error", String(err instanceof Error ? err.message : err));
+      tellListNotImported(err);
     }
   }
 
@@ -510,24 +458,7 @@ export default function ListsIndexScreen() {
 
       <SyncChoiceModal visible={showSyncChoice} onChoice={handleSyncChoice} {...REFRESH_QUESTION} />
 
-      {importing !== null && (
-        <View
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-          className="items-center justify-center"
-        >
-          <View className="rounded-2xl bg-background p-6 items-center w-64">
-            <View className="w-full h-2 bg-secondary rounded-full mb-2 overflow-hidden">
-              <View
-                className="h-full bg-primary rounded-full"
-                style={{ width: `${Math.round(importing * 100)}%` }}
-              />
-            </View>
-            <Text className="text-foreground font-medium">
-              Importing... {Math.round(importing * 100)}%
-            </Text>
-          </View>
-        </View>
-      )}
+      <ImportProgress done={importing} />
     </View>
   );
 }
