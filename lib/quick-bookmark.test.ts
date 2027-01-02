@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterAll, vi } from "vitest";
-import { createTestDb } from "@/test/test-db";
+import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { getUserDrizzle } from "@/db/drizzle";
 import type { UserDrizzle } from "@/db/drizzle";
 import {
@@ -481,5 +481,27 @@ describe("toggling faster than the database writes", () => {
       expect(useBookmarkStore.getState().bookmarkedIds.size).toBe(expected);
       expect(useListsStore.getState().lists[0].entryCount).toBe(expected);
     }
+  });
+});
+
+describe("which lists of the user have a word", () => {
+  test("is found without a look at the words of the built-in lists", async () => {
+    const raw = createMigratedDb();
+    const plan = (sql: string, params: unknown[]) =>
+      (raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])
+        .map(({ detail }) => detail)
+        .join("\n");
+    const asked: string[] = [];
+    const db = createTestDb(raw);
+    const { getAllAsync } = db;
+    db.getAllAsync = ((sql: string, params: unknown[] = []) => {
+      if (/"list_entries"/.test(sql)) asked.push(plan(sql, params));
+      return getAllAsync(sql, params as any);
+    }) as typeof getAllAsync;
+    await getEntryListIds(getUserDrizzle(db), 1001);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(
+      /list_entries USING INDEX idx_list_entries_list_position \(list_id=\?/,
+    );
   });
 });

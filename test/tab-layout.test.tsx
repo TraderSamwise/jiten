@@ -32,6 +32,7 @@ vi.mock("expo-router", () => ({
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("@react-navigation/bottom-tabs", () => ({ BottomTabBar: () => " tabs " }));
 vi.mock("@/components/LateLibraryNotice", () => ({ LateLibraryNotice: () => " late " }));
+vi.mock("@/components/LostLibraryNotice", () => ({ LostLibraryNotice: () => null }));
 vi.mock("@/components/FirstSyncNotice", () => ({ FirstSyncNotice: () => " first " }));
 vi.mock("@/components/SignedOutNotice", () => ({ SignedOutNotice: () => " notice " }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({

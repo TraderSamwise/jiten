@@ -18,6 +18,7 @@ import { CoverApp } from "@/components/CoverApp";
 import { captureException } from "@/lib/sentry";
 import { DamagedDatabaseError, repairOnce } from "./damage";
 import { classifyOpenError, isDamageError, isStorageFullError, noteUserDbError } from "./db-errors";
+import { noteNewLibrary } from "@/lib/website-library";
 import { waitForLastAccount } from "./last-account";
 import { withTurns } from "./save-turns";
 import { reportStorageFull, STORAGE_FULL_MESSAGE } from "./storage-full";
@@ -253,6 +254,7 @@ async function migrateUserDb(
     });
   }
   await catchUpOnIndexes(db, USER_DB_MIGRATIONS.slice(0, currentVersion));
+  if (currentVersion === 0) noteNewLibrary();
 
   const { wrapped, close } = accountHandle(db, handedOver);
 

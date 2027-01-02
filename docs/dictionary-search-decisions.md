@@ -19,6 +19,21 @@ dictionary word each stretch of text is:
   cases count, where it is at least three times as frequent as the next.
 - **By use** weighs a query by the number of times its word occurs.
 
+Limits: the sentences lean towards textbook Japanese, and 彼, 彼女 and 私 alone outweigh
+thousands of words. An English query has several good answers and only one of them counts, so
+the English figures are useful for comparison and too low taken alone. The queries from the
+JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
+
+`yarn sweep:search` does this for the queries of `test/search-queries.txt`, where the right words are
+written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
+`--diff` lists each query with another first word. Queries of a new kind belong in that file.
+
+`scripts/search.test.ts` says which words come first for the usual queries. It covers both paths: with
+full-text search, as on phones, and without, as on the web. CI runs it in the job `dictionary` with the
+published dictionary, and only warns if that cannot be downloaded. A dictionary that is not published yet
+has to be tested locally: with its two files in `assets/`, `yarn test:dictionary` runs the same tests, and
+without them it skips them.
+
 ### Examples from before version 32
 
 Two sections name words with the dictionaries of 2026-12-29, where equal matches went by the JLPT level: "Dictionary forms come

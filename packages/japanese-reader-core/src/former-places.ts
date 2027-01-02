@@ -1,5 +1,5 @@
 import { NOTE_TAGS, showAozoraMarkup } from "./aozora-parser";
-import { readLine } from "./book-notation";
+import { readLine, type Piece, type TextFormat } from "./book-notation";
 import {
   parseBookContent,
   parseStoredBook,
@@ -143,6 +143,30 @@ function placeInMarkup(model: TextModel, rawContent: string, place: number, leng
   return visibleTextLength(showAozoraMarkup(former.rawText.slice(0, at)));
 }
 
+/** Between JTN-141 and JTN-355 a phone found no readings: they were on the page as written, and counted. */
+function lengthAsWritten(line: string, { start, text, reading }: Piece) {
+  const bar = reading && /[｜|]/.test(line[start]) ? 1 : 0;
+  return { bar, counted: text.length + (reading ? bar + reading.length + 2 : 0) };
+}
+
+/** Where such a place is now, or null if the book had another length then. */
+function placeWithoutReadings({ rawText, format }: TextModel, place: number, length: number) {
+  let then = 0;
+  let now = 0;
+  let found: number | null = null;
+  for (const line of rawText.split("\n")) {
+    if (line.trim() === "") continue;
+    for (const piece of readLine(line, format as TextFormat)) {
+      const { bar, counted } = lengthAsWritten(line, piece);
+      if (found === null && place < then + counted)
+        found = now + Math.min(Math.max(0, place - then - bar), piece.text.length);
+      then += counted;
+      now += piece.text.length;
+    }
+  }
+  return then === length ? (found ?? now) : null;
+}
+
 /**
  * Where a place is now that a version which counted the book differently saved. The page has
  * always counted what it showed, so only what is before the slice it had loaded was off.
@@ -160,6 +184,8 @@ export function placeNow(
     return Math.min(charOffset, model.totalChars);
   if (model.format === "html")
     return Math.min(placeInMarkup(model, rawContent, charOffset, totalChars), model.totalChars);
+  const onPhone = placeWithoutReadings(model, charOffset, totalChars);
+  if (onPhone !== null) return onPhone;
   const former = formerModel(source, rawContent);
   const count = former && totalChars === formerLength(former, WITH_BARS) ? WITH_BARS : WITHOUT_BARS;
   const length = former ? formerLength(former, count) : model.totalChars;

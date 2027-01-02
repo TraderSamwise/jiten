@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { createNewCard } from "@/stores/srs";
 import {
   changesUnderWay,
@@ -290,17 +290,21 @@ async function changeBookmark(
 }
 
 export async function getEntryListIds(db: UserDrizzle, entryId: number): Promise<string[]> {
+  const ofTheUser = db
+    .select({ id: lists.id })
+    .from(lists)
+    .where(and(eq(lists.isDefault, 0), notDeleted(lists.deletedAt)));
   const rows = await db
     .select({ listId: listEntries.listId })
     .from(listEntries)
-    .innerJoin(lists, eq(listEntries.listId, lists.id))
     .where(
       and(
+        inArray(listEntries.listId, ofTheUser),
         eq(listEntries.entryId, entryId),
-        isNull(listEntries.kanjiLiteral),
-        eq(lists.isDefault, 0),
+        // The `+` keeps SQLite from the index of the kanji, which has every word of every list, those
+        // of the built-in ones too, under "no kanji".
+        sql`+${listEntries.kanjiLiteral} IS NULL`,
         notDeleted(listEntries.deletedAt),
-        notDeleted(lists.deletedAt),
       ),
     );
   return rows.map((r) => r.listId).filter((id) => !isEphemeralListId(id));

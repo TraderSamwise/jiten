@@ -330,7 +330,7 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
-- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently. So a place is always saved with the length it was counted in, and neither without the other
+- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently. From 28 December 2026 on that was so on phones, which found no readings and showed `坐《すわ》って`: Hermes, their JavaScript, gives the groups of `matchAll()` no names, as Node and browsers do, so a pattern that is read with it goes by the numbers of its groups. So a place is always saved with the length it was counted in, and neither without the other
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 3,000 characters whole. A longer one is a paragraph for each part on the page. Its parts are counted from its start and end with a sentence, so they are the same wherever the book is opened, and the line breaks between them stay where they are
@@ -1003,6 +1003,13 @@ over a `BroadcastChannel`.
 
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.
+
+### What the browser may delete
+
+Without an account the library of the website is in the browser alone, which may delete what a site has stored if space runs out, or if nobody comes for a while. `lib/website-library.ts` does two things about it, and nothing on phones:
+
+- **It has the browser keep the data** (`navigator.storage.persist()`) once there is a list of the user's own, a studied card, a note on a kanji or a book that was begun, but not within 12 hours of the first visit, as Firefox asks the user. Chrome and Safari decide by themselves. If they refuse, they are asked again after 30 days.
+- **It says so if the library is gone.** A note in `localStorage` tells that there was something in it. If `user.db` has to be made anew all the same, `LostLibraryNotice` names the two ways back, signing in and Import Data, until the user closes it or has something here again. It does not come with an account, as the sync brings everything back, nor after a reset on the recovery screen. If the browser deleted the note as well, nothing can be told.
 
 ### The journal of `user.db` on web
 
