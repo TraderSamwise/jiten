@@ -179,6 +179,8 @@ const CARD_GAP = 16;
 const cardWidthIn = (pageWidth: number) => pageWidth - 2 * (16 + CARD_PEEK + CARD_GAP);
 /** Beside a word as wide as its card. */
 const WORD_MARGIN = 12;
+/** Of the number of a pitch accent, in characters of its word. */
+const PITCH_TYPE_WIDTH = 1.5;
 const SWIPE_THRESHOLD = 50;
 const SWIPE_VELOCITY = 500;
 const SLIDE_DURATION = 250;
@@ -749,6 +751,8 @@ const StudyCardView = React.memo(
     const stats = getCardStats(item.srsCard, flashcardMode);
     const checkCount = getCheckCount(item.srsCard, flashcardMode);
 
+    const wordWidth = cardWidthIn(screenWidth) - 2 * WORD_MARGIN;
+
     // Render kana face with pitch accent visualization when available
     function renderFaceContent(
       face: CardFace,
@@ -783,8 +787,10 @@ const StudyCardView = React.memo(
         // Cap font size so all morae fit: card text area ≈ 45% of screen width
         const availableWidth = screenWidth * 0.45;
         const maxFontForFit = Math.floor(availableWidth / moraCount);
+        // A mora such as きゅ is two characters wide, and [0] can stand behind them, smaller.
+        const widest = Math.floor(wordWidth / ([...accent.reading].length + PITCH_TYPE_WIDTH));
         const MAX_PITCH_KANA = 36;
-        const fontSize = Math.min(style.fontSize, maxFontForFit, MAX_PITCH_KANA);
+        const fontSize = Math.min(style.fontSize, maxFontForFit, widest, MAX_PITCH_KANA);
         const lineHeight = Math.round(fontSize * 1.3);
         return (
           <PitchAccent
@@ -801,8 +807,7 @@ const StudyCardView = React.memo(
 
       // The back has small words, and wraps them.
       const isWord = opts?.adjustsFontSizeToFit === true;
-      const width = cardWidthIn(screenWidth) - 2 * WORD_MARGIN;
-      const fit = isWord ? fitWord(text, style.fontSize, width) : null;
+      const fit = isWord ? fitWord(text, style.fontSize, wordWidth) : null;
       return (
         <Text
           style={fit && fit.size < style.fontSize ? faceStyle(fit.size) : style}

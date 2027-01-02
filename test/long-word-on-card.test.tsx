@@ -10,6 +10,7 @@ import { closePage, databases, openDatabases, openPage, type UserDb } from "./re
 const { Dimensions } = await vi.importActual<typeof import("react-native")>("react-native-web");
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 
+import { splitMorae } from "@/components/PitchAccent";
 import StudyScreen from "@/app/(tabs)/lists/study";
 import { useListsStore } from "@/stores/lists";
 
@@ -41,6 +42,37 @@ async function ask(word: string, width: number) {
   const lines = Number(front.style.getPropertyValue("-webkit-line-clamp")) || 1;
   return { size: sizeOf(front), lines };
 }
+
+/** The sizes of the sounds of a reading, drawn one by one below the line of its accent. */
+async function askReading(reading: string, width: number) {
+  vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+  const { dictDb } = databases();
+  await dictDb.getAllAsync("UPDATE kana SET text = ? WHERE entry_id = 1 RETURNING id", [reading]);
+  await dictDb.getAllAsync("INSERT INTO pitch_accents VALUES (1, ?, 3) RETURNING entry_id", [
+    reading,
+  ]);
+  await userDb.runAsync(
+    `UPDATE lists SET flashcard_mode = 'add_order', front_faces = '["kana"]',
+       back_faces = '["english"]' WHERE id = 'l'`,
+  );
+  await useListsStore.getState().load(userDb);
+  await openPage(<StudyScreen />, { listId: "l" });
+  const sounds = splitMorae(reading);
+  const shown = screen.getAllByText((text) => sounds.includes(text));
+  expect(shown.length).toBeGreaterThanOrEqual(sounds.length);
+  return Math.max(...shown.map((el) => parseFloat(el.style.fontSize)));
+}
+
+it.each(["きゅうきゅうしゃ", "しゅっちょうじょ", "コミュニケーション"])(
+  "the reading %s with its accent is there whole on a phone",
+  async (reading) => {
+    expect((await askReading(reading, 390)) * reading.length).toBeLessThanOrEqual(278 - 24);
+  },
+);
+
+it("a reading without sounds of two letters is as large as ever", async () => {
+  expect(await askReading("おはよう", 390)).toBe(36);
+});
 
 describe.each([
   ["a phone", 390, 278],
