@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
-import type { Client } from "@libsql/client/web";
+import type { Client, InStatement } from "@libsql/client/web";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { oldSync } from "@/test/old-app";
@@ -18,14 +18,15 @@ import { importListToDb } from "@/lib/list-transfer";
 import { logSessionSummary, recordConfusion } from "@/lib/practice-logger";
 import { getEntryPracticeStats } from "@/lib/practice-stats";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { attemptBackup } from "@/test/backup";
 import { importArticle } from "@/lib/article-import";
-import { addDownloaded, setBookSaved } from "@/lib/saved-books";
+import { addDownloaded, addImported, deleteBook, setBookSaved } from "@/lib/saved-books";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { getUserDrizzle } from "./drizzle";
 import { changeDataOwner, setDataOwner } from "./data-owner";
 import { isStorageFullError } from "./db-errors";
-import type { SyncOptions, SyncResult } from "./sync-engine";
+import { bookTextsOf, type SyncOptions, type SyncResult } from "./sync-engine";
 import type { WrappedUserDb } from "./user-db";
 import { awardCrown } from "./rtk-progress";
 import { repairRatchetedIntervals } from "./simple-repair";
@@ -38,7 +39,7 @@ import {
   resetLocalUserData,
   softDelete,
 } from "./sync-helpers";
-import { COMPARED_VERSION_KEY } from "./sync-local";
+import { COMPARED_VERSION_KEY, LISTS_VERSION_KEY } from "./sync-local";
 import { USER_DB_MIGRATIONS } from "./user-migrations";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
@@ -236,6 +237,74 @@ describe("two devices, one account", () => {
     await importListToDb(a.db, file as unknown as Parameters<typeof importListToDb>[1], true);
     await settle();
     expect(await count(b, "srs_cards")).toBe(1);
+  });
+
+  it("brings a text that was imported again to who lacks it too, under the old date", async () => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    for (const { db } of [a, b])
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', 2, 4, ?, ?)`,
+        [at, at],
+      );
+    await syncOn(a);
+    await syncOn(b);
+    expect(await addImported(a.db, "B", "本文。。")).toBe("b");
+    await syncOn(a);
+    await syncOn(b);
+    for (const { db } of [a, b])
+      expect(
+        await db.getAllAsync("SELECT id, raw_content, char_offset, updated_at FROM books"),
+      ).toEqual([{ id: "b", raw_content: "本文。。", char_offset: 2, updated_at: at }]);
+  });
+
+  it.each([
+    ["another text", "別の版。。。。。", 2],
+    ["the same text", "本文。。本文。。", 1],
+  ])("gives an import the cloud's text if that is %s", async (_what, text, count) => {
+    const [a, b] = devices;
+    const at = "2026-03-08T10:00:00.000Z";
+    const add = ({ db }: Device, rawContent: string | null) =>
+      db.runAsync(
+        `INSERT INTO books (id, title, source, raw_content, char_offset, total_chars, created_at, updated_at)
+         VALUES ('b', 'B', 'import', ?, 2, 8, ?, ?)`,
+        [rawContent, at, at],
+      );
+    await add(a, "本文。。本文。。");
+    await syncOn(a);
+    await add(b, null);
+    await addImported(b.db, "B", text, bookTextsOf(connect(server)));
+    await syncOn(b);
+    await syncOn(a);
+    for (const { db } of [a, b]) {
+      const books = await db.getAllAsync<Row>("SELECT id, raw_content AS text FROM books");
+      expect(books).toHaveLength(count);
+      expect(books.find(({ id }) => id === "b")!.text).toBe("本文。。本文。。");
+      expect(books.map((book) => book.text)).toContain(text);
+    }
+  });
+
+  it("gives a book the file's text without an answer of the cloud only if it is as long", async () => {
+    const [{ db }] = devices;
+    for (const [title, length] of [
+      ["as long", 8],
+      ["about as long", 80],
+    ] as const)
+      await db.runAsync(
+        `INSERT INTO books (id, title, source, char_offset, total_chars, created_at, updated_at)
+         VALUES (?, ?, 'import', 2, ?, '', '')`,
+        [title, title, length],
+      );
+    const noAnswer = () => Promise.reject(new Error("Network request failed"));
+    expect(await addImported(db, "as long", "本文。。本文。。", noAnswer)).toBe("as long");
+    const other = await addImported(
+      db,
+      "about as long",
+      "本文。。本文。。".repeat(10) + "。",
+      noAnswer,
+    );
+    expect(other).not.toBe("about as long");
   });
 
   it("removes a book from every library", async () => {
@@ -460,7 +529,7 @@ describe("setting up the server", () => {
 
   it("only ever sends statements that can run twice", () => {
     const repeatable =
-      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
+      /^\s*(CREATE TABLE IF NOT EXISTS|CREATE (UNIQUE )?INDEX IF NOT EXISTS|CREATE TRIGGER IF NOT EXISTS|DROP INDEX IF EXISTS|ALTER TABLE \w+ ADD COLUMN|UPDATE|DELETE)\s/i;
     expect(USER_DB_MIGRATIONS.filter((sql) => !repeatable.test(sql))).toEqual([]);
   });
 
@@ -1034,8 +1103,11 @@ describe("a row that cannot simply be written", () => {
     pass(1000);
     // a has not heard of b's row, so it sends the pair too.
     const [{ value }] = onServer("SELECT value FROM sync_meta WHERE key = 'push_version'");
-    await setMeta(a, COMPARED_VERSION_KEY, String(value));
+    for (const key of [COMPARED_VERSION_KEY, LISTS_VERSION_KEY])
+      await setMeta(a, key, String(value));
     await setMeta(a, "last_seen_push_version", String(value));
+    server.exec("INSERT INTO sync_meta VALUES ('pushes_of:a', 0)");
+    await setMeta(a, "mark_in_cloud", "pushes_of:a 0");
     await a.db.runAsync("UPDATE confusion_pairs SET updated_at = ?", [now()]);
     await syncOn(a);
     expect(onServer("SELECT id FROM confusion_pairs")).toHaveLength(2);
@@ -1672,6 +1744,8 @@ describe("when it compares", () => {
     server.exec("DELETE FROM user_kanji_notes");
     await saveNote(b, "火", "from b");
     await syncOn(b);
+    // Nobody uploaded that, so only the compare of everything finds it, which is once a week.
+    await a.db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_whole_at'");
     await syncOn(a);
     expect(onServer("SELECT literal FROM user_kanji_notes")).toHaveLength(2);
   });
@@ -1864,6 +1938,10 @@ async function newestEditWins(seed: number, isLossy: boolean): Promise<boolean> 
 describe("taking everything from the cloud again", () => {
   /** One row in each table, all with the same id, so that each finds its parent. */
   async function fill({ db }: Device) {
+    // Rows of the built-in lists count only with a note of whose they are.
+    await db.runAsync(
+      "INSERT INTO sync_meta SELECT 'built_in_lists_of', value FROM sync_meta WHERE key = 'data_owner'",
+    );
     for (const { name } of [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES]) {
       const columns = (
         await db.getAllAsync<{ name: string; type: string }>(`PRAGMA table_info(${name})`)
@@ -2209,6 +2287,169 @@ describe("the texts of many books", () => {
   });
 });
 
+describe("the text of a deleted book", () => {
+  const DAY = 86_400_000;
+  const TEXT = "SELECT raw_content AS text, deleted_at IS NOT NULL AS deleted FROM books";
+  const held = async () => [
+    ...(await Promise.all(devices.map(({ db }) => db.getAllAsync<Row>(TEXT)))).flat(),
+    ...onServer(TEXT),
+  ];
+  const addBook = async ({ db }: Device, saved = 1) => {
+    await db.runAsync(
+      `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+       VALUES ('b', 'B', 'text', ?, ?, ?)`,
+      [saved, now(), now()],
+    );
+    pass(1000);
+  };
+
+  it("goes from the cloud and every device 30 days after", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await settle();
+    await deleteBook(a.db, "b");
+    await settle();
+    pass(29 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 1 }));
+    const updated = onServer("SELECT updated_at FROM books");
+    pass(2 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
+    expect(onServer("SELECT updated_at FROM books")).toEqual(updated);
+  });
+
+  it("goes as late with Delete Data, as other devices have the book too", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await settle();
+    await deleteSelectedData(a.db, a.turso!, new Set(["books"]));
+    await settle();
+    pass(29 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 1 }));
+    pass(2 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
+  });
+
+  it("comes back with the book, if a device that had not heard of it read on", async () => {
+    const [a, b] = devices;
+    await addBook(a);
+    await settle();
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    await syncOn(a);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    expect(onServer(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    await b.db.runAsync("UPDATE books SET char_offset = 1, updated_at = ?", [now()]);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 0 }));
+  });
+
+  it("stays for 30 days by the cloud's clock, whatever that of a device says", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    const real = Date.now();
+    const cloud = createSyncServer(() => real, server.serialize());
+    pass(90 * DAY);
+    expect(await a.sync(a.db, connect(cloud))).toMatchObject({ ok: true });
+    expect(cloud.prepare(TEXT).all()).toEqual([{ text: "text", deleted: 1 }]);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+    cloud.close();
+  });
+
+  it("stays if the book came back in the cloud as this device was to drop it", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    const turso = connect(server);
+    const batch = turso.batch.bind(turso);
+    turso.batch = ((statements: any, mode: any) => {
+      if (JSON.stringify(statements).includes("raw_content = NULL"))
+        server.exec("UPDATE books SET deleted_at = NULL");
+      return batch(statements, mode);
+    }) as Client["batch"];
+    expect(await a.sync(a.db, turso)).toMatchObject({ ok: true });
+    expect(onServer(TEXT)).toEqual([{ text: "text", deleted: 0 }]);
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+  });
+
+  it("does not hold up the sync if the cloud cannot drop it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [a] = devices;
+    await addBook(a);
+    await syncOn(a);
+    await deleteBook(a.db, "b");
+    await syncOn(a);
+    pass(40 * DAY);
+    const turso = connect(server);
+    const batch = turso.batch.bind(turso);
+    turso.batch = (async (statements: any, mode: any) => {
+      if (JSON.stringify(statements).includes("raw_content = NULL")) throw new Error("full");
+      return batch(statements, mode);
+    }) as Client["batch"];
+    expect(await a.sync(a.db, turso)).toMatchObject({ ok: true });
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: "text", deleted: 1 }]);
+  });
+
+  it("goes at once if no other device can know the book", async () => {
+    const [a, b] = devices;
+    await addBook(a, 0);
+    await deleteBook(a.db, "b");
+    expect(await a.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+    // One that has no account.
+    await b.db.runAsync("DELETE FROM sync_meta");
+    await addBook(b);
+    await deleteBook(b.db, "b");
+    expect(await b.db.getAllAsync(TEXT)).toEqual([{ text: null, deleted: 1 }]);
+  });
+
+  it("goes alone: no other table or column is touched, here or in the cloud", async () => {
+    const [a] = devices;
+    const other = { ...a, db: a.db };
+    await addBook(a);
+    await a.db.runAsync(
+      `INSERT INTO books (id, title, raw_content, created_at, updated_at)
+       VALUES ('kept', 'Kept', 'its text', ?, ?)`,
+      [now(), now()],
+    );
+    await createList(other, "l");
+    await saveNote(a, "猫", "a cat");
+    await settle();
+    for (const [table, key] of Object.entries(TABLES))
+      await softDelete(a.db, table, `${key} IS NOT NULL`, []);
+    await deleteBook(a.db, "b");
+    await settle();
+    const hold = async () => {
+      const tables = [...MUTABLE_TABLES, ...LOCAL_APPEND_TABLES].map(({ name }) => name);
+      const read = tables.map((table) => `SELECT * FROM ${table} ORDER BY 1, 2`);
+      return [
+        await Promise.all(read.map((sql) => a.db.getAllAsync<Row>(sql))),
+        read.map((sql) => onServer(sql)),
+      ];
+    };
+    const before = await hold();
+    pass(40 * DAY);
+    await settle();
+    const without = (row: Row) => (row.id === "b" ? { ...row, raw_content: null } : row);
+    expect(await hold()).toEqual(before.map((side) => side.map((rows) => rows.map(without))));
+  });
+
+  it("is no edit of the user's when it goes", () => {
+    expect(isEdit("UPDATE books SET raw_content = NULL WHERE deleted_at < ? AND id IN (?)")).toBe(
+      false,
+    );
+  });
+});
+
 describe.each([
   ["web", createTestDb],
   ["native", createNativeTestDb],
@@ -2269,5 +2510,125 @@ describe.each([
     expect(result).toMatchObject({ ok: true, pulled: 1 });
     await syncOn(b);
     expect(await textOn(b)).toEqual(["today"]);
+  });
+});
+
+describe("session summaries that came from the cloud", () => {
+  /** The sessions that a device sends from now on, and a way to have a request of it fail. */
+  function watch(device: Device, fails: (sql: string) => boolean = () => false) {
+    const sent: string[] = [];
+    const client = connect(server);
+    device.turso = new Proxy(client, {
+      get: (target, key) => {
+        const own = Reflect.get(target, key);
+        if (typeof own !== "function") return own;
+        return async (asked: InStatement | InStatement[]) => {
+          const statements = [asked].flat() as { sql: string; args?: unknown[] }[];
+          if (statements.some((one) => fails(one.sql ?? String(one))))
+            throw new TypeError("Network request failed");
+          for (const { sql, args } of statements)
+            if (/INTO practice_sessions/.test(sql)) sent.push(String(args![0]));
+          return own.call(target, asked);
+        };
+      },
+    }) as Client;
+    return sent;
+  }
+  async function study({ db }: Device, ...ids: string[]) {
+    for (const id of ids) {
+      await db.runAsync(
+        `INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms,
+           total_items, correct_count) VALUES (?, ?, 'srs', ?, 1000, 1, 1)`,
+        [id, id, now()],
+      );
+      pass(86_400_000);
+    }
+  }
+  const sessionsOn = async ({ db }: Device) =>
+    (await db.getAllAsync<{ id: string }>("SELECT id FROM practice_sessions ORDER BY id")).map(
+      ({ id }) => id,
+    );
+
+  it("are not sent back by a new device", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    await syncOn(a);
+    const fresh = await addDevice();
+    const sent = watch(fresh);
+    expect(await syncOn(fresh)).toMatchObject({ ok: true });
+    expect(await sessionsOn(fresh)).toEqual(["1", "2", "3"]);
+    expect(sent).toEqual([]);
+  });
+
+  it("nor after its first sync broke off, which goes on", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    await saveNote(a, "水", "x");
+    await syncOn(a);
+    const fresh = await addDevice();
+    await saveNote(fresh, "火", "y");
+    await study(fresh, "own");
+    watch(fresh, (sql) => /INSERT/.test(sql) && /INTO user_kanji_notes/.test(sql));
+    expect(await syncOn(fresh)).toMatchObject({ ok: false });
+    expect(await sessionsOn(fresh)).toEqual(["1", "2", "3", "own"]);
+    // As the app does that is opened again: nothing is left in memory.
+    vi.resetModules();
+    const { sync } = await import("./sync-engine");
+    fresh.sync = (db, turso, options) => sync(db, turso, { userId: "me", ...options });
+    const sent = watch(fresh);
+    expect(await syncOn(fresh)).toMatchObject({ ok: true });
+    expect(sent).toEqual(["own"]);
+    expect(onServer("SELECT id FROM practice_sessions ORDER BY id")).toHaveLength(4);
+  });
+
+  it("nor by one that was away, which still sends its own", async () => {
+    const [a, b] = devices;
+    await settle();
+    await study(a, "1", "2");
+    await syncOn(a);
+    await study(b, "own");
+    const sent = watch(b);
+    expect(await syncOn(b)).toMatchObject({ ok: true });
+    expect(await sessionsOn(b)).toEqual(["1", "2", "own"]);
+    expect(sent).toEqual(["own"]);
+  });
+
+  it("are all sent of a device that the cloud knows nothing of", async () => {
+    const [a] = devices;
+    await study(a, "1", "2", "3");
+    const sent = watch(a);
+    await syncOn(a);
+    expect(sent).toEqual(["1", "2", "3"]);
+  });
+
+  it("are sent before a hard sync as far as the cloud lacks them", async () => {
+    const [a, b] = devices;
+    await study(a, "1", "2");
+    await settle();
+    server.exec("DELETE FROM practice_sessions WHERE id = '1'");
+    const sent = watch(b);
+    pass(1000);
+    expect(
+      await b.sync(b.db, b.turso!, { beforeClearing: true } as Parameters<Device["sync"]>[2]),
+    ).toMatchObject({ ok: true });
+    expect(sent).toEqual(["1"]);
+  });
+
+  it("are sent before a hard sync also if the clock is set back meanwhile", async () => {
+    const [a, b] = devices;
+    await saveNote(a, "水", "x");
+    await settle();
+    await saveNote(a, "水", "y");
+    await syncOn(a);
+    const ended = Date.now() - 3_600_000;
+    await b.sync(b.db, connect(server), {
+      beforeClearing: true,
+      onPullApplied: async () => {
+        vi.setSystemTime(ended);
+        await study(b, "own");
+        vi.setSystemTime(ended + 5000);
+      },
+    } as Parameters<Device["sync"]>[2]);
+    expect(onServer("SELECT id FROM practice_sessions")).toEqual([{ id: "own" }]);
   });
 });

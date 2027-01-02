@@ -87,9 +87,11 @@ it("shows that a word cannot be played though its pack is here, without blaming 
   expect(alert).not.toHaveBeenCalled();
 });
 
-it("stays as it was on a phone, whose recordings are all in a file", async () => {
+it("shows it on a phone too, whose recordings are all in a file", async () => {
   h.recordings = { ...(h.recordings as Recordings), isFetched: false, read: async () => null };
+  alert.mockClear();
   await show(1);
   await tap();
-  expect(screen.getByText("on")).toBeTruthy();
+  expect(screen.getByText("off")).toBeTruthy();
+  expect(alert).not.toHaveBeenCalled();
 });

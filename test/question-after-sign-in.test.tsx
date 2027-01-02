@@ -37,6 +37,10 @@ const h = vi.hoisted(() => ({
   driver: null as any,
   cloud: null as any,
   canSignOut: true,
+  hasDictionary: true,
+  gates: 0,
+  /** How often the pages were begun. */
+  libraries: 0,
   hydrate: async () => {},
   /** What was asked with an alert, and what answers each. */
   asked: [] as { title: string; answer: (yes: boolean) => void }[],
@@ -90,15 +94,15 @@ vi.mock("expo-router", () => {
     const Page = h.pages[usePage()];
     return <Page />;
   };
+  const leave = () => {
+    set({ page: "(tabs)" });
+    setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
+  };
   return {
     Stack: Object.assign(Stack, { Screen: nothing }),
     useSegments: () => [usePage()],
-    useRouter: () => ({
-      replace: () => {
-        set({ page: "(tabs)" });
-        setTimeout(() => (h.isSheetUp = false), LEAVING_MS);
-      },
-    }),
+    useRouter: () => ({ dismiss: leave, dismissTo: leave }),
+    useNavigationContainerRef: () => ({ getRootState: () => undefined }),
   };
 });
 vi.mock("react-native", () => {
@@ -111,6 +115,7 @@ vi.mock("react-native", () => {
     View: Box,
     ScrollView: Box,
     KeyboardAvoidingView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     Pressable: Box,
     ActivityIndicator: nothing,
     TextInput: ({ accessibilityLabel, onChangeText }: any) => (
@@ -145,7 +150,10 @@ vi.mock("@/lib/confirm", () => ({
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
 }));
-vi.mock("@op-engineering/op-sqlite", () => ({ open: () => ({ ...h.driver, close() {} }) }));
+vi.mock("@op-engineering/op-sqlite", () => ({
+  IOS_LIBRARY_PATH: "/Library",
+  open: () => ({ ...h.driver, close() {} }),
+}));
 vi.mock("@/db/user-provider", async () => await import("@/db/user-provider.native"));
 vi.mock("@/db/turso-client", () => ({
   isSyncEnabled: () => true,
@@ -156,7 +164,14 @@ vi.mock("@/db/provider", () => ({
   DatabaseProvider: passThrough,
   useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: [] }),
 }));
-vi.mock("@/components/DictDownloadGate", () => ({ DictDownloadGate: passThrough }));
+vi.mock("@/components/DictDownloadGate", () => ({
+  DictDownloadGate: ({ children }: any) => {
+    // It must stay the same one, or a download in it would begin again.
+    const [number] = useState(() => ++h.gates);
+    const isOpen = useSyncExternalStore(h.subscribe, () => h.hasDictionary);
+    return isOpen ? children : <p>Download the dictionary, gate {number}</p>;
+  },
+}));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: nothing }));
 vi.mock("@/components/BackgroundDownloadBanner", () => ({ BackgroundDownloadBanner: nothing }));
 vi.mock("@/components/AiConsent", () => ({ AiConsent: nothing }));
@@ -166,7 +181,12 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError() {},
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
-vi.mock("@/components/DbRecoveryScreen", () => ({ setRecoverySignedIn() {}, setRecoveryDb() {} }));
+vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
+vi.mock("@/components/DbRecoveryScreen", () => ({
+  setRecoverySignedIn() {},
+  setRecoveryDb() {},
+}));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/components/PageLinks", () => ({ PageLinks: nothing }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
@@ -191,6 +211,7 @@ vi.mock("react-native-reanimated", () => ({ ReducedMotionConfig: nothing, Reduce
 /** Stands for the screens: what they have, or that they wait for it. */
 function Library() {
   const db = useUserDb();
+  useEffect(() => void h.libraries++, []);
   const [titles, setTitles] = useState<string[]>();
   useEffect(() => {
     if (!db) return;
@@ -248,6 +269,8 @@ beforeEach(async () => {
     asked: [],
     cloud: cloudFor(cloudDb),
     canSignOut: true,
+    hasDictionary: true,
+    gates: 0,
     hydrate: async () => {},
   });
 });
@@ -305,6 +328,7 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await waitFor(() => expect(question()).toBe("Existing Local Data"));
     await press("Use Cloud Data");
     expect(question()).toBe("Delete the data on this device?");
+    await passed(NO_SECOND_TAP_MS);
     await press("Back");
     expect(question()).toBe("Existing Local Data");
     await press("Use Cloud Data");
@@ -326,7 +350,10 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await addBook(device, "from the phone");
     await enter();
     await waitFor(() => expect(question()).toBe("Existing Local Data"));
-    for (const button of before) await press(button);
+    for (const button of before) {
+      await press(button);
+      await passed(NO_SECOND_TAP_MS);
+    }
     await press("Sign Out, Change Nothing");
     await waitFor(() => expect(h.user).toBeNull());
     await waitFor(() => expect(library()).toBe("Library: from the phone"), LONG);
@@ -335,13 +362,15 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     expect(await books(cloudDb)).toEqual(["from the cloud"]);
   });
 
-  it("deletes nothing for a second tap in the same place", async () => {
+  it("takes no second tap in the same place, whatever lies there then", async () => {
     await addBook(device, "from the phone");
     await enter();
     await waitFor(() => expect(question()).toBe("Existing Local Data"));
     await press("Use Cloud Data");
-    await press("Delete and Use Cloud Data");
+    for (const name of ["Back", "Sign Out, Change Nothing", "Delete and Use Cloud Data"])
+      await press(name);
     await passed(100);
+    expect(h.user).toBe("ann");
     expect(question()).toBe("Delete the data on this device?");
     // Each time the page comes up.
     await passed(NO_SECOND_TAP_MS);
@@ -406,7 +435,10 @@ describe.each(["sign-up", "sign-in"])("after the %s", (page) => {
     await enter();
     await waitFor(() => expect(library()).toBe("Library: from the cloud"), LONG);
     clearInterval(watch);
-    expect([...seen].filter((title) => title && title !== "Jiten")).toEqual([]);
+    // Only the titles of the pages themselves.
+    expect([...seen].filter((title) => title && !/^(Jiten|Create Account)$/.test(title))).toEqual(
+      [],
+    );
     expect(h.asked).toEqual([]);
   });
 
@@ -478,6 +510,7 @@ describe("when the app is opened on a phone whose data is the account's", () => 
   const watcher = new MutationObserver(() => seen.add(question() ?? library() ?? "nothing"));
   async function openAgain(clerk: { isLoaded: boolean }) {
     cleanup();
+    h.gates = 0;
     await passed(50);
     await setSyncMeta(device, SYNCED_AT, LONG_AGO);
     set({ user: "ann", isSheetUp: false, asked: [], ...clerk });
@@ -521,6 +554,46 @@ describe("when the app is opened on a phone whose data is the account's", () => 
       expect(await all(device)).toEqual(here);
       expect(await all(cloudDb)).toEqual(there);
     }
+  });
+
+  it("offers the dictionary before Clerk has answered, and opens no data until then", async () => {
+    h.hasDictionary = false;
+    await openAgain({ isLoaded: false });
+    await passed(300);
+    expect(screen.getByText("Download the dictionary, gate 1")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await passed(300);
+    // The same one, where the download may be under way.
+    expect(screen.getByText("Download the dictionary, gate 1")).toBeTruthy();
+    expect([...seen]).toEqual(["nothing"]);
+    expect(await getSyncMeta(device, SYNCED_AT)).toBe(LONG_AGO);
+  });
+
+  it("waits for Clerk as long as before if the dictionary takes a while", async () => {
+    h.hasDictionary = false;
+    await openAgain({ isLoaded: false });
+    h.libraries = 0;
+    await passed(1_500);
+    await act(async () => set({ hasDictionary: true }));
+    // 5.7 seconds after the start.
+    await passed(4_200);
+    expect(screen.getByText("Opening Jiten...")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await waitFor(() => expect(library()).toBe(OWN));
+    // Not first without the account, and then once more with it.
+    expect(h.libraries).toBe(1);
+  }, 20_000);
+
+  it("says that it opens while it has the dictionary and not yet the account", async () => {
+    await openAgain({ isLoaded: false });
+    await passed(300);
+    expect(screen.getByText("Opening Jiten...")).toBeTruthy();
+    await act(async () => set({ isLoaded: true }));
+    await waitFor(() => expect(library()).toBe(OWN));
+    expect(screen.queryByText("Opening Jiten...")).toBeNull();
+    // Neither an empty library nor the question of a first sign-in.
+    expect([...seen].sort()).toEqual([OWN, "Loading", "nothing"]);
+    expect(h.asked).toEqual([]);
   });
 
   it("shows the data after 5 seconds if Clerk has not answered, and once it does", async () => {

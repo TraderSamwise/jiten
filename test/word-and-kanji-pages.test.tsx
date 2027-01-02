@@ -11,7 +11,9 @@ const h = vi.hoisted(() => ({
     dictDb: null as unknown,
     course: null as { frames: Map<string, Frame>; db: unknown } | null,
     extendedDb: null as unknown,
+    strokesDb: null as unknown,
     backgroundStatus: [] as { key: string; state: string }[],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   },
 }));
@@ -54,12 +56,14 @@ const navigation = vi.hoisted(() => ({ setOptions() {} }));
 vi.mock("@react-navigation/native", () => ({ useFocusEffect() {} }));
 vi.mock("@/lib/navigation", () => ({ useTabRouter: () => ({}) }));
 vi.mock("@/lib/icons", () => ({ Bookmark: () => null, Pencil: () => null }));
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({}) }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({}), useIsSignedOut: () => false }));
 vi.mock("@/lib/env", () => ({ env: {} }));
 const askForExamples = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/word-examples", () => ({ requestWordExampleSentences: askForExamples }));
 vi.mock("@/components/ui/text", () => ({
-  Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Text: ({ children, selectable }: { children?: React.ReactNode; selectable?: boolean }) => (
+    <span data-selectable={selectable}>{children}</span>
+  ),
 }));
 vi.mock("@/components/ui/card", () => {
   const Card = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
@@ -105,6 +109,7 @@ vi.mock("@tradersamwise/jiten-reader-react-native", async (original) => ({
 
 import { CounterDetail } from "@/components/CounterDetail";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { NameDetail } from "@/components/NameDetail";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
 import { PrimitiveDetail } from "@/components/PrimitiveDetail";
 import { WordDetail } from "@/components/WordDetail";
@@ -211,13 +216,32 @@ beforeEach(() => {
     INSERT INTO counter_readings VALUES
       (1, '本', 'ほん', 'long things', '1', '一', '一本', 'いっぽん'),
       (2, '匹', 'ひき', 'small animals', '1', '一', '一匹', 'いっぴき');
+    CREATE TABLE names (id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT,
+      translation TEXT, category TEXT, name_freq INTEGER);
+    INSERT INTO names (id, kanji, kana, name_type, translation, name_freq) VALUES
+      (51, '東', 'あがり', 'unclass', 'Agari', NULL),
+      (52, '東', 'ひがし', 'surname', 'Higashi', 90),
+      (53, '東', 'あずま', 'surname', 'Azuma', 109),
+      (54, '東', 'あきら', 'given', 'Akira', 1),
+      (55, '日菓子', 'ひがし', 'fem', 'Higashi', 2),
+      (56, '比嘉氏', 'ひがし', 'surname', 'Higashi', NULL),
+      (57, '陽菓子', 'ひがし', 'fem', 'Higashi', 7),
+      (60, '東, 東し', 'ひがし', 'place', 'Higashi', 3),
+      (58, NULL, 'マリア', 'fem', 'Maria', NULL),
+      (61, '高木', 'たかき', 'surname', 'Takaki', 25),
+      (62, '高木, 髙木', 'たかぎ', 'surname', 'Takagi', 278),
+      (63, '高木', 'こうき', 'given', 'Kouki', 1),
+      (64, '高木, 髙木', 'たかぎ', 'place', 'Takagi', NULL),
+      (65, '高木山', 'たかぎやま', 'place', 'Takagiyama', 400);
   `);
   answer = Promise.resolve();
   h.databases = {
     dictDb: adapter(dict),
     course: null,
     extendedDb: adapter(extended),
+    strokesDb: null,
     backgroundStatus: [],
+    retryBackgroundDownloads: vi.fn(),
     isReady: true,
   };
 });
@@ -354,6 +378,19 @@ describe("a word page", () => {
 });
 
 describe("a kanji page", () => {
+  it("lists as similar only what looks so, and nothing for a sign that is no kanji", async () => {
+    addKanji("未");
+    addKanji("々");
+    dict.exec(`INSERT INTO kanji_similarity VALUES
+      ('未', '末', 0.65, 1), ('未', '米', 0.497, 2), ('未', '辛', 0.48, 3), ('々', '宛', 0.53, 1)`);
+    const view = await open(<KanjiDetail literal="未" />);
+    expect(text()).toContain("Similar Visually末米");
+    expect(text()).not.toContain("辛");
+    view.rerender(<KanjiDetail literal="々" />);
+    await settle();
+    expect(text()).not.toContain("Similar Visually");
+  });
+
   it("shows the words of a kanji that the dictionary has no details on", async () => {
     addWord(1, ["国内", ["國內", "oK"]]);
     await open(<KanjiDetail literal="內" />);
@@ -362,10 +399,99 @@ describe("a kanji page", () => {
     expect(cards()).toEqual(["國內よみ1"]);
   });
 
-  it("says that a kanji could not be loaded", async () => {
-    dict.exec("DROP TABLE kanji_characters");
+  it("says that a kanji could not be loaded, and loads it at another try", async () => {
+    addKanji("猫");
+    dict.exec("ALTER TABLE kanji_characters RENAME TO lost");
     await open(<KanjiDetail literal="猫" />);
-    expect(text()).toContain("This kanji could not be loaded.");
+    expect(text()).toMatch(/Could not be loaded: [^.]*this kanji/);
+    expect(text()).not.toContain("Loading");
+    dict.exec("ALTER TABLE lost RENAME TO kanji_characters");
+    fireEvent.click(screen.getByText("Try again"));
+    await settle();
+    expect(text()).not.toContain("Could not be loaded");
+    expect(text()).not.toContain("Loading");
+  });
+
+  it("does not say that it has no details on a kanji that the next dictionary fails to read", async () => {
+    addKanji("猫");
+    const view = await open(<KanjiDetail literal="犬" />);
+    expect(text()).toContain("The dictionary has no details on this kanji.");
+    dict.exec("ALTER TABLE kanji_characters RENAME TO lost");
+    h.databases = { ...h.databases, dictDb: adapter(dict) };
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(text()).toMatch(/Could not be loaded: [^.]*this kanji/);
+    expect(text()).not.toContain("no details");
+  });
+
+  describe("parts of it that cannot be loaded", () => {
+    it("are not named any more once another read of them got through", async () => {
+      addKanji("猫", "田");
+      addKanji("田");
+      const view = await open(<KanjiDetail literal="猫" />);
+      // The full dictionary fails once, for the components that the small one gave.
+      const full = adapter(dict);
+      const readAll = full.getAllAsync.bind(full) as (...args: unknown[]) => Promise<unknown[]>;
+      let failures = 1;
+      const isOfMeanings = (sql: string) => /FROM kanji_characters WHERE literal IN/.test(sql);
+      full.getAllAsync = (async (sql: string, ...rest: unknown[]) => {
+        if (isOfMeanings(sql) && failures-- > 0) throw new Error("disk I/O error");
+        return readAll(sql, ...rest);
+      }) as typeof full.getAllAsync;
+      h.databases = { ...h.databases, dictDb: full };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(failures).toBeLessThan(0);
+      expect(line()).toBeUndefined();
+      expect(section("Components")).toEqual(["田"]);
+    });
+
+    const strokeFile = (db: Database.Database) => {
+      db.exec(`CREATE TABLE kanji_strokes (literal TEXT, stroke_paths TEXT);
+        INSERT INTO kanji_strokes VALUES ('猫', '[]')`);
+      return adapter(db);
+    };
+    const line = () => text()!.match(/Could not be loaded: [^.]*\./)?.[0];
+
+    it("are named, and loaded at another try", async () => {
+      addKanji("猫", "田");
+      addKanji("田");
+      addWord(1, ["猫"]);
+      dict.exec("ALTER TABLE kanji_radicals RENAME TO lost; ALTER TABLE kanji RENAME TO lost_too");
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toMatch(/components/);
+      expect(line()).toMatch(/words/);
+      expect(line()).not.toMatch(/similar|stroke/);
+      dict.exec("ALTER TABLE lost RENAME TO kanji_radicals; ALTER TABLE lost_too RENAME TO kanji");
+      fireEvent.click(screen.getByText("Try again"));
+      await settle();
+      expect(line()).toBeUndefined();
+      expect(section("Components")).toEqual(["田"]);
+      expect(cards()).toEqual(["猫よみ1"]);
+    });
+
+    it("are still named if they are of another file than the one that is opened anew", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: adapter(strokes) };
+      const view = await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      // The full dictionary in the place of the small one.
+      h.databases = { ...h.databases, dictDb: adapter(dict) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBe("Could not be loaded: stroke order.");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      view.rerender(<KanjiDetail literal="猫" />);
+      await settle();
+      expect(line()).toBeUndefined();
+    });
+
+    it("are not named where there are none", async () => {
+      addKanji("猫");
+      h.databases = { ...h.databases, strokesDb: strokeFile(strokes) };
+      await open(<KanjiDetail literal="猫" />);
+      expect(line()).toBeUndefined();
+    });
   });
 
   it("shows the level that it is listed by, and before version 29 that by words", async () => {
@@ -463,6 +589,105 @@ describe("a kanji page", () => {
     expect(text()).toContain("Used as Component in · first 30 of 31");
     expect(text()).toContain("Words · first 30 of 42");
     expect(cards()).toHaveLength(30);
+    for (const button of screen.getAllByText(/^Show \d+ more$/)) fireEvent.click(button);
+    await settle();
+    expect(text()).toMatch(/Used as Component in(?! ·)/);
+    expect(text()).toMatch(/Words(?! ·)/);
+    expect(screen.queryByText(/^Show \d+ more$/)).toBeNull();
+    expect(cards()).toHaveLength(42);
+  });
+
+  it("says so if more of them cannot be loaded, keeps those that are there, and tries again", async () => {
+    addKanji("木", "木");
+    for (let id = 1; id <= 42; id++) addWord(id, [`木${id}`]);
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 12 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: words.");
+    expect(text()).toContain("More could not be loaded.");
+    expect(cards()).toHaveLength(30);
+    dict.exec("ALTER TABLE lost RENAME TO kanji");
+    fireEvent.click(screen.getAllByText("Try again").at(-1)!);
+    await settle();
+    expect(text()).not.toContain("could not be loaded");
+    expect(cards()).toHaveLength(42);
+  });
+
+  it("says so of the kanji that it is a part of as well", async () => {
+    addKanji("木", "木");
+    for (const literal of someKanji(31)) addKanji(literal, "木");
+    await open(<KanjiDetail literal="木" />);
+    dict.exec("ALTER TABLE kanji_radicals RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("Could not be loaded: kanji with this component.");
+    expect(text()).toContain("More could not be loaded.");
+  });
+
+  it("drops what answers late for the kanji before this one", async () => {
+    addKanji("猫", "田");
+    addKanji("犬", "大");
+    addKanji("描", "猫");
+    addKanji("状", "犬");
+    dict.exec("INSERT INTO kanji_similarity VALUES ('猫', '末', 0.65, 1), ('犬', '米', 0.6, 1)");
+    addWord(1, ["猫"]);
+    addWord(2, ["犬"]);
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    const view = await open(<KanjiDetail literal="猫" />);
+    const first = release;
+    answer = Promise.resolve();
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    first();
+    await settle();
+    expect(section("Components")).toEqual(["大"]);
+    expect(cards()).toEqual(["犬よみ2"]);
+    expect(text()).toContain("状");
+    expect(text()).toContain("Similar Visually米");
+    expect(text()).not.toMatch(/猫|描|末/);
+  });
+
+  it("keeps the meanings of its components if those for the kanji before come late", async () => {
+    for (const [literal, part, meaning] of [
+      ["猫", "田", "field"],
+      ["犬", "大", "big"],
+    ]) {
+      addKanji(literal, part);
+      addKanji(part);
+      const meanings = JSON.stringify([meaning]);
+      dict
+        .prepare("UPDATE kanji_characters SET meanings = ? WHERE literal = ?")
+        .run(meanings, part);
+    }
+    const real = adapter(dict);
+    let release = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const getAllAsync = async (sql: string, params: unknown[] = []) => {
+      if (/FROM kanji_characters WHERE literal IN/.test(sql) && params.includes("田")) await late;
+      return real.getAllAsync(sql, params);
+    };
+    h.databases = { ...h.databases, dictDb: { ...real, getAllAsync } };
+    const view = await open(<KanjiDetail literal="猫" />);
+    expect(section("Components")).toEqual(["田"]);
+    view.rerender(<KanjiDetail literal="犬" />);
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+    release();
+    await settle();
+    expect(section("Components")).toEqual(["大big"]);
+  });
+
+  it("names what cannot be loaded also where there are no details", async () => {
+    for (let id = 1; id <= 31; id++) addWord(id, [`內${id}`]);
+    await open(<KanjiDetail literal="內" />);
+    dict.exec("ALTER TABLE kanji RENAME TO lost");
+    fireEvent.click(screen.getByText("Show 1 more"));
+    await settle();
+    expect(text()).toContain("The dictionary has no details on this kanji.");
+    expect(text()).toContain("Could not be loaded: words.");
   });
 
   it("does not count them if it shows them all", async () => {
@@ -544,7 +769,7 @@ describe("the top of a kanji page", () => {
     cleanup();
     dict.exec("UPDATE kanji_characters SET nanori = '[\"うるし\"]'");
     await open(<KanjiDetail literal="桼" />);
-    expect(text()).toContain("ReadingsNanoriうるし");
+    expect(text()).toContain("ReadingsIn namesうるし");
   });
 });
 
@@ -654,7 +879,7 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(false);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available after the extended data downloads.");
+    expect(text()).toBe("This counter will be available once its data is downloaded.");
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
@@ -666,12 +891,14 @@ describe("a counter page", () => {
     isExtendedInstalled.mockResolvedValue(true);
     h.databases = { ...h.databases, extendedDb: null };
     const view = await open(<CounterDetail counterId={1} />);
-    expect(text()).toBe("This counter will be available once the extended data is open.");
+    expect(text()).toBe("This counter will be available once its data is open.");
 
     h.databases = { ...h.databases, backgroundStatus: [{ key: "extended", state: "error" }] };
     view.rerender(<CounterDetail counterId={1} />);
     await settle();
-    expect(text()).toBe("This counter could not be loaded.");
+    expect(text()).toMatch(/^This counter is not available, because its data could not be loaded/);
+    fireEvent.click(screen.getByText("Try again"));
+    expect(h.databases.retryBackgroundDownloads).toHaveBeenCalledOnce();
 
     h.databases = { ...h.databases, extendedDb };
     view.rerender(<CounterDetail counterId={1} />);
@@ -711,6 +938,52 @@ describe("a counter page", () => {
     await settle();
     expect(text()).toContain("small animals");
     expect(cards()).toEqual([]);
+  });
+});
+
+describe("a name's page", () => {
+  it("has its kind, its translation, and how else its kanji are read and it is written", async () => {
+    await open(<NameDetail nameId={52} />);
+    expect(text()).toContain("東ひがしSurnameHigashi");
+    expect(text()).toContain("Other readings of 東あずまSurnameあきらGiven nameあがりName");
+    expect(text()).toContain("ひがし is also written陽菓子日菓子");
+    expect(text()).not.toContain("比嘉氏"); // of which no one is known
+    expect(text()).not.toContain("usual"); // 109 to 90 says nothing
+    const toCopy = [...document.querySelectorAll("[data-selectable=true]")];
+    expect(toCopy.map((part) => part.textContent)).toEqual(["東", "ひがし", "Higashi"]);
+  });
+
+  it("knows a reading that the data has for several spellings at once", async () => {
+    const view = await open(<NameDetail nameId={61} />);
+    expect(text()).toContain("高木たかきSurnameTakakiAs a person's name usually read たかぎ.");
+    expect(text()).toContain("Other readings of 高木たかぎSurnameこうきGiven nameたかぎPlace");
+    expect(text()).not.toContain("たかぎやま");
+    view.rerender(<NameDetail nameId={62} />);
+    await settle();
+    expect(text()).toContain("The usual reading as a person's name.");
+    expect(text()).toContain("Other readings of 高木, 髙木たかきSurnameこうきGiven name");
+  });
+
+  it("calls no reading the usual one where only a few people are known", async () => {
+    extended.exec("INSERT INTO names (id, kanji, kana) VALUES (59, '陽菓子', 'ようかし')");
+    await open(<NameDetail nameId={57} />);
+    expect(text()).toContain("Other readings of 陽菓子ようかし");
+    expect(text()).not.toContain("usual");
+  });
+
+  it("has no more than the name for one in kana", async () => {
+    await open(<NameDetail nameId={58} />);
+    expect(text()).toBe("マリアFemale nameMaria");
+  });
+
+  it("is there with data that counts no people, and says if there is no such name", async () => {
+    extended.exec("ALTER TABLE names DROP COLUMN name_freq");
+    const view = await open(<NameDetail nameId={52} />);
+    expect(text()).toContain("Other readings of 東あがりNameあずまSurnameあきらGiven name");
+    expect(text()).not.toMatch(/usual|also written/);
+    view.rerender(<NameDetail nameId={9} />);
+    await settle();
+    expect(text()).toBe("This name is not in the dictionary.");
   });
 });
 

@@ -52,32 +52,60 @@ const COUNTERS: Record<string, string> = {
   種類: "しゅるい",
   棟: "とう",
   夜: "や",
+  軒: "けん",
+  杯: "はい",
+  足: "そく",
+  羽: "わ",
+  頭: "とう",
+  体: "たい",
+  種: "しゅ",
+  巻: "かん",
+  社: "しゃ",
+  脚: "きゃく",
+  首: "しゅ",
+  戸: "こ",
+  畳: "じょう",
+};
+/** Those of them that are words as well, 足 and 頭, and so no counter in 世界一足が速い and 第一頭. */
+const ALSO_A_WORD = "軒杯足羽頭体種巻社脚首戸畳";
+export const isAlsoAWord = (counter: string) => ALSO_A_WORD.includes(counter);
+/** Where the table has the plain sound, さんけん, さんそく and さんわ. */
+const THREE: Record<string, string> = { 軒: "さんげん", 足: "さんぞく", 羽: "さんば" };
+/** Whether `reading` of a count is voiced as さんぞく is, where the dictionary has さんそく first. */
+const isVoicedAsThree = (reading: string, counter: string) =>
+  counter in THREE && reading.endsWith(THREE[counter].slice(1));
+/**
+ * Whether a count is said as `counted`, though the dictionary has `listed` first: はっぽん behind はちほん, and さんぞく
+ * behind さんそく. But しちにん is as good as ななにん.
+ */
+export const isSaidAsCounted = (
+  counted: string,
+  listed: string,
+  { counter, counterReading }: Pick<CountOnPage, "counter" | "counterReading">,
+) =>
+  (listed.endsWith(counterReading) && counted.includes("っ")) || isVoicedAsThree(counted, counter);
+/** 何 changes the sound behind it as 三 does, but for 何羽 なんわ. */
+const BEHIND_NAN: Record<string, string> = {
+  本: "ぼん",
+  匹: "びき",
+  杯: "ばい",
+  軒: "げん",
+  足: "ぞく",
+  分: "ぷん",
+  階: "がい",
 };
 
 /** Counters that are only read by themselves behind a number, 三 and けん. No count of them was checked. */
 const BY_ITSELF: Record<string, string> = {
-  羽: "わ",
-  軒: "けん",
-  頭: "とう",
-  社: "しゃ",
-  杯: "はい",
-  脚: "きゃく",
-  巻: "かん",
-  体: "たい",
-  種: "しゅ",
-  戸: "こ",
-  畳: "じょう",
   話: "わ",
   色: "しょく",
   床: "しょう",
-  足: "そく",
   問: "もん",
   位: "い",
   条: "じょう",
   項: "こう",
   国: "こく",
   丈: "じょう",
-  首: "しゅ",
   等: "とう",
   基: "き",
   尾: "び",
@@ -105,7 +133,7 @@ const NOT_BY_ITSELF: Record<string, RegExp> = {
 };
 /** 世界一足が速い, 万一家が燃えたら and 安全第一床に注意: the 一 is of the word in front. */
 const WORD_IN_ONE =
-  /(?:(?<![0-9０-９〇一二三四五六七八九十百千何数])万|唯|世界|日本|統|均|単|随|画|純|択)一$/;
+  /(?:(?<![0-9０-９〇一二三四五六七八九十百千何数])万|唯|世界|日本|統|均|単|随|画|純|択|逐)一$|再三$/;
 const AFTER_FIRST = /第一\|[足床音頭城色国]/;
 /** Counters whose usual reading is right as it is, and that 何 なん and 数 すう stand before. */
 const AS_USUAL = "便曲箱段泊章字桁票件里尺寸艘隻輛騎丁頁";
@@ -216,6 +244,10 @@ export function concernsCount(surface: string): boolean {
   );
 }
 
+/** Whether the 一 that `before` ends in is of a word in front of `counter`, 世界一 and 第一. */
+const isOfWordInOne = (before: string, counter: string) =>
+  WORD_IN_ONE.test(before) || AFTER_FIRST.test(`${before}|${counter}`);
+
 /** How a counter is read by itself behind a number that is not read with it, 人 in 何百人. */
 export function counterBehindNumber(
   before: string,
@@ -223,14 +255,26 @@ export function counterBehindNumber(
   behind: string,
 ): string | null {
   // Ａ社 and ボーイング社.
-  if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return BY_ITSELF[surface];
+  if (surface === "社" && /[A-Za-zＡ-Ｚａ-ｚァ-ヶー]$/.test(before)) return COUNTERS[surface];
   if (!isOfNumber(before.slice(-1))) return null;
-  if (COUNTERS[surface]) return COUNTERS[surface];
-  const place = `${before}|${surface}`;
-  if (WORD_IN_ONE.test(before) || AFTER_FIRST.test(place)) return null;
+  const reading = COUNTERS[surface];
+  if (reading && !isAlsoAWord(surface)) return reading;
+  if (isOfWordInOne(before, surface)) return null;
   if (NOT_BY_ITSELF[surface]?.test(`${before}|${behind}`)) return null;
   if (/[何数數]$/.test(before) && NO_COUNTER_BUT.test(surface + behind)) return null;
-  return BY_ITSELF[surface] ?? null;
+  return reading ?? BY_ITSELF[surface] ?? null;
+}
+
+/** 何軒 なんげん, 何足 なんぞく and 何階 なんがい, which the table has with the plain sound. */
+export function readingOfHowMany(surface: string): string | null {
+  const voiced = surface[0] === "何" && BEHIND_NAN[surface.slice(1)];
+  return voiced ? `なん${voiced}` : null;
+}
+
+/** The same with its sound behind 何, for the page: 本 ぼん in 何本. */
+export function counterOnPage(before: string, surface: string, behind: string): string | null {
+  const reading = counterBehindNumber(before, surface, behind);
+  return (reading && before.endsWith("何") && BEHIND_NAN[surface]) || reading;
 }
 
 /**
@@ -266,24 +310,96 @@ export function counterAtStart(text: string): string | null {
 /** The same behind 何 なん and 数 すう, which are read so before more counters than were checked. */
 export function counterBehindWhat(text: string): string | null {
   const counter = counterAtStart(text);
-  if (counter) return counter;
+  if (counter && !isAlsoAWord(counter)) return counter;
   return NO_COUNTER_BUT.test(text) ? null : (BEHIND_WHAT.exec(text)?.[0] ?? null);
 }
+
+/** What follows 二方面 and 二大将, where 一方|面積, 一方|面と向かって and 一大|将棋 are more words than could be named. */
+const ENDS_HERE = "(?=$|[のをはがにへもでや]|と(?!向|む)|から|まで|\\P{L})";
+/**
+ * Words whose first kanji a number in front takes for its own, as 二部, 四大, 三世 and 4分 are listed or counted. But 一部|屋根, 四大|会計,
+ * 九大|学長, 一言|語る, 二世|代表, 十分|野外 and 一方|面白い are cut where they should be.
+ */
+const NUMBERED_WORD = new RegExp(
+  "^(?:部(?:屋(?![根外内台敷号上形])|門(?![下外限前])|隊(?![員列])|署(?!名)|分(?![かけ科]))|大(?:会(?![談議見社計派場戦館長食合頭])|陸(?![軍上橋])|学(?![問説長派部生園者都寮会術友食]))|" +
+    `時限(?![りるら定度界])|(?:方面|大将)${ENDS_HERE}|種族|` +
+    "世(?:代(?![表理わ])|帯(?!刀|同(?![居士時])))|言語(?![らりるれろっ気尾])|種目(?![立新標的安障]|を引|に見)|球団(?![子体])|分野(?![球菜原外心性営次党良]))",
+  "u",
+);
+const ENDS_IN_NUMBER = /[0-9０-９〇一二三四五六七八九十百千何数]$/;
+
+/** Whether `span` is a number and the first kanji of such a word: 2部 in 2部屋, 4大 in 4大会 and 4分 in 4分野. */
+export function cutsNumberedWord(span: string, behind: string): boolean {
+  return (
+    ENDS_IN_NUMBER.test(span.slice(0, -1)) &&
+    NUMBERED_WORD.test(span.slice(-1) + behind.slice(0, 3))
+  );
+}
+
+/** 何部屋ありますか and 何段階ですか, but 何大学, 何大陸 and 何方面 are なに. */
+export const countsWithWhat = (text: string) =>
+  text.startsWith("段階") || (NUMBERED_WORD.test(text) && !/^(?:大[学陸将]|方面)/.test(text));
 
 /** How a number is read by itself before a counter or 割る, 四 in 四分の一: よん, and not し as the word. 数夜 is すうや. */
 export function numberBeforeCounter(surface: string, behind: string): string | null {
   // 数億, and 数軒.
   if (/^[数數]$/.test(surface)) {
     const isMore = BEHIND_SOME.test(behind) && !NO_COUNTER_BUT.test(behind);
-    return /^[十百千万億兆]/.test(behind) || counterBehindWhat(behind) || isMore ? "すう" : null;
+    const isCount = /^[十百千万億兆]/.test(behind) || NUMBERED_WORD.test(behind) || isMore;
+    return isCount || counterBehindWhat(behind) ? "すう" : null;
   }
-  if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind)) return null;
+  const room =
+    behind.startsWith("部屋") && { 一: "ひと", 二: "ふた" }[numberInKanji(surface) ?? ""];
+  if (room) return room;
+  // As in 四時 and 九時.
+  const hour = behind.startsWith("時限") && { 四: "よ", 九: "く" }[numberInKanji(surface) ?? ""];
+  if (hour) return hour;
+  if (!COUNTER_NEXT.test(behind) && !/^割[るれ]/.test(behind) && !NUMBERED_WORD.test(behind))
+    return null;
   const number = numberInKanji(surface);
   return number && kanjiNumeralReading(number);
 }
 
-/** 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. */
+/** 三時頃, 何時頃, ７時半頃 and 中旬頃. */
+const POINT_IN_TIME =
+  /(?:[0-9０-９〇一二三四五六七八九十百千何](?:世紀|年代|[ヶヵカケか箇]月|[年月日時分歳才週代])(?:半|過ぎ)?|[上中下]旬|元年|[月年代](?:初め|始め|末|半ば))$/;
+
+/** What stands behind minutes, where 五分 by itself is ごぶ and 十分 じゅうぶん. ほど only behind 五 and 十: 一分ほど減る is いちぶ. */
+const BEHIND_MINUTES =
+  /^(?:間(?!に合|違|隔を)|前(?!向|もって|進)|後(?!悔|ろ|退)|以内|おき|ごと|毎|近く(?!で)|足らず)/;
+/** 打率三割五分前後, 三十七度五分ほど and 一寸五分以内: a tenth of what stands in front. */
+const TENTH_OF = /[割度寸尺厘]$/;
+const ABOUT = /^(?:前後|以内|近く|足らず|ほど|程)/;
+const MINUTES_TO_TEN =
+  "いっぷん にふん さんぷん よんぷん ごふん ろっぷん ななふん はっぷん きゅうふん じゅっぷん".split(
+    " ",
+  );
+const IN_MONTH = /^(?:末|[上中下]旬)/;
+
+/** How a count in kanji that is a word as well is read here: 五分 in 五分間, and 一月 in 一月末. Else null. */
+export function countInPlace(word: string, before: string, behind: string): string | null {
+  if (word === "一月") return IN_MONTH.test(behind) ? "いちがつ" : null;
+  const [, front, last] = /^([二三四五六七八九十]*)([一二三四五六七八九十])分$/.exec(word) ?? [];
+  if (!last || (TENTH_OF.test(before) && ABOUT.test(behind))) return null;
+  const isMinutes =
+    BEHIND_MINUTES.test(behind) ||
+    (/[五十]/.test(last) && /^(?:ほど|程)/.test(behind)) ||
+    (/あと$/.test(before) && /^(?:で|だ|しか|の(?![0-9０-９〇一二三四五六七八九十]))/.test(behind));
+  const inFront = front && kanjiNumeralReading(front);
+  return isMinutes && inFront !== null
+    ? `${inFront}${MINUTES_TO_TEN[ONE_TO_TEN.indexOf(last)]}`
+    : null;
+}
+
+/**
+ * 後 is ご and 間 is かん right behind a length of time: 二日後, 半年間, 一時間半後. Not in 一番後ろ or 二人の間. And 頃 is ごろ,
+ * 末 まつ in ６月末, and 付 づけ in 10日付.
+ */
 export function readingBehindTime(before: string, char: string): string | null {
+  if (char === "頃") return POINT_IN_TIME.test(before) ? "ごろ" : null;
+  if (char === "末")
+    return /[0-9０-９〇一二三四五六七八九十何](?:年|月)$/.test(before) ? "まつ" : null;
+  if (char === "付") return /[0-9０-９〇一二三四五六七八九十何]日$/.test(before) ? "づけ" : null;
   const isTime =
     /[0-9０-９〇一二三四五六七八九十百千万億何数數幾半](世紀|年|[ヶヵカケか箇個]?月|週間|日|時間|分|秒)半?$/;
   // 半分後で is あとで, half of it later.
@@ -329,6 +445,15 @@ export function joinsSumAndSuru(text: string, start: number, end: number): boole
   return false;
 }
 
+/** 足りる, 足す, 巻く and 畳む, but not 一足しかない, 三足すべて, 二足さがる, 三巻くらい and 三畳みたい. */
+const BEGINS_ANOTHER = new RegExp(
+  "^(?:足(?:[りるらせ]|し(?!か)|す(?![べぐごきて])|さ(?=[なれせ]))|巻(?:い(?=[たてちま])|く(?!らい)|き(?!ちん|っと|り)|け(?=[るばたな]))|" +
+    "畳(?:[んむめ]|み(?!たい|ん))|体[操験育重力調格型]|羽織|戸[惑締])",
+);
+/** Whether `counter` begins a verb or a word with what is behind it: 二十足らず, あと５足りない, 二巻きする and 三畳んだ. */
+export const beginsAnotherWord = (counter: string, behind: string) =>
+  isAlsoAWord(counter) && BEGINS_ANOTHER.test(counter + behind.slice(0, 4));
+
 /** The count that is all of `surface`. */
 export function countOf(surface: string): CountOnPage | null {
   const count = ONLY_COUNT.test(surface) ? countAt(surface, 0) : null;
@@ -361,6 +486,12 @@ export function countAt(text: string, at: number): CountOnPage | null {
     const isFraction =
       /^([のノ][0-9０-９〇一二三四五六七八九十百千万億]|率|一(?![〇つ\u4e00-\u9fff]))/;
     if (counter === "分" && isFraction.test(text.slice(end))) return null;
+    if (isAlsoAWord(counter) && isOfWordInOne(before + digits, counter)) return null;
+    if (beginsAnotherWord(counter, text.slice(end))) return null;
+    // 二戸 and 八戸 are places, and 戸 is no more than こ with names off.
+    if (counter === "戸" && /^[一二三四五六七八九]$/.test(digits)) return null;
+    // 3種目 is three events, and not the third kind.
+    if (isAlsoAWord(counter) && cutsNumberedWord(digits + counter, text.slice(end))) return null;
     // Minutes have no 第, so 分 is of 分団 in 第2分団.
     if (counter === "分" && before.endsWith("第")) return null;
     return {
@@ -401,6 +532,7 @@ export async function readingsToTen(
     [spelled, counterReading],
   );
   const known = new Map(rows.map((row) => [row.number_kanji, row.reading]));
+  if (THREE[counter]) known.set("三", THREE[counter]);
   return numbers.every((number) => known.has(number)) ? numbers.map((n) => known.get(n)!) : null;
 }
 

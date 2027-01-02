@@ -62,7 +62,11 @@ it("can still back up the data when an error screen takes the app's place", asyn
   origin.userFile.exec(
     "INSERT INTO sync_meta (key, value) VALUES ('data_owner', 'ann@'), ('last_sync_completed_at', '2026-01-01')",
   );
-  page.reportUnhandled("no such table: lists");
+  // As the page's own handle gives it, which tells nobody of it: see `alone`.
+  const read = page.userDb!.alone((own) => own.getAllAsync("SELECT * FROM missing"));
+  const failed = read.catch((err) => err);
+  await wait(100);
+  page.reportUnhandled(await failed);
   await wait(1000);
   expect(page.text).toContain("This device last synced");
   page.press("Back Up Data");
@@ -606,6 +610,15 @@ describe("work under way at a hand-over", () => {
     const db = a.userDb!;
     await openWindow("B");
     await expect(a.deleteList(db)).rejects.toThrow("open in another window");
+    await wait(100);
+    expect(a.text).toContain(NOT_SAVED);
+  });
+
+  it("tells of a letter size of a book that was not saved", async () => {
+    const a = await openWindow("A");
+    const db = a.userDb!;
+    await openWindow("B");
+    await expect(a.chooseLetterSize(db)).rejects.toThrow("open in another window");
     await wait(100);
     expect(a.text).toContain(NOT_SAVED);
   });

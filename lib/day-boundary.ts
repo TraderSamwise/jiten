@@ -67,6 +67,20 @@ export function sqlAnswerDay(column: "reviewed_at" | "confused_at", resetHour: n
   return `COALESCE(DATE(${column}, day_shift || ' minutes'), ${sqlDayExpr(column, resetHour)})`;
 }
 
+/**
+ * SQL for the times that can be of a logical day by any clock in the world, and any reset hour.
+ * Beside the exact condition, which no index helps with: it makes each answer ever given a date.
+ */
+export function aroundDay(
+  column: "reviewed_at" | "confused_at" | "started_at",
+  day: string,
+): { clause: string; args: string[] } {
+  return {
+    clause: `${column} >= ? AND ${column} < ?`,
+    args: [shiftDay(day, -1), shiftDay(day, 3)],
+  };
+}
+
 /** Shortcut for `getDayLabel(new Date(), resetHour)`. */
 export function getLogicalToday(resetHour: number): string {
   return getDayLabel(new Date(), resetHour);

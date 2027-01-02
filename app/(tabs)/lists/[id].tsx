@@ -33,11 +33,12 @@ import { GamesModal } from "@/components/GamesModal";
 import { SmartReviewModal } from "@/components/SmartReviewModal";
 import { Trash2, EllipsisVertical, Check } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
-import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
+import { describeLoadFailure } from "@/lib/describe-failure";
 import { reasonOf } from "@/lib/reason-of";
 import { useDatabase } from "@/db/provider";
-import { getEntries, searchListEntries } from "@/db/search";
+import { useSmallDictionary } from "@/hooks/useSmallDictionary";
+import { countMissing, getEntries, searchListEntries } from "@/db/search";
 import { getKanjiBatchAsync } from "@/db/kanji-search";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { useFeature } from "@/stores/flags";
@@ -53,14 +54,18 @@ import { sortRowsByDictKey } from "@/lib/list-sort-keys";
 import { ExportListModal } from "@/components/ExportListModal";
 import { removeEntryFromList, removeKanjiFromList } from "@/lib/quick-bookmark";
 import { countDueCards } from "@/db/missing-cards";
+import { countSimpleCards } from "@/db/simple-queue";
 import { countNewWordsToday } from "@/db/new-words";
-import { describeCount } from "@/lib/describe-count";
+import { countOf, describeCount } from "@/lib/describe-count";
+import { readOrderProgress } from "@/lib/study-place";
 import { JLPT_LIST_IDS } from "@/lib/seed-default-lists";
 import { useSync } from "@/db/sync-provider";
 import { useAtomValue } from "jotai";
 import { dayResetHourAtom } from "@/stores/settings";
 import { listItemKey } from "@/db/types";
 import type { ListItem, KanjiCharacter, DictEntry } from "@/db/types";
+import { schoolLabel } from "@/lib/kanji-labels";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const PAGE_SIZE = 100;
 
@@ -70,6 +75,26 @@ const countRows = (rows: ListEntryRow[]) => ({
   totalCount: rows.length,
   kanjiCount: rows.filter((r) => r.kanji_literal != null).length,
 });
+
+/** That a list has words of which its page shows nothing. Most come with the full dictionary. */
+function MissingWords({ count }: { count: number }) {
+  const small = useSmallDictionary();
+  const [words, are] = [`${countOf(count, "word")} of this list`, count === 1 ? "is" : "are"];
+  return (
+    <View className="mt-2">
+      <Text className="text-xs text-muted-foreground">
+        {small
+          ? `${words} ${are} not shown yet. ${small.text}`
+          : `${words} ${are} not in the dictionary, and ${are} not shown.`}
+      </Text>
+      {small?.action && (
+        <Pressable onPress={small.action.onPress} className="self-start py-1">
+          <Text className="text-xs font-medium text-primary">{small.action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 /** Resolve a page of ListEntryRows into full ListItems */
 async function resolvePageItems(dictDb: any, rows: ListEntryRow[]): Promise<ListItem[]> {
@@ -109,6 +134,8 @@ function sameRows(a: ListEntryRow[], b: ListEntryRow[]): boolean {
 }
 
 function ListDetailScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { id, q } = useTextParams<{ id: string; q?: string }>();
   const navigation = useNavigation();
   const router = useRouter();
@@ -120,7 +147,10 @@ function ListDetailScreen() {
   const dictDbRef = useRef(dictDb);
   dictDbRef.current = dictDb;
   const [items, setItems] = useState<ListItem[]>([]);
-  const [{ totalCount, kanjiCount }, setCounts] = useState(() => countRows([]));
+  const [counts, setCounts] = useState(() => countRows([]));
+  const { totalCount, kanjiCount } = counts;
+  /** Of how many words the page shows nothing, as the dictionary lacks them. */
+  const [missingCount, setMissingCount] = useState(0);
   const allRowsRef = useRef<ListEntryRow[]>([]);
   const loadedCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -141,9 +171,11 @@ function ListDetailScreen() {
   const [reviewCount, setReviewCount] = useState(0);
   const dayResetHour = useAtomValue(dayResetHourAtom);
   const recount = useRecount(dayResetHour);
-  /** Of an FSRS list: those a session asks today, and all there are. */
+  /** Of a list with a schedule: those the next session asks, and all there are. */
   const [newWords, setNewWords] = useState({ left: 0, unseen: 0 });
   const newCount = newWords.left;
+  /** Of a list studied in order. Null until they are counted. */
+  const [leftInOrder, setLeftInOrder] = useState<number | null>(null);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
   useSearchInAddress(search);
@@ -178,8 +210,10 @@ function ListDetailScreen() {
   const framesRef = useRef(frames);
   framesRef.current = frames;
   const loadGenRef = useRef(0);
-  /** Whether allRowsRef and items are of this list and this dictionary. */
+  /** Whether allRowsRef and items are of this list. */
   const isShownRef = useRef(false);
+  /** What they were read from. */
+  const shownFromRef = useRef<{ userDb: unknown; dictDb: unknown; id: unknown } | null>(null);
 
   // Load list from DB if not in store (e.g. direct navigation / refresh)
 
@@ -197,15 +231,14 @@ function ListDetailScreen() {
       setListFailure(null);
       if (found) useListsStore.getState().addList(found);
     } catch (err) {
-      setListFailure(describeFailure(err) ?? null);
+      setListFailure(describeFailure(err));
     }
   }
 
-  /** Undefined if the database is on its way to another account or window, which loads anew. */
   function describeFailure(err: unknown) {
-    if (isClosedUserDbConnectionError(err)) return undefined;
-    console.error("[ListDetail] could not load the list", err);
-    return `The list could not be loaded: ${reasonOf(err)}`;
+    const message = describeLoadFailure(err);
+    if (message) console.error("[ListDetail] could not load the list", err);
+    return message;
   }
 
   function retry() {
@@ -250,6 +283,10 @@ function ListDetailScreen() {
 
   // Initial load (with spinner)
   useEffect(() => {
+    const from = shownFromRef.current;
+    const isOfThisList = isShownRef.current && from?.userDb === userDb && from?.id === id;
+    // The full dictionary in place of the small one: the rows stay, and are read from it below.
+    if (isOfThisList) return;
     const task = InteractionManager.runAfterInteractions(() => {
       loadEntries();
     });
@@ -290,6 +327,22 @@ function ListDetailScreen() {
     }, [userDb, dictDb, id]),
   );
 
+  useEffect(() => {
+    if (!dictDb || totalCount === 0) return setMissingCount(0);
+    let isCurrent = true;
+    countMissing(dictDb, allRowsRef.current)
+      .then((count) => isCurrent && setMissingCount(count))
+      .catch((err) => {
+        console.warn("[ListDetail] could not count the missing words:", err);
+        // The number before this can be of other words.
+        if (isCurrent) setMissingCount(0);
+      });
+    return () => {
+      isCurrent = false;
+    };
+    // Of each new reading of the list, which can have other words and as many.
+  }, [dictDb, counts]);
+
   // Web only: restore scroll position from cache after hydration
   const hasItems = items.length > 0;
   useEffect(() => {
@@ -318,6 +371,7 @@ function ListDetailScreen() {
     totalCount,
     list?.flashcardMode,
     list?.studyPosition,
+    list?.newPerSession,
     dayResetHour,
     recount,
     visits,
@@ -328,9 +382,14 @@ function ListDetailScreen() {
   async function updateStudyCount(isCurrent: () => boolean) {
     if (!userDb || !list || !id) return;
     if (list.flashcardMode === "add_order") {
-      const remaining = totalCount - (list.studyPosition ?? 0);
-      setReviewCount(Math.max(0, remaining));
-      setNewWords({ left: 0, unseen: 0 });
+      const { left } = await readOrderProgress(getUserDrizzle(userDb), id);
+      if (!isCurrent()) return;
+      setLeftInOrder(left);
+    } else if (list.flashcardMode === "simple_srs") {
+      const { due, ...words } = await countSimpleCards(userDb, id, dayResetHour);
+      if (!isCurrent()) return;
+      setReviewCount(due);
+      setNewWords(words);
     } else {
       const due = await countDueCards(userDb, id, dayResetHour);
       const words = await countNewWordsToday(userDb, id, dayResetHour);
@@ -360,6 +419,7 @@ function ListDetailScreen() {
         allRowsRef.current = cached.allRows;
         loadedCountRef.current = cached.loadedCount;
         isShownRef.current = true;
+        shownFromRef.current = { userDb, dictDb, id };
         setCounts(countRows(cached.allRows));
         setItems(cached.items);
         restoredOffsetRef.current = cached.scrollOffset;
@@ -383,7 +443,8 @@ function ListDetailScreen() {
     } catch (err) {
       // What is on the screen stays there if it could only not be refreshed.
       if (gen !== loadGenRef.current) return;
-      if (silent && isShownRef.current) return setLoading(false);
+      const isOfDictionary = shownFromRef.current?.dictDb === dictDbRef.current;
+      if (silent && isShownRef.current && isOfDictionary) return setLoading(false);
       const reason = describeFailure(err);
       if (!reason) return;
       setWordsFailure(reason);
@@ -418,7 +479,9 @@ function ListDetailScreen() {
       if (gen !== loadGenRef.current) return;
     }
 
-    if (silent && isShownRef.current && sameRows(rows, allRowsRef.current)) {
+    const isSameDictionary = shownFromRef.current?.dictDb === dictDb;
+    const isSame = isSameDictionary && sameRows(rows, allRowsRef.current);
+    if (silent && isShownRef.current && isSame) {
       setLoading(false);
       return;
     }
@@ -428,6 +491,7 @@ function ListDetailScreen() {
       allRowsRef.current = rows;
       setCounts(countRows(rows));
       isShownRef.current = true;
+      shownFromRef.current = { userDb, dictDb, id };
       setItems([]);
       loadedCountRef.current = 0;
       setLoading(false);
@@ -439,16 +503,20 @@ function ListDetailScreen() {
     }
 
     // Step 2: Load only the first page of full entry details
-    const firstPage = rows.slice(
-      0,
-      silent ? Math.max(PAGE_SIZE, loadedCountRef.current) : PAGE_SIZE,
-    );
-    const resolved = await resolvePageItems(dictDb, firstPage);
-    if (gen !== loadGenRef.current) return;
+    let firstPage: ListEntryRow[];
+    let resolved: Awaited<ReturnType<typeof resolvePageItems>>;
+    do {
+      const count = silent ? Math.max(PAGE_SIZE, loadedCountRef.current) : PAGE_SIZE;
+      firstPage = rows.slice(0, count);
+      resolved = await resolvePageItems(dictDb, firstPage);
+      if (gen !== loadGenRef.current) return;
+      // More rows may have come onto the screen meanwhile.
+    } while (silent && firstPage.length < Math.min(rows.length, loadedCountRef.current));
     setMoreFailure(null);
     allRowsRef.current = rows;
     setCounts(countRows(rows));
     isShownRef.current = true;
+    shownFromRef.current = { userDb, dictDb, id };
     loadedCountRef.current = firstPage.length;
     setItems(resolved);
     setLoading(false);
@@ -709,7 +777,7 @@ function ListDetailScreen() {
                       <Badge variant="secondary" label={`N${item.kanji.jlptLevel}`} />
                     )}
                     {item.kanji.grade != null && (
-                      <Badge variant="secondary" label={`Grade ${item.kanji.grade}`} />
+                      <Badge variant="secondary" label={schoolLabel(item.kanji.grade)} />
                     )}
                   </View>
                 )}
@@ -763,16 +831,22 @@ function ListDetailScreen() {
     );
   }
 
-  const studyLabel =
-    list?.flashcardMode === "srs"
-      ? reviewCount > 0 && newCount > 0
-        ? `Study (${reviewCount} due, ${newCount} new)`
-        : reviewCount > 0
-          ? `Study (${reviewCount} due)`
-          : newCount > 0
-            ? `Study (${newCount} new)`
-            : "Study"
-      : `Study (${totalCount} cards)`;
+  const isScheduled = list?.flashcardMode === "srs" || list?.flashcardMode === "simple_srs";
+  const studyLabel = isScheduled
+    ? reviewCount > 0 && newCount > 0
+      ? `Study (${reviewCount} due, ${newCount} new)`
+      : reviewCount > 0
+        ? `Study (${reviewCount} due)`
+        : newCount > 0
+          ? `Study (${newCount} new)`
+          : "Study"
+    : !list?.configured || totalCount === 0 // not set up yet: nobody has chosen this order
+      ? `Study (${countOf(totalCount, "card")})`
+      : leftInOrder === null
+        ? "Study"
+        : leftInOrder > 0
+          ? `Study (${leftInOrder} left)`
+          : "Study (finished)";
 
   return (
     <View ref={pageRef} className="flex-1 bg-background">
@@ -791,7 +865,7 @@ function ListDetailScreen() {
         onScroll={searchResults ? undefined : Platform.OS === "web" ? handleScroll : undefined}
         scrollEventThrottle={Platform.OS === "web" ? 200 : undefined}
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: side,
           paddingTop: 8,
           paddingBottom: Math.max(80, footerHeight + 10),
         }}
@@ -808,6 +882,7 @@ function ListDetailScreen() {
                 autoCorrect={false}
                 autoCapitalize="none"
               />
+              {missingCount > 0 && <MissingWords count={missingCount} />}
               {JLPT_LIST_IDS.includes(id) && (
                 <Text className="mt-2 text-xs text-muted-foreground">
                   Levels are a guide and can change with the dictionary. Your list keeps its words.
@@ -824,7 +899,9 @@ function ListDetailScreen() {
               <Text className="text-muted-foreground text-center">
                 {search.trim()
                   ? "No matching entries."
-                  : "This list is empty.\nSearch for words and add them here."}
+                  : totalCount > 0
+                    ? ""
+                    : "This list is empty.\nSearch for words and add them here."}
               </Text>
             </View>
           ) : null
@@ -844,7 +921,8 @@ function ListDetailScreen() {
 
       {/* Sticky study footer */}
       <View
-        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background px-4 py-3"
+        className="absolute bottom-0 left-0 right-0 border-t border-border bg-background py-3"
+        style={{ paddingHorizontal: rowSide }}
         onLayout={(e) => setFooterHeight(Math.ceil(e.nativeEvent.layout.height))}
       >
         <View className="flex-row gap-2">
@@ -853,7 +931,7 @@ function ListDetailScreen() {
             onPress={handleStudy}
             disabled={
               studyLoading ||
-              (list?.flashcardMode === "srs"
+              (isScheduled
                 ? reviewCount === 0 && newWords.unseen === 0 // a session can add more for today
                 : totalCount === 0)
             }
@@ -863,13 +941,15 @@ function ListDetailScreen() {
           >
             {studyLoading && <ActivityIndicator size="small" className="text-primary-foreground" />}
           </Button>
-          <Button
-            className="flex-1"
-            variant="outline"
-            label="Games"
-            onPress={() => setGamesModalVisible(true)}
-            disabled={totalCount === 0}
-          />
+          {/* They are all played with words. */}
+          {totalCount > kanjiCount && (
+            <Button
+              className="flex-1"
+              variant="outline"
+              label="Games"
+              onPress={() => setGamesModalVisible(true)}
+            />
+          )}
         </View>
       </View>
 

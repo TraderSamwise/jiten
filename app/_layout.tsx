@@ -1,7 +1,7 @@
 import { useFonts } from "expo-font";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
@@ -11,8 +11,10 @@ import { AuthProvider, useAuth, useIsAccountConfirmed } from "@/lib/auth";
 import { useAccountFlags } from "@/hooks/useAccountFlags";
 import { DatabaseProvider } from "@/db/provider";
 import { DictDownloadGate } from "@/components/DictDownloadGate";
+import { OpeningJiten } from "@/components/FullScreenGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
+import { LeaveAuthScreen, useOnAuthScreen } from "@/components/LeaveAuthScreen";
 import { UserDatabaseProvider } from "@/db/user-provider";
 import { SyncProvider } from "@/db/sync-provider";
 import { AccountQuestion } from "@/components/AccountQuestion";
@@ -36,25 +38,16 @@ export const unstable_settings = {
 SplashScreen.preventAutoHideAsync();
 initSentry();
 
-function useOnAuthScreen(): boolean {
-  const [page] = useSegments();
-  return page === "sign-in" || page === "sign-up";
-}
-
 /**
- * Sends signed-in users on from the auth screens. Beside the pages, so not before they are
- * there: until then expo-router would mount the whole app anew, and load every database twice.
+ * For 5 seconds at most, as without a connection Clerk may never load. They begin once the
+ * dictionary is open: an answer that comes before then is in time for the first pages.
  */
-function LeaveAuthScreen() {
-  const { isSignedIn, isLoaded } = useAuth();
-  const onAuthScreen = useOnAuthScreen();
-  const router = useRouter();
-
+function WaitForAccount({ onTimeout }: { onTimeout: () => void }) {
   useEffect(() => {
-    if (isLoaded && isSignedIn && onAuthScreen) router.replace("/dictionary");
-  }, [isSignedIn, isLoaded, onAuthScreen]);
-
-  return null;
+    const timer = setTimeout(onTimeout, 5000);
+    return () => clearTimeout(timer);
+  }, [onTimeout]);
+  return <OpeningJiten />;
 }
 
 function AppShell({ children }: { children: React.ReactNode }) {
@@ -63,13 +56,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const areFlagsKnown = useAccountFlags();
   const onAuthScreen = useOnAuthScreen();
   const [authTimedOut, setAuthTimedOut] = useState(false);
-
-  // Fall back to unsigned mode if Clerk fails to load within 5 seconds
-  useEffect(() => {
-    if (isLoaded) return;
-    const timer = setTimeout(() => setAuthTimedOut(true), 5000);
-    return () => clearTimeout(timer);
-  }, [isLoaded]);
+  const giveUpOnClerk = useCallback(() => setAuthTimedOut(true), []);
 
   // Keep recovery screen aware of auth state (it renders outside AuthProvider)
   useEffect(() => {
@@ -87,7 +74,17 @@ function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isLoaded, onAuthScreen]);
 
-  if ((!isLoaded && !authTimedOut) || !areFlagsKnown) return null;
+  if (!areFlagsKnown) return null;
+
+  // The dictionary is nobody's, so its first screen does not wait for the account. All else does.
+  if (!isLoaded && !authTimedOut)
+    return (
+      <DatabaseProvider>
+        <DictDownloadGate arePagesReady={false}>
+          <WaitForAccount onTimeout={giveUpOnClerk} />
+        </DictDownloadGate>
+      </DatabaseProvider>
+    );
 
   const effectiveUserId = userId ?? "local";
 

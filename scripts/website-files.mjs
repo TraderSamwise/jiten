@@ -20,7 +20,8 @@ export const AUDIO_PACKS = `audio-packs-${PACKS}`;
 const packsAt = (url) => Number(/\/audio-packs-(\d+)\./.exec(url)?.[1] ?? 0);
 /** So many packs are asked for at once: one after the other they would take minutes. */
 export const AT_ONCE = 16;
-const TRIES = 3;
+/** One request of many can fail by chance. */
+export const TRIES = 3;
 
 /** Of what the person who publishes can put right. */
 export class Refusal extends Error {}

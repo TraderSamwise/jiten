@@ -156,7 +156,14 @@ export function evaluateTypingInput({
   );
   let twin: TypingInputEvaluation["twin"] = null;
   if (!isCorrect && !waiting) {
-    if (isWhole(raw, twinReadings)) twin = onTheWay ? "either" : "whole";
+    // A last n may still lead to な or ん: from nan to なに, but not from on to おと.
+    const leadsOn = converted.endsWith("n")
+      ? acceptedReadings.some(
+          (r) =>
+            plain(r).startsWith(settled) && /^[なにぬねのん]/.test(plain(r).slice(settled.length)),
+        )
+      : onTheWay;
+    if (isWhole(raw, twinReadings)) twin = leadsOn || flickPending ? "either" : "whole";
     else if (isTwinBegun && !onTheWay && !flickPending) twin = "begun";
   }
   const isTwin = twin === "begun" || twin === "whole";

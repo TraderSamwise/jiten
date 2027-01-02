@@ -9,7 +9,14 @@ import {
 } from "../../../test/vertical-layout";
 import { pressedRunAt } from "./furigana-pin";
 import { state } from "./state";
-import { getSelectedText, resolveCaretAt, resolveCharacterAt } from "./text";
+import { beginDrag, dragTo, reportDragged } from "./drag";
+import {
+  getSelectedText,
+  isOnJapaneseBefore,
+  placeOfChar,
+  resolveCaretAt,
+  resolveCharacterAt,
+} from "./text";
 import { setupTouchHandlers } from "./touch";
 
 /** Lay out a page, and find a point on a character of it by its place in the text. */
@@ -51,6 +58,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("tells the place of a character with the brackets that do not show, as the book counts", () => {
+  show(`<p>それで${RUBY}は</p>`);
+  state.sliceCharOffset = 100;
+  expect([2, 3, 4, 5].map(placeOfChar)).toEqual([102, 103, 104, 107]);
+  state.sliceCharOffset = 0;
 });
 
 describe("the character under a point", () => {
@@ -242,6 +256,27 @@ describe("a press on the far half of a word's last kanji", () => {
   });
 });
 
+it("a drag of a finger tells its place with the brackets that do not show", () => {
+  const post = vi.fn<(message: string) => void>();
+  vi.stubGlobal("ReactNativeWebView", { postMessage: post });
+  layout.charsPerLine = 9;
+  const at = show(`<p>それ${RUBY}は帰った。</p>`);
+  setupTouchHandlers();
+  const points = [at(5, 0.25), at(7, 0.25)];
+  for (const [type, i] of [
+    ["touchstart", 0],
+    ["touchmove", 1],
+    ["touchend", 1],
+  ] as const) {
+    const touches = [{ clientX: points[i].x, clientY: points[i].y }];
+    const event = Object.assign(new Event(type), { touches, changedTouches: touches });
+    state.contentEl!.dispatchEvent(event);
+  }
+  const sent = post.mock.calls.map(([raw]) => JSON.parse(raw));
+  expect(sent.at(-1)).toMatchObject({ type: "selection", text: "帰っ", place: 7 });
+  vi.unstubAllGlobals();
+});
+
 /** A drag sends its text and ten code units on either side of it. */
 it("cuts no kanji in half in the text around a drag", () => {
   const text = `あ${"𠮟る".repeat(9)}。`;
@@ -251,4 +286,77 @@ it("cuts no kanji in half in the text around a drag", () => {
   for (const [from, to] of cuts)
     for (const part of Object.values(getSelectedText(from, to)))
       expect(part.isWellFormed(), `${from}`).toBe(true);
+});
+
+describe("a selection beside a word with a reading", () => {
+  type Point = [index: number, part: number, right?: number];
+  /** What is selected from one point to another, in text that has none yet. */
+  const select = (from: Point, to: Point, { before = "それで", on = "reading" } = {}) => {
+    const at = show(`<p>${before}${RUBY}は</p>`);
+    const [start, end] = [from, to].map(([index, part, right = 0]) => {
+      const { x, y } = at(index, part);
+      return { x: x + right, y };
+    });
+    const reading = state.pageEl!.querySelector("rt")!;
+    if (to[2] && on === "reading") document.elementFromPoint = () => reading;
+    const inReading = document.createRange();
+    // What a browser names for the blank below a line.
+    const behindFirst = document.createRange();
+    behindFirst.selectNodeContents(document.createTreeWalker(state.pageEl!, 4).nextNode()!);
+    behindFirst.collapse();
+    inReading.setStart(reading, 1);
+    document.caretRangeFromPoint = (x, y) =>
+      on === "white" && x === end.x ? inReading : (caretFromPoint(x, y) ?? behindFirst);
+    const said = vi.fn<(message: string) => void>();
+    vi.stubGlobal("ReactNativeWebView", { postMessage: said });
+    beginDrag(start.x, start.y);
+    dragTo(end.x, end.y);
+    reportDragged(start.x, start.y);
+    return said.mock.calls.map(([raw]) => JSON.parse(raw).text).join();
+  };
+
+  it("has the word if it ends behind its last character", () => {
+    expect(select([0, 0.2], [3, 0.2])).toBe("それで");
+    expect(select([0, 0.2], [3, 0.8])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8])).toBe("それで杏子");
+  });
+
+  it("has as much of the word as is beside the point on its reading", () => {
+    expect(select([0, 0.2], [3, 0.8, 15])).toBe("それで杏");
+    expect(select([0, 0.2], [4, 0.8, 15])).toBe("それで杏子");
+  });
+
+  it("has it as well in the white beside that, where the browser names a gap in the reading", () => {
+    expect(select([0, 0.2], [4, 0.8, 15], { on: "white" })).toBe("それで杏子");
+  });
+
+  it("has it as well where the word goes over two lines", () => {
+    expect(select([0, 0.2], [4, 0.8, 8], { before: "それでは" })).toBe("それでは杏");
+    expect(select([0, 0.2], [5, 0.8, 8], { before: "それでは" })).toBe("それでは杏子");
+  });
+
+  it("begins at the character before the word, over both its halves", () => {
+    expect(select([2, 0.2], [4, 0.8])).toBe("で杏子");
+    expect(select([2, 0.8], [4, 0.8])).toBe("杏子");
+    expect(select([2, 0.8], [0, 0.2])).toBe("それで");
+  });
+
+  it("begins over both halves of a 。 that ends a text, and not in the blank below it", () => {
+    expect(select([0, 0.2], [4, 0.8], { before: "た。" })).toBe("た。杏子は");
+    expect(select([1, 0.8], [3, 0.8], { before: "た。" })).toBe("杏子");
+    expect(select([1, 0.8], [0, 0.2], { before: "た。" })).toBe("た。");
+    expect(select([1, 1.8], [0, 0.2], { before: "た。</p><p>" })).toBe("");
+  });
+
+  it.each(["か\u309a", "ﾊﾟ", "葛\u{e0100}"])("begins on a character with a mark: %s", (marked) => {
+    const { x, y } = show(`<p>${marked}${RUBY}</p>`)(0, 0.8);
+    const node = document.querySelector("p")!.firstChild!;
+    expect(isOnJapaneseBefore({ node, offset: marked.length }, x, y)).toBe(true);
+  });
+
+  it("has the word if it is made backwards from its last character", () => {
+    expect(select([4, 0.8], [1, 0.2])).toBe("れで杏子");
+    expect(select([4, 0.8], [4, 0.2])).toBe("子");
+    expect(select([4, 0.8], [5, 0.8])).toBe("杏子は");
+  });
 });

@@ -18,24 +18,29 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Trash2, ExternalLink, Bookmark } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
-import { decodeText, isNoText } from "@/lib/decode-text";
+import { tellLibraryNotOpen } from "@/lib/not-open";
+import { tellNotSaved } from "@/lib/not-saved";
+import { decodeFile, endLines, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
+import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
-import { softDelete } from "@/db/sync-helpers";
-import { addImported, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
+import { bookTextsOf } from "@/db/sync-engine";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
+import { webPageFileToText } from "@tradersamwise/jiten-reader-core";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
 import { webAddress } from "@/lib/web-address";
-
-const STALE_DAYS = 30;
+import { useSidePadding } from "@/lib/use-container-width";
 
 /** Not the texts, which are long, and which only the reader needs. */
 const BOOK_COLUMNS = `id, title, author, aozora_id, source_id, source, char_offset, total_chars,
   font_size, created_at, updated_at, last_read_at, source_url, image_url, saved, read_complete`;
+
+const RECENT = "Recent";
 
 function parseBookRow(row: any): Book {
   return {
@@ -59,11 +64,14 @@ function parseBookRow(row: any): Book {
 }
 
 export default function LibraryScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
-  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
+  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
   const [books, setBooks] = useState<Book[]>([]);
+  const [isRead, setIsRead] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
@@ -85,18 +93,19 @@ export default function LibraryScreen() {
       );
       console.log(`[Reader] loadBooks: got ${rows.length} books`);
       setBooks(rows.map(parseBookRow));
+      setIsRead(true);
     } catch (err) {
       console.error("[Reader] loadBooks FAILED:", err);
     }
   }, [userDb, lastSyncAt]);
 
-  // Auto-cleanup stale unsaved items on focus
+  // Each new one makes room for itself, but a sync can bring any number that others took out.
   useFocusEffect(
     useCallback(() => {
       if (!userDb) return;
-      const cutoff = new Date(Date.now() - STALE_DAYS * 86400000).toISOString();
-      dropStaleUnsaved(userDb, cutoff);
-      loadBooks();
+      capRemoved(userDb)
+        .catch((err) => console.warn("[Reader] Could not make room among the recent ones:", err))
+        .then(loadBooks);
     }, [userDb, loadBooks]),
   );
 
@@ -131,11 +140,13 @@ export default function LibraryScreen() {
     [syncWithChoice, loadBooks],
   );
 
+  async function textOf(bookId: string) {
+    if (!tursoClient) throw new Error("There is no connection to the cloud.");
+    return bookTextsOf(tursoClient)(bookId);
+  }
+
   async function handleImport() {
-    if (!userDb) {
-      alert("Import failed", "The library is not open. Please try again in a moment.");
-      return;
-    }
+    if (!userDb) return tellLibraryNotOpen("Import failed");
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: "text/plain",
@@ -147,35 +158,37 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      let bytes: Uint8Array;
-      if (Platform.OS === "web") {
-        bytes = new Uint8Array(await (await fetch(asset.uri)).arrayBuffer());
-      } else {
-        // Not as UTF-8: Android puts a replacement character for each byte that is not.
-        const { readAsStringAsync, EncodingType } = await import("expo-file-system/legacy");
-        const binary = atob(await readAsStringAsync(asset.uri, { encoding: EncodingType.Base64 }));
-        bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-      }
-      const content = decodeText(bytes);
-      if (!content.trim()) throw new Error("There is no text in this file.");
+      const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
+      const content = endLines(webPageFileToText(text));
+      if (!/[^\s\0-\x1f\u200b-\u200f\u2060\ufeff]/.test(content))
+        throw new Error("There is no text in this file.");
       if (isNoText(content))
         throw new Error(
           "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
         );
 
-      const title = asset.name?.replace(/\.txt$/i, "") ?? "Imported Book";
-      const id = await addImported(userDb, title, content);
+      if (isGuess && isUnusual(content, unreadable)) {
+        const isRight = await confirm(
+          "Can you read this?",
+          `The file has this text:\n\n${unusualPart(content, unreadable)}\n\nIf these are the wrong letters, cancel, save the file as UTF-8 and import it again.`,
+        );
+        if (!isRight) return;
+      }
 
-      setLoading(false);
-      await loadBooks();
+      const id = await addImported(
+        userDb,
+        asset.name ?? "",
+        content,
+        syncStatus === "disabled" ? undefined : textOf,
+      );
+
       triggerSync();
+      // The library is read anew as it is come back to.
       router.push(`/reader/${id}`);
     } catch (err) {
-      setLoading(false);
       alert("Import failed", err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -183,14 +196,24 @@ export default function LibraryScreen() {
     if (!userDb) return;
     const ok = await confirm("Delete book", "Are you sure?");
     if (!ok) return;
-    await softDelete(userDb, "books", "id = ?", [bookId]);
+    const since = Date.now();
+    try {
+      await deleteBook(userDb, bookId);
+    } catch (err) {
+      return tellNotSaved("Book not deleted", "Nothing was changed. Please try again.", err, since);
+    }
     setBooks((prev) => prev.filter((b) => b.id !== bookId));
     triggerSync();
   }
 
   async function handleSave(bookId: string) {
     if (!userDb) return;
-    await setBookSaved(userDb, bookId, 1);
+    const since = Date.now();
+    try {
+      await setBookSaved(userDb, bookId, 1);
+    } catch (err) {
+      return tellNotSaved("Book not saved", "Nothing was changed. Please try again.", err, since);
+    }
     setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, saved: 1 } : b)));
     triggerSync();
   }
@@ -212,15 +235,17 @@ export default function LibraryScreen() {
   const hasRecent = recentItems.length > 0;
 
   const sections = useMemo(() => {
+    // A section without books still counts as something, and then nothing says that there is none.
+    if (isRead && !hasRecent && savedItems.length === 0) return [];
     if (!hasRecent) {
       // No unsaved items — flat list, no section headers
       return [{ title: "", data: savedItems }];
     }
     const result: { title: string; data: Book[] }[] = [];
-    result.push({ title: "Recent", data: recentItems });
+    result.push({ title: RECENT, data: recentItems });
     if (savedItems.length > 0) result.push({ title: "Saved", data: savedItems });
     return result;
-  }, [hasRecent, recentItems, savedItems]);
+  }, [isRead, hasRecent, recentItems, savedItems]);
 
   const renderBook = useCallback(
     ({ item }: { item: Book }) => {
@@ -272,7 +297,10 @@ export default function LibraryScreen() {
       )}
 
       {hasTabs && (
-        <View className="flex-row mx-4 mt-3 mb-1 rounded-lg bg-muted p-0.5">
+        <View
+          className="flex-row mt-3 mb-1 rounded-lg bg-muted p-0.5"
+          style={{ marginHorizontal: rowSide }}
+        >
           <Pressable
             onPress={() => setTab("books")}
             selected={tab === "books"}
@@ -299,7 +327,7 @@ export default function LibraryScreen() {
       )}
 
       {tab === "books" && (
-        <View className="flex-row gap-2 px-4 py-3">
+        <View className="flex-row gap-2 py-3" style={{ paddingHorizontal: rowSide }}>
           <Button
             label="Aozora"
             variant="outline"
@@ -317,7 +345,7 @@ export default function LibraryScreen() {
             />
           )}
           <Button
-            label="Import"
+            label="Import .txt"
             variant="outline"
             size="sm"
             onPress={handleImport}
@@ -334,10 +362,16 @@ export default function LibraryScreen() {
           section.title ? (
             <View className="px-4 pt-4 pb-1 bg-background">
               <Text className="text-sm font-semibold text-muted-foreground">{section.title}</Text>
+              {section.title === RECENT && (
+                <Text className="mt-1 text-xs text-muted-foreground">
+                  The ten last used are kept. To keep one for good, open it and tap the download
+                  arrow at the top (Save to library).
+                </Text>
+              )}
             </View>
           ) : null
         }
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
         ListEmptyComponent={
           isArticleTab ? (

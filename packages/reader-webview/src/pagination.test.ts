@@ -105,6 +105,33 @@ describe("replaceOffscreenContent", () => {
     expect(state.pageEl!.innerHTML).toContain(`${DOG}<p>猫</p>`);
   });
 
+  const PICTURE = '<span class="picture"></span>';
+  it.each([
+    ["a block that begins at the place", `${DOG}<div class="keigakomi">鳥</div>`, DOG],
+    ["a word that begins there", `${DOG}<p><ruby><rb>鳥</rb><rt>とり</rt></ruby></p>`, DOG],
+    ["a picture that begins its line", `${DOG}<p>${PICTURE}鳥</p>`, DOG],
+    ["pictures and blank lines before it", `と犬<br>${PICTURE}<br><br>${PICTURE}鳥`, "と犬<br>"],
+    ["a picture after a heading", `<h3>と犬</h3>${PICTURE}鳥`, "<h3>と犬</h3>"],
+    ["a picture between two paragraphs", `${DOG}<p>${PICTURE}</p><p>鳥</p>`, DOG],
+  ])("leaves nothing of %s", (_, html, before) => {
+    show(html);
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toMatch(new RegExp(`^${before}<p>猫</p><div id="end-spacer"`));
+  });
+
+  it("goes past a text without characters, as where a mark was taken away", () => {
+    show(`と犬<br>${PICTURE}鳥`);
+    state.pageEl!.querySelector(".picture")!.after("");
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toMatch(/^と犬<br><p>猫<\/p>/);
+  });
+
+  it("leaves a picture that stands in the line before the place", () => {
+    show(`<p>と犬${PICTURE}鳥</p>`);
+    replaceOffscreenContent(2, "<p>猫</p>");
+    expect(state.pageEl!.innerHTML).toContain(`<p>と犬${PICTURE}</p><p>猫</p>`);
+  });
+
   it("still replaces what is after the place", () => {
     show(`${DOG}<p>鳥</p>`);
     replaceOffscreenContent(1, "<p>猫</p>");
@@ -121,7 +148,8 @@ describe("the end of what is loaded", () => {
     post.mock.calls
       .map(([raw]) => JSON.parse(raw as string) as ScrollMessage)
       .findLast((sent) => sent.type === "scroll")!.isLastPage;
-  const isNextOff = () => state.btnNext!.disabled;
+  const isNextOff = () =>
+    state.btnNext!.disabled || state.btnNext!.getAttribute("aria-disabled") === "true";
   const offset = () => Math.abs(state.pageEl!.scrollLeft);
   const padding = () => document.getElementById("end-spacer")!.style.width;
   /** Which line of the text the page starts with. */

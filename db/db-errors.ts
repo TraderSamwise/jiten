@@ -1,3 +1,4 @@
+import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
 import { isElsewhereError } from "./web-lock";
 
 /**
@@ -11,6 +12,17 @@ export function isClosedUserDbConnectionError(err: unknown): boolean {
     (e instanceof Error ? e.message : String(e)).includes("Null connection"),
   );
 }
+
+const userDbErrors = new WeakSet<object>();
+
+/** Notes that the user's own database gave it, for only that one may ever be offered a reset. */
+export const noteUserDbError = (err: unknown) => void userDbErrors.add(Object(err));
+
+/** Also as the cause of Drizzle's error around it. */
+export const isUserDbError = (err: unknown) =>
+  [err, (err as { cause?: unknown } | null | undefined)?.cause].some((e) =>
+    userDbErrors.has(Object(e)),
+  );
 
 /**
  * The browser's quota or the disk is used up. Native cannot tell: it drops the reason.
@@ -31,14 +43,11 @@ export const isServerFullError = (err: unknown) =>
   err.name.startsWith("Libsql") &&
   (isStorageFullError(err) || (err as { code?: unknown }).code === "SQLITE_FULL");
 
-const SERVER_BLOCKED_MESSAGE =
-  "The cloud accepts no changes at the moment. If this lasts, please write to us: the address is on the support page.";
-
 /** What the user is told if the cloud takes nothing new from them, or null for any other error. */
 export function serverRefusalMessage(err: unknown): string | null {
   if (isServerFullError(err)) return SERVER_FULL_MESSAGE;
-  // The host's word for a database that it has closed for writing.
-  return (err as { code?: unknown } | null)?.code === "BLOCKED" ? SERVER_BLOCKED_MESSAGE : null;
+  // The host's word once the reads or writes of the month are used up.
+  return (err as { code?: unknown } | null)?.code === "BLOCKED" ? SYNC_UNAVAILABLE : null;
 }
 
 /** SQLite met a page that makes no sense. Also as the cause of Drizzle's error around it. */

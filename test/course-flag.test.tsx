@@ -19,7 +19,8 @@ import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { getUserDrizzle } from "@/db/drizzle";
 import type { WordList } from "@/db/types";
-import { attemptBackup, importBackup } from "@/lib/data-backup";
+import { importBackup } from "@/lib/data-backup";
+import { attemptBackup } from "@/test/backup";
 import { recordConfusion, type PracticeMode } from "@/lib/practice-logger";
 import { seedDefaultListsIfNeeded } from "@/lib/seed-default-lists";
 import { forgetBuiltInLists } from "@/stores/built-in-lists";
@@ -160,18 +161,21 @@ it("counts the answers of the course among those of all lists only with it", asy
     ["_smart_default-rtk-lesson-1", "flashcard", "s5"],
     ["_smart_mine", "flashcard", "s6"],
   ];
-  for (const [list, mode, session] of answers) {
-    await db.runAsync(
-      `INSERT INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
-       VALUES (?, 0, ?, ?, 1, ?, ?)`,
-      [session, list, mode, session, NOW],
-    );
-    await db.runAsync(
-      `INSERT INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
-       VALUES (?, ?, ?, ?, ?, 1000, 1, 1)`,
-      [session, session, list, mode, NOW],
-    );
-  }
+  const store = async () => {
+    for (const [list, mode, session] of answers) {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
+         VALUES (?, 0, ?, ?, 1, ?, ?)`,
+        [session, list, mode, session, NOW],
+      );
+      await db.runAsync(
+        `INSERT OR IGNORE INTO practice_sessions (id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count)
+         VALUES (?, ?, ?, ?, ?, 1000, 1, 1)`,
+        [session, session, list, mode, NOW],
+      );
+    }
+  };
+  await store();
   const today = getLogicalToday(0);
   const counted = async () => ({
     today: (await getTodaySummary(db)).reviews,
@@ -191,14 +195,10 @@ it("counts the answers of the course among those of all lists only with it", asy
     streak: 1,
   });
   // A day on which only the course was studied counts for the streak all the same.
-  await db.runAsync("DELETE FROM practice_events WHERE id IN ('s1', 's2', 's6')");
+  for (const table of ["practice_events", "practice_sessions"])
+    await db.runAsync(`DELETE FROM ${table} WHERE id IN ('s1', 's2', 's6')`);
   expect(await counted()).toMatchObject({ today: 0, streak: 1 });
-  for (const [list, mode, session] of answers)
-    await db.runAsync(
-      `INSERT OR IGNORE INTO practice_events (id, entry_id, list_id, practice_mode, correct, session_id, reviewed_at)
-       VALUES (?, 0, ?, ?, 1, ?, ?)`,
-      [session, list, mode, session, NOW],
-    );
+  await store();
   setFlag(true);
   expect(await counted()).toMatchObject({ today: 6, sessions: 6, activity: [6] });
 });
@@ -227,6 +227,7 @@ it("deletes the progress in the course only when it is named, or with everything
   view.unmount();
 
   view = render(<DeleteDataModal visible onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("switch", { name: "Select All" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await settle();
   expect(await isKept()).toBe(false);
@@ -396,11 +397,11 @@ it("asks a keyword card by its meaning until the course is there, and without it
     return shown;
   };
   setFlag(false);
-  expect(await front()).toMatch(/^1 \/ 1cat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedcat/);
   act(() => useFlagsStore.setState({ account: ["rtk"] }));
-  expect(await front()).toMatch(/^1 \/ 1cat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedcat/);
   setCourse(true);
-  expect(await front()).toMatch(/^1 \/ 1pussycat/);
+  expect(await front()).toMatch(/^0\s\/\s1\sstudiedpussycat/);
 });
 
 it("offers the order of the course only with it, and remembers it", async () => {

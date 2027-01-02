@@ -4,11 +4,14 @@
  * docs/ARCHITECTURE.md.
  */
 import type { Client, InStatement } from "@libsql/client/web";
+import { TAG_OF } from "./changed-rows";
 import { isStorageFullError } from "./db-errors";
+import { receiptKey, type Sent } from "./receipts";
 import {
   CLOUD_APPEND_TABLES,
   SESSIONS_ADDED_HERE_KEY,
   SESSIONS_CLEARED_HERE_KEY,
+  SESSIONS_CLEARED_UNTIL_KEY,
 } from "./sync-helpers";
 import {
   COMPARED_AT_KEY,
@@ -23,8 +26,6 @@ import {
 } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
 
-/** On the server the date itself, and on a device the one it has last carried out. */
-export const SESSIONS_CLEARED_UNTIL_KEY = "sessions_cleared_until";
 /** On the server: when a device last brought in sessions from elsewhere. */
 const SESSIONS_ADDED_AT_KEY = "sessions_added_at";
 
@@ -48,9 +49,18 @@ const IDS_AT_ONCE = 500;
 
 const UNIX_EPOCH_IN_DAYS = 2440587.5;
 const valueOf = (key: string) => `(SELECT value FROM sync_meta WHERE key = '${key}')`;
-const READ_SERVER = `SELECT ${valueOf("push_version")} AS version,
+/**
+ * `mark` is the key under which the device that asks has its pushes counted, and `known` a version
+ * whose note it knows.
+ */
+const readServer = (mark = "", known = 0): InStatement => ({
+  sql: `SELECT ${valueOf("push_version")} AS version,
+  (SELECT value FROM sync_meta WHERE key = ?) AS pushes,
+  (SELECT value FROM sync_meta WHERE key = ?) AS taken, ${TAG_OF} AS tag,
   ${valueOf(SESSIONS_CLEARED_UNTIL_KEY)} AS cleared, ${valueOf(SESSIONS_ADDED_AT_KEY)} AS added,
-  (julianday('now') - ${UNIX_EPOCH_IN_DAYS}) * 86400000 AS now`;
+  (julianday('now') - ${UNIX_EPOCH_IN_DAYS}) * 86400000 AS now`,
+  args: [mark, receiptKey(mark), known],
+});
 
 const KEEP_LATER = "ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)";
 const raiseTo = (key: string, at: string): InStatement => ({
@@ -58,16 +68,44 @@ const raiseTo = (key: string, at: string): InStatement => ({
   args: [key, at],
 });
 
-async function askServer(turso: Client) {
+export interface ServerState {
+  /** Raised with every push that changed something. */
+  version: number;
+  /** How many pushes of this device it has counted, or null if it does not know it. */
+  pushes: number | null;
+  /** What it took of the last of them, if its answer matters. */
+  taken: Sent[];
+  /** Of the note of the version that was asked for. */
+  tag: string | null;
+  /** The date until which the practice history is cleared. */
+  until: string | null;
+  /** How long the answer took. */
+  took: number;
+  /** How far this device's clock may be behind the server's, and ahead of it. */
+  slowBy: number;
+  fastBy: number;
+}
+
+/** With `surely` it asks as for a change: the host may have copies to read from, which lag behind. */
+export async function askServer(
+  turso: Client,
+  mark?: string,
+  surely = false,
+  known?: number,
+): Promise<ServerState> {
   const askedAt = Date.now();
-  const row = (await turso.execute(READ_SERVER)).rows[0];
+  const query = readServer(mark, known);
+  const answer = surely ? (await turso.batch([query], "write"))[0] : await turso.execute(query);
+  const [row] = answer.rows;
   const answeredAt = Date.now();
   const serverTime = Math.round(Number(row.now));
   return {
     version: Number(row.version ?? 0),
+    pushes: row.pushes == null ? null : Number(row.pushes),
+    taken: JSON.parse(String(row.taken ?? "[]")) as Sent[],
+    tag: row.tag == null ? null : String(row.tag),
     until: row.cleared == null ? null : String(row.cleared),
     took: answeredAt - askedAt,
-    /** How far this device's clock may be behind the server's, and ahead of it. */
     slowBy: Math.max(0, serverTime - askedAt),
     fastBy: Math.max(0, answeredAt - serverTime),
   };
@@ -121,19 +159,19 @@ export interface ClearedHistory {
 }
 
 /**
- * Read the server's version, and settle with it what was cleared or brought in here or
- * elsewhere. What a clock leaves open is decided for keeping a session.
+ * Settle with the server, which has just said `server` of itself, what was cleared or brought in
+ * here or elsewhere. What a clock leaves open is decided for keeping a session.
  */
 export async function settleClearedHistory(
   db: WrappedUserDb,
   turso: Client,
+  server: ServerState,
 ): Promise<ClearedHistory> {
   const clearedHere = await getSyncMeta(db, SESSIONS_CLEARED_HERE_KEY);
   const addedHere = await getSyncMeta(db, SESSIONS_ADDED_HERE_KEY);
   const carriedOut = await getSyncMeta(db, SESSIONS_CLEARED_UNTIL_KEY);
   const added: Added | null = addedHere ? JSON.parse(addedHere) : null;
 
-  let server = await askServer(turso);
   const isSettled = () => !clearedHere && !added && (!server.until || server.until === carriedOut);
   for (let n = 1; n < MAX_ASKED && server.took > SLOW_ANSWER_MS && !isSettled(); n++)
     server = await askServer(turso);
@@ -151,7 +189,7 @@ export async function settleClearedHistory(
     const clearing = at ? sendClearing(at, byServerClock(clearedHere)) : [];
     const adding = added ? [raiseTo(SESSIONS_ADDED_AT_KEY, byServerClock(added.at))] : [];
     // In one batch, as another device may be doing the same.
-    const batch = [READ_SERVER, ...clearing, ...adding, READ_SERVER];
+    const batch = [readServer(), ...clearing, ...adding, readServer()];
     let results;
     try {
       results = await turso.batch(batch, "write");
@@ -193,7 +231,7 @@ export async function settleClearedHistory(
 }
 
 /** Clear the server's history until `at`, unless one was brought in after `madeAt`. */
-function sendClearing(at: string, madeAt: string): InStatement[] {
+export function sendClearing(at: string, madeAt: string): InStatement[] {
   const isLast = `NOT EXISTS (SELECT 1 FROM sync_meta WHERE key = '${SESSIONS_ADDED_AT_KEY}' AND value >= ?)`;
   return [
     {

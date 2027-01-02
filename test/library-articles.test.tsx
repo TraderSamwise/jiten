@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNativeTestDb } from "@/test/native-user-db";
 
 const h = vi.hoisted(() => ({
+  alert: vi.fn(),
   db: null as any,
   os: "web",
   push: vi.fn(),
@@ -27,16 +28,22 @@ vi.mock("react-native", () => ({
   Image: () => null,
   ActivityIndicator: () => null,
   RefreshControl: () => null,
-  SectionList: ({ sections, renderItem, ListEmptyComponent }: any) => {
-    const items = sections.flatMap((section: any) => section.data);
-    if (items.length === 0) return ListEmptyComponent;
-    return items.map((item: any) => (
-      <div key={item.id} data-testid={item.id}>
-        {renderItem({ item })}
-      </div>
+  SectionList: ({ sections, renderItem, renderSectionHeader, ListEmptyComponent }: any) => {
+    // As the real one, for which a section without anything in it is something.
+    if (sections.length === 0) return ListEmptyComponent;
+    return sections.map((section: any) => (
+      <section key={section.title}>
+        {renderSectionHeader({ section })}
+        {section.data.map((item: any) => (
+          <div key={item.id} data-testid={item.id}>
+            {renderItem({ item })}
+          </div>
+        ))}
+      </section>
     ));
   },
   Linking: { openURL: h.openURL },
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("expo-document-picker", () => ({}));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: h.push }) }));
@@ -61,7 +68,7 @@ vi.mock("@/components/SwipeableRow", () => ({
 vi.mock("@/components/SyncChoiceModal", () => ({ SyncChoiceModal: () => null }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 vi.mock("@/lib/icons", () => ({ Trash2: null, ExternalLink: null, Bookmark: null }));
-vi.mock("@/lib/confirm", () => ({ alert: vi.fn(), confirm: async () => true }));
+vi.mock("@/lib/confirm", () => ({ alert: h.alert, confirm: async () => true }));
 vi.mock("@/lib/seed-default-lists", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   seedDefaultBookIfNeeded: async () => {},
@@ -70,6 +77,7 @@ vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/sync-provider", () => ({ useSync: () => h.sync }));
 
 import LibraryScreen from "@/app/(tabs)/reader/index";
+import { REMOVED_BOOK_KEY } from "@/db/sync-helpers";
 import { useFlagsStore } from "@/stores/flags";
 
 const add = (id: string, source: string, saved = 1) => {
@@ -130,6 +138,77 @@ describe.each(["web", "android", "ios"])("on %s", (os) => {
     expect(h.sync.triggerSync).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps recent ones however old, and says how many and how one is kept for good", async () => {
+    for (const [id, source] of [
+      ["book", "aozora"],
+      ["shared", "article"],
+    ])
+      await add(id, source, 0);
+    await h.db.runAsync(
+      `UPDATE books SET char_offset = 1, created_at = '2026-01-01T00:00:00.000Z',
+         last_read_at = '2026-01-02T00:00:00.000Z'`,
+    );
+    render(library());
+    await screen.findByTestId("book");
+    expect(
+      screen.getByText(/^The ten last used are kept\. To keep one for good, .*Save to library/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Articles"));
+    await screen.findByTestId("shared");
+    expect(await h.db.getAllAsync("SELECT id, char_offset FROM books ORDER BY id")).toEqual([
+      { id: "book", char_offset: 1 },
+      { id: "shared", char_offset: 1 },
+    ]);
+  });
+
+  describe("with thirteen that a sync has brought from another library", () => {
+    const ids = async () =>
+      (await h.db.getAllAsync("SELECT id FROM books ORDER BY id")).map((row: any) => row.id);
+    const TEN_LAST = ["b10", ...Array.from({ length: 9 }, (_, i) => `b${14 + i}`)];
+    const openLibrary = async () => {
+      render(library());
+      await screen.findByTestId("b10");
+    };
+    beforeEach(async () => {
+      for (let i = 10; i < 23; i++) {
+        await add(`b${i}`, "aozora", 0);
+        await h.db.runAsync("UPDATE books SET created_at = ?, updated_at = ? WHERE id = ?", [
+          `2026-01-${i}T00:00:00.000Z`,
+          `2026-01-${i}T00:00:00.000Z`,
+          `b${i}`,
+        ]);
+        await h.db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, '1')", [
+          `${REMOVED_BOOK_KEY}b${i}`,
+        ]);
+      }
+      await h.db.runAsync("UPDATE books SET last_read_at = '2026-02-01' WHERE id = 'b10'");
+      await h.db.runAsync(
+        "INSERT INTO sync_meta (key, value) VALUES ('last_pushed_at', '2026-03-01')",
+      );
+    });
+
+    it("keeps the ten last used of them", async () => {
+      await openLibrary();
+      expect(screen.queryByTestId("b11")).toBeNull();
+      expect(await ids()).toEqual(TEN_LAST);
+    });
+
+    it("keeps a preview of its own, though all of them are newer", async () => {
+      await add("own", "aozora", 0);
+      await h.db.runAsync(
+        "UPDATE books SET created_at = '2025-12-01', updated_at = '2025-12-01' WHERE id = 'own'",
+      );
+      await openLibrary();
+      expect(await ids()).toEqual([...TEN_LAST, "own"]);
+    });
+
+    it("keeps one that was taken out just now, though it was last read long ago", async () => {
+      await h.db.runAsync("UPDATE books SET updated_at = '2026-02-20' WHERE id = 'b11'");
+      await openLibrary();
+      expect(await ids()).toEqual(["b10", "b11", ...TEN_LAST.slice(2)]);
+    });
+  });
+
   it("shows an article that a sync brings", async () => {
     await add("book", "import");
     const store = createStore();
@@ -156,7 +235,7 @@ describe.each(["web", "android"])("without articles on %s", (os) => {
     tap("last", "Delete");
     await screen.findByTestId("book");
     expect(screen.queryByText("Articles")).toBeNull();
-    expect(screen.getByText("Import")).toBeTruthy();
+    expect(screen.getByText("Import .txt")).toBeTruthy();
   });
 });
 
@@ -179,6 +258,8 @@ it("reads no text to show the books", async () => {
 it("keeps the switch on an iPhone that has no articles", async () => {
   h.os = "ios";
   render(library());
+  // Nobody knows yet whether there are books.
+  expect(screen.queryByText(/No books yet/)).toBeNull();
   fireEvent.click(await screen.findByText("Articles"));
   expect(screen.getByText(/No articles yet/)).toBeTruthy();
 });
@@ -194,4 +275,20 @@ it("offers Syosetu only with its flag, and keeps a saved novel without it", asyn
   expect(screen.getAllByText(/syosetu/i)).toHaveLength(2);
   act(() => useFlagsStore.setState({ account: [] }));
   expect(screen.queryByText(/syosetu/i)).toBeNull();
+});
+
+it.each([
+  ["Delete", "Book not deleted"],
+  ["Save", "Book not saved"],
+])("says so if the database refuses to %s a book, which stays as it was", async (label, title) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await add("a", "import", 0);
+  render(library());
+  await waitFor(() => screen.getByTestId("a"));
+  await h.db.runAsync(
+    "CREATE TRIGGER full BEFORE UPDATE ON books BEGIN SELECT RAISE(ABORT, 'full'); END",
+  );
+  tap("a", label);
+  await waitFor(() => expect(h.alert).toHaveBeenCalledExactlyOnceWith(title, expect.any(String)));
+  expect(screen.getByTestId("a").textContent).toContain("Save");
 });

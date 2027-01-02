@@ -1,12 +1,16 @@
 import React, { useRef, useState } from "react";
-import { View, type TextInput, KeyboardAvoidingView, Platform } from "react-native";
+import type { TextInput } from "react-native";
 import { useSignIn } from "@clerk/clerk-expo";
 import { useRouter } from "expo-router";
-import { CodeField, EmailField, FormError, PasswordField } from "@/components/auth/fields";
+import { AuthPage } from "@/components/auth/AuthPage";
+import {
+  CodeField,
+  CodeSent,
+  EmailField,
+  FormError,
+  PasswordField,
+} from "@/components/auth/fields";
 import { ResetPassword, type SignIn } from "@/components/auth/ResetPassword";
-import { PageLinks } from "@/components/PageLinks";
-import { AnnouncedText } from "@/components/ui/announced-text";
-import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import {
@@ -19,23 +23,28 @@ import {
   SignInError,
 } from "@/lib/clerk-errors";
 import { withClerk } from "@/lib/auth";
-import { useSafeGoBack } from "@/lib/navigation";
 
 function SignInScreen() {
   const { signIn, setActive, isLoaded } = useSignIn();
   const router = useRouter();
-  const goBack = useSafeGoBack("/dictionary");
   const { error, loading, run, clearError } = useAuthRequest();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<"password" | "verification" | "reset">("password");
   const [code, setCode] = useState("");
+  const [sent, setSent] = useState(0);
+  const [startsIn, setStartsIn] = useState<"email" | "password">();
   const passwordRef = useRef<TextInput>(null);
 
   function goTo(next: typeof step) {
     setCode("");
     clearError();
     setStep(next);
+  }
+
+  function goBackToPassword(field: typeof startsIn) {
+    setStartsIn(field);
+    goTo("password");
   }
 
   /** Goes on from Clerk's answer to a password that was right, or that was just set. */
@@ -55,6 +64,7 @@ function SignInScreen() {
           throw new SignInError(NOT_ENOUGH_YET);
         },
       );
+      setSent(1);
       goTo("verification");
     } else {
       throw new Error(`Clerk wants something else: ${result.status}`);
@@ -69,18 +79,17 @@ function SignInScreen() {
       );
     }, "Sign in failed");
 
-  function handleReset(result: SignIn) {
-    setPassword(""); // The old one, or a wrong one.
-    goTo("password");
+  const handleReset = (result: SignIn) =>
     run(async () => {
+      setPassword(""); // The old one, or a wrong one.
       try {
         await proceed(result);
       } catch (err) {
+        goBackToPassword("password");
         const cause = clerkErrorMessage(err, "Please sign in with it.");
         throw new SignInError(`Your new password is set, but you are not signed in yet. ${cause}`);
       }
     }, "");
-  }
 
   const handleVerify = () =>
     run(async () => {
@@ -96,101 +105,95 @@ function SignInScreen() {
     run(async () => {
       if (!isLoaded) throw new SignInError(NOT_LOADED);
       await answered(signIn, (r) => r.prepareSecondFactor({ strategy: "email_code" }));
+      setSent((n) => n + 1);
       setCode("");
     }, "Failed to resend code");
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-background"
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-    >
-      <View className="flex-1 justify-center px-8">
-        <Text className="text-3xl font-bold text-foreground text-center mb-8">Jiten</Text>
-
-        {step === "reset" ? (
-          <ResetPassword
-            email={email}
-            onChangeEmail={setEmail}
-            onReset={handleReset}
-            onBack={() => goTo("password")}
+    <AuthPage title="Jiten" hasBack={step === "password"}>
+      {step === "reset" ? (
+        <ResetPassword
+          email={email}
+          onChangeEmail={setEmail}
+          onReset={handleReset}
+          onBack={() => goBackToPassword("email")}
+        />
+      ) : step === "password" ? (
+        <>
+          <EmailField
+            value={email}
+            onChangeText={setEmail}
+            autoComplete="username"
+            autoFocus={startsIn === "email"}
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+            blurOnSubmit={false}
           />
-        ) : step === "password" ? (
-          <>
-            <EmailField
-              value={email}
-              onChangeText={setEmail}
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              blurOnSubmit={false}
-            />
 
-            <PasswordField
-              ref={passwordRef}
-              value={password}
-              onChangeText={setPassword}
-              textContentType="password"
-              onSubmitEditing={handleSignIn}
-            />
+          <PasswordField
+            ref={passwordRef}
+            value={password}
+            onChangeText={setPassword}
+            autoComplete="current-password"
+            autoFocus={startsIn === "password"}
+            onSubmitEditing={handleSignIn}
+          />
 
-            <FormError error={error} />
+          <FormError error={error} />
 
-            <Button
-              label={loading ? "Signing in..." : "Sign In"}
-              onPress={handleSignIn}
-              disabled={loading}
-            />
+          <Button
+            label={loading ? "Signing in..." : "Sign In"}
+            onPress={handleSignIn}
+            disabled={loading}
+          />
 
-            <Button
-              className="mt-3"
-              variant="ghost"
-              label="Forgot password?"
-              onPress={() => goTo("reset")}
-              disabled={loading}
-            />
+          <Button
+            className="mt-3"
+            variant="ghost"
+            label="Forgot password?"
+            onPress={() => goTo("reset")}
+            disabled={loading}
+          />
 
-            <Button
-              variant="ghost"
-              label="Don't have an account? Sign Up"
-              onPress={() => router.push("/sign-up")}
-            />
-          </>
-        ) : (
-          <>
-            <AnnouncedText className="text-muted-foreground text-center mb-4">
-              {`We sent a verification code to ${email}`}
-            </AnnouncedText>
+          <Button
+            variant="ghost"
+            label="Don't have an account? Sign Up"
+            onPress={() => router.push("/sign-up")}
+          />
+        </>
+      ) : (
+        <>
+          <CodeSent sent={sent}>
+            {`We sent a ${sent > 1 ? "new" : "verification"} code to ${email}`}
+          </CodeSent>
 
-            <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
+          <CodeField value={code} onChangeText={setCode} onSubmitEditing={handleVerify} />
 
-            <FormError error={error} />
+          <FormError error={error} />
 
-            <Button
-              label={loading ? "Verifying..." : "Verify"}
-              onPress={handleVerify}
-              disabled={loading}
-            />
+          <Button
+            label={loading ? "Verifying..." : "Verify"}
+            onPress={handleVerify}
+            disabled={loading}
+          />
 
-            <Button
-              className="mt-2"
-              variant="ghost"
-              label="Resend code"
-              onPress={handleResendCode}
-              disabled={loading}
-            />
+          <Button
+            className="mt-2"
+            variant="ghost"
+            label="Resend code"
+            onPress={handleResendCode}
+            disabled={loading}
+          />
 
-            <Button
-              className="mt-1"
-              variant="ghost"
-              label="Back to Sign In"
-              onPress={() => goTo("password")}
-            />
-          </>
-        )}
-
-        <Button className="mt-3" variant="ghost" label="Back" onPress={goBack} />
-        <PageLinks className="mt-6 justify-center" />
-      </View>
-    </KeyboardAvoidingView>
+          <Button
+            className="mt-1"
+            variant="ghost"
+            label="Back to Sign In"
+            onPress={() => goBackToPassword("email")}
+          />
+        </>
+      )}
+    </AuthPage>
   );
 }
 

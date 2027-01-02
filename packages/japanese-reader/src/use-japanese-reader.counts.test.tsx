@@ -103,13 +103,14 @@ function databases() {
   const ext = new Database(":memory:");
   ext.exec(`
     CREATE TABLE names (
-      kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT, name_freq INTEGER
+      id INTEGER PRIMARY KEY, kanji TEXT, kana TEXT, name_type TEXT, translation TEXT, category TEXT,
+      name_freq INTEGER
     );
     CREATE TABLE counter_readings (
       counter_kanji TEXT, counter_reading TEXT, number_kanji TEXT, combined_kanji TEXT, reading TEXT
     );
-    INSERT INTO names VALUES ('八代', 'やしろ', 'surname', 'Yashiro', 'person', 35);
-    INSERT INTO names VALUES ('九代', 'くしろ', 'surname', 'Kushiro', 'person', 1);
+    INSERT INTO names VALUES (NULL, '八代', 'やしろ', 'surname', 'Yashiro', 'person', 35);
+    INSERT INTO names VALUES (NULL, '九代', 'くしろ', 'surname', 'Kushiro', 'person', 1);
   `);
   for (const [counter, readings] of Object.entries(COUNTS)) {
     readings.split(" ").forEach((reading, i) => {

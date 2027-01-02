@@ -56,6 +56,8 @@ describe("publish-dict.mjs", () => {
   let answers: Record<string, () => { status: number; body: string | Buffer } | undefined>;
   /** The same for the website's host, by the beginning of the file's name. */
   let websiteAnswers: typeof answers;
+  /** Whether the website's host sends the headers first and the file a moment later. */
+  let isSlow: boolean;
   let access: Record<string, string>;
   /** How the name of the website's host cannot be looked up, and how many requests fail for it. */
   let unknownName: { code: string; requests: number; of?: string } | null;
@@ -71,6 +73,7 @@ describe("publish-dict.mjs", () => {
     steps = [];
     answers = {};
     websiteAnswers = {};
+    isSlow = false;
     unknownName = null;
     access = { JITEN_CLOUDFLARE_API_TOKEN: "secret", JITEN_CLOUDFLARE_ACCOUNT_ID: "jiten" };
     server = createServer((request, response) => {
@@ -97,7 +100,10 @@ describe("publish-dict.mjs", () => {
         const headers = fs.existsSync(at("website", "_headers"))
           ? { "access-control-allow-origin": "*" }
           : undefined;
-        return response.writeHead(status, headers).end(body);
+        response.writeHead(status, headers);
+        if (!isSlow) return response.end(body);
+        response.flushHeaders();
+        return setTimeout(() => response.end(body), 30);
       }
       if (file === "uploaded") {
         steps.push(`upload ${decodeURIComponent(request.url!.split("/")[1])}`);
@@ -201,7 +207,8 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
     fs.writeFileSync(at("assets", MANIFEST), JSON.stringify({ ...whole, ...changes }));
   }
 
-  async function publish() {
+  /** With `isShortOfMemory` whatever is let go is gone at once. */
+  async function publish(isShortOfMemory = false) {
     // The pauses between two looks at the address take no time here.
     const hurry = "const real=setTimeout;globalThis.setTimeout=(f,_,...a)=>real(f,0,...a);";
     const noName = unknownName
@@ -219,8 +226,9 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
     const child = spawn(
       process.execPath,
       [
+        "--expose-gc",
         "--import",
-        `data:text/javascript,${encodeURIComponent(noName + hurry)}`,
+        `data:text/javascript,${encodeURIComponent(noName + hurry + (isShortOfMemory ? "setInterval(gc,1).unref();" : ""))}`,
         at("scripts/publish-dict.mjs"),
       ],
       { env: { NODE_ENV: "test", PATH: at("bin"), ...access } },
@@ -507,6 +515,14 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
         expect(packs()).toEqual(expect.arrayContaining(before));
       });
 
+      it("are read whole though they wait for their turn", async () => {
+        cutInto(40);
+        isSlow = true;
+        const { status, output } = await publish(true);
+        expect({ status, output }).toMatchObject({ status: 0 });
+        expect(output).not.toContain("(1/36)");
+      });
+
       it("have the first of two readings, as phones play it, and none in an empty pack", () => {
         const db = new Database(at("two.db"));
         db.exec(`CREATE TABLE word_audio (entry_id INTEGER, reading TEXT, audio BLOB);
@@ -748,11 +764,30 @@ fs.cpSync(assets.directory, ${JSON.stringify(at("website"))}, { recursive: true 
       expect(await publish()).toMatchObject({ status: 0, uploads: [RAISED, RAISED, [MANIFEST]] });
     });
 
+    it("asks again before it takes a file for missing", async () => {
+      await publish();
+      const before = fs.readdirSync(at("website", "files"));
+      fs.rmSync(at("wrangler.json"));
+      const failures = [
+        { status: 503, body: "" },
+        { status: 0, body: AUDIO.subarray(0, 10) },
+      ];
+      websiteAnswers["dictionary-audio"] = () => failures.shift();
+      expect((await publish()).output).toContain("Every file is published already.");
+      expect(failures).toEqual([]);
+      expect(fs.existsSync(at("wrangler.json"))).toBe(false);
+      expect(fs.readdirSync(at("website", "files"))).toEqual(before);
+    });
+
     it("looks at the files there too, and not at the manifest alone", async () => {
       await publish();
       const [part] = fs.readdirSync(at("website", "files")).filter((f) => f.includes("strokes"));
       fs.rmSync(at("website", "files", part));
-      expect((await publish()).status).toBe(0);
+      const { status, output } = await publish();
+      expect(status).toBe(0);
+      expect(output).toContain(
+        `  Not on the website as it is here: dictionary-strokes.db (${address()}/website/files/${part}: the answer is 404)`,
+      );
       expect(fs.existsSync(at("website", "files", part))).toBe(true);
     });
 

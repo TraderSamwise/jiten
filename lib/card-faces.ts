@@ -1,6 +1,7 @@
 import { toHiragana, toKatakana } from "wanakana";
 import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
 import { withoutDots } from "@/lib/japanese-surface";
+import { isCrudeSense, markOfSense } from "@/lib/sense-tags";
 import { getTargetReading } from "@/lib/typing-utils";
 import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
@@ -149,6 +150,12 @@ export function accentOf(entry: DictEntry): PitchAccent | null {
   return accent ? { ...accent, reading: withoutDots(reading) } : null;
 }
 
+/** The senses a card asks for: 犬 is not learned as "loser; asshole". The page of the word has them all. */
+const sensesToLearn = ({ senses }: DictEntry) => {
+  const firstPlain = senses.findIndex(({ misc }) => !markOfSense(misc));
+  return senses.filter(({ misc }, i) => firstPlain === -1 || i < firstPlain || !isCrudeSense(misc));
+};
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
@@ -157,11 +164,13 @@ export function getFaceText(entry: DictEntry, face: CardFace): string {
       return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
-      const parts = entry.senses.map((sense, i) => {
+      const senses = sensesToLearn(entry);
+      const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ");
-        return entry.senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
+        return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");
     }
@@ -186,4 +195,57 @@ export function getKanjiFaceText(kanji: KanjiCharacter, face: CardFace): string 
     case "mnemonic":
       return "";
   }
+}
+
+/** Of the text on the back of a flashcard. */
+export const BACK_FONT_SIZES: Record<CardFace, number> = {
+  kanji: 28,
+  kana: 22,
+  english: 18,
+  mnemonic: 28,
+  keyword: 22,
+};
+export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
+
+const BORDERS = 2;
+/** Above and below, in the card. */
+const PADDINGS = 32;
+/** Between two faces on the same side of the line. */
+const FACE_GAP = 4;
+/** The line between question and answer, `h-px` with `mt-6` and `mb-4`. */
+const lineBetween = (rem: number) => 1 + 2.5 * rem;
+
+interface MeaningRoom {
+  question: CardFace[];
+  answer: CardFace[];
+  /** Of the card. */
+  height: number;
+  fontScale: number;
+  /** Of NativeWind, which is less on phones. */
+  rem: number;
+  isTablet: boolean;
+}
+
+/** In the answer on a phone, of text in its usual size. */
+const LINES = 4;
+
+/** The most lines that a meaning can have on the back, by the side it is on. The back scrolls. */
+export function linesOfMeaning(card: MeaningRoom) {
+  const { question, answer, fontScale } = card;
+  const faces = [...question, ...answer];
+  const gaps = Math.max(0, question.length - 1) + Math.max(0, answer.length - 1);
+  let room = card.height - BORDERS - lineBetween(card.rem) - gaps * FACE_GAP;
+  for (const face of faces)
+    if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
+  const linesIn = (height: number) =>
+    Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
+  // Nobody knows how long a story is.
+  const hasStory = faces.includes("mnemonic");
+  // With larger text a line holds less, so that the same meaning has more of them.
+  const least = Math.ceil(LINES * Math.max(1, fontScale));
+  return {
+    inAnswer: card.isTablet && !hasStory ? Math.max(least, linesIn(room - PADDINGS)) : least,
+    // So that the answer below is in view. All that can be seen, into the padding.
+    inQuestion: hasStory ? undefined : linesIn(room),
+  };
 }

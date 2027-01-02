@@ -131,7 +131,15 @@ it("the flashcard settings say what is chosen, and name their switches", async (
   useFlagsStore.setState({ account: ["rtk"] });
   await openPage(<FlashcardSettingsModal visible onClose={() => {}} listId="l" />);
   expect(chosen()).toEqual(["Sequential", "Kanji", "Meaning", "Normal"]);
+  expect(screen.queryByText(/^Hold "Pass"/)).toBeNull();
+  expect(screen.queryByText(/^Every card once, in the order of the list/)).not.toBeNull();
+  await pressKey(button("FSRS"), " ");
+  expect(screen.queryByText(/when you would begin to forget it\.$/)).not.toBeNull();
+  expect(screen.queryByText(/^Hold "Pass".* Learned cards have a button for it\.$/)).not.toBeNull();
   await pressKey(button("Simple SRS"), " ");
+  expect(screen.queryByText(/^Cards you know come back later and later/)).not.toBeNull();
+  expect(screen.queryByText(/^Every card once/)).toBeNull();
+  expect(screen.queryByText(/^Hold "Pass" to rate a card as Easy/)).not.toBeNull();
   await pressKey(
     within(screen.getByRole("group", { name: "Front" }))
       .getByText("Reading")
@@ -321,9 +329,11 @@ describe("the chosen one is told, not only coloured", () => {
     await openPage(<BookScreen />, { bookId: "b" });
     fireEvent.click(button("Reader settings"));
     await settle();
-    const wasShown = button("Kanji, N5").ariaPressed;
-    await pressKey(button("Kanji, N5"), " ");
-    expect(button("Kanji, N5").ariaPressed).not.toBe(wasShown);
+    const wasShown = button("By kanji, N5").ariaPressed;
+    await pressKey(button("By kanji, N5"), " ");
+    expect(button("By kanji, N5").ariaPressed).not.toBe(wasShown);
+    for (const rule of ["By word", "Special readings"]) button(`${rule}, N5`);
+    screen.getByText("A word gets furigana if one of these fits.");
     expect(screen.queryByRole("button", { name: "Mostly kunyomi, N5" })).toBeNull();
 
     expect(button("Animals").ariaPressed).toBe("true");

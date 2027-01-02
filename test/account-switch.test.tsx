@@ -36,6 +36,7 @@ import { createMigratedDb, createTestDb } from "@/test/test-db";
 type TestDb = ReturnType<typeof createTestDb>;
 
 const h = vi.hoisted(() => ({
+  row: (): React.ReactNode => null,
   /** The user database provider of the platform under test. */
   userProvider: null as any,
   syncProvider: null as any,
@@ -134,7 +135,9 @@ vi.stubGlobal("fetch", async (to: string | Request, init?: RequestInit) => {
   const answer =
     h.tokenStatus === 200
       ? { jwt: h.token, url: `libsql://${user}` }
-      : { error: `Try again in ${Date.now()} ms.` };
+      : h.tokenStatus === 503
+        ? { error: "Syncing is not available at the moment.", code: "sync_unavailable" }
+        : { error: `Try again in ${Date.now()} ms.` };
   return new Response(JSON.stringify(answer), { status: h.tokenStatus });
 });
 vi.stubGlobal("__expoSqliteCloseVFS", async () => {
@@ -197,6 +200,7 @@ const statement = async (sql: string, params: any[] = []) => {
   return { rows: [], rowsAffected: (await h.device.runAsync(sql, params)).changes };
 };
 vi.mock("@op-engineering/op-sqlite", () => ({
+  IOS_LIBRARY_PATH: "/Library",
   open: () => {
     let closed = false;
     return {
@@ -313,6 +317,8 @@ vi.mock("@/components/GlobalErrorHandler", () => ({
   notifyDbError: (err: Error) => h.dbErrors.push(err.message),
 }));
 vi.mock("@/components/KeyboardDismissView", () => ({ KeyboardDismissView: passThrough }));
+vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
 vi.mock("@/components/DbRecoveryScreen", () => ({
   DbRecoveryScreen: () => null,
   setRecoverySignedIn() {},
@@ -345,6 +351,7 @@ vi.mock("react-native", () => ({
   Switch: ({ value, onValueChange }: any) => (
     <input type="checkbox" checked={value} onChange={() => onValueChange(!value)} />
   ),
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@/components/ui/text", () => ({ Text: ({ children }: any) => children ?? null }));
 vi.mock("@/components/ui/separator", () => ({ Separator: () => null }));
@@ -363,9 +370,11 @@ vi.mock("expo-splash-screen", () => ({
 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
-  Stack: Object.assign(() => null, { Screen: () => null }),
+  // The tabs, with the one thing in them that these tests read.
+  Stack: Object.assign(() => h.row(), { Screen: () => null }),
   useRouter: () => ({ replace() {} }),
-  useSegments: () => [],
+  useSegments: () => ["(tabs)", "lists"],
+  useNavigationContainerRef: () => ({}),
 }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: () => null }));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
@@ -483,11 +492,14 @@ async function start(platform: "web" | "native") {
   h.DeleteAccountModal = (await import("@/components/DeleteAccountModal")).DeleteAccountModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
+  const { BackgroundDownloadBanner } = await import("@/components/BackgroundDownloadBanner");
+  h.row = () => <BackgroundDownloadBanner inRow />;
   render(<RootLayout />);
   const isUp = () => h.app?.db || h.questions.length || h.choice.visible;
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
   expect(isUp()).toBeTruthy();
 }
+const DELETED = expect.stringMatching(/^Your account is deleted/);
 /** Delete the account in the app's dialog. */
 async function deleteAccount() {
   fireEvent.click(screen.getByRole("button", { name: "Delete Account" }));
@@ -1563,7 +1575,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await inCloud()).toEqual(expect.arrayContaining(Object.keys(TABLES)));
       await deleteAccount();
       expect(h.user).toBeNull();
-      expect(h.alerts).toEqual([]);
+      expect(h.alerts).toEqual([DELETED]);
       expect(await inCloud()).toEqual([]);
       expect([...h.storage.keys()]).toEqual([]);
     });
@@ -1591,6 +1603,88 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await inCloud()).toEqual([]);
     });
 
+    const renewal = "fetch failed: Error: Syncing is not available at the moment.";
+    const blocked = () =>
+      Object.assign(new Error("Operation was blocked"), { name: "LibsqlError", code: "BLOCKED" });
+    it.each([
+      ["the server gives no access", null, null],
+      // As the client wraps what came instead of a new token.
+      ["it gives none in place of one that has run out", "execute", () => new Error(renewal)],
+      ["the host refuses reads", "execute", blocked],
+      ["the host refuses writes", "migrate", blocked],
+    ] as const)("needs no cloud if %s", async (_, method, refusal) => {
+      h.deleteAccount = async () => {
+        throw new Error("try later");
+      };
+      await signIn();
+      const { client, db } = h.clouds.ann;
+      if (!method) setUser(null);
+      await pass(20_000);
+      const refuse = () => {
+        if (method) return vi.spyOn(client, method).mockRejectedValue(refusal());
+        h.storage.delete("turso_token_ann");
+        h.tokenStatus = 503;
+        return { mockRestore: () => void (h.tokenStatus = 200) };
+      };
+      const access = refuse();
+      if (!method) setUser("ann");
+      await pass(20_000);
+      const before = [await rows(h.device), await rows(db)];
+      h.alerts.length = 0;
+      await deleteAccount();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/not deleted: try later\s+Your data may no longer be in the cloud/),
+      ]);
+      expect([await rows(h.device), await rows(db)]).toEqual(before);
+
+      // Clerk refused, so the account goes on as before once there is access.
+      access.mockRestore();
+      await h.device.runAsync(
+        "INSERT INTO practice_sessions (id, session_id, practice_mode, started_at, duration_ms, total_items, correct_count) VALUES ('s', 's', 'x', ?, 0, 1, 1)",
+        [new Date().toISOString()],
+      );
+      act(() => h.app.sync.markDirty());
+      await pass(3 * 60_000);
+      expect(h.app.sync.lastError).toBeNull();
+      expect(await rows(db)).toEqual(before[0]);
+      expect(await inCloud()).toContain("practice_sessions");
+
+      h.alerts.length = 0;
+      h.deleteAccount = async () => setUser(null);
+      if (!method) setUser(null);
+      await pass(20_000);
+      refuse();
+      if (!method) setUser("ann");
+      await pass(20_000);
+      await deleteAccount();
+      expect(h.user).toBeNull();
+      expect(h.alerts).toEqual([
+        expect.stringMatching(/^Your account is deleted.* server now deletes .* cloud by itself/),
+      ]);
+      expect(await rows(h.device)).not.toEqual(before[0]);
+      expect([...h.storage.keys()]).toEqual([]);
+    });
+
+    it("sends all again at once if the account stays, also after hours without the cloud", async () => {
+      await signIn();
+      const { client, db } = h.clouds.ann;
+      const before = await rows(h.device);
+      const blocked = Object.assign(new Error("blocked"), { code: "BLOCKED" });
+      const refused = vi.spyOn(client, "execute").mockRejectedValue(blocked);
+      // The next try is hours away by then.
+      await pass(5 * 60 * 60_000);
+      refused.mockRestore();
+      let left: string[] | undefined;
+      h.deleteAccount = async () => {
+        left = await inCloud();
+        throw new Error("try later");
+      };
+      await deleteAccount();
+      expect(left).toEqual([]);
+      await pass(60_000);
+      expect(await rows(db)).toEqual(before);
+    });
+
     it.each([
       ["with the data here", false],
       ["also if the data here cannot be cleared", true],
@@ -1607,9 +1701,21 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await deleteAccount();
       expect(h.user).toBeNull();
       expect(h.alerts).toEqual(
-        failCommit ? [expect.stringContaining("the data on this device could not be cleared")] : [],
+        failCommit
+          ? [expect.stringContaining("the data on this device could not be cleared")]
+          : [DELETED],
       );
       expect(settings.get(aiAllowedUserIdsAtom)).toEqual(["zoe"]);
+    });
+
+    it.runIf(platform === "native")("deletes what a reset had put aside", async () => {
+      const { files } = await import("../__mocks__/expo-file-system");
+      files.set("file:///Library/user-aside.db", "lists of ann");
+      await signIn();
+      await pass(10);
+      expect(files.size).toBe(1);
+      await deleteAccount();
+      expect([h.alerts, files.size]).toEqual([[DELETED], 0]);
     });
 
     it("keeps the account if some of its rows are still in the cloud", async () => {
@@ -1664,7 +1770,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       await deleteAccount();
       expect(h.alerts).toHaveLength(1);
       expect(seen()).toContain("Your account was not deleted: try later");
-      expect(seen()).toContain("no longer in the cloud");
+      expect(seen()).toContain("may no longer be in the cloud");
       expect(left).toEqual([]);
       expect([await rows(h.device), await marks()]).toEqual(before);
       expect(await getDataOwner(h.device)).toBe("ann");
@@ -1801,7 +1907,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(await rows(h.device)).toEqual([...before, ...inAll([added])].sort());
       h.alerts = [];
       await deleteAccount();
-      expect(h.alerts).toEqual([]);
+      expect(h.alerts).toEqual([DELETED]);
       expect(h.user).toBeNull();
       expect(await inCloud()).toEqual([]);
       expect(await rows(h.device)).toEqual([]);
@@ -2546,7 +2652,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await start(platform);
     setUser("ann");
     await pass(20_000);
-    failSyncs();
+    const repair = failSyncs();
     h.answer = null;
     replace["a hard sync"]();
     await pass(10_000);
@@ -2554,10 +2660,38 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await Promise.all([h.app.sync.withoutSync(async () => void (ran = true)), pass(1_000)]);
     expect(ran).toBe(true);
     const name = await edit("ann");
+    repair();
     h.reply!(true);
     await pass(20_000);
     expect(h.alerts).toEqual([expect.stringMatching(/nothing.*cleared.*changed.*meanwhile/i)]);
     expect(await rows(h.device)).toEqual(expect.arrayContaining(inAll([name])));
+  });
+
+  it.each(
+    both.flatMap(([what, ask]) => [
+      [what, "answers", ask] as const,
+      [what, "answers only that it is there", ask] as const,
+    ]),
+  )("clears nothing for %s if the cloud was lost and %s", async (_, state, ask) => {
+    h.hardSync = true;
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    const before = await rows(h.device);
+    expect(before.length).toBeGreaterThan(0);
+    for (const { name } of h.clouds.ann.raw
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all())
+      h.clouds.ann.raw.exec(`DELETE FROM ${name}`);
+    const repair = state === "answers" ? () => {} : failSyncs();
+    h.answer = true;
+    ask();
+    await pass(20_000);
+    expect(await rows(h.device)).toEqual(before);
+    repair();
+    await pass(6 * 60_000);
+    expect(await rows(h.device)).toEqual(before);
+    expect(await rows(h.clouds.ann.db)).toEqual(before);
   });
 
   it.each(both)("clears nothing changed after %s was asked for", async (_, ask) => {
@@ -3241,7 +3375,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(ignored).toBeNull();
     }
     const points = {
-      "at the first read": /push_version'"/,
+      "at the first read": /push_version'\) AS version/,
       "while downloading": /SELECT id, [^"]* FROM lists WHERE/,
       "while sending": /INSERT OR IGNORE INTO lists/,
     };
@@ -3416,7 +3550,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     });
 
     it.each([
-      ["at the first read", /push_version'"/],
+      ["at the first read", /push_version'\) AS version/],
       ["while comparing", /FROM lists[^"]*GROUP BY/],
       ["while downloading", /SELECT id, [^"]* FROM lists WHERE/],
       ["while sending", /INSERT OR IGNORE INTO lists/],
@@ -3459,7 +3593,7 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       if (request) expiresAt = request;
       else expire();
       await deleteAccount();
-      expect([h.user, expiresAt, h.alerts]).toEqual([null, null, []]);
+      expect([h.user, expiresAt, h.alerts]).toEqual([null, null, [DELETED]]);
       expect(await rows(h.device)).toEqual([]);
       expect(await rows(h.clouds.ann.db)).toEqual([]);
       expect(h.tokensAsked).toBe(2);
@@ -3574,6 +3708,29 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
     await pass(200);
     expect(h.app.db).toBeTruthy();
     expect(h.hydrated).toContain(h.app.db);
+  });
+
+  it("fills the stores afresh, though what a reset had put aside cannot be deleted", async () => {
+    await h.clouds.ben.db.runAsync("DELETE FROM lists");
+    await start(platform);
+    setUser("ann");
+    await pass(20_000);
+    h.answer = null;
+    setUser("ben");
+    await pass(3_000);
+    const { recovery } = await import("@/db/phone-recovery");
+    const forget = vi.fn(() => {
+      throw new Error("no");
+    });
+    const { phone } = recovery;
+    recovery.phone = { ...phone!, forget };
+    h.hydrated = [];
+    h.reply!(true);
+    await pass(200);
+    expect(h.app.db).toBeTruthy();
+    expect(h.hydrated).toContain(h.app.db);
+    expect(forget).toHaveBeenCalledOnce();
+    recovery.phone = phone;
   });
 
   it("asks again if declining cannot sign out", async () => {

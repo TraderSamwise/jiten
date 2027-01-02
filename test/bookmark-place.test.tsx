@@ -8,6 +8,7 @@ import { closePage, openDatabases, openPage, settle } from "./real-pages";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { KanjiDetail } from "@/components/KanjiDetail";
 import { WordDetail } from "@/components/WordDetail";
+import { setLastUsedListId } from "@/lib/quick-bookmark";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
 
 // What the components get as "react-native".
@@ -89,4 +90,24 @@ describe.each(PLACES)("the bookmark menu of %s", (_name, page) => {
     act(() => dialog.__reactLayoutHandler({ nativeEvent: { layout: { height: 667 + 48 } } }));
     expect(menu.style.bottom).toBe(`${667 + 48 - 680 + 4}px`);
   });
+});
+
+it.each(PLACES)("a list made in the bookmark menu of %s has it at once", async (_name, page) => {
+  const db = await openDatabases();
+  setLastUsedListId(null); // else one tap saves it there, without the menu
+  await openPage(page);
+  fireEvent.click(screen.getByRole("button", { name: "Bookmark" }));
+  await settle();
+  fireEvent.click(screen.getByText("New List..."));
+  const name = screen.getByRole("textbox", { name: "List name" });
+  fireEvent.change(name, { target: { value: "Cats" } });
+  fireEvent.click(screen.getByText("Create"));
+  await settle();
+  const row = screen.getByRole("button", { name: "Cats" });
+  expect(row.getAttribute("aria-pressed")).toBe("true");
+  const saved = await db.getAllAsync(
+    `SELECT COALESCE(kanji_literal, entry_id) AS what FROM list_entries
+     WHERE list_id = (SELECT id FROM lists WHERE name = 'Cats') AND deleted_at IS NULL`,
+  );
+  expect(saved).toEqual([{ what: _name === "a kanji" ? "猫" : 1 }]);
 });

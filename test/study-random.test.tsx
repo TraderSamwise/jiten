@@ -138,12 +138,8 @@ class Learner {
       : { after: Math.max(after, word), failed: others };
     this.cards.set(word, rated(before, label, this.mode));
     this.inDeck += 1;
-    // A sequential list starts a new deck when this one is answered.
-    if (!has("ChevronLeft") || this.mode !== "add_order") return;
-    if (document.body.textContent?.includes(`1 / ${WORDS}`)) {
-      this.inDeck = 0;
-      this.place = { after: 0, failed: [] };
-    }
+    // A sequential list that is finished keeps no deck to go back in.
+    if (this.mode === "add_order" && shown() == null) this.inDeck = 0;
   }
 
   private takeBack(count: number) {
@@ -162,14 +158,15 @@ class Learner {
     if (this.mode !== "add_order") return;
     const { after, failed } = this.place;
     const again = failed.filter((word) => word < after);
-    expect(shown()).toBe(again.length > 0 ? Math.min(...again) : (after % WORDS) + 1);
+    const next = again.length > 0 ? Math.min(...again) : after + 1;
+    expect(shown()).toBe(next > WORDS ? null : next);
   }
 
   async act() {
     const word = shown();
     if (word == null) {
       const next = this.pick([
-        has("Review Now") ? "Review Now" : "Continue Studying",
+        ["Review Now", "Start Over", "Continue Studying"].find((label) => has(label)) ?? "wait",
         "wait",
         "leave",
       ]);
@@ -178,6 +175,10 @@ class Learner {
       else if (next === "leave") await this.reopen();
       else await press(next);
       if (next === "Continue Studying") this.inDeck = 0;
+      if (next === "Start Over") {
+        this.place = { after: 0, failed: [] };
+        expect(shown()).toBe(1);
+      }
       return;
     }
 
@@ -274,6 +275,7 @@ class Learner {
 beforeEach(() => {
   useStudyClock("2026-03-10T10:00:00Z");
   vi.spyOn(window, "alert").mockImplementation(() => {});
+  vi.spyOn(window, "confirm").mockReturnValue(true); // to take back the later answers
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(async () => {

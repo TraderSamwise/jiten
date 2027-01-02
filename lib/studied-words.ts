@@ -1,5 +1,6 @@
 import type * as SQLite from "expo-sqlite";
 import type { WrappedUserDb } from "@/db/user-db";
+import { keepKnownIds } from "@/db/known-ids";
 import { isUpToDate } from "@/db/user-migrations";
 import { JLPT_LIST_IDS } from "./seed-default-lists";
 
@@ -26,15 +27,11 @@ const LISTS = JSON.stringify(JLPT_LIST_IDS);
 async function readKnown(dictDb: SQLite.SQLiteDatabase, words: Word[]) {
   const ids = words.filter((word) => word.kanji_literal === null).map((word) => word.entry_id);
   const kanji = words.flatMap((word) => word.kanji_literal ?? []);
-  const entries = await dictDb.getAllAsync<{ id: number }>(
-    "SELECT id FROM entries WHERE id IN (SELECT value FROM json_each(?))",
-    [JSON.stringify(ids)],
-  );
   const literals = await dictDb.getAllAsync<{ literal: string }>(
     "SELECT literal FROM kanji_characters WHERE literal IN (SELECT value FROM json_each(?))",
     [JSON.stringify(kanji)],
   );
-  return [entries.map(({ id }) => id), literals.map(({ literal }) => literal)];
+  return [await keepKnownIds(dictDb, ids), literals.map(({ literal }) => literal)];
 }
 
 /**

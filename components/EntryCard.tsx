@@ -10,9 +10,14 @@ interface EntryCardProps {
   entry: DictEntry;
   /** The spelling to head the card with, if not the entry's first. */
   surface?: string;
+  showsMarks?: boolean;
 }
 
-export const EntryCard = React.memo(function EntryCard({ entry, surface }: EntryCardProps) {
+export const EntryCard = React.memo(function EntryCard({
+  entry,
+  surface,
+  showsMarks,
+}: EntryCardProps) {
   const tabRouter = useTabRouter();
   const isBookmarked = useBookmarkStore((s) => s.bookmarkedIds.has(`e:${entry.id}`));
   const bookmarkAccessory = isBookmarked ? (
@@ -26,6 +31,7 @@ export const EntryCard = React.memo(function EntryCard({ entry, surface }: Entry
         readingMode="primary-only"
         rightAccessory={bookmarkAccessory}
         surface={surface}
+        showsMarks={showsMarks}
       />
     </PressableCard>
   );

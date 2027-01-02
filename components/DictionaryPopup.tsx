@@ -13,7 +13,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { measureMenuButton, type MenuButton } from "@/lib/menu-place";
+import { useMenuButton } from "@/lib/menu-place";
 import { EntrySummary } from "@/components/EntrySummary";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
@@ -33,20 +33,10 @@ import {
   type ReaderSentenceExplanationState,
 } from "@/lib/reader-explain";
 import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
-
-const NAME_TYPE_LABELS: Record<string, string> = {
-  surname: "Surname",
-  given: "Given name",
-  fem: "Female name",
-  masc: "Male name",
-  place: "Place",
-  station: "Station",
-  organization: "Organization",
-  company: "Company",
-  product: "Product",
-  person: "Person",
-  unclass: "Name",
-};
+import { formatNameTypes } from "@/lib/sense-tags";
+import { SignInButton } from "@/components/SignInButton";
+import { useIsSignedOut } from "@/lib/auth";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -332,6 +322,8 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const side = useSidePadding("list", "px-4");
+  const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
     wordIdx: 0,
@@ -339,8 +331,7 @@ export function DictionaryPopup({
     entryIdx: 0,
   });
   const [highlightedWordIdx, setHighlightedWordIdx] = useState(0);
-  const [menuButton, setMenuButton] = useState<MenuButton>();
-  const bookmarkRef = useRef<View>(null);
+  const menuButton = useMenuButton();
   const tabScrollRef = useRef<ScrollView>(null);
   const [mounted, setMounted] = useState(false);
   // Asked before the first tap, so that the popup does not grow once it is open.
@@ -711,9 +702,7 @@ export function DictionaryPopup({
             <View className="mb-3 flex-row items-start gap-3">
               <View className="flex-1">
                 {panelWordResult.nameMatches!.slice(0, 1).map((name: NameEntry) => {
-                  const typeLabel = name.nameType
-                    ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                    : null;
+                  const typeLabel = formatNameTypes(name.nameType);
                   return (
                     <View key={name.id} className="flex-row items-center flex-wrap gap-2">
                       {name.kanji && (
@@ -740,11 +729,15 @@ export function DictionaryPopup({
               {lookupSwitch}
             </View>
             {panelWordResult.nameMatches!.map((name: NameEntry) => {
-              const typeLabel = name.nameType
-                ? (NAME_TYPE_LABELS[name.nameType] ?? name.nameType)
-                : null;
+              const typeLabel = formatNameTypes(name.nameType);
               return (
-                <View key={name.id} className="flex-row items-center flex-wrap gap-2 mb-2">
+                <Pressable
+                  key={name.id}
+                  className="flex-row items-center flex-wrap gap-2 mb-2"
+                  accessibilityRole="link"
+                  disabled={!options?.isActive}
+                  onPress={() => router.push(`/reader/name/${name.id}`)}
+                >
                   {name.kanji && (
                     <Text className="text-lg font-bold text-foreground">{name.kanji}</Text>
                   )}
@@ -765,7 +758,7 @@ export function DictionaryPopup({
                   {name.translation && (
                     <Text className="text-sm text-muted-foreground">{name.translation}</Text>
                   )}
-                </View>
+                </Pressable>
               );
             })}
           </ScrollView>
@@ -819,7 +812,15 @@ export function DictionaryPopup({
             <Text className="text-sm text-muted-foreground">Explaining selected text...</Text>
           </View>
         )}
-        {explanation.status === "error" && (
+        {explanation.status === "error" && isSignedOut && (
+          <View className="mt-2 flex-row items-center gap-3">
+            <AnnouncedText className="flex-1 text-sm text-foreground">
+              Explanations are written by AI and need a free account.
+            </AnnouncedText>
+            <SignInButton />
+          </View>
+        )}
+        {explanation.status === "error" && !isSignedOut && (
           <AnnouncedText className="mt-2 text-sm text-muted-foreground">
             {explanation.message}
           </AnnouncedText>
@@ -980,15 +981,9 @@ export function DictionaryPopup({
           <View className="flex-row items-center gap-2">
             {!isNameResult && (
               <Pressable
-                ref={bookmarkRef}
-                onPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  quickBookmarkPress();
-                }}
-                onLongPress={() => {
-                  measureMenuButton(bookmarkRef.current, setMenuButton);
-                  handleLongPress();
-                }}
+                ref={menuButton.ref}
+                onPress={() => menuButton.measure(quickBookmarkPress)}
+                onLongPress={() => menuButton.measure(handleLongPress)}
                 accessibilityLabel="Bookmark"
                 selected={isBookmarked}
                 className="p-1"
@@ -1190,8 +1185,8 @@ export function DictionaryPopup({
         ]}
       >
         <View
-          className="bg-background border-t border-border rounded-t-2xl px-4 pt-3"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          className="bg-background border-t border-border rounded-t-2xl pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: side }}
         >
           {renderContent()}
         </View>
@@ -1202,10 +1197,10 @@ export function DictionaryPopup({
           visible
           onClose={() => {
             dismissPopover();
-            setMenuButton(undefined);
+            menuButton.forget();
           }}
           entryId={currentEntry.id}
-          button={menuButton}
+          button={menuButton.button}
           onListToggled={onListToggled}
         />
       )}

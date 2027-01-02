@@ -61,7 +61,7 @@ describe("serverRefusalMessage", () => {
     expect(serverRefusalMessage(full)).toMatch(/^Your space in the cloud is full.*support page\.$/);
     expect(serverRefusalMessage(new LibsqlError("no room", "SQLITE_FULL"))).toMatch(/is full/);
     const blocked = new LibsqlError("Operation was blocked", "BLOCKED");
-    expect(serverRefusalMessage(blocked)).toMatch(/^The cloud accepts no changes/);
+    expect(serverRefusalMessage(blocked)).toMatch(/^Syncing is not available/);
   });
 
   it("leaves a full device and any other error to others", () => {

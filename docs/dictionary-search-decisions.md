@@ -24,8 +24,34 @@ thousands of words. An English query has several good answers and only one of th
 the English figures are useful for comparison and too low taken alone. The queries from the
 JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
 
+`yarn sweep:search` does this for the queries of `test/search-queries.txt`, where the right words are
+written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
+`--diff` lists each query with another first word. Queries of a new kind belong in that file.
+
 The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
 locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
+
+## An outdated search stops (2027-01-01)
+
+A browser runs one statement after the other, and without full-text search an English word takes several slow
+ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
+statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
+mode and when the page is closed, but not when another tab is opened. `searchNames` does the same, also after a tap
+on another group. The statement that is running ends first, as nothing can interrupt it there. What a search finds
+is the same.
+
+From the last letter to the result, in seconds, the median of five, and the number of statements that ran:
+
+| Typed               | dog, before | dog, after | walk, before | walk, after | eat, before | eat, after |
+| ------------------- | ----------- | ---------- | ------------ | ----------- | ----------- | ---------- |
+| All letters at once | 5.9, 15     | 5.0, 15    | 3.9, 15      | 4.5, 15     | 7.3, 15     | 7.0, 15    |
+| A letter in 0.25 s  | 10.9, 46    | 6.9, 19    | 12.4, 61     | 7.7, 20     | 13.9, 45    | 7.5, 19    |
+| A letter in 0.4 s   | 12.7, 46    | 6.0, 19    | 12.2, 61     | 6.6, 20     | 13.1, 45    | 7.6, 20    |
+
+Measured with the SQLite of the website in Node and dictionary 33, in no browser. The computer had other work, so all
+of the times are too long. Before and after took turns, so they can be compared, but for differences as small as those of
+the first row, where nothing has changed. The number of statements before does not depend on the computer. The
+one after does: the faster it is, the more of an old search has run when the next letter comes.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
@@ -117,8 +143,9 @@ find the same words: the web finds text inside a word too, and stems differently
 differed before this order as well.
 
 The small dictionary has the same columns and gains as much (kana 81.2 to 88.4, romaji 82.2 to
-87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search, where it takes 0.4 to
-9 ms on a desktop; without it, 140 to 470 ms, there is no difference beyond the noise of 2%.
+87.1, English picked by hand 62.9 to 86.1). A search takes up to 0.4 ms longer with full-text search; without
+it, 140 to 470 ms, there is no difference beyond the noise of 2%. How long an English search takes is
+[below](#time).
 
 ### Search inside a list
 
@@ -425,3 +452,639 @@ queries gain as much and lose none. A list has every word it had, and the speed 
   - Also above common whole matches, for verbs usually written in kana: した gives する, and by use
     kana reaches 82.8. But 11 plain kana queries are lost, among them いぬ 犬, いない 以内, として and
     によって, and while typing いた gives いる before 板.
+
+## An English word is also a form of another (2027-01-01)
+
+Full-text search takes "cat" and "cats" for the same, but not "ate" and "eat", and only "cats" itself
+was a whole meaning. So "ate" began with 当て, read ate, "went" with いらした, and "cats" with no cat.
+
+`baseForms()` in `db/english-forms.ts` gives what a word is a form of: a plural, a past, an -ing form or
+a possessive by rule, and some 150 words with irregular forms by a table. They are looked for right after the word as typed,
+and count nine tenths of it where they are a whole meaning. So a word of its own stays first, such as
+"left" 左, "saw" 鋸 and "thinking" 考え, unless its entry is rare or that is one of its later meanings.
+
+A past or an -ing form is one of a verb. So for "looked" only "to look" is a whole meaning, 見る, and the noun
+"look" is not. A noun that する makes a verb of is one all the same: "studied" gives 勉強, "study".
+
+Words in -er and -est, and "more", "better", "worst" and the like, count as a form only if no entry has the
+word itself as a whole meaning, and then only of adjectives. "cheaper" gives 安い; "letter", "more" and
+"snapper" stay as they are.
+
+In a phrase the first word is taken by its base form, as before, now also by the table: "went home" 帰る.
+
+### Results
+
+Right word first, and within the first five, in %, with `yarn sweep:search`:
+
+| Queries                      |    n | 23 before  | 23 after   | 33 before  | 33 after   |
+| ---------------------------- | ---: | ---------- | ---------- | ---------- | ---------- |
+| Inflected verb               |   62 | 8.1, 16.1  | 75.8, 95.2 | 9.7, 21.0  | 85.5, 96.8 |
+| Plural or compared           |   32 | 34.4, 40.6 | 71.9, 93.8 | 34.4, 40.6 | 71.9, 93.8 |
+| More than one word           |   85 | 70.6, 88.2 | 70.6, 88.2 | 71.8, 88.2 | 71.8, 88.2 |
+| Usual verbs                  |   80 | 81.3, 96.3 | 81.3, 96.3 | 87.5, 96.3 | 87.5, 96.3 |
+| Usual nouns                  |   93 | 83.9, 95.7 | 83.9, 95.7 | 90.3, 95.7 | 90.3, 95.7 |
+| Usual adjectives             |   56 | 76.8, 87.5 | 76.8, 89.3 | 78.6, 89.3 | 78.6, 91.1 |
+| N5, one word                 |  490 | 99.4, 99.6 | 99.4, 99.6 | 99.4, 99.6 | 99.4, 99.6 |
+| N4, one word                 |  513 | 94.9, 97.9 | 94.9, 97.9 | 96.9, 97.9 | 96.9, 97.9 |
+| N3, one word                 | 2057 | 93.5, 98.3 | 93.5, 98.1 | 92.0, 97.5 | 92.0, 97.3 |
+| N5 to N3, two or three words | 1367 | no change  | no change  | no change  | no change  |
+
+Queries in Japanese do not change. Of the romaji of common words six are an English form as well, and the word
+is further down with dictionary 33: "made" まで from first to fourth, "ate" 当て and "ran" 欄 to 13th, "men" 面
+from fifth to 16th, "chosen" 緒戦 to 11th and "shaken" 車検 to 25th. "are" is no form of "be" here, as it is あれ.
+
+The rule for verbs was measured on a wider set as well: each third past and -ing form of the verbs and する
+nouns of N5 to N3, right word first and within the first five, dictionary 33:
+
+| Form                 |   n | Before | Base form as noun or verb | Only as verb | And nouns with する |
+| -------------------- | --: | ------ | ------------------------- | ------------ | ------------------- |
+| Past, of a verb      | 104 | 3, 18  | 88, 96                    | 98, 101      | 97, 100             |
+| Past, of a する noun |  39 | 1, 12  | 31, 36                    | 0, 5         | 32, 36              |
+| -ing, of a verb      |  91 | 1, 8   | 50, 67                    |              | 53, 70              |
+| -ing, of a する noun |  42 | 1, 7   | 24, 36                    |              | 28, 37              |
+
+### Time
+
+Processor time of a whole search in English on a desktop, which was busy with other work, so only the
+comparison is exact. In the middle 30 to 34 ms before and 18 to 20 ms after, with either dictionary. The step
+for the base forms is more work, but the meanings of all matches now come with one query instead of one
+for each entry. One search in twenty takes over 80 ms, before 150, and the longest 0.8 s: "i" and "one's
+heart's content", which begin or hold words that stand in very many meanings. "go" took 50 to 260 ms, before 90 to 390. In Japanese and romaji most take 1 to 10 ms. Nothing was measured on a phone.
+
+Without full-text search, as in a browser, each base form is one more pass over all meanings. In Node, the
+fastest of five runs: "ate" took 250 ms before and 390 after, still less than "eat" itself with 890. "went
+home" took 1.1 s before and after, as the phrase with "go" was looked for already. A browser itself was not measured.
+
+### Accepted losses
+
+- **N3 words that are the plural itself,** in both dictionaries: "trees" no longer has 木々 among the first five but
+  木 first, "mountains" has 山 and not 山々, and "tens" has 十 and not 何十. "appearing" has 現れる and not 様.
+  These four are the whole loss at N3.
+- **"words"** with dictionary 23 has 言, 語 and 単語 before 言葉.
+- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
+- **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
+  倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
+- **Adjectives in -ed and -ing** that are a later meaning of a word, place before and after: "entertaining" 面白い
+  (1, 12). "interested" begins with 暑い and has 興味 seventh, as a noun without する is none for the form of a verb.
+  So it is with the nouns for "mistaken", "lying", "lied", "surprising" and "wounded". The next section has
+  those that are mended, such as "crowded" and "needed".
+- **"lay"** has 敷く third, before first.
+
+### Not mended
+
+- "looked" begins with 一見 and 一覧, which are nouns with する, and 見る is fourth. Before it was third with
+  dictionary 33 and tenth with 23. "called" begins with と言う.
+- "leaves" gives 出る, from "leave". 葉 is the 19th word, with dictionary 23 the 15th. Which one is meant cannot
+  be seen from the word.
+
+### Tried and rejected
+
+- **Only "to look" for "looked", without the nouns of する:** "studied" had 勉強 fourth, and of 39 past forms of する
+  nouns none had its noun first any more, before 31.
+- **Less than nine tenths for a base form.** 0.8 changes nothing but "trees", where 木々 comes back among the
+  first five. With 0.7, of the words in a sample that are themselves a meaning 13 more are first, such as plurals,
+  but of the past and -ing forms of verbs 11 fewer.
+- **"more" as a form of "many" and "much",** without looking whether it is a meaning itself: もっと fell from
+  second to eleventh.
+
+## An easy word comes before those for the base form (2027-01-01)
+
+A base form counts nine tenths of the word as typed, and the same for every entry that has it. So "crowded"
+began with 込む and eight more for "to crowd", and 賑やか, one of whose meanings is "crowded", was tenth. And
+シューズ, which means "shoes", was ahead of 靴, which means "shoe".
+
+`withEasyWordFirst()` in `db/search.ts` puts one entry first if the search is a single word that has a base form:
+
+- **For a form of a verb in -ed or -ing** the best adjective of N5 or N4 that has the word itself as a whole
+  meaning in its first sense, unless the first entry has the word as a meaning too: "crowded" 賑やか,
+  "delighted" 嬉しい, "needed" 必要, "hated" 嫌い. A noun that is an adjective only with の is none.
+- **For a plural** the best noun whose very first meaning is the singular: "shoes" 靴, "friends" 友達, "birds" 鳥.
+  It has to be easier than the first entry and than each that means just the plural, so "savings" keeps 貯蓄 and
+  貯金. And the first entry must not mean the singular itself. A word without a level counts as the hardest.
+
+The JLPT level says what is easy, and not `entries.frequency`, which dictionary 23 does not have: by that 賑やか,
+of N5, counts less than the average word of N4.
+
+### Results
+
+The 1,240 past and -ing forms of the verbs and する nouns of N5 to N3, and the plurals of their nouns that find
+anything (2,603 with dictionary 23, 3,043 with 33). How many have their verb or noun first, and within the
+first five:
+
+| Form                 | 23 before  | 23 after   | 33 before  | 33 after   |
+| -------------------- | ---------- | ---------- | ---------- | ---------- |
+| Past, of a verb      | 279, 303   | 275, 303   | 288, 305   | 286, 305   |
+| -ing, of a verb      | 188, 251   | 184, 250   | 192, 254   | 189, 254   |
+| Past, of a する noun | 292, 314   | 290, 312   | 276, 307   | 275, 306   |
+| -ing, of a する noun | 281, 305   | 280, 304   | 266, 297   | 265, 296   |
+| Plural               | 1905, 2447 | 1952, 2458 | 2120, 2832 | 2171, 2843 |
+
+Of the forms, 424 are a whole meaning of another word of N5 to N3 as well. That word is first for 28 of them,
+before 5, with dictionary 23, and for 20, before 4, with 33.
+
+With `yarn sweep:search`, in %. All other kinds of queries stay as they were:
+
+| Queries            |    n | 23 before  | 23 after   | 33 before  | 33 after   |
+| ------------------ | ---: | ---------- | ---------- | ---------- | ---------- |
+| Plural or compared |   32 | 71.9, 93.8 | 84.4, 93.8 | 71.9, 93.8 | 84.4, 93.8 |
+| N4, one word       |  513 | 94.9, 97.9 | 94.5, 97.5 | 96.9, 97.9 | 96.5, 97.5 |
+| N3, one word       | 2057 | 93.5, 98.1 | 93.0, 97.9 | 92.0, 97.3 | 91.6, 97.1 |
+
+The time of a search does not change beyond the noise: 7.5 to 8.8 ms in the middle of the sweep, before and after.
+
+### Accepted losses
+
+- **Words of N4 and N3 that are the plural itself** are no longer first: "people" 人々 (only with dictionary 33),
+  "children" 子供たち, "men" 男たち, "things" 物事, "books" 図書, "shoes" シューズ, "minutes" 分間, "accessories" 小物
+  and "spirits" テンション, and with dictionary 23 also "memories" 思い出, "congratulations" おめでとう御座います
+  and "ruins" 廃墟. These are the whole loss at N4 and N3. The word for one is first instead, and the plural has
+  the second card. For "ruins" 破滅, "memories" 見覚え and "spirits" 気 that is the worse answer.
+- **Plurals with a meaning of their own** that is not of N4 or N3 are not in that table, and count as a gain in the
+  one before it: "necessities" begins with 必要性 and no longer 必需品, "directions" with 方 and has 道順 and 指示 further
+  down, and "scales" with 鱗 and no longer 秤.
+- **Forms that no longer have their verb first,** of the verbs of N5 to N3: "desiring" 欲しい, "disgusting" 気持ち悪い,
+  "hated" 嫌い, "loving" 大好き, "occupied" 忙しい, "resembling" みたい and "skilled" 上手い or 上手, and with
+  dictionary 23 also "accomplished" 堪能, "polished" 上品, "reserved" 控えめ and "staggering" ふらふら. Of rarer verbs
+  there are some more, such as "imposing" 立派 and with dictionary 23 "threatening" 不穏.
+
+### Not mended
+
+- **"entertaining"** has 面白い 12th, as it is a meaning of its third sense, and **"interested"** 興味 seventh, as no
+  entry has that very meaning. So it is with "surprised".
+
+### Tried and rejected
+
+How many of the 1,240 past and -ing forms lose their first place to another word:
+
+| Which word comes first                                       |  23 |  33 |
+| ------------------------------------------------------------ | --: | --: |
+| Any of N5 to N3 that has the word as a whole meaning         |  89 |  58 |
+| Only adjectives                                              |  36 |  27 |
+| Only adjectives, in their first sense                        |  19 |  16 |
+| Only adjectives of N5 and N4, in their first sense, as it is |  11 |   7 |
+
+- **The same word second and not first:** no form loses its first place. But the page puts the entries together
+  by their meaning, so 賑やか would stand behind all those for "to crowd".
+- **Every irregular form as well:** "broken" gave 駄目 and no longer 壊れる.
+- **For a plural, any word that has the singular as a meaning,** and not only a noun: "goods" いい, "blues" 青い,
+  "parts" 別れる, "paints" 塗る.
+- **For a plural, a noun that has the singular as any meaning of its first sense:** "resources" gave 仕方.
+- **For a plural, a noun that is easier than only the first entry:** "goods" gave 為, "customs" 通例, "provisions" 支給
+  and "savings" セーブ. As it is, "waters" has 水域 first and not 水, and "others" 余人 and not 他.
+
+## A text with no entry of its own shows its first word (2027-01-01)
+
+A search took the text only as a whole. So 東京に行く and たべてください found nothing, and 猫が found nothing
+but the proverb 猫が顔を洗うと雨が降る.
+
+`findFirstWord()` in `db/search.ts` asks the reader for the word the text begins with, by `autoLookupWithOffset()` at
+its first character, with the 20 characters that the reader sends. So the search cuts no word and undoes no
+ending by itself. The entries of that word come first, and the page says so: "No entry for the whole text.
+Results for 東京:". A screen reader is told the same before the number of results.
+
+A list that has an entry for the text never changes. Otherwise it is not known if the text is complete, still
+being typed or misspelled, so it depends on what was found for the whole text:
+
+- **Nothing, and the text has kanji:** the first word.
+- **Nothing, and the text is in kana alone:** the first word if it has two letters or more and a particle,
+  ください or a punctuation mark comes behind it.
+- **Only longer entries, and the text has kanji:** the first word if no more than a particle or です is left, as
+  in 猫が, with 猫 before the proverb. But not if one of the entries is a verb, an adjective or a noun with する that
+  goes on in kana: 動か is the beginning of 動かす, and not 動 and a particle.
+- **Only longer entries, in kana alone:** no first word.
+
+If the text begins with a name that is no word, the page shows that name with its reading, as a search in the mode
+"names" does, below the same line: "No entry for the whole text. Results for 田中:". `findFirstWord()` had that
+name from the reader and dropped it, as it has no entries, so 田中さんが来た。 and 井上一郎は東京へ行った。 found
+nothing at all. Two rules go with it:
+
+- **What follows must allow a name.** That is a title, a particle or です, or for names of two letters or more
+  anything but hiragana and endings such as たち, しか and みたい. 追込た and 読って are verbs gone wrong, though 追込
+  and 読 are names. A name in katakana is not cut: エリザ is a name, but not in エリザベスは.
+- **A person whom the names have in full comes before a first word of one letter,** as 曹操 before 曹 and 三島由紀夫
+  before 三, if what follows allows it. But not a name that ends in a number: 床一 is somebody, but not in 床一面に.
+
+If the reader reads the whole text as one word, as 行きはじめる for 行き始める, its entries are shown without
+that line. With the small dictionary the page also says that only common words are there, as it does below
+"No results found": 鰯雲 is not in it, and then shows 鰯.
+
+### Results
+
+Right word first, and within the first five, in %, with `yarn sweep:search`, which gives the same figures with
+dictionaries 23 and 33:
+
+| Queries                          |   n | Before     | After        |
+| -------------------------------- | --: | ---------- | ------------ |
+| Inflected, as it is pasted       |  30 | 76.7, 76.7 | 100.0, 100.0 |
+| A word with what follows it      |  11 | 18.2, 18.2 | 100.0, 100.0 |
+| A sentence, its first word       |   6 | 0.0, 0.0   | 100.0, 100.0 |
+| Full width, half width and signs |  12 | 58.3, 75.0 | 75.0, 91.7   |
+| Slips in Japanese                |  18 | 16.7, 27.8 | 16.7, 27.8   |
+
+No other query changes, in English, romaji or Japanese.
+
+These queries are few and picked by hand, so the rule was also run on words drawn from dictionary 33:
+
+| Text                                         |     n | Shows a first word |
+| -------------------------------------------- | ----: | -----------------: |
+| Each beginning of common words, in kana      | 1,931 |                  0 |
+| The same in kanji                            |   698 |                  3 |
+| Each beginning of rare words, in kana        | 3,233 |                  0 |
+| The same in kanji                            | 1,424 |                 32 |
+| A word of N5 to N3 in kanji, with a particle |   503 |                495 |
+| The same, with the rest of a sentence        |   503 |                499 |
+| A word of N5 to N3 in kana, with a particle  |   600 |                462 |
+| The same, with the rest of a sentence        |   600 |                594 |
+
+The 35 beginnings are a word and a particle themselves, such as 背が of 背が高い, and their list goes on with the
+longer entries. Of the 2,050 in the last four rows that show a word 79 begin with another entry than the word
+drawn, mostly one that is written or read the same: しんちょう 慎重 and not 身長.
+
+Typing the 2,169 beginnings of words with a level that have kanji and end in kana was counted by itself. 168
+show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
+looking for a verb or adjective that goes on in kana it was 262 and 21.
+
+Names, with dictionary 33: of 7,508 sentences of Tatoeba that begin with a kanji 45 show a name, found nothing
+before, and begin with that name. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in 明日雪が降る. The person in full
+replaces a letter in 2 of 67,911 that begin with two kanji or more, 三島由紀夫 and 項羽, both rightly. No query of the
+sweep in Japanese shows a name, and of 8,505 texts in kana only ファト・フード, シリアン・コントロール and フスト・フード do.
+Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five for
+跨がる such as 跨がた. Without the rule on what follows it was 402. With か, ら and ね among the endings 64 of 6,025
+beginnings and wrong endings of words with two kanji or more showed a name, and 24 without them. Not cutting a name
+in katakana takes 7 of 350 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
+ヒルトン in ヒルトンホテルに.
+
+### Time
+
+Only a text without an entry of its own takes longer, by the one lookup: on a busy desktop 5 to 100 ms, and up
+to 190 for a whole sentence. Nothing was measured on a phone.
+
+### Not mended
+
+- **A sentence shows its first word alone.** 私は毎日日本語を勉強します gives 私.
+- **A name alone,** as 田中, 織田信長 or 曹操: what is typed may be the beginning of a word, and the names have a
+  mode of their own. So 曹操 alone shows 曹.
+- **A name that the reader takes for a word:** たなかさんは shows 棚, ジョンは 煎 and トムが 富む.
+- **A word that the reader takes for a name:** 琴の in 琴の魅力, 月が丘 in 月が丘の上に昇る, 今成 in 今成田空港に and
+  きくこ in きくことは大切だ.
+- **か, ら and ね after a name,** as in 田中か: 山登か and 繰返ら are verbs being typed.
+- **A few verbs of one kanji while they are typed:** 読も shows さとる and 休も きゅう, as も is a particle too. It is 97
+  of 28,714 beginnings of common verbs, and never the finished form.
+- **Names before the larger file with them is there:** without it the page stays empty as before.
+- **A list number before the text,** as in "1. 猫が好き".
+- **A particle that is also okurigana:** 手が shows only 手がかり, 手がける and the like, 花は only 花恥ずかしい and a
+  proverb. Of 28,670 texts of a word of N5 to N3 and a particle 94 lose the word by it, among them 目が, 人が and 雨も.
+- **The form of a verb or adjective that is still being typed:** 動か shows 動かす and 動かない shows 動く, but 動かな
+  in between shows 動 with the line, as no entry begins like that. So it is with 行かなか and 高かっ, and 分から has 分
+  before 分からず屋. Of 1,379 such beginnings of forms 547 do not have the word meant within five. For 542 of them
+  nothing was found before. Taking only what may come behind a word in kana would leave 201 of them, but lose
+  書いてしまった, 買ってきた and 食べてみたい.
+- **Kana with longer entries:** ゆびが and バスの show only what begins like that.
+- **Spaces within a word.** 食 べ る shows 食.
+- **いってみたい** and the like in kana, as みたい is none of what may come behind a word there.
+
+### Tried and rejected
+
+- **The first word wherever only longer entries are found.** While a word is typed they are what is looked for: of
+  the beginnings of words in a sample 88 would have begun with another word, such as 待 before 待ち暮らす.
+- **The first word of any text in kana that finds nothing.** Most are misspelled words, and the cut is then
+  wrong: せんせえ would show 千. Of some 330 slips in words of N5 to N3 322 began with a wrong word, with the rule 26.
+
+## Romaji as learners write it (2027-01-01)
+
+Romaji was compared with the spelling that the dictionary has for a reading, so "okii", "gakko", "shimbun" and
+"onna no ko" found nothing or an English word that contains them, and forms such as "nonde" only what is like them
+in English.
+
+`searchLooseRomaji()` in `db/search.ts` reads the text again in other ways, and dictionary forms are looked up for it:
+
+- **Without its spaces,** with the particles "wa", "o" and "e" as they are written: "ki o tsukete" きをつけて.
+- **With long vowels,** up to two of them: "okii" おおきい, "kyodai" きょうだい. That is enough for 1,689 of the 1,694
+  words of N5 to N3 that have any.
+- **With n for m** before b, m and p, and with ん before y and vowels: "shimbun" しんぶん, "honya" ほんや,
+  "renai" れんあい. Of several n each is tried by itself too, as in "nihonichi" にほんいち, whose first is a に. That
+  finds 15 more of the common words with ん before a vowel, written in 290 ways, and changes no other query that it
+  touches: 56 English words, 23 phrases, 17 beginnings and 242 forms.
+- **"sho" at the end of a form** as しょう: "ikimasho" 行く.
+
+What works stays as it is, by these rules:
+
+- If a common word has the text as its reading, or as a whole English meaning, it is not read in another way:
+  "koko" is ここ and not 高校, "soda" is no そうだ. Nor are several words that a meaning begins with: "how are you".
+- Several words are read as one only from 7 letters on. Shorter ones are mostly the beginning of an English
+  phrase: "a bite" is not 浴びる, and "do you" not 同様.
+- A text with l, q, x or a c that is not in "ch" is no romaji. wanakana would make a small ぁ of the "la" in
+  "lai", and that 愛.
+- Another spelling finds common words alone. A rare one is found only if nothing but the spaces differ, and
+  only if no English meaning contains the text: "a kimono" is not 秋物.
+- A loanword found by another spelling comes behind a word that is read just as typed, and behind a common verb or
+  adjective in the form that is typed: "shimizu" is 清水 before シミーズ, "katta" 買う before カッター. A rare verb
+  does not count: "esse" is エッセイ before 謁す.
+- An English word comes first, however rare it is.
+
+### Results
+
+The sweep over 4,448 queries, the word first and within the first five, in percent. Both dictionaries, 23 and 33,
+give the same:
+
+| Romaji                    | Before     | After      |
+| ------------------------- | ---------- | ---------- |
+| As the dictionary has it  | 96.7, 96.7 | 98.3, 98.3 |
+| As learners also write it | 49.0, 55.1 | 93.9, 95.9 |
+| Inflected                 | 85.2, 88.9 | 88.9, 92.6 |
+
+26 queries find their word, or find it earlier, none loses a place, and no query of another kind changes. 24 of them
+now have it first, which 20 did not find before: 女の子, 病院, もしもし, 気を付けて.
+
+Four lists are made from the dictionary, here 33: words of N5 to N3 with a long vowel or with ん before a vowel
+or y, common loanwords, all written without the long vowels and the apostrophe, and forms of verbs and adjectives.
+The word is first, and within the first five, for so many of them:
+
+| List            | Queries | First, before | First, after | Five, before | Five, after |
+| --------------- | ------- | ------------- | ------------ | ------------ | ----------- |
+| Long vowels     | 1,716   | 296           | 1,233        | 518          | 1,429       |
+| ん before those | 92      | 0             | 70           | 0            | 79          |
+| Loanwords       | 2,152   | 607           | 1,745        | 689          | 1,936       |
+| Forms           | 5,114   | 4,422         | 4,478        | 4,975        | 5,077       |
+
+Three more lists show what else moves, with dictionary 33. The first word changes for
+
+- 225 of 12,726 English words in the meanings that can be read as kana. Most are Japanese words written without
+  their long vowels, as they stand in the meanings: "sangyo" was 産近甲龍 and is 産業.
+- 62 of 2,618 beginnings of romaji words: "kankyo" was 官許 and is 環境.
+- 1 of 3,817 English phrases: "or image", now 折り曲げる.
+
+### Time
+
+On a desktop, per query of the sweep, median and 95th percentile in ms. The differences are within what two runs
+differ by. Nothing was measured on a phone.
+
+| Queries | 23 before  | 23 after   | 33 before  | 33 after   |
+| ------- | ---------- | ---------- | ---------- | ---------- |
+| All     | 14.7, 74.6 | 12.6, 63.9 | 14.3, 75.0 | 12.7, 62.7 |
+| Romaji  | 1.9, 16.0  | 1.8, 13.8  | 2.0, 14.3  | 2.1, 17.3  |
+
+For 1,134 queries of the four lists the median is 1.0 ms before and after, and the 95th percentile 5 ms.
+
+"ki o tsukete" takes 0.1 s, before as now, nearly all of it in the English search.
+
+### Accepted losses
+
+- **A rare word behind a common one** that is read with a long vowel: "roka" is 廊下 before 濾過, "sansho" 参照 before
+  山椒, "yusen" 優先 before 湯煎, "zeni" 善意 before 銭. The rare one stays on the page. So do 死に and 死ぬ,
+  which come behind 真意 for "shini".
+- **A loanword behind a common verb:** "deta" is 出る before データ, "nizu" 似る before ニーズ.
+- **A name that is also a form of a verb:** "matsushita" begins with 待つ, where companies of that name stood, and
+  "nagase" with 流す.
+- **The beginning of a word,** if it is a word or a form itself: "monda" is 揉む until the i of "mondai" is typed.
+- **A few English words** that no meaning is as a whole: "fume" begins with 踏む, "aero" with 会う.
+
+### Not mended
+
+- "watashi wa" and "suki desu" find no わたし and no すき: what follows a word is cut off only in Japanese.
+- "chotto matte" has no entry of its own.
+- "matte" has 待つ only after twenty words that have "matte" in a meaning.
+- "domo" begins with ども, which is common, so どうも is not looked for.
+- "moshi-moshi" with a hyphen, and "tabete kudasai", a form with a word behind it.
+- "okasan" has お母さん third, and "ikitai" 行く second.
+
+### Tried and rejected
+
+- **"ei" for a long e,** as in "sense" for 先生: that is an English word, and the i is heard and seldom left out.
+- **Another spelling for what is a common word already:** it would put 高校 on the page for "koko", ここ.
+- **Rare words by another spelling:** a short text has several, such as 校旗 for "koki".
+- **Joining several words whatever their length:** 33 of the 3,817 English phrases would begin with another word.
+- **A rare word that is read as typed, behind what the text means in English:** "soda" begins with 粗朶, brushwood, and
+  サイダー comes later. Only the 2,022 texts that are both a reading and a whole English meaning can change, and
+  dictionaries 23 and 33 give the same.
+  - Behind a **common** word: 3 change, "bake" to 焼く, "waken" to 起こす and "gee" to もう. All three are better, but "soda"
+    is not among them, as no word that means it is marked common. Too few for a rule of their own.
+  - Behind **any** word: 125 change. 24 are English words that get better, such as "soda", "moose", "mute" and "yoyo". 20
+    are Japanese words as English writes them, "shumai" 焼売 and "gobo" 牛蒡, some of them in place of another word that is
+    read just so: today "jujutsu" gives 呪術 and "kukai" 句会. 33 are abbreviations, and
+    there the word typed in romaji is no longer first: "uni" is ユーザー網インタフェース before 海胆, "ema" 企業経営協会
+    before 絵馬. The other 48 are mostly as good as before or worse: "susu" is a dolphin before 煤, "nu" the Greek
+    letter before ぬ.
+
+## A note and "to get" do not hide the word (2027-01-01)
+
+公園 means "(public) park" and 牛乳 "(cow's) milk". The note made that a meaning which only holds the word, so "park"
+began with パーク and had 公園 in the 17th place. And 怒る, "to get angry", was 16th for "angry", behind 怒号.
+
+`withNearMeanings()` in `db/search.ts` looks at the first sense of each word:
+
+- **A note at the beginning** does not count: "(public) park" is as good as "park". Not so if it changes the
+  meaning, as in "(not) anything" and "(a) little", nor for an adverb with と, whose note says what it goes with:
+  ずるずる is "(dragging a large or heavy item) slowly".
+- **"to get", "to become", "to grow" or "to feel" something,** if it is the very first meaning and nothing follows:
+  the best such word comes first. "to get on" and the like are not this.
+
+No harder word takes the first place from an easier one. Further down it may pass one, as 応用 for "application". By the
+JLPT level a word with a note may pass the first one if it is as easy, and a verb for becoming only if it is easier. A
+word without a level counts as the hardest. One with a note that is harder stands right behind the first, and one
+without a level stays where it was.
+
+### Results
+
+With `yarn sweep:search`, in %. All other kinds of queries stay as they were:
+
+| Queries                |    n | 23 before  | 23 after    | 33 before  | 33 after    |
+| ---------------------- | ---: | ---------- | ----------- | ---------- | ----------- |
+| Nouns                  |   93 | 83.9, 95.7 | 84.9, 96.8  | 90.3, 95.7 | 91.4, 96.8  |
+| Adjectives             |   56 | 76.8, 89.3 | 80.4, 91.1  | 78.6, 91.1 | 82.1, 92.9  |
+| N5, one word           |  490 | 99.4, 99.6 | 99.8, 100.0 | 99.4, 99.6 | 99.8, 100.0 |
+| N4, one word           |  513 | 94.5, 97.5 | 95.7, 98.6  | 96.5, 97.5 | 97.9, 98.6  |
+| N3, one word           | 2057 | 93.0, 97.9 | 94.0, 98.9  | 91.6, 97.1 | 92.5, 98.1  |
+| N3, two or three words | 1015 | 97.2, 99.3 | 97.9, 99.7  | 96.7, 99.3 | 97.3, 99.7  |
+
+Of all 5,090 queries the right word comes first for 37 more and 1 fewer with dictionary 33, and for 41 more and 3
+fewer with 23. It is within the first five for 34 and 36 more, and for none fewer. None of the 1,240 forms of verbs
+and nouns moves into the first five or out of them.
+
+The first word also changes for 173 of the 1,623 English words and phrases that stand in the dictionary with such a
+note or after such a verb (184 of 1,698 with 23). Mostly for the better: "milk" 牛乳, "rice" 米, "ring" 指輪, "soup"
+スープ, "nurse" 看護婦, "washer" 洗濯機, "outlet" コンセント, "cardboard" 段ボール, "wet" 濡れる, "cloudy" 曇る.
+
+That no harder word passes costs 2 of the 39 that the note alone would bring, "through" 中 and "tens" 何十, with
+dictionary 23 also "a year" 年間. It saves "looks" 顔立ち, "sight" 照準 and "remains" 亡骸.
+
+The time of a search is 13.2 ms before and 13.6 after, in the middle of the 564 English queries of the sweep, with
+dictionary 33 on a busy machine.
+
+### Accepted losses
+
+- **"tired"** has 疲れる first and no longer しんどい, and with dictionary 23 "dry" 乾く and no longer 干る. Both are
+  the better answer, and count as lost only because the other is of N3. "whereabouts" begins with 行方 there and
+  not with 居場所. Also only there "schedule" has ダイヤ before 日程, "positive" 陽 before 積極的, "division" 師団 before
+  分け, "territory" 領内 before 領域 and "merits" 優劣 before 良さ.
+- **"better"** has 治る, "to get better", and no longer 増し, which is of N1.
+- **A word of the same level with a narrower meaning** can pass the plain one: "detective" 刑事 before 探偵, "abuse" 悪口
+  before 虐待, "emergency" 万一 before 非常, "temperature" 気温 before 温度, "hanging" 縛り首, "sex" 性別. With dictionary 23 also
+  "front" 戦線, "mine" 機雷, "industry" 工業 and "pharmacy" 薬学. Each has the plain one further down.
+- **Phrases that only begin a meaning:** "who are" and "which is" give たる, "(those) who are".
+- **"yakuza"** loses 任侠, 極道 and これ者 from the end of the page, as what scores far below the first is left out.
+
+### Not mended
+
+- **"little"** begins with リトル as before.
+- **Plurals:** "park" begins with 公園 and "parks" with パーク, as the meaning is compared with what was typed.
+- **"at all" and "whatsoever"** show 何も, "(nothing) at all", and 何ら, "(none) whatsoever".
+
+### Tried and rejected
+
+- **A word of the same level stays behind one that has just that meaning:** it keeps 探偵, 虐待 and 非常, but also
+  "secretary" 長官 and not 秘書, "manual" 手動, "ruler" 物差し, "knight" ナイト, "mask" 仮面 and "feed" 飼う, and
+  brings 2 fewer first places with dictionary 33 and 3 with 23.
+- **No word passes one that is harder than any with just that meaning,** and not only than the first: it loses
+  "secretary" 秘書, "weight" 体重, "candy" 飴, "canal" 運河 and "power" 権力.
+- **No note with an article counts:** it loses "only child" 一人っ子 and "step" 一歩.
+- **"to get" for a word of the same level as well:** it brings nothing more.
+- **An easy word whose first meaning ends with the word,** as "railway station" for "station", before those that are
+  three levels harder: 1 more first place with dictionary 33 and 13 other first words, among them "meat" 鶏肉,
+  "million" 億 and "hall" 会場. With two levels it is 3 more and 9 fewer.
+
+## Names: whole ones come first in letters (2027-01-01)
+
+The search for names (`db/name-search.ts`) is apart from the one for words. In kana and kanji it already put
+whole names first, by how many people have them. In letters, "tokyo" was read ときょ, so 東京 (とうきょう)
+was only found by its translation, among all others with that word, and on the web the first was TEPCO.
+"sato" gave 里 and not 佐藤, and "London" gave ロンドーニョ, Londono.
+
+- **A short vowel also stands for a long one,** as most people leave it out: "o" for おう, "u" for うう,
+  and at the beginning of a name "o" for おお, as in 太田 "ota". These count as whole names, and the one that
+  more people have comes first.
+- **A translation that is the text counts as whole,** also if it is one of several ("Kōbe; Kobe") or has
+  a remark behind it ("Sapporo (city)"). It comes after the whole names in kana, and before those that only begin
+  with the text.
+
+### Results
+
+The share of queries with the right name in the first place, on phones. On the web it is the same after
+the change. Before, it was 82.6% for the names in English, and within 1.3 points of the others.
+
+| Queries                                                         | Number | Before | After |
+| --------------------------------------------------------------- | ------ | ------ | ----- |
+| The 1,000 commonest names of people, in letters, vowels short   | 783    | 88.3%  | 99.1% |
+| The same with long vowels written out, "satou"                  | 787    | 99.2%  | 99.1% |
+| The same in kana                                                | 788    | 100%   | 100%  |
+| The same in kanji                                               | 975    | 100%   | 100%  |
+| Prefectures, cities and sights, in letters as on signs, "osaka" | 76     | 60.5%  | 65.8% |
+| The same in kanji                                               | 76     | 100%   | 100%  |
+| Foreign places, people and firms in English, "London"           | 69     | 65.2%  | 91.3% |
+| Every 1,493rd name, in letters                                  | 427    | 97.7%  | 97.4% |
+| The same as its translation is written, "Kōha"                  | 493    | 98.2%  | 99.2% |
+
+Where several names fit a query, the commonest counts as right for people, and for places the one that is meant.
+The lists for all queries in kana and kanji are exactly the same as before. No list lost a name that it still has
+room for. The time is the same for most queries, in Node 0.2 ms with
+full-text search, and 60 ms without where the names in kana do not fill the list. One or two letters that are no
+kana take longer, as so many names have them: "s" 94 to 115 ms with full-text search, and 93 to 161 ms without.
+
+### Accepted losses
+
+A name whose vowel really is short comes after one with a long vowel that more people have: "ohara" gives 大原
+before 小原, "yuki" 結城 before 由貴, "toyama" 遠山 before 外山, and "yokichi" 洋吉 before 与吉. Most are in the second
+place then, and some further down: "kotaro" has 小太郎 in the sixth, "ichiro" 一路 in the fourth. Of the commonest
+names for 5,000 readings, 29 lost the first place with short vowels and 32 written in full, and none left the list,
+while the first place went from 89.9% to 97.5% with short vowels and from 99.1% to 98.5% in full.
+
+### Not mended
+
+- **Places among names of people.** The counts are of people, so "osaka" gives 大坂 first and 大阪 in the seventh
+  place, and "nagoya" gives 名越 before 名古屋. The data does not say how well known a place is.
+- **Names in kana before English ones:** "Canada" gives 金田, "Cuba" 久場, as the letters are romaji too.
+- **おお before another お:** "ooka" gives 大岡 (おおおか) only since 2027-01-02, behind what is read おおか. "ouchi" gives 大内.
+- **A translation that begins with "Ō",** typed with its macron: SQLite takes "ō" and "Ō" for two letters, so "Ōishi"
+  does not count as whole. "oishi" gives 大石.
+
+### Tried and rejected
+
+- **"o" for おお anywhere in a name:** no more of the common names come first (99.1%), and "hiroka" gives 広岡,
+  which is written Hirooka. Behind 広香 it is found since 2027-01-02: see [the last section](#names-as-on-signs-and-in-passports-2027-01-02).
+
+## A place that is also a surname is among both (2027-01-02)
+
+The data has one `category` for a name, and "person" goes first: of its 227,309 places 17,086 are also
+surnames or given names, and were only found under "People". Under "Places", "tokyo" gave 東京医大, and of 76 prefectures,
+cities and sights only six were found in letters. Now "Places" takes every name that is one. "People" and "All" are as they were,
+and "All" still has one row for such a name, with both kinds on it.
+
+Under "Places", for those 76:
+
+| Queries    | First, before | First, after | Found, before | Found, after |
+| ---------- | ------------- | ------------ | ------------- | ------------ |
+| In letters | 6             | 61           | 6             | 76           |
+| In kana    | 6 of 75       | 61 of 75     | 7 of 75       | 75 of 75     |
+| In kanji   | 21            | 76           | 21            | 76           |
+
+Under "People" and "All", each list is the same as before for these and for the 1,000 commonest names of people, in
+letters, kana and kanji. Under "Places" the rows that were there keep their order, and the time is the same.
+
+**Mended by the next section:** the counts are of people, so under "Places" too a place whose name more people have
+came first. "osaka" gave 大坂 and 逢坂 before 大阪, which was fifth, and "sakai" gave 酒井 before 堺.
+
+**Tried and rejected:** under "Places", names whose English text is exactly what was typed first. None of the 76 becomes
+the first, and 大阪 falls from the fifth place to the ninth, as the data writes it "Ōsaka" and 大坂 "Osaka". 堺, 酒井 and
+坂井 are all "Sakai".
+
+### Known places come first under "Places"
+
+The data does not count places, but it has the names of prefectures, cities, wards and stations. So of the places that are
+the whole text, one with 県 or 府 comes first, then one with 市, with 区 and with 駅 (`knownFirst()` in
+`db/name-search.ts`). That name has to have the same reading and no more than えき, く, し, ふ or けん behind it: 河辺駅 is かべえき and says
+nothing of 河辺, こうべ, and 五日市, いつかいち, is not the city of 五日, which has that reading too. Only for letters and
+hiragana, and only under "Places". Katakana stays as it was, as somebody who types カナダ means Canada and not 金田.
+
+It was made with the first set below, and the others only checked it. First place, before and after:
+
+| Places                                        | Number | Letters, before | after | Kana, before | after |
+| --------------------------------------------- | ------ | --------------- | ----- | ------------ | ----- |
+| The prefectures, cities and sights from above | 76     | 61              | 75    | 61           | 75    |
+| Capitals of prefectures                       | 45     | 34              | 45    | 34           | 45    |
+| Busy stations                                 | 54     | 45              | 49    | 48           | 52    |
+| Other cities                                  | 50     | 44              | 49    | 44           | 49    |
+
+宮崎, 仙台 and 池袋 stay the first. One place of all these loses it: 恵比寿 comes after 恵比須, as the data has 恵比須区. 琵琶湖
+is still after びわ湖. Those that were not found as they are written on signs, such as 新橋 "shimbashi", are found since the next section. 武蔵小杉 is only there as 武蔵小杉駅, and 二子玉川 is read ふたごたまがわ in the data.
+
+It is one more query, of at most 150 names by the index on kanji. The slowest searches take as long as before in Node: "s"
+81 ms, "k" 78 ms, "か" 17 ms.
+
+**Accepted:** some that are known for something else come after a city or a station: 立山 after 館山, 白川 after 白河, 馬籠
+after 馬込, 若狭 after 若桜, 常陸 after 日立, 阿波 after 安和, 葛西 after 加西, 高尾 after 高雄, and 茨木 after 茨城. 神田 comes after 苅田, as the
+data has no 神田駅. All of them are second, but for 河原町, which is third.
+
+**Tried and rejected**
+
+- **The number of places that begin with the same kanji:** 69 of the 76 in letters, 40 of 45 capitals and 44 of 54 stations. 千代 and 川内 came before
+  仙台, and 袋 before 池袋, as a short name begins many that have nothing to do with it. Leaving the first place alone unless the other
+  has 1.5, two or three times as many did not bring them back.
+- **The number of the five kinds,** without their order: 72 of the 76, as 茨木 has a city and a station, and 茨城 only the prefecture.
+
+## Names as on signs and in passports (2027-01-02)
+
+Japan writes its stations, and people their own names, without the apostrophe and with m for ん before b, m and p. The search for
+names read only what was typed: "shimbashi" and "homma" gave nothing, and "junichi" began with 純一郎. The search for words has read ん
+both ways before, and `withSyllabicN()` in `lib/syllabic-n.ts` is now the one rule of both. The search for names also takes
+"tch" for っち, and お for おお anywhere in a name: 東大阪 is "higashiosaka", and 中央 "chuo".
+
+**What is read as typed stays before all of that,** with its long vowels as above, and so does an English name: "shinosaka" gives 篠坂 and then
+新大阪, also under "Places", and "hiroka" 広香 and then 広岡. So no name lost the first place to one of these in 21,681 searches with 7,227 texts under "All", "People" and "Places", but for
+奥武蔵自然遊歩道, which the data has twice and which has changed places with itself.
+
+How many are found, before and after, with letters as on signs, and how many are the first after:
+
+| Names                                       | Number | Found before | Found after | First after |
+| ------------------------------------------- | ------ | ------------ | ----------- | ----------- |
+| Common names of people, ん before b, m or p | 26     | 4%           | 100%        | 100%        |
+| The same, ん before a vowel or y            | 22     | 0%           | 100%        | 95%         |
+| Places with a station, ん before b, m or p  | 110    | 1%           | 100%        | 100%        |
+| The same, ん before a vowel or y            | 45     | 2%           | 98%         | 91%         |
+| The same, おお inside the name              | 102    | 4%           | 100%        | 78%         |
+
+It is one more query for letters, 0.1 to 0.2 ms in Node, and only where there is another reading: a single sign, such as "ka", which reads the most names, takes as long as before. The search for words gives the same for all 5,090 queries of `yarn sweep:search`.
+
+- **Accepted:** whole names push the last of those that only begin with the text out of the thirty: in 96 of the 21,681 searches.
+- **Not found:** texts of more than 30 letters, a few long names that would have hundreds of spellings, more of them since う is also tried before お for 中央, and "zu" for づ, 新飯塚 "shiniizuka".
+- **Tried and rejected:** おお anywhere on the same level as what is typed. Nine whole names lost the first place under "All", such as
+  瀬野 "seno" to 妹尾. The known places before what is read as typed, under "Places": 美濃 "mino" came after 箕面.

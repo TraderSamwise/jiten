@@ -74,6 +74,9 @@ afterEach(() => void vi.restoreAllMocks());
 async function twoDevices() {
   server = createSyncServer();
   const [file, other] = [createMigratedDb(), createMigratedDb()];
+  // Its check is left out here, but no sync runs on data without one.
+  for (const each of [file, other])
+    insert(each, "sync_meta", { key: "data_owner", value: "me@test" });
   file.exec("INSERT INTO app_flags (key, value) VALUES ('default_ids_migrated', '1')");
   addList(file, "one", "JLPT N5 Words", 1);
   addList(file, "mine", "Mine", 0);

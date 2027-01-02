@@ -88,6 +88,8 @@ function open(dbPath: string, fts5: boolean): SQLiteDatabase {
       if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
       return file.prepare(sql).all(...params);
     },
+    getFirstAsync: async (sql: string, params: unknown[] = []) =>
+      file.prepare(sql).get(...params) ?? null,
     closeAsync: async () => void file.close(),
   } as unknown as SQLiteDatabase;
 }
@@ -422,12 +424,69 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, query), "次第");
     });
 
+    test.each([
+      ["park", "公園"],
+      ["rice", "米"],
+      ["ring", "指輪"],
+      ["milk", "牛乳"],
+      ["angry", "怒る"],
+      ["wet", "濡れる"],
+    ])("'%s' → %s, which has a note or means to become so", async (query, word) => {
+      expectFirstKanji(await searchDictionary(db, query), word);
+    });
+
+    test("'little' does not begin with 何だか, '(a) little'", async () => {
+      const [first] = await searchDictionary(db, "little");
+      expect(first.kanjiTexts).not.toContain("何だか");
+    });
+
     test("'text' → テキスト, which means just that", async () => {
       expectFirstKana(await searchDictionary(db, "text"), "テキスト");
     });
 
     test("'cat' → 猫", async () => {
       expectFirstKanji(await searchDictionary(db, "cat"), "猫");
+    });
+
+    test.each([
+      ["ate", "食べる"],
+      ["bought", "買う"],
+      ["died", "死ぬ"],
+      ["women", "女"],
+      ["went home", "帰る"],
+      ["cheaper", "安い"],
+      ["studied", "勉強"],
+      ["talking", "話す"],
+      ["cats", "猫"],
+      ["added", "足す"],
+    ])("'%s' → %s, by its base form", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test.each([
+      ["crowded", "賑やか"],
+      ["delighted", "嬉しい"],
+      ["needed", "必要"],
+      ["hated", "嫌い"],
+      ["shoes", "靴"],
+    ])("'%s' → %s, an easy word, before those for its base form", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
+    });
+
+    test("'looked' → 見る within five", async () => {
+      expectContainsKanji((await searchDictionary(db, "looked")).slice(0, 5), "見る");
+    });
+
+    test("'are' → あれ, which is how it is written in romaji", async () => {
+      expectFirstKana(await searchDictionary(db, "are"), "あれ");
+    });
+
+    test.each([
+      ["left", "左"],
+      ["letter", "手紙"],
+      ["worst", "最悪"],
+    ])("'%s' → %s, a word of its own", async (query, kanji) => {
+      expectFirstKanji(await searchDictionary(db, query), kanji);
     });
 
     test("'mountain' → 山", async () => {
@@ -955,6 +1014,140 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
         results.findIndex((r) => r.kanaTexts.includes("がし"));
       if (rank(synonym) >= 0) expect(rank(direct)).toBeLessThanOrEqual(rank(synonym));
     });
+  });
+
+  describe("Romaji as learners write it", () => {
+    test.each([
+      ["okii", "大きい"],
+      ["gakko", "学校"],
+      ["shimbun", "新聞"],
+      ["kyo", "今日"],
+      ["onna no ko", "女の子"],
+      ["ki o tsukete", "気を付けて"],
+      ["moshi moshi", "もしもし"],
+      ["renai", "恋愛"],
+      ["nihonichi", "日本一"],
+      ["katta", "買う"],
+      ["deta", "出る"],
+      ["nonde", "飲む"],
+      ["ikimasho", "行く"],
+    ])("'%s' → %s first", async (query, word) => {
+      const [first] = await searchDictionary(db, query);
+      expect([...first.kanjiTexts, ...first.kanaTexts]).toContain(word);
+    });
+
+    test.each([
+      ["koko", "ここ"],
+      ["kara", "から"],
+      ["soda", "サイダー"],
+    ])("'%s' is read as it is written: %s", async (query, word) => {
+      const results = await searchDictionary(db, query);
+      expect(results.slice(0, 2).flatMap((r) => r.kanaTexts)).toContain(word);
+    });
+  });
+
+  describe("A text with no entry of its own", () => {
+    test.each([
+      ["田中さんが来た。", "田中", "たなか"],
+      ["田中一人が来た。", "田中", "たなか"],
+      ["井上一郎は東京へ行った。", "井上", "いのうえ"],
+      ["鈴木や佐藤が来た", "鈴木", "すずき"],
+      ["健は学生だ", "健", "けん"],
+      ["マイケルです", "マイケル", "マイケル"],
+      ["たかしは学生だ", "たかし", "たかし"],
+      ["スミスさんは医者だ", "スミス", "スミス"],
+      ["田中君は学生だ", "田中", "たなか"],
+      ["健くんが来た", "健", "けん"],
+      ["健ちゃんが来た", "健", "けん"],
+      ["健さまが来た", "健", "けん"],
+      ["田中しか来なかった", "田中", "たなか"],
+      ["田中なのに", "田中", "たなか"],
+      // The reader takes 曹 and 三 as words.
+      ["曹操三人が来た。", "曹操", "そうそう"],
+      ["三島由紀夫の本", "三島由紀夫", "みしまゆきお"],
+      ["三島由紀夫みたいな文章", "三島由紀夫", "みしまゆきお"],
+    ])("%s finds the name it begins with", async (query, firstWord, kana) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results).toMatchObject({ firstWord, firstName: { kana }, japanese: [] });
+    });
+
+    test("a search that nobody waits for any more asks neither database again", async () => {
+      const asked = new Set<string>();
+      let statements = 0;
+      let wanted = Infinity;
+      const counted = (name: string, of: SQLiteDatabase) => {
+        const count = (kind: string) => {
+          asked.add(`${name} ${kind}`);
+          statements++;
+        };
+        return {
+          getAllAsync: async (sql: string, params: unknown[] = []) => {
+            count("rows");
+            return of.getAllAsync(sql, params as string[]);
+          },
+          getFirstAsync: async (sql: string, params: unknown[] = []) => {
+            count("row");
+            return of.getFirstAsync(sql, params as string[]);
+          },
+        } as unknown as SQLiteDatabase;
+      };
+      const [dict, names] = [counted("dict", db), counted("names", extDb)];
+      const stopped = () => search(dict, "ももこは学生だ", 50, names, () => statements < wanted);
+      await stopped();
+      expect([...asked].sort()).toEqual(["dict row", "dict rows", "names row", "names rows"]);
+      const all = statements;
+      for (wanted = 0; wanted < all; wanted += 5) {
+        statements = 0;
+        await stopped().catch((error) => expect(String(error)).toContain("outdated"));
+        expect(statements).toBe(wanted);
+      }
+    });
+
+    test("has the spelling in kanji only if the text has it", async () => {
+      const names = await Promise.all(
+        ["ももこは学生だ", "田中さんが来た。"].map((text) => search(db, text, 50, extDb)),
+      );
+      expect(names.map(({ firstName }) => firstName?.kanji)).toEqual([null, "田中"]);
+    });
+
+    test.each([
+      ["a word", "森さんは医者だ", "森"],
+      ["somebody who ends in a number", "床一面に水が流れていた", "床"],
+      ["a place after a word of one letter", "見日は", "見"],
+      ["a person before the end of a verb", "曹操った", "曹"],
+      ["a name alone", "田中", undefined],
+      ["a person alone", "曹操", "曹"],
+      ["the beginning of longer words", "宇賀の", undefined],
+      ["verbs that are not finished or misspelled", "殖た", undefined],
+      ["verbs that are not finished or misspelled", "読って", undefined],
+      ["verbs that are not finished or misspelled", "追込た", undefined],
+      ["half a name in katakana", "エリザベスは女王だ", undefined],
+    ])("%s is no name: %s", async (_what, query, firstWord) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results.firstName).toBeUndefined();
+      expect(results.firstWord).toBe(firstWord);
+    });
+
+    test.each([
+      ["東京に行く", "東京", "東京"],
+      ["「昨日、雨が降った」", "昨日", "昨日"],
+      ["静かな", "静か", "静か"],
+      ["Tシャツを着る", "Tシャツ", "Ｔシャツ"],
+      ["たべてください", "たべて", "食べる"],
+      ["わたしはがくせいです", "わたし", "私"],
+      ["猫が", "猫", "猫"],
+    ])("%s finds the word it begins with", async (query, firstWord, word) => {
+      const results = await search(db, query, 50, extDb);
+      expect(results.firstWord).toBe(firstWord);
+      expect(results.japanese[0].kanji.map((each) => each.text)).toContain(word);
+    });
+
+    test.each(["猫", "木の葉", "猫が顔", "待ち暮", "食べすぎた", "せんせえ", "がっこおに", "cat"])(
+      "%s is shown as it is",
+      async (query) => {
+        expect((await search(db, query, 50, extDb)).firstWord).toBeUndefined();
+      },
+    );
   });
 
   describe("Search inside a list", () => {

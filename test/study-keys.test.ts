@@ -75,11 +75,13 @@ const REAL_PAGES: Record<string, string> = {
     export const useSync = () => sync;`,
   "@/lib/auth": `
     const auth = { isSignedIn: false, getToken: async () => null };
-    export const useAuth = () => auth;`,
+    export const useAuth = () => auth;
+    export const useIsSignedOut = () => true;`,
   "@/lib/audio": `export const playEntryAudio = () => {};`,
   "@/lib/voice-recognition": `
     export const useVoiceRecognition = () => ({ isListening: false });
-    export const requestVoicePermissions = async () => true;`,
+    export const requestVoicePermissions = async () => true;
+    export const isVoiceRecognitionAvailable = () => true;`,
   "@/db/search": `
     const word = (id) => ({
       id, common: true, jlptLevel: null, pitchAccents: [],

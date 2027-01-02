@@ -1,14 +1,33 @@
 import type { Client, InStatement } from "@libsql/client/web";
 import type { WrappedUserDb } from "./user-db";
-import { MUTABLE_TABLES, CLOUD_APPEND_TABLES } from "./sync-helpers";
+import { MUTABLE_TABLES, CLOUD_APPEND_TABLES, SESSIONS_MADE_HERE_KEY } from "./sync-helpers";
 import { mergeWordsAddedTwice } from "./added-twice";
-import { mergeBuiltInLists, noteSentLists, takeListsOfCloud } from "./built-in-lists";
+import {
+  dropRowsOfOthers,
+  mergeBuiltInLists,
+  noteSentLists,
+  readContents,
+  takeListsOfCloud,
+  versionOf,
+} from "./built-in-lists";
+import {
+  type KnownNote,
+  isWholeDue,
+  noteChanged,
+  noteKnown,
+  noteWhole,
+  readChanged,
+} from "./changed-rows";
+import { booksSince, HAS_NEW_SIZE, noteSentSizes, settleLetterSizes } from "./letter-sizes";
 import { IS_CLEARED, settleClearedHistory } from "./cleared-history";
 import { requireOwner } from "./data-owner";
 import { serverRefusalMessage } from "./db-errors";
 import { isRecent, LastFound } from "./last-found";
+import { generateId } from "./helpers";
+import { beginAnew, countPush, isLostCloud, meetCloud, notePushes } from "./lost-cloud";
 import { moveCardsInCloud } from "./moved-cards";
-import { compare, type Difference } from "./sync-compare";
+import { leaveReceipt, type Sent } from "./receipts";
+import { compare, compareRows, type Difference, type KeysByTable } from "./sync-compare";
 import {
   COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
@@ -17,6 +36,7 @@ import {
   LAST_PULLED_AT_KEY,
   LAST_PUSHED_AT_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  LISTS_VERSION_KEY,
   MOVED_VERSION,
   PAGE_SIZE,
   placeholdersFor,
@@ -48,6 +68,8 @@ export interface SyncOptions {
   /** At once, as the sync can still break off, and the next one has no cards to pull then. */
   onCardsPulled?: () => void | Promise<void>;
   onPullApplied?: (pulledRows: number) => void | Promise<void>;
+  /** All that the cloud has is here now but the texts of books, whatever becomes of the rest of the sync. */
+  onAllPulled?: () => Promise<void>;
 }
 
 type Row = Record<string, any>;
@@ -204,6 +226,8 @@ interface Run {
   known: Map<string, string>;
   /** The date until which the practice history is cleared. */
   clearedUntil: string;
+  /** Where the cloud counts what this device sends. */
+  mark: string;
 }
 
 const lateBy = (at: string) => (at > EPOCH ? shifted(at, -LATE_WRITE_MS) : at);
@@ -235,15 +259,14 @@ const columnsOf = (run: Run, table: SyncTable) =>
 const valuesOf = (row: Row, cols: string[]) => cols.map((c) => row[c] ?? null);
 
 /**
- * The rows, of those just written, that are not here after all. Looking is the only
- * way to know: OR IGNORE skips such a row as quietly as one that is newer here.
+ * The version that is here of each of these rows, which were just written. Looking is the only
+ * way to know: OR IGNORE skips a row it cannot take as quietly as one that is newer here.
  */
-async function notHeld(
+async function versionsHeld(
   db: WrappedUserDb,
   { name, pk, timestampCol }: SyncTable,
-  mutable: boolean,
   rows: Row[],
-): Promise<Row[]> {
+): Promise<Map<string, string>> {
   const held = new Map<string, string>();
   for (let i = 0; i < rows.length; i += PUSH_SIZE) {
     const keys = rows.slice(i, i + PUSH_SIZE).map((row) => String(row[pk]));
@@ -253,10 +276,7 @@ async function notHeld(
     );
     for (const row of found) held.set(String(row.pk), String(row.at));
   }
-  return rows.filter((row) => {
-    const at = held.get(String(row[pk]));
-    return at === undefined || (mutable && at < String(row[timestampCol]));
-  });
+  return held;
 }
 
 /**
@@ -276,10 +296,13 @@ async function hasUnknownList(db: WrappedUserDb, rows: Row[]): Promise<boolean> 
  * A card that was only moved elsewhere keeps what a repair did to it here, which goes undated
  * and so is never sent.
  */
-const takenOver = (table: string, col: string) =>
-  table === "srs_cards" && !["list_id", "updated_at"].includes(col)
+const takenOver = (table: string, col: string) => {
+  if (table === "books" && col === "font_size")
+    return `CASE WHEN ${HAS_NEW_SIZE} THEN books.font_size ELSE excluded.font_size END`;
+  return table === "srs_cards" && !["list_id", "updated_at"].includes(col)
     ? `CASE WHEN excluded.updated_at = ${MOVED_VERSION} THEN ${table}.${col} ELSE excluded.${col} END`
     : `excluded.${col}`;
+};
 
 /** Write the server's rows here, where they are newer. */
 async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void> {
@@ -300,6 +323,8 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
   const onServer = pairs ? await pairIdsOnServer(db, run.turso, rows) : new Set<string>();
 
   const write = async (tx: WrappedUserDb, part: Row[]) => {
+    // There may have been no room for it before, and later these would go too.
+    if (name === "built_in_lists") await dropRowsOfOthers(tx);
     const written: Row[] = [];
     const twoIds: Row[] = [];
     for (const row of part) {
@@ -317,8 +342,15 @@ async function applyRows(run: Run, table: SyncTable, rows: Row[]): Promise<void>
         if (!isConstraintError(err)) throw err;
       }
     }
-    for (const row of await notHeld(tx, table, mutable, written))
-      refuse(run, "pull", table, String(row[pk]), String(row[at] ?? ""));
+    const held = await versionsHeld(tx, table, written);
+    for (const row of written) {
+      const key = String(row[pk]);
+      const here = held.get(key);
+      if (here === undefined || (mutable && here < String(row[at])))
+        refuse(run, "pull", table, key, String(row[at] ?? ""));
+      // Of a session the row itself has no date, which is put together from two columns.
+      else if (!mutable) run.known.set(nameOf(table, key), here);
+    }
     if (name === "built_in_lists") await takeListsOfCloud(tx);
     // Settling moves a row on, so the server's own copy of it has to go first.
     for (const row of twoIds) {
@@ -435,6 +467,21 @@ async function rowsToPush(
     }));
 }
 
+/**
+ * The words of those of these lists that the server refused before. It may have taken the words,
+ * which no device looks at without their list, so they are news along with it.
+ */
+async function wordsOfRefusedLists(run: Run, lists: string[]): Promise<string[]> {
+  const refused = [...run.refusedBefore];
+  const late = lists.filter((id) => refused.some((row) => row.startsWith(`push lists ${id} `)));
+  if (late.length === 0) return [];
+  const words = await run.db.getAllAsync<{ id: string }>(
+    `SELECT id FROM list_entries WHERE list_id IN (${placeholdersFor(late)})`,
+    late,
+  );
+  return words.map(({ id }) => id);
+}
+
 /** The place in the batch of a row the server refused, or null for any other failure. */
 function refusedStatement(err: unknown): number | null {
   const { statementIndex } = err as { statementIndex?: unknown };
@@ -449,34 +496,67 @@ function refusedStatement(err: unknown): number | null {
 async function send(
   run: Run,
   outgoing: Outgoing[],
-  onProgress?: (progress: number) => void,
-  onTaken?: (rows: SentRow[]) => void,
-): Promise<{ left: SentRow[]; version: number; raised: number; pushed: number }> {
+  onProgress: (progress: number) => void,
+  onTaken: (rows: SentRow[]) => Promise<void>,
+  /** Those of which the next sync has to know whether they arrived. */
+  toKnow: (rows: SentRow[]) => Sent[],
+): Promise<{
+  left: SentRow[];
+  version: number;
+  raised: number;
+  pushed: number;
+  pushes: number | null;
+  note: KnownNote | null;
+}> {
   const left: SentRow[] = [];
   let version = NaN;
+  /** Null if the cloud does not have the mark, which it may have refused. */
+  let pushes: number | null = null;
   let raised = 0;
   let pushed = 0;
+  /** Of the note of the last batch that raised the version. */
+  let note: KnownNote | null = null;
   for (let i = 0; i < outgoing.length; i += PUSH_SIZE) {
     const chunk = outgoing.slice(i, i + PUSH_SIZE);
     // Each batch tells of itself, as the next may never arrive, or this one late. Unless it
     // changes nothing: each new version has every other device compare.
-    const before = [MARK_CHANGES];
-    const after = [BUMP_IF_CHANGED, READ_PUSH_VERSION];
+    const own = generateId();
     const pushedBefore = pushed;
     for (let sent = false; !sent; ) {
+      const matters = toKnow(chunk.flatMap(({ row }) => row ?? [])).filter(
+        ({ chosenAt, says }) => run.mark && (chosenAt ?? says) !== undefined,
+      );
+      const receipt = matters.length > 0 ? [leaveReceipt(run.mark, matters)] : [];
+      const before = [...receipt, MARK_CHANGES];
+      const rows: KeysByTable = new Map();
+      for (const { row } of chunk) {
+        if (!row) continue;
+        if (!rows.has(row.table.name)) rows.set(row.table.name, []);
+        rows.get(row.table.name)!.push(row.key);
+      }
+      const words = await wordsOfRefusedLists(run, rows.get("lists") ?? []);
+      if (words.length > 0)
+        rows.set("list_entries", [...(rows.get("list_entries") ?? []), ...words]);
+      const raise = [BUMP_IF_CHANGED, countPush(run.mark), ...noteChanged(own, rows)];
+      const after = [...raise, readPushes(run.mark)];
       try {
         const statements = [...before, ...chunk.map((o) => o.statement), ...after];
         const results = await run.turso.migrate(statements);
         const isTaken = (_: unknown, j: number) => results[before.length + j].rowsAffected > 0;
-        onTaken?.(chunk.filter(isTaken).flatMap(({ row }) => row ?? []));
+        await onTaken(chunk.filter(isTaken).flatMap(({ row }) => row ?? []));
         chunk.forEach(({ row }, j) => {
           const taken = isTaken(row, j);
           if (taken) pushed++;
           if (row && (taken || !row.mutable)) run.known.set(nameOf(row.table, row.key), row.at);
           else if (row) left.push(row);
         });
-        if (pushed > pushedBefore) raised++;
-        version = Number(results[results.length - 1].rows[0]?.value ?? 0);
+        const [now] = results[results.length - 1].rows;
+        version = Number(now.version ?? 0);
+        if (pushed > pushedBefore) {
+          raised++;
+          note = { version, tag: own };
+        }
+        pushes = now.pushes == null ? null : Number(now.pushes);
         sent = true;
       } catch (err) {
         // A new row that breaks a rule is skipped, but an update that does fails
@@ -495,7 +575,7 @@ async function send(
     }
     onProgress?.(Math.min(1, (i + PUSH_SIZE) / outgoing.length));
   }
-  return { left, version, raised, pushed };
+  return { left, version, raised, pushed, pushes, note };
 }
 
 /** Rows the server did not take: it has that version, or a newer one, or refused them. */
@@ -564,6 +644,10 @@ export async function fetchText(
   return text;
 }
 
+/** How to ask the server for the text of a book by its id. */
+export const bookTextsOf = (turso: Client) => (id: string) =>
+  fetchText(turso, { name: "books", pk: "id", col: "raw_content" }, id);
+
 /** Fetch what is missing here. Returns how many there were. */
 async function pullLargeColumns(
   localDb: WrappedUserDb,
@@ -591,6 +675,43 @@ async function pullLargeColumns(
     }
   }
   return pulled;
+}
+
+/**
+ * How long a deleted book keeps its text. Until then a device that has not heard of the deletion
+ * can bring it back by an edit, and may not have the text itself.
+ */
+const TEXT_KEPT_DAYS = 30;
+
+/**
+ * Empty the texts of books deleted long ago, in the cloud first and then here. This column only,
+ * and not all of `LARGE_COLUMNS`: what goes here cannot be brought back.
+ */
+async function dropOldTexts(localDb: WrappedUserDb, turso: Client): Promise<void> {
+  // Only what to ask for goes by this device's clock. The cloud decides by its own.
+  const before = shifted(new Date().toISOString(), -TEXT_KEPT_DAYS * 86_400_000);
+  const isOld = `deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ', julianday('now') - ${TEXT_KEPT_DAYS})`;
+  const old = await localDb.getAllAsync<{ id: string }>(
+    "SELECT id FROM books WHERE deleted_at < ? AND raw_content IS NOT NULL",
+    [before],
+  );
+  for (let i = 0; i < old.length; i += PUSH_SIZE) {
+    const args = old.slice(i, i + PUSH_SIZE).map(({ id }) => id);
+    const these = `id IN (${placeholdersFor(args)})`;
+    const drop = `UPDATE books SET raw_content = NULL WHERE ${these} AND ${isOld} AND raw_content IS NOT NULL`;
+    const readKept = `SELECT id FROM books WHERE ${these} AND (${isOld}) IS NOT TRUE`;
+    const [, { rows }] = await turso.batch(
+      [drop, readKept].map((sql) => ({ sql, args })),
+      "write",
+    );
+    const kept = new Set(rows.map((row) => String(row.id ?? row[0])));
+    const gone = args.filter((id) => !kept.has(id));
+    if (gone.length > 0)
+      await localDb.runAsync(
+        `UPDATE books SET raw_content = NULL WHERE deleted_at < ? AND id IN (${placeholdersFor(gone)})`,
+        [before, ...gone],
+      );
+  }
 }
 
 /** Send what is missing there. */
@@ -636,7 +757,11 @@ async function pushLargeColumns(
 // Main sync
 // ---------------------------------------------------------------------------
 
-const READ_PUSH_VERSION = "SELECT value FROM sync_meta WHERE key = 'push_version'";
+const readPushes = (mark: string): InStatement => ({
+  sql: `SELECT (SELECT value FROM sync_meta WHERE key = 'push_version') AS version,
+    (SELECT value FROM sync_meta WHERE key = ?) AS pushes`,
+  args: [mark],
+});
 
 export function isNetworkError(err: unknown): boolean {
   const msg = String(err);
@@ -650,6 +775,10 @@ interface Found extends Difference {
   /** When it began, and the server's version then. */
   at: string;
   version: number;
+  /** Of the note of that version. */
+  tag: string | null;
+  /** Whether it looked at everything, and not only at what was uploaded since the last one. */
+  isWhole: boolean;
   /** The `markOf` this device after it. */
   mark: string;
   /** Rows of `pull` that this device refused. */
@@ -683,12 +812,24 @@ async function findDifference(
   turso: Client,
   at: string,
   version: number,
+  isWhole: boolean,
+  refusedBefore: Set<string>,
 ): Promise<Found> {
-  const difference = await compare(db, turso);
+  const known = isWhole ? null : Number(await getSyncMeta(db, COMPARED_VERSION_KEY));
+  const { rows, tag } = await readChanged(db, turso, known, version);
+  // Each compare tries again what was refused.
+  for (const refusal of rows ? refusedBefore : []) {
+    const [, table, key] = /^\w+ (\w+) (.*?) (?:\d{4}-\d\d-\d\d.*|\S*)$/s.exec(refusal) ?? [];
+    if (table) rows!.set(table, [...(rows!.get(table) ?? []), key]);
+  }
+  const difference = rows ? await compareRows(db, turso, rows) : await compare(db, turso);
   // A device without room keeps the date it has, and can still send.
   await setSyncMeta(db, COMPARED_AT_KEY, at).catch(() => {});
   const mark = await markOf(db);
-  return lastFound.keep(turso, { ...difference, at, version, mark, refused: new Set() });
+  return lastFound.keep(turso, {
+    ...difference,
+    ...{ at, version, tag, isWhole: !rows, mark, refused: new Set() },
+  });
 }
 
 const isClockSetBack = async (db: WrappedUserDb) =>
@@ -716,34 +857,52 @@ export async function noteClockSetBack(db: WrappedUserDb, turso: Client | null):
     .catch(() => {});
 }
 
-/** Whether to compare now, given that the server is at `version`. */
-async function isCompareDue(
+/** Whether to compare now, given that the server is at `version`: all, or what was uploaded since. */
+async function whatIsDue(
   db: WrappedUserDb,
   version: number,
   background: boolean,
-): Promise<boolean> {
+  mark: string,
+): Promise<"all" | "news" | null> {
   const compared = await getSyncMeta(db, COMPARED_VERSION_KEY);
   // Restoring a backup clears the older record.
   if (compared === null || (await getSyncMeta(db, LAST_SEEN_PUSH_VERSION_KEY)) === null)
-    return true;
-  if (await isClockSetBack(db)) return true;
-  if (Number(compared) === version) return false;
-  return !background || !isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "");
+    return "all";
+  if ((await getSyncMeta(db, LISTS_VERSION_KEY)) !== compared) return "all";
+  if (await isClockSetBack(db)) return "all";
+  if (Number(compared) === version) return null;
+  if (background && isRecent((await getSyncMeta(db, COMPARED_AT_KEY)) ?? "")) return null;
+  // Nothing was sent yet, or all of it is to be sent again.
+  const pushedAt = (await getSyncMeta(db, LAST_PUSHED_AT_KEY)) ?? "";
+  return pushedAt <= EPOCH || (await isWholeDue(db, mark)) ? "all" : "news";
+}
+
+/** The cloud has these. Without room for that the next sync asks it, and sends a size again. */
+const noteSent = (db: WrappedUserDb, sent: Sent[]): Promise<void> =>
+  noteSentLists(db, sent)
+    .then(() => noteSentSizes(db, sent))
+    .catch(() => {});
+
+/**
+ * The same for what the cloud noted of earlier uploads. A phone that was set up from the backup of
+ * another has its mark, and so its notes too. They count only for what is the same here.
+ */
+async function noteTaken(db: WrappedUserDb, taken: Sent[]): Promise<void> {
+  if (taken.length === 0) return;
+  const contents = await readContents(db);
+  const isOurs = (sent: Sent) => sent.chosenAt || contents.get(versionOf(sent)) === sent.says;
+  await noteSent(db, taken.filter(isOurs));
 }
 
 export async function sync(
   localDb: WrappedUserDb,
   turso: Client,
-  {
-    userId,
-    background = false,
-    beforeClearing = false,
-    onProgress,
-    onLabel,
-    onCardsPulled,
-    onPullApplied,
-  }: SyncOptions,
+  options: SyncOptions,
+  /** The same sync has just found that the cloud lost what it had. */
+  isLost = false,
 ): Promise<SyncResult> {
+  const { userId, background = false, beforeClearing = false } = options;
+  const { onProgress, onLabel, onCardsPulled, onPullApplied, onAllPulled } = options;
   try {
     await requireOwner(localDb, userId);
     onProgress?.(0);
@@ -752,10 +911,14 @@ export async function sync(
     const log = (message: string) => console.log(`[Sync] ${Date.now() - t0}ms ${message}`);
 
     // 1. Ready the server, and agree on the columns both sides have
+    if (isLost) await beginAnew(localDb, turso);
     const columns = await prepareServer(localDb, turso);
     await moveCardsInCloud(localDb, turso, background);
+    const { server, mark } = await meetCloud(localDb, turso);
+    await noteTaken(localDb, server.taken);
     const merged = await mergeBuiltInLists(localDb, turso);
-    const { version, clearedUntil, hasAdded, unsent } = await settleClearedHistory(localDb, turso);
+    const cleared = await settleClearedHistory(localDb, turso, server);
+    const { version, clearedUntil, hasAdded, unsent } = cleared;
     if (unsent && isNetworkError(unsent.reason)) throw unsent.reason;
     // For good, as this sync can still fail. An empty date is from `takeNothingAsSent`.
     if (hasAdded || !(await getSyncMeta(localDb, LAST_PUSHED_AT_KEY))) knownRows.delete(localDb);
@@ -768,17 +931,23 @@ export async function sync(
       refusedBefore: new Set(JSON.parse((await getSyncMeta(localDb, REFUSED_KEY)) ?? "[]")),
       known: new Map(knownRows.get(localDb)),
       clearedUntil,
+      mark,
     };
     onProgress?.(0.1);
 
     // 2. If the server has changed, find what differs and take what is newer there
     const startedAt = new Date().toISOString();
     let found = background ? await foundBefore(localDb, turso) : null;
-    const comparing =
-      !found && (beforeClearing || (await isCompareDue(localDb, version, background)));
-    if (comparing) found = await findDifference(localDb, turso, startedAt, version);
+    const due = beforeClearing ? "all" : await whatIsDue(localDb, version, background, mark);
+    const comparing = !found && due !== null;
+    if (comparing) {
+      const isWhole = due === "all";
+      const { refusedBefore } = run;
+      found = await findDifference(localDb, turso, startedAt, version, isWhole, refusedBefore);
+    }
     const { pull, push }: Difference = found ?? { pull: new Map(), push: new Map() };
-    log(comparing ? `compared at version ${version}` : `no compare at version ${version}`);
+    const what = found?.isWhole ? "" : ", only what is new";
+    log(comparing ? `compared at version ${version}${what}` : `no compare at version ${version}`);
     // Behind the server's if this sync leaves what others pushed for a later compare.
     const known = found?.version ?? Number(await getSyncMeta(localDb, COMPARED_VERSION_KEY));
     onLabel?.("Downloading...");
@@ -800,22 +969,37 @@ export async function sync(
       push.set("list_entries", [...(push.get("list_entries") ?? []), ...merged]);
       run.pulled += merged.length;
     }
+    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
+    // A compare has found what was missing there, so do not send the whole library.
+    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
+    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
+    const books = MUTABLE_TABLES.find(({ name }) => name === "books")!;
+    const sizes = await settleLetterSizes(localDb, turso, {
+      toSend: [
+        ...(push.get("books") ?? []),
+        ...(await booksSince(localDb, since))
+          .filter(({ id, updatedAt }) => run.known.get(nameOf(books, id)) !== updatedAt)
+          .map(({ id }) => id),
+      ],
+      hasNews: (await getSyncMeta(localDb, COMPARED_VERSION_KEY)) !== String(version),
+      isUnsent: lastPushedAt <= EPOCH,
+      versionThere: (id) => run.known.get(nameOf(books, id)),
+      pull: (ids) => pullRows(run, books, ids),
+    });
+    push.set("books", [...new Set([...(push.get("books") ?? []), ...sizes.keys()])]);
     log(`pulled ${run.pulled} rows`);
     if (run.pulled > 0) await onPullApplied?.(run.pulled);
+    if (found) await onAllPulled?.();
     onProgress?.(0.4);
 
     // 3. Send what is newer here. A compare has found everything up to its start.
     if (unsent) throw unsent.reason;
     onLabel?.("Uploading...");
     await requireOwner(localDb, userId);
-    const lastPushedAt = (await getSyncMeta(localDb, LAST_PUSHED_AT_KEY)) ?? EPOCH;
     const pushStartedAt = new Date().toISOString();
     const outgoing: Outgoing[] = (await readLosingPairs(localDb)).map((id) => ({
       statement: { sql: "DELETE FROM confusion_pairs WHERE id = ?", args: [id] },
     }));
-    // A compare has found what was missing there, so do not send the whole library.
-    const isUnknown = lastPushedAt <= EPOCH || (found && lastPushedAt > found.at);
-    const since = lateBy(found && isUnknown ? found.at : lastPushedAt);
     for (const table of MUTABLE_TABLES) {
       const rows = await rowsToPush(run, table, since, push.get(table.name) ?? []);
       // A compare tries refused rows again; until then they would fail each time.
@@ -823,27 +1007,41 @@ export async function sync(
         row && run.refusedBefore.has(refusalOf("push", table, row.key, row.at));
       outgoing.push(...rows.filter((row) => found || !wasRefused(row)));
     }
-    // Sessions have no deleted state. Were all of them sent that the server lacks,
+    // Sessions have no deleted state. Were all of them sent each time that the server lacks,
     // a history cleared on an older build would come back from another device.
-    const sessionsSince = beforeClearing ? EPOCH : lateBy(lastPushedAt);
-    for (const table of CLOUD_APPEND_TABLES)
-      outgoing.push(...(await rowsToPush(run, table, sessionsSince, [])));
+    const areAllDue = beforeClearing || lastPushedAt <= EPOCH;
+    const madeHere = await getSyncMeta(localDb, SESSIONS_MADE_HERE_KEY);
+    const made: string[] = JSON.parse(madeHere ?? "[]");
+    for (const table of CLOUD_APPEND_TABLES) {
+      const lacking = [...(areAllDue && found ? (push.get(table.name) ?? []) : []), ...made];
+      // The earlier one, as the clock can have been set back since the compare.
+      const sessionsSince = areAllDue
+        ? [found?.at ?? EPOCH, pushStartedAt].sort()[0]
+        : lastPushedAt;
+      outgoing.push(...(await rowsToPush(run, table, lateBy(sessionsSince), lacking)));
+    }
     let seen: number | null = found && known === version ? version : null;
+    let tag = found?.tag ?? null;
     let pushed = 0;
     if (outgoing.length > 0) {
-      const sentLists: SentRow[] = [];
-      const onTaken = (rows: SentRow[]) => {
-        sentLists.push(...rows.filter((row) => row.table.name === "built_in_lists"));
-        const taken = new Set(rows.map((row) => nameOf(row.table, row.key)));
+      const contents = await readContents(localDb);
+      const toKnow = (rows: SentRow[]): Sent[] =>
+        rows.flatMap(({ table, key, at }) => {
+          if (table.name === "built_in_lists")
+            return { key, at, says: contents.get(versionOf({ key, at })) };
+          return table === books && sizes.has(key) ? { key, at, chosenAt: sizes.get(key) } : [];
+        });
+      const onTaken = async (rows: SentRow[]) => {
+        // At once, as the app can be ended before the next batch is answered.
+        await noteSent(localDb, toKnow(rows));
+        const names = new Set(rows.map((row) => nameOf(row.table, row.key)));
         for (const table of MUTABLE_TABLES) {
-          const left = push.get(table.name)?.filter((key) => !taken.has(nameOf(table, key)));
+          const left = push.get(table.name)?.filter((key) => !names.has(nameOf(table, key)));
           if (left) push.set(table.name, left);
         }
       };
-      const sent = await send(run, outgoing, (p) => onProgress?.(0.4 + p * 0.3), onTaken).finally(
-        // Without room the next sync asks the cloud.
-        () => noteSentLists(localDb, sentLists).catch(() => {}),
-      );
+      const sending = (p: number) => onProgress?.(0.4 + p * 0.3);
+      const sent = await send(run, outgoing, sending, onTaken, toKnow);
       await localDb.runAsync("DELETE FROM sync_meta WHERE key = ?", [LOSING_PAIRS_KEY]);
       for (const table of MUTABLE_TABLES) {
         const left = sent.left.filter((row) => row.table === table);
@@ -851,15 +1049,27 @@ export async function sync(
       }
       // Only if nobody else has pushed since we last knew what the server holds.
       pushed = sent.pushed;
-      if (known === version && sent.version === version + sent.raised) seen = sent.version;
+      // Also if nothing was new to it, as after a push that it took without its answer arriving.
+      if (sent.pushes !== null) await notePushes(localDb, mark, sent.pushes, sent.note);
+      if (known === version && sent.version === version + sent.raised) {
+        seen = sent.version;
+        tag = sent.note?.tag ?? tag;
+      }
     }
+    await localDb.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
+      SESSIONS_MADE_HERE_KEY,
+      madeHere,
+    ]);
     await saveRefused(run, found !== null);
     const late = lateBy(pushStartedAt);
     for (const [row, at] of run.known) if (at < late) run.known.delete(row);
     knownRows.set(localDb, run.known);
     await setSyncMeta(localDb, LAST_PUSHED_AT_KEY, pushStartedAt);
+    if (found?.isWhole) await noteWhole(localDb, found.at);
     if (seen !== null) {
+      await noteKnown(localDb, seen, tag);
       await setSyncMeta(localDb, COMPARED_VERSION_KEY, String(seen));
+      await setSyncMeta(localDb, LISTS_VERSION_KEY, String(seen));
       // For a build from before the compare, should the app be rolled back to one.
       await setSyncMeta(localDb, LAST_SEEN_PUSH_VERSION_KEY, String(seen));
     }
@@ -879,6 +1089,9 @@ export async function sync(
       onLabel?.("Uploading texts...");
       onProgress?.(0.85 + p * 0.15);
     });
+    await dropOldTexts(localDb, turso).catch((err) =>
+      console.warn("[Sync] The texts of deleted books are still there:", err),
+    );
     onProgress?.(1);
     onLabel?.("");
     if (newlyRefused(run) > MAX_REFUSED_ROWS)
@@ -888,6 +1101,11 @@ export async function sync(
     log(`complete: pulled ${pulled}, pushed ${pushed}`);
     return { ok: true, pulled, pushed };
   } catch (err) {
+    if (!isLost && isLostCloud(err)) {
+      console.warn("[Sync] The cloud was lost, so everything is sent again:", err);
+      captureException(err, { tags: { type: "sync" } });
+      return sync(localDb, turso, options, true);
+    }
     const reason = err instanceof Error ? err.message : String(err);
     console.error("[Sync] Error:", reason);
     const refusal = serverRefusalMessage(err);

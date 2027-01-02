@@ -1,4 +1,4 @@
-import { SCORING, type MatchType, type MatchResult } from "./types";
+import { SCORING, type GameState, type MatchType, type MatchResult } from "./types";
 
 export function getComboMultiplier(combo: number): number {
   const idx = Math.min(combo, SCORING.MAX_COMBO);
@@ -14,7 +14,7 @@ export function computeMatchScore(
   const basePoints = type === "triple" ? SCORING.TRIPLE_POINTS : SCORING.PAIR_POINTS;
   const elapsed = now - spawnedAt;
   const speedBonus = elapsed <= SCORING.SPEED_BONUS_THRESHOLD ? SCORING.SPEED_BONUS : 0;
-  const newCombo = Math.min(combo + 1, SCORING.MAX_COMBO);
+  const newCombo = combo + 1;
   const comboMultiplier = getComboMultiplier(combo);
   const totalPoints = Math.round((basePoints + speedBonus) * comboMultiplier);
 
@@ -28,4 +28,13 @@ export function computeMatchScore(
     totalPoints,
     newCombo,
   };
+}
+
+/** In percent, of the swipes over two or more bubbles. Null without any. */
+export function accuracyOf({
+  matchesMade,
+  invalidSwipes,
+}: Pick<GameState, "matchesMade" | "invalidSwipes">): number | null {
+  const swipes = matchesMade + invalidSwipes;
+  return swipes > 0 ? Math.round((matchesMade / swipes) * 100) : null;
 }

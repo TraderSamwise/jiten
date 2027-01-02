@@ -1,5 +1,12 @@
 import { toHiragana } from "wanakana";
 import { N_STEM, N_STEM_BEFORE_SA, N_STEM_OF_ICHIDAN, NEGATIVE_N_REASON } from "./negative-n";
+import {
+  ORU_ENDINGS,
+  ORU_STEM,
+  ORU_STEM_BEFORE_I,
+  ORU_STEM_BEFORE_SHI,
+  TE_ORU_REASON,
+} from "./te-oru";
 import { inKanaOfToday, LITERARY_REASON, OLD_SPELLING_REASON } from "./old-okurigana";
 
 // ─── POS type bitmasks ───
@@ -28,7 +35,11 @@ export const SURU_NOUN_REASON = "suru-verb noun";
 /** Same rule for ～ちゃう / ～じゃう, the contraction of ～てしまう / ～でしまう. */
 export const TE_SHIMAU_REASON = "te-shimau (casual)";
 /** Undoing any of these is a guess; a reading that needs no guess wins first. */
-export const CONTRACTION_REASONS: ReadonlySet<string> = new Set([TE_OKU_REASON, TE_SHIMAU_REASON]);
+export const CONTRACTION_REASONS: ReadonlySet<string> = new Set([
+  TE_OKU_REASON,
+  TE_SHIMAU_REASON,
+  TE_ORU_REASON,
+]);
 const ANY = 0xff;
 /**
  * Everything but a godan verb. The masu-stem rules type their output V5, so a
@@ -108,6 +119,8 @@ const LITERARY_SHII_STEM = /[^\P{Script=Han}々愛約労覚熱正著均委激]$/
  */
 const TOO_STEM =
   /\p{Script=Han}[ぁ-ん]*$(?<![し来難円夏晩闇雑謎美全今小旧初懐紅朱緋丹]|(?<!可)愛|高価|面倒|微妙|容易|上手|執拗|執念|意味深|初心|蒼白|敏捷|間近|身近|気軽|身軽|意地悪|非道|刹那)/u;
+/** Before すぎる, where 食べすぎる, 寝すぎる and 出すぎる are entries. Not 得すぎる, which is とく. */
+const VERB_OF_ONE_KANJI = /^[見着似煮居来]$/;
 const KANJI_STEM = /[^\P{Script=Han}超]$/u;
 /** 燃ゆる is 燃える, and 報ゆる 報いる. */
 const YURU_OF_ERU_STEM = /[^\P{Script=Han}超報老悔]$/u;
@@ -200,6 +213,30 @@ const CONTRACTED_TE: DeinflectRule[] = [
         : /\p{Script=Han}[ぁ-ん]{0,2}$/u,
   })),
 ];
+
+/** What is left of て and で in ～とる, the verbs that have it, and what may stand before it. */
+const TE_BEFORE_ORU: [contracted: string, te: string, typeOut: number, stem?: RegExp][] = [
+  // Not そっと|ろうか, に|なっとる, が|なっとる, も|やっとる or メモ|とっとる.
+  ["っと", "って", V5_OR_IKU, /^(?!(?:[そほずきじ]|[にが]な|もや|[もモ]と)$)/],
+  // 書いとる and 用いとる, but not 言わ|ないと|って or いい|とって.
+  ["いと", "いて", V5 | V1, ORU_STEM_BEFORE_I],
+  ["いど", "いで", V5, /\p{Script=Han}$/u],
+  ["しと", "して", V5 | SURU, ORU_STEM_BEFORE_SHI],
+  ["んど", "んで", V5],
+  // 思うとる and いうとる, which has its う in this speech.
+  ["うと", "う", V5, /(?:\p{Script=Han}|^い|[はがをとにて]い)$/u],
+  ["と", "て", KURU_OR_V1, ORU_STEM],
+];
+const CONTRACTED_TE_ORU: DeinflectRule[] = ORU_ENDINGS.flatMap((ending) =>
+  TE_BEFORE_ORU.map(([contracted, to, typeOut, stem]) => ({
+    from: contracted + ending,
+    to,
+    typeIn: RAW,
+    typeOut,
+    reason: TE_ORU_REASON,
+    stem,
+  })),
+);
 
 // ─── Deinflection rules ───
 // Modeled on rikaikun/10ten-ja-reader/yomichan deinflect.dat
@@ -584,6 +621,18 @@ const RULES: DeinflectRule[] = [
     stem: TOO_STEM,
     guess: true,
   },
+  // 見すぎた was 見す めす and ぎた, and 来すぎた 来す きたす.
+  ...["すぎる", "過ぎる", "すぎ", "過ぎ"].map(
+    (too): DeinflectRule => ({
+      from: too,
+      to: "る",
+      typeIn: too.endsWith("る") ? V1 : RAW,
+      typeOut: KURU_OR_V1,
+      reason: "excess",
+      stem: VERB_OF_ONE_KANJI,
+      guess: true,
+    }),
+  ),
   // ── Literary endings: 近き星, 望み高し, 美し過ぎる, 燃ゆる, 与うる, 流るる ──
   {
     from: "き",
@@ -1179,6 +1228,9 @@ const RULES: DeinflectRule[] = [
   // 云っちゃいけない.
   ...CONTRACTED_TE,
 
+  // ── ～とる and ～どる for ～ている ──
+  ...CONTRACTED_TE_ORU,
+
   // ── たい (want to) ──
   // Its own endings are undone first and arrive typed ADJ. A row takes only TAI
   // where a bare たく is usually something else: 尋ねた + くらい, より + たくさん.
@@ -1657,8 +1709,9 @@ export function readingOfKuru(ending: string): "き" | "こ" | "く" | null {
     deinflect(kana)
       .filter((from) => from.word.endsWith("て") && CONTRACTION_REASONS.has(from.reasons[0]))
       .map((from) => from.word);
-  // The one form that the rules have in kanji only.
+  // The forms that the rules have in kanji only. In kana きすぎ is mostly of 効きすぎ and 働きすぎ.
   if (/^ん(?:かった)?$/.test(ending)) return "こ";
+  if (/^(?:すぎ|過ぎ)/.test(ending)) return "き";
   // 来れない is 来られない without its ら, but 来れば is whole.
   for (const spelled of ending.startsWith("れ") ? [ending, `ら${ending}`] : [ending]) {
     for (const reading of ["き", "こ", "く"] as const) {

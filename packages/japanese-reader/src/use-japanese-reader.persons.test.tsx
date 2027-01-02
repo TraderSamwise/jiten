@@ -124,6 +124,16 @@ describe.skipIf(!hasBothDbs)("a person of the book in the reader", () => {
     },
   );
 
+  it("is found at the place of the tap behind many readings in brackets", async () => {
+    const ruby = "<ruby>山<rp>（</rp><rt>やま</rt><rp>）</rp></ruby>を見た。";
+    const line = "関羽は3人と馬に乗った。";
+    const front = `${ruby.repeat(2200)}${"山を見た。".repeat(800)}\n${line}\n`;
+    const text = `${front}${"山を見た。".repeat(1000)}\n${book("")}${"山を見た。".repeat(400)}`;
+    // A place counts the brackets, though they do not show.
+    const second = 2200 * 7 + 800 * 5 + 1 + line.length + 1 + 5000 + 1;
+    expect(await answer(text, { ...TAP, text: line, place: second + 1 })).toBe("関羽 かんう");
+  });
+
   it("is not where the book has the name again only far behind", async () => {
     expect(await answer(book("山を見た。".repeat(400)), TAP)).toBe("羽");
   });

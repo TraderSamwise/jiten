@@ -146,6 +146,7 @@ describe("generateReaderHtml", () => {
       "line-height: 0;",
     ],
     ["a rule", "#page hr", "margin-left: -2px;"],
+    ["the words for a picture", ".picture::after", "line-height: 0;"],
     ["a frame", "#page div.keigakomi", "border: 0 !important;"],
     ["emphasis dots", ".bouten", "background: radial-gradient("],
     ["emphasis dots beside readings", ".furigana-active .bouten", "line-height: 1;"],
@@ -157,6 +158,14 @@ describe("generateReaderHtml", () => {
     const start = html.indexOf(`\n${selector} {`);
     expect(start).toBeGreaterThan(-1);
     expect(html.slice(start, html.indexOf("}", start))).toContain(rule);
+  });
+
+  // In Chrome, unless it is undone. Safari and Firefox would put the word itself elsewhere.
+  test("the reading of a word with emphasis dots is as far out as any other, in Chrome alone", () => {
+    const html = generateReaderHtml(sampleContent, { fontSize: 22, isDark: false });
+    expect(html).toMatch(
+      /@supports[^{]*not \(-moz-appearance: none\)[^{]*not \(font: -apple-system-body\)[^{]*{\s*\.furigana-active \.bouten ruby {\s*vertical-align: 0\.25em;/,
+    );
   });
 
   // The page is in Japanese, where a browser puts an underline on the right by itself.

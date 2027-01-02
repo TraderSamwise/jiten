@@ -38,6 +38,7 @@ import {
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 } from "lucide-react-native";
 
 // Map className → style with color extraction so NativeWind
@@ -81,6 +82,7 @@ const icons = [
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 ];
 
 for (const icon of icons) {
@@ -131,4 +133,5 @@ export {
   CloudBackup,
   Download,
   ExternalLink,
+  Undo2,
 };

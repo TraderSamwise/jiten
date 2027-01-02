@@ -1,4 +1,5 @@
 import type { Client } from "@libsql/client/web";
+import { hasNewSize } from "./letter-sizes";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import {
   CLOUD_APPEND_TABLES,
@@ -6,9 +7,11 @@ import {
   REMOVED_BOOK,
   REMOVED_BOOK_KEY,
   SESSIONS_CLEARED_HERE_KEY,
+  SESSIONS_MADE_HERE_KEY,
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { IS_CHANGED_BUILT_IN, IS_NOT_NOTED } from "./built-in-lists";
+import { hasAnythingToCompare } from "./sync-compare";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -58,14 +61,22 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   if (pushedAt > new Date().toISOString()) return true;
   if (await hasRefusedChanges(db)) return true;
   if (await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) return true;
+  if (await getMeta(db, SESSIONS_MADE_HERE_KEY)) return true;
   // What earlier builds never sent looks old. `queueUnsentChanges` and a compare find it.
   const found = (await getMeta(db, UNSENT_QUEUED_KEY)) && (await getMeta(db, COMPARED_VERSION_KEY));
   if ((await hasSynced(db)) && !found) return true;
   // Changed during the last sync, or in a build before these were sent.
   const isLeft = `SELECT EXISTS (SELECT 1 FROM lists WHERE ${IS_NOT_NOTED}) AS found`;
   if ((await readRow<{ found: number }>(db, isLeft, [])).found) return true;
-  return hasRowsDated(db, pushedAt);
+  return (await hasNewSize(db)) || hasRowsDated(db, pushedAt);
 }
+
+/**
+ * Whether the account needs a database in the cloud for what is here. A device that has synced
+ * always does: if the database is gone, this one may be all that can fill another.
+ */
+export const needsCloud = async (db: WrappedUserDb): Promise<boolean> =>
+  (await hasSynced(db)) || (await hasAnythingToCompare(db)) || (await hasUnsentChanges(db));
 
 /** What is sent, by date. A sync first writes the built-in lists into a table of their own. */
 const SENT: { name: string; pk: string; timestampCol: string; pushFilter?: string }[] = [
@@ -93,6 +104,7 @@ export async function thisMoment(db: WrappedUserDb): Promise<Moment> {
 export async function hasChangedSince(db: WrappedUserDb, { at, ahead }: Moment): Promise<boolean> {
   // It leaves no row behind.
   if (((await getMeta(db, SESSIONS_CLEARED_HERE_KEY)) ?? "") > at) return true;
+  if (await hasNewSize(db, at)) return true;
   return [...(await versionsAfter(db, at))].some((version) => !ahead.has(version));
 }
 
@@ -147,7 +159,8 @@ async function sendSessions(db: WrappedUserDb, turso: Client, pushedAt: string) 
   const cols =
     "id, session_id, list_id, practice_mode, started_at, duration_ms, total_items, correct_count";
   const rows = await db.getAllAsync<Record<string, any>>(
-    `SELECT ${cols} FROM practice_sessions WHERE started_at <= ?`,
+    // One made since has more columns, and is sent by the sync itself.
+    `SELECT ${cols} FROM practice_sessions WHERE started_at <= ? AND days IS NULL`,
     [pushedAt],
   );
   const names = cols.split(", ");

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { Webhook } from "svix";
 
 import { ApiError } from "../../api/_shared/auth";
-import { createDatabase, deleteDatabase, setting } from "../lib/user-database";
+import { deleteDatabase, setting } from "../lib/user-database";
 import { maxBodyBytes } from "../middleware/bodySize";
 import type { AppVariables } from "../types";
 
@@ -11,10 +11,9 @@ const MAX_BODY_BYTES = 256 * 1024;
 
 /**
  * What Clerk says of its users. Each may come late, more than once and in any order, and again
- * after an answer that is no success.
+ * after an answer that is no success. A sign-up makes nothing: the app's first request does.
  */
 const HANDLERS: Record<string, (userId: string) => Promise<unknown>> = {
-  "user.created": createDatabase,
   "user.deleted": deleteDatabase,
 };
 

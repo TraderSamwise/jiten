@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -182,12 +182,7 @@ export const BubbleView = React.memo(function BubbleView({
     opacity: opacity.value,
   }));
 
-  const innerStyle = useAnimatedStyle(() => {
-    const flash = borderFlash.value;
-    return {
-      borderColor: flash > 0 ? `rgba(239, 68, 68, ${flash})` : undefined,
-    };
-  });
+  const flashStyle = useAnimatedStyle(() => ({ opacity: borderFlash.value }));
 
   if (!isVisible) return null;
 
@@ -215,15 +210,14 @@ export const BubbleView = React.memo(function BubbleView({
         animatedStyle,
       ]}
     >
-      <Animated.View
-        className={`flex-1 items-center justify-center rounded-xl border ${
+      <View
+        className={`flex-1 items-center justify-center overflow-hidden rounded-xl border ${
           bubble.matched
             ? "border-green-400 bg-green-600"
             : bubble.collected
-              ? "border-yellow-400 bg-yellow-950/40"
+              ? "border-yellow-400 bg-yellow-950/80"
               : "border-zinc-600 bg-zinc-900/80"
         }`}
-        style={[{ overflow: "hidden" }, innerStyle]}
       >
         {bubble.kind === "reading" && pitchAccent ? (
           <PitchAccent
@@ -279,6 +273,10 @@ export const BubbleView = React.memo(function BubbleView({
             />
           </View>
         )}
+      </View>
+      {/* Over the border of the tile, when a swipe over it was wrong */}
+      <Animated.View style={[StyleSheet.absoluteFill, { pointerEvents: "none" }, flashStyle]}>
+        <View className="flex-1 rounded-xl border border-red-500" />
       </Animated.View>
 
       {/* Confetti burst on match */}

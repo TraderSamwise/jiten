@@ -195,7 +195,6 @@ describe("noteFormatting", () => {
     "<em>犬</em><strong>猫</strong>",
     '<div class="x">犬</div></div><h3>猫</h3>',
     '<div class="jisage_2">\n　<br />\n</div>',
-    '<div class="jisage_2"><img class="illustration" src="a.png" /></div>',
     '<em class="sesame_dot"> </em>',
     // A note that quotes this would end at the bracket in it.
     '<em class="sesame_dot">］犬［</em>',
@@ -368,7 +367,11 @@ describe("showAozoraMarkup", () => {
       `<ruby>※<rt>よみ</rt>と${ruby("※")}${note("「石」、U+25954、1-2")}`,
       `<ruby>※<rt>よみ</rt>と${ruby("𥥔")}`,
     ],
-    ["and so are other pictures", '一<img class="illustration" src="a.png" alt="図" />', "一"],
+    [
+      "another picture has words for it",
+      '一<img class="illustration" src="a.png" alt="図" />',
+      '一<span class="picture" role="img" aria-label="picture" data-words="[picture]"></span>',
+    ],
     [
       "blank lines at the end are gone, but not what they counted",
       "一<br />\n<br />\n二<br />\n<br>\n　<BR />\n",

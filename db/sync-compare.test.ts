@@ -11,7 +11,7 @@ import { createTestDb, withStatements } from "@/test/test-db";
 import { importArticle } from "@/lib/article-import";
 import { importBackup } from "@/lib/data-backup";
 import { logSessionSummary } from "@/lib/practice-logger";
-import { capUnsaved, dropStaleUnsaved, setBookSaved } from "@/lib/saved-books";
+import { capUnsaved, setBookSaved } from "@/lib/saved-books";
 import {
   seedDefaultBookIfNeeded,
   seedDefaultListsIfNeeded,
@@ -28,12 +28,13 @@ import { noteClockSetBack, REFUSED_KEY, sync } from "./sync-engine";
 import {
   COMPARED_AT_KEY,
   COMPARED_VERSION_KEY,
+  DATA_OWNER_KEY,
   LAST_SEEN_PUSH_VERSION_KEY,
+  ROWS_OF,
   STORED_KEY,
 } from "./sync-local";
 import {
   DATA_CATEGORIES,
-  DATA_OWNER_KEY,
   deleteSelectedData,
   MUTABLE_TABLES,
   resetLocalUserData,
@@ -83,6 +84,9 @@ const serverIds = (from: string) =>
 
 /** Another device changes something, and both sync until neither has any news. */
 async function compareAfterNews() {
+  // All rows, as once a week.
+  for (const db of [a, b])
+    await db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_whole_at'");
   await b.runAsync(
     `INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('水', 'm', ?)
      ON CONFLICT(literal) DO UPDATE SET updated_at = excluded.updated_at`,
@@ -255,7 +259,9 @@ describe("a server that refuses writes", () => {
     const turso = connect(server);
     const { batch, migrate } = turso;
     turso.batch = (statements, mode) => {
-      if (/SUM\(/.test(JSON.stringify(statements))) compares++;
+      // Of everything, or only of the rows that were uploaded since.
+      const text = JSON.stringify(statements);
+      if (/SUM\(/.test(text) || / AS pk, .*json_each/.test(text)) compares++;
       return batch(statements, mode);
     };
     turso.migrate = async (statements) => {
@@ -324,6 +330,11 @@ describe("a server that refuses writes", () => {
       );
       await note(b, "五", "theirs");
       await syncOn(b);
+      // As one of its rows.
+      server.exec(
+        `UPDATE sync_meta SET value = json_insert(value, '$.rows.user_kanji_notes[#]', '一')
+         WHERE key = (SELECT MAX(key) FROM sync_meta WHERE key LIKE 'changed_rows:%')`,
+      );
     },
   };
 
@@ -700,7 +711,6 @@ describe("books dropped to make room", () => {
 
   it.each([
     ["the cap on unsaved books", "aozora", () => capUnsaved(a, "books"), 10],
-    ["their age", "aozora", () => dropStaleUnsaved(a, now()), 0],
     [
       "a new article",
       "article",
@@ -888,8 +898,11 @@ describe("Delete Data", () => {
     return live(db as unknown as TestDb);
   };
 
-  /** One row in every table, on both devices. */
+  /** One row in every table, on both devices, which are of one account as any that sync. */
   async function fill() {
+    for (const device of [a, b])
+      for (const key of [DATA_OWNER_KEY, ROWS_OF])
+        await device.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'me')", [key]);
     await createList(a, "l");
     await createEntry(a, "e", "l");
     await createCard(a, "c", "l");
@@ -916,13 +929,9 @@ describe("Delete Data", () => {
     expect(await live(b)).toHaveLength(MUTABLE_TABLES.length + 1);
   }
   const everything = new Set(Object.keys(DATA_CATEGORIES));
-  /** A history cleared before the first sign-in is no account's. */
-  const setOwner = () =>
-    a.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'me')", [DATA_OWNER_KEY]);
 
   it("is not undone by a device that was offline and still holds everything", async () => {
     await fill();
-    await setOwner();
     pass(24 * 3_600_000);
     await deleteSelectedData(a, connect(server), everything);
     await syncOn(a);
@@ -938,7 +947,6 @@ describe("Delete Data", () => {
 
   it("is undone only by what the other device did since", async () => {
     await fill();
-    await setOwner();
     await logSession(b, "too early");
     pass(1000);
     await deleteSelectedData(a, connect(server), everything);
@@ -956,7 +964,6 @@ describe("Delete Data", () => {
 
   it("made offline is sent later", async () => {
     await fill();
-    await setOwner();
     await deleteSelectedData(a, null, everything);
     await compareAfterNews();
     expect(await live(a)).toEqual(["user_kanji_notes"]);

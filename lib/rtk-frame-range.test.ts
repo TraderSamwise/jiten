@@ -5,7 +5,14 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { formatFrameRange, nodeFrameRange, unitSpan, type FrameSpan } from "./rtk-course";
+import {
+  formatFrameRange,
+  nodeFrameRange,
+  nodeName,
+  spanOf,
+  unitSpan,
+  type FrameSpan,
+} from "./rtk-course";
 
 /** Lesson 2 of the real course: 19 frames, 16 through 34, four nodes. */
 const LESSON_2 = unitSpan(19, 16);
@@ -73,5 +80,21 @@ describe("writing a range on a tile", () => {
 
   it("has nothing to write when there is no range", () => {
     expect(formatFrameRange(null)).toBeNull();
+  });
+});
+
+describe("the name of a group", () => {
+  const frames = (...indices: number[]) =>
+    indices.map((index) => ({ index, literal: String(index), keyword: "", lesson: 2 }));
+
+  it("is the range of its kanji, as the tile has it", () => {
+    const span = spanOf(frames(16, 17, 18, 19, 20, 21));
+    expect([0, 1].map((node) => nodeName(span, node))).toEqual(["kanji 16\u201320", "kanji 21"]);
+  });
+
+  it("is its place if they are no unbroken run, or not known yet", () => {
+    expect(nodeName(spanOf(frames(16, 17, 19)), 0)).toBe("group 1");
+    expect(nodeName(spanOf([]), 1)).toBe("group 2");
+    expect(nodeName(undefined, 2)).toBe("group 3");
   });
 });

@@ -19,7 +19,7 @@ import { shifted } from "./sync-local";
 import { hasUnsentChanges, queueUnsentChanges } from "./unsent-changes";
 import type { WrappedUserDb } from "./user-db";
 import * as migrations from "./migrate-native";
-import { partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
+import { isForSpeed, partAddedBy, USER_DB_MIGRATIONS } from "./user-migrations";
 import * as native from "./user-provider.native";
 import * as web from "./user-provider.web";
 
@@ -44,6 +44,9 @@ vi.mock("expo-sqlite", () => ({
   },
 }));
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: vi.fn() }));
+vi.mock("expo-file-system");
+vi.mock("expo-file-system/legacy");
+vi.mock("@/components/CoverApp", () => ({ CoverApp: ({ children }: any) => children }));
 vi.mock("@/components/DbRecoveryScreen", () => ({
   DATABASE_INIT: "Database Init",
   setRecoveryDb: vi.fn(),
@@ -301,6 +304,74 @@ describe("a write the database cannot store", () => {
   // op-sqlite hides the error, so the step is counted as done and never comes back.
   it("on native, is made up for if it was the only one", SLOW, () =>
     interruptEach("native", "refused"),
+  );
+});
+
+describe("an index that cannot be made or dropped", () => {
+  const refuse = (file: Database.Database, what: RegExp) =>
+    new Proxy(file, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        if (key !== "exec" && key !== "prepare")
+          return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => {
+          if (what.test(sql)) throw new Error("database disk image is malformed");
+          return value.call(target, sql);
+        };
+      },
+    });
+
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s, and is dropped later",
+    async (platform) => {
+      const file = oldUserDb(87, platform);
+      fill(file, 87, platform);
+      const old = ["idx_list_entries_list", "idx_review_logs_card"];
+      // As the builds before made them.
+      file.exec(`CREATE INDEX IF NOT EXISTS idx_list_entries_list ON list_entries(list_id);
+        CREATE INDEX IF NOT EXISTS idx_review_logs_card ON review_logs(card_id)`);
+      const refusing = refuse(file, /^\s*DROP INDEX/i);
+      for (let i = 0; i < 2; i++) expect(await launch(platform, refusing)).not.toBeNull();
+      expect(old.map((name) => has(file, name))).toEqual([true, true]);
+      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(old.map((name) => has(file, name))).toEqual([false, false]);
+    },
+  );
+
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s, and is made later",
+    async (platform) => {
+      const file = oldUserDb(87, platform);
+      fill(file, 87, platform);
+      const refusing = refuse(file, /^\s*CREATE[^]*idx_books_library/i);
+      for (let i = 0; i < 2; i++) expect(await launch(platform, refusing)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(false);
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+    },
+  );
+
+  it.each(PLATFORMS)(
+    "does not keep the app from opening on %s without any room",
+    async (platform) => {
+      // Only for what makes it faster: a new column needs room, and the app needs the column.
+      const step = USER_DB_MIGRATIONS.findLastIndex((sql) => !isForSpeed(sql)) + 1;
+      expect(step).toBeLessThan(USER_DB_MIGRATIONS.length);
+      const file = oldUserDb(step, platform);
+      fill(file, step, platform);
+      // All else that a launch writes once was written by the release before.
+      await launch(platform, file);
+      file.exec(`DROP INDEX idx_books_library;
+        CREATE INDEX idx_list_entries_list ON list_entries(list_id)`);
+      file.pragma(`user_version = ${step}`);
+      for (let i = 0; i < 2; i++)
+        expect(await launch(platform, failingAt(file, 0, "full").file)).not.toBeNull();
+      expect(await launch(platform, file)).not.toBeNull();
+      expect(has(file, "idx_books_library")).toBe(true);
+      expect(has(file, "idx_list_entries_list")).toBe(false);
+      expect(file.pragma("user_version", { simple: true })).toBe(USER_DB_MIGRATIONS.length);
+    },
   );
 });
 

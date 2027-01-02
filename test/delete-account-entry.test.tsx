@@ -23,6 +23,7 @@ vi.mock("@/lib/confirm", () => said);
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import SettingsScreen from "@/app/(tabs)/settings";
+import { isNothingElsewhere, noteNothingElsewhere } from "@/lib/nothing-elsewhere";
 
 let db: UserDb;
 const run = vi.fn(async () => {});
@@ -54,16 +55,20 @@ it("has an entry of its own, which says what goes before anything is deleted", a
   expect(await lists()).toHaveLength(1);
 });
 
-it("deletes the account, the data here, and that AI was allowed", async () => {
+it("deletes the account, the data here, that AI was allowed, and what is noted of its cloud", async () => {
+  await noteNothingElsewhere("local");
   await openPage(<SettingsScreen />);
   await press(screen.getByRole("switch", { name: "Allow AI features" }));
   expect(await AsyncStorage.getItem("settings")).toContain('"aiAllowedUserIds":["local"]');
   await press(button("Delete Account"));
   await press(dialog().getByText("Delete Account", { selector: "button *" }));
   expect(run).toHaveBeenCalledOnce();
-  expect(said.alert).not.toHaveBeenCalled();
+  expect(said.alert.mock.calls).toEqual([
+    ["Account deleted", expect.stringContaining("and on this device")],
+  ]);
   expect(await lists()).toEqual([]);
   expect(await AsyncStorage.getItem("settings")).toContain('"aiAllowedUserIds":[]');
+  expect(await isNothingElsewhere("local")).toBe(false);
 });
 
 it("says so if it failed, and keeps the data here", async () => {

@@ -89,6 +89,31 @@ export function readLine(line: string, format: TextFormat): Piece[] {
   return pieces;
 }
 
+const PICTURE_FILE = /\.(?:png|jpe?g|gif|bmp|svg|webp|tiff?)(?![a-z])/i;
+/** What says no more than that it is a picture. */
+const ANY_PICTURE = /^(?:挿し?絵|さし絵|挿画|図版?|絵|写真|画像)?$/;
+const IS_PICTURE = /(?:図版?|絵|画|写真|画像|楽譜)[\d０-９一二三四五六七八九十]*$/;
+
+/** What a picture shows, by the words that Aozora has for it: 湯島の図, or nothing if they say no more than 挿絵. */
+export function describedPicture(words: string): string {
+  const [, caption] = /^「(.+)」のキャプション付きの/.exec(words) ?? [];
+  const described = textOf(readLine(caption ?? words, "aozora")).trim();
+  return ANY_PICTURE.test(described) ? "" : described;
+}
+
+/**
+ * The words for the picture that stands where a note is, or null if the note is on something else:
+ * ［＃挿絵（fig1.png、横320×縦240）入る］, ［＃「湯島の図」のキャプション付きの図（fig2.png）入る］ and ［＃家系図入る］.
+ */
+export function pictureIn(note = ""): string | null {
+  const [, said, goesIn] = /^［＃(.*?)、?(入る|入り)?］$/.exec(note) ?? [];
+  if (!said) return null;
+  const [, words, file = ""] = /^(.*)[（(]([^（）()]*)[）)]$/.exec(said) ?? [];
+  if (PICTURE_FILE.test(file.normalize("NFKC"))) return describedPicture(words);
+  const isNamed = goesIn === "入る" && IS_PICTURE.test(said) && !said.includes("底本");
+  return isNamed ? describedPicture(said) : null;
+}
+
 /** Whether any word of a text has a reading. Its notes are none. */
 export function hasReadings(text: string, format: TextFormat): boolean {
   if (format === "plain" || !text.includes("《")) return false;

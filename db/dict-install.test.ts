@@ -19,7 +19,10 @@ const device = vi.hoisted(() => ({
   root: "",
   reply: undefined as unknown,
   whileDownloading: undefined as (() => void) | undefined,
-  beforeMove: undefined as (() => void) | undefined,
+  free: Infinity,
+  /** Of iOS, which has deleted the file there by then. */
+  withinMove: undefined as ((to: string) => void) | undefined,
+  beforeMove: undefined as (() => void | Promise<void>) | undefined,
 }));
 
 vi.mock("expo-file-system/legacy", () => {
@@ -61,7 +64,7 @@ vi.mock("expo-file-system/legacy", () => {
 
   return {
     EncodingType: { Base64: "base64" },
-    getFreeDiskStorageAsync: async () => Infinity,
+    getFreeDiskStorageAsync: async () => device.free,
     getInfoAsync: async (uri: string) => {
       const file = fs.statSync(local(uri), { throwIfNoEntry: false });
       return file ? { exists: true, size: file.size } : { exists: false };
@@ -81,8 +84,9 @@ vi.mock("expo-file-system/legacy", () => {
       fs.rmSync(local(uri), { force: idempotent });
     },
     moveAsync: async ({ from, to }: { from: string; to: string }) => {
-      device.beforeMove?.();
+      await device.beforeMove?.();
       if (Platform.OS === "ios") fs.rmSync(local(to), { force: true });
+      device.withinMove?.(local(to));
       fs.renameSync(local(from), local(to));
     },
     createDownloadResumable: (
@@ -107,6 +111,7 @@ import {
   downloadDictionary,
   downloadExtendedDb,
   downloadFullDictionary,
+  downloadUpdate,
   downloadStrokesDb,
   getStoredDictVersion,
   isDictFull,
@@ -145,7 +150,7 @@ function databaseBytes(label: string, rows = 200): Buffer {
   const file = path.join(device.root, `${label}.build.db`);
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
-  db.exec("CREATE TABLE word (id INTEGER PRIMARY KEY, label TEXT)");
+  db.exec("CREATE TABLE word (id INTEGER PRIMARY KEY, label TEXT); CREATE TABLE entries (id)");
   const insert = db.prepare("INSERT INTO word (label) VALUES (?)");
   db.transaction(() => {
     for (let i = 0; i < rows; i++) insert.run(label);
@@ -167,6 +172,8 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     device.root = fs.mkdtempSync(path.join(tmpdir(), "dict-install-"));
     device.whileDownloading = undefined;
     device.beforeMove = undefined;
+    device.withinMove = undefined;
+    device.free = Infinity;
     fs.mkdirSync(sqliteDir());
     (Platform as { OS: string }).OS = os;
     (AsyncStorage as unknown as { _clear: () => void })._clear();
@@ -304,13 +311,20 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
   });
 
-  it("does not count a full dictionary as installed before the caller has marked it", async () => {
+  it("does not count a full dictionary as installed before it is brought up to date", async () => {
     // The mark of one that was lost: an app killed before the migrations would go by it.
     await setDictFull();
     setReply({ kind: "complete", bytes: databaseBytes("new") });
+    let wasFull = true;
+    device.beforeMove = async () => {
+      // Of the first move. The second one puts it in its place, and the question waits for that.
+      device.beforeMove = undefined;
+      wasFull = await isDictFull();
+    };
     await downloadFullDictionary(MANIFEST);
+    expect(wasFull).toBe(false);
     expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
-    expect(await isDictFull()).toBe(false);
+    expect(await isDictFull()).toBe(true);
   });
 
   it("does not keep the old full dictionary beside a new mini one", async () => {
@@ -337,6 +351,93 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(fs.readdirSync(sqliteDir())).toEqual([filename]);
   });
 
+  describe("a full dictionary in the place of an installed one", () => {
+    /** As an app leaves it that was killed during the migrations: with a journal beside it. */
+    const leaveCheckCutOff = () => {
+      const live = path.join(device.root, "live.db");
+      fs.writeFileSync(live, databaseBytes("bad"));
+      const db = new Database(live);
+      db.exec("UPDATE word SET label = 'half migrated'");
+      for (const suffix of ["", "-wal", "-shm"])
+        fs.copyFileSync(live + suffix, installed(`dictionary-full.db.download${suffix}`));
+      db.close();
+    };
+
+    it("is removed if it does not open, and the next try fetches a new one", async () => {
+      const before = databaseBytes("old");
+      const after = databaseBytes("new");
+      fs.writeFileSync(installed("dictionary-full.db"), before);
+      let fetched = 0;
+      device.whileDownloading = () => void fetched++;
+      setReply({ kind: "complete", bytes: Buffer.from(after).fill(0xff, 4096) });
+      await expect(downloadFullDictionary(MANIFEST)).rejects.toThrow(/arrived damaged/);
+      expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(before)).toBe(true);
+
+      setReply({ kind: "complete", bytes: after });
+      await downloadFullDictionary(MANIFEST);
+      expect(fetched).toBe(2);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+    });
+
+    it("is put in its place at the next start if that was cut off", async () => {
+      const after = databaseBytes("new");
+      await setDictFull();
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      setReply({ kind: "complete", bytes: after });
+      device.withinMove = (to) => {
+        if (to.endsWith("dictionary-full.db")) throw new Error("killed");
+      };
+      await expect(downloadUpdate(MANIFEST)).rejects.toThrow("killed");
+      expect(fs.readdirSync(sqliteDir())).toContain("dictionary-full.db.ready");
+      device.withinMove = undefined;
+
+      expect(await isDictFull()).toBe(true);
+      expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+    });
+
+    it("is fetched once if it is asked for again meanwhile, as by a page that was drawn anew", async () => {
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      const after = databaseBytes("new");
+      setReply({ kind: "complete", bytes: after });
+      let fetched = 0;
+      let second: Promise<void> | undefined;
+      device.whileDownloading = () => {
+        fetched++;
+        second ??= downloadUpdate(MANIFEST);
+      };
+      await downloadUpdate(MANIFEST);
+      await second;
+      expect([fetched, fs.readdirSync(sqliteDir())]).toEqual([1, ["dictionary-full.db"]]);
+      expect(fs.readFileSync(installed("dictionary-full.db")).equals(after)).toBe(true);
+      expect(await isDictFull()).toBe(true);
+    });
+
+    it("needs room beside the installed one, and is not fetched without", async () => {
+      fs.writeFileSync(installed("dictionary-full.db"), databaseBytes("old"));
+      let fetched = 0;
+      device.whileDownloading = () => void fetched++;
+      // What is free with the old one there. That it goes later does not count.
+      device.free = 999;
+      const full = { ...MANIFEST, sizeBytes: 1000 };
+      await expect(downloadFullDictionary(full)).rejects.toThrow(/not enough room/);
+      expect([fetched, fs.readdirSync(sqliteDir())]).toEqual([0, ["dictionary-full.db"]]);
+    });
+
+    it("lets no journal of a check that was cut off into the next one", async () => {
+      leaveCheckCutOff();
+      const seen: string[][] = [];
+      device.whileDownloading = () => void seen.push(fs.readdirSync(sqliteDir()));
+      setReply({ kind: "complete", bytes: databaseBytes("new") });
+      await downloadFullDictionary(MANIFEST);
+      expect(seen.flat().filter((file) => /-(wal|shm)$/.test(file))).toEqual([]);
+      const db = new Database(installed("dictionary-full.db"));
+      expect(readLabels(db)).toEqual(["new"]);
+      db.close();
+    });
+  });
+
   /** SQLite replays a -wal it finds beside a database, whichever file wrote it. */
   it("does not let the replaced database's journal into the new one", async () => {
     const file = installed("dictionary.db");
@@ -356,7 +457,7 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     };
 
     await downloadDictionary(MANIFEST);
-    expect(besideTheMove).toEqual(["dictionary.db", "dictionary.db.download"]);
+    expect(besideTheMove).toEqual(["dictionary.db", "dictionary.db.ready"]);
 
     const db = new Database(file);
     expect(db.pragma("integrity_check", { simple: true })).toBe("ok");

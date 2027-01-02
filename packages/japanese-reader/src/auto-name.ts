@@ -49,6 +49,8 @@ export const TITLE_BEHIND_NAME =
 
 /** A title right behind a name. 君 and 様 count here, where the name is no いつも but その子 or 眞. */
 export const TITLE = /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま|先生|[君様樣氏殿嬢孃])/;
+/** What somebody is, right behind a name. */
+export const PROFESSION = /^(?:先生|監督|選手|[部課社]長|教授|記者)/;
 /** What stands behind the name of a place, 宮の前駅 and 宮の下温泉. */
 const KIND_OF_PLACE = /^(?:駅|町|村|市|温泉|公園|神社|ホテル)/;
 

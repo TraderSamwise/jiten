@@ -12,6 +12,8 @@ import { SwipeableRow, type SwipeAction } from "@/components/SwipeableRow";
 import { Download, Trash2 } from "@/lib/icons";
 import { useDownloadedBooks, type RemoteBook } from "@/hooks/useDownloadedBooks";
 import { searchBooks, fetchBookContent, getAuthorName, type AozoraBook } from "@/lib/aozora-api";
+import { nothingFound, whyNothingFound } from "@/lib/nothing-found";
+import { useSidePadding } from "@/lib/use-container-width";
 
 function toRemote(book: AozoraBook): RemoteBook {
   return {
@@ -34,6 +36,8 @@ interface Found {
 let cached: Found | null = null;
 
 export default function BrowseAozoraScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const params = useTextParams<{ q?: string }>();
   const { copies, downloading, lookUp, open, save } = useDownloadedBooks("aozora");
   const initialQ = params.q ?? "";
@@ -87,7 +91,12 @@ export default function BrowseAozoraScreen() {
     };
   }, [query, doSearch]);
 
-  useResultsAnnouncement(query, searching || !found ? null : found.books.length);
+  useResultsAnnouncement(
+    query,
+    searching || !found ? null : found.books.length,
+    undefined,
+    whyNothingFound(query),
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: AozoraBook }) => {
@@ -130,7 +139,7 @@ export default function BrowseAozoraScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <View className="px-4 py-3">
+      <View className="py-3" style={{ paddingHorizontal: rowSide }}>
         <Input
           placeholder="Search title or author..."
           accessibilityLabel="Search title or author"
@@ -147,7 +156,7 @@ export default function BrowseAozoraScreen() {
         data={found?.books}
         keyExtractor={(item) => String(item.bookId)}
         renderItem={renderItem}
-        contentContainerStyle={{ paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingHorizontal: side }}
         ListHeaderComponent={
           searching ? (
             <View className="items-center py-8">
@@ -163,7 +172,7 @@ export default function BrowseAozoraScreen() {
             <View className="items-center py-16">
               <Text className="text-muted-foreground text-center">
                 {found
-                  ? `Nothing was found for "${found.query}".`
+                  ? nothingFound(found.query)
                   : 'Search Aozora Bunko for free Japanese ebooks.\nTry "吾輩は猫である" or "夏目漱石"'}
               </Text>
             </View>

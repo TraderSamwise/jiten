@@ -42,3 +42,11 @@ describe("BookCard progress", () => {
     expect(screen.getByText("100%")).toBeTruthy();
   });
 });
+
+it.each([
+  ["aozora", "Aozora Bunko"],
+  ["import", "Your file"],
+] as const)("BookCard says where a book is from (%s)", (source, words) => {
+  show({ source });
+  expect(screen.getByText(words)).toBeTruthy();
+});

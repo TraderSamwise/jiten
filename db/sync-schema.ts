@@ -27,8 +27,8 @@ interface LocalColumn {
   dflt_value: string | null;
 }
 
-const SCHEMA_VERSION_KEY = "remote_schema_version";
-const COLUMNS_CACHE_KEY = "columns_cache";
+export const SCHEMA_VERSION_KEY = "remote_schema_version";
+export const COLUMNS_CACHE_KEY = "columns_cache";
 
 /** Sent with rows, so that other devices know there is something to pull. */
 const BUMP_PUSH_VERSION: InStatement = {
@@ -70,7 +70,7 @@ function isRemoteRelevant(sql: string): boolean {
   const t = sql.trim().toUpperCase();
   if (t.startsWith("CREATE INDEX") || t.startsWith("CREATE UNIQUE INDEX"))
     return sql.includes("_updated");
-  if (t.startsWith("CREATE TRIGGER")) return false;
+  if (t.startsWith("CREATE TRIGGER") || t.startsWith("DROP INDEX")) return false;
   if (t.startsWith("UPDATE ") || t.startsWith("DELETE ")) return false;
   return true;
 }
@@ -211,6 +211,9 @@ async function setUpServer(
 }
 
 type MutableTable = (typeof MUTABLE_TABLES)[number];
+type SyncedTable = (typeof SYNCED_TABLES)[number];
+const isMutable = (table: SyncedTable): table is MutableTable =>
+  MUTABLE_TABLES.some(({ name }) => name === table.name);
 const CHUNK_SIZE = 500;
 
 /** SQL for "this column holds something other than its default". */
@@ -265,9 +268,13 @@ async function resendColumns(
 async function fetchColumns(
   db: WrappedUserDb,
   turso: Client,
-  { name, pk, timestampCol: at }: MutableTable,
+  table: SyncedTable,
   columns: LocalColumn[],
 ): Promise<void> {
+  const { name, pk, timestampCol: at } = table;
+  // Of a card that was only moved to another list, the pull takes just the list.
+  // A session never changes, and its date is put together by each side for itself.
+  const same = isMutable(table) ? `IN (${at}, ${MOVED_VERSION})` : "IS NOT NULL";
   // In pages, because the server limits the size of an answer.
   let after = "";
   for (;;) {
@@ -278,9 +285,8 @@ async function fetchColumns(
     const write = async (tx: WrappedUserDb) => {
       for (const row of rows) {
         const theirs = setValues(row, columns);
-        // Of a card that was only moved to another list, the pull takes just the list.
         await tx.runAsync(
-          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ? IN (${at}, ${MOVED_VERSION})`,
+          `UPDATE ${name} SET ${theirs.map(({ column }) => `${column.name} = ?`).join(", ")} WHERE ${pk} = ? AND ? ${same}`,
           [...theirs.map(({ value }) => value), row.pk, row.at],
         );
       }
@@ -313,7 +319,7 @@ async function catchUp(
   await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [COMPARED_VERSION_KEY]);
   if (skipped.some((table) => !isNew.has(table))) await setSyncMeta(db, LAST_PUSHED_AT_KEY, EPOCH);
 
-  for (const table of MUTABLE_TABLES) {
+  for (const table of SYNCED_TABLES) {
     if (skipped.includes(table.name)) continue;
     const synced = shared.get(table.name) ?? [];
     const columns = (missing.get(table.name) ?? []).filter(({ name }) => synced.includes(name));
@@ -321,7 +327,8 @@ async function catchUp(
     const unsent = (required.get(table.name) ?? []).filter(
       (column) => !isNew.has(`${table.name}.${column.name}`),
     );
-    if (unsent.length > 0) await resendColumns(db, turso, table, unsent);
+    // A session never changes, and was sent with all that it has here.
+    if (unsent.length > 0 && isMutable(table)) await resendColumns(db, turso, table, unsent);
     await fetchColumns(db, turso, table, columns);
   }
 }

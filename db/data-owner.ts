@@ -7,8 +7,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { clerkInstance } from "@/lib/clerk-instance";
 import { UNTOUCHED_DATE } from "@/lib/seed-default-lists";
 import { noteOwnSessions } from "./cleared-history";
-import { EPOCH, setSyncMeta, writeForSure } from "./sync-local";
-import { DATA_OWNER_KEY, forgetCloud, LOCAL_APPEND_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
+import { DATA_OWNER_KEY, EPOCH, LETTER_SIZE_KEY, setSyncMeta, writeForSure } from "./sync-local";
+import { forgetCloud, LOCAL_APPEND_TABLES, REMOVED_BOOK_KEY } from "./sync-helpers";
 import type { WrappedUserDb } from "./user-db";
 
 /** Where builds before JTN-54 kept it. */
@@ -89,11 +89,10 @@ export async function setDataOwner(db: WrappedUserDb, userId: string): Promise<v
  */
 async function beginWithCloud(db: WrappedUserDb): Promise<void> {
   if (await getDataOwner(db)) return;
-  // Which books were removed is no note of a cloud, and every cloud has to hear it.
-  await forgetCloud(db, `key LIKE '${REMOVED_BOOK_KEY}%'`);
+  // Which books were removed, or got another letter size, is no note of a cloud, and every cloud
+  // has to hear it.
+  await forgetCloud(db, `key LIKE '${REMOVED_BOOK_KEY}%' OR key LIKE '${LETTER_SIZE_KEY}%'`);
   await noteOwnSessions(db);
-  // Written from `lists` again, as what the new cloud has is not known yet.
-  await db.runAsync("DELETE FROM built_in_lists");
 }
 
 /**

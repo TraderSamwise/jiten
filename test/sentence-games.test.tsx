@@ -2,9 +2,11 @@
 
 /** The games whose sentences the server writes, played to the end. */
 import { act, fireEvent, screen } from "@testing-library/react";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   has,
+  lackWords,
   leaveStudy,
   onMarkDirty,
   openBench,
@@ -84,15 +86,83 @@ it.each([
   expect((await Promise.all(stored)).at(-1)).toEqual([{ total_items: 1 }]);
 });
 
+it.each([
+  ["context", ContextGameScreen, () => typeAnswer()],
+  ["fill-in-the-blank", FillBlankScreen, () => press("wrong")],
+] as const)("the %s game stores what was answered when it is left", async (_, Screen, answer) => {
+  Object.assign(batch.state, { rounds: [...batch.rounds, ...batch.rounds] });
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  await answer();
+  expect(await db.getAllAsync("SELECT * FROM practice_sessions")).toEqual([]);
+  await leaveStudy();
+  expect(await db.getAllAsync("SELECT total_items FROM practice_sessions")).toEqual([
+    { total_items: 1 },
+  ]);
+});
+
+it.each([
+  ["context", ContextGameScreen, () => typeAnswer(), /^1 sentence in 5s$/],
+  ["fill-in-the-blank", FillBlankScreen, () => press("right"), /^1 question in 5s$/],
+] as const)("the clock of the %s game stands still while the app is away", async (...game) => {
+  const [, Screen, answer, result] = game;
+  const appIs = (state: string) =>
+    act(async () =>
+      (AppState as unknown as { _simulateChange(s: string): void })._simulateChange(state),
+    );
+  const { db } = await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  await wait(1000);
+  await appIs("inactive");
+  await appIs("background");
+  await wait(20 * 60_000);
+  await appIs("active");
+  await wait(2000);
+  await answer();
+  await wait(2000);
+  expect(has(result)).toBe(true);
+  const [{ response_ms }] = await db.getAllAsync<{ response_ms: number }>(
+    "SELECT response_ms FROM practice_events",
+  );
+  expect(response_ms).toBeGreaterThanOrEqual(3000);
+  expect(response_ms).toBeLessThan(3500);
+});
+
+it.each([
+  ["context", ContextGameScreen, "None of these words are in the dictionary on this device."],
+  [
+    "fill-in-the-blank",
+    FillBlankScreen,
+    "Only 1 of these words is in the dictionary on this device.",
+  ],
+] as const)("the %s game says which words the dictionary lacks", async (game, Screen, reason) => {
+  lackWords(...(game === "context" ? [1, 2, 3, 4] : [2, 3, 4]));
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(Screen);
+  await press("Start");
+  expect(has(reason)).toBe(true);
+});
+
 it("the context game takes every reading of the word", async () => {
   const { db } = await openBench({ mode: "srs", words: 4 });
   await openScreen(ContextGameScreen);
+  expect(has(/In romaji, コーヒー is ko-hi-/)).toBe(true);
   await press("Start");
   expect(document.body.textContent).toContain("shows な");
   await typeAnswer("に");
   expect(document.body.textContent).toContain("shows に");
   await wait(2_000);
   expect(await db.getAllAsync("SELECT correct FROM practice_events")).toEqual([{ correct: 1 }]);
+});
+
+it("the context game's card has its looks from a view that NativeWind knows", async () => {
+  await openBench({ mode: "srs", words: 4 });
+  await openScreen(ContextGameScreen);
+  await press("Start");
+  // The stub of the list inside drops its classes, as the website does.
+  expect(screen.getByText(/shows な/).closest(".bg-card.rounded-2xl.border")).not.toBeNull();
 });
 
 it("the context game takes another reading after a pause as well", async () => {

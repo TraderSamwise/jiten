@@ -709,6 +709,14 @@ a meaning is a tenth of a point. In English "love" begins with 愛する, and �
 with 行く, which is a third as frequent. And what `meant-in-kana.ts` leaves open is now open to another order: 返事を言いわずらった was 煩う only
 by default and is named there. The other words of that list answer as before where it does not name them, 30 places were tried.
 
+**The new levels and the frequency together**, dictionary 33 against the one before with its migrations, on the same app. The search was
+asked for 26,475 readings and spellings of common words, and the right word is first for 98.4% in kana (96.8 before) and 99.6% in kanji
+(99.5). 227 and 12 are mended and six broken, all accepted: きり gives 切り before 霧, どく 退く before 毒, うちわ 団扇 before 内輪, したい no longer
+begins with 死体, 各 gives 各々 first and 許 許り. Of 33,700 taps in 2,000 sentences of Tatoeba 13 are mended, and すんで in すんでしまった is 住む
+and not 済む. In Bocchan 34 of 37,411 taps have another word: 8 are right now, as in 着物は[き]られまい and くぐり[た]くなった, 5 are wrong,
+ふんどしを[し]めている with 閉める, and 21 were and are. None of its readings changes. Of the 24,547 spellings in kanji of words with a level one
+is read differently, 擦る こする and no longer する, which is right for the eyes and wrong for a match.
+
 **Rejected:**
 
 - **`list_rank` for both**, the order of the word lists. It goes by level first, so 漢字 stays before 感じ: 149 mended and 23 broken by
@@ -877,8 +885,8 @@ In kana そう, まして, まい and ねば are known as well, and made no wron
 前もって|こんな, and won one 戻ってこん in all the texts. In the search of the dictionary screen 来る stood above
 今月 and 今日 for こん. So 来ん is known in kanji only, and `readingOfKuru` gives its こ by itself.
 
-**Not mended:** 来やがった, 来ねえ, 来ざる, 来とる, 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
-is きた, and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
+**Not mended:** 来やがった, 来ねえ, 来ざる, 来とる (until JTN-321), 来つつ, 来な, 来なよ, 来やすい, 来ちまった and 来続けた are a lone 来, らい. 来すぎた
+was きた (until #417), and 来りゃ and 来り are く. No verb has rules for these endings, and one for 来る alone would be a list of
 its own.
 
 #### Rejected
@@ -1232,11 +1240,15 @@ and none was lost. Many had no reading at all before, 思わざる and 聞いち
 **Accepted, by name:** 入らざる, いらざる, is はいらざる and was いり. 辛すぎて is からすぎて, also where it is つらい. 変っちゃ変だ is かわっちゃ, and 朝寝ちゃんとした has ね over 寝.
 A tap on 大変っちゃ大変だ can answer 変わる, on 相手強すぎる 手強い and on 辛いちゃぶ台 つらい.
 
+**見すぎる, 来すぎる, 着すぎる, 似すぎる, 煮すぎる and 居すぎる** have a rule of their own (`VERB_OF_ONE_KANJI`), as 食べすぎる, 寝すぎる and 出すぎる are entries and these are not. 見すぎた was 見す めす and 来すぎた 来す きたす, and 来過ぎた らい. In the 3,400 lines of Tatoeba and two
+sets of books with すぎ 9 places change on the page and 13 taps, all to the verb. The rule is for kanji only: きすぎ in kana is mostly the end of 効きすぎ and はたらきすぎ, and with it six taps in these lines were 来る. 激しすぎる stays げき, three places.
+**Accepted:** a tap on 見 in 伏見過ぎて, where 伏見 is a name only, and in 盗み見過ぎた answers 見る, as does 居 in 土居過ぎる; the first kanji still answers the name. 支障を来すぎりぎり is cut behind 来すぎ.
+
 ### A counter behind a number is read as one, 三軒 けん
 
 With counters off a count that is no word is shown in two parts, and only the counters whose every count was checked had a reading for that: 何本 なん and ほん. The others had the word that the
 kanji is alone, 六杯 さかずき, 三軒 のき, 二羽 はね, ２頭 あたま, and 何 before them なに (JTN-294). 37 more have their reading now (`BY_ITSELF` in `counts.ts`), chosen by reading every place of them in Tatoeba
-and the books. No count of theirs is put together, as none was checked: 三軒 is さん and けん, and not さんげん.
+and the books. No count of theirs was put together, as none was checked: 三軒 was さん and けん. For 13 of them that is mended, in the next section.
 
 - **何 is なん and 数 すう** before most of them and before 便, 曲, 箱, 段, 泊 and others whose usual reading is right anyway. 何 stays なに in 何色, 何国, 何語, 何町 and 何等, before a longer word, 何位牌, and before
   what is no counter there, 何足りない, 何話した, 何首突っ込んでるの (`NO_COUNTER_BUT`).
@@ -1253,7 +1265,25 @@ entry read so, and as before says すう for 数 in 数足りない and 一足 i
 **Accepted, by name:** 九頭の人 and 九首の雄 are とう and しゅ. 位 is い also where it is about so many, 二十五位 and 体重は60位. Behind a name in 一 or 二 and behind a label it is a counter, 健二話がある, 問2音を聞いて. And
 何 is なん before a noun without its particle, 何話聞いてないの and 何羽伸ばしてるの. 何巻いりますか is なに, as if it were 巻く.
 
-**Still wrong:** 4大会 is よんだい and かい, 2部屋 にぶ and や, and 何時ごろ いつごろ.
+### 三軒 is さんげん, one reading over the whole count
+
+2027-01-01, JTN-294. 軒, 杯, 足, 羽, 頭, 体, 種, 巻, 社, 脚, 首, 戸 and 畳 are counted as 本 and 匹 are (`COUNTERS`): さんげん, ろっぱい, じゅっとう, さんじゅっしゃ and じゅうよじょう. They are those of the 37 whose sound
+changes, that the texts have most and whose rows in `counter_readings` are right from 1 to 10. Three rows are not as people say it, 三軒 さんけん, 三足 さんそく and 三羽 さんわ: さんげん, さんぞく and さんば are set
+by hand (`THREE`), and with them 千軒 せんげん and 一万足 いちまんぞく. Each was read with 24 numbers up to 10,000.
+
+- **何 changes the sound behind it too**: 何本 is なん and ぼん, 何匹 なん and びき, 何軒 なん and げん. They were ほん, ひき and けん. 何羽 is なんわ. 何 and its counter stay two readings, and a tap on 本 has ほん.
+- **A tap answers the whole count**, 三軒 as 軒 with さんげん, where it had 三 or 軒 alone. In 五六軒 it still has 軒.
+- **No count:** 世界一足が速い, 安全第一頭に, 再三足を運ぶ, 何足りないの, 二十足らず, あと５足りない, 二巻きする, 三種目 しゅもく, and 二戸 to 九戸 in kanji, most of them places, so 戸 stays こ behind them.
+- **A rare word gives way where the number is in digits**, ８頭 はっとう, ８巻 はっかん and ４足 よんそく. In kanji it stays, 八頭 はちがしら, 八巻 はちまち, 六体 りくたい, 四足 しそく and 七種 ななくさ.
+
+In 1,158 lines of Tatoeba and the books with such a count or 何 another reading stands in 258 places, and in about as many the two parts are one, as in 二軒. Three are worse: 二頭陀 and 一三〇社稷 in Chinese verse, and 七戸町, which was
+しち and is なな. Of 180 sentences that a reader wrote who had not seen the code 121 were right before and 174 are, none lost.
+
+**Left out**, as the table has no rows or wrong ones: 間 さんげん, 町, 国, 丈, 石 and 品, where 三品 is みしな too. 語, 位, 話, 問 and 条 never change their sound, and read the same in two parts. 等 is など behind a label, PS5等.
+
+**Accepted:** じゅっ and not じっ, as in the other counters. 数杯 and 何十軒 stay すう and はい, なんじゅう and けん. A compound that is not common is cut behind the number,
+五頭蓋骨, 二首輪 and 三羽目板, and so is a name in 一 to 三 without its particle, 健一足が速い, as in 健一本. Where a word in kana follows without a particle and looks like 足りる or 足す, the count is lost on the page,
+三足しっかり, 三足しまった and 三足らしい; 三巻ください and 三巻くれた have the verb 巻く, as before.
 
 ### A lone kanji is the word it is the usual spelling of
 
@@ -3414,13 +3444,30 @@ is as before in both modes, and `yarn sweep:render` changes in 5 of 100 chunks, 
 dictionary has no なんじまで. In Tatoeba's index 何時から is なんじから in 13 of 15 places and 何時まで なんじまで in 6, いつまで in 1 and not told in 3. いつ stays
 in 何時までも, 何時まで経っても, 何時まで待っても, 何時からか and 何時からともなく. 何時まで続くの, 何時まで寝てるんだ and
 何時から好きだったの are なんじ too, and wrong. So are two places in the books, 何時から江戸へ and 何時までお芝居を.
-Left as they are:
+**何時ごろ and 何時頃 ask the hour too** (`asksTheHour`), in all 19 places of Tatoeba and the books but one, where the book prints いつごろ over it. いつごろ stays in 何時頃からか, 何時頃建てられた and 何時頃の作品,
+写真 and もの. Others that ask for a year are なんじ now and wrong, 何時頃から日本に伝わった and 結婚したのは何時頃, as the verb that tells them from 何時頃から雨が降る is not asked. **何時か** is なんじか where something
+behind it says so, 何時か分かりますか, 何時か教えてください, 何時かな。 and 何時か？, or 今 in front, 今何時かなって, 今何時か教えて and 今が何時かも分からない, and else いつか, 何時か行きたい, 何時か分かる日 and 何時か忘れた夢. With them 31
+places changed. Accepted: 何時か知りました, 何時か分からないほど昔 and 何時か教えてもらえる日 are なんじ in any sense.
 
-| phrase   | places | なんじ in Tatoeba            | in the books             |
-| -------- | -----: | ---------------------------- | ------------------------ |
-| 何時か   |     16 | 8 of 9, 今何時か分かりますか | 2 of 7, mostly いつか    |
-| 何時ごろ |     13 | the index has 3, all read so | all 3                    |
-| 何時頃   |      6 | the index has 1 of each      | one has いつごろ over it |
+**頃 behind a point in time is ごろ**, 三時頃, ３月頃, 2005年頃, 三ヶ月頃, 1980年代頃 and 中旬頃, as 後 is ご and 間 かん behind a length of it. It was ころ in all 139. Behind a name for a time, 正月頃 and 夕方頃, it is
+still ころ, and a tap on 頃 alone answers ころ.
+
+**五分間 is ごふん, ６月末 まつ and 10日付 づけ** (`countInPlace`, `readingBehindTime`), 101 places in Tatoeba and two sets of books, each read and each right now. In kanji 五分 is ごぶ by itself, 十分 じゅうぶん and 一分 いちぶ. They are minutes before 間, 前, 後, 以内, おき, ごと, 毎, 近く and 足らず,
+between あと and で, だ, しか or の, and 五分 and 十分 before ほど and 程度 too. Not in 一分ほど減った, 十分|間に合う, 十分|後悔 and 十分|前もって, in あと四分の三, nor as a tenth of what stands in front, 打率三割五分前後 and 三十七度五分ほど. 末 behind a year or a month was すえ and is まつ, but 四月末日
+and 三月末頃 are words, and 一月 is いちがつ before it and before 上旬, 中旬 and 下旬. 付 and 付け behind a day are づけ, and not in 10日付けたまま and 三日付け忘れた.
+
+**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** 五分で, 五分も and 五分の stay ごぶ, as either is meant there, 五分の魂 and 徒歩五分の場所, and so do 三分ほどたって,
+あと五分！, 五分間隔を守る and 今度十分ほど待って, as 度 is not asked for a number in front. 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
+
+**A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
+三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
+number: 九大学院 and 三分野辺 are two such. On the page 一部屋 and 二部屋 are ひと and ふた, 4 and 7 before such a word よん and なな, 数 すう and 何 なん, but なに in 何大学 and 何大陸; a tap on the number
+lists its readings as before. Accepted: 二種目の薬, the second kind, is に + しゅもく, and 九大学内 and 一部隊長 are cut behind the number.
+
+**時限, 方面, 種族 and 大将 came from a count.** Every common word of two kanji that stands right behind a number in Tatoeba and two sets of books was looked up, in 5,274 lines. These four were cut wrongly in five places or more: ４時限 よじ and きり, 二方面 ふたかた and めん,
+二種族 and 二大将. 24 places read otherwise now, all better. 四時限 is よじげん. 五時|限り and ３時|限定 stay cut, and 方面 and 大将 count only before の, を, は, が, に, へ, も, で, や, と, から, まで, a pause or the end, so 一方|面白い, 一方|面積, 一大|将棋 and 二大|将軍 stay too.
+
+**Accepted:** 三方面が海だ and 一方面が割れた, where 面 is the word, have 方面 now, and 三時限って雨が降る 時限. 二方面だ, 二方面なら and 二方面作戦 are cut as before. **Left out**, as the texts have them cut twice at most: 2番|組, 3段|階, 7号|車 and 3教|科, and 三巻ください and 三巻くれた, which still have 巻く and are in no text.
 
 **Rejected:**
 
@@ -3863,6 +3910,71 @@ And か finds 体 in 嘘をつかないからだ, as ら and だ did before: at 
 **Rejected:** no form of とある at all. It is two entries, 或る before a noun and a verb, "it says". 掲示には「全席予約済み」とあった and some 25 places like it would be lost. And もの and もん in
 the second case: they win nothing, and じゃがいものないカレー loses its じゃがいも.
 
+### 知っとる is 知っている
+
+2027-01-01, JTN-321. Old men in stories and people of western Japan say ～とる for ～ている: 知っとる, 決まっとる, 何しとる, 死んどる, 分かっとらん, 思うとった, 待っとって. No rule knew it. Behind 食べ, 見え and
+忘れ the verb was right, and とる was 取る. Everywhere else a tap gave 知 ち, 決 けつ and 持 じ, a name for 読 and 聞, nothing for 困っとる, 湿る "damp" for しとる, 看取る for 見とる and 寝取る for 寝とる.
+
+**How often.** とる, とら, とっ, とり and the like with ど stand 5,435 times in Tatoeba and nearly all are other words, ほとんど, とって and どんな. 11 are this form, and 13 in 100 books, 3.9 million letters. So 106 more
+texts were taken, by writers with such people, 2.5 million letters with 703 places. 613 of them are in one novel, 花と龍 by Hino Ashihei, whose people are from Kyushu, and 90 in 26 texts of others. So it is rare in
+most books, and on every page of some. Most of what follows rests on that novel, and on sentences that were made up.
+
+**The rules** put て and で back, as those for ～とく and ～ちゃう do, for each kind of verb and the 13 endings in `te-oru.ts`; 思うとる and 言うとる come straight to 思う and 言う. They are a guess, so a word that is spelled
+so comes first: 受けとる, 抜きとる, 見とれる and 年とった. Without that, 見とれていた was 見る.
+
+見とる, 寝とる, しとる and 乗っとる are entries too, 看取る, 寝取る, 湿る and 乗っ取る. They are taken for this form, but behind を 乗っとる is 乗っ取る and 寝とる 寝取る: 会社を乗っとる, 妻を寝とる.
+
+**とって is mostly 取って or the front of とっても**, and that is where this could do harm. The texts do not show it, as people who write これとってもおいしい are not in them. So:
+
+- A verb in kana alone needs three letters before と, たおれとる, or is one of 22, たべとる. Else これ, それ, おれ, つめ, うえ and だけ would be 凝る, 逸れる, 折れる, 詰める, 植える and 抱く. Before し it needs three too or is one of 29, さがしとる, and ぼうし|とって,
+  すこし|とって and むし|とる stay. Before い it is always one of a list, はたらいとる and うろついとる, as やさい, だいたい, さいてい and every adjective end so.
+- A verb of up to three letters in kana does not begin in the middle of a word: 花が|さいとる, 遊びに|きとる and もう|きとる, but けしき|とった, そのとき|とった, はがき|とった, やさい|とって and しあい|とった. Behind kana there must be a particle or a word like もう,
+  まだ or さん. That was found by putting とった, とって and とる behind 6,002 words of the dictionary in kana. With lists alone 1,328 had a changed tap with とった, and now 300 do, more than half of them only しとった, 湿る before and 為る
+  now. Most others are nouns from the verb itself, いじめ.
+- Behind a kanji the dictionary is asked whether the verb ends a noun: 値上げ|とった, 唐揚げ|とって, 一切れ|とった and 部屋着|とって, but 毎日食べとる. So for taps and for marks. Any noun counts: with common ones alone 唐揚げとって was 揚げる. The price is verbs right behind
+  their noun, as in 今朝起きとる, 子供連れとる, 名前付けとる and 鍵掛けとる, since 朝起き, 子供連れ, 前付け and 鍵掛け are nouns; とる there is 取る, as before. きとる does not stand right behind a kanji, 葉書き|とった.
+- とって before も is とっても, 笑う|とっても, お出かけ|とっても and 親切だし|とっても, but for 待っとっても, 死んどっても, 見とっても, 聞いとっても and 仕事をしとっても.
+- とって in kana alone is 取って, but for さがしとって and what has っ, ん, い or う before it, わかっとって. もっとって is もっと|って but behind を, and こんどって is 今度 and って but behind 紛れ, 入り and 飛び.
+- 従来|とった, 本来|とる, 思い出|とって, 所得|とった, 上着|とって, わたし|とった and 意見|とって, but 日本来とる, 手紙来とる, 熱出とる, 服着とる and 本をわたしとる.
+
+Also not: に|とって; 見て|とる; 年|とる; 荷物も|うけとる; に|なっとる, as 担う, and が|なっとる, 我鳴る; も|やっとる, 催合う; も|しとる, 燃やす; 行こうと|しとる; 父は|としとる, 鳩; 言わ|ないと|って; いい|とって; そっと|ろうか; and やっと|れんらく. And とったん is とった and ん, no 突端, which it was at 70 taps,
+also in 食事をとったんだ.
+
+Measured at every place where the table gives a form of a word of the dictionary:
+
+|                                                                          | Tatoeba, 249,030 sentences |       100 books | 106 texts in dialect |
+| ------------------------------------------------------------------------ | -------------------------: | --------------: | -------------------: |
+| taps changed                                                             |                  54 of 347 |       60 of 299 |       3,461 of 7,232 |
+| places with a changed tap                                                |                   11 of 43 |        13 of 37 |           703 of 807 |
+| readings on the page changed                                             |                          3 |               7 |                  223 |
+| forms marked whole for their saved word, before and now                  |            30 and 39 of 42 | 24 and 36 of 36 |   104 and 693 of 781 |
+| forms with a mark of a saved 取る, 湿る, 糸 and the like, before and now |                  19 and 15 |         8 and 5 |           271 and 72 |
+| drags over the form, changed                                             |                         11 |              12 |                  677 |
+
+Each place was also asked with ～てる in place of ～とる, which the reader has known for long: the same word came at 106 of 887 places before and at 691 now. The others were read. They are words with 取る, where ～てる makes
+no sense, or this form is the better of the two, 来とる 来る for 来てる 来てる. All changed taps of Tatoeba and the books were read, and of the others every form with its word.
+
+**Lost, by name:**
+
+- In the texts two places, a tap in the front of 勘ちがいしとる, now 違い, and on the 次 of 二の次にしとった, now 次に, both as with ～てる. A saved 夫婦喧嘩 has no mark in 夫婦喧嘩しとる, nor a saved 馬鹿 in 馬鹿にしとる, as in 夫婦喧嘩している and 馬鹿にしている.
+- 看取る is 見る in 母の最期を見とった, and 乗っ取る and 寝取る are 乗る and 寝る where を stands further off, 会社をまんまと乗っとった.
+- はなしとって with 取る, 話, is 話す. 後片付けとった and 時間切れとった are 片付ける and 間切る, as only a verb with one kanji is asked about, and 雨着とって is 着る. A saved
+  後片付け, 雨着, 支出, 到着 or 新居 has no mark there, though the tap on 支出, 到着 and 新居 is right. 汚れとって, 疲れとって,
+  引き出しとって, 揚げとって, いじめとった, はじめとった and the other nouns that are also the stem of a verb can be either, and are the verb. A saved 引き出し has no mark there. やっとって感じ is 遣る, as in 仕事やっとって. お話しとっても楽しい has お話し.
+- 扱いとった, 戦いとった and 行いとった are 扱く, 戦く and 行く, and 押し入れとって 押し入る. Behind nouns in し the noun and とって are one word, 梅干しとって, and its reading is too long by a letter: うめぼし over 梅干. So for 日差し, 物差し and 物干し. In kana the same
+  for しゅうかんしとった.
+- しんどって言うな has 死ぬ, as しんど and って are two words.
+- 岬のとったんに, 突端 in kana, is 取る and ん. 思うとるすばん and 思うとらんぼう are cut behind る and らん.
+
+In Bocchan no tap changes and no chunk of `yarn sweep:render`, and `yarn check:tap-consistency` stays at 99.4% in automatic mode, with 32 disagreeing pairs. A tap takes as long as before, 3.1 ms. The parts of the 570 words
+of the dictionary with these letters stay.
+
+**Left out:** other endings, 知っとられる, 知っとらず, 知っとりましょう and やっとれん. ～とん, 何しとん and 何しとんねん. ～とらへん and ～よる. Before も, 食べとっても, 生きとっても, 化かされとっても and 思うとっても, which stay とっても. In kana alone ～とって of verbs without っ or ん, あけとって,
+たべとって and おぼえとって, and verbs that are not on the three lists, あれとる, しめとる, ほめとる, ぬれとる, でとる, ねとる, みとる and ほしとる. Short verbs in kana with no particle in front or at the start, はいとる, ついとる and とびらがあいとる, and 客きとる; きっとる, そっとる
+and いそいどる. なめとる is 舐め取る, also where 舐めている is meant. ないとる is ないと first. だしとる at the start and behind で is 出し and しとる, 昆布でだしとって. 仲ようしとる is ようし 容姿 and 為る.
+A tap on とる in って言うとる has no answer. A saved 湿る still has its mark in 仕事をしとった, as before. Behind ぼうし, むし, ほし and おかし a tap on
+とる is 為る, where it was 湿る, and not 取る. In 熱出とる, 服着とる and 手紙来とる, with no particle and the verb in this one form, a tap on と is still 取る; on 出, 着 and 来 it is the verb, and 熱出とった is whole.
+
 ### 知らん is 知らない
 
 2027-01-01, JTN-297. Speech says ～ん for ～ない: 知らん, 読まん, 見えん, 行かんかった. Only what is an entry by itself was found, 行かん, 分からん, すまん, つまらん and ならん. A tap on 知らん gave 知 ち and
@@ -3892,7 +4004,7 @@ All taps of Tatoeba were read and none is worse. The books were read word by wor
 In Bocchan 39 taps change, all for the better, and 6 of 100 chunks of `yarn sweep:render`. A tap takes 7.1 ms for 7.0 in the books and 5.3 for 5.3 in Tatoeba, with as many queries, and a page as long as before.
 `yarn check:tap-consistency` stays at 98.9% in automatic mode, with 369 disagreeing pairs for 372.
 
-**Left out:** ～とる and ～とらん for ～ている, 決まっとる and 決まっとらん, which the table does not know at all. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
+**Left out:** ～とる and ～とらん for ～ている, until the section above. やってられん. Other verbs in kana, 酒はのまん, as そのまんま and 室のまん中 are more frequent. Most single kanji + せん behind another kanji, 全然話せん, as 電話|せん is. ～ざる and ～なくちゃ.
 
 ### 思ふ is 思う, and 近き is 近い
 
@@ -3994,16 +4106,71 @@ random kanji of the texts 212 change, nearly all of them names of people, and a 
 
 **Still so:** a drag over 江の島 and 緑が丘, which nothing proves, is split, as 家の前 has to be. 熱海発 is 熱海 on 熱 and うみ on 海. 大分 だいぶ, 三重 さんじゅう and 宮城 きゅうじょう are words, and the word comes first. 東京新宿 and 江戸南町 are split, as a noun stands in front.
 
+### A place that is a rare word or a few people too, 上野 and 西宮
+
+2027-01-01, JTN-294. The rule above leaves out a name that anyone was seen with, and a word of the dictionary wins over every name. So 上野 had こうずけ on the page and on a tap, the old province, 上田 じょうでん, 河内 ハノイ and
+岩国 いわこく, with names and without, and 西宮 had にしみや with names on. 渋谷, 品川, 千葉, 福島, 長野, 秋田 and 目黒 were right. Of the 865 names that a city, a ward or a prefecture proves, 112 were read otherwise
+with names on. What the texts say was looked up for each of the 112.
+
+- **23 places go before the word in their kanji** (`PLACE_OVER_WORD`), on the page, a tap and a drag, with names and without. They are those that the texts hardly ever have as the word, and stations like 三宮, 鶯谷 and
+  水道橋. Some only before certain words (`ONLY_BEFORE`): 上野国 is still こうずけ, 宮城前 きゅうじょう and 春日の候 しゅんじつ, and 大分 and 三重 are the place in 大分に行く, 大分で生まれた and 三重に住む, and not in
+  大分からかわれた, 三重ではない and 三重に行われた. The texts have one such place for 大分 and none for 三重, so these two rest on written sentences.
+- **A city proves its name where at most 16 people were seen with it** (`SELDOM_A_PERSON`), 尼崎, 米子, 福生 and 吹田. A station does not, and neither does 区, as 上地区 is 上 and 地区. 亀岡, 小浜 and 国分, which more people have,
+  and five wards are read by hand.
+- **Before a title it is the person**, if people are clearly called so: 西宮さん にしみや, 国分さん こくぶん, and 亀岡さん かめおか, 21 to 16.
+
+| places alone in Xに行った。 | n     | right, names on | now   | right, names off | now   |
+| --------------------------- | ----- | --------------- | ----- | ---------------- | ----- |
+| cities, wards, prefectures  | 865   | 753             | 815   | 322              | 341   |
+| only stations               | 5,578 | 5,000           | 5,008 | 1,687            | 1,715 |
+
+None was lost. In the texts 299 places change, mostly 河内, 上野, 安土, 上田, 烏丸 and 厚木, and nearly all are better. Worse are 春日 in a month of spring, 大洲観音 おおす, which was たいしゅう, 鞍馬 the gymnasts' horse, 宮城等を周覧,
+and 向日 and 湖西 in Chinese verse. Of 12,000 other lines 13 change, all to the place.
+
+170 sentences that a reader wrote who had not seen the code, 90 with a place, 30 with a person, 30 with a word and 20 with more kanji beside the place: 57 were right on the page with names on and 157 are now, and 43 and 141 on a tap. Of
+the 90 places 86 are right, and none was. Without names it is 39 and 97: a name that is no word is not shown there.
+
+**Accepted:** 武生 as a given name and 米子 as a woman are the cities, and so is a surname without a title, 担当の松阪. 茅野さん is ちの, as 12 and 13 people say. 都城 as a capital of China is みやこのじょう, 宮城の一部 in a book of the war みやぎ,
+ローマの水道橋 すいどうばし, and a field is no more じょうでん or げでん. 三重にある and 三重では without a comma stay
+さんじゅう, and 大分の, 大分は, 大分が and 大分と だいぶ. 三重から通した糸 and 大分ではしゃいだ are the places.
+
+**Left as they are**, as the texts mean the word or the person: 高山, 平野, 川口, 青梅, 国立, 取手, 中原, 南国, 北上, 日向, 上京, 御所, 中間, 出水 and 三次; 古河, as 古河財閥 and most people are ふるかわ; 熊谷, 三田, 竹田, 麻生, 角田, 長田, 柏原, 八代 and 新城; 豊島, which is mostly a person,
+とよしま, and 秦野, as 秦野屋 はたのや is a merchant in 89 of 92.
+
+**Rejected: every uncommon word gives way to a name that many people have.** 洋行, 山上, 正子 and 和人 are the words in the texts.
+
+### 戦い|で is no そよいで, and 雪|がない no すすがない
+
+2027-01-01, JTN-294. A noun that everybody knows had the reading of a verb that hardly anybody writes, where a particle makes it look like a form of it: 戦ぐ そよぐ, 雪ぐ すすぐ, 愛でる めでる, 侍る はべる, 扱ぐ こぐ, 料る りょうる, 恋う, 空く すく.
+
+**Found by trying all of them**: the 930 common nouns that share their kanji with a verb or an adjective, each before 55 particles and endings. 2,625 of these 51,150 pairs had another reading than the noun alone. Most are right,
+急|がない and 帰|って, and what was left was looked up in Tatoeba and the books.
+
+- **The noun, whatever stands in front but for the next lines** (`NOUN_AND_PARTICLE`): 戦い and 扱い before で and だ, 愛 and 賞 before で, 雪 and 熱 before がない, 侍, 将 and 象 before たち, 礼 and 点 before しか, and 料理, 恋, 空, 背, 象, 息, 敵, 熱, 円 and 侍 before って.
+- **曲, 点 and 骨折 before って only behind この, あんな, 好きな, モーツァルトの, 気に入る, いい and 聞いた**, この曲って. In 28 places of the books 曲って is まがって.
+- **The verb stays** right behind を, 花を愛で、, 龍を象って作る and 恥を雪がなければ, but not in 自由を戦いで勝ち取る and 城を侍たちが囲む, in 愛でる, 愛でながら and 愛でぬ, in 草が戦いでいる and 風に戦いで, in 枕もとに侍って, and where って goes on as a verb does, 顔が熱って来た and 曲っている.
+
+Of 192 lines of the texts with one of these 88 places change on the page. 87 are the noun, and one is not, ゆらめき戦いで、. A tap had the noun in most of them before, and has it in all now. Of 150 sentences that a reader wrote who
+had not seen the code 130 were right before and 145 are, none lost. 変って, 光って, 点って and 冠って stay verbs, as old books write them so.
+
+**Accepted**, all of them rare verbs that are the noun now: 葉が戦いだ and 頬が熱って痛い without more; one with a word between it and its を, 花をこよなく愛で、, 龍を大きく象って and 汚名をきっと雪がなければ, or with に, うるはしさに愛で、;
+and 曲って behind a の that stands for が, 腰の曲って小さい老人, or right behind た, いい and な, 左に折れた曲って, 道がいい曲って and 急な骨折って疲れた, and 誰にも敵っていない. No text here has 聞いた曲って or いい曲って; these rest on written sentences. A second set of books has three such places among 18 that change, うるはしさに愛で、, 熱って痛いあたま and お互いに愛で戴いている.
+
+**Still so:** 好きだった曲って and この曲って来る？ are まがって, and 愛でよかった and 世界を愛で満たす are めで. 例がない is ためしがない, as the dictionary has that as one word, 氷って, 番って and 足って are verbs also where somebody asks what the
+noun is, and so are 雪がなきゃ and 熱がなきゃ.
+
 ### A person without a count is proved by the text, 関羽 and 曹操
 
 2026-12-31, JTN-251. A tap on 関羽 had 関 and 羽, as `name_freq` counts people of today and nobody was seen with the name. Nothing in the data alone tells such a name from two words side by side: of 1,621 places
 in Chinese works where a name without a count would have answered, 370 were wrong, and of 510 in other books 229.
 
-**Five things together say it** (`personInText`), for a name of two kanji that nobody was seen with:
+**Seven things together say it** (`personInText`), for a name of two kanji that nobody was seen with:
 
 - the data has it as a given name, a person or unclassed, and not only as a surname,
 - **that entry is read on in both kanji**, かんう, with a shortened first and a voiced second, りょうぞう,
 - **it is no place**: 旭川, 高雄 and 清洲 are given names too, きょくせん, and a text speaks of the place,
+- **no woman has the name**, 静葉 しずは beside せいよう, unless the person is no mere given name, 晏子 あんし beside あこ,
+- **no word of the dictionary begins with it and is read otherwise**: 大英 is not たいえい, as 大英帝国 is だいえいていこく, and 正精 not せいせい, as 正精進 is しょうしょうじん,
 - **no kanji stands directly in front of it or behind it**, on a tap,
 - **the text has it three times within 1,500 characters to either side.** The reader makes that text as it makes the page, so notes, 《》 and ！ are in it as the page has them, and only such a name asks for it: 13 of 600 taps,
   a few milliseconds each. Without a text, and in word mode, all is as before.
@@ -4013,25 +4180,116 @@ It was found on one set of books and counted on 26 others, 2.4 million character
 | places of names without a count | tapped | now the person | with ruby | read the same | otherwise |
 | ------------------------------- | -----: | -------------: | --------: | ------------: | --------: |
 | Chinese works, ten              |  2,500 |          1,318 |     1,210 |         1,209 |         1 |
-| other books, sixteen            |  3,500 |            348 |        53 |            36 |        17 |
+| other books, sixteen            |  3,500 |            343 |        49 |            36 |        13 |
 
-In the Chinese works a tap had one in five of these right before. Of the 17 eight are wrong, six are another sound of the same name, 文台 ぶんたい and 鵬斎 ぼうさい, and three are 平洲 へいしゅう, where the ruby is on another ひらしま. The 403
+In the Chinese works a tap had one in five of these right before. Of the 13 four are wrong, six are another sound of the same name, 文台 ぶんたい and 鵬斎 ぼうさい, and three are 平洲 へいしゅう, where the ruby is on another ひらしま. The 402
 without ruby were read: they are people but for one 郷人, the people of a village. The rest of the gain is in 伊沢蘭軒: 蘭軒, 柏軒, 抽斎. On 2,400 random kanji of the same books nothing changes but 47 taps on such people. In
 Bocchan and Tatoeba nothing changes.
 
 A reader who did not know which answer was which judged 113 changes, each name once for taps and once for drags: 102 were better after the change. Nine letters did not fit the reason written beside them, and by the
-reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山.
+reasons it is 107. The six that were better before are 正精 and 香亭, twice each, 之通 in 迄之通 and 屏山 in 南屏山. 正精 has become two kanji again since, by the
+words of the dictionary.
 
-**A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 510 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
+**A drag over exactly the name is the person too**, also in 曹操軍: 1,443 and 502 of the same places, where it had been 曹 and 操. The kanji are still below it. So is a drag over a piece of a longer name, 徳右 in 徳右衛門, and over 屏山 in 南屏山.
 
-**Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 正精 まさきよ, 弘賢 ひろかた and 正遠 まさとお, is answered せいせい, こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
-Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji.
+**Accepted:** a person of Japan whose name is read kun and has an on reading in the data, 弘賢 ひろかた and 正遠 まさとお, is answered こうけん and しょうおん, and 香亭 こうてい is きょうてい there. 迷羊, the stray sheep of
+Sanshirō, is a person. A person who has the name of a place, 北平, stays two kanji. 蘇門 does too, for the words.
 
-**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍. With names on, the page still has せきわ on 関羽 and あきか on 明霞: nine of the 91 names
-are read otherwise there than by a tap. The page is built in pieces of a few hundred characters, and the same name would be read in two ways in one book.
+**Still so:** a name that the text has once or twice, 蘇秦 in a list, and on a tap one that touches another kanji, 曹操軍. A numeral behind it is none, 関羽一人.
 
 **Rejected:** every such name where **no word begins at either of its kanji**, and every one that **stands there again nearby**. Of the places judged on the first set of books 319 of 1,213 and 291 of 1,469 were wrong in
 the Chinese works, 176 of 405 and 126 of 329 in the others, and both together 248 of 1,090 and 100 of 267. The data often has a Japanese name in the same kanji, かえ for 花栄 かえい.
+
+### A name in front of a number keeps its last kanji, 田中|一人
+
+2027-01-01, JTN-251. A tap on 中 of 田中一人 had 中一, on 藤 of 佐藤一斎 とういち, and on 生 of 柳生一刀流 only 生. Of names as long the walk takes the one that begins at the tap, and 生一 is a name of the data, though one
+that then loses to the single kanji. The page reads these places right.
+
+**The name in front comes first** (`nameBeforeNumeral`) where the answer begins inside it and has its numeral behind it, and where **more people were seen with it** than with the answer, or the text proves it a person. It is
+the name from where the kanji begin to the numeral, and nothing then begins inside it.
+
+- 中一の弟 has no name in front, and 鵜川庄三 and 平田森三 keep their given names: 川庄 and 田森 do not begin where the kanji do.
+- The answer has to end in the numeral: 羽二重 stays in 黒羽二重, and the place 北九州 in 新北九州. Only a whole person of the data may have it in the middle, 岡八郎, who hid 片岡 and 八郎 in 片岡八郎. 安五郎 in 森安五郎 is a given name, and stays.
+- No name that begins or ends in a numeral is in front: 一城一兵 is two counts, and 五十 in 金五十銭 one number. 数 is no numeral here, or 旗本数名 and 正実数 lose 本数 and 実数.
+- **A name that the walk itself refuses does not count**, 駒尺 in 駒尺八: a tap on 尺 was left without any answer, as 12 of 1,500 made-up places were.
+- **鈴木一 and 井上一 are whole persons of the data**, nobody else was seen with them, and they hid 鈴木 and 井上 on a tap. The given name 小平二 hides 小平 no more where a count begins, 小平二冊, by the rule of the page in the next section. 保己一 and 久仁一 stay, and the surname 金田一 always.
+- **A numeral behind a person that the text proves does not touch it**: 関羽一人 and 柏軒七歳. But 鉄三郎 is the name in 子鉄三郎.
+
+Every name without a word of its own that stands alone in front of a numeral, and every surname in front of a given name that begins with one, 1,484 places in the books and Tatoeba, was tapped on each kanji. All of them had
+the name in 719, and have it in 935. All 216 changes were read, and 210 are better. Of 1,500 places where any kanji stand in front of a numeral 15 change, all of them such names, and of 2,400 random taps none. A tap in front of
+a numeral asks two queries more, of 165, and takes no longer. A reader who did not know which answer was which judged the 111 different ones of an earlier state: 104 were better after the change, three before, and four neither.
+
+**The reading that a count has on the page is the first on the card**: さんぞく for 三足, はっぽん for 八本 and じゅっかい for 十回, by the question the page asks (`isSaidAsCounted`). Of 1,254 counts in two kanji these three change.
+
+**Accepted:** 中平六年 and 隆安五年 are eras of China, and have the persons なかひら and たかやす; 河北 is かわきた, 園中 そのなか, and in Chinese lines 孤村 and 山沢 are people. They were single kanji, and 中一. 竹内数馬 has 内数, as before. 子鉄三 without 郎 has 子鉄 if the text has that three times.
+Where one kanji may be the surname, 森長七 and 西平八, the name that more people were seen with wins.
+
+**Rejected:** the **page's reading first for every count** that has it in its entry: 一箱 いっぱこ, 三尊 さんそん and 五色 ごしょく.
+
+### On the page a name gives way to the numeral of what follows, 井上|一郎
+
+2027-01-01, JTN-251. With names on, the page read 井上一郎 as いのうえはじめ and ろう, 女国二十二 as くにじ and じゅうに, and 明三日 as めいぞう and ひ: 井上一 is a person of the data, and 国二 and 明三 are given names. The page
+takes the longest name, and the numeral belongs to what stands behind.
+
+**A name that ends in one numeral gives way where that numeral begins something with what follows** (`endsInOthersNumeral`, asked by the page and by a tap):
+
+- **a number that goes on**, 国|二十二, 兵|二万, 兵|二三百 and 朝倉|一五〇. 三二十 is none, and nobody is 三四十歳: 憲三|二十五歳 and 憲三|四十歳 keep the name. Or
+- **a word, a count or a name of the data** of two or three characters, 井上|一郎, 鈴木|一行, 明|三日 and 鈴木|一大事. Two numerals are a word only as neighbours, 文稿|二三巻: the data has 三一 さんぴん, which cut 憲三|一行.
+
+It keeps its numeral
+
+- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. Before a number only the words of a short list are asked (`WORD_LIKE_NUMBER`), as 百人 and 十人 would hold back 三百人: 十月, 十字架, 百姓, 百科, 千葉, 千島, 万国, 万一 and the like. 又は, 共に, 両人 and 両名 are never counted. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
+- where it is a surname itself, 金田一|春子. Names in two kanji are so many that this is no evidence there: 兵三 and 金五 are surnames of the data as well;
+- where what remains is read otherwise alone and is no surname: 保己一, as 保己 is やすみ, and 喜久三. Of two kanji the first has to be read by its sound alone: 伝七|郎, as 伝 is つて, and 角三;
+- where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八. Nothing begins with hiragana, as it does in 三カ国: 三とい in 憲三という人 and 三して are forms of 三つ and 三する to the dictionary.
+
+Every line of the books and Tatoeba in which a name of the data ends in a numeral with a kanji behind it was rendered before and after, 7,514 in all. 275 change, in 327 places, and every kind of change was read. The ages in a chronicle are the most, 国|二十二 and 春|四十一 where くにじ and はるよ
+stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in eight more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
+with such a name 36 change, and 祐八 is the one that is worse. Names off and every other line stay as they were. A page and a tap ask as many queries as before, 40 and 146, and take as long, 235 ms and 17 ms (medians on a busy machine).
+
+**The tap has one rule less.** Of its own it had a rule for 小平二冊, which is this one. It still has 鈴木 first in 鈴木一は, where the page shows すずきはじめ: a card names the person second, and a page can show one reading.
+
+**Regressions, accepted:**
+
+- 権六勝敏 (2 places) and 権六勝家 (1) have 権 and 六勝 for 権六, as 六勝 is a name too;
+- 無一坊 (2) has 無 and 一坊 for 無一;
+- 祐八字子哲 (1) has 祐 and 八字 for 祐八, on the page and on a tap;
+- 半七郎 (8) has 半 and 七郎 for 半七 and 郎, which sounds the same.
+
+In none of the texts, and worse if they come: a word of three characters that takes the numeral, 武一時代 with 一時代, 武一家族 and 憲三番組, which the same rule needs for 剣|一振り and 鈴木|一大事. And one character behind a name that makes a word, a count or a name with its numeral. 憲三宅 has 憲 and 三宅, 善一師 and 井上一師 かずし, and a credit, 憲三作, 憲三訳 and 鈴木一編, has 三作, 三訳 みわけ and 一編. Nothing crosses there, and the same characters are what mends 明|三日. A name seen 20 times or more, 誠一 and 健二,
+gives way to nothing. 伝七百両 has 七百, which can be meant, and two names side by side, 順二三郎, have 二三郎. Of 兵|三万一 the page makes 兵三 and 万一.
+
+**Still wrong:** 井上一二三 has 一二 and 三, and 金田一郎 きんだいち. The nickname 鎮三山 ちんさんざん was しげみ and やま, and is ちん and さんやま. 相一男児 and 唱一歌人 (1 each) are still そういち and しょういち, as 男児 and 歌人 cross the end like 夫人 in 順二夫人. What stands behind is right and not always its reading, 二里 にさと, which is no matter of this rule.
+
+**Rejected:** **not asking names in two kanji whether a common word crosses the end**, which has 一男児 and 一歌人 right, and cuts 順二夫人, 憲三大佐, 俊三社長 and 武一来た, which newer books are full of and these texts are not. **Any two numerals as a number or a word**, which makes 道|三一|行 of 道三|一行. And **surnames that give way as well**, which makes 金田|一春|子.
+
+### The page reads a person without a count as a tap does
+
+2026-12-31, JTN-251. With names on, the page read 関羽 as せきわ and 智深 as さとみ: where nobody was seen with any reading, it took the entry with the strongest class, or the first. Nine of 91 persons of the section above
+were read otherwise there than by a tap.
+
+**The page takes the same person** (`personsReadOn`), by all that is said above but the text and the kanji beside the name, so 曹操軍 has そうそう. It builds itself in pieces of a few hundred characters, and a name would be read in two ways in one book. It does not need the
+text, as it does not decide whether there is a name, only which. Every line with such a name was rendered before and after, and every 97th besides, 8,072 in all:
+
+| readings that change, names on | right now | right before | neither | no ruby |
+| ------------------------------ | --------: | -----------: | ------: | ------: |
+| Chinese works                  |       867 |            2 |       2 |     250 |
+| other books                    |        24 |           16 |      20 |     265 |
+| Tatoeba                        |         0 |            0 |       0 |       2 |
+
+In these lines not one reading comes or goes, only what it says. Before って and と a surname gives way where a person does not, 城太って. With names off none changes. 11 of the 16 are 平洲 へいしゅう, where the ruby is on another ひらしま. Much of what has no ruby is no person but two words side by side, and there the on
+reading is the likelier, 百歩 ひゃっぽ for ひゃくぶ and 百鬼 ひゃっき for おきそ. A piece of some 730 characters asks 1.2 queries more, of 41, and takes no longer.
+
+**The words of the dictionary** keep 大英 だいえい and 猶一 なおいち, 17 places of the other books. What stands behind the name was the other idea for 大英, 類典 or 人種, but one of its eight places has nothing behind it.
+
+**Of two persons read on the first counts**, and the data has them by their kana. In 44 names they differ only in the voice behind the first kana, and there it is the given name, 啓士 けいじ and not けいし, 紘司 こうじ, 勇史 ゆうじ.
+
+A reader who did not know which reading was which judged each of the 137 names once: 111 were better after the change, 11 before, and 15 were wrong in both or even, most of them two words side by side.
+
+**Lost by name:** 信西 しんぜい, 重源 ちょうげん, 四明 しめい and 円爾 えんに, whom the data has with another on reading too, しんざい. 苔石 こけいし, 定明 さだあき and 安本亀八 かめはち. A tap says the same of them.
+關羽 in old kanji stays two kanji on the page.
+
+**Rejected:** the **given name before the unclassed** person everywhere. It mends 信西, 重源 and 四明 and loses 相国 しょうこく and 大仙 たいせん: in the Chinese works 97 places right instead of 149, by the ruby.
 
 ### A name gives way where its letters are other words
 
@@ -5101,6 +5359,16 @@ remainder that asks which of them are saved. The reader holds the analysis
 against the HTML it was taken from, so a toggle repaints without re-reading.
 A test counts the queries: zero after the first pass.
 
+**Text that arrives is read alone** (JTN-328). A page grows by a piece every few turns, and each time all of it was
+read again. `analysePage` keeps what was read by stretch of text and asks the dictionary only about the others. It does
+not go piece by piece, though four samples gave the same marks that way: equal stretches are judged together over the
+page, by the readings shown over them, by what stands in front of them, and a greeting by what is behind it. So each is
+kept with those three (`settingOf`), and read again where one of them has changed. A word across the seam of two pieces
+needs no rule, as its stretch is a new one once both are there.
+
+Over all of 吾輩は猫である, as a download and as a text file, 112 pages were compared with a fresh reading: 5,592 marks,
+all at the same places and for the same entries. Only the list of reasons names an entry fewer times in 13 of them.
+
 That left the part the user was actually looking at. The button could not
 change until the write had landed — a MAX(position), two INSERTs, and on the
 way out two UPDATEs and a SELECT — so the stores now move first and an undo
@@ -5181,182 +5449,6 @@ appearing or disappearing — it counts whether two taps agree on a span. So the
 or order. Not a proof that no tap can move, but none does here.
 `check:tap-consistency` itself is unmoved at 98.0% / 128, and `sweep:render`
 moves 30 of 100 chunks, which is the 33 readings reaching the page.
-
-## Rejected: scoring a kana-spelled kanji word below one the dictionary spells that way
-
-The fourth case above, 敷きこんで, is not the guard. The dictionary has no
-敷き込む, and きこんで (four characters, squared: 16) beats 敷き + こんで
-(4 + 9), so the boundary lands after the 敷 and the kanji is left outside its
-own highlight.
-
-Scoring such a token as one character shorter — `(n-1)²` — fixes it, keeps
-あぐらをかいた and もてあまし, and was still not worth shipping. On the corpus
-it split longer kana-spelled words into fragments: だまっていれば became
-まっていれば, ふくれている became くれている, 申し付けられた became けられ,
-構いません became いません, and 居させる became いさせる — nine new wrong spans
-against two fixed. The cheap variants are worse: weighting the token linearly
-instead loses あぐらをかいた and もてあまし, which are the same shape and are
-right.
-
-敷きこんで stayed wrong, pinned as `knownRed` in the fixture with あぐらをかいた
-beside it as the case that rules the cheap fixes out. **It is right since JTN-295**: no kana may begin
-inside a form, and きこんで begins inside 敷き ("A word that no mark reached").
-
-**It is a dictionary gap, and that is checkable.** The same shape with the
-compound present is right:
-
-| text       | compound in JMdict | きこんで painted   |
-| ---------- | ------------------ | ------------------ |
-| 敷きこんで | no 敷き込む        | yes, until JTN-295 |
-| 書きこんで | 書き込む           | no                 |
-| 持ちこんで | 持ち込む           | no                 |
-
-So nothing here needs a cleverer rule; it needs the entry. What it also
-exposed is the cost of confirmation not being positional: put 敷きこんで and
-書きこんで in one sentence and きこんで is painted **twice**, the second time
-inside a token that is correct on its own, because the surface was confirmed
-somewhere else on the page. That half survives a dictionary fix. Case 37.
-
-### A reading the user pins, for one book, over everything the dictionary says
-
-**Taken 2026-10-01**, as
-[furigana-pin-plan-v1.md](furigana-pin-plan-v1.md).
-
-Some readings no ranking settles. 杏子 is きょうこ in the novel Sam is reading
-and the apricot in the next one; frequency got the automatic answer as far as
-it goes (above) and cannot go further, because the page carries no evidence
-either way. So the reader asks: long-press a kanji run, choose from every
-reading the dictionaries know, and that book remembers it.
-
-**The key is the kanji run as the page spells it** — the base of the ruby the
-press landed in, or the run of kanji around the character under the finger. Not
-an entry id: an id cannot say "show no furigana here", cannot hold a reading no
-entry carries, and is not what the user pressed. The value is the reading, and
-the empty reading is that suppression.
-
-**A pin ignores the furigana settings.** Names are off by default, so a pinned
-name reading that obeyed the filter would do nothing and look broken.
-
-**The picker offers; it does not choose.** Nothing in `furiganaReadingCandidates`
-filters a reading for being unlikely — that is the whole reason the user is
-being asked. What it does do is rank, and the one rule there matters: **a name
-reading leads only where the spelling has settled on it**, by the same two
-thresholds `isDominantNameReading` already uses (a 0.6 share of at least 5
-sightings). Without that floor every spelling that is also somebody's surname
-leads with the surname, and the first row is what the sheet preselects:
-
-| run  | first candidate without the floor | with it  |
-| ---- | --------------------------------- | -------- |
-| 杏子 | きょうこ (26 of 33)               | きょうこ |
-| 後味 | ごみ (surname, uncounted)         | あとあじ |
-| 大人 | やまと (1 sighting)               | おとな   |
-| 一日 | いちひ                            | いちにち |
-
-What the floor costs is 高遠: たかとお in 4 of 4 sightings, settled but under
-the minimum of 5, so the picker leads with こうえん — 高遠 is also a word — and
-たかとお is one row below it. Raising the floor to catch it would let a single
-sighting decide, which is what the floor exists to prevent.
-
-(**Corrected 2026-10-02**: this paragraph used to say the resolver still read
-高遠 as たかとお. It does not, and had already stopped when the sentence was
-written — `resolveFuriganaBatch` answers こうえん. The reason is the ordinary
-scoring, not the multi-type hole recorded under "Rejected" below: with its
-`surname` term restored 高遠 reaches 83, still under 90, because four listed
-readings earn nothing on the question of whether a name is what is on the
-page.)
-
-**Every kana row of an entry is offered**, not the first: 今日 is きょう,
-こんにち, こんち and こんじつ, and the one the resolver picked is exactly what
-is being overruled. Katakana stays as written — 煙草 really is タバコ. What
-JMdict's kana column holds that is _not_ a reading is refused: 16,774 rows
-carry a non-kana character (粁 is listed キロ・メートル, and the interpunct
-U+30FB sits inside the katakana block), 日 carries んち from a compound, and
-JMnedict lists 日 as the place name にっ. The four single-kanji forms ending in
-っ — 叱, 𠮟, 突, 吹 — go with them; each is a reading that only exists inside a
-compound.
-
-**Accepted limits**, each pinned by a test:
-
-- JMdict restricts some readings to some spellings (`re_restr`) and
-  `scripts/build-dictionary.ts` drops the field, so the picker offers ひるこ
-  for 恵比寿 though it belongs to 蛭子. Harmless in a list the user chooses
-  from; fixing it means rebuilding the dictionary.
-- A pin matches its run **everywhere in that book**. 杏子 the character and 杏子
-  the apricot in one novel cannot differ. The same unbuilt positional work as
-  the bookmark spans above.
-- A re-imported copy of a book is a new id and starts with no pins.
-
-**The gate is `yarn sweep:render`**, added for this. `yarn sweep:furigana`
-resolves readings and cannot see a change to the code that turns them into
-ruby, which is where the pin pass lives. Over the whole corpus, with every rule
-on and names and counters off so that surfaces are rejected and cast their
-shadows, the pin pass changes **0 of 100 chunks** when no reading is pinned.
-`check:tap-consistency` unchanged at 98.0% / 128.
-
-Three things the renderer alone cannot get right, each with a test that fails
-without it: one pin makes the page carry furigana, so the line height and how
-many characters fit on a page change with it; the slice cache key and the
-re-render snapshot carry the pins, or a pinned page keeps serving the reading it
-had; and a slice with a pin but nothing extractable still has to be painted.
-
-### A bookmark is painted where it was confirmed, not wherever its characters appear
-
-The matcher used to hand the painter a flat SET of surfaces, and the painter
-painted every occurrence of each. So a word confirmed in one place lit up in
-another: つい, confirmed as the adverb at the head of a sentence, was painted
-again inside について further along the same line; きこんで, confirmed inside
-敷きこんで because the dictionary has no 敷き込む, was painted inside 書きこんで
-as well. That was fixture case 37, named and left unbuilt since
-2026-10-01.
-
-The matcher now emits positions. `confirmRuns` records where each confirmable
-surface sits inside its run, `placeAccepted` keeps the ones the accept loop
-admitted — longest first at a shared start, so 助手席 still beats 助手 — and
-the painter paints those offsets and nothing else.
-
-**Positions are keyed by the run's text, not by a character index into the
-page.** The matcher scans an HTML string and the painter walks the DOM, and
-the two will not reliably count to the same number — one sees `&amp;amp;`, the
-other sees `&amp;`; one sees the chunk the reader prefetched, the other the
-part of it that is laid out. They do agree on what the characters ARE.
-`segmentRun` is a pure function of the run, so identical run text always
-segments identically and a lookup by text is exact wherever it succeeds.
-
-Two consequences had to be handled rather than hoped away:
-
-- **The tap's text window cannot be used to find a placement.** It is fifteen
-  characters back and twenty forward, so the run it contains is clipped at both
-  ends, and until JTN-244 it was fused with that of the next paragraph too. The
-  webview now reports the tapped run and the tap's offset within it
-  (`tappedRun`), and `bookmarksInsideSpan` takes run coordinates.
-- **The matcher's copy of the page has to be cut where the DOM is cut.** The
-  reader appended prefetched HTML to its copy while `replaceOffscreenContent`
-  deleted the DOM from the last laid-out character, so the paragraph at the
-  seam was a truncated prefix in the page and whole in the matcher — and an
-  exact lookup silently drops every highlight in it. `truncateHtmlAtVisibleChars`
-  makes the two the same string. Guessing instead — falling back to a
-  placement whose run merely STARTS with the one on the page — was written and
-  thrown away: a truncated 助手 prefix-matches an unrelated 助手を呼ぶ and
-  paints a span the matcher never placed, which is the bug this whole change
-  exists to remove.
-
-Measured over `test/corpus/bocchan.txt` against the proxy list
-(`yarn proxy:bookmarks` — the reader's own list is on the device):
-**11,074 → 7,078 painted characters, 29.7% → 19.0%**, 5,655 → 3,592 boxes. The
-accepted surface set is unchanged at 1,267; only where they are painted moved.
-Every one of the 328 "added" boxes is the surviving half of a box that lost its
-neighbour, and exactly **three characters** are newly painted, all three
-extensions of a span that was being cut short: 正直 → 正直に twice, and
-一つつい → 一つついて.
-
-`check:tap-consistency` unchanged at 98.0% / 128. `sweep:furigana` and
-`sweep:render` byte-identical.
-
-**One trade, named and accepted.** 年 in 八つという年の差 is no longer painted,
-because the page's segmentation reads 年の差 as the word. The 年 inside
-十数年にわたる still is, because 十数年 is not in the dictionary and 十数 + 年
-is how that run segments. The rule — the characters have to be a word HERE —
-is the one that was already decided; positions are what finally enforce it.
 
 ### A saved word is marked where its spelling means it
 
@@ -5491,85 +5583,36 @@ dictionary as 子供 is, so nothing tells the two apart.
 風邪をひいた for 弾く and とった in 年をとった for 撮る. The phrase says how its words are read, and not which they are. It is about 2% of the new marks in
 Tatoeba and 0.8% in the books. So are でない in でないと for 出る and おき in 2日おきに for 沖.
 
-### Saving a word shows it before it is written
+### A word reads the same on every page
 
-Bookmarking in the reader got slow when highlighting learned to read the
-page: every toggle re-ran the whole matcher, and the matcher is ~130ms per
-4,000 characters on a laptop with a synchronous dictionary. Measured where it
-goes: deinflecting every substring of the page is ~51ms and the four batched
-SQL passes ~47ms, and **none of it depends on what is bookmarked**.
+2027-01-01. The reader asks for the furigana of all words of a page at once, without those it has from the pages before. In three places what it got
+for a word depended on the others in that question, so a word could change from page to page, and with the pages that were read before:
 
-So the pass is split. `analyseHtmlForBookmarks` reads the page — what each
-stretch of characters could be, which entries those words belong to, and
-where the page says a word — and `matchAnalysedBookmarks` is the synchronous
-remainder that asks which of them are saved. The reader holds the analysis
-against the HTML it was taken from, so a toggle repaints without re-reading.
-A test counts the queries: zero after the first pass.
+- **The order of names.** Names are asked for 500 at a time, by kanji and by kana, and the first of equal readings is taken. With より in an earlier
+  part than 寄 the surname より came first, otherwise たかより. The same decided whether 手 or 早 is a surname, and so what stands over the word behind it.
+  Names now have the order of the dictionary, and 依 is やすし and 寄 たかより on every page.
+- **The level of a word.** A word of no JLPT level has the level of its part, 共に in と共に and 嫌 in 嫌に, which settings that show furigana for some
+  levels only go by. That part was looked up in what was asked for with the word. It always stands on the same page, but the reader does not ask again
+  for what it has from an earlier page, and then the word had no level.
+- **A noun before する.** 脱出す is known for 脱出する without its る only if 脱出 was asked for.
 
-That left the part the user was actually looking at. The button could not
-change until the write had landed — a MAX(position), two INSERTs, and on the
-way out two UPDATEs and a SELECT — so the stores now move first and an undo
-puts them back if the write throws. The same for the list popover's tick,
-which is the control that actually un-bookmarks.
+Each word of half of Bocchan, of 300 paragraphs of Chinese novels in translation, of 240 of other books and texts, and of 1,500 sentences of Tatoeba
+was read by itself and with its page, with names or counters or both on, 1,430,087 times. **3,137 answers were different: 794 words had another level,
+25 were a surname or not, 10 had another reading, and one was a noun before する or not.** In 989,778 answers of the new code for such a sample none is.
 
-Two things that forced themselves out of hiding:
+With names and counters on, 13 of 5,219 lines read differently when the same lines were put on other pages, now none. **The readings that one of
+two pages had before, and no page has now:** 寄 より (たかより), 廷 てい (ただす), 施 し and す (えい), 鄒 そう (しゅう), 妖 よう (あや), 溜 ため (たまり), 慕 もと (しのぶ),
+欣 こん (きん), and 祝部 ほう (いわい), the one in brackets being the one that is left. Against the pages in their order that is 9 lines. **Several are
+worse, 廷 in 宋朝廷の and 寄 in 寄らば, and accepted here** (朝廷の is ちょうてい on every page; of 宋朝廷の the page takes 宋朝, and 廷 is left over): nobody was counted with these names, most pages had the reading in brackets already, and the
+first in the dictionary is no better a guess than chance was. Which reading of such a name is the likely one is a question of its own.
 
-- **The store had to learn which lists hold a key.** `remove` used to drop a
-  key outright and a separate COUNT decided whether it should; now
-  `listIdsByKey` is maintained on every add and remove, and a key stops being
-  bookmarked when the last list lets it go. That also closed a quieter bug:
-  the old COUNT spanned default and soft-deleted lists, which `load()`
-  excludes, so an entry in a default list stayed "bookmarked" until the next
-  hydrate silently flipped it off.
-- **Reconciling against the database is only safe when nothing else is in
-  flight.** Tap-remove from one list and tap-add to another, and the first
-  write's reconcile reads the database before the second's insert lands and
-  deletes a membership the user just asked for. A per-key in-flight count
-  skips it; the test watches every store transition and fails if the word
-  blinks off.
+Of two names with the same kanji and kana the second is no longer dropped. Among the 15 such pairs that changes 杜甫 only, now a given name and no
+surname, still とほ.
 
-The ~8,500-id version string the reader rebuilt on every toggle — sorted and
-joined, about 60KB — is now a 32-bit mix summed over the ids with the count in
-front, one walk and no array.
-
-### A word spelled exactly as the page spells it keeps the page
-
-後味が悪い is the set phrase and ごみ is a JMnedict surname nobody has been
-observed to use, and the reader printed ごみ over it. Queue `0cfac0-16`, which
-is `0cfac0-10` met a second time.
-
-The name wins on its type alone — `surname` is worth 18 — and the only thing
-standing against it is the discount a word earns for being spelled exactly the
-way the page spells it. That was 16, which left 後味 at exactly 93 against a
-threshold of 90 — and the threshold is inclusive, so 17, 18 and 19 all still
-print ごみ. **20** is the smallest number that fixes it, and it lands 後味 at 89.
-
-That is a tie-break, not a rule about frequency. What it moves are spellings
-where JMdict has an exact kanji form for a word and JMnedict has a name with no
-observed use. Measured over all **67,299** corpus surfaces, **34 change**, none
-gained or lost a reading, and every one was read:
-
-- **16 only lose a `[name]` tag they should never have carried**, the reading
-  unchanged: 団子 だんご, 沙汰 さた, 鬼瓦 おにがわら, 敷石 しきいし, 旗本
-  はたもと, 沢庵 たくあん, 頭巾 ずきん, 道楽 どうらく, 釣竿 つりざお, 錠前
-  じょうまえ, 談義 だんぎ, 潮水 しおみず, 沙門 しゃもん, 毛頭 もうとう, 木鉢
-  きばち, 小間物 こまもの, 別段 べつだん, 万両 まんりょう, 丸木 まるき.
-- **15 change the printed reading, all of them to the word**: 人声 じんせい →
-  ひとごえ, 出立 でだち → しゅったつ, 田楽 たらが → でんがく, 階下 かいした →
-  かいか, 西日 にしにち → にしび, 本立 もとだつ → ほんたて, 船中 ふななか →
-  せんちゅう, 船端 ふなば → ふなばた, 遠国 とおくに → えんごく, 金満 かねみつ
-  → きんまん, 仰山 おおやま → ぎょうさん, 依怙 えご → えこ.
-- **One regression, named and accepted**: 肋骨 ろっこつ → あばらぼね. ろっこつ
-  is the reading in practice and it was reaching it through JMnedict. The word
-  entry lists あばらぼね first and the build keeps JMdict's order, so taking the
-  word hands back the rarer of its two readings. The cause is the kana order,
-  not this discount.
-- **One artefact**: 間物 まもの → あいだもの, a substring of 小間物 that is not
-  a word either way.
-
-杏子 is unmoved at きょうこ — the frequency work's own case — and
-`check:tap-consistency` is unmoved at 98.0% / 128. `sweep:render` moves 30 of
-100 chunks, which is the 34 readings reaching the page.
+`sweep:furigana` and `sweep:render` change nowhere: both always ask in one order, so they can't see this kind of fault. Taps don't go this way and are
+the same. A page of 900 characters takes as long as before in the median of 20, 139.8 and 129.0 ms, and 195.6 and 200.4 ms in the Chinese
+novels, all 20 together 1 % and 5 % longer. A page opened first asks as many queries for as many words as before. One that is read after others
+sends the word dictionary 2 to 9 % more values, the parts above and the entries found for them, mostly in as many queries: 8 of 35 such pages had 1 to 5 more.
 
 ### A book's text is escaped where it becomes HTML, and nowhere else
 
@@ -7235,6 +7278,36 @@ the ones on そう get worse: そうもない, そうにない and そうだ are
 and ～てみる are second words with entries of their own, and both halves resolve.
 ～まして and ～ましたら work on godan verbs only; Bocchan has them on no other class.
 The prohibitive ～な is a sentence particle everywhere else.
+
+### A special reading is one that cannot be split among the kanji
+
+"Special readings" in the settings of a book went by JMdict's tags `ateji`, `gikun`, `iK` and `ik` on
+any spelling or reading of the entry. So 自転車 was special, as じでんしゃ is listed as irregular, and
+部屋, 一人 and 友達 were not. Now `classifyReaderReadingPattern()` decides, which gave the rows under
+"Advanced furigana" already. It had taken every voiced on-reading for irregular (心配, 先方), and
+受付, 切手, 物語 and 時々 too, so these are split now. The tags are not read any more.
+
+Of the 122 spellings in the official table of special readings (常用漢字表, 付表) 101 cannot be split.
+The other 21 seem to be regular, as 人 has り from 一人 itself, and are listed in the code.
+
+**Measured** with dictionary v33. Of 18,077 words with a level 599 are special, where 469 were: 404 came
+and 274 went. In Bocchan, with every level on, "Special readings" shows 278 words where it showed 208.
+Gone are 大, 婆さん, 面倒, 座敷 and 馬鹿, new are 一人 (26), 部屋 (22), 二人, 大人 and 田舎者. "Mostly
+onyomi" has 185 more and loses none, 人間, 心配 and 立派. "Mostly kunyomi" has 186 more and loses 42,
+"Mixed on/kun" 51 and 3, all of them special now. With every rule on, all 100 pages are the same, and so are the
+5,560 resolved surfaces but for their pattern. The order of the words of a lone kanji asks the same function:
+of 991 kanji with several words 41 have another pattern for one, and none of 988 taps on them changed.
+
+**Kept as it was:** which saved words are painted where a page has them in kana. せいぜい and だんだん would
+have been lost with their 々, and さんぽ and えんぴつ with their voiced sound, so that question is asked with
+`isPlain`. 上手 is found in kana now, and words with a long vowel in katakana are not, 段ボール.
+
+**What a reader of today's books will notice:** 日本 is special, with 日本人, 日本語 and twenty more, as no reading of
+日 is に. So is 天皇 (てんのう).
+
+**Accepted:** a word written with a digit is not judged, １人 and ２０日, as before, though 一人 and 二十日 are
+special. A few old spellings with short okurigana count as special, 疑ぐる and 断わる. 薔薇 is not
+special, as the dictionary lists ばら for its first kanji.
 
 ## Open
 

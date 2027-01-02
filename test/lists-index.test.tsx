@@ -13,11 +13,16 @@ const h = vi.hoisted(() => ({
   push: (_path: string) => {},
   syncWithChoice: async (_choice: string) => {},
   choose: null as ((choice: string) => void) | null,
+  syncStatus: "idle",
+  /** Of the file that is picked, in bytes. */
+  size: undefined as number | undefined,
 }));
 
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { AppState } = await vi.importActual<any>("./__mocks__/react-native");
   const Box = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    AppState,
     View: Box,
     ScrollView: ({
       children,
@@ -44,6 +49,7 @@ vi.mock("react-native", () => {
         return { cancel() {} };
       },
     },
+    useWindowDimensions: () => ({ width: 400, height: 800 }),
   };
 });
 vi.mock("react-native-reanimated", () => ({
@@ -57,7 +63,7 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
 }));
 vi.mock("expo-document-picker", () => ({
-  getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "file" }] }),
+  getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "file", size: h.size }] }),
 }));
 vi.mock("@/lib/icons", () => ({
   Pencil: () => null,
@@ -112,7 +118,7 @@ vi.mock("@/db/sync-provider", () => ({
     triggerSync() {},
     markDirty() {},
     isDirty: true,
-    syncStatus: "idle",
+    syncStatus: h.syncStatus,
     syncWithChoice: (choice: string) => h.syncWithChoice(choice),
     withoutSync: (task: () => Promise<unknown>) => task(),
   }),
@@ -141,6 +147,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  h.syncStatus = "idle";
   vi.restoreAllMocks();
 });
 
@@ -180,7 +187,8 @@ describe("an import", () => {
   beforeEach(() => {
     push = vi.fn();
     h.push = push;
-    vi.stubGlobal("fetch", async () => ({ text: async () => JSON.stringify(file) }));
+    h.size = 1000;
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(file)));
   });
   afterEach(() => void vi.unstubAllGlobals());
 
@@ -202,6 +210,70 @@ describe("an import", () => {
     await settle();
     expect(push).toHaveBeenCalledOnce();
     expect(alerts).not.toHaveBeenCalled();
+  });
+
+  it("reads a list with an unusual line end in its name", async () => {
+    const pasted = { ...file, list: { ...file.list, name: "New\u2028\x85list" } };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(pasted)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("reads a file that an editor has saved in UTF-16", async () => {
+    const bytes = new Uint8Array(Buffer.from(`\ufeff${JSON.stringify(file)}`, "utf16le"));
+    vi.stubGlobal("fetch", async () => new Response(bytes));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(push).toHaveBeenCalledOnce();
+  });
+
+  it("does not read a file that is too large for a list, as a backup can be", async () => {
+    h.size = 200_000_000;
+    const read = vi.fn();
+    vi.stubGlobal("fetch", read);
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(alerts).toHaveBeenCalledWith(expect.stringMatching(/too large.*backup.*Settings/));
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("says in plain words that a file is no list", async () => {
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array([0x89, 0x50, 0xff, 0])));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(alerts).toHaveBeenCalledWith(expect.stringContaining("This is not a list from Jiten"));
+  });
+
+  it.each([
+    ["has no cards", []],
+    ["has no card that can be read", [{ entryId: 1, due: null }]],
+  ])("keeps the place in a list studied in order that %s", async (_what, srsCards) => {
+    const inOrder = {
+      ...file,
+      list: { ...file.list, flashcardMode: "add_order" },
+      studyHistory: { studyPosition: 1, srsCards },
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(inOrder)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(
+      await h.userDb.getAllAsync("SELECT study_position AS place FROM lists WHERE name = 'New'"),
+    ).toEqual([{ place: 1 }]);
+  });
+
+  it("keeps the place of a list that is studied in simple SRS by now, and has no card yet", async () => {
+    const simple = {
+      ...file,
+      list: { ...file.list, flashcardMode: "simple_srs" },
+      simpleSrsData: { studyPosition: 1, cards: [] },
+    };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(simple)));
+    fireEvent.click(screen.getByText("Import"));
+    await settle();
+    expect(
+      await h.userDb.getAllAsync("SELECT study_position AS place FROM lists WHERE name = 'New'"),
+    ).toEqual([{ place: 1 }]);
   });
 
   it("is not called failed if the account changed once it was stored", async () => {
@@ -260,4 +332,31 @@ it("says only once that the storage is full", async () => {
   await act(async () => h.choose!("merge"));
   await settle();
   expect(alerts).toHaveBeenCalledOnce();
+});
+
+it("counts the due cards again when someone without an account pulls the page down", async () => {
+  h.syncStatus = "disabled";
+  await h.userDb.runAsync("UPDATE lists SET flashcard_mode = 'srs'");
+  await h.userDb.runAsync(
+    `INSERT INTO srs_cards (id, entry_id, list_id, due, stability, difficulty, elapsed_days,
+       scheduled_days, reps, lapses, state, created_at, updated_at)
+     VALUES ('c', 1, 'l', ?, 1, 1, 1, 1, 1, 0, 2, '', '')`,
+    [AT],
+  );
+  cleanup();
+  render(<ListsIndexScreen />);
+  await settle();
+  expect(screen.queryByText("1 due")).not.toBeNull();
+  await h.userDb.runAsync("DELETE FROM srs_cards");
+  fireEvent.click(screen.getByText("refresh"));
+  await settle();
+  expect(screen.queryByText("1 due")).toBeNull();
+});
+
+it("says that the lists are not open if one is to be imported meanwhile", async () => {
+  cleanup();
+  h.userDb = null as unknown as WrappedUserDb;
+  render(<ListsIndexScreen />);
+  fireEvent.click(screen.getByText("Import"));
+  expect(alerts).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/lists are not open/));
 });

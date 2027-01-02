@@ -8,7 +8,7 @@ import {
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 
 import { clerkInstance } from "@/lib/clerk-instance";
-import { accountDeletion, type AccountDeletion } from "@/lib/delete-account";
+import { accountDeletion, isSessionGone, type AccountDeletion } from "@/lib/delete-account";
 import { env } from "@/lib/env";
 import { isTokenOf } from "@/lib/token-claims";
 import { forgetTursoToken } from "@/lib/turso-token";
@@ -71,6 +71,8 @@ function useClerkAuthAdapter(): AuthState {
       if (userId) await forgetTursoToken(userId);
       await storeFlags([]);
       await signOut().catch(async (err) => {
+        // Nothing is left to end but what the app shows, or nobody could leave it.
+        if (isSessionGone(err)) return clerk.setActive({ session: null });
         // Clerk can also fail once the account has left.
         if (userId && clerk.user?.id === userId) await storeFlags(useFlagsStore.getState().account);
         throw err;
@@ -140,6 +142,20 @@ export function useIsAccountConfirmed(): boolean {
   const readId = () => clerk.client?.id;
   const id = useSyncExternalStore(subscribe, readId, readId);
   return !!isLoaded && !!id && id !== "client_init";
+}
+
+/**
+ * Whether Clerk's server says that nobody is signed in. Without a connection Clerk says so too, in
+ * the end. An answer without a client has no id either, but every answer dates the client. The one
+ * that Clerk makes up in a browser is dated too, and has an id.
+ */
+export function useIsSignedOut(): boolean {
+  if (LOCAL_MODE) return false;
+  const { isLoaded, isSignedIn } = useClerkAuth();
+  const isConfirmed = useIsAccountConfirmed();
+  const { client } = useClerk();
+  const hasAnswer = !client?.id && !!client?.updatedAt;
+  return !!isLoaded && !isSignedIn && (isConfirmed || hasAnswer);
 }
 
 /** Undefined when Clerk is absent or user is not signed in. */

@@ -6,6 +6,8 @@ import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
 /** SQLite replays these into whatever database has the name, whoever wrote them. */
 const JOURNAL_SUFFIXES = ["-wal", "-shm", "-journal"];
 const DOWNLOAD_SUFFIX = ".download";
+/** Whole and checked, and about to take the place of the installed file. */
+const READY_SUFFIX = ".ready";
 
 const HEADER_BYTES = 100;
 const MAGIC = "SQLite format 3\0";
@@ -21,12 +23,42 @@ export function requireWholeDatabase(header: Uint8Array, size: number): void {
   throw new NotWholeError();
 }
 
+/** What SQLite says of a damaged file. Not "malformed" alone, as JSON and FTS say so too. */
+export const isDamage = (err: unknown) =>
+  /malformed database schema|disk image is malformed|not a database/i.test(String(err));
+
+/** Reads every page, as a file of the right size can be damaged anywhere. */
+async function requireSound(filename: string): Promise<void> {
+  const SQLite = await import("expo-sqlite");
+  const db = await SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+  try {
+    const row = await db.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check(1)");
+    if (row?.quick_check === "ok") return;
+    console.warn(`[DB] ${filename} is damaged:`, row?.quick_check);
+  } catch (err) {
+    // The last two come of damage too: to the first page, or to the tables of a search index.
+    const isOther = !/unsupported file format|vtable constructor failed/i.test(String(err));
+    if (!isDamage(err) && isOther) throw err;
+    console.warn(`[DB] ${filename} is damaged:`, err);
+  } finally {
+    await db.closeAsync();
+  }
+  throw new DamagedDownloadError();
+}
+
 export class NotWholeError extends Error {
-  constructor() {
-    super(
-      "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
-    );
+  constructor(
+    message = "The download did not arrive whole. Check the connection, which may ask you to sign in first, then try again.",
+  ) {
+    super(message);
     this.name = "NotWholeError";
+  }
+}
+
+/** Of the right size, and damaged inside. */
+export class DamagedDownloadError extends NotWholeError {
+  constructor(message = "The download arrived damaged. Please try again, now or later.") {
+    super(message);
   }
 }
 
@@ -63,28 +95,91 @@ export class NoRoomError extends Error {
  * which goes on reading the file that a download has since replaced.
  */
 export async function openDbFile(filename: string) {
+  await finishInstall(filename).catch(async (err) => {
+    // The one that is installed is whole as well.
+    const { getInfoAsync } = await import("expo-file-system/legacy");
+    if (!(await getInfoAsync(await pathOf(filename))).exists) throw err;
+    console.warn(`[DB] Could not put the new ${filename} in its place:`, err);
+  });
   const SQLite = await import("expo-sqlite");
   return SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+}
+
+const pathOf = async (filename: string) => {
+  const { documentDirectory } = await import("expo-file-system/legacy");
+  return `${documentDirectory}SQLite/${filename}`;
+};
+
+/** Whether it is installed, or whole and still to be put in its place. */
+export async function isOnDisk(filename: string): Promise<boolean> {
+  const { getInfoAsync } = await import("expo-file-system/legacy");
+  const path = await pathOf(filename);
+  const files = await Promise.all([path, `${path}${READY_SUFFIX}`].map((uri) => getInfoAsync(uri)));
+  return files.some((file) => file.exists && file.size > 0);
+}
+
+/** By path. Nothing of it is lost if the app is killed: the next one goes on. */
+const finishing = new Map<string, Promise<void>>();
+
+/**
+ * Puts a file that is ready in the place of the installed one. iOS deletes that first and moves
+ * then, so one that was cut off in between is found here by whoever asks for the file.
+ */
+export async function finishInstall(filename: string): Promise<void> {
+  const fileSystem = await import("expo-file-system/legacy");
+  const installedPath = await pathOf(filename);
+  const readyPath = `${installedPath}${READY_SUFFIX}`;
+  const finish = async () => {
+    if (!(await fileSystem.getInfoAsync(readyPath)).exists) return;
+    // Before the move: killed between the two, the old database can lose its last
+    // writes, where the new one would be corrupted by the old one's journal.
+    for (const suffix of JOURNAL_SUFFIXES)
+      await fileSystem.deleteAsync(`${installedPath}${suffix}`, { idempotent: true });
+    await fileSystem.moveAsync({ from: readyPath, to: installedPath });
+  };
+  const underWay = finishing.get(installedPath);
+  if (underWay) return underWay;
+  const work = finish().finally(() => finishing.delete(installedPath));
+  finishing.set(installedPath, work);
+  return work;
 }
 
 /** Also while it is open, which expo-sqlite refuses. Its space is free once it is closed. */
 export async function deleteDbFile(filename: string): Promise<void> {
   const fileSystem = await import("expo-file-system/legacy");
-  for (const suffix of ["", ...JOURNAL_SUFFIXES, DOWNLOAD_SUFFIX]) {
-    const path = `${fileSystem.documentDirectory}SQLite/${filename}${suffix}`;
-    await fileSystem.deleteAsync(path, { idempotent: true });
-  }
+  for (const name of [filename, `${filename}${DOWNLOAD_SUFFIX}`, `${filename}${READY_SUFFIX}`])
+    for (const suffix of ["", ...JOURNAL_SUFFIXES]) {
+      const path = `${fileSystem.documentDirectory}SQLite/${name}${suffix}`;
+      await fileSystem.deleteAsync(path, { idempotent: true });
+    }
 }
 
-export async function installDbFile(options: {
+interface InstallOptions {
   /** Names the tier in the error a failed download throws. */
   label: string;
   url: string;
   sizeBytes?: number;
   filename: string;
   onProgress?: (progress: number) => void;
-}): Promise<void> {
-  const { label, url, sizeBytes = 0, filename, onProgress } = options;
+  /** Of what has arrived, by its name. If it throws, the installed file stays. */
+  check?: (filename: string) => Promise<void>;
+}
+
+/** By path, as the page that asked can have gone, and its place been taken by another. */
+const installing = new Map<string, Promise<void>>();
+
+/** One at a time for a file: whoever asks for it meanwhile waits for the one under way. */
+export async function installDbFile(options: InstallOptions): Promise<void> {
+  const path = await pathOf(options.filename);
+  const underWay = installing.get(path);
+  if (underWay) return underWay;
+  const work = install(options).finally(() => installing.delete(path));
+  installing.set(path, work);
+  return work;
+}
+
+async function install(options: InstallOptions): Promise<void> {
+  const { label, url, sizeBytes = 0, filename, onProgress, check } = options;
   const fileSystem = await import("expo-file-system/legacy");
 
   const dbDir = `${fileSystem.documentDirectory}SQLite/`;
@@ -93,8 +188,13 @@ export async function installDbFile(options: {
   const downloadPath = `${installedPath}${DOWNLOAD_SUFFIX}`;
   const remove = (path: string) => fileSystem.deleteAsync(path, { idempotent: true });
 
+  // With the journals of a check that was cut off, which would go into the next file.
+  const removeDownload = async () => {
+    for (const suffix of ["", ...JOURNAL_SUFFIXES]) await remove(`${downloadPath}${suffix}`);
+  };
+
   // An app killed mid-download leaves its file behind, and the space is needed.
-  await remove(downloadPath);
+  await removeDownload();
   if ((await fileSystem.getFreeDiskStorageAsync()) < sizeBytes) {
     throw new NoRoomError(label, sizeBytes);
   }
@@ -140,12 +240,12 @@ export async function installDbFile(options: {
       Uint8Array.from(atob(header), (char) => char.charCodeAt(0)),
       size,
     );
-    // Before the move: killed between the two, the old database can lose its last
-    // writes, where the new one would be corrupted by the old one's journal.
-    for (const suffix of JOURNAL_SUFFIXES) await remove(`${installedPath}${suffix}`);
-    await fileSystem.moveAsync({ from: downloadPath, to: installedPath });
+    await requireSound(`${filename}${DOWNLOAD_SUFFIX}`);
+    await check?.(`${filename}${DOWNLOAD_SUFFIX}`);
+    await fileSystem.moveAsync({ from: downloadPath, to: `${installedPath}${READY_SUFFIX}` });
+    await finishInstall(filename);
   } catch (err) {
-    await remove(downloadPath).catch((cleanupErr) =>
+    await removeDownload().catch((cleanupErr) =>
       console.warn(`[DB] Could not remove ${filename}${DOWNLOAD_SUFFIX}:`, cleanupErr),
     );
     throw err;

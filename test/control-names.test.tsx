@@ -10,6 +10,7 @@ import {
   openPage,
   pressKey,
   settle,
+  visited,
   tapPercentage,
   type UserDb,
 } from "./real-pages";
@@ -21,6 +22,7 @@ vi.mock("@/lib/voice-recognition", () => ({
     heardAloud = onResult;
     return { isListening: true };
   },
+  isVoiceRecognitionAvailable: () => true,
   requestVoicePermissions: async () => true,
 }));
 const batch = vi.hoisted(() => {
@@ -82,6 +84,7 @@ import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { FlashcardSettingsModal } from "@/components/FlashcardSettingsModal";
 import { KanjiDetail } from "@/components/KanjiDetail";
+import { NameDetail } from "@/components/NameDetail";
 import { StudyProgressBar } from "@/components/ProgressBar";
 import { WordDetail } from "@/components/WordDetail";
 import { useBookmarkStore } from "@/stores/bookmarks";
@@ -150,6 +153,7 @@ describe("every control has a name", () => {
   it.each<[string, React.ReactElement, Record<string, string>, ...string[]]>([
     ["the header of the dictionary", <Header key="" />, {}],
     ["a word", <WordDetail key="" entryId={1} />, {}],
+    ["a name", <NameDetail key="" nameId={1} />, {}],
     ["a kanji", <KanjiDetail key="" literal="猫" />, {}, "Components", "Edit keyword: none"],
     ["the lists", <ListsScreen key="" />, {}, "New List"],
     ["a list", <ListScreen key="" />, { id: "l" }, "List menu"],
@@ -204,6 +208,21 @@ describe("every control has a name", () => {
     expect(nameless()).toEqual([]);
   });
 
+  it("on a name, which the search opens, and which leads to its kanji and to others", async () => {
+    useSearchStore.setState({ searchMode: "names", query: "たなか" });
+    await openPage(<DictionaryScreen />);
+    await settle(400);
+    visited();
+    fireEvent.click(screen.getAllByText("田中")[0]);
+    expect(visited()).toEqual(["/dictionary/name/1"]);
+    closePage();
+    await openPage(<NameDetail nameId={1} />);
+    for (const name of ["田", /^でんちゅう/, "田仲"])
+      fireEvent.click(screen.getByRole("link", { name }));
+    const kanji = `/dictionary/kanji/${encodeURIComponent("田")}`;
+    expect(visited()).toEqual([kanji, "/dictionary/name/2", "/dictionary/name/3"]);
+  });
+
   it("on a word that was looked up in a book", async () => {
     const entry = (id: number) => ({
       id,
@@ -220,6 +239,22 @@ describe("every control has a name", () => {
     expect(document.querySelector("[aria-live]")!.textContent).toBe("猫, ねこ");
     const [previous, next] = ["Previous entry", "Next entry"].map(button);
     expect([previous.disabled, next.disabled]).toEqual([true, false]);
+  });
+
+  it("on a name that was looked up in a book, which leads to its page", async () => {
+    const name = {
+      kanji: "田中",
+      kana: "たなか",
+      nameType: "surname,place",
+      translation: "Tanaka",
+    };
+    const nameMatches = [1, 2].map((id) => ({ ...name, id }));
+    const found = { entries: [], nameMatches, matchedText: "田中", deinflectReasons: [] };
+    await openPage(<DictionaryPopup visible onClose={() => {}} results={[found]} />);
+    expect(nameless()).toEqual([]);
+    visited();
+    fireEvent.click(screen.getAllByRole("link", { name: /Tanaka/ })[1]);
+    expect(visited()).toEqual(["/reader/name/2"]);
   });
 });
 
@@ -303,7 +338,7 @@ it.each(["Enter", "Escape"])("%s closes the slider and goes back to the book", a
 
 it("the progress of a list is told", async () => {
   await openPage(<StudyProgressBar learned={12} learning={30} total={100} />);
-  expect(screen.getByRole("img", { name: "12 learned, 30 in learning, of 100" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "12 learned, 30 learning, 58 new" })).toBeTruthy();
 });
 
 it("a lookup without a result is told", async () => {

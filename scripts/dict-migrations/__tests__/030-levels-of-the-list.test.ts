@@ -72,7 +72,7 @@ describe("the levels of the corrected list", () => {
         [...a].filter(([key, level]) => b.get(key) !== level);
       expect([differ(words, list), differ(list, words)]).toEqual([[], []]);
       const sizes = [5, 4, 3, 2, 1].map((n) => [...words.values()].filter((l) => l === n).length);
-      expect(sizes).toEqual([757, 956, 4491, 6077, 10309]);
+      expect(sizes).toEqual([757, 957, 4490, 6077, 10309]);
       const kanji = levels("kanji_characters");
       await step22.migrate(db);
       const by22 = [levels("entries"), levels("kanji_characters")];

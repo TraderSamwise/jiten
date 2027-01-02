@@ -142,6 +142,8 @@ export function BookmarkPopover({
     setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)));
     setNewListName("");
     setShowNewList(false);
+    // It was made for this word.
+    await toggleList(list.id);
   }
 
   const place = placeMenu({
@@ -170,7 +172,7 @@ export function BookmarkPopover({
             {showNewList ? (
               <View className="flex-row items-center gap-2 px-3 py-2 border-b border-border">
                 <TextInput
-                  className="flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground placeholder:text-muted-foreground"
+                  className="min-w-0 flex-1 h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground placeholder:text-muted-foreground"
                   placeholder="List name..."
                   accessibilityLabel="List name"
                   value={newListName}

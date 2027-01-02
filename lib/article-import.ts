@@ -63,7 +63,7 @@ export async function importArticle(
 
   const known = await startsEdit(findCopy(userDb, article));
   if (known) {
-    // As new again, or the next clean-up of recent articles could drop it. Not
+    // As new again, or the limit on recent articles could drop it. Not
     // as an edit: another device may have saved it since, and that must win.
     if (!known.saved) {
       await db.update(books).set({ createdAt: now }).where(eq(books.id, known.id));

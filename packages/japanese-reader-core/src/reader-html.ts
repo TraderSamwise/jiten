@@ -7,7 +7,7 @@ export interface ReaderOptions {
   /** Sent back by the page with every report about the content given here. */
   sliceId?: number;
   sliceCharOffset?: number;
-  /** Left out for a whole book: the page counts its text and reports the length. */
+  /** Where the content given here ends in the book. */
   loadedEndChar?: number;
   totalChars?: number;
   hasFurigana?: boolean;

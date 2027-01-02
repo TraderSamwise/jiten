@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { createMigratedDb, createTestDb, withStatements } from "@/test/test-db";
 import { DatabaseElsewhereError } from "@/db/web-lock";
 import {
-  attemptBackup,
   importBackup,
   BACKUP_TABLES,
   TABLE_COLUMNS,
   IMPORT_ORDER,
   PRIMARY_KEYS,
 } from "./data-backup";
+import { attemptBackup } from "@/test/backup";
 
 describe("data backup", () => {
   it("saves reviews whose card is not here, and restores them once it is", async () => {
@@ -168,7 +168,8 @@ describe("data backup", () => {
       expect(result.failed).toEqual([{ table: "lists", error: "Error: lists import failed" }]);
       expect(result.succeeded).toContain("confusion_pairs");
       expect(result.totalRows).toBe(1);
-      expect(progress.at(0)).toEqual({ percent: 0, label: "Importing lists..." });
+      expect(progress.at(0)).toEqual({ percent: 0, label: "Reading the file..." });
+      expect(progress.at(1)).toEqual({ percent: 0, label: "Importing lists..." });
       expect(progress.at(-1)).toEqual({ percent: 100, label: "Done" });
 
       const importedPair = await targetDb.getFirstAsync<{ id: string }>(
@@ -257,6 +258,7 @@ describe("backup across a schema change", () => {
       db.prepare(`SELECT day_shift FROM ${table}`).pluck().all(),
     );
   const dropClocks = (db: Database.Database) => {
+    db.exec("DROP INDEX idx_practice_events_clock");
     for (const table of ["practice_events", "confusion_events"])
       db.exec(`ALTER TABLE ${table} DROP COLUMN day_shift`);
     return db;
@@ -313,7 +315,8 @@ describe("backup across a schema change", () => {
     } as never);
     expect(failed).not.toContain("books");
     expect(tables.books).toEqual([{ id: "b", title: "Botchan", raw_content: "親譲り" }]);
-    expect(queries.filter((sql) => /raw_content/.test(sql))).toEqual([]);
+    const ofTexts = queries.filter((sql) => /raw_content/.test(sql));
+    expect(ofTexts).toEqual([expect.stringContaining("WHERE id = ?")]);
   });
 });
 

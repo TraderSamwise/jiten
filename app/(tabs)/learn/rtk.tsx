@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAtomValue } from "jotai";
 
 import { Card } from "@/components/ui/card";
+import { countOf } from "@/lib/describe-count";
 import { Pressable } from "@/components/ui/pressable";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -27,10 +28,12 @@ import {
   formatFrameRange,
   isContiguousSpan,
   nodeFrameRange,
+  nodeName,
   RTK_PATH_FRAME_COUNT,
   type PathSummary,
   type UnitRow,
 } from "@/lib/rtk-course";
+import { useSidePadding } from "@/lib/use-container-width";
 
 type Mode = "learn" | "review";
 
@@ -83,7 +86,7 @@ function NodeTile({
         <ActivityIndicator size="small" color={done ? "#71717a" : undefined} />
       ) : (
         <Text className={`mt-0.5 text-[10px] ${done ? "text-primary-foreground/80" : ink}`}>
-          {done ? "done" : started ? `crown ${crown}` : "new"}
+          {done ? "done" : started ? `${crown} of ${CROWN_MAX}` : "new"}
         </Text>
       )}
     </Pressable>
@@ -171,7 +174,7 @@ function ReviewPane({
           <Text className="mt-1 text-sm text-muted-foreground">
             {unavailable
               ? "The course is not here yet. Learn says how far it is."
-              : "A node becomes flashcards when you crown it. Earn a crown in Learn and its five frames arrive here."}
+              : "Finish a first round of five kanji in Learn. They are flashcards from then on, and come up here."}
           </Text>
           {unavailable ? null : (
             <Pressable
@@ -194,16 +197,23 @@ function ReviewPane({
     <View className="mt-4">
       <Card className="p-4">
         <Text className="text-base font-semibold text-foreground">
-          {counts.due > 0 ? `${counts.due} due` : `Nothing due ${isMoreToday ? "now" : "today"}`}
+          {counts.due > 0
+            ? `${counts.due} due`
+            : counts.unseen > 0
+              ? `${counts.unseen} new`
+              : `Nothing due ${isMoreToday ? "now" : "today"}`}
         </Text>
         <Text className="mt-1 text-sm text-muted-foreground">
           {counts.unseen > 0
-            ? `${counts.unseen} crowned frame${counts.unseen === 1 ? "" : "s"} waiting to be scheduled`
+            ? counts.due > 0
+              ? `${counts.unseen} new`
+              : "Not studied as flashcards yet."
             : nextCardLine(counts.nextDueAt, counts.dueThrough, dayResetHour)}
         </Text>
         <Text className="mt-2 text-xs text-muted-foreground">
-          {Math.min(counts.scheduled, RTK_PATH_FRAME_COUNT)} of {RTK_PATH_FRAME_COUNT} frames carded
-          · asked as Heisig asks, the keyword then the character
+          {Math.min(counts.scheduled, RTK_PATH_FRAME_COUNT).toLocaleString("en-US")} of{" "}
+          {RTK_PATH_FRAME_COUNT.toLocaleString("en-US")} kanji are flashcards · you see the keyword
+          and recall the kanji
         </Text>
       </Card>
 
@@ -258,7 +268,11 @@ function LearnHeader({
   return (
     <View>
       <Text className="text-sm text-muted-foreground">
-        {summary.earned} of {summary.possible} crowns · {units.length} lessons
+        {summary.earned} of {summary.possible} rounds done · {units.length} lessons
+      </Text>
+      <Text className="mt-1 text-xs text-muted-foreground">
+        Every group of kanji has three rounds. After the first its kanji are flashcards too, under
+        Review.
       </Text>
 
       {next ? (
@@ -270,14 +284,18 @@ function LearnHeader({
             {opening ? "Opening…" : "Continue"}
           </Text>
           <Text className="text-xs text-primary-foreground/80">
-            Lesson {next.unit} · node {next.node + 1}
+            Lesson {next.unit} ·{" "}
+            {nodeName(
+              units.find(({ unit }) => unit === next.unit),
+              next.node,
+            )}
           </Text>
         </Pressable>
       ) : (
         <Card className="mt-4 p-4">
-          <Text className="text-base font-semibold text-foreground">Every frame is crowned</Text>
+          <Text className="text-base font-semibold text-foreground">The course is done</Text>
           <Text className="mt-1 text-sm text-muted-foreground">
-            All 2,200 frames of volume 1, drilled to production.
+            You have finished all three rounds of all 2,200 kanji. Review keeps asking them.
           </Text>
         </Card>
       )}
@@ -312,7 +330,7 @@ function LessonCard({
       <View className="flex-row items-center justify-between">
         <View className="flex-row items-baseline gap-2">
           <Text className="text-sm font-semibold text-foreground">Lesson {row.unit}</Text>
-          {span ? <Text className="text-xs text-muted-foreground">frames {span}</Text> : null}
+          {span ? <Text className="text-xs text-muted-foreground">kanji {span}</Text> : null}
         </View>
         <Text className="text-xs text-muted-foreground">
           {row.earned}/{row.possible}
@@ -325,12 +343,12 @@ function LessonCard({
             const range = nodeFrameRange(row, node);
             // A dictionary whose frames are not one run gets a usable label
             // rather than a wrong one.
-            const label = formatFrameRange(range) ?? `node ${node + 1}`;
+            const label = formatFrameRange(range) ?? `group ${node + 1}`;
             const state =
               crown >= CROWN_MAX
                 ? "done"
                 : crown > 0
-                  ? `crown ${crown} of ${CROWN_MAX}`
+                  ? `${crown} of ${CROWN_MAX} rounds done`
                   : "not started";
             return (
               <NodeTile
@@ -340,8 +358,8 @@ function LessonCard({
                 opening={opening === `${row.unit}:${node}`}
                 accessibilityLabel={
                   range
-                    ? `Frames ${range.from} to ${range.to}, ${state}`
-                    : `Node ${node + 1}, ${state}`
+                    ? `Kanji ${range.from === range.to ? range.from : `${range.from} to ${range.to}`}, ${state}`
+                    : `Group ${node + 1}, ${state}`
                 }
                 onPress={() => openNode(row.unit, node)}
               />
@@ -352,7 +370,7 @@ function LessonCard({
             <Pressable
               onPress={onToggle}
               hitSlop={4}
-              accessibilityLabel={`Show fewer nodes of lesson ${row.unit}`}
+              accessibilityLabel={`Show fewer groups of lesson ${row.unit}`}
               className="min-h-[56px] min-w-[76px] items-center justify-center rounded-xl border border-dashed border-muted-foreground px-3 py-2 active:opacity-80"
             >
               <Text className="text-xs font-semibold text-foreground">Show</Text>
@@ -364,7 +382,7 @@ function LessonCard({
             <Pressable
               onPress={onToggle}
               hitSlop={4}
-              accessibilityLabel={`Show the remaining ${hidden} nodes of lesson ${row.unit}`}
+              accessibilityLabel={`Show the remaining ${countOf(hidden, "group")} of lesson ${row.unit}`}
               className="min-h-[56px] min-w-[76px] items-center justify-center rounded-xl border border-dashed border-muted-foreground px-3 py-2 active:opacity-80"
             >
               <Text className="text-xs font-semibold text-foreground">+{hidden}</Text>
@@ -378,6 +396,7 @@ function LessonCard({
 }
 
 export default function RtkScreen() {
+  const side = useSidePadding("list");
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("learn");
   // Mounting the node screen is not instant, and a tile that does nothing
@@ -437,7 +456,7 @@ export default function RtkScreen() {
       data={units}
       extraData={expanded}
       keyExtractor={(row) => String(row.unit)}
-      contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+      contentContainerStyle={{ paddingTop: 16, paddingHorizontal: side, paddingBottom: 32 }}
       ListHeaderComponent={
         <View>
           <SegmentedControl

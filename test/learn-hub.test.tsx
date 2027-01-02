@@ -57,6 +57,7 @@ vi.mock("react-native", () => ({
   ),
   ScrollView: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 
 vi.mock("@/components/ui/card", () => ({
@@ -102,11 +103,12 @@ describe("the Learn hub", () => {
 
   it("states the course's progress", () => {
     render(<LearnHome />);
-    expect(screen.getByText(/4 of 9 crowns/)).toBeTruthy();
+    expect(screen.getByText(/4 of 9 rounds done/)).toBeTruthy();
   });
 
   it("continues into the next node, skipping the path", () => {
     render(<LearnHome />);
+    expect(screen.getByText("Lesson 1 · kanji 6–10")).toBeTruthy();
     fireEvent.click(screen.getByText("Continue"));
     expect(h.push).toHaveBeenCalledWith("/learn/node?unit=1&node=1");
   });
@@ -151,6 +153,6 @@ describe("the Learn hub", () => {
     h.path = { summary: summary({ next: null, earned: 9 }), unavailable: false };
     render(<LearnHome />);
     expect(screen.queryByText("Continue")).toBeNull();
-    expect(screen.getByText(/9 of 9 crowns/)).toBeTruthy();
+    expect(screen.getByText(/9 of 9 rounds done/)).toBeTruthy();
   });
 });

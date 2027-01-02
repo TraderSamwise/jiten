@@ -10,7 +10,7 @@
     <nav><a href="/">Jiten</a> <a href="/support">Support</a></nav>
     <main>
       <h1>Privacy policy</h1>
-      <p class="quiet">Last updated: 1 January 2027</p>
+      <p class="quiet">Last updated: 2 January 2027</p>
       <p>
         Jiten is a Japanese dictionary, reader and flashcard app. This policy is for the app and for
         jiten.tokyo.
@@ -31,6 +31,10 @@
         as iCloud, can include this data.
       </p>
       <p>
+        If your data on a phone cannot be opened and you reset it, the phone keeps one copy of the
+        old data. It goes when you delete all of your data or your account.
+      </p>
+      <p>
         On the website the address of a page shows what is open, such as a word, a list or the words
         of a search. Our server gets this address only when it is loaded, for example if you reload
         the page or open it from a bookmark.
@@ -49,14 +53,23 @@
           your lists with their study settings, your place in the built-in lists and their study
           settings, and your flashcards with their progress;
         </li>
-        <li>a summary of each practice session, and the words you mix up;</li>
+        <li>
+          a summary of each practice session, from which your other devices show your streak and
+          calendar: the list and the kind of practice, when it began, how long it took, and for each
+          day your first and last answer, how many there were, how many of them were right or given
+          after help, the time they took, and the time zone; and the words you mix up;
+        </li>
         <li>your course progress and kanji notes;</li>
         <li>
           the books and articles you saved to your library, with their text, title, author and web
-          addresses, and your place in them;
+          addresses, your place in them and the size of their letters;
         </li>
         <li>the readings you corrected, also in books that you did not save.</li>
       </ul>
+      <p>
+        It also counts, under a random name for each device or browser, how often that one has sent
+        something, so that your devices notice if the cloud has lost data and can send it again.
+      </p>
       <p>
         It has no copy of your single reviews and answers, game scores, words marked for review, or
         what you choose in Settings. An account from April 2026 or before can still have older
@@ -70,8 +83,7 @@
       </p>
       <p>
         In its first three days an account has a lower limit for AI. So when you use AI, our server
-        asks Clerk when the account was made. The cloud copy of an account can hold up to 500 MB.
-        Our server keeps a note of this limit, which is deleted with your account.
+        asks Clerk when the account was made. The cloud copy of an account can hold up to 200 MB.
       </p>
 
       <h2>AI features</h2>
@@ -108,8 +120,9 @@
         </dd>
         <dt>Turso</dt>
         <dd>
-          The cloud database: the copy of your study data, the counts of requests and the note of
-          the size limit.
+          The cloud database: the copy of your study data, and the counts of requests. When the app
+          asks for access to your cloud copy, our server also asks Turso how large it is, and how
+          much of it was read this month.
         </dd>
         <dt>Vercel</dt>
         <dd>
@@ -210,9 +223,19 @@
         <li>
           Lists, flashcards, books, notes, course progress and the words you mix up are only marked
           as deleted, on the device and in the cloud, so that a backup can bring them back. The same
-          is true when you delete a single list or book, or take a book out of your library. All of
-          it is removed when you delete your account. Removing the app removes your study data from
-          the device.
+          is true when you delete a single list or book. All of it is removed when you delete your
+          account. Removing the app removes your study data from the device.
+        </li>
+        <li>
+          The text of a deleted book or article can go earlier. With an account it goes with a sync,
+          30 days or more after the deletion, of a device that still has it: there and in the cloud.
+          If none of your devices has it any more, the cloud keeps it until you delete your account.
+          A device that has not heard of the deletion can still bring the book back. On a device
+          that never had an account the text goes at once.
+        </li>
+        <li>
+          A book that you only take out of your library is not deleted. It stays among the recent
+          ones until newer ones take its place, and the cloud keeps its text.
         </li>
       </ul>
       <p>
@@ -223,9 +246,10 @@
         devices, until you remove the app or clear the data of the website there.
       </p>
       <p>
-        After that, the counts of requests go within days. Our services delete their logs, error
-        reports and backups after some time. If you cannot sign in any more, write to us from the
-        email address of the account.
+        Once the account is gone, our server also deletes the cloud database itself. The counts of
+        requests go within days. Our services delete their logs, error reports and backups after
+        some time. If you cannot sign in any more, write to us from the email address of the
+        account.
       </p>
 
       <h2>Changes</h2>

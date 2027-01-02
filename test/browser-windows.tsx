@@ -31,12 +31,21 @@ import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { setRecoverySignedIn } from "@/components/DbRecoveryScreen";
 import { UserDatabaseProvider, useUserDb } from "@/db/user-provider";
+import { noteUserDbError } from "@/db/db-errors";
 import { getUserDrizzle } from "@/db/drizzle";
 import { deleteList } from "@/lib/delete-list";
+import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
 import { markForReview } from "@/lib/review-marks";
 
 window.app.setSignedIn = setRecoverySignedIn;
+window.app.failUserDb = (message) => {
+  const reason = new Error(message);
+  noteUserDbError(reason);
+  window.onunhandledrejection({ reason });
+};
 window.app.deleteList = (db) => deleteList(db, "x");
+window.app.chooseLetterSize = (db) =>
+  createJitenReaderBookSource(db, () => {}).savePreferences({ bookId: "x", fontSize: 30 });
 window.app.markForReview = (db) => markForReview(getUserDrizzle(db), 1, null, null, 4);
 
 function App() {
@@ -90,7 +99,12 @@ const STUBS: Record<string, string> = {
     export const dismissedDictUpdateAtom = atom(null);`,
   "@/lib/announce": `export const announce = () => {};`,
   "@/lib/version": `export const getVersionString = () => ""; export const getVersionCode = () => 0;`,
-  "@/lib/file-transfer": `export const saveAndShareFile = async (name, pieces) => void window.host.files.push([...pieces].join(""));`,
+  "@/lib/file-transfer": `
+    export const makeFile = async (name, pieces) => {
+      let text = "";
+      for await (const piece of pieces) text += piece;
+      return { share: async () => void window.host.files.push(text) };
+    };`,
 };
 
 const stubs: Plugin = {
@@ -331,6 +345,9 @@ function fakeIndexedDb(page: BrowserWindow) {
 
 export class BrowserWindow {
   readonly alerts: string[] = [];
+  readonly questions: string[] = [];
+  /** To every question. */
+  answer = true;
   /** What the console shows in red. */
   readonly errors: string[] = [];
   /** The text of each file the user was given to keep. */
@@ -419,6 +436,10 @@ export class BrowserWindow {
       cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
       fetch: (url: string) => origin.fetch(url),
       alert: (message: string) => this.alerts.push(message),
+      confirm: (question: string) => {
+        this.questions.push(question);
+        return this.answer;
+      },
       console: {
         log() {},
         warn() {},
@@ -464,6 +485,11 @@ export class BrowserWindow {
     return (this.dom.window as any).app.markForReview(db);
   }
 
+  /** Also in a transaction. */
+  chooseLetterSize(db: WrappedUserDb): Promise<void> {
+    return (this.dom.window as any).app.chooseLetterSize(db);
+  }
+
   /** An edit in a transaction. */
   deleteList(db: WrappedUserDb): Promise<void> {
     return (this.dom.window as any).app.deleteList(db);
@@ -495,6 +521,11 @@ export class BrowserWindow {
   /** What the browser does with a rejection nobody handled. */
   reportUnhandled(reason: unknown) {
     (this.dom.window as any).onunhandledrejection?.({ reason });
+  }
+
+  /** The same for an error that the user's database gave. */
+  reportUserDbError(message: string) {
+    (this.dom.window as any).app.failUserDb(message);
   }
 
   freeze() {

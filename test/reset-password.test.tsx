@@ -15,6 +15,8 @@ vi.mock("react-native", () => {
   return {
     View: Box,
     KeyboardAvoidingView: Box,
+    ScrollView: Box,
+    useWindowDimensions: () => ({ height: 800 }),
     TextInput: ({ accessibilityLabel, value, onChangeText }: any) => (
       <input
         aria-label={accessibilityLabel}
@@ -25,6 +27,9 @@ vi.mock("react-native", () => {
     Platform: { OS: "ios" },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 vi.mock("@/components/ui/text", () => ({
   Text: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
 }));
@@ -46,6 +51,7 @@ vi.mock("@clerk/clerk-expo", () => ({
 
 import SignInScreen from "@/app/sign-in";
 import SignUpScreen from "@/app/sign-up";
+import { forgetNothingElsewhere, isNothingElsewhere } from "@/lib/nothing-elsewhere";
 import { startClerk, type Refusal } from "./clerk-server";
 
 const RESET = { strategy: "reset_password_email_code", email_address_id: "ann" };
@@ -64,6 +70,7 @@ const refuse = (status: number, code: string, long_message?: string, field?: str
 };
 
 beforeEach(async () => {
+  await forgetNothingElsewhere("ann");
   Object.assign(script, {
     sign_ins: () => ({
       status: "needs_first_factor",
@@ -311,7 +318,9 @@ it("says so for a sign-up too", async () => {
   clerk.server.isOnline = true;
   script.sign_ups = () => ({ status: "missing_requirements" });
   script.prepare_verification = () => ({});
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
   click("Sign Up");
   await sees(/We sent a verification code to/);
   clerk.server.isOnline = false;
@@ -398,6 +407,26 @@ describe("what Clerk says in words that are not for a person", () => {
       /cannot sign in with a password/,
     ],
     [
+      "a wrong password",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(
+        422,
+        "form_password_incorrect",
+        "Password is incorrect. Try again, or use another method.",
+      ),
+      /password is not right.*Forgot password/,
+    ],
+    [
+      "an address without an account",
+      openSignIn,
+      "Sign In",
+      "sign_ins",
+      refuse(422, "form_identifier_not_found", "Couldn't find your account."),
+      /no account with this email address/,
+    ],
+    [
       "a check for bots that failed",
       openSignUp,
       "Sign Up",
@@ -453,8 +482,8 @@ describe("what Clerk says in words that are not for a person", () => {
 
   it("leaves what can be read as it is", async () => {
     openSignIn();
-    const words = "Password is incorrect. Try again, or use another method.";
-    script.sign_ins = refuse(422, "form_password_incorrect", words, "password");
+    const words = "Your account is locked. Please try again in 1 hour.";
+    script.sign_ins = refuse(422, "user_locked", words);
     click("Sign In");
     await sees(words);
   });
@@ -476,14 +505,19 @@ it("takes an address and a code with a space behind it, as a phone's keyboard le
     ["POST /client/sign_ins", { identifier: "ann@example.test" }],
     ["POST /client/sign_ups", { email_address: "ann@example.test" }],
   ]);
-  script.attempt_verification = () => ({ status: "complete", created_session_id: "session" });
+  script.attempt_verification = () => ({
+    ...{ status: "complete", created_session_id: "session", created_user_id: "ann" },
+  });
+  expect(await isNothingElsewhere("ann")).toBe(false);
   type("Verification code", "123456 ");
   click("Verify Email");
   await waitFor(() => expect(h.setActive).toHaveBeenCalled());
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
+  // Nothing of a new account can be elsewhere, which a sync without a connection has to know.
+  expect(await isNothingElsewhere("ann")).toBe(true);
 });
 
-it("has one way back to the password from the mailed code, and one out of the page", async () => {
+it("has one way back from the mailed code, to the password", async () => {
   click("Back to Sign In");
   script.sign_ins = () => ({ status: "needs_client_trust" });
   click("Sign In");
@@ -493,8 +527,9 @@ it("has one way back to the password from the mailed code, and one out of the pa
   click("Verify");
   await sees(/taken too long.*go back/);
   expect(requests().at(-1)![1]).toMatchObject({ code: "123456" });
-  expect(screen.getAllByText("Back")).toHaveLength(1);
+  expect(screen.queryByText("Back")).toBeNull();
   click("Back to Sign In");
   await sees("Forgot password?");
+  expect(screen.getAllByText("Back")).toHaveLength(1);
   expect(screen.queryByText(/taken too long/)).toBeNull();
 });

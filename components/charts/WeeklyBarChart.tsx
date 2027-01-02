@@ -7,7 +7,7 @@ import { shiftDay } from "@/lib/day-boundary";
 interface WeeklyBarChartProps {
   /** The logical day it is now, which the last bar shows. */
   today: string;
-  data: { day: string; reviews: number; correct: number }[];
+  data: { day: string; reviews: number; correct: number; helped: number }[];
 }
 
 export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
@@ -15,7 +15,7 @@ export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
 
   const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  const days: { day: string; label: string; reviews: number; correct: number }[] = [];
+  const days: (WeeklyBarChartProps["data"][number] & { label: string })[] = [];
   for (let i = 6; i >= 0; i--) {
     const dayStr = shiftDay(today, -i);
     const entry = dataMap.get(dayStr);
@@ -24,6 +24,7 @@ export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
       label: dayLabels[new Date(`${dayStr}T00:00:00Z`).getUTCDay()],
       reviews: entry?.reviews ?? 0,
       correct: entry?.correct ?? 0,
+      helped: entry?.helped ?? 0,
     });
   }
 
@@ -40,7 +41,8 @@ export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
           const x = i * (barWidth + barGap);
           const totalH = (d.reviews / maxReviews) * (chartHeight - 4);
           const correctH = d.reviews > 0 ? (d.correct / d.reviews) * totalH : 0;
-          const incorrectH = totalH - correctH;
+          const helpedH = d.reviews > 0 ? (d.helped / d.reviews) * totalH : 0;
+          const incorrectH = Math.max(0, totalH - correctH - helpedH);
           return (
             <React.Fragment key={d.day}>
               {/* Incorrect portion (top) */}
@@ -51,6 +53,15 @@ export function WeeklyBarChart({ today, data }: WeeklyBarChartProps) {
                 height={incorrectH}
                 rx={2}
                 fill="#ef4444"
+              />
+              {/* Right after help, in the colour that the games give it */}
+              <Rect
+                x={x}
+                y={chartHeight - correctH - helpedH}
+                width={barWidth}
+                height={helpedH}
+                rx={2}
+                fill="#eab308"
               />
               {/* Correct portion (bottom) */}
               <Rect

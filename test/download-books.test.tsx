@@ -9,7 +9,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client } from "@libsql/client/web";
 import { createJitenReaderBookSource } from "@/app/(tabs)/reader/book-source";
-import { dropStaleUnsaved } from "@/lib/saved-books";
 import { connect, createSyncServer } from "@/test/sync-server";
 import { stubXhr } from "@/test/xhr-over-fetch";
 import { createNativeTestDb } from "@/test/native-user-db";
@@ -38,6 +37,7 @@ vi.mock("react-native", () => ({
       : sections.map((section: any) =>
           section.data.map((item: any) => <div key={item.number}>{renderItem({ item })}</div>),
         ),
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
 vi.mock("@shopify/flash-list", () => ({
   FlashList: ({ data, renderItem, keyExtractor, ListHeaderComponent }: any) => (
@@ -289,9 +289,6 @@ describe("a chapter from the list", () => {
     expect(await books()).toContainEqual(
       expect.objectContaining({ id: "2", raw_content: "2番目の話。" }),
     );
-    // Nor does the one that the library makes of old books.
-    await dropStaleUnsaved(h.db, "2026-03-01");
-    expect((await books()).map((book: any) => book.id)).toEqual(["2"]);
   });
 
   it("says when it could not be stored, or taken out of the library", async () => {
@@ -603,17 +600,6 @@ describe("a chapter that is not as it was when it was downloaded", () => {
       await waitFor(() => expect(card("川").textContent).toContain(REVISED));
     });
 
-    it.each([list, revised])("outlasts the clean-up once it is opened (%#)", async (...shown) => {
-      await h.db.runAsync("UPDATE books SET saved = 0");
-      await openList(shown);
-      await read("川");
-      await createJitenReaderBookSource(h.db, () => {}).markOpened!("other");
-      await dropStaleUnsaved(h.db, "2026-03-01");
-      expect(await books()).toHaveLength(1);
-      await dropStaleUnsaved(h.db, "2999-01-01");
-      expect(await books()).toHaveLength(0);
-    });
-
     it("outlasts ten newer recent books once it is opened", async () => {
       await h.db.runAsync("UPDATE books SET saved = 0");
       for (let i = 0; i < 10; i++)
@@ -830,4 +816,17 @@ it("a slow answer to an earlier search does not replace the results of the last"
   await settle();
   expect(card("猫")).toBeTruthy();
   expect(card("犬")).toBeUndefined();
+});
+
+it.each([
+  ["a tap on a chapter", () => fireEvent.click(card("第2話")), "Download failed"],
+  ["a tap on Import", () => press("第2話", "Import"), "Import failed"],
+])("says that the library is not open for %s", async (_, tap, title) => {
+  const db = h.db;
+  h.db = null;
+  await openNovel();
+  tap();
+  await settle();
+  h.db = db;
+  expect(h.alert).toHaveBeenCalledExactlyOnceWith(title, expect.stringMatching(/not open/));
 });

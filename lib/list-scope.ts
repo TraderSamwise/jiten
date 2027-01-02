@@ -92,6 +92,26 @@ export const isWordIn = (entryId = "entry_id", literal = "kanji_literal") =>
 
 export const EVERY_LIST: ListScope = { clause: "1", args: [], multi: true };
 
+/** Those with a schedule. By their ids, so that `cardsIn()` reads only the words of these. */
+export const SCHEDULED_LISTS: ListScope = {
+  clause: `list_id IN (
+    SELECT id FROM lists WHERE flashcard_mode IN ('srs', 'simple_srs') AND deleted_at IS NULL)`,
+  args: [],
+  multi: true,
+};
+
+/**
+ * Those whose cards say how far they are studied. By their ids, so that `cardsIn()` reads only
+ * the words of these. One with no mode chosen counts, as the course reviews its lessons so.
+ */
+export const LISTS_WITH_CARDS: ListScope = {
+  clause: `list_id IN (
+    SELECT id FROM lists WHERE (flashcard_mode != 'add_order' OR configured = 0)
+      AND id IN (SELECT list_id FROM srs_cards))`,
+  args: [],
+  multi: true,
+};
+
 /**
  * The cards of these lists, for a query on `srs_cards`, without those of words that were
  * removed. Another device may have reviewed such a word since, and then its card lives on:

@@ -7,8 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { DictEntry, KanjiCharacter } from "@/db/types";
+import type { CardFace, DictEntry, KanjiCharacter } from "@/db/types";
 import {
+  linesOfMeaning,
   accentOf,
   CARD_FACES,
   shownFaces,
@@ -170,6 +171,35 @@ describe("the other faces, unchanged", () => {
     } as DictEntry;
     expect(getFaceText(many, "english")).toBe("① tomorrow ② near future");
   });
+
+  it.each([
+    [
+      "has no crude sense behind a plain one",
+      [["dog"], ["rat", "derog, uk"], ["fake"]],
+      "① dog ② fake",
+    ],
+    ["has no number with one sense left", [["pig"], ["fatso", "derog"]], "pig"],
+    ["marks slang", [["risky"], ["cool", "col, sl"]], "① risky ② (slang) cool"],
+    [
+      "keeps a crude sense that comes first",
+      [["to croak", "derog"], ["to tire"]],
+      "① (derogatory) to croak ② to tire",
+    ],
+    [
+      "keeps the only sense",
+      [["those guys", "derog, net-sl"]],
+      "(derogatory, internet slang) those guys",
+    ],
+    ["marks nothing else", [["cat", "uk, abbr"]], "cat"],
+  ])("%s", (_, senses, text) => {
+    const entry = {
+      senses: senses.map(([gloss, misc = null]) => ({
+        glosses: [{ lang: "eng", text: gloss }],
+        misc,
+      })),
+    } as DictEntry;
+    expect(getFaceText(entry, "english")).toBe(text);
+  });
 });
 
 describe("the sides of a card", () => {
@@ -306,5 +336,43 @@ describe("what a card can actually show", () => {
       "kana",
       "english",
     ]);
+  });
+});
+
+describe("linesOfMeaning", () => {
+  const onPhone = { height: 400, fontScale: 1, rem: 14, isTablet: false };
+  const onTablet = { ...onPhone, isTablet: true };
+  const plain = { question: ["kanji"] as CardFace[], answer: ["english"] as CardFace[] };
+  const many = { ...plain, answer: ["kana", "keyword", "english"] as CardFace[] };
+
+  it("is four in the answer on a phone, and with larger text as many as the same words need", () => {
+    const at = (fontScale: number) => linesOfMeaning({ ...onPhone, ...many, fontScale }).inAnswer;
+    expect([0.8, 1, 1.35, 3.1].map(at)).toEqual([4, 4, 6, 13]);
+  });
+
+  it("is as many as fit on a tablet, and no fewer than on a phone", () => {
+    const at = (card: object) => linesOfMeaning({ ...onTablet, ...plain, ...card }).inAnswer;
+    expect([at({}), at({ fontScale: 1.35 }), at(many)]).toEqual([12, 9, 8]);
+    expect([at({ height: 223 }), at({ height: 100 }), at({ fontScale: 3.1 })]).toEqual([5, 4, 13]);
+  });
+
+  it("is in the question every line that was to be seen above the whole answer", () => {
+    for (const rem of [14, 16])
+      for (const fontScale of [1, 1.35, 1.5])
+        for (const answer of [["kana"], ["kanji", "kana"]] as CardFace[][]) {
+          const card = { ...onPhone, rem, fontScale, question: ["english"] as CardFace[], answer };
+          const lines = linesOfMeaning(card).inQuestion!;
+          // The borders, the line between with its margins, and the gap between two faces.
+          const rest = 2 + 1 + 2.5 * rem + (answer.length - 1) * 4;
+          const others = answer.length === 1 ? 29 : 36 + 29;
+          const taken = (count: number) => rest + (others + count * 23) * fontScale;
+          expect(taken(lines)).toBeLessThanOrEqual(400);
+          expect(taken(lines + 1)).toBeGreaterThan(400);
+        }
+  });
+
+  it("does not count on a room that a story may need", () => {
+    const story = { ...onTablet, ...plain, answer: ["english", "mnemonic"] as CardFace[] };
+    expect(linesOfMeaning(story)).toEqual({ inAnswer: 4, inQuestion: undefined });
   });
 });

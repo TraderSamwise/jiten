@@ -14,13 +14,18 @@
  * source for exactly those edits, and `test/study-session.test.tsx` renders it.
  */
 
+import { countNewWords } from "./missing-cards";
 import { SRS_CARD_SELECT } from "./srs-card-columns";
 import type { SrsCardRow } from "./types";
+import type { WrappedUserDb } from "./user-db";
+import { cardsIn, singleList } from "@/lib/list-scope";
+import { isEphemeralListId } from "@/lib/smart-review";
 import {
   dateToSrsEpochDays,
   getEndOfLogicalDay,
   getSimpleDueDate,
   learningCapFor,
+  resolveNewPerSession,
   UNLIMITED,
 } from "@/stores/simple-srs";
 
@@ -147,5 +152,51 @@ export async function loadSimpleQueuePools({
       ...withoutExcluded(graduated, excludeIds, UNLIMITED),
     ],
     newRows: withoutExcluded(unseen, excludeIds, newAllowance),
+  };
+}
+
+/** How many cards are `which`, but for those that the session cannot show. */
+export async function countCards(
+  userDb: WrappedUserDb,
+  { clause, args }: SimpleQueueScope,
+  which: string,
+  excludeIds: ReadonlySet<string>,
+): Promise<number> {
+  const row = await userDb.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM srs_cards WHERE ${clause} AND ${which} AND deleted_at IS NULL
+       AND id NOT IN (SELECT value FROM json_each(?))`,
+    [...args, JSON.stringify([...excludeIds])],
+  );
+  return row?.count ?? 0;
+}
+
+/**
+ * What a session of a list begins with: its due cards, by the session's own queries, and how
+ * many of the words not seen yet it adds to them.
+ */
+export async function countSimpleCards(
+  userDb: WrappedUserDb,
+  listId: string,
+  dayResetHour: number,
+): Promise<{ due: number; unseen: number; left: number }> {
+  const list = await userDb.getFirstAsync<{ new_per_session: number | null }>(
+    "SELECT new_per_session FROM lists WHERE id = ?",
+    [listId],
+  );
+  const newCap = isEphemeralListId(listId)
+    ? UNLIMITED
+    : resolveNewPerSession(list?.new_per_session);
+  const { dueRows } = await loadSimpleQueuePools({
+    query: (sql, args) =>
+      userDb.getAllAsync(`SELECT simpleN, simpleInterval FROM (${sql})`, args as string[]),
+    scope: cardsIn(singleList(listId)),
+    dayResetHour,
+    newCap,
+  });
+  const unseen = await countNewWords(userDb, listId, "simple_srs");
+  return {
+    due: dueRows.length,
+    unseen,
+    left: newCap === UNLIMITED ? unseen : Math.min(unseen, newCap),
   };
 }

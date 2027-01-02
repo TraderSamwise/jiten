@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View, SectionList, ActivityIndicator, ScrollView } from "react-native";
-import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { isKanji } from "@tradersamwise/jiten-reader-core";
+import { Button } from "@/components/ui/button";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useResultsAnnouncement, type Told } from "@/hooks/useResultsAnnouncement";
 import { useSmallDictionary } from "@/hooks/useSmallDictionary";
+import { useStartAtTop } from "@/hooks/useStartAtTop";
 import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { EntryCard } from "@/components/EntryCard";
 import { GlossGroupCard } from "@/components/GlossGroupCard";
 import { KanjiCard } from "@/components/KanjiCard";
 import { NameCard } from "@/components/NameCard";
+import { ResultList } from "@/components/ResultList";
 import { CounterCard } from "@/components/CounterCard";
 import { DataNotReady } from "@/components/DataNotReady";
 import { SmallDictionaryNote } from "@/components/SmallDictionaryNote";
@@ -32,11 +34,12 @@ import {
 } from "@/db/kanji-search";
 import { groupByGloss } from "@/lib/gloss-groups";
 import type { DictEntry, GlossGroup, KanjiCharacter, NameEntry, CounterEntry } from "@/db/types";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface Section {
   title: string;
-  type: "words" | "definitions";
-  data: (DictEntry | GlossGroup)[];
+  type: "words" | "definitions" | "names";
+  data: (DictEntry | GlossGroup | NameEntry)[];
 }
 
 const isSingleKanji = (input: string) => [...input].length === 1 && isKanji(input);
@@ -72,12 +75,37 @@ function useFailure(what: string, onRetry?: () => void) {
 const useSearchFailure = () =>
   useFailure("The search failed", () => useSearchStore.getState().setIsSearching(true));
 
+/** One of each kind that the field takes. */
+const EXAMPLES = ["water", "食べる", "arigatou"];
+
+function Examples() {
+  const setQuery = useSearchStore((s) => s.setQuery);
+  return (
+    <View className="mt-4 flex-row flex-wrap items-center justify-center gap-2">
+      <Text className="text-sm text-muted-foreground">Try</Text>
+      {EXAMPLES.map((example) => (
+        <Pressable
+          key={example}
+          onPress={() => setQuery(example)}
+          hitSlop={6}
+          className="rounded-full bg-secondary px-3 py-1 active:opacity-70"
+        >
+          <Text className="text-sm text-secondary-foreground">{example}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 // ─── Radical Mode View ───
 
 function RadicalSearchView() {
+  const side = useSidePadding("list");
+  const gridSide = useSidePadding("list", 12);
   const { dictDb, isReady } = useDatabase();
   const selectedRadicals = useSearchStore((s) => s.selectedRadicals);
   const toggleRadical = useSearchStore((s) => s.toggleRadical);
+  const setSelectedRadicals = useSearchStore((s) => s.setSelectedRadicals);
   const kanjiResults = useSearchStore((s) => s.kanjiResults);
   const setKanjiResults = useSearchStore((s) => s.setKanjiResults);
   const isSearching = useSearchStore((s) => s.isSearching);
@@ -134,7 +162,13 @@ function RadicalSearchView() {
       {/* Radical grid */}
       <ScrollView
         className="max-h-48 border-b border-border"
-        contentContainerStyle={{ padding: 12, flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+        contentContainerStyle={{
+          paddingVertical: 12,
+          paddingHorizontal: gridSide,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 6,
+        }}
       >
         {allRadicals.map((r) => {
           const selected = selectedRadicals.includes(r);
@@ -157,6 +191,24 @@ function RadicalSearchView() {
         })}
       </ScrollView>
 
+      {selectedRadicals.length > 0 && (
+        <View
+          className="flex-row items-center justify-between gap-3 border-b border-border py-1"
+          style={{ paddingHorizontal: gridSide }}
+        >
+          <Text className="flex-1 text-base text-foreground" numberOfLines={1}>
+            {selectedRadicals.join(" ")}
+          </Text>
+          <Button
+            variant="ghost"
+            size="sm"
+            label="Clear"
+            accessibilityLabel="Clear the radicals"
+            onPress={() => setSelectedRadicals([])}
+          />
+        </View>
+      )}
+
       {/* Results */}
       {isSearching && (
         <View className="absolute inset-0 z-10 items-center justify-center" pointerEvents="none">
@@ -164,12 +216,13 @@ function RadicalSearchView() {
         </View>
       )}
 
-      <FlashList
+      <ResultList
+        search={selectedRadicals.join("")}
         data={kanjiResults}
         keyExtractor={(item) => item.literal}
         renderItem={({ item }) => <KanjiCard kanji={item} />}
         keyboardShouldPersistTaps="always"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         ListEmptyComponent={
           failed ? (
             failed
@@ -191,6 +244,8 @@ function RadicalSearchView() {
 // ─── Main Screen ───
 
 export default function SearchScreen() {
+  const side = useSidePadding("list");
+  const rowSide = useSidePadding("list", "px-4");
   const { dictDb, extendedDb, isReady } = useDatabase();
   const query = useSearchStore((s) => s.query);
   const results = useSearchStore((s) => s.results);
@@ -211,6 +266,11 @@ export default function SearchScreen() {
   const { attempt, begin, fail, failed } = useSearchFailure();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenRef = useRef(0);
+  const lastNameQuery = useRef("");
+  const wordList = useRef<SectionList<Section["data"][number], Section>>(null);
+  useStartAtTop(query.trim(), results, () =>
+    wordList.current?.getScrollResponder()?.scrollTo({ y: 0, animated: false }),
+  );
   /** For a search that the field, the mode or the dictionary has moved on from. */
   const dropSearch = useCallback(() => {
     searchGenRef.current++;
@@ -249,7 +309,8 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb);
+        const isWanted = () => gen === searchGenRef.current;
+        const searchResults = await searchDictionary(dictDb, query, 50, extendedDb, isWanted);
         if (gen !== searchGenRef.current) return;
         setResults(searchResults);
       } catch (err) {
@@ -324,11 +385,15 @@ export default function SearchScreen() {
       return;
     }
 
+    // A tap on another group is not followed by more letters.
+    const delay = query === lastNameQuery.current ? 0 : 200;
+    lastNameQuery.current = query;
     const gen = searchGenRef.current;
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchNames(extendedDb, trimmed, 30, nameFilter);
+        const isWanted = () => gen === searchGenRef.current;
+        const results = await searchNames(extendedDb, trimmed, 30, nameFilter, isWanted);
         if (gen !== searchGenRef.current) return;
         setNameResults(results);
       } catch (err) {
@@ -336,7 +401,7 @@ export default function SearchScreen() {
         fail(err);
         setNameResults([]);
       }
-    }, 200);
+    }, delay);
 
     return dropSearch;
   }, [extendedDb, isReady, query, searchMode, nameFilter, attempt, begin, fail]);
@@ -357,7 +422,7 @@ export default function SearchScreen() {
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const results = await searchCounters(extendedDb, trimmed);
+        const results = await searchCounters(extendedDb, dictDb, trimmed);
         if (gen !== searchGenRef.current) return;
         setCounterResults(results);
       } catch (err) {
@@ -368,7 +433,7 @@ export default function SearchScreen() {
     }, 200);
 
     return dropSearch;
-  }, [extendedDb, isReady, query, searchMode, attempt, begin, fail]);
+  }, [extendedDb, dictDb, isReady, query, searchMode, attempt, begin, fail]);
 
   const sections = useMemo<Section[]>(() => {
     if (searchMode !== "normal") return [];
@@ -378,6 +443,8 @@ export default function SearchScreen() {
       s.push({ title: "Definitions", type: "definitions", data: groups });
     } else if (results.japanese.length > 0) {
       s.push({ title: "Words", type: "words", data: results.japanese });
+    } else if (results.firstName) {
+      s.push({ title: "Names", type: "names", data: [results.firstName] });
     }
     return s;
   }, [results, searchMode]);
@@ -395,20 +462,25 @@ export default function SearchScreen() {
   const isSearchable =
     isReady && (searchMode === "names" || searchMode === "counter" ? extendedDb : dictDb);
   const small = useSmallDictionary();
+  const firstWord = searchMode === "normal" ? results.firstWord : undefined;
+  const noEntry = "No entry for the whole text.";
+  const resultsFor = `Results for ${firstWord}:`;
   useResultsAnnouncement(
     query,
     !isSearchable || isSearching || failed ? null : shownCount,
     TOLD,
     // The small dictionary lacks no kanji.
     searchMode === "normal" ? small?.text : undefined,
+    firstWord && [noEntry, small?.text, resultsFor].filter(Boolean).join(" "),
   );
 
   const renderItem = useCallback(
-    ({ item, section }: { item: DictEntry | GlossGroup; section: Section }) => {
+    ({ item, section }: { item: Section["data"][number]; section: Section }) => {
       if (section.type === "definitions") {
         return <GlossGroupCard group={item as GlossGroup} />;
       }
-      return <EntryCard entry={item as DictEntry} />;
+      if (section.type === "names") return <NameCard name={item as NameEntry} />;
+      return <EntryCard entry={item as DictEntry} showsMarks />;
     },
     [],
   );
@@ -453,11 +525,12 @@ export default function SearchScreen() {
           </View>
         )}
 
-        <FlashList
+        <ResultList
+          search={query.trim()}
           data={kanjiResults}
           keyExtractor={(item) => item.literal}
           renderItem={({ item }) => <KanjiCard kanji={item} />}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -505,7 +578,7 @@ export default function SearchScreen() {
         )}
 
         {/* Filter chips */}
-        <View className="flex-row gap-2 px-4 pt-2 pb-1">
+        <View className="flex-row gap-2 pt-2 pb-1" style={{ paddingHorizontal: rowSide }}>
           {filterChips.map(({ key, label }) => (
             <Pressable
               key={key}
@@ -526,12 +599,13 @@ export default function SearchScreen() {
           ))}
         </View>
 
-        <FlashList
+        <ResultList
+          search={`${nameFilter} ${query.trim()}`}
           data={nameResults}
           keyExtractor={(item) => `${item.id}`}
           renderItem={({ item }) => <NameCard name={item} />}
           keyboardShouldPersistTaps="always"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -570,12 +644,13 @@ export default function SearchScreen() {
           </View>
         )}
 
-        <FlashList
+        <ResultList
+          search={query.trim()}
           data={counterResults}
           keyExtractor={(item) => `${item.counterId}`}
           renderItem={({ item }) => <CounterCard counter={item} />}
           keyboardShouldPersistTaps="always"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
           ListEmptyComponent={
             failed ? (
               failed
@@ -607,18 +682,27 @@ export default function SearchScreen() {
       )}
 
       <SectionList
+        ref={wordList}
         sections={sections}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
         keyboardShouldPersistTaps="always"
         keyExtractor={(item, index) => {
           if ("gloss" in item) return `gloss-${item.gloss}-${index}`;
-          return `${(item as DictEntry).id}-${index}`;
+          return `${item.id}-${index}`;
         }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20, paddingTop: 8 }}
+        contentContainerStyle={{ paddingHorizontal: side, paddingBottom: 20, paddingTop: 8 }}
         stickySectionHeadersEnabled={false}
         initialNumToRender={15}
         windowSize={5}
+        ListHeaderComponent={
+          firstWord ? (
+            <View className="pb-2">
+              <Text className="px-1 text-muted-foreground">{`${noEntry} ${resultsFor}`}</Text>
+              <SmallDictionaryNote />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           failed ? (
             failed
@@ -633,6 +717,7 @@ export default function SearchScreen() {
               <View className="items-center pt-10">
                 <Text className="text-2xl">辞典</Text>
                 <Text className="mt-2 text-muted-foreground">Type to search the dictionary</Text>
+                <Examples />
               </View>
             </View>
           ) : null
