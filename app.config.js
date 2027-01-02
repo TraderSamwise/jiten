@@ -16,7 +16,9 @@ const LINKED_DATA = [
 ];
 const UNLINKED_DATA = [
   "DeviceID", // The number of the installation, which expo-updates sends to ask for an update.
-  "CrashData", // Sent with it: the text of the error that stopped the app before.
+  // The text of the error that stopped the app before, sent with it. In our own reports the stack
+  // of a crash, see lib/native-crashes.ts.
+  "CrashData",
   "OtherDiagnosticData", // Error reports, on phones from build 27 on.
 ];
 
@@ -123,6 +125,7 @@ module.exports = {
           excludedPackages: [
             "expo-dev-client",
             "expo-splash-screen",
+            "crash-reports",
             "expo-updates",
             "@jamsch/expo-speech-recognition",
           ],
