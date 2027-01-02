@@ -10,7 +10,7 @@ import { Platform } from "react-native";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 
 import { env } from "./env";
-import { takeCrashes, type NativeCrash } from "./native-crashes";
+import { readCrashes, type NativeCrash } from "./native-crashes";
 import { describeViolation } from "./policy-violations";
 import { addressOf, envelopeOf, newEventId } from "./sentry-envelope";
 import { APP_VERSION } from "./version";
@@ -257,25 +257,28 @@ function reportOfCrash({ release, dist, os, value, images }: NativeCrash) {
   };
 }
 
-/** Sends it, unless it is not new or `most` were sent today. */
-function submit(
+/** Sends it, unless it is not new or `most` were sent today. Says whether it got through. */
+async function submit(
   address: string,
   report: ReturnType<typeof reportOf> | ReturnType<typeof reportOfCrash>,
   most: number,
 ) {
   const day = today();
   if (handled.day !== day) handled = { day, errors: new Set() };
-  if (handled.errors.size >= most) return;
+  if (handled.errors.size >= most) return false;
   const error = JSON.stringify([report.tags, report.exception.values]);
-  if (handled.errors.has(error)) return;
+  if (handled.errors.has(error)) return false;
   handled.errors.add(error);
   // One after the other, so that each counts those before it.
-  counting = counting
-    .then(() => count(day, error, most))
-    .then((isNew) => {
-      if (isNew) send(address, report).catch(() => {});
-    })
-    .catch(() => {});
+  const isNew = counting.then(() => count(day, error, most)).catch(() => false);
+  counting = isNew.then(() => {});
+  if (!(await isNew)) return false;
+  try {
+    await send(address, report);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const addressToday = () => (env.SENTRY_DSN && !__DEV__ ? addressOf(env.SENTRY_DSN) : null);
@@ -291,7 +294,7 @@ export function captureException(err: unknown, { tags = {} }: { tags?: Tags } = 
     objects.forEach((one) => reported.add(one));
 
     // Sentry wants the first cause first.
-    submit(address, reportOf(errors.map(describe).reverse(), tags), MAX_REPORTS_A_DAY);
+    void submit(address, reportOf(errors.map(describe).reverse(), tags), MAX_REPORTS_A_DAY);
   } catch {
     // An error that cannot even be read must not cause another one.
   }
@@ -308,7 +311,7 @@ function captureViolation(event: SecurityPolicyViolationEvent) {
     value: text,
     ...(source ? { stacktrace: { frames: [source] } } : {}),
   };
-  submit(address, reportOf([value], { type: "content_policy" }), MAX_VIOLATIONS_A_DAY);
+  void submit(address, reportOf([value], { type: "content_policy" }), MAX_VIOLATIONS_A_DAY);
 }
 
 /** Reports the crashes of native code that iOS has told of since. */
@@ -316,8 +319,11 @@ async function captureCrashes() {
   try {
     const address = addressToday();
     if (!address) return;
-    for (const crash of await takeCrashes())
-      submit(address, reportOfCrash(crash), MAX_REPORTS_A_DAY);
+    for (const { crash, forget } of await readCrashes())
+      // The others stay, and are tried again on another day.
+      void submit(address, reportOfCrash(crash), MAX_REPORTS_A_DAY).then((isSent) => {
+        if (isSent) forget();
+      });
   } catch {
     // As above.
   }

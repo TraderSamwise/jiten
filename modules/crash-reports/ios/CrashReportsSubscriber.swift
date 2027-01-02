@@ -2,12 +2,13 @@ import ExpoModulesCore
 import UIKit
 
 public final class CrashReportsSubscriber: ExpoAppDelegateSubscriber {
-  /// Before React Native, so that a crash while that starts is heard of as well.
+  /// Not `didFinish`, which Expo passes on only once it has started React Native.
   public func application(
     _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     CrashKeeper.shared.listen()
-    return false
+    // As without this. With `false`, iOS would not open the address that the app was started for.
+    return true
   }
 }
