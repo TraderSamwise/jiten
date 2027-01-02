@@ -1997,16 +1997,15 @@ function scoreTapCandidate(
  * person alone would rather be かずは.
  */
 async function wordInFullName(
-  text: string,
+  front: string,
   answer: LookupResult | undefined,
   extDb: ReaderSqlDb,
 ): Promise<LookupResult | null> {
   const word = answer?.alternateResults?.find(({ lookupKind }) => lookupKind === "word");
-  const at = answer?.matchStart;
-  if (!answer || !word || answer.lookupKind !== "name" || at === undefined) return null;
+  if (!word || answer?.lookupKind !== "name") return null;
   const kana = word.entries[0]?.kana[0]?.text ?? "";
-  for (let from = at - 1; from >= Math.max(0, at - 3) && isKanjiAt(text, from); from--) {
-    const [whole] = await lookupExactName(extDb, text.slice(from, at) + word.matchedText);
+  for (let length = 1; length <= 3 && isKanjiAt(front, front.length - length); length++) {
+    const [whole] = await lookupExactName(extDb, front.slice(-length) + word.matchedText);
     if (whole?.kana.endsWith(kana)) {
       const others = (answer.alternateResults ?? []).filter((other) => other !== word);
       return { ...word, alternateResults: [word, ...others] };
@@ -4188,7 +4187,10 @@ async function autoTapOnce(
       text.slice((topName.matchStart ?? 0) + topName.matchedText.length),
     ) ||
       (await isNameAcrossWords(text, topName, dictDb)));
-  const inFullName = !givesWay && extDb ? await wordInFullName(text, asScored[0], extDb) : null;
+  const inFullName =
+    !givesWay && extDb
+      ? await wordInFullName(text.slice(0, asScored[0]?.matchStart ?? 0), asScored[0], extDb)
+      : null;
   const chosen = givesWay
     ? wordResults.map(asWordLookupResult)
     : inFullName
@@ -4219,7 +4221,7 @@ async function autoTapOnce(
       if (name?.matchedText === word.matchedText && isPersonOfPage(word, name, ...around)) {
         const person = asNameLookupResult({ ...name, matchStart: front });
         const both = { ...person, alternateResults: [person, asWordLookupResult(word)] };
-        return [(await wordInFullName(text, both, extDb)) ?? both];
+        return [(await wordInFullName(around[0], both, extDb)) ?? both];
       }
     }
   }
@@ -4295,7 +4297,13 @@ export async function autoSelectionLookup(
     nameMatchesByText.set(matchedText, nameLookups[index]);
   });
 
-  return attachAutoSelectionAlternates(wordResults, nameMatchesByText, aroundOf);
+  const answers = attachAutoSelectionAlternates(wordResults, nameMatchesByText, aroundOf);
+  return Promise.all(
+    answers.map(
+      async (answer) =>
+        (await wordInFullName(aroundOf(answer.matchedText).front, answer, extDb)) ?? answer,
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------

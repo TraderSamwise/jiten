@@ -2474,7 +2474,9 @@ function isCutByAnyWord(
     if (given?.isGivenNameToo) return true;
     return !!given?.isName && !!given.isGivenName && !given.isNameNeverSeen;
   };
-  if (isGivenName(3) || isGivenName(2)) return false;
+  // 正 in 今中正さん as well, where a title tells it from 歩 in 二町歩.
+  const isOneKanji = /^\p{Script=Han}/u.test(behind) && TITLE.test(behind.slice(1));
+  if (isGivenName(3) || isGivenName(2) || isOneKanji) return false;
   const kanji = /^\p{Script=Han}+/u.exec(text)?.[0] ?? "";
   let from = name.length - 1;
   while (from > 1 && !furiganaMap.has(name.slice(0, from))) from--;

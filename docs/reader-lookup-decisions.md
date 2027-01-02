@@ -4368,26 +4368,27 @@ Of some 160 common ones only 70 are so called, 高山 and 大作 (`CALLED_LIKE_C
 - or stands behind 大, 小, 新, 本, 今, 又, 御, a numeral and the like: 大|遠忌, 二|町歩 and 今|金欠,
 - or is a count behind a name that nobody was seen with: 米|一升, 縦|一列.
 
-It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise. Nor does a word cut a surname before a given name that people have, 今本|邦雄 by 本邦 and 大北|大輔 by 北大, though 大輔 is a word: of 63,700 made-up full names with such a surname none is cut.
+It does not where a title, 家, 兄弟, 工場, 着 or a kind of place follows, 七平家, 三義兄弟 and 大町着. Nor is a shorter cut taken: 小伝馬船 stays 小伝馬, as it would be 小伝. No mountain stands before 岳 and another kanji, so 山岳 cuts 日本山, though 日本 alone is read otherwise. Nor does a word cut a surname before a given name that people have, 今本|邦雄 by 本邦 and 大北|大輔 by 北大, though 大輔 is a word: of 63,700 made-up full names with such a surname and a given name of two or three kanji none is cut. One of a single kanji keeps it only before a title, 今中|正さん.
 
 With names off no page changes: 480,532 parts of the texts up to 8 characters have the same entry, and 67,817 lines the same page, with counters on and off. With names on two of these parts are read otherwise, 蓮太郎 and 竜之助, as the persons are found on the page. `sweep:furigana`, `sweep:render` and
-`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names. An automatic tap does not ask the setting, as before, so it says だいさく for 大作君 with names off too. Where a whole name is listed it goes by that, 一徳 いっとく in 岸部一徳: in real full names, 3,590 taps, 499 are right now that were not, and none is wrong that was right. In word mode none changes. Every word of the rule was tapped on each kanji before six words, 6,024 taps: 75 say otherwise than the page, as on master, and the same ones.
+`check:tap-consistency` are the same. Of 7,500 taps at random 5 change, all on these names. An automatic tap does not ask the setting, as before, so it says だいさく for 大作君 with names off too. Where a whole name is listed a tap and a drag go by that, 一徳 いっとく in 岸部一徳: in real full names 499 of 3,590 taps and 1,665 of 3,590 drags are right now that were not, and none is wrong that was right. In word mode none changes. Every word of the rule was tapped on each kanji before six words, 6,024 taps: 75 say otherwise than the page, as on master, and the same ones.
 
 **Accepted:**
 
-| text                       | now                          | right                                                                               |
-| -------------------------- | ---------------------------- | ----------------------------------------------------------------------------------- |
-| 牧野の一戦                 | まきの                       | ぼくや, a battle in old China                                                       |
-| 二口三口取交している       | 三 口取                      | 三口 取交し                                                                         |
-| 本町筋に出た               | 本 町筋                      | 本町 筋                                                                             |
-| 白水君                     | しろうず                     | neither is right, nor was しろみず                                                  |
-| 今里山, 新野球場           | 今 里山, 新 野球場           | made up: 133 of 918,000 seldom names before one of 180 words                        |
-| ロッキー山下の禿鷲         | やました                     | さんか                                                                              |
-| 正子 and 愛子 as words     | まさこ, あいこ               | しょうし, midnight, and いとしご. In no text                                        |
-| 和子さま, 修造, 竜馬       | かずこ, しゅうぞう, りょうま | わこ, a young lord, しゅぞう, repair, and りゅうめ in shogi. In no text             |
-| 土方さん, 千家様, 町村さん | ひじかた, せんげ, まちむら   | どかた, a labourer, せんけ, a school of tea, and ちょうそん. Mostly they are people |
-| 三角ちゃんと書けた         | みすみ                       | さんかく, with the adverb ちゃんと. 真理ちゃんと遊ぶ is much more frequent          |
-| 真理先生, a novel          | まり                         | しんり                                                                              |
+| text                       | now                          | right                                                                                               |
+| -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| 牧野の一戦                 | まきの                       | ぼくや, a battle in old China                                                                       |
+| 二口三口取交している       | 三 口取                      | 三口 取交し                                                                                         |
+| 本町筋に出た               | 本 町筋                      | 本町 筋                                                                                             |
+| 白水君                     | しろうず                     | neither is right, nor was しろみず                                                                  |
+| 今里山, 新野球場           | 今 里山, 新 野球場           | made up: 133 of 918,000 seldom names before one of 180 words                                        |
+| ロッキー山下の禿鷲         | やました                     | さんか                                                                                              |
+| 正子 and 愛子 as words     | まさこ, あいこ               | しょうし, midnight, and いとしご. In no text                                                        |
+| 和子さま, 修造, 竜馬       | かずこ, しゅうぞう, りょうま | わこ, a young lord, しゅぞう, repair, and りゅうめ in shogi. In no text                             |
+| 土方さん, 千家様, 町村さん | ひじかた, せんげ, まちむら   | どかた, a labourer, せんけ, a school of tea, and ちょうそん. Mostly they are people                 |
+| 三角ちゃんと書けた         | みすみ                       | さんかく, with the adverb ちゃんと. 真理ちゃんと遊ぶ is much more frequent                          |
+| 今中正が, 八神武が         | 今 中正, 八 神武             | 今中 正, 八神 武: seldom surnames before one kanji without a title, at most one full name in 66,000 |
+| 真理先生, a novel          | まり                         | しんり                                                                                              |
 
 **For the dictionary, not done here:**
 

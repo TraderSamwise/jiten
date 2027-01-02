@@ -158,6 +158,7 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["今永和子さんに聞いた。", "[今永 いまなが][和子 かずこ]"],
     ["一岡三郎が投げた。", "[一岡 いちおか][三郎 さぶろう]"],
     ["一関大町に住む。", "[一関 いちのせき]"],
+    ["今中正さんが来た。", "[今中 いまなか]"],
     ["今本邦雄が来た。", "[今本 いまもと][邦雄 くにお]"],
     ["愛舞台は広い。", "[舞台 ぶたい]"],
     ["陽大臣が来た。", "[大臣 だいじん]"],
@@ -179,6 +180,20 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
       "娘の[正子 まさこ]と[大作 だいさく]君。",
     );
     expect(await page("苗を本田に植える。", true, none)).toBe("苗を本田に植える。");
+  });
+
+  it("goes by the full name in a drag as well", async () => {
+    const drag = async (prefix: string, name: string) => {
+      const [first] = await autoSelectionLookup(name, wrap(dict!), wrap(ext!), {
+        prefix,
+        suffix: "さんが来た。",
+      });
+      const isName = first.lookupKind === "name";
+      return isName ? first.nameMatches?.[0]?.kana : first.entries[0]?.kana[0]?.text;
+    };
+    expect(await drag("俳優の岸部", "一徳")).toBe("いっとく");
+    expect(await drag("大江", "千里")).toBe("せんり");
+    expect(await drag("寺尾", "愛子")).toBe("あいこ");
   });
 
   it("has the word as the other answer, whichever kanji is tapped", async () => {
