@@ -21,8 +21,55 @@ const h = vi.hoisted(() => ({
   dispatch: vi.fn(),
   alert: vi.fn(),
   confirm: vi.fn(),
+  /** The folder that the app and the extension have in common, or null if iOS gives none. */
+  shared: new Map() as Map<string, string> | null,
 }));
 
+vi.mock("expo-file-system", () => {
+  const GROUP = "file:///group/";
+  class Entry {
+    uri: string;
+    constructor(...parts: (string | Entry)[]) {
+      this.uri = parts.map((part) => (typeof part === "string" ? part : part.uri)).join("/");
+    }
+    get name() {
+      return this.uri.split("/").pop()!;
+    }
+  }
+  class File extends Entry {
+    create() {
+      if (h.shared!.has(this.uri)) throw new Error("There is such a file");
+      h.shared!.set(this.uri, "");
+    }
+    write(text: string) {
+      h.shared!.set(this.uri, text);
+    }
+    delete() {
+      if (!h.shared!.delete(this.uri)) throw new Error("There is no such file");
+    }
+    async text() {
+      const text = h.shared!.get(this.uri);
+      if (text === undefined) throw new Error("There is no such file");
+      return text;
+    }
+  }
+  class Directory extends Entry {
+    create() {}
+    list() {
+      return [...h.shared!.keys()].map((uri) => new File(uri));
+    }
+  }
+  const containers = () => (h.shared ? { "group.tokyo.jiten.mobile": new Directory(GROUP) } : {});
+  return {
+    File,
+    Directory,
+    Paths: {
+      get appleSharedContainers() {
+        return containers();
+      },
+    },
+  };
+});
 vi.mock("expo-share-extension", () => ({ openHostApp: h.openHostApp, close: () => {} }));
 vi.mock("react-native", () => ({
   View: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -52,6 +99,7 @@ vi.mock("@react-navigation/native", () => ({
 
 import ShareExtension from "@/ShareExtension";
 import ImportArticleScreen from "@/app/import-article";
+import { articleLink } from "@/lib/share-extension/article-link";
 
 // These two files leave it to the build to import React for their JSX.
 vi.stubGlobal("React", React);
@@ -98,15 +146,14 @@ function arrive(path: string): Record<string, string> {
 const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
 const importIt = () => press("Import");
 
-/** Share it, open the link as expo-router does, and agree if the app asks. */
+/** Share it, and open the link as expo-router does. */
 async function share(preprocessingResults: unknown) {
   render(<ShareExtension {...({ preprocessingResults } as any)} />);
   h.params = arrive(h.openHostApp.mock.lastCall![0]);
   render(<ImportArticleScreen />);
-  const isOver = () => h.replace.mock.calls.length + h.dispatch.mock.calls.length > 0;
-  await waitFor(() => expect(isOver() || !!screen.queryByText("Import")).toBe(true));
-  if (!isOver()) await importIt();
-  await waitFor(() => expect(isOver()).toBe(true));
+  await waitFor(() =>
+    expect(h.replace.mock.calls.length + h.dispatch.mock.calls.length).toBeGreaterThan(0),
+  );
   return h.db.getFirstAsync("SELECT * FROM books");
 }
 
@@ -122,6 +169,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.db = createNativeTestDb();
+  h.shared = new Map();
 });
 afterEach(() => {
   cleanup();
@@ -167,6 +215,16 @@ describe("sharing an article", () => {
     expect(content.match(/一行。\n/g)).toHaveLength(49_999);
   }, 20_000);
 
+  it("brings every character of a link, as builds up to 27 send it", async () => {
+    const text = "100%、50%20、%E7%8C%AB、a+b & c=d #x ?y 𠮟る <b>太字</b> \"'_5F\n\n二行目";
+    h.params = arrive(articleLink({ title: text, content: text, url: URL_OF_PAGE }));
+    render(<ImportArticleScreen />);
+    await importIt();
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+    const book = await h.db.getFirstAsync("SELECT * FROM books");
+    expect(book).toMatchObject({ title: text, raw_content: text, source_url: URL_OF_PAGE });
+  });
+
   it("brings every character of the text, title and address", async () => {
     const text = "100%、50%20、%E7%8C%AB、a+b & c=d #x ?y 𠮟る <b>太字</b> \"'_5F\n\n二行目";
     const page = { title: text, content: text, byline: text, url: URL_OF_PAGE };
@@ -180,8 +238,66 @@ describe("sharing an article", () => {
     expect((await share({ title: only, content: only })).raw_content).toBe(only);
   });
 
-  it("says when a very long article was cut, and cuts it between characters", async () => {
-    const book = await share({ title: "長い", content: "猫" + "𠮟".repeat(100_000) });
+  it("brings a very long article whole", async () => {
+    const content = "猫" + "𠮟".repeat(200_000);
+    expect((await share({ title: "長い", content })).raw_content).toBe(content);
+    expect(h.openHostApp.mock.lastCall![0].length).toBeLessThan(60);
+    expect(h.alert).not.toHaveBeenCalled();
+  });
+
+  it("opens the same article if the app starts afresh and gets the link again", async () => {
+    await share({ title: "題", content: "本文" });
+    cleanup();
+    h.dispatch.mockClear();
+    render(<ImportArticleScreen />);
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+    expect(await h.db.getAllAsync("SELECT id FROM books")).toHaveLength(1);
+    expect(h.alert).not.toHaveBeenCalled();
+  });
+
+  it("leaves no article in the folder for longer than an hour", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    h.shared!.set("file:///group//articles/other.txt", "");
+    await share({ title: "一", content: "一" });
+    now.mockReturnValue(1_800_000_000_000 + 59 * 60_000);
+    await share({ title: "二", content: "二" });
+    expect(h.shared!.size).toBe(2);
+    now.mockReturnValue(1_800_000_000_000 + 61 * 60_000);
+    await share({ title: "三", content: "三" });
+    expect([...h.shared!.values()].map((text) => JSON.parse(text).title)).toEqual(["二", "三"]);
+  });
+
+  it.each(["abc-def", "../articles/abc-def", "", "a/b"])(
+    "stores nothing for a link that names a file which is not there: %j",
+    async (file) => {
+      h.params = { file, title: "題", content: file ? "本文" : "" };
+      render(<ImportArticleScreen />);
+      await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
+      expect(h.alert).toHaveBeenCalledOnce();
+      expect(await h.db.getFirstAsync("SELECT id FROM books")).toBeNull();
+    },
+  );
+
+  it("is asked about if iOS gives no folder in common, and stored once the user agrees", async () => {
+    h.shared = null;
+    render(
+      <ShareExtension {...({ preprocessingResults: { title: "題", content: "本文" } } as any)} />,
+    );
+    h.params = arrive(h.openHostApp.mock.lastCall![0]);
+    render(<ImportArticleScreen />);
+    await screen.findByText("Import");
+    expect(await h.db.getFirstAsync("SELECT id FROM books")).toBeNull();
+    await importIt();
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+    expect(await h.db.getFirstAsync("SELECT * FROM books")).toMatchObject({ raw_content: "本文" });
+  });
+
+  it("says when a very long article was cut for a link, and cuts it between characters", async () => {
+    h.params = arrive(articleLink({ title: "長い", content: "猫" + "𠮟".repeat(100_000) }));
+    render(<ImportArticleScreen />);
+    await importIt();
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+    const book = await h.db.getFirstAsync("SELECT * FROM books");
     expect(book.raw_content).toBe("猫" + "𠮟".repeat(99_999));
     expect(h.alert).toHaveBeenCalledWith("Article cut short", expect.any(String));
   });

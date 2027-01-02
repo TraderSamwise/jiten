@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { View, ActivityIndicator } from "react-native";
+import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
 import { CommonActions } from "@react-navigation/native";
@@ -30,6 +30,14 @@ export default function ImportArticleScreen() {
   return <ImportArticle key={JSON.stringify(params)} params={params} />;
 }
 
+/** The app's own share button leaves the article in a file, which only that can do. Any other link has it. */
+async function readArticle(params: LinkParams): Promise<SharedArticle> {
+  if (!params.file) return articleFromLink(params);
+  if (Platform.OS !== "ios") throw new Error("Only iOS has the share button.");
+  const { readLeftArticle } = await import("@/lib/share-extension/article-file");
+  return readLeftArticle(params.file);
+}
+
 /** The library opens much sooner, unless it is upgraded or does not open at all. */
 const LATE_MS = 10_000;
 
@@ -55,8 +63,19 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => clearTimeout(timer);
   }, []);
 
+  const [arrived, setArrived] = useState<{ article: SharedArticle | null } | null>(null);
   useEffect(() => {
-    if (!userDb || imported.current) return;
+    readArticle(params).then(
+      (article) => setArrived({ article }),
+      (err) => {
+        console.warn("[import-article] Could not read the article:", err);
+        setArrived({ article: null });
+      },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!userDb || !arrived || imported.current) return;
     imported.current = true;
 
     const refuse = (title: string, reason: string) => {
@@ -64,10 +83,8 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (shown.current) router.replace("/reader" as any);
     };
 
-    let article: SharedArticle;
-    try {
-      article = articleFromLink(params);
-    } catch {
+    const { article } = arrived;
+    if (!article) {
       refuse("Article not saved", "It did not arrive whole. Please share it again.");
       return;
     }
@@ -91,8 +108,8 @@ function ImportArticle({ params }: { params: LinkParams }) {
       refuse("Article not saved", e instanceof Error ? e.message : "Unknown error");
     };
 
-    /** No other unsaved article than `mayGo` goes for it. */
-    const store = async (mayGo: string[]) => {
+    /** With `mayGo`, no other unsaved article goes for it. */
+    const store = async (mayGo?: string[]) => {
       const isWanted =
         !looksLikeSignInPage(data) ||
         (await confirm(
@@ -146,11 +163,16 @@ function ImportArticle({ params }: { params: LinkParams }) {
       );
     };
 
+    // Whoever shared it with the app's own button has said so there.
+    if (params.file) {
+      store().catch(fail);
+      return;
+    }
     findPushedOutBy(userDb, data).then((pushedOut) => {
       const mayGo = pushedOut.map(({ id }) => id);
       setOffer({ article: data, pushedOut, store: () => void store(mayGo).catch(fail) });
     }, fail);
-  }, [userDb]);
+  }, [userDb, arrived]);
 
   if (offer)
     return (
