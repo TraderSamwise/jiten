@@ -1168,4 +1168,86 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(await searchListEntries(db, kana, list, extDb)).toContain(id);
     });
   });
+
+  describe.skipIf(mode === "FTS5")("A word with many synonyms", () => {
+    async function askedFirstForCommon(query: string, part = "EXISTS") {
+      const asked: { sql: string; params: string[]; rows: unknown[] }[] = [];
+      const noted = {
+        getAllAsync: async (sql: string, params: string[] = []) => {
+          const rows = await db.getAllAsync(sql, params);
+          if (sql.includes(part)) asked.push({ sql, params, rows: [...rows] });
+          return rows;
+        },
+        getFirstAsync: (sql: string, params: string[] = []) => db.getFirstAsync(sql, params),
+      } as unknown as SQLiteDatabase;
+      await search(noted, query, 50, extDb);
+      return asked;
+    }
+
+    test.each([
+      ["walk", 1],
+      ["umbrella", 2],
+    ])("%s: the common words first, in %i statements", async (query, statements) => {
+      const asked = await askedFirstForCommon(query);
+      expect(asked).toHaveLength(statements);
+      const [{ sql, params }] = asked;
+      expect(sql).toContain(">= 100 ORDER BY frequency DESC, e.id");
+      const all = await db.getAllAsync(sql.replace(">= 100", ">= 0"), params);
+      expect(all).toHaveLength(200);
+      expect(asked.flatMap(({ rows }) => rows)).toEqual(all);
+    });
+
+    test("hypnosis: with few common words, all words are asked for in one statement", async () => {
+      const asked = await askedFirstForCommon("hypnosis", "senses s WHERE");
+      expect(asked).toHaveLength(2);
+      const [common, all] = asked;
+      expect(common.rows.length).toBeLessThan(50);
+      expect(all.sql).not.toContain("EXISTS");
+      expect(all.rows.length).toBeGreaterThan(common.rows.length);
+      expect(all.rows.slice(0, common.rows.length)).toEqual(common.rows);
+      const { englishMatches } = await search(db, "hypnosis", 50, extDb);
+      const found = englishMatches?.map((match) => match.entry.id);
+      const ids = (all.rows as { entry_id: number }[]).map((row) => row.entry_id);
+      expect(found).toEqual(expect.arrayContaining(ids));
+    });
+
+    test("a phrase: the word with the fewest texts finds the words, in any order of the two", async () => {
+      const asked = await askedFirstForCommon("go home");
+      const turned = await askedFirstForCommon("home go");
+      expect(asked).toHaveLength(3);
+      expect(turned.map(({ rows }) => rows)).toEqual(asked.map(({ rows }) => rows));
+      const [synonyms] = asked.slice(-1);
+      expect(turned[2]).toEqual(synonyms);
+      expect(synonyms.params.slice(0, 2)).toEqual(["%go%", "%home%"]);
+      const each = synonyms.sql
+        .replace("EXISTS (SELECT 1", "e.id IN (SELECT s.entry_id")
+        .replace("s.entry_id = e.id AND ", "");
+      expect(each).not.toContain("= e.id");
+      expect(await db.getAllAsync(each, synonyms.params)).toEqual(synonyms.rows);
+    });
+
+    test("a phrase with a single letter: the other word finds the words", async () => {
+      const asked = await askedFirstForCommon("i think");
+      expect(asked).toHaveLength(3);
+      for (const { params } of asked) {
+        expect(params[0]).toMatch(/^%thin/);
+        expect(params.slice(-2)).toEqual(["%i%", 200]);
+      }
+    });
+
+    test("the words of a phrase can be in different meanings of an entry", async () => {
+      const [{ rows }] = await askedFirstForCommon("trivial trifling foolish");
+      const having = (word: string) => `SELECT entry_id FROM senses WHERE glosses LIKE '%${word}%'`;
+      const words = ["trivial", "trifling", "foolish"];
+      const all = await db.getAllAsync<{ entry_id: number }>(words.map(having).join(" INTERSECT "));
+      expect(all).not.toEqual([]);
+      const ids = (rows as { entry_id: number }[]).map((row) => row.entry_id);
+      expect(ids.sort((a, b) => a - b)).toEqual(all.map((row) => row.entry_id));
+    });
+
+    test("only common words have a priority, so the others are in the order of their ids", async () => {
+      const others = "SELECT count(*) AS count FROM entries WHERE common = 0 AND priority <> 0";
+      expect(await db.getFirstAsync(others)).toEqual({ count: 0 });
+    });
+  });
 }); // end describe.each FTS5/LIKE

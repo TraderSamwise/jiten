@@ -172,7 +172,8 @@ const stub = (modules: Record<string, string>): Plugin => ({
 /** What the modules expect of a browser or of the bundler, and jsdom lacks. */
 const BROWSER_ONLY = `
   var process = { env: {} };
-  window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };`;
+  window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });`;
 
 /** The web build of `entry`, with some of its modules replaced. */
 export const bundleWeb = (entry: string, stubs: Record<string, string>): Promise<Script> =>

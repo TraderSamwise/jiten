@@ -1,3 +1,4 @@
+import { isListedOtherwise } from "./count-in-place";
 import { cutsNumberedWord, endsInsideDivision, joinsSumAndSuru } from "./counts";
 import { BEFORE_SEN } from "./negative-n";
 import { goesPastNoun } from "./noun-before-particle";
@@ -551,6 +552,7 @@ export function runsAcrossWords(text: string, start: number, end: number): boole
     takesFromZaruWoEnai(text, start, end) ||
     endsInsideChan(text.slice(start, end), text.slice(end)) ||
     cutsNumberedWord(text.slice(start, end), text.slice(end)) ||
+    isListedOtherwise(text.slice(start, end), text.slice(0, start), text.slice(end)) ||
     goesPastNoun(text.slice(start, end), text.slice(end), () => text.slice(0, start)) ||
     // 顔 in 何時か|お分かりですか, 川 in 何時か|わからへん.
     (text.slice(0, start).endsWith("何時") && /^か[おごわ]/.test(text.slice(start, end))) ||

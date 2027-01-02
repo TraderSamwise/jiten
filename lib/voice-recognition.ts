@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { alert } from "@/lib/confirm";
 import { isNativeModuleAvailable } from "@/lib/native-guard";
+import { leaveSessionToVoiceMode } from "@/lib/sound-session";
+import { withLimit } from "@/lib/with-limit";
 
 // Cache the lazy-load result so we only attempt once.
 // requireNativeModule() throws at module-evaluation time when the native
@@ -78,6 +80,13 @@ async function isRoundRunning(): Promise<boolean> {
   }
 }
 
+/** Whether nothing listens any more. Not if the phone does not say so at once. */
+export async function isMicrophoneFree(): Promise<boolean> {
+  const mod = getModule();
+  if (!mod) return true;
+  return (await withLimit(mod.getStateAsync(), 500).catch(() => null)) === "inactive";
+}
+
 /** Returns true if the native speech recognition module is available. */
 export function isVoiceRecognitionAvailable(): boolean {
   return getModule() != null;
@@ -103,6 +112,9 @@ const LONGEST_WAIT_MS = 5000;
  * recognized transcript. Auto-restarts after each utterance ends.
  * Cleans up on unmount or when `enabled` flips to false.
  *
+ * `isOn` is for as long as the session of study is in voice mode, also while it does not listen.
+ * No sound changes the audio session then.
+ *
  * Where trying again is of no use it says why, once, and stays quiet until voice mode is
  * chosen again or the screen is opened anew: `enabled` turns true with every card.
  *
@@ -110,10 +122,13 @@ const LONGEST_WAIT_MS = 5000;
  * isListening: false and never fires.
  */
 export function useVoiceRecognition(options: {
+  isOn: boolean;
   enabled: boolean;
   onResult: (transcript: string) => void;
 }): { isListening: boolean } {
-  const { enabled, onResult } = options;
+  const { isOn, enabled, onResult } = options;
+  // Before the effect that starts to listen.
+  useEffect(() => (isOn ? leaveSessionToVoiceMode() : undefined), [isOn]);
   const [isListening, setIsListening] = useState(false);
   /** How long it has waited between tries since a round went well. The answers in between do not count. */
   const failing = useRef<{ waitedMs: number; waitMs: number } | null>(null);

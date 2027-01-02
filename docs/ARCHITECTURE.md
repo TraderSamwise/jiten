@@ -197,6 +197,17 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 
 On web one audio element plays every sound, and it is loaded in each click or key press until a sound has played. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen. On native a player only ends with `release()`: after `remove()` alone it plays on.
 
+### Sound on an iPhone
+
+The only sounds are the recordings of words, all by `expo-audio`. Each iPhone app has one audio session, which that package and the one for speech recognition share. `readySession()` (`lib/sound-session.ts`) sets it just before each recording:
+
+- **With the silent switch on** a word is heard if its button was tapped, and not if it plays by itself, as after turning a card or in a game.
+- **The music of another app** plays on beside either. So nothing has to be given back to it, also if a recording never ends.
+- **In voice mode no word sets the session**, from before the first card listens until the study page is closed, as another mode would take the microphone away. Another tab only covers the page. Speech recognition sets its own each time it starts, in which the switch does nothing: from then on every word is heard, as before. If it never starts, as without the permission, words play as the last one before did. It leaves its session behind, so the first word after it puts it right, once the phone says that nothing listens any more.
+- **Not changed:** `expo-audio` switches the session on for each word and off 0.1 seconds after it, also in voice mode. If the next card listens by then, that may disturb it.
+
+Android and the website are as they were. None of this was heard on a real iPhone; it is from the source of `expo-audio` 1.1.1 and of `@jamsch/expo-speech-recognition` 0.2.15.
+
 ### ESLint enforcement
 
 Importing `Alert` from `react-native` is banned via `no-restricted-imports`. Use `confirm()` or `alert()` from `@/lib/confirm` instead. The polymorphic wrapper (`lib/confirm.native.ts`) is exempted from this rule.
@@ -259,6 +270,11 @@ before ruby injection, it is already async, already cached, and already off the 
 path. Two things it is not: `syncBookmarkHighlights` takes bare _surfaces_ and highlights
 every occurrence, so it cannot express a per-occurrence span; and there is no whole-book
 pass to hook, by design.
+
+**The marks for saved words** come from `analysePage()`, which looks up every stretch of the loaded
+text that could be a word. That takes a second or more on a phone, on the thread that also answers
+taps, so its loops await `givingWay()`, which lets those in between every 16 ms. One analysis runs at a
+time, and the next one keeps what it found: pages turned meanwhile would otherwise begin it anew.
 
 #### Key modules
 
@@ -657,7 +673,9 @@ The website is at most 960 wide, the app on an iPad as wide as the window. From 
 
 Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. The back scrolls from its top where it is higher than the card, as with large text, and is in the middle of it otherwise. A meaning that was asked has as many lines there as fit, so that the answer stays in view below it; as the answer it has four on phones, or as many as the same words need in larger text, and on tablets what fits if that is more (`linesOfMeaning()` in `lib/card-faces.ts`). A card with a story gives it no number of lines, as nobody knows how long that is; the meaning above it is still shortened. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
+**Room for the keyboard** is made by React Native's `KeyboardAvoidingView` with `behavior="padding"`, on Android too: "height" goes by the first layout, and never settles on Android once the window was turned to a higher one. It measures from the top of the screen it is in. So a page that begins at the top of the window, with a header of its own, needs no offset, and with one it would leave that much above the keyboard. Only the sign-in has one on iOS, where it is a sheet that begins lower.
+
+**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. The back scrolls from its top where it is higher than the card, as with a long meaning or large text, and is in the middle of it otherwise. A meaning that was asked has as many lines there as fit, so that the answer stays in view below it (`linesOfMeaning()` in `lib/card-faces.ts`), unless the card has a story, as nobody knows how long that is. As the answer it is whole, and so is a keyword. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
 
 No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, if one sticks out of its box, or if the wheel cannot bring a button into a window of 600 by 480. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
 
@@ -835,7 +853,7 @@ On web, the app is capped at 960px content width (centered) with a full-bleed na
 
 ### How the web backdrop works
 
-The tab bar renders at the top of the viewport via Expo Router's tab navigator. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
+The tab bar renders at the top of the viewport via Expo Router's tab navigator. The names of the tabs stand beside their signs. In a window that is narrower than 768px and upright they are under them, and the signs are smaller, so that the bar has the same height everywhere. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
 
 The backdrop colors are centralized in `lib/navigation.ts` as `WEB_BACKDROP_COLORS` (light: `rgb(242, 242, 242)`, dark: `rgb(1, 1, 1)`) and must match `global.css`.
 
@@ -934,6 +952,7 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 - **A text field where a gesture takes the taps** goes into a `TapArea` (`components/ui/tap-area.tsx`) whose `onTap` calls `focusField()` from the same file, or a tap on it does what the gesture does. A button beside the field, which acts only once anyway, can keep its `onPress` in a `TapArea` of its own.
 - **The study card** has a button beside its text, "Show answer" or "Show question". VoiceOver and TalkBack offer the previous and the next card as actions of it, as a phone has no buttons for them. As it turns, the word is told with its reading and its first meaning (`lib/spoken-entry.ts`), since the focus stays on that button. On the web it is taken out of the page as the card turns back or another comes, with what `announce()` gives. The cards beside the one in view are drawn, but only for the eye and the mouse.
 - **What comes up away from the focus is announced.** An error is an `AnnouncedText`, or a `LoadFailed`, which is built on it. `useResultsAnnouncement` tells how much a search found, with the reason for nothing in the same announcement, as on the website a second one takes the place of the first, and `announceAnswer` whether an answer was right. A page that lies under another tells its results once it is back on top, if no other page of the same search has told them. What an error is shown in must not come and go while the error stays, or it is told each time: then call `announce()` where the error happens, as `db/provider.tsx` does. The popup of a tapped word tells the word as the page has it, its reading and its first meaning. All of them end in `announce()`: the phones have a call for it, and the web a live region outside of the pages.
+- **The reader has a list of the words on the page shown**, `components/PageWords.tsx`, as VoiceOver has a paragraph for one text and taps the middle of it. Its button is in the header only while a screen reader runs (`useIsScreenReaderOn()` in `lib/screen-reader.native.ts`; a browser does not tell), and nothing is worked out before it is pressed. Then the page in the web view gives its text (`page-text.ts` of reader-webview), and `wordsOnPage()` cuts it as the marks of saved words are cut and reads it as the furigana are read, whatever the settings show of either. A word that is chosen is tapped in the page (`tapWord`), so its popup is that of any tap. The list stays behind the popup, out of sight and not read out, and is back on the same word once that closes.
 - **Japanese is marked on the web by itself.** `Text` sets `lang="ja"` if all of its text is Japanese, and `Pressable` if its name is. A text that also has Latin letters stays in the language of the page, so give the Japanese in it a `Text` of its own.
 - **A link inside a text is a `TextLink`.** A `Text` with `onPress` cannot be reached with Tab.
 - **What a swipe offers, `SwipeableRow` also gives to the keyboard and screen readers.** On the web the buttons are always there and show while something in the row has the focus of the keyboard. On the phones each button in the row has them as accessibility actions.
@@ -1053,11 +1072,11 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **What the content policy refuses** on the website is reported as `PolicyError`, with the tag `content_policy` and five a day at most (`lib/policy-violations.ts`). It has the directive, the service or the host, and the place if that is in the app's bundle or a service's script. A host that is none of the services is named only for scripts, workers and frames outside the reader, since the site of a book or of an article's picture tells what the user opened. The reader's page passes its own events on to the app's, and their text ends with "in the reader". What comes from the address of an extension is left out. An inline script outside the reader, where the app has none, is `script-src refused inline` without a place, one report a day for all of them, as an extension may have put it there. `script-src-elem refused inline in the reader` can also be an extension's, but from many devices it means that the hashes in `vercel.json` are not those of the reader's scripts.
 - **Reading a report:** frames have line and column of the bundle. On phones function names are there too; on the website they are minified, so the source map of that build is needed.
 
-## Privacy policy, support page and credits
+## Privacy policy, other public pages and credits
 
-`public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
+`public/privacy.html`, `public/support.html` and `public/delete-account.html` are plain pages at https://jiten.tokyo/privacy, `/support` and `/delete-account`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so they open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to the first two (`components/PageLinks.tsx`), and those to the third, which is for somebody who no longer has the app: a store can ask for such an address. The app claims no address of the website, so a link to one of them opens in the browser.
 
-**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data. What deleting an account removes stands in `delete-account.html` too.
 
 The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
 
@@ -1603,7 +1622,7 @@ The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 
-   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update, or the page for one that is too old. A full file that is there and does not open is not given up: the small one opens that time, if it is not too old, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
+   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update. A full file that is there and does not open is not given up: the small one opens that time, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
 
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
@@ -1633,7 +1652,7 @@ A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up 
 
 A start waits 5 seconds at most for a newer version of the app (`fallbackToCacheTimeout` in `app.config.js`, which only a new build changes), with the splash screen. One that comes later is stored and opens as below.
 
-A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary, the first one or one in the place of one that is too old (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
+A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
@@ -1641,7 +1660,7 @@ A newer version of the app that is found at a start is loaded and opened at once
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
-A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one. If the installed one is below `DICT_BASE_VERSION`, the gate says once it is drawn, whatever its state, that lists, books and progress are kept, also at later starts (`dict-db-outdated` in AsyncStorage), when nothing else tells this phone from a new one.
+A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one.
 
 Audio, strokes and extended data are each opened once and stay open until the file is replaced or the databases move to another window (`ensureOptionalDb()` in `db/provider.tsx`). On web every open copies the whole file into SQLite's memory, which ends at 2 GB. When every return to the tab opened audio and strokes again, the seventh filled it. Our patch to expo-sqlite makes an open that finds no room there fail. Without it, the file was written over all open databases, `user.db` included, and none worked until a reload.
 
@@ -1814,7 +1833,8 @@ is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retr
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the
 requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
-mail to support with the answer in it; the kanji stories have none yet.
+mail to support with the answer in it. A kanji story has it while it is in the editor as it came.
+Once it is saved it is the learner's own note, and nothing tells it from one they wrote.
 
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
@@ -2448,9 +2468,12 @@ Client devices compare their local version against both constants:
 | ------------------------------------------- | -------------------------------------------- |
 | `== DICT_VERSION`                           | Ready, no action needed                      |
 | `>= DICT_BASE_VERSION` but `< DICT_VERSION` | Run client-side SQL migrations (no download) |
-| `< DICT_BASE_VERSION` or missing            | Full re-download from GitHub                 |
+| `< DICT_BASE_VERSION`                       | Goes on with it, and is asked to update it   |
+| missing                                     | Download from GitHub                         |
 
-Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
+Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file to open. In the others the installed dictionary opens without waiting for the network.
+
+**A dictionary below `DICT_BASE_VERSION`** is used until the new one is there, without a connection too. Of the client migrations it gets those below the base and none above, or it would pass for a newer one. `isDictOutdated` has `DictUpdateOffer` say that this version of the app needs a newer one, and then it has no "Not now". So the base cannot be relied on: what reads a new table or column must do without it, as for a word's commonness. Builds before OTA 56 deleted such a dictionary at the start and kept the whole app shut until the next download.
 
 A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). Its button names all that the update downloads: the full dictionary, and the audio if that is newer (`sizeOfUpdate()`). The tap is the yes to that size, so the dictionary comes at once on mobile data too (`downloadUpdate()`), and not the mini one first: that would take the place of a full one, and whoever then has no Wi-Fi, no room or no patience would have fewer words than before. The installed dictionary stays until the new one is stored whole and, on a phone, has been opened. On a phone the checked file is renamed to `.ready` first, and whoever asks for the installed one finishes the exchange (`finishInstall()`), since iOS deletes the old file before it moves the new one. On web only the size of each part and the header are checked before the new one is stored, as opening it there would take the memory for a third copy. Whoever has only the mini dictionary and no room for the full one gets no update. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
@@ -2479,9 +2502,9 @@ There are two types of dictionary updates:
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
-4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
+4. Deploy via OTA — devices go on with [the older dictionary](#two-tier-versioning) until their user updates it. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), 32, which [says how common a word is](#jlpt-levels), and 33, which [says how nouns are counted](#counters), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), 32, which [says how common a word is](#jlpt-levels), 33, which [says how nouns are counted](#counters), and 35, which takes kana and other signs out of the similar kanji, are such. 34 is kept for going back from 33. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2508,7 +2531,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. So do not take the count from the diagrams alone.
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. File 6 has the diagrams of `KANJIVG_RELEASE`, as a full build makes them. So do not take the count from the diagrams alone.
 
 #### JLPT levels
 

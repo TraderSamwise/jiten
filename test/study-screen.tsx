@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   look: async (_heard: string): Promise<boolean> => false,
   /** Takes a transcript while the screen listens. */
   hear: null as ((heard: string) => void) | null,
+  isVoiceMode: false,
   dictDb: {} as object | null,
   spelling: {} as Record<number, string>,
   inKana: [] as number[],
@@ -45,6 +46,8 @@ const h = vi.hoisted(() => ({
   kanji: [] as string[],
   /** The words whose pages were opened in the tab of the session. */
   opened: [] as number[],
+  /** What the part above the keyboard was told of it. */
+  keyboardRoom: {} as Record<string, unknown>,
 }));
 
 vi.mock("react-native", async () => {
@@ -70,7 +73,10 @@ vi.mock("react-native", async () => {
       visible ? React.createElement("div", null, children) : null,
     Text: ({ children }: Props) => React.createElement("span", null, children),
     Switch: () => null,
-    KeyboardAvoidingView: box,
+    KeyboardAvoidingView: (props: Props) => {
+      h.keyboardRoom = props;
+      return box(props);
+    },
     TextInput: ({ value, onChangeText, onKeyPress, onSubmitEditing, placeholder }: Props) =>
       React.createElement("input", {
         value,
@@ -180,8 +186,13 @@ vi.mock("@/lib/icons", () => {
   return Object.fromEntries(names.map((name) => [name, () => <i>{name}</i>]));
 });
 vi.mock("@/lib/voice-recognition", () => ({
-  useVoiceRecognition: (asked: { enabled: boolean; onResult: (heard: string) => void }) => {
+  useVoiceRecognition: (asked: {
+    isOn: boolean;
+    enabled: boolean;
+    onResult: (heard: string) => void;
+  }) => {
     h.hear = asked.enabled ? asked.onResult : null;
+    h.isVoiceMode = asked.isOn;
     return { isListening: asked.enabled };
   },
   isVoiceRecognitionAvailable: () => true,
@@ -288,6 +299,9 @@ export function writeInKana(...ids: number[]) {
 export function lookUpSound(look: (heard: string) => Promise<boolean>) {
   h.look = look;
 }
+
+/** Whether the screen listens, and whether it keeps the audio session for that. */
+export const voice = () => ({ isListening: !!h.hear, hasSession: h.isVoiceMode });
 
 /** What speech recognition made of the learner's words. */
 export async function say(transcript: string) {
@@ -583,6 +597,8 @@ export function tap(label: string | RegExp) {
 }
 
 /** The words that were looked up since the last call. */
+/** How a screen makes room for the keyboard. */
+export const keyboardRoom = () => h.keyboardRoom;
 export const wordsOpened = () => h.opened.splice(0);
 export const wordsPrepared = () => h.prepared.splice(0);
 

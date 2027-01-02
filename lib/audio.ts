@@ -30,7 +30,7 @@ export async function playEntryAudio(
       onFailure?.(false);
       return false;
     }
-    const isPlaying = await playSound(audio, isWanted);
+    const isPlaying = await playSound(audio, isWanted, !!onFailure);
     if (!isPlaying && isWanted()) onFailure?.(false);
     return isPlaying;
   } catch (err) {

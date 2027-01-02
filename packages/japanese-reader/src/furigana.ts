@@ -24,6 +24,7 @@ import {
   posTagsToTypeMask,
   readingOfKuru,
 } from "./deinflect";
+import { countInPlace } from "./count-in-place";
 import {
   beginsInsideNumber,
   beginsWithVagueNumber,
@@ -38,7 +39,6 @@ import {
   counterOnPage,
   cutsNumberedWord,
   beginsAnotherWord,
-  countInPlace,
   countOf,
   endsInsideCount,
   endsInsideDivision,
@@ -63,6 +63,7 @@ import {
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
+import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
 import type { ReaderSqlDb } from "./backend";
 import { lookupExactJapanese } from "./lookup-db";
 import { goesPastNoun } from "./noun-before-particle";
@@ -2053,6 +2054,13 @@ export function applyFuriganaToHtml(
               0,
               -1,
             ) ??
+            (mayBeReadByPlace(surface)
+              ? readingInPlace(
+                  surface,
+                  textOfLineBefore(html, at),
+                  textOfLineFrom(html, at).slice(surface.length),
+                )
+              : null) ??
             (entry.rareReading
               ? readingOfRareWordHere(
                   surface,
@@ -2390,17 +2398,18 @@ const ENDS_IN_ONE_NUMERAL = /[^〇一二三四五六七八九十百千万][一�
 
 const DIGITS = "一二三四五六七八九";
 const NEIGHBOURS = "一二|二三|三四|四五|五六|六七|七八|八九";
-/** 二十, 一五〇, 二三百 and 三丁目. But 憲三 stands in 憲三二十五歳 and 憲三四十歳. */
+/** 二十, 一五〇, 二三百, 三丁目 and 二月, 春|二月. But 憲三 stands in 憲三二十五歳, 憲三四十歳 and 憲三月見. */
 const NUMBER_BEHIND = new RegExp(
   `^(?:[二三四五六七八九]十|[${DIGITS}][百千万]|[${DIGITS}]{2}〇|` +
-    `(?:${NEIGHBOURS})[十百千万](?![${DIGITS}歳才代])|[${DIGITS}]丁目)`,
+    `(?:${NEIGHBOURS})[十百千万](?![${DIGITS}歳才代])|[${DIGITS}]丁目|` +
+    `[${DIGITS}十]月(?![見光夜明影給世謝刊報]))`,
 );
 /** What begins in a numeral and is no number: 千葉 in 憲三千葉県. But 国 stands before 二万一千. */
 const WORD_LIKE_NUMBER = new RegExp(
   `^(?:十(?:[一二]?月|字[架路])|百[姓貨合科]|千(?:[葉鶴島鳥切]|秋楽)|` +
-    `万(?:[引能全事国葉博華病物民屋]|里(?:子|の長)|一(?![〇十百千万${DIGITS}])))`,
+    `万(?:[引能全事国葉博華病物民屋]|里(?:子|の長城)|一(?![〇十百千万${DIGITS}])))`,
 );
-/** What no numeral counts behind a name, though 一又 is a name and 三両 a count. */
+/** Taken as never counted behind a name, though 一又 is a name and 三両 a count, and 三両人 may be one too. */
 const NEVER_COUNTED = /^(?:又は|共に|両[人名])/;
 /** 一十 and 三一 in 憲三一行 are no words, as 二三 in 二三巻 is. */
 const NO_WORD_OF_DIGITS = new RegExp(`^(?:一十|(?!${NEIGHBOURS})[${DIGITS}]{2})`);
@@ -2511,6 +2520,19 @@ const EVERY_WORD: ReaderFuriganaSettings = {
   ...defaultReaderFuriganaSettings,
   ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: EVERY_LEVEL },
 };
+
+/** A part of a page with the reading over every word and name that has a kanji, whatever the settings are. */
+export async function withEveryReading(
+  html: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb | null,
+): Promise<string> {
+  const every = { all: true, chars: new Set<string>() };
+  const surfaces = extractSurfacesFromHtml(html, every);
+  const words = await resolveFuriganaBatch(surfaces, dictDb, extendedDb);
+  const settings = { ...EVERY_WORD, showNames: true, showCounters: true };
+  return applyFuriganaToHtml(html, new Map(Object.entries(words)), every, settings);
+}
 
 /** For a tap, which has no page: where the word that a page has around `at` begins, and ends with its last kanji. */
 export async function wordOnPageAround(

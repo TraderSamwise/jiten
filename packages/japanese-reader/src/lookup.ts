@@ -22,10 +22,10 @@ import {
   type AutoNameWordCandidate,
 } from "./auto-name";
 import type { ReaderSqlDb } from "./backend";
+import { countInPlace, isListedOtherwise } from "./count-in-place";
 import {
   beginsInsideNumber,
   countAt,
-  countInPlace,
   isAlsoAWord,
   counterBehindNumber,
   endsInsideCount,
@@ -38,6 +38,7 @@ import {
   wordsOutOfCounter,
   isSaidAsCounted,
   type CountOnPage,
+  numberBeforeCounter,
 } from "./counts";
 import {
   ANY_TYPE_MASK,
@@ -67,6 +68,7 @@ import {
 } from "./lookup-db";
 import { isNameCutOnPage, isRareWordCutOnPage, readingOfWhatOnPage } from "./furigana";
 import { readingOfHou } from "./hou-or-kata";
+import { readingInPlace } from "./reading-in-place";
 import { tapInOldForms } from "./lookup-old-forms";
 import { nameBeforeNumeral } from "./before-a-count";
 import { meantFirst, wordOfForm } from "./meant-in-kana";
@@ -524,8 +526,26 @@ function sortEntriesForMatchedSurface(
   const asCount = countInPlace(matchedText, before, after);
   const suffix =
     (asSuffix && sorted.find(({ kana }) => kana[0]?.text === asSuffix)) ||
-    (asCount && sorted.find(({ kana }) => kana.some(({ text }) => text === asCount)));
+    (asCount && sorted.find(({ kana }) => kana.some(({ text }) => text === asCount))) ||
+    readSoInPlace(sorted, matchedText, before, after);
   return suffix ? [suffix, ...sorted.filter((entry) => entry !== suffix)] : sorted;
+}
+
+/** Whether the entry, spelled with the one kanji `first`, has `reading` for it. */
+function readsKanjiSo({ kanji, kana }: ReaderDictEntry, first: string, reading: string): boolean {
+  const spelled = kanji.find(({ text }) => text[0] === first && !isKanjiChar(text[1]));
+  return !!spelled && kana[0]?.text === reading + spelled.text.slice(1);
+}
+
+/** The entry that `readingInPlace` has for the word, as on a page. */
+function readSoInPlace(
+  entries: ReaderDictEntry[],
+  word: string,
+  before: string,
+  behind: string,
+): ReaderDictEntry | undefined {
+  const reading = readingInPlace(word, before, behind);
+  return reading ? entries.find((entry) => readsKanjiSo(entry, word[0], reading)) : undefined;
 }
 
 function scoreSingleKanjiEntryForTap(
@@ -816,6 +836,15 @@ async function usualWordOfLoneKanjiFirst(params: {
     possible || isBeforeKanji ? await frontOnPage(params.before, matchedText, dictDb) : null;
   const suffix = suffixBehindFront(params.before, matchedText, front, entries, possible);
   if (suffix) return [suffix, ...entries.filter((entry) => entry !== suffix)];
+  const inPlace = readSoInPlace(entries, matchedText, params.before, after);
+  if (inPlace) return [inPlace, ...entries.filter((entry) => entry !== inPlace)];
+  // 何マイル and 数ブロック, as a counter in kanji.
+  const isWhat = matchedText === "何" && !isBeforeKanji;
+  const asNumber =
+    (isWhat && (await readingOfWhatOnPage(params.before, after, dictDb))) ||
+    (/[数數]/.test(matchedText) && numberBeforeCounter(matchedText, after));
+  const number = asNumber && entries.find(({ kana }) => kana[0]?.text === asNumber);
+  if (number) return [number, ...entries.filter((entry) => entry !== number)];
   // Behind 昨日 and 彼女 the next word begins, 君 in 昨日君言った, as behind nothing. But 実際上 is じょう, 今週中
   // ちゅう and 比較的小範囲 しょう.
   const standsAlone = front === "adverb" || front === "pronoun";
@@ -1488,6 +1517,50 @@ async function inOrderOfUse(
     ),
     (candidate) => usage.get(candidate) ?? null,
   );
+}
+
+/** The verb that `readingInPlace` has for the form `written`, 通う for 通った. None where a noun is read so, 雨降り. */
+async function verbReadSo(
+  candidates: TapCandidate[],
+  written: string,
+  before: string,
+  behind: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate | null> {
+  const reading = readingInPlace(written, before, behind);
+  const isSo = (entry: ReaderDictEntry) => readsKanjiSo(entry, written[0], reading!);
+  if (!reading || (await lookupOnce(written)).some(isSo)) return null;
+  for (const candidate of candidates) {
+    if (candidate.reasons.length === 0) continue;
+    const entries = await lookupOnce(candidate.word);
+    if (entries.some((entry) => entryAdmitsTapInflection(candidate, entry) && isSo(entry)))
+      return candidate;
+  }
+  return null;
+}
+
+/** The candidates of a span as they are to be asked at its place: 行く before 行う for 行った, or as `verbReadSo` has it. */
+async function candidatesHere(
+  candidates: TapCandidate[],
+  before: string,
+  onPage: string,
+  lookupOnce: LookupWord,
+): Promise<TapCandidate[]> {
+  const kept = await withoutNouns(candidates, before, onPage, lookupOnce);
+  const ordered = await inOrderOfUse(kept, lookupOnce);
+  const written = candidates[0]?.word ?? "";
+  const meant = await verbReadSo(
+    ordered,
+    written,
+    before,
+    onPage.slice(written.length),
+    lookupOnce,
+  );
+  if (!meant) return ordered;
+  const others = ordered.filter((other) => other !== meant);
+  const verb = others.findIndex(({ reasons }) => reasons.length > 0);
+  const at = verb < 0 ? others.length : verb;
+  return [...others.slice(0, at), meant, ...others.slice(at)];
 }
 
 /** する and what stands for it in a form: できる, される and させる are entries of their own. */
@@ -2240,10 +2313,9 @@ async function lookupWordsOfSelection(
       });
     const written = answer(exactSelection, trimmed, []);
     const formOf = wordOfForm(trimmed, prefix, suffix);
-    const undone = hasKanji(trimmed)
+    const forms = hasKanji(trimmed)
       ? []
-      : await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce);
-    const forms = await inOrderOfUse(undone, lookupOnce);
+      : await candidatesHere(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce);
     const rather =
       formOf === null
         ? await findInflectedRather(written.entries[0], forms, trimmed, prefix, lookupOnce)
@@ -2284,10 +2356,7 @@ async function lookupWordsOfSelection(
           return;
         }
         const [front, onPage] = [expanded.slice(0, start), expanded.slice(start)];
-        const candidates = await inOrderOfUse(
-          await withoutNouns(deinflect(substr), front, onPage, lookupOnce),
-          lookupOnce,
-        );
+        const candidates = await candidatesHere(deinflect(substr), front, onPage, lookupOnce);
 
         let best: LookupResult | null = null;
         let bestScore = Number.NEGATIVE_INFINITY;
@@ -2348,10 +2417,9 @@ async function lookupWordsOfSelection(
 
   // Try deinflecting the full selected text
   const isCut = runsAcrossWords(surroundings, prefix.length, prefix.length + trimmed.length);
-  const forms = !isCut
-    ? await withoutNouns(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce)
+  const fullCandidates = !isCut
+    ? await candidatesHere(deinflect(trimmed), prefix, trimmed + suffix, lookupOnce)
     : [];
-  const fullCandidates = await inOrderOfUse(forms, lookupOnce);
   for (const candidate of fullCandidates) {
     if (candidate.word === trimmed) continue; // already tried exact
     const entries = entriesADragMayAnswer(
@@ -2610,10 +2678,7 @@ async function findFirstWord(
         split.word.matchedText.length < selected ? [split.word, split.suru] : [split.word];
       return { results: parts.filter(isNew), matchLength: substr.length };
     }
-    const candidates = await inOrderOfUse(
-      await withoutNouns(deinflect(substr), before, text, lookupOnce),
-      lookupOnce,
-    );
+    const candidates = await candidatesHere(deinflect(substr), before, text, lookupOnce);
 
     // Try all candidates for this substring length, prefer common entries
     let best: LookupResult | null = null;
@@ -2728,10 +2793,7 @@ async function findBoundaryWord(
         return { results, selectionCharsConsumed };
       }
       const [front, onPage] = [combined.slice(0, start), combined.slice(start) + behind];
-      const candidates = await inOrderOfUse(
-        await withoutNouns(deinflect(substr), front, onPage, lookupOnce),
-        lookupOnce,
-      );
+      const candidates = await candidatesHere(deinflect(substr), front, onPage, lookupOnce);
 
       let best: LookupResult | null = null;
       let bestScore = Number.NEGATIVE_INFINITY;
@@ -3043,6 +3105,7 @@ async function countUnderTap(params: {
   }
   const wordTo = async (to: number): Promise<LookupResult | null> => {
     const written = text.slice(start, to);
+    if (isListedOtherwise(written, text.slice(0, start), text.slice(to))) return null;
     for (const word of [inDictionaryDigits(written, text.slice(0, start)), written]) {
       const entries = word ? await lookupOnce(word) : [];
       if (word && entries.length > 0) return answerWith(entries, word, to);
@@ -3613,8 +3676,10 @@ async function longestFromTap(
 
     const countStarts: number[] = [];
     for (const { start, substr, candidates: unordered } of spans) {
-      const candidates = await inOrderOfUse(
-        await withoutNouns(unordered, text.slice(0, start), text.slice(start), lookupOnce),
+      const candidates = await candidatesHere(
+        unordered,
+        text.slice(0, start),
+        text.slice(start),
         lookupOnce,
       );
       // Candidates are ordered literal-first, so the span as written has always
@@ -3746,11 +3811,18 @@ async function longestFromTap(
             isFrontOfLongerCount(text, start, start + len, counterHints)
               ? 0
               : scoreCounterHint(result, counterHints.get(substr)));
-          if (asWritten && !hasKanji(substr)) {
+          if (asWritten) {
             const before = text.slice(0, start);
-            const rather =
-              formOf === null &&
-              (await findInflectedRather(sortedEntries[0], candidates, substr, before, lookupOnce));
+            const rather = hasKanji(substr)
+              ? await verbReadSo(candidates, substr, before, text.slice(start + len), lookupOnce)
+              : formOf === null &&
+                (await findInflectedRather(
+                  sortedEntries[0],
+                  candidates,
+                  substr,
+                  before,
+                  lookupOnce,
+                ));
             if (rather) {
               meant = { candidate: rather, score };
               continue;

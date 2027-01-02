@@ -12,7 +12,6 @@ const mockExtendedDb = { name: "extended-db" };
 
 const dictDownloadMocks = vi.hoisted(() => ({
   isDictReady: vi.fn(),
-  wasDictOutdated: async () => false,
   isAudioReady: vi.fn(),
   hasInstalledAudioDb: vi.fn(),
   isDictFull: vi.fn(),

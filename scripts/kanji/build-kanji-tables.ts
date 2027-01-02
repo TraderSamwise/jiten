@@ -11,6 +11,7 @@
 import Database from "better-sqlite3";
 import * as fs from "fs";
 import * as path from "path";
+import { isKanji } from "../../packages/japanese-reader-core/src/japanese-text";
 import { CACHE_DIR, downloadFile } from "../lib/download";
 import { getFromRelease } from "../lib/jmdict-release";
 import { parseKanjidic } from "./parse-kanjidic";
@@ -95,6 +96,8 @@ export function buildKanjiTables(
   const allKanji = new Set([...kanjidic.keys(), ...kradfile.keys(), ...kanjivg.keys()]);
 
   for (const literal of allKanji) {
+    // KanjiVG also draws kana, letters and signs such as 々.
+    if (!isKanji(literal)) continue;
     const points = kanjiPoints.get(literal) ?? null;
     const rads = kradfile.get(literal) ?? null;
     const vec = buildCombinedVector(points, rads, radicalIndexMap, allRadicals.length);
