@@ -970,8 +970,8 @@ over a `BroadcastChannel`.
   from one in view.
 - The window that loses them closes them and shows "Jiten is open in another window"
   (`DictDownloadGate`). It does not take them back by itself while the other is in view.
-- Its pages go with them, and expo-router writes `/` over the address. So `components/ReturnToPage.tsx`
-  notes the address as they leave, and opens it again once they are back, as after a reload.
+- Its pages go with them, and expo-router writes `/` over the address. So `lib/left-page.ts`
+  notes the address as they leave, and the start page goes there instead of to the dictionary.
 - It does take them back when it comes into view, or, if it is in view, a second after the other
   window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
 - Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is

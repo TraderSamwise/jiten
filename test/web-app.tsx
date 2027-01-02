@@ -40,7 +40,6 @@ import { useSearchInAddress } from "@/hooks/useSearchInAddress";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { LeaveAuthScreen } from "@/components/LeaveAuthScreen";
-import { ReturnToPage } from "@/components/ReturnToPage";
 import { isDatabaseElsewhere, subscribeToHandOver } from "@/db/web-lock";
 import { useAuth } from "@/lib/auth";
 import * as Start from "@/app/index";
@@ -90,7 +89,15 @@ function Root() {
     <>
       <BrowserHistory key={mount} />
       {!isElsewhere && (
-        <React.Fragment key={userId}><Stack /><LeaveAuthScreen /><ReturnToPage /></React.Fragment>
+        <React.Fragment key={userId}>
+          {/* In the order of the app, whose first is where the pages begin again. */}
+          <Stack>
+            {["index", "(tabs)", "sign-in", "sign-up"].map((name) => (
+              <Stack.Screen key={name} name={name} />
+            ))}
+          </Stack>
+          <LeaveAuthScreen />
+        </React.Fragment>
       )}
     </>
   );
