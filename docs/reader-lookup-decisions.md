@@ -4105,7 +4105,9 @@ Of all 117 places with a kanji and はん in 8.5 million letters of books and in
 
 - A tap on the は, and not on the kanji, still takes the longer word in 4 of the 22: 給は|んこそ 判子, 給は|んもの 繁茂, 給は|んがいたは 版画, 思は|んこと 判子. In 狂はんとする it is 半途する.
 - 曰はん is のたまう, as 曰ふ is, and not いう.
-- **Left: ～んと欲す**, 渡らんと欲し. In 33 of 75 places the verb is not found, as the rule leaves んと欲 alone, in the old spelling too, 迎へんと欲す. Without that, they are, but 欲 is ほり or ほ in about half of them, a tap on 欲し is 欲しい, and the phrase んと欲す is lost.
+- **Accepted:** a noun without its い before はん for さん, 鵜飼はん, 小使はん, お使はん and 大洗はん, is 飼う, 使う and 洗う on a tap, and a saved 鵜飼い or お使い has no mark there. 柳生はん has お over 生 with names off.
+  None is in these texts, and without it 六三思はん is lost, as both have another kanji in front.
+- **Left: ～んと欲す**, 渡らんと欲し. In 33 of 75 places the verb is not found, as the rule leaves んと欲 alone, in the old spelling too, 救はんと欲す. Without that, they are, but 欲 is ほり or ほ in about half of them, a tap on 欲し is 欲しい, and the phrase んと欲す is lost.
 - **Left: what is rare.** ～からん of adjectives, 長からん, about 26 places, ～ざらん 11, and a tap on the ん itself behind another kanji, 攻め|ん 綿, about 36.
 
 **Left out:** つ for っ, 思つた and 言つて. 思へど. 味はふ, as 味はふつう is of today. し behind a noun, 風寒し, as 勉強し is one word.
