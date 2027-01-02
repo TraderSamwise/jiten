@@ -1,4 +1,6 @@
 /** What the patches to expo-sqlite's worker are for. */
+import { gunzipSync } from "zlib";
+import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
@@ -11,7 +13,103 @@ beforeEach(() => {
 const count = async (worker: SqliteWorker, where = "1") =>
   (await worker.getFirstAsync<{ n: number }>(`SELECT count(*) AS n FROM t WHERE ${where}`))!.n;
 
+/** A user database in its file, written by the SQLite 3.50.3 that expo-sqlite 16 brings. */
+const SAVED_FILE = `H4sIAAAAAAACA+3XMUoDURDG8XkvEkghKwgu6aZUkIh6AVd5SHAVXV9hCpENWWEhUciuhQewUVtJ7RWSTq8TRNLbS4JY
+2Gir/n8wAzNM9XWzdlVk/UanLfinTHV0tjFYXxqdkgUAAAAA/F3HR3FeZnp+2e+lpW7KghgjW6oiYj/q81EUkbkv83esNG4X56fHwVCCIXkD
+AAAAAPAzsamGYWiuy7Tdzbp5URazZncSF3mnPtqOnc5Wupx3tHng3a5L9DBp7kdJS/dca1Uv0l6m3p34lelvboOJBG/BhGwBAAAAAPjtarYi
+9fHzw/jprmYqUn8Z3Lw+3r8DAZ9FqAAwAAA=`;
+
 describe("the patched SQLite worker", () => {
+  it("opens the file that a browser has stored, and writes it the same way", async () => {
+    const saved = new Uint8Array(gunzipSync(Buffer.from(SAVED_FILE, "base64")));
+    opfs.files.set("00o58r8l9fo", saved);
+    // The other five of the pool, one of which the journal takes.
+    for (let i = 0; i < 5; i++) opfs.files.set(`unused${i}`, new Uint8Array(4096));
+    const worker = await startWorker(opfs);
+    await worker.open();
+    const lists = () => worker.getAllAsync("SELECT * FROM lists");
+    expect(await lists()).toEqual([
+      { id: 1, name: "旅行" },
+      { id: 2, name: "仕事" },
+    ]);
+
+    await worker.runAsync("INSERT INTO lists (name) VALUES ('学校')");
+    await worker.closeVfs();
+    // Its name and the sum over it come first, and the database from 4096 on.
+    const file = opfs.files.get("00o58r8l9fo")!;
+    expect(file.subarray(0, 4096)).toEqual(saved.subarray(0, 4096));
+    const db = new Database(Buffer.from(file.subarray(4096)));
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+    expect(db.prepare("SELECT name FROM lists WHERE id = 3").get()).toEqual({ name: "学校" });
+    db.close();
+  });
+
+  it("has full-text search with word stems, which the dictionary's tables need", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync(`CREATE VIRTUAL TABLE t USING fts5 (x, tokenize = 'porter unicode61');
+      INSERT INTO t VALUES ('hot springs'), ('spring water'), ('dog')`);
+    const found = `SELECT x FROM t WHERE t MATCH '"hot" "spring"'`;
+    expect(await worker.getAllAsync(found)).toEqual([{ x: "hot springs" }]);
+  });
+
+  it("closes a database whose full-text search was used, and leaves the others alone", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync("CREATE TABLE t (x)");
+    for (const finalizeUnusedStatementsBeforeClosing of [true, false, true]) {
+      const options = { finalizeUnusedStatementsBeforeClosing };
+      const other = { nativeDatabaseId: 2, databasePath: ":memory:" };
+      await worker.send("open", { ...other, options });
+      await worker.send("exec", {
+        ...other,
+        source: `CREATE VIRTUAL TABLE f USING fts5 (x); INSERT INTO f VALUES ('water');
+          SELECT x FROM f WHERE f MATCH 'water'`,
+      });
+      await worker.send("close", other);
+      await worker.execAsync("INSERT INTO t VALUES (1)");
+    }
+    expect(await count(worker)).toBe(3);
+  });
+
+  it("undoes a transaction in which the file could not be read", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    const row = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)";
+    await worker.execAsync(`CREATE TABLE t (x, y); PRAGMA cache_size = 5;
+      INSERT INTO t ${row} SELECT 'old', hex(zeroblob(200)) FROM n`);
+    for (const nth of [1, 5, 9, 13]) {
+      let reads = 0;
+      opfs.onRead = () => {
+        if (++reads === nth) throw new DOMException("gone", "InvalidStateError");
+      };
+      await expect(worker.execAsync("UPDATE t SET x = 'new'")).rejects.toThrow("disk I/O error");
+      opfs.onRead = null;
+      expect(await count(worker, "x = 'old'")).toBe(2000);
+    }
+    const check = await worker.getFirstAsync("PRAGMA integrity_check");
+    expect(check).toEqual({ integrity_check: "ok" });
+  });
+
+  it("runs a prepared statement again after it failed", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync("CREATE TABLE t (x UNIQUE); INSERT INTO t VALUES (1)");
+    const insert = { nativeDatabaseId: 1, nativeStatementId: 1 };
+    await worker.send("prepare", { ...insert, source: "INSERT INTO t VALUES (?)" });
+    const run = (x: number) =>
+      worker.send("run", {
+        ...insert,
+        bindParams: [x],
+        bindBlobParams: {},
+        shouldPassAsArray: true,
+      });
+    await expect(run(1)).rejects.toThrow("UNIQUE constraint");
+    await run(2);
+    await worker.send("finalize", insert);
+    expect(await count(worker)).toBe(2);
+  });
+
   it("opens once the other window has let go, after an open that failed", async () => {
     const a = await startWorker(opfs);
     await a.open();

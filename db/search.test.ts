@@ -1035,7 +1035,7 @@ describe("searchDictionary on other ways to write a word", () => {
   });
 });
 
-describe("searchDictionary without full-text search, as on web", () => {
+describe("searchDictionary without full-text search", () => {
   /** The search as a page just loaded has it: it remembers whether there is full-text search. */
   const load = async () => {
     vi.resetModules();
