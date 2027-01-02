@@ -726,16 +726,22 @@ function ListDetailScreen() {
     try {
       if (item.kind === "kanji") await removeKanjiFromList(db, item.kanji.literal, id);
       else await removeEntryFromList(db, item.entry.id, id);
+      // A load already under way may have read the word.
+      ++loadGenRef.current;
+      takeOut(item, isItem);
     } finally {
       removingRef.current--;
       markDirty();
+      // Also if this one was refused, or had gone by another tap: the ones before left it to this.
       if (removingRef.current === 0) {
         noteRemoved();
-        // A load already under way may have read the word, so another replaces it.
         loadEntriesFresh(true);
+        if (searchRef.current.trim()) runSearch(searchRef.current);
       }
     }
+  }
 
+  function takeOut(item: ListItem, isItem: (row: ListEntryRow) => boolean) {
     // A second tap may have got here first.
     const rows = allRowsRef.current;
     const rest = rows.filter((r) => !isItem(r));
@@ -747,7 +753,6 @@ function ListDetailScreen() {
     const others = (i: ListItem) => listItemKey(i) !== listItemKey(item);
     setItems((prev) => prev.filter(others));
     setSearchResults((prev) => prev && prev.filter(others));
-    if (removingRef.current === 0 && searchRef.current.trim()) runSearch(searchRef.current);
   }
 
   const renderItem = useCallback(
