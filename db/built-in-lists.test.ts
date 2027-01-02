@@ -202,6 +202,57 @@ describe.each(LISTS)("the place in %s", (list) => {
   });
 });
 
+it("a word that was failed is asked on the other device too, in its own order", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  const first = await study(a, N5, 2);
+  const [failed, ...behind] = await ask(a, N5, 3);
+  for (const [{ id }, isRight] of [[failed, false], ...behind.map((row) => [row, true])] as [
+    SequentialRow,
+    boolean,
+  ][]) {
+    pass(1000);
+    await answerInPlace(getUserDrizzle(a.db), N5, id, isRight);
+  }
+  await a.sync();
+  await b.sync();
+  expect(await passed(b, N5)).toEqual(first);
+  // The phone itself goes on behind what it passed.
+  const next = (await ask(a, N5, 1)).map(wordOf);
+  expect(next).toEqual([wordOf(failed), expect.anything()]);
+
+  const all = await study(b, N5, WORDS.length);
+  expect(all).toContain(wordOf(failed));
+  await b.sync();
+  await a.sync();
+  expect(await ask(b, N5, 1)).toEqual([]);
+  // That it was passed elsewhere nobody can tell for sure.
+  expect((await ask(a, N5, 1)).map(wordOf)).toEqual([wordOf(failed)]);
+});
+
+it("a word that was failed does not take the place back when all others were passed elsewhere", async () => {
+  const a = await addDevice(OLD);
+  const b = await addDevice(NEW);
+  for (const device of [a, b]) await visitLists(device);
+  await study(a, N5, 25);
+  const [failed] = await ask(a, N5, 1);
+  await answerInPlace(getUserDrizzle(a.db), N5, failed.id, false);
+  for (const { id } of (await ask(a, N5, 4)).slice(1)) {
+    pass(1000);
+    await answerInPlace(getUserDrizzle(a.db), N5, id, true);
+  }
+  // Up to the failed one, from the other end.
+  expect(await study(b, N5, 34)).not.toContain(wordOf(failed));
+  for (const device of [a, b, a, b]) await device.sync();
+  const { place } = (await read(b.db, N5))!;
+  expect(place).toBeGreaterThanOrEqual(59);
+  expect((await ask(a, N5, 9)).map(wordOf)).toEqual([wordOf(failed)]);
+  await setNew(a, N5, 5);
+  for (const device of [a, b, a, b]) await device.sync();
+  for (const { db } of [a, b]) expect(await read(db, N5)).toMatchObject({ place });
+});
+
 describe("a built-in list in the cloud", () => {
   it("is there once it was changed, with only the words up to the place", async () => {
     const a = await addDevice(OLD);

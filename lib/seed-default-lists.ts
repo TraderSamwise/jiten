@@ -9,7 +9,7 @@ import { isUpToDate } from "@/db/user-migrations";
 import { dropDoubledWords } from "@/lib/doubled-words";
 import { IS_SPARE_CARD } from "@/lib/list-order";
 import { STARTER_BOOK_CONTENT } from "@/lib/starter-book-content";
-import { inTurn } from "@/lib/study-place";
+import { inTurn, IS_BEGUN } from "@/lib/study-place";
 import { RTK_LESSON_COUNT } from "./rtk-course";
 
 const FLAG_KEY = "default_lists_seeded_v3";
@@ -109,7 +109,7 @@ async function clearDefaultLists(userDb: WrappedUserDb, names: string): Promise<
     `DELETE FROM list_entries WHERE list_id IN (SELECT id FROM lists WHERE ${NAMED})
        AND (deleted_at IS NOT NULL OR list_id IN (
          SELECT id FROM lists WHERE deleted_at IS NOT NULL OR NOT ${HAS_FIXED_ID}
-           OR (study_position = 0 AND name LIKE 'RTK Lesson %')))`,
+           OR (NOT ${IS_BEGUN} AND name LIKE 'RTK Lesson %')))`,
     [names],
   );
   await userDb.runAsync(

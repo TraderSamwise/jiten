@@ -464,10 +464,27 @@ describe.each([
       await dropDoubledWords(here);
       const once = await everything(here);
       expect(await kanji()).toEqual(["月", "水"]);
-      expect(await list(here)).toMatchObject({ study_position: 3 });
+      // Up to 日, as 月 was failed.
+      expect(await list(here)).toMatchObject({ study_position: 1 });
       expect(await words(here)).toEqual(KANJI);
       await dropDoubledWords(here);
       expect(await everything(here)).toEqual(once);
+      await answerInPlace(drizzle, N5, (await next())[0].id, true);
+      expect(await list(here)).toMatchObject({ study_position: 3 });
+    });
+
+    test("keep the place behind a first word that was failed", async () => {
+      const here = await device();
+      await double(here);
+      const drizzle = getUserDrizzle(here);
+      const next = () => nextSequentialCards(drizzle, N5, 9, async (rows) => rows);
+      const kanji = async () => (await next()).map((row) => row.kanji_literal);
+      for (const [i, { id }] of (await next()).slice(0, 6).entries())
+        await answerInPlace(drizzle, N5, id, i > 1);
+      expect(await kanji()).toEqual(["日", "日", "水", "水"]);
+      await dropDoubledWords(here);
+      expect(await list(here)).toMatchObject({ study_position: 0 });
+      expect(await kanji()).toEqual(["日", "水"]);
     });
 
     test("keep the place when an answer from before the repair is taken back", async () => {

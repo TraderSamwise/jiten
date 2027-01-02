@@ -4,7 +4,7 @@ import type { WordList, ListItem } from "@/db/types";
 import { parseFaces } from "@/lib/card-faces";
 import { cardsIn, isListShown, isNotOfCourse, LISTS_WITH_CARDS } from "@/lib/list-scope";
 import { RTK_REVIEW_LIST_ID } from "@/lib/rtk-review";
-import { readOrderProgress } from "@/lib/study-place";
+import { IS_BEGUN, readOrderProgress } from "@/lib/study-place";
 import { getUserDrizzle } from "@/db/drizzle";
 import { noteListChange, readBetweenChanges } from "@/stores/bookmark-changes";
 import { isFeatureOn } from "@/stores/flags";
@@ -61,7 +61,7 @@ async function readProgress(userDb: WrappedUserDb): Promise<StoredProgress> {
   );
   const begun = await userDb.getAllAsync<{ id: string }>(
     `SELECT id FROM lists WHERE flashcard_mode = 'add_order' AND configured = 1
-       AND study_position > 0 AND deleted_at IS NULL`,
+       AND ${IS_BEGUN} AND deleted_at IS NULL`,
   );
   const inOrder = new Map<string, number>();
   for (const { id } of begun) {
