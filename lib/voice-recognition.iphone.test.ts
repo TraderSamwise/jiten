@@ -8,7 +8,9 @@
 import Module from "module";
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useVoiceRecognition } from "./voice-recognition";
+import { Platform } from "react-native";
+import { readySession } from "./sound-session";
+import { isMicrophoneFree, useVoiceRecognition } from "./voice-recognition";
 
 vi.mock("@/lib/confirm", () => ({ alert: vi.fn() }));
 vi.mock("@/lib/native-guard", () => ({ isNativeModuleAvailable: () => true }));
@@ -84,7 +86,7 @@ loader._load = function (this: unknown, id, ...rest) {
 /** As many cards, each in view for so long, and then one that stays. */
 async function turnCards(cards: number, eachMs: number) {
   const { rerender } = renderHook(
-    ({ enabled }) => useVoiceRecognition({ enabled, onResult() {} }),
+    ({ enabled }) => useVoiceRecognition({ isOn: true, enabled, onResult() {} }),
     { initialProps: { enabled: true } },
   );
   for (let i = 0; i < cards; i++) {
@@ -107,6 +109,43 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+it("has the audio session from before it listens until the phone has stopped", async () => {
+  const OS = Platform.OS;
+  Platform.OS = "ios";
+  const isSessionFree = async () => {
+    const setMode = vi.fn(async () => {});
+    const asked = readySession(true, setMode, isMicrophoneFree);
+    await vi.advanceTimersByTimeAsync(0);
+    await asked;
+    return setMode.mock.calls.length > 0;
+  };
+  const start = vi.spyOn(fake.ExpoSpeechRecognitionModule, "start");
+  const atStart: Promise<boolean>[] = [];
+  const listen = start.getMockImplementation() ?? (() => {});
+  start.mockImplementation(() => void (atStart.push(isSessionFree()), listen()));
+
+  expect(await isSessionFree()).toBe(true);
+  const { rerender, unmount } = renderHook((on) => useVoiceRecognition({ ...on, onResult() {} }), {
+    initialProps: { isOn: true, enabled: true },
+  });
+  expect(await Promise.all(atStart)).toEqual([false]);
+  rerender({ isOn: true, enabled: false });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await isMicrophoneFree()).toBe(true);
+  expect(await isSessionFree()).toBe(false);
+  rerender({ isOn: false, enabled: false });
+  phone.round = setTimeout(() => {}, 1e6);
+  expect(await isSessionFree()).toBe(false);
+  phone.round = undefined;
+  expect(await isSessionFree()).toBe(true);
+  rerender({ isOn: true, enabled: false });
+  expect(await isSessionFree()).toBe(false);
+  unmount();
+  expect(await isSessionFree()).toBe(true);
+  Platform.OS = OS;
+  start.mockRestore();
 });
 
 const TURNS = [1, 2, 3, 6].flatMap((cards) =>

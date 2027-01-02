@@ -70,7 +70,7 @@ What a search finds is the same: 481 English queries with dictionary 33 and 321 
 entry for entry, before and after the first version, and 319 and 318 of such queries with the way back to the one statement.
 
 - **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
-  home" took four times as long that way, and "half past" five times. Phrases keep the one statement.
+  home" took four times as long that way, and "half past" five times. For phrases see the next section.
 - **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster for most words, those
   with fewer than 50 common matches: 112 against 169 ms in the middle of 21 such words, in Node.
 - **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
@@ -92,6 +92,37 @@ entry for entry, before and after the first version, and 319 and 318 of such que
   took three to five times as long in Chromium. How many common words match decides it, not how many texts there are.
 - **The senses in the order they are stored, so that no sorting is needed:** about one and a half times as long, and one
   sense in each dictionary is out of order.
+
+## In a phrase the word with the fewest texts is looked for first (2027-01-02)
+
+Without full-text search each word of a phrase was looked for in all 249,000 meanings, with its synonyms, and then the
+entries were kept that have them all. Now only the word with the fewest texts is looked for in all meanings. The entries
+it finds are then asked, one by one, whether they have the other words too. What is found is the same: 238 searches of two
+words or more gave the same results, entry for entry, with dictionary 33, and as many with dictionary 23.
+
+In Chromium with the website's SQLite, the statements that changed, with dictionary 33 (processor time, the fastest of two or
+three runs; the texts are those of the synonym statement, for all words of the phrase):
+
+| Phrase        | Texts | Before   | After    |
+| ------------- | ----- | -------- | -------- |
+| go home       | 17    | 3,594 ms | 390 ms   |
+| to get angry  | 31    | 6,787 ms | 2,074 ms |
+| get married   | 31    | 5,747 ms | 2,879 ms |
+| eat out       | 32    | 6,816 ms | 3,624 ms |
+| post office   | 32    | 5,675 ms | 3,130 ms |
+| train station | 32    | 7,185 ms | 4,079 ms |
+| hot spring    | 31    | 6,133 ms | 3,667 ms |
+| old man       | 32    | 5,699 ms | 3,831 ms |
+
+- **The gain is greatest where one word has no synonyms,** as "go" has none. Where both have about 15, one of them still has
+  to be looked for with all its texts in all meanings, and that is what remains.
+- **A word of one letter comes last,** however few texts it has. "i" is in 174,000 of 215,000 entries, and asking all of these
+  for the other word takes longer than going through all meanings once. In Node with the website's SQLite, one statement
+  of "i think" took 411 ms before, 1,906 with "i" first, and 187 with "i" last; one of "t shirt" 430, 855 and 119.
+  In Chromium all changed statements of "i think" went from 4,967 to 3,248 ms, "t shirt" 3,810 to 2,211, "vitamin c" 1,978
+  to 652.
+- **Frequent words of two letters or more may come first:** the synonym statement of "do business" went from 3,548 to 222 ms.
+  "in", "to", "be" and "a" are not looked for at all in a phrase.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 

@@ -1081,17 +1081,24 @@ function matchGlosses(
   limit: number,
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
-  const conditions = groups.map((texts) =>
+  // The group with the fewest texts finds the words, and only these are asked for the other groups.
+  // A single letter is in most words, so a group with one comes last.
+  const hasLetter = (texts: string[]) => Number(texts.some((text) => text.length === 1));
+  const sorted = [...groups].sort((a, b) => hasLetter(a) - hasLetter(b) || a.length - b.length);
+  const conditions = sorted.map((texts) =>
     texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR "),
   );
-  const inSenses = conditions.map((c) => `e.id IN (SELECT s.entry_id FROM senses s WHERE ${c})`);
-  const from = `entries e WHERE ${inSenses.join(" AND ")}`;
+  const inSense = (condition: string) =>
+    `EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = e.id AND (${condition}))`;
+  const [fewest, ...others] = conditions;
+  const found = `e.id IN (SELECT s.entry_id FROM senses s WHERE ${fewest})`;
+  const from = `entries e WHERE ${[found, ...others.map(inSense)].join(" AND ")}`;
   // Few words match a phrase, so asking for the common ones first would only take longer.
   const byEntry =
     groups.length === 1 && groups[0].length >= MANY_TEXTS
-      ? `entries e WHERE EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = e.id AND (${conditions[0]}))`
+      ? `entries e WHERE ${inSense(fewest)}`
       : undefined;
-  const args = groups.flat().map((text) => `%${text}%`);
+  const args = sorted.flat().map((text) => `%${text}%`);
   return matchByFrequency(db, from, args, limit, list, byEntry);
 }
 

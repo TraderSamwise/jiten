@@ -612,7 +612,6 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
-    const isTablet = useIsTablet();
     const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
@@ -931,13 +930,12 @@ const StudyCardView = React.memo(
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
-      const lines = linesOfMeaning({
+      const numberOfLines = linesOfMeaning({
         question: renderableBackFront,
         answer: renderableBack,
         height,
         fontScale,
         rem: remOfClasses(),
-        isTablet,
       });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
@@ -953,11 +951,15 @@ const StudyCardView = React.memo(
         );
       }
       const questionLines = (face: CardFace) =>
-        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
+        face === "english" ? { numberOfLines } : undefined;
       return (
         // As high as the card inside its border, so that what fits is where it was without it.
         <ScrollView
-          style={{ alignSelf: "stretch" }}
+          // A swipe over it is still the row's: what scrolls does not take that over from around it.
+          style={[
+            { alignSelf: "stretch" },
+            Platform.OS === "web" && ({ touchAction: "pan-y" } as object),
+          ]}
           contentContainerClassName="grow items-center justify-center"
           contentContainerStyle={{ paddingHorizontal: 16 }}
           ref={backRef}
@@ -974,21 +976,10 @@ const StudyCardView = React.memo(
           ))}
           <View className="mt-6 items-center">
             <View className="h-px w-48 bg-muted-foreground/30 mb-4" />
-            {renderableBack[0] &&
-              renderBackFace(renderableBack[0], {
-                numberOfLines:
-                  renderableBack[0] === "english"
-                    ? lines.inAnswer
-                    : renderableBack[0] === "keyword"
-                      ? 2
-                      : undefined,
-              })}
+            {renderableBack[0] && renderBackFace(renderableBack[0])}
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
-                {renderBackFace(face, {
-                  numberOfLines:
-                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
-                })}
+                {renderBackFace(face)}
               </View>
             ))}
           </View>
@@ -1545,6 +1536,7 @@ function StudyScreen() {
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
   const { isListening } = useVoiceRecognition({
+    isOn: !!list?.voiceMode,
     enabled: voiceEnabled,
     onResult: (transcript: string) => void voiceCallbackRef.current(transcript),
   });
