@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { View, TextInput, ActivityIndicator, KeyboardAvoidingView } from "react-native";
 import { useLocalSearchParams, useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -689,11 +689,8 @@ function ContextGameScreen() {
       )}
 
       {phase === "playing" && (
-        <KeyboardAvoidingView
-          className="flex-1"
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={insets.top + HEADER_HEIGHT}
-        >
+        // Without an offset, as it is laid out from the top of the window. Not "height", see study.tsx.
+        <KeyboardAvoidingView className="flex-1" behavior="padding">
           <View className="flex-row items-center justify-between px-4 py-2">
             {total > 0 ? (
               <View className="flex-row items-center gap-1.5">

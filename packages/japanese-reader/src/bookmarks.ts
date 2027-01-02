@@ -13,6 +13,7 @@ import {
 import { toHiragana } from "wanakana";
 
 import type { ReaderSqlDb } from "./backend";
+import { givingWay } from "./give-way";
 import { ANY_TYPE_MASK, SURU_NOUN_REASON, deinflect, posTagsToTypeMask } from "./deinflect";
 import { counterAtStart, cutsNumberedWord } from "./counts";
 import { readingOfForm } from "./furigana";
@@ -204,9 +205,11 @@ function extractVisibleRuns(html: string): VisibleRun[] {
   return runs;
 }
 
-function extractBookmarkCandidateSurfaces(runs: VisibleRun[]): Set<string> {
+async function extractBookmarkCandidateSurfaces(runs: VisibleRun[]): Promise<Set<string>> {
+  const giveWay = givingWay();
   const surfaces = new Set<string>();
   for (const { chars } of runs) {
+    await giveWay();
     for (let i = 0; i < chars.length; i++) {
       const end = Math.min(chars.length, i + MAX_SURFACE_LENGTH);
       for (let j = i + 1; j <= end; j++) surfaces.add(chars.slice(i, j).join(""));
@@ -639,7 +642,7 @@ function shownReading(
  * same way, and the painter can look its own runs up by text instead of
  * trusting that two different scanners counted to the same number.
  */
-function confirmRuns(
+async function confirmRuns(
   html: string,
   runs: VisibleRun[],
   isWord: (surface: string, before: string, after: string) => boolean,
@@ -648,7 +651,8 @@ function confirmRuns(
   refusedAt: (standing: Omit<Standing, "refused">) => ReadonlySet<string>,
   known: KnownSurfaces,
   isReadSo: (surface: string, reading: string) => boolean,
-): Map<string, RunOccurrence[]> {
+): Promise<Map<string, RunOccurrence[]>> {
+  const giveWay = givingWay();
   const standings = new Map<string, Standing>();
   const occurrences = new Map<string, RunOccurrence[]>();
   const rubiesOf = new Map<string, Map<number, Ruby>[]>();
@@ -664,6 +668,7 @@ function confirmRuns(
     inFrontOf.set(text, (inFrontOf.get(text) ?? "") + inFront);
   }
   for (const [runText, rubies] of rubiesOf) {
+    await giveWay();
     const chars = runText.split("");
     const inFront = MAY_END_NOUN.exec(inFrontOf.get(runText) ?? "")?.[0] ?? "";
     const found: RunOccurrence[] = [];
@@ -937,7 +942,8 @@ async function analyseRuns(
   html: string,
   runs: VisibleRun[],
 ): Promise<BookmarkAnalysis> {
-  const candidates = [...extractBookmarkCandidateSurfaces(runs)];
+  const giveWay = givingWay();
+  const candidates = [...(await extractBookmarkCandidateSurfaces(runs))];
   if (candidates.length === 0) return emptyAnalysis();
   // A bookmark is nearly always saved from an inflected form, because that is
   // what the page says and what the tap resolved. Ask the dictionary about the
@@ -953,6 +959,7 @@ async function analyseRuns(
     { word: string; reasons: string[]; entryMask: number }[]
   >();
   for (const candidate of candidates) {
+    await giveWay();
     for (const { word, reasons, entryMask } of deinflect(candidate)) {
       const seenForSurface = surfaceCandidates.get(candidate);
       if (seenForSurface) seenForSurface.push({ word, reasons, entryMask });
@@ -992,13 +999,17 @@ async function analyseRuns(
     if (found) found.push({ entryId, via });
     else wordRows.set(text, [{ entryId, via }]);
   };
-  const inNewForms = new Map(words.map((word) => [word, wordInNewForms(word)]));
-  const spellings = [
-    ...new Set(
-      words.flatMap((word) => [word, inNewForms.get(word) ?? word, fullSpelling(word) ?? word]),
-    ),
-  ];
+  const inNewForms = new Map<string, ReturnType<typeof wordInNewForms>>();
+  const allSpellings = new Set<string>();
+  for (const word of words) {
+    await giveWay();
+    const inUse = wordInNewForms(word);
+    inNewForms.set(word, inUse);
+    for (const each of [word, inUse ?? word, fullSpelling(word) ?? word]) allSpellings.add(each);
+  }
+  const spellings = [...allSpellings];
   for (let i = 0; i < spellings.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = spellings.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const [kanjiRows, kanaRows] = await Promise.all([
@@ -1038,6 +1049,7 @@ async function analyseRuns(
     entries.set(id, { id, common: false, jlptLevel: null, kanji: [], kana: [], senses: [] });
   }
   for (let i = 0; i < entryIdList.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const senseRows = await dictDb.getAllAsync<SenseRow>(
@@ -1058,6 +1070,7 @@ async function analyseRuns(
   // run of kana is already an ordinary word as it stands.
   const commonEntryIds = new Set<number>();
   for (let i = 0; i < entryIdList.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const rows = await dictDb.getAllAsync<EntryRow>(
@@ -1080,6 +1093,7 @@ async function analyseRuns(
   const entryIdsWithKanji = new Set<number>();
   const entryKanjiForms = new Map<number, string[]>();
   for (let i = 0; i < entryIdList.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = entryIdList.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const rows = await dictDb.getAllAsync<KanjiFormRow>(
@@ -1106,6 +1120,7 @@ async function analyseRuns(
     ),
   ];
   for (let i = 0; i < spelledIds.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = spelledIds.slice(i, i + BATCH_SIZE);
     const ph = batch.map(() => "?").join(",");
     const rows = await dictDb.getAllAsync<BookmarkSurfaceRow>(
@@ -1117,6 +1132,7 @@ async function analyseRuns(
 
   const literals = new Set<string>();
   for (const [word, rows] of wordRows) {
+    await giveWay();
     if ([...word].length === 1 && isKanjiChar(word)) literals.add(word);
     for (const { entryId, via } of rows) {
       if (via !== "kana" || !entryIdsWithKanji.has(entryId)) continue;
@@ -1128,6 +1144,7 @@ async function analyseRuns(
   const kanjiByLiteral = new Map<string, ReaderKanjiCharacter>();
   const allLiterals = [...literals];
   for (let i = 0; i < allLiterals.length; i += BATCH_SIZE) {
+    await giveWay();
     const batch = await getKanjiBatchAsync(dictDb, allLiterals.slice(i, i + BATCH_SIZE));
     for (const kanji of batch) kanjiByLiteral.set(kanji.literal, kanji);
   }
@@ -1143,14 +1160,15 @@ async function analyseRuns(
   const allRows = wordRows;
   const entriesOf = (word: string) =>
     (allRows.get(word) ?? []).map(({ entryId }) => entries.get(entryId)!);
-  wordRows = new Map(
-    [...allRows].map(([word, rows]) => {
-      if (!mayBeSeveralWords(word)) return [word, rows];
-      const listed = listedAs.get(word) ?? word;
-      const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
-      return [word, rows.filter(({ entryId }) => kept.has(entries.get(entryId)!))];
-    }),
-  );
+  wordRows = new Map(allRows);
+  for (const [word, rows] of allRows) {
+    await giveWay();
+    if (!mayBeSeveralWords(word)) continue;
+    const listed = listedAs.get(word) ?? word;
+    const kept = new Set(withoutWordAndParticle(listed, entriesOf(word), entriesOf));
+    const keptRows = rows.filter(({ entryId }) => kept.has(entries.get(entryId)!));
+    wordRows.set(word, keptRows);
+  }
 
   /** What a surface can be, each word with those of its entries that take the inflection. */
   const readingsOf = (surface: string) =>
@@ -1391,7 +1409,7 @@ async function analyseRuns(
         }),
       ),
     );
-  const occurrences = confirmRuns(
+  const occurrences = await confirmRuns(
     html,
     runs,
     isWord,

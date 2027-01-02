@@ -208,8 +208,6 @@ export const BACK_FONT_SIZES: Record<CardFace, number> = {
 export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
 
 const BORDERS = 2;
-/** Above and below, in the card. */
-const PADDINGS = 32;
 /** Between two faces on the same side of the line. */
 const FACE_GAP = 4;
 /** The line between question and answer, `h-px` with `mt-6` and `mb-4`. */
@@ -223,29 +221,19 @@ interface MeaningRoom {
   fontScale: number;
   /** Of NativeWind, which is less on phones. */
   rem: number;
-  isTablet: boolean;
 }
 
-/** In the answer on a phone, of text in its usual size. */
-const LINES = 4;
-
-/** The most lines that a meaning can have on the back, by the side it is on. The back scrolls. */
-export function linesOfMeaning(card: MeaningRoom) {
-  const { question, answer, fontScale } = card;
+/**
+ * The most lines that a meaning can have on the back as the question, so that the answer below is
+ * in view: all that can be seen, into the padding. As the answer it is whole, and the back scrolls.
+ */
+export function linesOfMeaning({ question, answer, height, fontScale, rem }: MeaningRoom) {
   const faces = [...question, ...answer];
+  // Nobody knows how long a story is.
+  if (faces.includes("mnemonic")) return undefined;
   const gaps = Math.max(0, question.length - 1) + Math.max(0, answer.length - 1);
-  let room = card.height - BORDERS - lineBetween(card.rem) - gaps * FACE_GAP;
+  let room = height - BORDERS - lineBetween(rem) - gaps * FACE_GAP;
   for (const face of faces)
     if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
-  const linesIn = (height: number) =>
-    Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
-  // Nobody knows how long a story is.
-  const hasStory = faces.includes("mnemonic");
-  // With larger text a line holds less, so that the same meaning has more of them.
-  const least = Math.ceil(LINES * Math.max(1, fontScale));
-  return {
-    inAnswer: card.isTablet && !hasStory ? Math.max(least, linesIn(room - PADDINGS)) : least,
-    // So that the answer below is in view. All that can be seen, into the padding.
-    inQuestion: hasStory ? undefined : linesIn(room),
-  };
+  return Math.max(1, Math.floor(room / (backLineHeight("english") * fontScale)));
 }

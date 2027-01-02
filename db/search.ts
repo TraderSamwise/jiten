@@ -869,6 +869,7 @@ interface GlossMatch {
 /**
  * The most common `limit` entries that `from` selects, and all others of `list`. The JLPT
  * lists are split by the level that orders this, so a limit alone would cut a whole list off.
+ * `byEntry` selects the same as `from` but looks at one entry after the other, common ones first.
  */
 async function matchByFrequency(
   db: SQLite.SQLiteDatabase,
@@ -876,16 +877,26 @@ async function matchByFrequency(
   args: string[],
   limit: number,
   list?: Set<number>,
+  byEntry?: string,
 ): Promise<GlossMatch[]> {
   const level = (await columnsOfEntries(db)).has("jlpt_level") ? "e.jlpt_level" : "NULL";
+  const frequency = await frequencyOf(db);
   const select = `SELECT DISTINCT e.id AS entry_id, e.common, ${level} AS jlpt_level,
-                         ${await frequencyOf(db)} AS frequency
-                  FROM ${from}`;
+                         ${frequency} AS frequency`;
   const order = "ORDER BY frequency DESC, e.id";
-  const rows = await db.getAllAsync<GlossMatch>(`${select} ${order} LIMIT ?`, [...args, limit]);
+  const most = (source: string, by: string, count: number) =>
+    db.getAllAsync<GlossMatch>(`${select} FROM ${source} ${by} LIMIT ?`, [...args, count]);
+  let rows = byEntry ? await most(`${byEntry} AND ${frequency} >= ${COMMON}`, order, limit) : [];
+  // If few common words match, often few others do, and looking for these one by one takes longest.
+  if (rows.length < limit / 4) rows = await most(from, order, limit);
+  else if (rows.length < limit) {
+    // All others have the frequency 0. In the order of their ids SQLite can stop at the limit.
+    const others = `${byEntry} AND ${frequency} < ${COMMON}`;
+    rows = [...rows, ...(await most(others, "ORDER BY e.id", limit - rows.length))];
+  }
   if (!list || rows.length < limit) return rows;
   const ofList = await db.getAllAsync<GlossMatch>(
-    `${select} AND e.id IN (SELECT value FROM json_each(?)) ${order}`,
+    `${select} FROM ${from} AND e.id IN (SELECT value FROM json_each(?)) ${order}`,
     [...args, JSON.stringify([...list])],
   );
   const found = new Set(rows.map((row) => row.entry_id));
@@ -1060,6 +1071,9 @@ function glossColumn(text: string): string {
   return GLOSS_KEYS.includes(text) ? GLOSSES_WITHOUT_KEYS : "s.glosses";
 }
 
+/** One group of so many texts is found faster by asking for the common words first. */
+const MANY_TEXTS = 5;
+
 /** Entries that have, for each of `groups`, a sense with one of its texts, by frequency. */
 function matchGlosses(
   db: SQLite.SQLiteDatabase,
@@ -1067,13 +1081,25 @@ function matchGlosses(
   limit: number,
   list?: Set<number>,
 ): Promise<GlossMatch[]> {
-  const conditions = groups.map(
-    (texts) =>
-      `e.id IN (SELECT s.entry_id FROM senses s
-                WHERE ${texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR ")})`,
+  // The group with the fewest texts finds the words, and only these are asked for the other groups.
+  // A single letter is in most words, so a group with one comes last.
+  const hasLetter = (texts: string[]) => Number(texts.some((text) => text.length === 1));
+  const sorted = [...groups].sort((a, b) => hasLetter(a) - hasLetter(b) || a.length - b.length);
+  const conditions = sorted.map((texts) =>
+    texts.map((text) => `${glossColumn(text)} LIKE ?`).join(" OR "),
   );
-  const args = groups.flat().map((text) => `%${text}%`);
-  return matchByFrequency(db, `entries e WHERE ${conditions.join(" AND ")}`, args, limit, list);
+  const inSense = (condition: string) =>
+    `EXISTS (SELECT 1 FROM senses s WHERE s.entry_id = e.id AND (${condition}))`;
+  const [fewest, ...others] = conditions;
+  const found = `e.id IN (SELECT s.entry_id FROM senses s WHERE ${fewest})`;
+  const from = `entries e WHERE ${[found, ...others.map(inSense)].join(" AND ")}`;
+  // Few words match a phrase, so asking for the common ones first would only take longer.
+  const byEntry =
+    groups.length === 1 && groups[0].length >= MANY_TEXTS
+      ? `entries e WHERE ${inSense(fewest)}`
+      : undefined;
+  const args = sorted.flat().map((text) => `%${text}%`);
+  return matchByFrequency(db, from, args, limit, list, byEntry);
 }
 
 /** What GLOB takes for the edge of a word. Letters with an accent are part of it: café, shō. */
