@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 /** Where the notices lie among the tabs, and what fits into the bar of the website. */
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   OS: "ios",
-  window: { width: 390, height: 844 },
   options: {} as any,
   signs: [] as any[],
 }));
@@ -16,7 +15,6 @@ vi.mock("react-native", () => ({
       return h.OS;
     },
   },
-  useWindowDimensions: () => h.window,
   View: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("expo-router", () => ({
@@ -53,6 +51,19 @@ vi.mock("@/stores/flags", () => ({ useFeature: () => true }));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({}) }));
 
 vi.stubGlobal("React", React); // for the files that leave its import to the bundler
+/** The window of the browser, by which its media queries go. */
+let size = { width: 390, height: 844 };
+const turned = new Set<() => void>();
+vi.stubGlobal("matchMedia", (query: string) => ({
+  get matches() {
+    const [, most, turn] = /^\(max-width: ([\d.]+)px\) and \(orientation: (\w+)\)$/.exec(query)!;
+    return (
+      size.width <= Number(most) && turn === (size.height >= size.width ? "portrait" : "landscape")
+    );
+  },
+  addEventListener: (_: string, tell: () => void) => turned.add(tell),
+  removeEventListener: (_: string, tell: () => void) => turned.delete(tell),
+}));
 beforeEach(() => void vi.resetModules());
 afterEach(cleanup);
 
@@ -70,7 +81,7 @@ it.each([
 describe("the names of the tabs", () => {
   const open = async (OS: string, width: number, height: number) => {
     h.OS = OS;
-    h.window = { width, height };
+    size = { width, height };
     const { default: TabLayout } = await import("@/app/(tabs)/_layout");
     render(<TabLayout />);
     // The library asks for signs of 25.
@@ -81,6 +92,7 @@ describe("the names of the tabs", () => {
 
   it.each([
     [320, 568],
+    [600, 600],
     [767, 1000],
   ])("are under smaller signs on the website at %i x %i, and fit into the bar", async (...at) => {
     const { tabBarStyle, tabBarLabelStyle, sizes, ...options } = await open("web", ...at);
@@ -104,6 +116,19 @@ describe("the names of the tabs", () => {
     ]);
     expect(sizes).toEqual(ALL(25));
     expect(tabBarStyle).toMatchObject({ paddingTop: 10, paddingBottom: 10 });
+  });
+
+  it("go beside the signs when the phone is turned, and back", async () => {
+    await open("web", 390, 844);
+    const turnTo = (width: number, height: number) => {
+      size = { width, height };
+      act(() => turned.forEach((tell) => tell()));
+      return h.options.tabBarLabelPosition;
+    };
+    expect(turnTo(667, 375)).toBe("beside-icon");
+    expect(turnTo(375, 667)).toBe("below-icon");
+    cleanup();
+    expect(turned.size).toBe(0);
   });
 
   it("leave the bar of the website as high, and every page where it is", async () => {

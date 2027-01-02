@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { useEffect, useSyncExternalStore } from "react";
+import { Platform, View } from "react-native";
 import { Tabs, useRouter } from "expo-router";
 import { BottomTabBar } from "@react-navigation/bottom-tabs";
 import { useIsFocused } from "@react-navigation/native";
@@ -23,9 +23,18 @@ export { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const isWeb = Platform.OS === "web";
 
-/** The names of the tabs stand beside the signs, but under them where a phone is held upright. */
-const isUpright = ({ width, height }: { width: number; height: number }) =>
-  width < 768 && width <= height;
+/**
+ * On the website the names of the tabs stand beside the signs, but under them where a phone is held
+ * upright. Not by `useWindowDimensions()`: its height shrinks when the keyboard opens.
+ */
+const UPRIGHT = "(max-width: 767.98px) and (orientation: portrait)";
+const isUpright = () => isWeb && window.matchMedia(UPRIGHT).matches;
+const onTurn = (tell: () => void) => {
+  if (!isWeb) return () => {};
+  const query = window.matchMedia(UPRIGHT);
+  query.addEventListener("change", tell);
+  return () => query.removeEventListener("change", tell);
+};
 /** Of a sign with its name under it. The bar stays as high as it is, as its height counts for every page. */
 const SMALL_SIGN = 21;
 
@@ -57,7 +66,7 @@ export default function TabLayout() {
 
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
-  const isBelow = isUpright(useWindowDimensions()) && isWeb;
+  const isBelow = useSyncExternalStore(onTurn, isUpright);
   const sign = (Sign: LucideIcon) => {
     const draw = ({ color, size }: { color: string; size: number }) => (
       <Sign color={color} size={isBelow ? SMALL_SIGN : size} />
