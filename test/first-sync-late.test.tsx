@@ -13,8 +13,6 @@ const h = vi.hoisted(() => ({
   cloud: null as unknown,
   stored: new Map<string, string>(),
   segments: ["(tabs)", "lists"],
-  files: [] as { state: string }[],
-  bottom: 34,
   announced: [] as string[],
 }));
 vi.mock("react-native", async () => {
@@ -23,7 +21,7 @@ vi.mock("react-native", async () => {
   return { ...web, AppState, Platform: { ...web.Platform, OS: "ios" } };
 });
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: h.bottom }),
+  useSafeAreaInsets: () => ({ bottom: 34 }),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
@@ -37,7 +35,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 vi.mock("@/lib/announce", () => ({ announce: (text: string) => h.announced.push(text) }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
 vi.mock("@/db/provider", () => ({
-  useDatabase: () => ({ triggerBackgroundDownloads() {}, backgroundStatus: h.files }),
+  useDatabase: () => ({ triggerBackgroundDownloads() {} }),
 }));
 vi.mock("@/lib/hydrate-user-stores", () => ({ hydrateUserStores: async () => {} }));
 vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "https://api" } }));
@@ -96,7 +94,7 @@ beforeEach(async () => {
   for (const level of ["log", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation(() => {});
   h.stored.clear();
-  Object.assign(h, { segments: ["(tabs)", "lists"], files: [], bottom: 34, announced: [] });
+  Object.assign(h, { segments: ["(tabs)", "lists"], announced: [] });
   h.db = db = createTestDb();
   const cloudDb = createTestDb();
   await cloudDb.runAsync(
@@ -235,31 +233,25 @@ it("reads it after a hard sync that cleared the device and could not download", 
   expect([await lists(db), line()]).toEqual([["from the cloud"], null]);
 });
 
-it("is told once by a screen reader, and gives way to the banner that says why", async () => {
-  h.bottom = 0;
+it("is told once by a screen reader, and stays beside the banner that says why", async () => {
   render(app());
   await pass(2);
   expect(h.announced).toEqual([expect.stringMatching(/are not here yet/)]);
   await act(async () => void fireEvent.click(screen.getByText("Try again now")));
   await pass(2);
-  expect(line()).toBeNull();
-  // No longer than that is there, whenever the next try comes.
+  expect(line()).not.toBeNull();
   await pass(14);
   expect(line()).not.toBeNull();
   expect(h.announced).toHaveLength(1);
 });
 
-it("has the room of a page further in, and of the banner of a download", async () => {
-  h.bottom = 0;
+it("leaves a page further in its room", async () => {
   const { rerender } = render(app());
   await pass(2);
   h.segments = ["(tabs)", "lists", "study"];
   rerender(app());
   expect(line()).toBeNull();
-  Object.assign(h, { segments: ["(tabs)", "lists"], files: [{ state: "downloading" }] });
-  rerender(app());
-  expect(line()).toBeNull();
-  h.files = [];
+  h.segments = ["(tabs)", "lists"];
   rerender(app());
   expect(line()).not.toBeNull();
 });

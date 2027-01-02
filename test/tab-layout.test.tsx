@@ -23,10 +23,14 @@ vi.mock("expo-router", () => ({
   ),
   useRouter: () => ({}),
 }));
+vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 vi.mock("@react-navigation/bottom-tabs", () => ({ BottomTabBar: () => " tabs " }));
 vi.mock("@/components/LateLibraryNotice", () => ({ LateLibraryNotice: () => " late " }));
 vi.mock("@/components/FirstSyncNotice", () => ({ FirstSyncNotice: () => " first " }));
 vi.mock("@/components/SignedOutNotice", () => ({ SignedOutNotice: () => " notice " }));
+vi.mock("@/components/BackgroundDownloadBanner", () => ({
+  BackgroundDownloadBanner: ({ inRow }: { inRow?: boolean }) => (inRow ? " row " : " over "),
+}));
 vi.mock("@/components/SyncButton", () => ({ SyncButton: () => null }));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: () => null }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => null }));
@@ -42,9 +46,9 @@ beforeEach(() => void vi.resetModules());
 afterEach(cleanup);
 
 it.each([
-  ["ios", "pages late first notice tabs"],
-  ["android", "pages late first notice tabs"],
-  ["web", "tabs pages late first notice"],
+  ["ios", "pages late first notice row tabs"],
+  ["android", "pages late first notice row tabs"],
+  ["web", "tabs pages late first notice row"],
 ])("is at the bottom, and above the tabs of a phone (%s)", async (OS, order) => {
   h.OS = OS;
   const { default: TabLayout } = await import("@/app/(tabs)/_layout");

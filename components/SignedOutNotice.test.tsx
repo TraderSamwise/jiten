@@ -12,8 +12,6 @@ const h = vi.hoisted(() => ({
   auth: { isSignedIn: false, isSignedOut: true },
   isFocused: true,
   segments: [] as string[],
-  downloads: [] as { state: string }[],
-  homeBar: 34,
   push: (_: string) => {},
   told: [] as string[],
 }));
@@ -23,7 +21,7 @@ vi.mock("react-native", async () => {
   return { ...web, Platform };
 });
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: h.homeBar }),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 34 }),
 }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push: h.push }),
@@ -39,7 +37,6 @@ vi.mock("@/lib/auth", () => ({
   useIsSignedOut: () => h.auth.isSignedOut,
 }));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.db }));
-vi.mock("@/db/provider", () => ({ useDatabase: () => ({ backgroundStatus: h.downloads }) }));
 
 const SAYS = "You are signed out. Your lists and progress are kept on this device.";
 const notice = () => screen.queryByRole("button", { name: `${SAYS} Sign in` });
@@ -77,8 +74,6 @@ beforeEach(async () => {
     auth: { isSignedIn: false, isSignedOut: true },
     isFocused: true,
     segments: ["(tabs)", "lists"],
-    downloads: [],
-    homeBar: 34,
     push: vi.fn(),
     told: [],
   });
@@ -151,16 +146,6 @@ it.each<[string, () => unknown]>([
   await start({ OS: "ios" });
   expect(notice()).toBeNull();
   expect(h.told).toEqual([]);
-});
-
-it("gives way to a download only where the download is shown in its place", async () => {
-  const go = await start({ OS: "ios" });
-  await go({ downloads: [{ state: "downloading" }] });
-  expect(notice()).not.toBeNull();
-  await go({ homeBar: 0 });
-  expect(notice()).toBeNull();
-  await go({ downloads: [] });
-  expect(notice()).not.toBeNull();
 });
 
 it("stays closed in a browser tab that is loaded again, but not in a new one", async () => {
