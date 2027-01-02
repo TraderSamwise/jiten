@@ -80,7 +80,7 @@ async function isRoundRunning(): Promise<boolean> {
   }
 }
 
-/** Whether nothing listens any more, also not for its last words. Not if that cannot be told. */
+/** Whether nothing listens any more. Not if the phone does not say so at once. */
 export async function isMicrophoneFree(): Promise<boolean> {
   const mod = getModule();
   if (!mod) return true;

@@ -203,7 +203,8 @@ The only sounds are the recordings of words, all by `expo-audio`. Each iPhone ap
 
 - **With the silent switch on** a word is heard if its button was tapped, and not if it plays by itself, as after turning a card or in a game.
 - **The music of another app** plays on beside either. So nothing has to be given back to it, also if a recording never ends.
-- **In voice mode nothing touches the session**, from before the first card listens until the study page is left, as another mode would take the microphone away. Speech recognition sets its own each time it starts, in which the switch does nothing: there every word is heard, as before. It leaves that session behind, so the first word after it puts it right, once the phone says that nothing listens any more.
+- **In voice mode no word sets the session**, from before the first card listens until the study page is closed, as another mode would take the microphone away. Another tab only covers the page. Speech recognition sets its own each time it starts, in which the switch does nothing: from then on every word is heard, as before. If it never starts, as without the permission, words play as the last one before did. It leaves its session behind, so the first word after it puts it right, once the phone says that nothing listens any more.
+- **Not changed:** `expo-audio` switches the session on for each word and off 0.1 seconds after it, also in voice mode. If the next card listens by then, that may disturb it.
 
 Android and the website are as they were. None of this was heard on a real iPhone; it is from the source of `expo-audio` 1.1.1 and of `@jamsch/expo-speech-recognition` 0.2.15.
 

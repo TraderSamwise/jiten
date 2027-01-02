@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   microphone: "inactive",
   heardWith: [] as string[],
   failMode: false,
+  onMicrophone: async () => {},
   onMode: () => {},
   modeMs: 1,
 }));
@@ -23,7 +24,12 @@ vi.mock("@/lib/audio-player", async () => await import("./audio-player.native"))
 // The modules that are only loaded when they are needed.
 const fakes: Record<string, unknown> = {
   "@jamsch/expo-speech-recognition": {
-    ExpoSpeechRecognitionModule: { getStateAsync: async () => h.microphone },
+    ExpoSpeechRecognitionModule: {
+      getStateAsync: async () => {
+        await h.onMicrophone();
+        return h.microphone;
+      },
+    },
   },
   "expo-audio": {
     // As in ios/AudioModule.swift: only without options does it take back the mode.
@@ -166,6 +172,7 @@ describe("with the silent switch of an iPhone on", () => {
   });
   afterEach(() => {
     Platform.OS = OS;
+    h.onMicrophone = async () => {};
     h.onMode = () => {};
     h.modeMs = 1;
   });
@@ -216,6 +223,37 @@ describe("with the silent switch of an iPhone on", () => {
     expect(await heard(() => tap(2))).toEqual([MICROPHONE]);
     expect(h.session).toBe(MICROPHONE);
     leave();
+  });
+
+  it("also if it begins while the phone is asked about the one before", async () => {
+    leaveSessionToVoiceMode()();
+    h.session = MICROPHONE;
+    let leave = () => {};
+    h.onMicrophone = async () => void (leave = leaveSessionToVoiceMode());
+    expect(await heard(() => tap(2))).toEqual([MICROPHONE]);
+    leave();
+  });
+
+  it.each([
+    ["fails to say", () => Promise.reject(new Error("no module"))],
+    ["never says", () => new Promise<void>(() => {})],
+  ])(
+    "a word plays, and leaves the session alone, if the phone %s whether it listens",
+    async (_, says) => {
+      leaveSessionToVoiceMode()();
+      h.session = MICROPHONE;
+      h.onMicrophone = says;
+      expect(await heard(() => tap(2))).toEqual([MICROPHONE]);
+    },
+  );
+
+  it("the session of the microphone is put right later if that fails at first", async () => {
+    leaveSessionToVoiceMode()();
+    h.session = MICROPHONE;
+    h.failMode = true;
+    expect(await heard(() => tap(2))).toEqual([MICROPHONE]);
+    h.failMode = false;
+    expect(await heard(() => tap(3))).toEqual(["playback mixed"]);
   });
 
   it("a word that gives way to a tapped one does not silence it, however slow the phone is", async () => {

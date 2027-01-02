@@ -39,7 +39,10 @@ export async function readySession(
     if (!(await isMicrophoneFree()) || isOver()) return;
     isLeftByVoiceMode = false;
     // Only this one also takes back how the microphone had its sound processed.
-    await setMode(QUIET);
+    await setMode(QUIET).catch((err) => {
+      isLeftByVoiceMode = true;
+      throw err;
+    });
     if (isOver()) return;
   }
   await setMode(isAskedFor ? HEARD : QUIET);

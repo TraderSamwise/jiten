@@ -295,10 +295,10 @@ export function lookUpSound(look: (heard: string) => Promise<boolean>) {
   h.look = look;
 }
 
-/** What speech recognition made of the learner's words. */
 /** Whether the screen listens, and whether it keeps the audio session for that. */
 export const voice = () => ({ isListening: !!h.hear, hasSession: h.isVoiceMode });
 
+/** What speech recognition made of the learner's words. */
 export async function say(transcript: string) {
   if (!h.hear) throw new Error("the screen does not listen");
   const hear = h.hear;
