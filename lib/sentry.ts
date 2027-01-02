@@ -76,6 +76,7 @@ export const KNOWN_WORDS = [
   /The database is not open/,
   /The dictionary does not open/,
   /Dictionary database not ready/,
+  /SQLite could not be loaded(?:: its worker)?/,
   /no such (?:table|column|function|module)/,
   /(?:UNIQUE|NOT NULL|FOREIGN KEY|CHECK|PRIMARY KEY) constraint failed/,
   /constraint failed/,
