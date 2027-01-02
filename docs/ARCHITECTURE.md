@@ -1182,7 +1182,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
-**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
+**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where this device does not tell the cloud of the deletion (`IS_DELETION_SENT`), since no account has had the books here or the book was only previewed, `deleteBook()` and Delete Data empty it here at once. If the cloud knows the book all the same, as after a restored backup, its copy of the text stays.
 
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
@@ -1766,7 +1766,7 @@ Tables that never leave the device are listed as `local` and cleared here only: 
 
 Everything chosen is deleted here in one transaction. It and a change of account run with foreign keys off, as SQLite otherwise deletes one row after the other to look for rows that depend on it: over ten seconds for 400,000 reviews. So nothing goes along with its parent, and each table has to be named. The same test fills every table there is and fails if a change of account leaves a row in one.
 
-A row that is marked deleted keeps its content, in the cloud too, as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
+A row that is marked deleted keeps its content, in the cloud too, except for [the text of a book](#sync-engine-dbsync-enginets), as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
 
 ### Key files
 
