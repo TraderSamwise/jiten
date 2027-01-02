@@ -70,7 +70,7 @@ function peekForHighlight(absStart: number, absEnd: number): void {
 
 // Listen for messages from React Native
 export function setupMessageListener(): void {
-  window.addEventListener("message", function (e: MessageEvent) {
+  const receive = (e: MessageEvent) => {
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === "setFontSize") {
@@ -181,5 +181,7 @@ export function setupMessageListener(): void {
         (window as any).ReactNativeWebView.postMessage(JSON.stringify({ type: "copied" }));
       }
     } catch {}
-  });
+  };
+  // On the way down: on Android it is sent to the document, and does not bubble up from there.
+  window.addEventListener("message", receive, true);
 }

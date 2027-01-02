@@ -61,7 +61,7 @@ describe("the text of the page shown", () => {
       { text: "帰った", place: 109, from: 0, to: 3 },
       { text: "猫", place: 113, from: 0, to: 1 },
     ]);
-    expect(html).toBe(`<p>それで${RUBY}は、帰った</p><p>猫</p>`);
+    expect(html).toBe(`<p>それで${RUBY}は、帰った。</p><p>猫</p>`);
   });
 
   it("has nothing of other pages, but for the rest of a word that goes on there", () => {
@@ -80,7 +80,23 @@ describe("the text of the page shown", () => {
     const clear = "<ruby>清<rt>きよ</rt></ruby>";
     const marked = '<ruby><span class="bookmarked-word">話</span><rt>はなし</rt></ruby>';
     show(`<p>「${clear}」</p><p>おい、${marked}。</p><p>${RUBY}が</p>`);
-    expect(ask().html).toBe(`<p>${clear}</p><p>おい、${marked}</p><p>${RUBY}が</p>`);
+    expect(ask().html).toBe(`<p>「${clear}」</p><p>おい、${marked}。</p><p>${RUBY}が</p>`);
+  });
+
+  it("has what stands beside its text, also where the page ends before that", () => {
+    show("<p>前。今日は、猫がいる。一二三四五六七八九十一二三四五。</p>");
+    state.pageEl!.style.width = "20px";
+    expect(ask()).toMatchObject({
+      html: "<p>前。今日は、</p>",
+      runs: [{ text: "前" }, { text: "今日は" }],
+    });
+  });
+
+  it("is asked for on Android, where a message goes to the document and does not bubble", () => {
+    show("<p>猫</p>");
+    const data = JSON.stringify({ type: "readPage", request: 4 });
+    document.dispatchEvent(new MessageEvent("message", { data }));
+    expect(told("pageText")).toMatchObject([{ request: 4, runs: [{ text: "猫" }] }]);
   });
 
   it("is answered for with the failure if it cannot be read", () => {

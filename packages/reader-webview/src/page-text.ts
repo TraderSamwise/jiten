@@ -86,15 +86,15 @@ export function pageText(): { html: string; runs: RunOnPage[] } {
       if (from < 0) continue;
       const place = state.sliceCharOffset + placeOf(begin);
       runs.push({ text: text.slice(begin, start), place, from, to });
-      const [head, tail] = [pieceOf(begin), pieceOf(start - 1)];
-      // With the reading, which is behind the text of its word.
-      const [firstRuby, lastRuby] = [head, tail].map(({ node }) =>
-        node.parentElement!.closest("ruby"),
-      );
-      if (isEmpty && firstRuby) range.setStartBefore(firstRuby);
-      else if (isEmpty) range.setStart(head.node, begin - head.at);
-      if (lastRuby) range.setEndAfter(lastRuby);
-      else range.setEnd(tail.node, start - tail.at);
+      // With the character on either side, which can decide what a word is: 今日は、 is not こんにちは.
+      const [before, behind] = [Math.max(begin - 1, 0), Math.min(start, text.length - 1)];
+      const [head, tail] = [pieceOf(before), pieceOf(behind)];
+      // And with the reading, which is behind the text of its word.
+      const rubyOf = ({ node }: Piece) => node.parentElement!.closest("ruby");
+      if (isEmpty && rubyOf(head)) range.setStartBefore(rubyOf(head)!);
+      else if (isEmpty) range.setStart(head.node, before - head.at);
+      if (rubyOf(tail)) range.setEndAfter(rubyOf(tail)!);
+      else range.setEnd(tail.node, behind + 1 - tail.at);
       isEmpty = false;
     }
     if (isEmpty) continue;
