@@ -33,6 +33,12 @@ describe("classifyOpenError", () => {
     }
   });
 
+  it("knows a SQLite that did not arrive, whatever the browser says of it", () => {
+    const reason = `section (code 10, "Code") extends past end of the module`;
+    const err = new Error(`Error: SQLite could not be loaded: RuntimeError: ${reason}`);
+    expect(classifyOpenError(err)).toBe("not-loaded");
+  });
+
   it("treats anything else as fatal", () => {
     expect(classifyOpenError(new Error("no such table: lists"))).toBe("fatal");
     expect(classifyOpenError("malformed database schema")).toBe("fatal");

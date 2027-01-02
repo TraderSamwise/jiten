@@ -1,8 +1,40 @@
 diff --git a/node_modules/expo-sqlite/web/SQLiteModule.ts b/node_modules/expo-sqlite/web/SQLiteModule.ts
-index 717c987..fff9b57 100644
+index 717c987..44d6bf4 100644
 --- a/node_modules/expo-sqlite/web/SQLiteModule.ts
 +++ b/node_modules/expo-sqlite/web/SQLiteModule.ts
-@@ -456,3 +456,9 @@ export class SQLiteModule extends NativeModule {
+@@ -2,7 +2,12 @@
+ 
+ import { registerWebModule, NativeModule } from 'expo';
+ 
+-import { invokeWorkerAsync, invokeWorkerSync, workerMessageHandler } from './WorkerChannel';
++import {
++  invokeWorkerAsync,
++  invokeWorkerSync,
++  rejectAllPending,
++  workerMessageHandler,
++} from './WorkerChannel';
+ import { type SQLiteOpenOptions } from '../src/NativeDatabase';
+ import { type Changeset } from '../src/NativeSession';
+ import {
+@@ -21,7 +26,17 @@ let nextNativeSessionId = 0;
+ function getWorker(): Worker {
+   if (!worker) {
+     worker = new Worker(new URL('./worker', window.location.href));
++    // jiten patch: one whose script is missing, or is no script, would leave whoever asked it waiting.
++    const started = worker;
++    let hasAnswered = false;
++    started.addEventListener('error', (event) => {
++      if (hasAnswered || worker !== started) return;
++      worker = null;
++      started.terminate();
++      rejectAllPending(new Error(`SQLite could not be loaded: its worker: ${event.message ?? 'missing'}`));
++    });
+     worker.addEventListener('message', (event) => {
++      hasAnswered = true;
+       if (event.data.type === 'onDatabaseChange') {
+         // @ts-expect-error EventEmitter type for NativeModule is not inferred correctly on web.
+         SQLiteModuleInstance.emit(event.data.type, event.data.data);
+@@ -456,3 +471,9 @@ export class SQLiteModule extends NativeModule {
  
  const SQLiteModuleInstance = registerWebModule(SQLiteModule, 'SQLiteModule');
  export default SQLiteModuleInstance;
@@ -12,6 +44,25 @@ index 717c987..fff9b57 100644
 +  if (!worker) return;
 +  await invokeWorkerAsync(getWorker(), 'closeVFS' as any, {});
 +};
+diff --git a/node_modules/expo-sqlite/web/WorkerChannel.ts b/node_modules/expo-sqlite/web/WorkerChannel.ts
+index 7fba380..b0c52e0 100644
+--- a/node_modules/expo-sqlite/web/WorkerChannel.ts
++++ b/node_modules/expo-sqlite/web/WorkerChannel.ts
+@@ -70,6 +70,14 @@ export function workerMessageHandler(event: MessageEvent) {
+   }
+ }
+ 
++/**
++ * jiten patch: for a worker that will answer nothing of what it was asked.
++ */
++export function rejectAllPending(error: Error) {
++  for (const deferred of deferredMap.values()) deferred.reject(error);
++  deferredMap.clear();
++}
++
+ /**
+  * For main thread to invoke worker function asynchronously.
+  */
 diff --git a/node_modules/expo-sqlite/web/official-sqlite.js b/node_modules/expo-sqlite/web/official-sqlite.js
 new file mode 100644
 index 0000000..c91f07e
@@ -445,7 +496,7 @@ index cbb68f3..75a47cb 100644
  
    #releaseAccessHandles() {
 diff --git a/node_modules/expo-sqlite/web/worker.ts b/node_modules/expo-sqlite/web/worker.ts
-index deaf721..6c1565b 100644
+index deaf721..5179b56 100644
 --- a/node_modules/expo-sqlite/web/worker.ts
 +++ b/node_modules/expo-sqlite/web/worker.ts
 @@ -9,7 +9,7 @@ import { type Changeset } from '../src/NativeSession';
@@ -573,7 +624,7 @@ index deaf721..6c1565b 100644
    sqlite3.clear_bindings(stmt.pointer);
    for (const [key, param] of Object.entries(bindParams)) {
      const index = getBindParamIndex(sqlite3, stmt.pointer, key, shouldPassAsArray);
-@@ -772,22 +823,35 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
+@@ -772,22 +823,37 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
    if (error) throw error;
  }
  
@@ -604,7 +655,9 @@ index deaf721..6c1565b 100644
 -      locateFile: () => wasmModule,
 -    });
 -    _sqlite3 = SQLite.Factory(module) as SQLiteAPI;
-+    _sqlite3 = (await SQLite.startSQLite()) as SQLiteAPI;
++    _sqlite3 = (await SQLite.startSQLite().catch((error: unknown) => {
++      throw new Error(`SQLite could not be loaded: ${error}`);
++    })) as SQLiteAPI;
      if (!_sqlite3) {
        throw new Error('Failed to initialize wa-sqlite');
      }
@@ -615,7 +668,7 @@ index deaf721..6c1565b 100644
        if (_vfs == null) {
          throw new Error('Failed to initialize AccessHandlePoolVFS');
        }
-@@ -795,7 +859,7 @@ async function maybeInitAsync(): Promise<{
+@@ -795,7 +861,7 @@ async function maybeInitAsync(): Promise<{
      _sqlite3.vfs_register(_vfs, true);
  
      if (_vfsMemory == null) {

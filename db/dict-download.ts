@@ -30,7 +30,8 @@ export type DownloadStatus =
   | { state: "downloading"; progress: number }
   | { state: "preparing" }
   | { state: "ready"; opensAtNextStart?: boolean }
-  | { state: "error"; message: string; update?: DictManifest };
+  /** `mustReload`: no try in this page can work. */
+  | { state: "error"; message: string; update?: DictManifest; mustReload?: boolean };
 
 /** Of a file with a version of its own. */
 export interface PartManifest {

@@ -28,11 +28,12 @@ export function FullScreenGate({ children }: { children: React.ReactNode }) {
 }
 
 /** The same for each thing that a start waits for, so that they look like one. */
-export function OpeningJiten() {
+export function OpeningJiten({ children }: { children?: React.ReactNode }) {
   return (
     <FullScreenGate>
       <ActivityIndicator size="large" />
       <Text className="mt-4 text-muted-foreground">Opening Jiten...</Text>
+      {children}
     </FullScreenGate>
   );
 }

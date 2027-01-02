@@ -1,7 +1,9 @@
 /** What the patches to expo-sqlite's worker are for. */
+import { readFileSync } from "fs";
 import { gunzipSync } from "zlib";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { classifyOpenError } from "@/db/db-errors";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
 
@@ -18,6 +20,8 @@ const SAVED_FILE = `H4sIAAAAAAACA+3XMUoDURDG8XkvEkghKwgu6aZUkIh6AVd5SHAVXV9hCpEN
 2Gir/n8wAzNM9XWzdlVk/UanLfinTHV0tjFYXxqdkgUAAAAA/F3HR3FeZnp+2e+lpW7KghgjW6oiYj/q81EUkbkv83esNG4X56fHwVCCIXkD
 AAAAAPAzsamGYWiuy7Tdzbp5URazZncSF3mnPtqOnc5Wupx3tHng3a5L9DBp7kdJS/dca1Uv0l6m3p34lelvboOJBG/BhGwBAAAAAPjtarYi
 9fHzw/jprmYqUn8Z3Lw+3r8DAZ9FqAAwAAA=`;
+
+const WASM = readFileSync("node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm");
 
 describe("the patched SQLite worker", () => {
   it("opens the file that a browser has stored, and writes it the same way", async () => {
@@ -42,6 +46,19 @@ describe("the patched SQLite worker", () => {
     expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
     expect(db.prepare("SELECT name FROM lists WHERE id = 3").get()).toEqual({ name: "学校" });
     db.close();
+  });
+
+  it("says that SQLite did not arrive, and starts once it does", async () => {
+    const worker = await startWorker(opfs);
+    // The start of a real one, as of a connection that broke off.
+    const cut = async () =>
+      new Response(WASM.subarray(0, 300_000), { headers: { "content-type": "application/wasm" } });
+    const fetches = vi.spyOn(globalThis, "fetch").mockImplementation(cut);
+    const failure = await worker.open().catch((err: unknown) => err);
+    fetches.mockRestore();
+    expect(classifyOpenError(failure)).toBe("not-loaded");
+    await worker.open();
+    expect(await worker.getFirstAsync("SELECT 1 AS one")).toEqual({ one: 1 });
   });
 
   it("has full-text search with word stems, which the dictionary's tables need", async () => {
