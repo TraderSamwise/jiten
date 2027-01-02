@@ -9,6 +9,8 @@ import { readWordList } from "./jlpt";
  * is made for. See "Regenerating" in data/README.md before you raise it.
  */
 export const JMDICT_RELEASE = "3.6.2+20260202123847";
+/** The one that the published names are from. */
+export const JMNEDICT_RELEASE = "3.6.2+20260223124729";
 
 const RELEASES = "https://github.com/scriptin/jmdict-simplified/releases/download";
 
@@ -30,12 +32,13 @@ export function checkIsOfRelease(data: { dictDate?: string }, file: string, rele
 
 /** Downloads a file of the named release, unless it is cached. Returns where it is unpacked. */
 export async function getFromRelease(
-  name: "jmdict-eng" | "kanjidic2-en" | "kradfile",
+  name: "jmdict-eng" | "kanjidic2-en" | "kradfile" | "jmnedict-all",
+  release = JMDICT_RELEASE,
 ): Promise<string> {
-  console.log(`  ${name} of jmdict-simplified ${JMDICT_RELEASE}`);
+  console.log(`  ${name} of jmdict-simplified ${release}`);
   // With the release in its name, or one of another release in the cache would be taken.
-  const archive = path.join(CACHE_DIR, `${name}-${JMDICT_RELEASE}.json.tgz`);
-  const url = `${RELEASES}/${JMDICT_RELEASE}/${path.basename(archive)}`;
+  const archive = path.join(CACHE_DIR, `${name}-${release}.json.tgz`);
+  const url = `${RELEASES}/${release}/${path.basename(archive)}`;
   await downloadFile(url.replaceAll("+", "%2B"), archive);
   const dir = archive.replace(/\.json\.tgz$/, "");
   // Without what another archive of this name had left there.
@@ -49,7 +52,7 @@ export async function getFromRelease(
   const json = fs.readdirSync(dir).find((file) => file.endsWith(".json"));
   if (!json) throw new Error(`There is no JSON file in ${archive}`);
   const file = path.join(dir, json);
-  checkIsOfRelease(JSON.parse(fs.readFileSync(file, "utf-8")), archive, JMDICT_RELEASE);
+  checkIsOfRelease(JSON.parse(fs.readFileSync(file, "utf-8")), archive, release);
   return file;
 }
 

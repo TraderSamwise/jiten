@@ -2513,6 +2513,7 @@ below, which additionally gate on `DICT_BASE_VERSION`.
 ```bash
 yarn migrate:dict   # Apply incremental dictionary migrations (the normal workflow)
 yarn build:counters # Take the counters of jiten-data into the extended data
+yarn build:names   # Take the names of JMnedict and the counts of their readings into the extended data
 yarn publish:dict   # Upload dictionary assets to GitHub release
 ```
 
@@ -2750,7 +2751,7 @@ English in the counter search finds first the counters of the nouns that mean it
 
 #### Names
 
-A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. The readings are in the order of `names.name_freq`, and the page says which one is the usual for people if it has three times as many as the next; more those counts [cannot tell](../data/README.md#what-the-counts-are-not). A name cannot be saved to a list: that would be a new kind of entry in the sync.
+A name of the search opens a page (`NameDetail.tsx`) with its kind and translation, the other readings of its kanji and how else people with this reading write it. Its address is the id of JMnedict, which stays the same in other versions of the data. An entry with several spellings or readings has a row for each: the first has that id, and the others one made from it (`lib/name-forms.ts`). The readings are in the order of `names.name_freq`, and the page says which one is the usual for people if it has three times as many as the next; more those counts [cannot tell](../data/README.md#what-the-counts-are-not). A name cannot be saved to a list: that would be a new kind of entry in the sync.
 
 #### Building extended data
 
@@ -2779,6 +2780,8 @@ The extended DB has no client migration system — when `manifest.extended.versi
 ```bash
 cd assets && gh release download v1 --repo TraderSamwise/jiten-data --pattern 'dictionary-extended.db'
 ```
+
+`yarn build:names` and `yarn build:counters` patch the file so: they replace their own table, and raise the version only if something in it differs. The names come from a named release of JMnedict, `JMNEDICT_RELEASE` in `scripts/lib/jmdict-release.ts`.
 
 #### Full rebuild from scratch (almost never needed)
 

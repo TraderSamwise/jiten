@@ -964,6 +964,27 @@ describe("a name's page", () => {
     expect(text()).toContain("Other readings of 高木, 髙木たかきSurnameこうきGiven name");
   });
 
+  it("has the other spellings of its own entry first, each with a row of its own", async () => {
+    extended.exec(`DELETE FROM names WHERE id IN (62, 64);
+      INSERT INTO names (id, kanji, kana, name_type, translation, name_freq) VALUES
+        (62, '高木', 'たかぎ', 'surname', 'Takagi', 278), (10000062, '髙木', 'たかぎ', 'surname', 'Takagi', 17),
+        (66, '鷹木', 'たかぎ', 'surname', 'Takagi', 30), (67, '周潤發', 'しゅうじゅんはつ', 'person', 'Chow Yun-fat', NULL),
+        (10000067, '周潤發', 'チョウユンファ', 'person', 'Chow Yun-fat', NULL),
+        (68, NULL, 'ヴェネツィア', 'place', 'Venice', NULL), (10000068, NULL, 'ベネチア', 'place', 'Venice', NULL)`);
+    const view = await open(<NameDetail nameId={62} />);
+    expect(text()).toContain("たかぎ is also written髙木鷹木");
+    for (const [id, shown] of [
+      [10000062, "たかぎ is also written高木鷹木"],
+      [67, "Other readings of 周潤發チョウユンファ"],
+      [68, "ヴェネツィア is also writtenベネチア"],
+      [10000068, "ベネチア is also writtenヴェネツィア"],
+    ] as const) {
+      view.rerender(<NameDetail nameId={id} />);
+      await settle();
+      expect(text()).toContain(shown);
+    }
+  });
+
   it("calls no reading the usual one where only a few people are known", async () => {
     extended.exec("INSERT INTO names (id, kanji, kana) VALUES (59, '陽菓子', 'ようかし')");
     await open(<NameDetail nameId={57} />);

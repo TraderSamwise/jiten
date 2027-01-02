@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { toHiragana, toKatakana, toRomaji } from "wanakana";
 import { hasJapanese } from "@tradersamwise/jiten-reader-core";
 import { hasNameFreqColumn } from "@tradersamwise/jiten-reader-react-native";
+import { idsOfSameEntry } from "@/lib/name-forms";
 import { withSyllabicN } from "@/lib/syllabic-n";
 import type { NameEntry } from "./types";
 import { whileWanted } from "./while-wanted";
@@ -317,7 +318,7 @@ export interface NamePage {
   readings: NameEntry[];
   /** If these kanji have a reading that is clearly the usual one for people, this or another. */
   usual: NameEntry | null;
-  /** How else people with this reading write their names, the most frequent ones first. */
+  /** How else the name is written, and then how people with this reading write theirs, the most frequent ones first. */
   spellings: NameEntry[];
 }
 
@@ -325,7 +326,7 @@ const MOST_OTHER_SPELLINGS = 8;
 /** The counts hold some people twice, and lack others (see data/README.md): only these tell enough. */
 const USUAL = { leastCount: 10, timesTheNext: 3 };
 
-/** A name by its id, which is that of JMnedict and stays the same in other versions of the data. */
+/** A name by its id, which is that of JMnedict or made from it, and stays the same in other versions of the data. */
 export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<NamePage | null> {
   const count = (await hasNameFreqColumn(extDb)) ? "name_freq" : "NULL";
   const read = (rest: string, params: (string | number)[]) =>
@@ -335,13 +336,15 @@ export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<Na
     );
   const [own] = await read("WHERE id = ?", [id]);
   if (!own) return null;
-  // Some rows have several spellings, 高木, 髙木. One that is not the first there is not found.
+  // Up to version 5 of the data some rows have several spellings, 高木, 髙木. One that is not the first there is not found.
   const kanji = own.kanji?.split(", ") ?? [];
   const sameKanji = await read(
     `WHERE ${kanji.map(() => "kanji = ? OR (kanji >= ? AND kanji < ?)").join(" OR ") || "0"}
      ORDER BY count IS NULL, count DESC, id`,
     kanji.flatMap((text) => [text, `${text}, `, `${text}, ${LAST_CHARACTER}`]),
   );
+  const ids = idsOfSameEntry(id);
+  const sameEntry = await read(`WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY id`, ids);
   const sameKana = await read(
     "WHERE kana = ? AND kanji IS NOT NULL AND count IS NOT NULL ORDER BY count DESC, id LIMIT ?",
     [own.kana, 2 * MOST_OTHER_SPELLINGS],
@@ -352,12 +355,20 @@ export async function getNamePage(extDb: SQLiteDatabase, id: number): Promise<Na
     !!next &&
     (first.count ?? 0) >= USUAL.leastCount &&
     first.count! >= USUAL.timesTheNext * (next.count ?? 0);
+  const writtenAs = (row: { kanji: string | null; kana: string }) => row.kanji ?? row.kana;
+  // ベネチア is another spelling of ヴェネツィア, but チョウユンファ another reading of 周潤發.
+  const isOtherSpelling = (row: { kanji: string | null; kana: string }) =>
+    writtenAs(row) !== writtenAs(own) &&
+    (row.kana === own.kana || !own.kanji) &&
+    !row.kanji?.split(", ").some((text) => kanji.includes(text));
   return {
     name: toNameEntry(own),
     readings: sameKanji.filter((row) => row.kana !== own.kana).map(toNameEntry),
     usual: isUsual ? toNameEntry(first) : null,
-    spellings: sameKana
-      .filter((row) => !row.kanji!.split(", ").some((text) => kanji.includes(text)))
+    spellings: [...sameEntry.filter(isOtherSpelling), ...sameKana.filter(isOtherSpelling)]
+      .filter(
+        (row, at, rows) => rows.findIndex((other) => writtenAs(other) === writtenAs(row)) === at,
+      )
       .slice(0, MOST_OTHER_SPELLINGS)
       .map(toNameEntry),
   };

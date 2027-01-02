@@ -95,7 +95,7 @@ export function NameDetail({ nameId }: { nameId: number }) {
                 onPress={() => tabRouter.pushName(other.id)}
                 className="rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
               >
-                <Text className="text-lg text-foreground">{other.kanji}</Text>
+                <Text className="text-lg text-foreground">{other.kanji ?? other.kana}</Text>
               </Pressable>
             ))}
           </View>
