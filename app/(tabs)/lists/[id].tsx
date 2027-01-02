@@ -178,7 +178,7 @@ function ListDetailScreen() {
   const [leftInOrder, setLeftInOrder] = useState<number | null>(null);
   const flashListRef = useRef<FlashListRef<ListItem>>(null);
   const [search, setSearch] = useState(q ?? "");
-  useSearchInAddress(search);
+  useSearchInAddress(search, setSearch);
   const searchRef = useRef(search);
   searchRef.current = search;
   /** Bumped by whatever makes the results of a search under way outdated. */
