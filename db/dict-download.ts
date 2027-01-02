@@ -28,7 +28,8 @@ export type DownloadStatus =
   | { state: "checking" }
   | { state: "needs-download"; manifest: DictManifest; update?: DictManifest }
   | { state: "downloading"; progress: number }
-  | { state: "preparing" }
+  /** `isStoring`: what arrived is being stored, and would be lost with the page. */
+  | { state: "preparing"; isStoring?: boolean }
   | { state: "ready"; opensAtNextStart?: boolean }
   /** `mustReload`: no try in this page can work. */
   | { state: "error"; message: string; update?: DictManifest; mustReload?: boolean };

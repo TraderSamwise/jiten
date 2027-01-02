@@ -137,6 +137,8 @@ describe("a start that does not end", () => {
   it("is not told while a download comes in, nor while the user has to do something", () => {
     for (const downloadStatus of [
       { state: "downloading", progress: 0.1 },
+      // A reload would lose what arrived.
+      { state: "preparing", isStoring: true },
       { state: "needs-download", manifest: {} },
       { state: "error", message: "No" },
     ]) {
@@ -164,5 +166,8 @@ describe("a start that does not end", () => {
     render(show({ retryManifest, downloadStatus: { ...error, mustReload: true } }));
     fireEvent.click(screen.getByText("Retry"));
     expect([retryManifest.mock.calls.length, reload.mock.calls.length]).toEqual([1, 1]);
+    vi.spyOn(navigator, "onLine", "get").mockReturnValueOnce(false);
+    fireEvent.click(screen.getByText("Retry"));
+    expect([retryManifest.mock.calls.length, reload.mock.calls.length]).toEqual([2, 1]);
   });
 });

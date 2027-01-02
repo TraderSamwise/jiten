@@ -182,6 +182,11 @@ const NOT_REACHED =
 const NOT_LOADED =
   "A part of Jiten could not be loaded. Check your connection, then tap Retry. Your lists and books are not affected.";
 
+const NO_MEMORY =
+  "There is not enough memory to open Jiten. Close other tabs or apps, then tap Retry. Your lists and books are not affected.";
+const whyNotLoaded = (err: unknown) =>
+  /allocate memory|out of memory/i.test(String(err)) ? NO_MEMORY : NOT_LOADED;
+
 /** What Settings says of a file that arrived damaged. */
 const damageOf = (err: unknown) => (err instanceof DamagedDownloadError ? err.message : undefined);
 
@@ -1090,7 +1095,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           Platform.OS === "web" && (kind === "lock" || kind === "io")
             ? "opfs-lock"
             : kind === "not-loaded"
-              ? NOT_LOADED
+              ? whyNotLoaded(err)
               : err instanceof Error
                 ? err.message
                 : "Failed to initialize",
@@ -1299,7 +1304,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           (progress) => setDownloadStatus({ state: "downloading", progress }),
           async (status) => {
             if (status !== "saving") return;
-            setDownloadStatus({ state: "preparing" });
+            setDownloadStatus({ state: "preparing", isStoring: true });
             openedOld = await openedOldDict();
           },
         ).finally(() => (isReplacingDict.current = false));
@@ -1359,7 +1364,7 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
           message: isOpfsLockError(err)
             ? "opfs-lock"
             : kind === "not-loaded"
-              ? NOT_LOADED
+              ? whyNotLoaded(err)
               : err instanceof Error
                 ? err.message
                 : "Download failed",

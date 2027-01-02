@@ -982,6 +982,24 @@ describe("DatabaseProvider", () => {
         expect(result.current.downloadStatus).toMatchObject(told);
       });
 
+      it("is not blamed on the connection if there was no memory for SQLite", async () => {
+        const reason = "RangeError: WebAssembly.Memory(): could not allocate memory";
+        const err = new Error(`Error: SQLite could not be loaded: ${reason}`);
+        dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(err);
+        const { result } = renderHook(() => useDatabase(), { wrapper: createWrapper() });
+        const message = expect.stringContaining("There is not enough memory to open Jiten.");
+        await waitFor(() =>
+          expect(result.current.downloadStatus).toMatchObject({ message, mustReload: true }),
+        );
+      });
+
+      it("says when what arrived is stored, as only then may the page go", async () => {
+        const { result } = await downloadFirst();
+        expect(result.current.downloadStatus).toEqual({ state: "preparing", isStoring: true });
+        await act(async () => store());
+        expect(result.current.downloadStatus).toEqual({ state: "preparing" });
+      });
+
       it("is told so after its first download as well", async () => {
         dictDownloadMocks.loadWebDictDb.mockRejectedValueOnce(NOT_LOADED);
         const { result } = await downloadFirst();

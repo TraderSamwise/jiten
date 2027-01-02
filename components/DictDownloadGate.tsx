@@ -90,7 +90,7 @@ const reload = () => window.location.reload();
 
 /**
  * A slow start ends by itself, so this only stands beside it. With SQLite arriving at 20 KB a
- * second, slower than over 2G, one took 28 seconds, and 15 over a slow 3G network.
+ * second, slower than over 2G, one took 28 seconds, and 4 on a device six times as slow.
  */
 const LATE_AFTER_S = 30;
 
@@ -150,7 +150,7 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
     (!isReady ||
       isReconnecting ||
       downloadStatus.state === "checking" ||
-      downloadStatus.state === "preparing");
+      (downloadStatus.state === "preparing" && !downloadStatus.isStoring));
   // A phone has its files with it.
   const isLate = useIsLate(Platform.OS === "web" && !elsewhere && isOpening, LATE_AFTER_S);
 
@@ -230,7 +230,14 @@ export function DictDownloadGate({ arePagesReady = true, children }: DictDownloa
             <AnnouncedText className="text-sm text-destructive text-center mb-4">
               {downloadStatus.message}
             </AnnouncedText>
-            <Button label="Retry" onPress={downloadStatus.mustReload ? reload : retryManifest} />
+            <Button
+              label="Retry"
+              onPress={() => {
+                // Without a connection a reload would leave the browser's own error page.
+                if (downloadStatus.mustReload && navigator.onLine) reload();
+                else retryManifest();
+              }}
+            />
             <Text className="text-xs text-muted-foreground text-center mt-4">
               Version {getVersionString()}
             </Text>
