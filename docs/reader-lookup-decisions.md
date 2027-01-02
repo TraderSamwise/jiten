@@ -3481,7 +3481,7 @@ is as before in both modes, and `yarn sweep:render` changes in 5 of 100 chunks, 
 **Still wrong:**
 
 - **A common word is not refused**, 今朝 in 今朝食を食べた, 全人 in 全人類 and 今日 in 今日本語を. See the first of the rejected. Nor is one whose entry is common under another
-  spelling: 歯磨 in 歯磨いた, 頭痛 in 頭痛い and 金持 in 金持ってる.
+  spelling. The words that matter in speech are named since, 頭痛 in 頭痛い, see the next section.
 - **スペイン風 in スペイン風煮込み** is the flu, as the dictionary spells it so too, and 今次の電車 has 今次. No word cuts either.
 - **A kanji left in front can have two readings**, 御 of 御手紙 ご on a tap and お on the page. A drag over 今 alone in 今彼女 answers 今彼, as before.
 
@@ -3517,11 +3517,41 @@ lists its readings as before. Accepted: 二種目の薬, the second kind, is に
 **Rejected:**
 
 - **The same for common words.** It mends 86 places of Tatoeba and breaks 330: 昨日|食べた has 日食, 仕事|がある 事がある, 正午|前 午前, 彼女|のこと 女のこ and 来週|休み 週休. For
-  words with 今 alone it is 9 to 6. A cutter longer than the word, 日曜日 for 毎日, is no better, 10 to 107. **今晩ご飯, 今夏休み, 今期間限定 and 腰痛くて stay so**: 今晩, 今夏, 今期 and
-  腰痛 are common, and none of the four phrases is in a text here.
+  words with 今 alone it is 9 to 6. A cutter longer than the word, 日曜日 for 毎日, is no better, 10 to 107. **今晩ご飯, 今夏休み and 今期間限定 stay so**: 今晩, 今夏 and 今期
+  are common, and none of the three phrases is in a text here.
 - **Any common word over the end, though it is cut itself**, 302 mended and 203 broken, where the rule had 299 and 98 before its exceptions.
 - **To tell 赤紫色 and 東大卒 from 今彼女** by the length of the parts, by what is left behind or by their level. Nothing does, and there is no list of
   words for it.
+
+### 朝食べた is a morning and a verb
+
+Speech leaves the particle out, and then a common word appears where there is none: 朝食べた was ちょうしょく on the page and by tap, 頭痛い ずつう, お金持ってる かねもち and 先行ってて せんこう
+(JTN-243). A rule for every common word was counted first. In all of Tatoeba and three sets of books (339,044 lines) a clear form of a verb or adjective begins inside a word of kanji in 1,651 places that the page
+does not join. Most are 仕事|がある and 奥様|に. Without those that go on with a particle, する, って and the like 476 are left, and about 40 of them are two words. The others are 以来|ずっと, 理解|いただく, 絶対|うまく,
+新聞|くらい, 反対|って and old spellings, 通過ぎた とおりすぎた, which are wrong either way.
+
+So **the words are named, each with the endings of its verb** (`noun-before-verb.ts`). They can be listed: of the common words 1,411 begin with an everyday noun and end in the kanji of a common verb. That list and some
+900 phrases of speech were read, and these are said so: 朝食, 昼食, 夕食, 晩食, 夜食, 肉食, 草食, 外食; 頭痛, 腹痛, 腰痛; 外出, 外見, 外遊; 私見, 私大; 先行, 夜行, 奥行; 中立, 夜空, 体重, 体温, 肉薄, 前進, 先進; 本書, 文書, 図書; 頭上, 手動, 手足, 声明, 首長, 水洗,
+川下; and the nouns that are short of their last kana, 歯磨, 金持, 面持, 子持, 爪切, 手洗, 缶切, 魚釣, 物置 and 中入.
+
+- **What follows is read to the end of the kana**, or to a word such as から and だろう, `PLAIN`. Whether a verb can begin there is not enough: 重い in 体重|いったん, 食おう in 朝食|おうちで, 出た in 外出|たのしかった and 書いた
+  in 本書|いただく all are forms of common verbs. The first version asked only that and had each of them cut.
+- **って mostly quotes the noun**, 先行って|いつ, 手洗って|大事, 外食って|やっぱり and お金持って|感じ. It is the verb's only before a word that goes on with a て, each named to its end (`BEHIND_TTE`): 先|行って待つ, 先|行ってください, お金|持ってる,
+  but not 先行って|来週. At the end of a sentence it is the verb's too, 手|洗って。, and before a comma or ない with nouns that are written otherwise alone, 手|洗って、 but 先行って、. In the texts って、 follows a noun far oftener than a verb.
+- **値引 is not named**, as 値引く is a verb itself and ねび is right in 値引いて.
+- **年生まれ** is 年 and 生まれ, 三年|生まれ and 何年|生まれ, and **元来た** is 元|来た before a kanji only, 元|来た道, as 元来|たいへん and 元来|ただの石 have the word.
+- **Page, tap and drag ask the same function**, which sees only the word and the text behind it. So names, old kanji (晝食べた) and a number in front make no difference. Where markup splits the verb, 朝食<b>べた</b>, the noun gives way too, but 食 is しょく there, as it is without 朝. A drag over 頭 in 頭痛い answers 頭, and one over
+  頭痛 still 頭痛. It asks the dictionary nothing: a tap makes 126.3 queries and a drag 112.6 as before, and the times do not differ.
+
+In the texts 42 places change on the page, 35 of them in Tatoeba, and 100 of the 8,100 taps on these words and right behind them. Each was read and each is better. 1,083 phrases with the nouns themselves, 朝食おいしい, 体重いっきに増えた and 頭痛くらい, answer on
+the page, by tap and by drag as they did before, and 353 with the verb are two words in each of the three, but for a drag over 溫 in 體溫めて, which finds nothing, as before. Both lists are in `noun-before-verb.test.ts`. Texts were asked too, as a list shows only what somebody thought of: the
+kana behind other nouns, 154,292 endings, were set behind 22 of the words, and the kana behind words in katakana and quotations, 5,555, behind 14 of them and って behind five. That found 外出|なさいます, 本書|いただけます, 外食|ってからかう,
+夜空|くたびれて and 中立|とうとう.
+
+**Accepted:** some phrases can be either, and have the verb now. 手洗って、, 爪切ってない？ and 先行って。 can name the noun, 朝食ってない can ask for the breakfast and 先行って来た？ for the letter, 手洗っていいですか can ask whether it is good, 頭痛そう and 体重すぎる are
+taken for 痛そう and 重すぎる, 前進め is the command, 先行ってます is 行っています, and 三年生まれに見る is 三年|生まれ.
+
+**Still so:** 外出ない and 外見ない have the noun, as the noun with ない is said too, and so have 外出すぎる, 外出なさい and 外出そう. 先行って、待ってて and 先行ってない have 先行, as behind nouns written so alone 、 and ない mostly follow the noun. 上着て, 水着て, 下見て, 国立って, 次回して and 右折れて are joined, as is any word that is not named.
 
 ### A particle does not begin a word that the next character knows better
 

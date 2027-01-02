@@ -63,6 +63,7 @@ import {
   numberInKanji,
 } from "./numerals";
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
+import { isNounBeforeVerb } from "./noun-before-verb";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
@@ -2048,6 +2049,7 @@ export function applyFuriganaToHtml(
         const text = plain.join("");
         const line = text === following ? text : textOfLineFrom(html, i);
         if (!entry.isName && isRareWordCutByWord(surface, text, furiganaMap, line)) continue;
+        if (isNounBeforeVerb(surface, line.slice(surface.length))) continue;
 
         const asPerson =
           settings.showNames &&
@@ -2697,7 +2699,7 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
-  if (isNameAndKun("", name, true)) return true;
+  if (isNameAndKun("", name, true) || isNounBeforeVerb(name, text.slice(name.length))) return true;
   const mayBeCount = countLikeName(name) !== null;
   const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
   if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
