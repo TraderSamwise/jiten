@@ -48,7 +48,7 @@ interface Arrived {
   /** Only the app's own share button can have a page opened. */
   address?: string;
   isText?: true;
-  reason?: "old" | "broken" | "unread" | "empty" | "nothing";
+  reason?: "old" | "broken" | "unread" | "empty" | "nothing" | "onlyPages";
 }
 
 /** With a page that has no text, what came beside it can still help. */
@@ -56,7 +56,7 @@ function sortOut(article: SharedArticle | null, isFile: boolean): Arrived {
   if (!article) return { reason: "old" };
   if (article.content?.trim()) return { article };
   const rest = withoutPage(article.other ?? {});
-  if (!rest) return { reason: article.url ? "empty" : "nothing" };
+  if (!rest) return { reason: article.url ? "empty" : article.other ? "nothing" : "onlyPages" };
   if ("article" in rest) return { article: { ...rest.article, cut: article.cut }, isText: true };
   return isFile ? { address: rest.address } : { reason: "unread" };
 }
@@ -68,10 +68,11 @@ const REASONS = {
     "Jiten could not read that page. Check your connection. If the page opens in Safari, share it from there.",
   ],
   empty: ["Nothing to read", "No text was found on that page, so it was not saved."],
-  // Also of a link or a text from the share button of build 28, which leaves nothing of them.
-  nothing: [
+  nothing: ["Nothing to read", "There was no page, link or text in what you shared."],
+  // That of a build before 29 leaves nothing of a link or a text, and does not say so.
+  onlyPages: [
     "Nothing to read",
-    "No text came with what you shared. If it is a web page, open it in Safari and share it from there.",
+    "The share button of this version only takes web pages from Safari. Open the page there and share it again.",
   ],
 } as const;
 

@@ -8,8 +8,8 @@ import type { SharedArticle } from "./article-link";
 const ADDRESS = /^[^]{0,150}?(https?:\/\/[^\s、。，．！？「」『』（）【】]+)$/i;
 
 /** As it is to be asked for, or null if it is none of the web. iOS loads nothing by plain http. */
-export function addressOf(text: string | undefined): string | null {
-  const known = webAddress(text?.trim());
+export function addressOf(text: unknown): string | null {
+  const known = typeof text === "string" ? webAddress(text.trim()) : null;
   // Written out, as `https:example.com` would end the app in the WebView.
   return known && new URL(known).href.replace(/^http:/, "https:");
 }

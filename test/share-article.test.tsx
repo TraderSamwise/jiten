@@ -404,6 +404,14 @@ describe("sharing an article", () => {
     });
   });
 
+  it("opens an article whose address is none", async () => {
+    h.params = arrive(articleLink({ title: "題", content: "本文", url: 1 as any }));
+    render(<ImportArticleScreen />);
+    await importIt();
+    await waitFor(() => expect(h.dispatch).toHaveBeenCalledOnce());
+    expect(await h.db.getFirstAsync("SELECT * FROM books")).toMatchObject({ source_url: "" });
+  });
+
   it.each(["_7B_22title_22_3A_22", "null", "1"])(
     "says when it is not whole: %s",
     async (article) => {
@@ -757,6 +765,12 @@ describe("sharing an article", () => {
   });
 
   describe("that is a text", () => {
+    function leave(json: string) {
+      const file = `${Date.now().toString(36)}-abc`;
+      h.shared!.set(`file:///group//articles/${file}.json`, json);
+      return file;
+    }
+
     it.each([
       [`吾輩は猫である。\n${LONG}\nhttps://example.com/`, "吾輩は猫である。"],
       ["https://example.com/neko、面白い話だった。", "https://example.com/neko、面白い話だった。"],
@@ -792,13 +806,16 @@ describe("sharing an article", () => {
       expect(h.alert).toHaveBeenCalledWith("Nothing to read", expect.stringMatching(/you shared/));
     });
 
-    it("says what helps if the share button of build 28 left nothing of a link", async () => {
-      const file = `${Date.now().toString(36)}-abc`;
-      h.shared!.set(`file:///group//articles/${file}.json`, "{}");
-      h.params = { file };
+    it.each([
+      ["28", () => ({ file: leave("{}") })],
+      ["27", () => arrive(articleLink({}))],
+    ])("says what helps if the share button of build %s left nothing of it", async (_, params) => {
+      h.params = params();
       render(<ImportArticleScreen />);
       await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/reader"));
-      expect(h.alert.mock.calls).toEqual([["Nothing to read", expect.stringMatching(/Safari/)]]);
+      expect(h.alert.mock.calls).toEqual([
+        ["Nothing to read", expect.stringMatching(/only takes web pages from Safari/)],
+      ]);
     });
   });
 
