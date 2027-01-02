@@ -7,7 +7,7 @@ import type { ReaderSqlDb } from "./backend";
 import { applyFuriganaToHtml, extractSurfacesFromHtml, resolveFuriganaBatch } from "./furigana";
 import { furiganaReadingCandidates } from "./furigana-pins";
 import { defaultReaderFuriganaSettings } from "./furigana-types";
-import { autoLookupWithOffset } from "./lookup";
+import { autoLookupWithOffset, autoSelectionLookup } from "./lookup";
 import { asSeenToday, isPersonHere } from "./names-by-hand";
 
 const wrap = (db: Database.Database): ReaderSqlDb => ({
@@ -29,31 +29,39 @@ describe("the rules", () => {
     expect(asSeenToday({ ...row, kanjiForm: null, kana: "はると" }).freq).toBeNull();
   });
 
+  const COMMON = true;
   it.each([
-    ["大作", "", "君が来た", true],
-    ["高峰", "", "さん", true],
-    ["瞳子", "", "さん", true],
-    ["大作", "", "の映画", false],
-    ["博士", "", "さま", false],
-    ["次男", "", "さん", false],
-    ["神", "", "さま", false],
-    ["新人", "", "選手", false],
-    // No title, but the word goes on.
-    ["文明", "", "様式", false],
-    ["真実", "", "様々だ", false],
-    ["希望", "", "さまざまな人", false],
-    ["西方", "", "君主", false],
-    ["相場", "", "氏名", false],
-    ["正子", "娘の", "が来た", true],
-    ["麻衣", "", "を着る", false],
-    ["光子", "単一", "の質量", false],
-    ["光子", "", "さん", true],
-    ["本田", "", "の家", true],
-    ["本田", "苗を", "に植える", false],
-    ["大輔", "弟の", "は", true],
-    ["大輔", "兵部", "は", false],
-  ])("%s behind '%s' and before %s: %s", (word, before, behind, is) => {
-    expect(isPersonHere(word, before, behind)).toBe(is);
+    ["大作", "", "君が来た", COMMON, true],
+    ["高峰", "", "さん", COMMON, true],
+    ["瞳子", "", "さん", false, true],
+    ["光子", "", "さん", false, true],
+    ["正子", "娘の", "が来た", false, true],
+    ["本田", "", "の家", false, true],
+    ["大輔", "弟の", "は", false, true],
+    ["大作", "", "の映画", COMMON, false],
+    ["博士", "", "さま", COMMON, false],
+    ["次男", "", "さん", COMMON, false],
+    ["神", "", "さま", COMMON, false],
+    ["新人", "", "選手", COMMON, false],
+    // 君 is きみ, and 先生 no title.
+    ["一生", "", "君を守る", COMMON, false],
+    ["正直", "", "君には", COMMON, false],
+    ["一生", "母が", "先生を続けた", COMMON, false],
+    ["照明", "", "さんが", COMMON, false],
+    ["平生", "", "君は", false, false],
+    // The word goes on.
+    ["寛文", "", "様式", false, false],
+    ["善行", "", "様々だ", false, false],
+    ["高山", "", "さまよう人", COMMON, false],
+    ["相場", "", "氏名", COMMON, false],
+    // The word, whatever follows.
+    ["麻衣", "", "を着る", false, false],
+    ["光子", "単一", "の質量", false, false],
+    ["本田", "苗を", "に植える", false, false],
+    ["大輔", "兵部", "は", false, false],
+    ["大輔", "兵部", "殿が", false, false],
+  ])("%s behind '%s' and before %s", (word, before, behind, isCommon, is) => {
+    expect(isPersonHere(word, before, behind, isCommon)).toBe(is);
   });
 });
 
@@ -69,7 +77,7 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
   const levels = { n5: true, n4: true, n3: true, n2: true, n1: true, nonJouyou: true };
 
   /** As the reader asks, with counters off. */
-  async function page(text: string, showNames = true): Promise<string> {
+  async function page(text: string, showNames = true, matchAnyKanji = levels): Promise<string> {
     const html = `<p>${text}</p>`;
     const words = await resolveFuriganaBatch(
       extractSurfacesFromHtml(html, every),
@@ -80,7 +88,7 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     const settings = {
       ...defaultReaderFuriganaSettings,
       showNames,
-      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: levels },
+      ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji },
     };
     return applyFuriganaToHtml(html, new Map(Object.entries(words)), every, settings)
       .replace(/<ruby[^>]*>(.*?)<rt>(.*?)<\/rt><\/ruby>/g, "[$1 $2]")
@@ -125,6 +133,26 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     expect(await page(text)).toContain(ruby);
   });
 
+  it("keeps a surname before a given name in 岳", async () => {
+    expect(await page("梶山岳志さんが来た。")).toMatch(/\[梶山 かじやま\]|\[梶山岳志 /);
+  });
+
+  it("shows persons where only names are shown", async () => {
+    const none = defaultReaderFuriganaSettings.ruleLevels.matchAnyKanji as typeof levels;
+    expect(await page("娘の正子と大作君。", true, none)).toBe(
+      "娘の[正子 まさこ]と[大作 だいさく]君。",
+    );
+    expect(await page("苗を本田に植える。", true, none)).toBe("苗を本田に植える。");
+  });
+
+  it("looks in front of a drag as well", async () => {
+    const first = async (prefix: string) =>
+      (await autoSelectionLookup("大輔", wrap(dict!), wrap(ext!), { prefix, suffix: "は" }))[0]
+        .lookupKind;
+    expect(await first("兵部")).toBe("word");
+    expect(await first("弟の")).toBe("name");
+  });
+
   it("leaves a page without names as it is", async () => {
     expect(await page("正子さんと大作君は日本山岳会にいる。", false)).toBe(
       "[正子 しょうし]さんと[大作 たいさく][君 くん]は[日本 にほん][山岳会 さんがくかい]にいる。",
@@ -137,6 +165,11 @@ describe.skipIf(!hasBothDbs)("with the dictionaries", () => {
     ["大|作君は夢からさめた。", "大作", "だいさく"],
     ["|大作を見た。", "大作", "たいさく"],
     ["日|本山岳会に入った。", "日本", "にほん"],
+    // 田家 and 理さ are names as well.
+    ["本|田家の人。", "本田", "ほんだ"],
+    ["真|理さんの家。", "真理", "まり"],
+    ["清|一と行く。", "清一", "せいいち"],
+    ["一|生君を守る。", "一生", "いっしょう"],
   ])("a tap in %s: %s %s", async (marked, matched, kana) => {
     const [first] = await autoLookupWithOffset(
       marked.replace("|", ""),

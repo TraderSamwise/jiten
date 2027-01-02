@@ -68,16 +68,23 @@ const NOT_BEFORE: ReadonlyMap<string, RegExp> = new Map([
   ["晶子", /^(?:径|サイズ|の(?:大きさ|サイズ|成長|粒|径))/],
 ]);
 
-/** Words for somebody, which have a title themselves: 博士さま, 次男さん, 八幡様 and 一行様. */
-const SAID_OF_SOMEBODY = new Set(
-  "博士 武士 武人 貴人 達人 賢人 聖人 邦人 大将 家長 国司 公子 大黒 八幡 一行 次男 三男 五男 中間".split(
-    " ",
-  ),
+/** Common words that are persons before a title. Any other is the word: 一生君を守る, 正直君には and 照明さん. */
+const CALLED_LIKE_COMMON_WORD = new Set(
+  (
+    "高山 新田 三輪 平野 青山 陽子 根本 中原 川口 二宮 山村 英明 大山 大木 水上 浅見 真理 山川 川原 遠山 難波 水田 内海 下山 " +
+    "小口 河原 克明 正則 高見 本山 高原 桑田 田畑 内野 大作 最上 山野 四方 一義 杏子 容子 小竹 下野 米倉 千里 万里 里子 三角 " +
+    "直行 俊英 花柳 石神 素子 下地 安保 中元 町村 中道 新居 油井 米蔵 平方 高峰 相場 島内 小形 完治 安住 主計 金石 梨子 川下 " +
+    "一元 風太郎 一色 英雄 正義 忠義 孝行 一男"
+  ).split(" "),
+);
+/** Uncommon ones that are no person even so: words for somebody, 貴人さま, and those that can stand alone, 平生君は. */
+const NEVER_CALLED_SO = new Set(
+  "武人 貴人 家長 国司 大黒 五男 平生 七生 万代 千年 年子 太平".split(" "),
 );
 
-/** A title behind a word, and not 様式, 様々, 君主, 氏族 or 氏名. Nor a profession, as 新人選手 and 宣伝部長 are words. */
+/** A title behind a word, and not 様式, 様々, 様に, 君主, 氏族 or 氏名. Nor a profession, as 新人選手 and 宣伝部長 are words. */
 const TITLE_BEHIND_WORD =
-  /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま(?!ざま)|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な])|氏(?![名族神寺])|殿(?![堂様内下])|[嬢孃])/;
+  /^(?:さん(?!ざん)|ちゃん(?!と)|くん|さま(?![ざよた])|先生|君(?![主臨子国王]|が代)|[様樣](?![式々子相態変な]|に[^、はも])|氏(?![名族神寺素])|殿(?![堂様内下])|[嬢孃])/;
 
 interface NameRow {
   kanjiForm: string | null;
@@ -101,12 +108,18 @@ export function asSeenToday({ kanjiForm, kana, nameType, freq }: NameRow) {
 export const personOverWord = (word: string) => PERSON_OVER_WORD.get(word) ?? null;
 
 /** Whether `word` can be a person before a title, 大作君 だいさく. One kanji is too often a word, 神さま and 金さん. */
-export const mayBePersonWithTitle = (word: string) =>
-  /^\p{Script=Han}{2,}$/u.test(word) && !SAID_OF_SOMEBODY.has(word);
+export const mayBePersonWithTitle = (word: string, isCommon: boolean) =>
+  /^\p{Script=Han}{2,}$/u.test(word) &&
+  (isCommon ? CALLED_LIKE_COMMON_WORD.has(word) : !NEVER_CALLED_SO.has(word));
 
 /** Whether a word that can be a person is one between `before` and `behind`: 大作君, and 正子 anywhere. */
-export function isPersonHere(word: string, before: string, behind: string): boolean {
-  if (TITLE_BEHIND_WORD.test(behind) && mayBePersonWithTitle(word)) return true;
-  if (!PERSON_OVER_WORD.has(word)) return false;
-  return !NOT_BEHIND.get(word)?.test(before) && !NOT_BEFORE.get(word)?.test(behind);
+export function isPersonHere(
+  word: string,
+  before: string,
+  behind: string,
+  isCommon: boolean,
+): boolean {
+  if (NOT_BEHIND.get(word)?.test(before) || NOT_BEFORE.get(word)?.test(behind)) return false;
+  if (PERSON_OVER_WORD.has(word)) return true;
+  return TITLE_BEHIND_WORD.test(behind) && mayBePersonWithTitle(word, isCommon);
 }

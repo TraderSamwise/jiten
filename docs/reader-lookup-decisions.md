@@ -4347,10 +4347,10 @@ of books and all of Tatoeba. A tap asks the same.
 | ------------------------------------------------------------------ | ------------------: | ---------: |
 | a usual reading that the counts do not know, 蓮太郎 was はすたろう |                 347 |          0 |
 | a person in the kanji of a word, 正子 and 本田 ほんでん            |                 472 |         27 |
-| the same before a title only, 大作君 たいさく                      |                 176 |          9 |
+| the same before a title only, 大作君 たいさく                      |                 174 |          9 |
 | a name that ends inside a word, 本太\|平記                         |                 137 |          8 |
 
-These 1,132 places are in 66 works, and few names make up most of them: 蓮太郎 183, 竜之助 164, 修造 159, 大作君 142. Each was read, and six are worse.
+These 1,130 places are in 66 works, and few names make up most of them: 蓮太郎 183, 竜之助 164, 修造 159, 大作君 142. Each was read, and four are worse.
 
 **The usual reading** (`USUAL_READING`). A reading that people were seen with always goes before one without a count, so what is left is the names that hardly anybody was seen with. Of 207 names of children that
 published lists of 2024 and 2025 print with a reading, 101 were read so, and 120 are now. 56 have a reading that the data does not have, 結翔 ゆいと and 咲茉 えま. Listed are names seen three times at most, and
@@ -4358,8 +4358,9 @@ published lists of 2024 and 2025 print with a reading, 101 were read so, and 120
 
 **A person over a word** (`PERSON_OVER_WORD`). 23 words are persons at every place in the texts, or the word is read so too, 大石 and 山下, but for 牧野 below. Five of them are in no text and rest on the counts: 郁子 むべ, 清美 せいび, 俊彦 しゅんげん, 勇夫 ゆうふ and 竜馬 りゅうめ.
 Four are the word at some places, 兵部大輔 たいふ, 本田に植える ほんでん, 伸子で張る しんし and 晶子の大きさ しょうし (`NOT_BEHIND`, `NOT_BEFORE`). The texts are mostly older, and hide what a modern one means: 光子 the photon, 三輪トラック, 順子 in mahjong, 白石 in go, 山名の由来 and 寺の山内.
-So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 531, and each was looked at: 19 are words for somebody, 博士さま, 次男さん and 八幡様, and stay (`SAID_OF_SOMEBODY`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
-文明様式, 希望様々 and 西方君主, which only begin like a title. **It stays the word and changes only its reading**, so that 石油会社 still cuts 大石 and 下り 山下.
+So these are persons only **before a title**, as is every word of two kanji or more that people are clearly called by otherwise. These are 531.
+Of the 167 common ones only 80 are so called, 高山 and 大作 (`CALLED_LIKE_COMMON_WORD`), as 君 is きみ in 一生君を守る and 正直君には, and 照明さん lights the stage. Of the uncommon ones all but 12, 貴人さま and 平生君は (`NEVER_CALLED_SO`). One kanji is left out, 神さま and 金さん, and so are a profession, 新人選手, and
+文明様式 and 西方君主, which only begin like a title. 兵部大輔殿 is たいふ with a title too. **It stays the word and changes only its reading**, so that 石油会社 still cuts 大石 and 下り 山下. A tap asks it for the word it has found, or 田 of 本田家 would say ほんでん, as 田家 is a name.
 
 **A name that ends inside a word.** `isCutByWord` asks for a common word. Any word in kanji cuts a name now that fewer than 20 people were seen with, if it
 
@@ -4377,8 +4378,6 @@ With names off nothing changes: 480,532 parts of the texts up to 8 characters ha
 | text                   | now                | right                                                        |
 | ---------------------- | ------------------ | ------------------------------------------------------------ |
 | 牧野の一戦             | まきの             | ぼくや, a battle in old China                                |
-| 白鳥氏, of 正宗白鳥    | しらとり           | はくちょう, as he wrote under it                             |
-| 新井勝利氏             | かつとし           | しょうり, a painter                                          |
 | 二口三口取交している   | 三 口取            | 三口 取交し                                                  |
 | 本町筋に出た           | 本 町筋            | 本町 筋                                                      |
 | 白水君                 | しろうず           | neither is right, nor was しろみず                           |

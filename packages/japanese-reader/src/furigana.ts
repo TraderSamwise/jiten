@@ -1393,7 +1393,7 @@ export async function resolveFuriganaBatch(
       const person = personOverWord(surface);
       if (person && nameMatches.some(({ kanaForm }) => kanaForm === person))
         entry.asPersonHere = person;
-      else if (isSettled && mayBePersonWithTitle(surface))
+      else if (isSettled && mayBePersonWithTitle(surface, bestWordMatch.match.common))
         entry.asPersonHere = bestNameMatch.kanaForm;
       entry.wordJlpt = bestWordMatch.match.jlptLevel ?? levelOfPart(surface) ?? undefined;
     }
@@ -2023,7 +2023,15 @@ export function applyFuriganaToHtml(
         const line = text === following ? text : textOfLineFrom(html, i);
         if (!entry.isName && isRareWordCutByWord(surface, text, furiganaMap, line)) continue;
 
-        if (!shouldShowFuriganaForSurface(surfaceChars, entry, kanjiSet, settings)) {
+        const asPerson =
+          settings.showNames &&
+          entry.asPersonHere &&
+          isPersonHere(surface, textOfLineBefore(html, at), textBehind, !!entry.isCommonWord)
+            ? entry.asPersonHere
+            : null;
+        // It is shown as a name is, whatever words are.
+        const shown = asPerson ? { ...entry, isName: true } : entry;
+        if (!shouldShowFuriganaForSurface(surfaceChars, shown, kanjiSet, settings)) {
           if (!longestRejectedSurfaceChars) {
             longestRejectedSurfaceChars = surfaceChars;
           }
@@ -2059,11 +2067,7 @@ export function applyFuriganaToHtml(
             readingOfThis(surface, textBehind) ??
             placeOverWord(surface, textBehind) ??
             (entry.asPerson && isPersonBefore(textBehind) ? entry.asPerson : null) ??
-            (settings.showNames &&
-            entry.asPersonHere &&
-            isPersonHere(surface, textOfLineBefore(html, at), textBehind)
-              ? entry.asPersonHere
-              : null) ??
+            asPerson ??
             (surface.endsWith("方")
               ? readingOfHou(
                   surface,
@@ -2406,8 +2410,9 @@ function isNameCutByWord(
   if (entry.isGivenName && BEHIND_GIVEN_NAME.test(line.slice(name.length))) return false;
   // Polite for 伝える and 伝わる, and not the name お伝.
   if (/^お伝(?:え|わり)/.test(text)) return true;
-  // 日本 and 山岳会 in 日本山岳会. But 岳 alone is somebody, 内山岳さん.
-  if (name.endsWith("山") && /^岳\p{Script=Han}/u.test(line.slice(name.length))) return true;
+  // 日本 and 山岳会 in 日本山岳会. But 梶山岳志 is a person.
+  const isBeforeGaku = /^岳[\p{Script=Han}\p{Script=Katakana}]/u.test(line.slice(name.length));
+  if (isBeforeGaku && name.endsWith("山") && !entry.isSurname) return true;
   if (isPlaceOnlyWhole(name, entry, furiganaMap, isShown)) return false;
   return (
     isCutByWord(name, text, furiganaMap) ||
