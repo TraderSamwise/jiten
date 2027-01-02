@@ -127,16 +127,6 @@ createRoot(document.getElementById("root")).render(<ExpoRoot context={context} /
 export const STUBS: Record<string, string> = {
   "@/db/user-provider": `const db = {}; export const useUserDb = () => db;`,
   "@/db/provider": `export const useDatabase = () => ({ extendedDb: null, backgroundStatus: [] });`,
-  /** They are here until `setElsewhere()`. */
-  "@/db/web-lock": `
-    const listeners = new Set();
-    let elsewhere = false;
-    window.setElsewhere = (is) => { elsewhere = is; listeners.forEach((tell) => tell()); };
-    export const isDatabaseElsewhere = () => elsewhere;
-    export const subscribeToHandOver = (tell) => {
-      listeners.add(tell);
-      return () => listeners.delete(tell);
-    };`,
   /** Nobody is signed in until `signIn()`. */
   "@/lib/auth": `
     import { useSyncExternalStore } from "react";
@@ -225,7 +215,21 @@ export const bundleWeb = (entry: string, stubs: Record<string, string>): Promise
   }).then((result) => new Script(result.outputFiles[0].text));
 
 let bundled: Promise<Script> | null = null;
-const bundle = () => (bundled ??= bundleWeb(ENTRY, STUBS));
+/** The databases are here until `setElsewhere()`. */
+const OTHER_WINDOW = {
+  "@/db/web-lock": `
+    const listeners = new Set();
+    let elsewhere = false;
+    window.setElsewhere = (is) => { elsewhere = is; listeners.forEach((tell) => tell()); };
+    export const isDatabaseElsewhere = () => elsewhere;
+    export const subscribeToHandOver = (tell) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    };
+    // A tab that is opened behind another window hands them over before it has pages.
+    if (window.isBehind) queueMicrotask(() => window.setElsewhere(true));`,
+};
+const bundle = () => (bundled ??= bundleWeb(ENTRY, { ...STUBS, ...OTHER_WINDOW }));
 
 /**
  * Chrome calls the `popstate` listeners of `window` in the order they were added, whatever
@@ -246,7 +250,7 @@ export class WebApp {
   /**
    * After `before`, another page that was open in the same browser tab. With `reloaded`, the
    * app's entries up to `address` when it was reloaded there. With `flags`, those of the account:
-   * by default every tab is there.
+   * by default every tab is there. With `isBehind`, another window has the databases.
    */
   static async open(
     address: string,
@@ -254,6 +258,7 @@ export class WebApp {
     reloaded?: string[],
     flags: Flag[] = ["rtk"],
     hadOwner = false,
+    isBehind = false,
   ): Promise<WebApp> {
     const script = await bundle();
     const virtualConsole = new VirtualConsole();
@@ -272,7 +277,7 @@ export class WebApp {
       reloaded?.forEach((each, at) => history.pushState({ id: `${at}`, load: 0, at }, "", each));
     }
     callInChromesOrder(dom.window as unknown as Window);
-    Object.assign(dom.window, { flags, hadOwner });
+    Object.assign(dom.window, { flags, hadOwner, isBehind });
     script.runInContext(dom.getInternalVMContext());
     const app = new WebApp(dom);
     for (let i = 0; i < 8 && app.visible("main").length === 0; i++) await app.settle();
@@ -386,12 +391,15 @@ export class WebApp {
     await this.settle();
   }
 
+  async setElsewhere(isElsewhere: boolean) {
+    (this.dom.window as any).setElsewhere(isElsewhere);
+    await this.settle();
+  }
+
   /** Another window takes the databases, and then this one takes them back. */
   async leaveToAnotherWindow() {
-    for (const isElsewhere of [true, false]) {
-      (this.dom.window as any).setElsewhere(isElsewhere);
-      await this.settle();
-    }
+    await this.setElsewhere(true);
+    await this.setElsewhere(false);
   }
 
   async mountHistoryAgain() {

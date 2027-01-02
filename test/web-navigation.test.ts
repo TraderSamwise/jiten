@@ -409,6 +409,18 @@ describe("once another window has had the databases", () => {
     },
   );
 
+  it("a tab that was opened behind it goes back to where it was last, not to its first page", async () => {
+    app = await WebApp.open("/lists/L1", undefined, undefined, ["rtk"], false, true);
+    expect(app.shows("Tap")).toBe(false);
+    await app.setElsewhere(false);
+    expect([app.address, app.page]).toEqual(["/lists/L1", "/lists/L1 0"]);
+    await app.follow((router) => router.push("/"));
+    expect(app.address).toBe("/dictionary");
+    await app.follow((router) => router.push("/reader/b"));
+    await app.leaveToAnotherWindow();
+    expect([app.address, app.page]).toEqual(["/reader/b", "/reader/b 0"]);
+  });
+
   it("its way up leads to the page above it, and the browser's back is not to it again", async () => {
     app = await WebApp.open("/lists");
     await app.follow((router) => router.push("/lists/L1"));
