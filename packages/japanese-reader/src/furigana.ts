@@ -63,6 +63,7 @@ import {
   numberInKanji,
 } from "./numerals";
 import { AFTER_NOUN, cutsKanjiWord, isClearlyVerbForm } from "./kanji-word";
+import { isNounBeforeVerb } from "./noun-before-verb";
 import { getKanjiBatchAsync, getKanjiLiteralsByJlptAsync } from "./furigana-db";
 import { readingOfHou } from "./hou-or-kata";
 import { mayBeReadByPlace, readingInPlace } from "./reading-in-place";
@@ -2047,7 +2048,8 @@ export function applyFuriganaToHtml(
         while (spanCrossesMarkup(html, i, plain.length)) plain.pop();
         const text = plain.join("");
         const line = text === following ? text : textOfLineFrom(html, i);
-        if (!entry.isName && isWordCutByNext(surface, text, furiganaMap, line)) continue;
+        if (!entry.isName && isRareWordCutByWord(surface, text, furiganaMap, line)) continue;
+        if (isNounBeforeVerb(surface, line.slice(surface.length))) continue;
 
         const asPerson =
           settings.showNames &&
@@ -2331,7 +2333,7 @@ const GOES_ON_BEHIND_NOUN =
  * 磨いた in 歯磨いた does, but not 病みたい in 仮病みたい nor 生まず in 学生まずい.
  */
 const WORD_BEHIND_NOUN = new RegExp(
-  "^(?:くん(?![だで])|くわし|くよくよ|くっ?そ|くさ[いくか]|くもり|い(?:な[いかく]|ただ|わく|よいよ|かにも|ろいろ)|みたい|みんな|よい|よく|まず|" +
+  "^(?:くん(?![だで])|くわし|くよくよ|い(?:な[いかく]|ただ|わく|よいよ|かにも|ろいろ)|みたい|みんな|よい|よく|まず|" +
     "やすい|ついて|たくさん|たっぷり|たかが|きっと|ちが|すっかり|むしろ|むかつ|か)",
 );
 /**
@@ -2358,74 +2360,28 @@ function mayBeCutByWord(word: string, text: string): boolean {
   );
 }
 
-/** Whether a verb or adjective that begins in `word` and ends at `to` does so in `line`, and is no chance. */
-function wordMayEndAt(to: number, word: string, text: string, line: string): boolean {
-  const behind = line.slice(word.length);
-  const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
-  if (to <= word.length + ofNoun) return false;
-  const isOneKana = to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
-  return (
-    !isOneKana ||
-    BEHIND_PLAIN_FORM.test(line.slice(to)) ||
-    (to === text.length && GOES_ON_BEHIND_MARKUP.test(line.slice(to)))
-  );
-}
-
 /**
- * Common words that are a noun and a verb in speech, 朝|食べた and 頭|痛い. They are named, as the same rule for every
- * common word takes 以来|ずっと and 反対|って for verbs. The words that can be meant are in reader-lookup-decisions.md.
+ * Whether a word that is not common, the start of `text`, is there only by chance: 今彼 in 今彼女, where 彼女 is
+ * the word. What is left in front of that has to be a word too. 瀕 of 瀕死者 is none, so 死者 does not cut 瀕死.
+ * `line` goes on where `text` ends at markup.
  */
-const NOUN_AND_VERB = new RegExp(
-  "^(?:[朝昼夕夜肉草外]食|[頭腹腰]痛|外[出見遊]|私[見大]|[先夜]行|中立|夜空|体[重温]|肉薄|[前先]進|[本文図]書|" +
-    "頭上|手[動足]|声明|首長|水洗|川下|歯磨|お?金持|[面子]持|爪切|手洗|缶切|魚釣|物置|中入|奥行|値引)$",
-);
-/**
- * What makes a verb of them that is no clear form by itself, 朝|食べに, 手|動かして and 頭|上がらない, and って where
- * it quotes no word, 先|行って待つ and 爪|切って. It may in 外食って高い.
- */
-const VERB_AT_ONCE = new RegExp(
-  "^(?:.食べ|頭上が[らっ]|手動か[さしすせそ]|[爪缶]切[らろ]|手洗[わお]|" +
-    "(?:.持|先行|水洗|川下|爪切|手洗|缶切|魚釣|中入|奥行)っ[てた])",
-);
-
-const mayStandBeforeVerb = (word: string) => /年生$|^元来$/.test(word) || NOUN_AND_VERB.test(word);
-
-function isNounBeforeVerb(
-  word: string,
-  text: string,
-  furiganaMap: ReadonlyMap<string, FuriganaEntry>,
-  line: string,
-): boolean {
-  const behind = line.slice(word.length);
-  if (/年生$/.test(word) && behind.startsWith("まれ")) return true;
-  // 元|来た道, but 元来|たいへん and 元来|ただの石.
-  if (word === "元来" && /^た\p{Script=Han}/u.test(behind)) return true;
-  if (!NOUN_AND_VERB.test(word)) return false;
-  if (VERB_AT_ONCE.test(word.slice(-2) + behind)) return true;
-  // No kana in 朝食|用 and 外出|前.
-  if (!/^[ぁ-ゖ]/.test(behind) || GOES_ON_BEHIND_NOUN.test(behind) || AFTER_NOUN.test(behind))
-    return false;
-  return isCutFrom(word.length - 1, word, text, furiganaMap, (to) =>
-    wordMayEndAt(to, word, text, line),
-  );
-}
-
-/**
- * Whether a word, the start of `text`, is there only by chance: 今彼 in 今彼女, where 彼女 is the word. What is left
- * in front of that has to be a word too. 瀕 of 瀕死者 is none, so 死者 does not cut 瀕死. A common word is only cut
- * if it is named. `line` goes on where `text` ends at markup.
- */
-function isWordCutByNext(
+function isRareWordCutByWord(
   word: string,
   text: string,
   furiganaMap: ReadonlyMap<string, FuriganaEntry>,
   line = text,
 ): boolean {
   const entry = furiganaMap.get(word);
-  if (!entry) return false;
-  if (isNounBeforeVerb(word, text, furiganaMap, line)) return true;
-  if (entry.isCommonWord || !mayBeCutByWord(word, line)) return false;
+  if (!entry || entry.isCommonWord || !mayBeCutByWord(word, line)) return false;
   if (isPlaceOnlyWhole(word, entry, furiganaMap)) return false;
+  const behind = line.slice(word.length);
+  const ofNoun = WORD_BEHIND_NOUN.exec(behind)?.[0].length ?? 0;
+  const isOneKana = (to: number) => to === word.length + 1 && /^[ぁ-ゖ]/.test(behind);
+  const mayEndAt = (to: number) =>
+    to > word.length + ofNoun &&
+    (!isOneKana(to) ||
+      BEHIND_PLAIN_FORM.test(line.slice(to)) ||
+      (to === text.length && GOES_ON_BEHIND_MARKUP.test(line.slice(to))));
   // Where the longest word in front ends: 高齢者 cuts no 最高齢 in 最高齢者, as 最高 would be read there first.
   // A name is no such word, 元総 in 元総理大臣, or the page would differ with names shown.
   const isFront = (length: number) => {
@@ -2434,7 +2390,6 @@ function isWordCutByNext(
   };
   let from = word.length - 1;
   while (from > 0 && !isFront(from)) from--;
-  const mayEndAt = (to: number) => wordMayEndAt(to, word, text, line);
   return from > 0 && isCutFrom(from, word, text, furiganaMap, mayEndAt);
 }
 
@@ -2722,15 +2677,14 @@ export async function readingOfWhatOnPage(
   return readingOfWhat(before, behind, await wordsOnPage(behind, dictDb, null));
 }
 
-/** `isWordCutByNext` for a tap, which asks nothing for most words. */
-export async function isWordCutOnPage(
+/** `isRareWordCutByWord` for a tap. */
+export async function isRareWordCutOnPage(
   word: string,
-  isCommonWord: boolean,
   text: string,
   dictDb: ReaderSqlDb,
 ): Promise<boolean> {
-  if (!mayStandBeforeVerb(word) && (isCommonWord || !mayBeCutByWord(word, text))) return false;
-  return isWordCutByNext(
+  if (!mayBeCutByWord(word, text)) return false;
+  return isRareWordCutByWord(
     word,
     text.slice(0, LONGEST_SURFACE),
     await wordsOnPage(text, dictDb, null),
@@ -2745,7 +2699,7 @@ export async function isNameCutOnPage(
   dictDb: ReaderSqlDb,
   extendedDb: ReaderSqlDb,
 ): Promise<boolean> {
-  if (isNameAndKun("", name, true)) return true;
+  if (isNameAndKun("", name, true) || isNounBeforeVerb(name, text.slice(name.length))) return true;
   const mayBeCount = countLikeName(name) !== null;
   const mayBeCut = /^[\p{Script=Han}ぁ-ゖ]/u.test(text.slice(name.length));
   if (!/^\p{Script=Han}{2,}$/u.test(name) || !(mayBeCount || mayBeCut)) return false;
@@ -2754,7 +2708,7 @@ export async function isNameCutOnPage(
   const near = text.slice(0, LONGEST_SURFACE);
   if (!entry) return false;
   // 日本国 of 日本国内 is a word to the page, and no name because it is cut.
-  if (!entry.isName) return isWordCutByNext(name, near, words);
+  if (!entry.isName) return isRareWordCutByWord(name, near, words);
   return (
     isCountHere(before, name, text.slice(name.length), entry) ||
     isNameCutByWord(name, near, entry, words, () => true)

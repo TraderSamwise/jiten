@@ -3530,22 +3530,24 @@ Speech leaves the particle out, and then a common word appears where there is no
 does not join. Most are 仕事|がある and 奥様|に. Without those that go on with a particle, する, って and the like 476 are left, and about 40 of them are two words. The others are 以来|ずっと, 理解|いただく, 絶対|うまく,
 新聞|くらい, 反対|って and old spellings, 通過ぎた とおりすぎた, which are wrong either way.
 
-So **the words are named** (`NOUN_AND_VERB`). They can be listed: of the common words 1,411 begin with an everyday noun and end in the kanji of a common verb. That list and some 270 phrases of speech were read, and these
-are said so: 朝食, 昼食, 夕食, 夜食, 肉食, 草食, 外食; 頭痛, 腹痛, 腰痛; 外出, 外見, 外遊; 私見, 私大; 先行, 夜行; 中立, 夜空, 体重, 体温, 肉薄, 前進, 先進; 本書, 文書, 図書; 頭上, 手動, 手足, 声明, 首長, 水洗, 川下; and the nouns that are short of their last
-kana, 歯磨, 金持, 面持, 子持, 爪切, 手洗, 缶切, 魚釣, 物置, 中入, 奥行 and 値引.
+So **the words are named, each with the endings of its verb** (`noun-before-verb.ts`). They can be listed: of the common words 1,411 begin with an everyday noun and end in the kanji of a common verb. That list and some
+450 phrases of speech were read, and these are said so: 朝食, 昼食, 夕食, 晩食, 夜食, 肉食, 草食, 外食; 頭痛, 腹痛, 腰痛; 外出, 外見, 外遊; 私見, 私大; 先行, 夜行, 奥行; 中立, 夜空, 体重, 体温, 肉薄, 前進, 先進; 本書, 文書, 図書; 頭上, 手動, 手足, 声明, 首長, 水洗,
+川下; and the nouns that are short of their last kana, 歯磨, 金持, 面持, 子持, 爪切, 手洗, 缶切, 魚釣, 物置, 中入 and 値引.
 
-- **The verb has to be clear**, by the same test as for rare words: 頭痛|くらい, 体重|いくつ, 本書|いただく and 夜空|いっぱい stay, and so does 朝食|用.
-- **Some are clear at once** (`VERB_AT_ONCE`), 食べ behind any of the meals, 手|動かして, 頭|上がらない, and って where it hardly quotes the word, 先|行って and 爪|切って. 外食って高い stays.
+- **What follows is read to the end of the kana**, or to a word such as から and だろう, `PLAIN`. Whether a verb can begin there is not enough: 重い in 体重|いったん, 食おう in 朝食|おうちで, 出た in 外出|たのしかった and 書いた
+  in 本書|いただく all are forms of common verbs. The first version asked only that and had each of them cut.
+- **って mostly quotes the noun**, 先行って|いつ, 手洗って|大事 and お金持って|感じ. It is the verb's only before what goes on with a て, 先|行って待つ, 先|行ってください and お金|持ってる, and at the end of a sentence, 手|洗って。
 - **年生まれ** is 年 and 生まれ, 三年|生まれ and 何年|生まれ, and **元来た** is 元|来た before a kanji only, 元|来た道, as 元来|たいへん and 元来|ただの石 have the word.
-- **It costs next to nothing.** On 321 places drawn from Tatoeba a tap makes 126.3 queries and a drag 112.6, both as before, in 4.7 ms for 4.6 and 3.7 for 3.7 at the median. Around the named words a tap makes
-  174.4 for 168.7 and takes 6.6 ms for 5.9, and a drag 149.1 for 141.7 and 3.6 for 2.8. The page asks nothing more, as it has looked up all of these already.
-- Page, tap and drag ask the same. A drag over 頭 in 頭痛い answers 頭, and one over 頭痛 still answers 頭痛.
+- **Page, tap and drag ask the same function**, which sees only the word and the text behind it. So names, old kanji (晝食べた) and a number in front make no difference. Where markup splits the verb, 朝食<b>べた</b>, the noun gives way too, but 食 is しょく there, as it is without 朝. A drag over 頭 in 頭痛い answers 頭, and one over
+  頭痛 still 頭痛. It asks the dictionary nothing: a tap makes 126.3 queries and a drag 112.6 as before, and the times do not differ.
 
-In the texts 42 places change on the page, 35 of them in Tatoeba, and 95 taps. Each was read and each is better. Two of them are 野良くさい, a rare word that くさい had cut. Some 160 phrases with the nouns themselves were tried too, and three kinds are worse. They are the accepted ones.
+In the texts 42 places change on the page, 35 of them in Tatoeba, and 95 taps around these words. Each was read and each is better. 328 phrases with the nouns themselves, 朝食おいしい, 体重いっきに増えた and 頭痛くらい, answer on
+the page, by tap and by drag as they did before, and 248 with the verb are right in each of the three. Both lists are in `noun-before-verb.test.ts`. The kana behind every other noun in the texts, 29,549 endings, was
+set behind 18 of the words as well, which found 外出|なさいます, 本書|いただけます and 夕食|うわさ.
 
-**Accepted:** 先行って何？ and 先行ってなに？ ask about the word, 外食ってきもい is cut as 食ってき, and 三年生まれに見る is 三年|生まれ.
+**Accepted:** some phrases can be either, and have the verb now. 先行って、 and 手洗って。 can name the noun, 頭痛そう and 体重すぎる are taken for 痛そう and 重すぎる, 前進め is the command, and 三年生まれに見る is 三年|生まれ.
 
-**Still so:** 上着て, 水着て, 下見て and 国立って have the noun, as 国立って is mostly the word with って, and 外出ない has 外出, as な follows a noun too. 次回して is 次回. Any word that is not named stays joined, 右折れて.
+**Still so:** 外出ない and 外見ない have the noun, as the noun with ない is said too, and so have 外出すぎる and 外出なさい. 上着て, 水着て, 下見て, 国立って, 次回して and 右折れて are joined, as is any word that is not named.
 
 ### A particle does not begin a word that the next character knows better
 
