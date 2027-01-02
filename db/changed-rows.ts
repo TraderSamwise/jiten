@@ -18,8 +18,8 @@ export const NOTES_KEPT = 200;
 /** All notes that one sync downloads, which gets through at 20 KB/s. Beyond, it compares. */
 const MAX_LENGTH = 1_000_000;
 
-/** `sync_meta` key: a version of the cloud and the tag of its note, which this device knows. */
-const KNOWN_TAG_KEY = "compared_at_tag";
+/** `sync_meta` key: the last version of the cloud with a note that this device knows, and its tag. */
+export const KNOWN_TAG_KEY = "compared_at_tag";
 /** `sync_meta` key: when this device last compared everything. */
 const WHOLE_AT_KEY = "compared_whole_at";
 const WEEK_MS = 7 * 86_400_000;
@@ -60,8 +60,8 @@ export async function readChanged(
   known: number | null,
   version: number,
 ): Promise<Changed> {
-  const [at, tag] = ((await getSyncMeta(db, KNOWN_TAG_KEY)) ?? "").split(" ");
-  const from = known !== null && tag && Number(at) === known ? known : version;
+  const note = await knownNote(db);
+  const from = known !== null && note?.version === known ? known : version;
   const { rows } = await turso.execute({
     sql: `SELECT COUNT(*) AS notes,
         MAX(iif(key = ${noteOf("?")}, json_extract(value, '$.tag'), NULL)) AS first,
@@ -73,7 +73,10 @@ export async function readChanged(
   });
   const { notes, first, last, listed } = rows[0];
   const isWhole =
-    from < version && first === tag && Number(notes) === version - from + 1 && listed !== null;
+    from < version &&
+    first === note?.tag &&
+    Number(notes) === version - from + 1 &&
+    listed !== null;
   return {
     tag: last === null ? null : String(last),
     rows: isWhole ? keysOf(JSON.parse(String(listed))) : null,
@@ -91,12 +94,30 @@ function keysOf(notes: { rows: Record<string, string[]> }[]): KeysByTable {
   return new Map([...keys].map(([table, some]) => [table, [...some]]));
 }
 
-/** This device knows all that the cloud had at `version`. */
-export const noteKnown = (db: WrappedUserDb, version: number, tag: string | null): Promise<void> =>
-  setSyncMeta(db, KNOWN_TAG_KEY, `${version} ${tag ?? ""}`);
+/** This device knows all that the cloud had at `version`. Without a note the one before stays. */
+export const noteKnown = async (db: WrappedUserDb, version: number, tag: string | null) => {
+  if (tag) await setSyncMeta(db, KNOWN_TAG_KEY, `${version} ${tag}`);
+};
 
-export const knownTag = async (db: WrappedUserDb): Promise<string | null> =>
-  ((await getSyncMeta(db, KNOWN_TAG_KEY)) ?? "").split(" ")[1] || null;
+export interface KnownNote {
+  version: number;
+  tag: string;
+}
+
+export async function knownNote(db: WrappedUserDb): Promise<KnownNote | null> {
+  const [version, tag] = ((await getSyncMeta(db, KNOWN_TAG_KEY)) ?? "").split(" ");
+  return tag ? { version: Number(version), tag } : null;
+}
+
+/** SQL for the tag of the note of a version, which is to be bound, and NULL if there is none. */
+export const TAG_OF = `(SELECT json_extract(value, '$.tag') FROM sync_meta WHERE key = ${noteOf("?")})`;
+
+/**
+ * Whether the cloud, now at `version`, has another note in the place of this one. Then it is an
+ * older copy that has counted on. Notes are only removed once they are old.
+ */
+export const isOtherCloud = (known: KnownNote, version: number, tag: string | null): boolean =>
+  tag !== known.tag && version - known.version < NOTES_KEPT;
 
 /**
  * Whether everything is to be compared again, should a fault of ours have missed something. Once a
