@@ -1,4 +1,6 @@
 /** What the patches to expo-sqlite's worker are for. */
+import { gunzipSync } from "zlib";
+import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { Opfs, startWorker, type SqliteWorker } from "@/test/sqlite-worker";
@@ -11,7 +13,46 @@ beforeEach(() => {
 const count = async (worker: SqliteWorker, where = "1") =>
   (await worker.getFirstAsync<{ n: number }>(`SELECT count(*) AS n FROM t WHERE ${where}`))!.n;
 
+/** A user database in its file, written by the SQLite 3.50.3 that expo-sqlite 16 brings. */
+const SAVED_FILE = `H4sIAAAAAAACA+3XMUoDURDG8XkvEkghKwgu6aZUkIh6AVd5SHAVXV9hCpENWWEhUciuhQewUVtJ7RWSTq8TRNLbS4JY
+2Gir/n8wAzNM9XWzdlVk/UanLfinTHV0tjFYXxqdkgUAAAAA/F3HR3FeZnp+2e+lpW7KghgjW6oiYj/q81EUkbkv83esNG4X56fHwVCCIXkD
+AAAAAPAzsamGYWiuy7Tdzbp5URazZncSF3mnPtqOnc5Wupx3tHng3a5L9DBp7kdJS/dca1Uv0l6m3p34lelvboOJBG/BhGwBAAAAAPjtarYi
+9fHzw/jprmYqUn8Z3Lw+3r8DAZ9FqAAwAAA=`;
+
 describe("the patched SQLite worker", () => {
+  it("opens the file that a browser has stored, and writes it the same way", async () => {
+    const saved = new Uint8Array(gunzipSync(Buffer.from(SAVED_FILE, "base64")));
+    opfs.files.set("00o58r8l9fo", saved);
+    // The other five of the pool, one of which the journal takes.
+    for (let i = 0; i < 5; i++) opfs.files.set(`unused${i}`, new Uint8Array(4096));
+    const worker = await startWorker(opfs);
+    await worker.open();
+    const lists = () => worker.getAllAsync("SELECT * FROM lists");
+    expect(await lists()).toEqual([
+      { id: 1, name: "旅行" },
+      { id: 2, name: "仕事" },
+    ]);
+
+    await worker.runAsync("INSERT INTO lists (name) VALUES ('学校')");
+    await worker.closeVfs();
+    // Its name and the sum over it come first, and the database from 4096 on.
+    const file = opfs.files.get("00o58r8l9fo")!;
+    expect(file.subarray(0, 4096)).toEqual(saved.subarray(0, 4096));
+    const db = new Database(Buffer.from(file.subarray(4096)));
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+    expect(db.prepare("SELECT name FROM lists WHERE id = 3").get()).toEqual({ name: "学校" });
+    db.close();
+  });
+
+  it("has full-text search with word stems, which the dictionary's tables need", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync(`CREATE VIRTUAL TABLE t USING fts5 (x, tokenize = 'porter unicode61');
+      INSERT INTO t VALUES ('hot springs'), ('spring water'), ('dog')`);
+    const found = `SELECT x FROM t WHERE t MATCH '"hot" "spring"'`;
+    expect(await worker.getAllAsync(found)).toEqual([{ x: "hot springs" }]);
+  });
+
   it("opens once the other window has let go, after an open that failed", async () => {
     const a = await startWorker(opfs);
     await a.open();

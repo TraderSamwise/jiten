@@ -981,6 +981,7 @@ over a `BroadcastChannel`.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
   handles. Without it, one failed open or one late query locks every window out until a reload.
   `db/sqlite-worker.test.ts` runs the patched worker itself.
+- Our patch also runs SQLite's own package (`@sqlite.org/sqlite-wasm`) in place of the SQLite that expo-sqlite brings, which has no full-text search. `web/official-sqlite.js` has the functions that the worker calls, over that package. `user.db` stays in the files of `AccessHandlePoolVFS`, whose layout must not change, or what users have stored is lost.
 - Our patch also gives the reason of a statement that failed as it ran, as SQLite words it.
   expo-sqlite threw `Error finalizing statement` in its place, so a full disk or a damaged file was not told from
   any other error.

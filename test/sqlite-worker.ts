@@ -136,7 +136,7 @@ export async function startWorker(opfs: Opfs) {
       else resolve(result);
     },
   };
-  const quiet = { log() {}, warn() {}, error() {} };
+  const quiet = { log() {}, debug() {}, info() {}, warn() {}, error() {} };
   new Function("self", "navigator", "importScripts", "process", "console", await compile())(
     self,
     { storage: opfs.storageFor(self) },
