@@ -106,11 +106,15 @@ describe("what the page reports about its slice", () => {
       Object.assign(state, { dragMode: "idle", dragStart: null, dragEnd: null });
       setupMouseHandlers();
       Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-      drag("mousedown", 1, 2, 0);
-      drag("mousemove", 1, 4, 40);
+      document.elementFromPoint = () => state.pageEl;
     });
 
-    it("keeps it, as more than one can have is put in front", () => {
+    it.each([
+      ["onward", 2, 4],
+      ["backward", 4, 2],
+    ])("keeps it, as more than one can have is put in front: %s", (_way, from, to) => {
+      drag("mousedown", 1, from, 0);
+      drag("mousemove", 1, to, 40);
       const html = `<p>${ruby}${"零".repeat(1197)}</p>`;
       receive({ type: "setPrevContent", html, charCount: 1200, endChar: 100 });
       const last = state.pageEl!.querySelectorAll("p")[1].firstChild!;
@@ -125,6 +129,8 @@ describe("what the page reports about its slice", () => {
     });
 
     it("drops it with a page that begins elsewhere, and makes the next", () => {
+      drag("mousedown", 1, 2, 0);
+      drag("mousemove", 1, 4, 40);
       const html = "<p>いろはにほへと</p>";
       const slice = { sliceId: 2, sliceCharOffset: 500, loadedEndChar: 507, targetLocalChar: 0 };
       receive({ type: "reloadContent", html, ...slice });

@@ -72,6 +72,7 @@ export default function LibraryScreen() {
   const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
   const storeBook = useStoreBook();
   const [books, setBooks] = useState<Book[]>([]);
+  const [isRead, setIsRead] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
@@ -93,6 +94,7 @@ export default function LibraryScreen() {
       );
       console.log(`[Reader] loadBooks: got ${rows.length} books`);
       setBooks(rows.map(parseBookRow));
+      setIsRead(true);
     } catch (err) {
       console.error("[Reader] loadBooks FAILED:", err);
     }
@@ -206,6 +208,8 @@ export default function LibraryScreen() {
   const hasRecent = recentItems.length > 0;
 
   const sections = useMemo(() => {
+    // A section without books still counts as something, and then nothing says that there is none.
+    if (isRead && !hasRecent && savedItems.length === 0) return [];
     if (!hasRecent) {
       // No unsaved items — flat list, no section headers
       return [{ title: "", data: savedItems }];
@@ -214,7 +218,7 @@ export default function LibraryScreen() {
     result.push({ title: RECENT, data: recentItems });
     if (savedItems.length > 0) result.push({ title: "Saved", data: savedItems });
     return result;
-  }, [hasRecent, recentItems, savedItems]);
+  }, [isRead, hasRecent, recentItems, savedItems]);
 
   const renderBook = useCallback(
     ({ item }: { item: Book }) => {

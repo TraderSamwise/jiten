@@ -197,7 +197,9 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
       .run()
       .catch((err: Error) => err);
     expect(failure).toBeInstanceOf(UnclearAccountError);
-    expect((failure as Error).message).toMatch(/no longer in the cloud.*still on this device/);
+    expect((failure as Error).message).toMatch(
+      /may no longer be in the cloud.*still on this device/,
+    );
     expect(wasAsked()).toBe(false);
   });
 

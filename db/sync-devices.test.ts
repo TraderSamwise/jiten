@@ -1744,6 +1744,8 @@ describe("when it compares", () => {
     server.exec("DELETE FROM user_kanji_notes");
     await saveNote(b, "火", "from b");
     await syncOn(b);
+    // Nobody uploaded that, so only the compare of everything finds it, which is once a week.
+    await a.db.runAsync("DELETE FROM sync_meta WHERE key = 'compared_whole_at'");
     await syncOn(a);
     expect(onServer("SELECT literal FROM user_kanji_notes")).toHaveLength(2);
   });

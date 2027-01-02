@@ -10,6 +10,7 @@ import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { captureException } from "@/lib/sentry";
 import { webHeaderStyle } from "@/lib/navigation";
 import { markSessionNavigated } from "@/lib/session-navigation";
+import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { LateLibraryNotice } from "@/components/LateLibraryNotice";
 import { SignedOutNotice } from "@/components/SignedOutNotice";
 import { SyncButton } from "@/components/SyncButton";
@@ -55,6 +56,7 @@ export default function TabLayout() {
         tabBar={(props) => (
           <>
             {!isWeb && <LateLibraryNotice />}
+            {!isWeb && <FirstSyncNotice />}
             {!isWeb && <SignedOutNotice />}
             <BottomTabBar {...props} />
           </>
@@ -144,6 +146,7 @@ export default function TabLayout() {
         />
       </Tabs>
       {isWeb && <LateLibraryNotice />}
+      {isWeb && <FirstSyncNotice />}
       {isWeb && <SignedOutNotice />}
       {isWeb && <SyncButton />}
     </View>
