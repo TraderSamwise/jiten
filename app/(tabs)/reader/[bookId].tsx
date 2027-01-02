@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View,
   Animated,
+  BackHandler,
   Dimensions,
   Easing,
   Linking,
@@ -17,6 +18,7 @@ import { useAtom } from "jotai";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { FuriganaPinSheet } from "@/components/FuriganaPinSheet";
+import { PAGE_WORDS_TITLE, PageWords } from "@/components/PageWords";
 import { PhasedLoadingOverlay } from "@/components/PhasedLoadingOverlay";
 import { Separator } from "@/components/ui/separator";
 import { Pressable } from "@/components/ui/pressable";
@@ -33,6 +35,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  List,
   SlidersHorizontal,
   Trash2,
   User,
@@ -65,11 +68,13 @@ import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
+import { useIsScreenReaderOn } from "@/lib/screen-reader";
 import { alert, confirm } from "@/lib/confirm";
 import { describeLoadFailure } from "@/lib/describe-failure";
 import { tellNotSaved } from "@/lib/not-saved";
 import { useFeature } from "@/stores/flags";
 import { describeMissingText, setBookSaved } from "@/lib/saved-books";
+import { useSidePadding } from "@/lib/use-container-width";
 
 const TOOLBAR_GAP = 24;
 const TOOLBAR_DRAWER_GAP = 8;
@@ -678,6 +683,7 @@ export default function BookReaderScreen() {
   }, [bookmarkedIds, listIdsByKey, readerHighlightExcludedListIds]);
 
   const [showSettings, setShowSettings] = useState(false);
+  const settingsSide = useSidePadding("page", "px-4");
   const [showAdvancedReadingPatterns, setShowAdvancedReadingPatterns] = useState(false);
   const [advancedReadingPatternsHeight, setAdvancedReadingPatternsHeight] = useState(0);
   const [advancedReadingPatternsAnim] = useState(() => new Animated.Value(0));
@@ -809,7 +815,12 @@ export default function BookReaderScreen() {
     clearFuriganaPin,
     clearAllFuriganaPins,
     furiganaPins,
+    pageWords,
+    openPageWords,
+    closePageWords,
+    tapPageWord,
   } = reader;
+  const isScreenReaderOn = useIsScreenReaderOn();
 
   useEffect(() => {
     if (wayBack !== null)
@@ -898,9 +909,10 @@ export default function BookReaderScreen() {
 
   const openSettings = useCallback(() => {
     closePopup();
+    closePageWords();
     setDraftSettings(createSettingsDraft());
     setShowSettings(true);
-  }, [closePopup, createSettingsDraft]);
+  }, [closePageWords, closePopup, createSettingsDraft]);
 
   const saveSettings = useCallback(() => {
     setShowSettings(false);
@@ -911,6 +923,20 @@ export default function BookReaderScreen() {
     setShowSettings(false);
     setDraftSettings(createSettingsDraft());
   }, [createSettingsDraft]);
+
+  // Android's back button, which would leave the book.
+  const isListOpen = pageWords !== null;
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android" || !isListOpen) return;
+      const back = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (isPopupOpen) closePopup();
+        else closePageWords();
+        return true;
+      });
+      return () => back.remove();
+    }, [closePageWords, closePopup, isListOpen, isPopupOpen]),
+  );
 
   // The button that opened them is gone. To the title, where Enter sets nothing off.
   const settingsTitleRef = useRef<View>(null);
@@ -1081,6 +1107,22 @@ export default function BookReaderScreen() {
                 )}
               </Pressable>
             )}
+            {isScreenReaderOn && readerViewProps && (
+              <Pressable
+                onPress={() => {
+                  closePopup();
+                  dismissJumpSlider();
+                  if (pageWords) closePageWords();
+                  else openPageWords();
+                }}
+                className="p-2"
+                disabled={loadingState.visible}
+                accessibilityLabel={PAGE_WORDS_TITLE}
+                aria-expanded={pageWords !== null}
+              >
+                <List size={20} className="text-foreground" />
+              </Pressable>
+            )}
             {book && (
               <Pressable
                 onPress={toggleSettings}
@@ -1102,7 +1144,7 @@ export default function BookReaderScreen() {
               <View
                 style={{ flex: 1 }}
                 collapsable={false}
-                aria-hidden={showSettings || showJumpSlider}
+                aria-hidden={showSettings || showJumpSlider || (pageWords !== null && !isPopupOpen)}
               >
                 <ReaderView
                   ref={readerViewRef}
@@ -1112,9 +1154,13 @@ export default function BookReaderScreen() {
               </View>
               {showSettings && (
                 <ScrollView
-                  className="absolute left-0 right-0 top-0 px-4 py-3 border-b border-border bg-background gap-3"
+                  className="absolute left-0 right-0 top-0 py-3 border-b border-border bg-background gap-3"
                   style={{ zIndex: 1000, elevation: 20, maxHeight: "100%" }}
-                  contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
+                  contentContainerStyle={{
+                    gap: 12,
+                    paddingBottom: 16,
+                    paddingHorizontal: settingsSide,
+                  }}
                   showsVerticalScrollIndicator={false}
                 >
                   <View className="flex-row items-center justify-center gap-4">
@@ -1127,11 +1173,11 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize <= 14}
                       accessibilityLabel="Smaller text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize <= 14 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A-</Text>
                     </Pressable>
-                    <Text className="text-base text-foreground w-8 text-center">
+                    <Text className="text-base text-foreground min-w-8 text-center">
                       {draftSettings.fontSize}
                     </Text>
                     <Pressable
@@ -1143,7 +1189,7 @@ export default function BookReaderScreen() {
                       }
                       disabled={draftSettings.fontSize >= 32}
                       accessibilityLabel="Larger text"
-                      className={`h-10 w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
+                      className={`min-h-10 min-w-10 items-center justify-center rounded-lg border border-border ${draftSettings.fontSize >= 32 ? "opacity-30" : ""}`}
                     >
                       <Text className="text-lg text-foreground">A+</Text>
                     </Pressable>
@@ -1568,6 +1614,16 @@ export default function BookReaderScreen() {
               onRemove={handleRemoveFuriganaPin}
               onClose={closeFuriganaPinSheet}
             />
+
+            {pageWords && (
+              <PageWords
+                list={pageWords}
+                isAway={isPopupOpen}
+                onChoose={tapPageWord}
+                onRetry={openPageWords}
+                onClose={closePageWords}
+              />
+            )}
 
             <DictionaryPopup
               visible={showLookupPopup}

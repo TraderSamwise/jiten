@@ -480,7 +480,7 @@ export default function SearchScreen() {
         return <GlossGroupCard group={item as GlossGroup} />;
       }
       if (section.type === "names") return <NameCard name={item as NameEntry} />;
-      return <EntryCard entry={item as DictEntry} />;
+      return <EntryCard entry={item as DictEntry} showsMarks />;
     },
     [],
   );

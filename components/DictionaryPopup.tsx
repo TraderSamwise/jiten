@@ -36,6 +36,7 @@ import type { LookupResult } from "@tradersamwise/jiten-reader-react-native";
 import { formatNameTypes } from "@/lib/sense-tags";
 import { SignInButton } from "@/components/SignInButton";
 import { useIsSignedOut } from "@/lib/auth";
+import { useSidePadding } from "@/lib/use-container-width";
 
 interface DictionaryPopupProps {
   visible: boolean;
@@ -321,6 +322,7 @@ export function DictionaryPopup({
   onPanelTopChange,
 }: DictionaryPopupProps) {
   const insets = useSafeAreaInsets();
+  const side = useSidePadding("list", "px-4");
   const isSignedOut = useIsSignedOut();
   const router = useRouter();
   const [selection, setSelection] = useState<FlatLookupItem>({
@@ -883,24 +885,45 @@ export function DictionaryPopup({
     );
   }
 
+  const close = (
+    <Pressable onPress={onClose} className="p-1" accessibilityLabel="Close">
+      <X size={20} className="text-muted-foreground" />
+    </Pressable>
+  );
+  /**
+   * Where it is beside a word, without one: a screen reader does not find the area around the popup.
+   * It comes last, as what is above it is what it closes.
+   */
+  const closeWithoutWord = (
+    <View className="absolute top-3" style={{ right: side }}>
+      {close}
+    </View>
+  );
+
   function renderContent() {
     const explanationPanel = renderExplanationPanel();
 
     // Loading state
     if (loading && !hasResults && !explanationPanel) {
       return (
-        <View className="items-center py-8">
-          <ActivityIndicator size="large" />
-        </View>
+        <>
+          <View className="items-center py-8">
+            <ActivityIndicator size="large" />
+          </View>
+          {closeWithoutWord}
+        </>
       );
     }
 
     // Error state
     if (errorMessage && !explanationPanel) {
       return (
-        <AnnouncedText className="text-center text-muted-foreground py-8">
-          {errorMessage}
-        </AnnouncedText>
+        <>
+          <AnnouncedText className="text-center text-muted-foreground px-8 py-8">
+            {errorMessage}
+          </AnnouncedText>
+          {closeWithoutWord}
+        </>
       );
     }
 
@@ -920,6 +943,7 @@ export function DictionaryPopup({
           ) : (
             <NothingFound key={query} message={emptyLookupMessage(query)} />
           )}
+          {closeWithoutWord}
         </>
       );
     }
@@ -992,9 +1016,7 @@ export function DictionaryPopup({
                 />
               </Pressable>
             )}
-            <Pressable onPress={onClose} className="p-1" accessibilityLabel="Close">
-              <X size={20} className="text-muted-foreground" />
-            </Pressable>
+            {close}
           </View>
         </View>
 
@@ -1170,6 +1192,7 @@ export function DictionaryPopup({
         onLayout={(event) => {
           onPanelTopChange?.(Math.floor(event.nativeEvent.layout.y));
         }}
+        onAccessibilityEscape={onClose}
         style={[
           animatedStyle,
           {
@@ -1183,8 +1206,8 @@ export function DictionaryPopup({
         ]}
       >
         <View
-          className="bg-background border-t border-border rounded-t-2xl px-4 pt-3"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          className="bg-background border-t border-border rounded-t-2xl pt-3"
+          style={{ paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: side }}
         >
           {renderContent()}
         </View>

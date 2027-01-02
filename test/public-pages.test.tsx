@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** The privacy policy and the support page: that they open without the app, and are linked in it. */
+/** The public pages: that they open without the app, say what is true, and are linked. */
 import React from "react";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
@@ -43,30 +43,84 @@ const read = (address: string) => {
   return new DOMParser().parseFromString(html, "text/html");
 };
 
-describe.each(["/privacy", "/support"])("%s", (address) => {
+const PAGES = ["/privacy", "/support", "/delete-account"];
+describe.each(PAGES)("%s", (address) => {
   it("is a page of its own, that needs no script and nobody else's server", () => {
     const page = read(address);
     expect(page.querySelector("h1")).not.toBeNull();
-    expect(page.querySelectorAll("script, iframe, img")).toHaveLength(0);
+    expect(page.querySelectorAll("script, iframe, img, form, input, button")).toHaveLength(0);
     for (const link of page.querySelectorAll("link"))
       expect(served(link.getAttribute("href")!)).toBe("/page.css");
   });
 
-  it("gives the address of support, and links to the other page", () => {
+  it("gives the address of support, and links to the other pages", () => {
     const links = [...read(address).querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(links).toContain("mailto:support@jiten.tokyo");
-    expect(links).toContain(address === "/privacy" ? "/support" : "/privacy");
+    for (const other of PAGES) if (other !== address) expect(links).toContain(other);
   });
 });
 
 it("leaves every other address to the app", () => {
   expect(served("/privacy/")).toBe("/privacy.html");
-  for (const address of ["/", "/dictionary", "/privacy/x", "/privacyx"])
+  for (const address of ["/", "/dictionary", "/privacy/x", "/privacyx", "/delete-accounts"])
     expect(served(address)).toBe(address === "/" ? "/" : null);
 });
 
+it("no address of the website opens the app on a phone", () => {
+  const { ios, android } = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp;
+  expect(ios!.associatedDomains).toBeUndefined();
+  expect(JSON.stringify(android!.intentFilters ?? [])).not.toMatch(/https?"/);
+});
+
+/** What the cloud has of an account, by table, in words that the pages use. */
+const COPIED: Record<string, string> = {
+  lists: "your lists with their study settings",
+  list_entries: "your lists",
+  built_in_lists: "your place in the built-in lists and their study settings",
+  srs_cards: "your flashcards with their progress",
+  practice_sessions: "a summary of each practice session",
+  confusion_pairs: "the words you mix up",
+  course_progress: "your course progress",
+  user_kanji_notes: "kanji notes",
+  books: "the books and articles you saved to your library",
+  furigana_pins: "the readings you corrected",
+};
+const textOf = (address: string) => read(address).body.textContent.replace(/\s+/g, " ");
+
+describe("how to delete an account", () => {
+  const text = textOf("/delete-account");
+
+  it("names all that the cloud has", () => {
+    const [, deleted] = /What is deleted(.*)What stays/.exec(text) ?? [];
+    for (const part of Object.values(COPIED)) expect(deleted).toContain(part);
+  });
+
+  it("calls the buttons what the app calls them", () => {
+    const BUTTONS = {
+      "app/(tabs)/settings.tsx": ["Sync Now", "Export Data", "Delete Account", "Delete Data"],
+      "app/sign-in.tsx": ["Forgot password?"],
+    };
+    for (const [file, labels] of Object.entries(BUTTONS))
+      for (const label of labels) {
+        expect(text).toContain(`tap ${label}`);
+        expect(readFileSync(path.join(ROOT, file), "utf8")).toContain(`"${label}"`);
+      }
+    expect(text.match(/\btap\b/g)).toHaveLength(Object.values(BUTTONS).flat().length);
+  });
+
+  it("says of what goes later and what stays the same as the policy", () => {
+    const policy = textOf("/privacy");
+    for (const said of [
+      "Once the account is gone, our server also deletes the cloud database itself. The counts of requests go within days. Our services delete their logs, error reports and backups after some time.",
+      "our settings, except the permission for AI, and the files you exported",
+      "on your other devices, until you remove the app or clear the data of the website there",
+    ])
+      for (const page of [text, policy]) expect(page).toContain(said);
+  });
+});
+
 describe("the policy", () => {
-  const text = read("/privacy").body.textContent.replace(/\s+/g, " ");
+  const text = textOf("/privacy");
   const ios = getConfig(ROOT, { skipSDKVersionRequirement: true }).exp.ios!;
 
   it("names every service that gets data", () => {
@@ -78,6 +132,7 @@ describe("the policy", () => {
   it("says all that the app declares to Apple", () => {
     const LINKED = {
       EmailAddress: "Clerk keeps your email address",
+      Name: "from Google also your name",
       UserID: "the id of your account",
       CoarseLocation: "the city and country",
       OtherUserContent: "the books and articles you saved to your library, with their text",
@@ -122,18 +177,6 @@ describe("the policy", () => {
 
   /** A table that starts or stops to sync has to be told in the policy, and then here. */
   it("says what the cloud has a copy of, and what it has not", () => {
-    const COPIED: Record<string, string> = {
-      lists: "your lists with their study settings",
-      list_entries: "your lists",
-      built_in_lists: "your place in the built-in lists and their study settings",
-      srs_cards: "your flashcards with their progress",
-      practice_sessions: "a summary of each practice session",
-      confusion_pairs: "the words you mix up",
-      course_progress: "your course progress",
-      user_kanji_notes: "kanji notes",
-      books: "the books and articles you saved to your library",
-      furigana_pins: "the readings you corrected",
-    };
     const NOT_COPIED: Record<string, string> = {
       review_logs: "single reviews",
       practice_events: "answers",

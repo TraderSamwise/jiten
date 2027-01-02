@@ -39,7 +39,10 @@ vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ isSignedIn: true, userId: "ann" }),
   useIsSignedOut: () => false,
 }));
-vi.mock("@/lib/voice-recognition", () => ({ requestVoicePermissions: async () => true }));
+vi.mock("@/lib/voice-recognition", () => ({
+  isVoiceRecognitionAvailable: () => true,
+  requestVoicePermissions: async () => true,
+}));
 vi.mock("@/db/user-provider", () => ({ useUserDb: () => h.userDb }));
 vi.mock("@/db/sync-provider", () => ({
   useSync: () => ({ markDirty() {}, replaceWithCloud: () => new Promise(() => {}) }),

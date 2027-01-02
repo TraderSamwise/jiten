@@ -60,6 +60,22 @@ Current personal-account identifiers:
 - share extension: `tokyo.jiten.mobile.ShareExtension`
 - app group: `group.tokyo.jiten.mobile`
 
+### iOS Scene Life Cycle
+
+From April 2027 Apple takes only apps built with the iOS 27 SDK (Xcode 27), and iOS stops such an
+app at launch unless a scene owns its window. Expo SDK 54 does not do that:
+
+- `plugins/with-ios-scene-life-cycle.js` declares the scene in `Info.plist`, takes the start of
+  React Native out of `AppDelegate.swift` and adds `plugins/SceneDelegate.swift`, which starts it.
+  Prebuild stops if Expo's `AppDelegate.swift` no longer makes the window as in SDK 54
+- iOS can take the scene from an app in the background and give it a new one later. The window is
+  kept for it, as a second start would put a second app into the same process
+- `eas.json` names the build image with Xcode 27, since `sdk-54` has Xcode 26. The two belong
+  together: with that image and without the plugin the app crashes at launch, as build 24 did
+- Expo has this itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`, but started
+  React Native twice there as of 58.1.5 (expo/expo#55145). Once that is fixed, the upgrade can
+  take away both files, the test, the line in `app.config.js` and the name of the image
+
 ## Monorepo Packages
 
 The Expo app remains at the repository root. Reusable reader code lives in Yarn workspace packages:
@@ -119,6 +135,18 @@ test("example", async () => {
 | AsyncStorage     | `test/__mocks__/async-storage.ts` | In-memory key-value store                                       |
 | Env              | `test/__mocks__/env.ts`           | Environment stubs                                               |
 | SQLite (user DB) | `test/test-db.ts`                 | In-memory SQLite with full migration schema                     |
+
+### Tests that read the dictionary
+
+Without the dictionary in `assets/` they are skipped (`test/dictionary-db.ts`), so a green `yarn test` says nothing of them. CI runs them in a job of its own, `dictionary`, with the published files. If those cannot be downloaded, the job says so in a warning and stays green. Here:
+
+```bash
+gh release download v1 --repo TraderSamwise/jiten-data --dir assets --clobber --pattern dictionary.db --pattern dictionary-extended.db
+yarn test:dictionary
+```
+
+- **An older file fails where nothing is wrong,** and the other way round: the counts need version 5 of the extended data, and the order of equal words goes by frequency from version 32 on.
+- **A newly published dictionary can turn the job red** in a pull request that has nothing to do with it. Then the tests or the dictionary have to be mended on `master`.
 
 ### The bundles have to start
 
@@ -197,6 +225,17 @@ Polymorphic modules use Metro/webpack's platform extension resolution (`.web.ts`
 
 On web one audio element plays every sound, and it is loaded in each click or key press until a sound has played. Safari may only let an element play outside a click if it was used in one before, and by the time a word is read from the database its click is over. `expo-audio` is for native only: on web it drops the promise of `play()`, so a sound that has to give way to the next would bring up the error screen. On native a player only ends with `release()`: after `remove()` alone it plays on.
 
+### Sound on an iPhone
+
+The only sounds are the recordings of words, all by `expo-audio`. Each iPhone app has one audio session, which that package and the one for speech recognition share. `readySession()` (`lib/sound-session.ts`) sets it just before each recording:
+
+- **With the silent switch on** a word is heard if its button was tapped, and not if it plays by itself, as after turning a card or in a game.
+- **The music of another app** plays on beside either. So nothing has to be given back to it, also if a recording never ends.
+- **In voice mode no word sets the session**, from before the first card listens until the study page is closed, as another mode would take the microphone away. Another tab only covers the page. Speech recognition sets its own each time it starts, in which the switch does nothing: from then on every word is heard, as before. If it never starts, as without the permission, words play as the last one before did. It leaves its session behind, so the first word after it puts it right, once the phone says that nothing listens any more.
+- **Not changed:** `expo-audio` switches the session on for each word and off 0.1 seconds after it, also in voice mode. If the next card listens by then, that may disturb it.
+
+Android and the website are as they were. None of this was heard on a real iPhone; it is from the source of `expo-audio` 1.1.1 and of `@jamsch/expo-speech-recognition` 0.2.15.
+
 ### ESLint enforcement
 
 Importing `Alert` from `react-native` is banned via `no-restricted-imports`. Use `confirm()` or `alert()` from `@/lib/confirm` instead. The polymorphic wrapper (`lib/confirm.native.ts`) is exempted from this rule.
@@ -260,6 +299,11 @@ path. Two things it is not: `syncBookmarkHighlights` takes bare _surfaces_ and h
 every occurrence, so it cannot express a per-occurrence span; and there is no whole-book
 pass to hook, by design.
 
+**The marks for saved words** come from `analysePage()`, which looks up every stretch of the loaded
+text that could be a word. That takes a second or more on a phone, on the thread that also answers
+taps, so its loops await `givingWay()`, which lets those in between every 16 ms. One analysis runs at a
+time, and the next one keeps what it found: pages turned meanwhile would otherwise begin it anew.
+
 #### Key modules
 
 | File                                          | Purpose                                                                                                                      |
@@ -302,7 +346,7 @@ Converts the text of a book to HTML, `bookTextToHtml()`. How a line is split int
 Handles format-aware text measurement and slicing for streaming pagination:
 
 - `parseBookContent()` → `TextModel` with total visible char count
-- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently. So a place is always saved with the length it was counted in, and neither without the other
+- Readings, notes and the `｜` before a word with a reading are not counted. Any other bar or bracket is on the page and counts. Places that were saved when some of those were not counted are converted by `placeNow()` (`former-places.ts`) once, when the book is opened: a book whose stored length is not today's was counted differently. From 28 December 2026 on that was so on phones, which found no readings and showed `坐《すわ》って`: Hermes, their JavaScript, gives the groups of `matchAll()` no names, as Node and browsers do, so a pattern that is read with it goes by the numbers of its groups. So a place is always saved with the length it was counted in, and neither without the other
 - `visibleTextLength()` counts chars in HTML (skips tags, `<rt>` content, treats `&amp;` etc. as 1 char)
 - `sliceContent()` extracts a chunk at a visible char offset with format-aware boundary snapping,
   and keeps a paragraph of up to 3,000 characters whole. A longer one is a paragraph for each part on the page. Its parts are counted from its start and end with a sentence, so they are the same wherever the book is opened, and the line breaks between them stay where they are
@@ -662,13 +706,15 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 The website is at most 960 wide, the app on an iPad as wide as the window. From 744 on, an iPad mini held upright, most pages get no wider than they can be read (`COLUMN_WIDTHS` in `lib/use-container-width.ts`):
 
-- **500:** dialogs, signing in, and the pages before and after a game
-- **700:** settings and statistics
-- **800:** words, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
+- **500:** dialogs, signing in, the sheet for a reading, and the pages before and after a game
+- **700:** settings, those of the reader too, and statistics
+- **800:** words, also in the popup of a book, kanji, search results, lists, the library and the steps of a course, but for the one to draw in
 
-Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the popup of a book, the sheet for a reading and the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
+Below 744, on phones and in most parts of a split screen, no page is limited, and a dialog only on the website. Headers and tabs are as wide as the window, and a book, a flashcard and the field of a game take the room there is. So do the pages of a start that failed, which nobody has limited yet. A page asks for its padding with `useSidePadding()`, where `"px-4"` stands for what that class is on phones, 14 and not 16, and puts it on the content of what scrolls, so that the margins scroll too. A dialog or the sheet for signing in is narrower than the window, so there it is a `maxWidth`.
 
-**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. A meaning has as many lines on the back as fit, so that the answer stays in view below one that was asked; as the answer itself it has four at most on phones (`linesOfMeaning()` in `lib/card-faces.ts`). A card with a story gives it no number of lines, as nobody knows how long that is; the meaning above it is still shortened. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
+**Room for the keyboard** is made by React Native's `KeyboardAvoidingView` with `behavior="padding"`, on Android too: "height" goes by the first layout, and never settles on Android once the window was turned to a higher one. It measures from the top of the screen it is in. So a page that begins at the top of the window, with a header of its own, needs no offset, and with one it would leave that much above the keyboard. Only the sign-in has one on iOS, where it is a sheet that begins lower.
+
+**In a low window**, as an iPad lets one make, a flashcard is the part that gives way: it asks for 400 and shrinks, and its buttons do not. The back scrolls from its top where it is higher than the card, as with a long meaning or large text, and is in the middle of it otherwise. A meaning that was asked has as many lines there as fit, so that the answer stays in view below it (`linesOfMeaning()` in `lib/card-faces.ts`), unless the card has a story, as nobody knows how long that is. As the answer it is whole, and so is a keyword. The start page of a game scrolls. On an iPad and in a window as wide as one, the card and its buttons also make room for the keyboard, by padding as the other behavior of `KeyboardAvoidingView` never settles on Android once the window was turned, which there covers the field of a typed card when it is held sideways. That has yet to be seen on a device.
 
 No test lays anything out. `scripts/walk-sizes.mjs` opens the pages in WebKit at the sizes of iPads and split screens, and fails if the texts and fields of a page are together wider than its column, if one sticks out of its box, or if the wheel cannot bring a button into a window of 600 by 480. It opens the pages that it lists, and none that needs an account, a course or the network. It says at its top how to run it.
 
@@ -846,7 +892,7 @@ On web, the app is capped at 960px content width (centered) with a full-bleed na
 
 ### How the web backdrop works
 
-The tab bar renders at the top of the viewport via Expo Router's tab navigator. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
+The tab bar renders at the top of the viewport via Expo Router's tab navigator. The names of the tabs stand beside their signs. In a window that is narrower than 768px and upright they are under them, and the signs are smaller, so that the bar has the same height everywhere. A CSS `::before` pseudo-element on `body.has-navbar` provides a full-width colored backdrop (137px tall) with a bottom border, so the gray/black bar extends edge-to-edge even though content is centered. The `has-navbar` class is toggled in `app/(tabs)/_layout.tsx` when the tab layout mounts/unmounts.
 
 The backdrop colors are centralized in `lib/navigation.ts` as `WEB_BACKDROP_COLORS` (light: `rgb(242, 242, 242)`, dark: `rgb(1, 1, 1)`) and must match `global.css`.
 
@@ -945,6 +991,7 @@ Use `Pressable` from `components/ui/pressable.tsx`, not the one of react-native.
 - **A text field where a gesture takes the taps** goes into a `TapArea` (`components/ui/tap-area.tsx`) whose `onTap` calls `focusField()` from the same file, or a tap on it does what the gesture does. A button beside the field, which acts only once anyway, can keep its `onPress` in a `TapArea` of its own.
 - **The study card** has a button beside its text, "Show answer" or "Show question". VoiceOver and TalkBack offer the previous and the next card as actions of it, as a phone has no buttons for them. As it turns, the word is told with its reading and its first meaning (`lib/spoken-entry.ts`), since the focus stays on that button. On the web it is taken out of the page as the card turns back or another comes, with what `announce()` gives. The cards beside the one in view are drawn, but only for the eye and the mouse.
 - **What comes up away from the focus is announced.** An error is an `AnnouncedText`, or a `LoadFailed`, which is built on it. `useResultsAnnouncement` tells how much a search found, with the reason for nothing in the same announcement, as on the website a second one takes the place of the first, and `announceAnswer` whether an answer was right. A page that lies under another tells its results once it is back on top, if no other page of the same search has told them. What an error is shown in must not come and go while the error stays, or it is told each time: then call `announce()` where the error happens, as `db/provider.tsx` does. The popup of a tapped word tells the word as the page has it, its reading and its first meaning. All of them end in `announce()`: the phones have a call for it, and the web a live region outside of the pages.
+- **The reader has a list of the words on the page shown**, `components/PageWords.tsx`, as VoiceOver has a paragraph for one text and taps the middle of it. Its button is in the header only while a screen reader runs (`useIsScreenReaderOn()` in `lib/screen-reader.native.ts`; a browser does not tell), and nothing is worked out before it is pressed. Then the page in the web view gives its text (`page-text.ts` of reader-webview), and `wordsOnPage()` cuts it as the marks of saved words are cut and reads it as the furigana are read, whatever the settings show of either. A word that is chosen is tapped in the page (`tapWord`), so its popup is that of any tap. The list stays behind the popup, out of sight and not read out, and is back on the same word once that closes.
 - **Japanese is marked on the web by itself.** `Text` sets `lang="ja"` if all of its text is Japanese, and `Pressable` if its name is. A text that also has Latin letters stays in the language of the page, so give the Japanese in it a `Text` of its own.
 - **A link inside a text is a `TextLink`.** A `Text` with `onPress` cannot be reached with Tab.
 - **What a swipe offers, `SwipeableRow` also gives to the keyboard and screen readers.** On the web the buttons are always there and show while something in the row has the focus of the keyboard. On the phones each button in the row has them as accessibility actions.
@@ -962,6 +1009,8 @@ over a `BroadcastChannel`.
   from one in view.
 - The window that loses them closes them and shows "Jiten is open in another window"
   (`DictDownloadGate`). It does not take them back by itself while the other is in view.
+- Its pages go with them, and expo-router writes `/` over the address. So `lib/left-page.ts`
+  notes the address as they leave, and the start page goes there instead of to the dictionary.
 - It does take them back when it comes into view, or, if it is in view, a second after the other
   window is hidden or closed. A window that crashes says nothing, so there the user taps the button.
 - Work under way on `user.db`, such as an open transaction or what a screen saves as it goes away, is
@@ -980,6 +1029,13 @@ over a `BroadcastChannel`.
 
 `db/two-windows.test.ts` runs the real providers in several jsdom windows (`test/browser-windows.tsx`).
 Only the worker, OPFS and IndexedDB are modelled there.
+
+### What the browser may delete
+
+Without an account the library of the website is in the browser alone, which may delete what a site has stored if space runs out, or if nobody comes for a while. `lib/website-library.ts` does two things about it, and nothing on phones:
+
+- **It has the browser keep the data** (`navigator.storage.persist()`) once there is a list of the user's own, a studied card, a note on a kanji or a book that was begun, but not within 12 hours of the first visit, as Firefox asks the user. Chrome and Safari decide by themselves. If they refuse, they are asked again after 30 days.
+- **It says so if the library is gone.** A note in `localStorage` tells that there was something in it. If `user.db` has to be made anew all the same, `LostLibraryNotice` names the two ways back, signing in and Import Data, until the user closes it or has something here again. It does not come with an account, as the sync brings everything back, nor after a reset on the recovery screen. If the browser deleted the note as well, nothing can be told.
 
 ### The journal of `user.db` on web
 
@@ -1036,6 +1092,8 @@ A new outside address has to be added there. No `Cross-Origin-Opener-Policy` or 
 
 On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a statement cannot be prepared, but returns one that fails while running as if it had worked. Foreign keys are on by default there, as on web.
 
+**Nothing may run on a database as it is closed.** Both packages close theirs when the app is loaded again, while another thread may be in the middle of a query, or about to begin one, and then the app crashes. So on a phone it is loaded again only by `reloadApp()` in `lib/restart-app.ts`: it holds back every new query (`db/quiet.ts`), waits up to 3 seconds for those that run, and reloads. If that fails, or has no answer for 3 seconds more, what was held goes on: expo-updates reloads only once an update that is still on its way has arrived. `openDbFile()` and `withTurns()` put every statement behind that gate; one that goes around them is not waited for. A single connection is closed by whoever opened it, after its last statement, and that of an account within `alone()`. Not covered is a reload by expo-updates itself, after an error that ended the JavaScript. Newer packages do more themselves: op-sqlite waits before a close from 15.2.7 on, and expo-sqlite has one lock for a close and for preparing a statement from 58.0.9 on, though none for `execAsync()`.
+
 `wrapUserDb()` (`db/user-db.ts`) sets `PRAGMA count_changes`, with which every accepted write returns one row, the number of rows it changed, even if that is 0. `runAsync()` throws if a write returns none, or if the row counts changes and the driver none, which is a write that failed as it was committed. The error says "constraint" but not which one, since the driver drops the reason, and it goes to Sentry rather than the recovery screen.
 
 - **`OR IGNORE` does not cover foreign keys.** A row whose parent is missing is refused all the same.
@@ -1060,17 +1118,29 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
 - **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well. The project also drops the country and city that Sentry derives from the connection.
 - **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
-- **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. A crash of native code is not, nor an uncaught error on a phone before the first screen, which ends the app: Apple collects those.
+- **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. So are crashes of native code on iPhones and iPads, from build 28 on, also those before the first screen, see [Crashes of native code](#crashes-of-native-code). On Android they are not.
 - **What the content policy refuses** on the website is reported as `PolicyError`, with the tag `content_policy` and five a day at most (`lib/policy-violations.ts`). It has the directive, the service or the host, and the place if that is in the app's bundle or a service's script. A host that is none of the services is named only for scripts, workers and frames outside the reader, since the site of a book or of an article's picture tells what the user opened. The reader's page passes its own events on to the app's, and their text ends with "in the reader". What comes from the address of an extension is left out. An inline script outside the reader, where the app has none, is `script-src refused inline` without a place, one report a day for all of them, as an extension may have put it there. `script-src-elem refused inline in the reader` can also be an extension's, but from many devices it means that the hashes in `vercel.json` are not those of the reader's scripts.
 - **Reading a report:** frames have line and column of the bundle. On phones function names are there too; on the website they are minified, so the source map of that build is needed.
 
-## Privacy policy, support page and credits
+### Crashes of native code
 
-`public/privacy.html` and `public/support.html` are plain pages at https://jiten.tokyo/privacy and `/support`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so both open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to them (`components/PageLinks.tsx`).
+iOS hands an app its own crash at a later start, through MetricKit. `modules/crash-reports` is a native module of our own that takes it before React Native begins, and keeps the last five in `Application Support/crash-reports`. `readCrashes()` (`lib/native-crashes.ts`) reads them as JavaScript starts and once more after 20 seconds, as iOS can be late. They go through `lib/sentry.ts` and its limit for the day, with the tag `native_crash`. One stays until it is sent: without a connection, above the limit, or if the server is busy, it is tried again on another day, and counts for that day too. The native side reads as little as it can, as no update can mend it.
 
-**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data.
+- **What is in it:** the signal and the kind of exception, the numbers of its code and of the reason for which iOS ended the app, such as `0x8badf00d`, build, update and version of iOS, and the stack of the thread that crashed: for each frame a binary, its build id and the place in it, a hundred at most from the one that crashed. Never the text of an exception or of a reason, as that can have what somebody wrote; the native side does not read the one and takes only a number from the other.
+- **The update** is the one that JavaScript last ran with, if that was the same build. A crash before any JavaScript in a newly installed update has that of the start before.
+- **If the app crashes at every start,** nothing is sent, as JavaScript sends it. TestFlight then is the only source.
+- **Apple's older interface** (`MXMetricManager`), as the one that came with iOS 27 [crashed by itself](https://developer.apple.com/forums/thread/865420). An update can switch the module off: `IS_WANTED` in `lib/native-crashes.ts` holds from the next start on.
+- **Reading one:** a frame has an address. What is above `image_addr` of its binary is the place in that. Expo keeps the symbols of a build among its artifacts (`buildArtifactPaths` in `eas.json`), but not for ever, so download them after each build. Then `atos -o jiten.app.dSYM/Contents/Resources/DWARF/jiten -arch arm64 -offset <place>` names the function.
+- **To try it** takes a real iPhone without a debugger: the simulator never tells of a crash. What comes after can be tried there, with a file `crash-1.json` in that folder.
+- **A branch for an older build** has to leave `modules/` out. The app goes on without it.
 
-The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
+## Privacy policy, other public pages and credits
+
+`public/privacy.html`, `public/support.html` and `public/delete-account.html` are plain pages at https://jiten.tokyo/privacy, `/support` and `/delete-account`. The build copies `public/` to the website, and a rewrite in `vercel.json` stands before the one that answers with the app, so they open without the app, an account or the dictionary. Settings and the sign-in and sign-up pages link to the first two (`components/PageLinks.tsx`), and those to the third, which is for somebody who no longer has the app: a store can ask for such an address. The app claims no address of the website, so a link to one of them opens in the browser.
+
+**The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data. What deleting an account removes stands in `delete-account.html` too.
+
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, a build has to go out that declares it. The name from Google is declared from build 28 on, and error reports from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -1100,11 +1170,32 @@ Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form
 
 **What a start waits for** (`AppShell` in `app/_layout.tsx`): the fonts and the stored flags, which are on the device, before anything is drawn. Then the dictionary, whose first screen offers the download, and beside it Clerk, for 5 seconds at most once the dictionary is open: if they began earlier, somebody who is signed in could see the pages without the account for a moment. The dictionary is no account's. The user's database, the sync, the questions about the account and every page come only once both are there, since they need to know whose they are. Until then it says "Opening Jiten...".
 
+#### Apple and Google
+
+Both pages have a button for each provider in `offeredProviders()` (`lib/provider-sign-in.ts`), above the form. A first sign-in makes the account, so it has the same `user.created` webhook, the same wait for the new database and the same question about local data as a sign-up: all of them go by the user id.
+
+| Variable                     | `1` shows the button for |
+| ---------------------------- | ------------------------ |
+| `EXPO_PUBLIC_APPLE_SIGN_IN`  | Apple                    |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | Google                   |
+
+They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. Metro keeps files it has bundled with the old value, so the first update after a change is `yarn update --clear-cache`. No client ID is in the app, as Clerk holds them.
+
+- **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
+- **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
+- **On Android** there is no button.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` and `test/provider-sign-in.test.tsx` keep it so. Such a package may only be loaded where it is used, with `import()`.
+- **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
+- **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
+- **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.
+
+#### A forgotten password
+
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, is not told apart by the page: it says that a code was sent if there is such an account, and takes every code for a wrong one.
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
 
-On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
+On the website Clerk checks that whoever signs up is no bot. The sign-up page and `/sso-callback`, where a first sign-in with Apple or Google makes the account, have an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
@@ -1140,14 +1231,15 @@ A page that needs a flag has to be guarded as well as the button to it, since a 
 
 The server alone names the database: `user-` and the first 128 bits of the SHA-256 of the Clerk user id, in hex. The host allows lowercase letters, digits and dashes. `<name>-<organization>` is one part of the address, which may have 63 characters, so the organization's name may have 25.
 
-- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is two requests to the host, at the same time: for the token, and for the rows read.
+- **Access** (`/api/turso-token`). The answer is `{ jwt, url }`: a token for a day, and the database it is for. As a rule that is two requests to the host, at the same time: for the token, and for how much the database was used.
 - **A database that is missing** is made there and then, which is how every one begins. A sign-up alone makes none, nor does an app that has nothing to send: it asks with `?existing=1`, and the answer is 404 with the code `no_database`. Builds before that ask without it, and get theirs at once. Before that the server asks Clerk whether there is such a user, since a session token stays good for a moment after its account is gone. If not, the answer is 401 and nothing is made. It asks again once the database is there, and deletes it if the account went meanwhile. Of two requests at once one makes it, and both get a token.
-- **`user.deleted`** (Clerk's webhook, `/api/provision-db`) deletes it at the host. One that is not there counts as deleted, as of an account that never synced. What else Clerk says, `user.created` too, is answered and ignored. The note of its size limit goes too, and if that fails the answer is 503, so that Clerk sends it again. The app has emptied the database before, unless the cloud was not available, see [Account change detection](#account-change-detection). This does away with what was left, and with what another device sent since. If any of this fails, Sentry is told why, once a day and process.
+- **`user.deleted`** (Clerk's webhook, `/api/provision-db`) deletes it at the host. One that is not there counts as deleted, as of an account that never synced. What else Clerk says, `user.created` too, is answered and ignored. The app has emptied the database before, unless the cloud was not available, see [Account change detection](#account-change-detection). This does away with what was left, and with what another device sent since. If any of this fails, Sentry is told why, once a day and process. A delivery whose signature cannot be checked, as with a wrong or missing `CLERK_WEBHOOK_SECRET`, is only in the log and in Clerk's dashboard.
 - **No room at the host.** Its plan has a limit of databases, and of rows read and written in a month. If it refuses a database or a token, or does not answer, the answer is 503 with the code `sync_unavailable`, and [the app asks less and less](#a-cloud-without-room). Once a database was made the server counts them all. From 70 on it tells Sentry, and again at each ten more, and it does when a database is refused, each once a day and process (`server/lib/warn-lead.ts`). Whether that becomes an email is set in Sentry's alert rules. That needs `EXPO_PUBLIC_SENTRY_DSN` on the server too; without it only the log has it. That the month is used up is reported by the app, as an error that begins with `BLOCKED:`.
+- **The plan as a whole** (`server/lib/plan-usage.ts`). Once an hour, beside a token, the server looks at what all databases together have used of the host's plan. At 50, 75 and 90% it tells Sentry, each once a day, and at the next look if Sentry did not take it. The limits stand in the code, and have to change with the plan.
 - **Rows read.** Beside each token the server asks the host how many rows were read of that database this month. Above `TURSO_ROWS_READ_A_MONTH` it gives none until the next month, and answers 503 with `sync_unavailable`; the app then does as [without room](#a-cloud-without-room). Without the setting that is 50 million. To compare all of two years of data with the cloud reads about 45,000, and 70,000 in builds up to OTA 52, so that is at least 700 times. The account can be deleted all the same, see [Account change detection](#account-change-detection). Sentry is told once a day and process, without the name of the account. If the host does not say within 1.5 seconds how many it was, the token is given, and Sentry is told of that too.
 - **Webhooks come late, twice and in any order.** The signature is checked with `CLERK_WEBHOOK_SECRET`. If Clerk or the host fails, the answer is 503, and Clerk sends it again: 8 times in about 28 hours. A database that existed before is only deleted for a signed `user.deleted`, never because Clerk does not know a user.
-- **Size.** A database is made with a `size_limit` (`SIZE_LIMIT`), and one that is there gets it through the host's configuration call the next time its user's app asks for a token. `database_size_limits`, beside the counters of the requests, holds the limit that the host was last told for each, so that this is one call for a database, and another if the value changes. The request that makes a database writes its row only after it has asked Clerk again whether there is such a user. The token waits 0.3 seconds at most to read the row, and 3 for the call. Without either it is given all the same, and the next one tries again. A server that is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
-- **What remains.** An empty database, if the account is deleted while its database is made and the look-up or the delete after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. The row with its size limit, in both of these cases, if every try to delete the row itself fails, if it is written within seconds of the deletion, or if the server has no counters by then. On paid plans the host can restore a deleted database for up to five days.
+- **Size.** The same answer says how many bytes the database holds. Above 200 MB (`MAX_STORED`) the server gives no token, and answers as above the limit of rows read. Five years of daily study are about 35 MB, and 50,000 cards, their words, 300 books and 50 imported novels 114 MB. Rows deleted in the app stay in the cloud as marks, and a database does not shrink by itself, so an account that is above it needs our help, or a higher limit. Sentry is told of the first account above half of the limit, and of one above it, each once a day and process and without its name, which is in the server's log. What is on the device stays there, and the account can be deleted. A server that says itself that it is full still gives what it has: the app goes on pulling, unless it has a new table to make there first, and says that there is no space (`serverRefusalMessage()`).
+- **What remains.** An empty database, if the account is deleted while its database is made and the look-up or the delete after that fails or never happens. One with whatever it holds, if every try to delete it fails: Clerk's dashboard can send a `user.deleted` again for 7 days. On paid plans the host can restore a deleted database for up to five days.
 
 `server/user-database.test.ts` plays the host and Clerk.
 
@@ -1193,7 +1285,7 @@ The `sync()` function runs a full bidirectional sync cycle:
 
 Every step checks, or follows a check, that this device's data is recorded as belonging to the signed-in account (`requireOwner()` in `db/data-owner.ts`). A compare would otherwise upload everything another account left here.
 
-**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where no other device can know the book, `deleteBook()` empties it at once.
+**The text of a deleted book.** It is kept for 30 days from the deletion, by the cloud's clock, since a device that has not heard of the deletion can bring the book back by reading on, perhaps without having the text itself. After that it is emptied in the cloud and then here (`dropOldTexts()`), and the row stays as the record of the deletion. The date of the deletion is that of the device, so one whose clock is more than 30 days behind has the text emptied with the next sync. Where this device does not tell the cloud of the deletion (`IS_DELETION_SENT`), since no account has had the books here or the book was only previewed, `deleteBook()` and Delete Data empty it here at once. If the cloud knows the book all the same, as after a restored backup, its copy of the text stays.
 
 `db/sync-devices.test.ts` runs the engine with several devices and one server and checks what they all end up holding. The server in tests is `test/sync-server.ts`.
 
@@ -1228,15 +1320,15 @@ So a push with such rows has the cloud note which of them it takes (`leaveReceip
 - **Not covered:** a push that arrives only after the next sync has asked. That sync goes on as if it had never arrived, and can put its size over one that another device chose meanwhile. If it is cut off before that, the one after it knows better.
 - **Not covered, while a device is unsure of a size** (found in tests, never seen in use):
   - **A backup from another device** is restored on it before its next sync. Then the size in the backup gives way to the one in the cloud, if the cloud's is no older than what arrived.
-  - **Two windows at once.** If a size is changed and changed back while the other window waits for the cloud's answer, that window takes the older answer, and the sizes differ until the book is dated again, as by reading on.
+  - **Two windows at once.** While one window waits for the cloud's answer, the size is changed and changed back, here or on another device, and the other window sends or downloads that. The window that waited can then take the older answer: if the other one has not got as far as the sizes yet, or, also where the device is not unsure, if the book here was dated later than in the cloud, as by reading on. Then the older size wins everywhere, or the sizes differ until the book is dated again.
   - **An older copy of the cloud takes its place** and the next sync is cut off. Then the size here stays, and gets to the others once one of them sends something or the book is read on. Until then each sync asks for it.
 
 #### A cloud that was lost
 
 The host can lose the database of an account, or somebody deletes it by hand. Then an empty one takes its place under the same name, or an older copy does. The devices still have everything, so each of them sends all of its data again (`db/lost-cloud.ts`, `db/lost-cloud.test.ts`).
 
-- **How a device knows.** It leaves a mark of its own in the server's `sync_meta`, `pushes_of:<random id>`, which counts the batches of it that changed something. No other device writes that mark, unless it has a copy of this one's database, as a phone that was set up from the backup of another: then both count in it, which can only hide a loss. It comes with the answer that has `push_version`, so it costs no request. If it is missing, or has counted less than the device knows, something that it sent was lost. So was something if `push_version` is lower than at its last compare, if `sessions_cleared_until` is earlier than the clearing that the device last carried out, which raises neither of the two, or if a table or a column is missing. Then `beginAnew()` takes nothing as sent, sets up the tables, and the same sync goes on with a compare. Error reports tell of it.
-- **No false alarm.** No clock is asked. A push whose answer never came only makes the cloud's count higher than the one known. Two tabs of a browser share the note of the mark, which has its count in it, so they never mix up two marks. The host may answer a read from a copy that lags behind, so before a device believes in a loss it asks again in a write transaction. By the [host's documentation](https://docs.turso.tech/sdk/ts/reference) those go to the primary also from a replica; that was not tried against the hosted service. Should it be wrong all the same, it sends everything once, and every device compares once. Of what the cloud has, that changes at most the place in a built-in list, as above. The version is raised only if the mark or the version says that something was lost, and not for a missing column alone.
+- **How a device knows.** It leaves a mark of its own in the server's `sync_meta`, `pushes_of:<random id>`, which counts the batches of it that changed something. No other device writes that mark, unless it has a copy of this one's database, as a phone that was set up from the backup of another: then both count in it, and the count of one can hide what the other has lost. It comes with the answer that has `push_version`, so it costs no request. If it is missing, or has counted less than the device knows, something that it sent was lost. So was something if `push_version` is lower than at its last compare, if `sessions_cleared_until` is earlier than the clearing that the device last carried out, which raises neither of the two, or if a table or a column is missing. Nor can an older copy hide that has counted on to where it was: with the same answer comes the tag of one [note of changed rows](#comparing), that of this device's last upload or of the version it knows, whichever is later, and there another upload has another tag. A note is gone after 200 uploads, and then its absence says nothing. Then `beginAnew()` takes nothing as sent, sets up the tables, and the same sync goes on with a compare. Error reports tell of it.
+- **No false alarm.** No clock is asked. A push whose answer never came only makes the cloud's count higher than the one known, which the next sync takes over: it may also take from the cloud's [receipts](#an-answer-that-was-lost) what has arrived. Two tabs of a browser share the note of the mark, which has its count in it, so they never mix up two marks. The host may answer a read from a copy that lags behind, so before a device believes in a loss it asks again in a write transaction. By the [host's documentation](https://docs.turso.tech/sdk/ts/reference) those go to the primary also from a replica; that was not tried against the hosted service. Should it be wrong all the same, it sends everything once, and every device compares once. Of what the cloud has, that changes at most the place in a built-in list, as above. The version is raised only if the mark or the version says that something was lost, and not for a missing column alone.
 - **Why not one id for the database.** An older copy has the same id. And its version can be as high as before by the time a device comes back, if others have sent something since. That was tried: in random runs, practice sessions and edits stayed lost.
 - **The first time** a device has no mark there, which is so after the update that brought this, it leaves one and compares once, as the cloud may have been lost before. That does not raise the version, so it wakes no other device.
 - **Nothing is deleted for it.** A compare takes a missing row for one to send. What was marked as deleted goes back as deleted. A cleared practice history stays cleared, since the device takes the date of that to the new database. In a [built-in list](#built-in-lists) the words of both count, so a list that was started over since an older copy, or since a device last synced, is back at the place it had. If the sync breaks off, the next one begins anew again: what tells of the loss is forgotten last.
@@ -1245,7 +1337,7 @@ The host can lose the database of an account, or somebody deletes it by hand. Th
 - **Accepted: a cleared history that comes back with a restored backup.** If another device brings in sessions from elsewhere, as from a backup, after the cloud was lost and before the device that cleared the history is there again, the new cloud knows of nothing that was cleared. The same is so if a device whose clock is slow cleared the history shortly after a backup was restored, as its date is then the earlier one. Then the clearing is dropped as [one that is sent late](#cleared-practice-history), and what other devices still had of that history stays.
 - **Accepted: a single column that is lost** is added again and filled by the cards and lists that are edited, or that a compare finds newer. The others keep its default there, and a new device gets that. No accident is known that would take a column alone.
 - **Accepted: a lasting "no such column"**, which only a fault in a later build could cause, leaves one more mark in the cloud with each sync that fails. They are single short rows, and no other device is woken.
-- **Not noticed:** if the lost part came only from a device that is gone. Then another device that had it sends it with its next compare, but for practice sessions, if the version has already passed the one that it knew.
+- **Not noticed:** if the lost part came only from a device that is gone. Then another device that had it sends it with its next compare, but for practice sessions, if the version has already passed the one that it knew. Nor by a phone that shares its mark with another one, if its last upload is lost and another device has noticed first: that raises the version by 1000, so the missing note says nothing. The phone then compares everything and sends what is missing, but not its practice sessions, which stay on it alone.
 - **A hard sync** asks first (`requireKnownCloud()`), as it deletes what is on the device. With a cloud that was lost, or that cannot say so, it clears nothing.
 - **Deleting the account** leaves the marks in place, so the other devices do not take the emptied cloud for a lost one.
 - **A device without room** for its own notes leaves no mark and still sends.
@@ -1254,7 +1346,7 @@ The host can lose the database of an account, or somebody deletes it by hand. Th
 
 - **What is in it:** notes, practice sessions and a history that is cleared, books, the page and the letter size of a book, a built-in list with the words studied in it and two of its settings, and a list of the user's own with its cards. One device restores a backup that lacks the row of that list, and some device may delete the recovered one: the real list has to be whole everywhere. All clocks are right. Edits of cards and of the user's own list, a list that is started over and hard syncs are not in it.
 - **Choices are judged apart.** A size, a page, a setting or a studied word can be overwritten by two syncs at once, a late one or a lost cloud, as named under [the letter size](#the-letter-size-dbletter-sizests) and [built-in lists](#built-in-lists). So where only such a choice is wrong, the same edits run again one sync after the other and without a loss. If it is wrong then too, it counts as undone, and the script fails. If not, it is only counted.
-- **Options.** `--seed <n> --runs 1` repeats one run and `--trace` tells what happened in it. `--no-loss` checks that no device takes a cloud for lost that is not. `--beside <commit>` has the sync of that commit on the third device, such as the one of the last update over the air, in three of four runs: to the end, until the device gets the update, or until it gets it, loses it and gets it again. What such a build cannot do is only reported.
+- **Options.** `--seed <n> --runs 1` repeats one run and `--trace` tells what happened in it. `--no-loss` checks that no device takes a cloud for lost that is not. `--one-mark` sets the second device up from the backup of the first, so that both count in one [mark](#a-cloud-that-was-lost). `--beside <commit>` has the sync of that commit on the third device, such as the one of the last update over the air, in three of four runs: to the end, until the device gets the update, or until it gets it, loses it and gets it again. What such a build cannot do is only reported.
 - **Beside OTA 48** (85218e50), if no cloud is lost, notes, sessions and texts of books are right in all of 897 runs, so a device that is updated and one that is not get along. That build still overwrites choices: one is undone in four of ten runs if it stays, and in one of ten if it gets the update. After a loss about one run in fourteen with it ends with a practice session missing or back.
 
 #### Setting up the server
@@ -1523,7 +1615,7 @@ Before a sync connects it asks `needsCloud()` (`db/unsent-changes.ts`): whether 
 
 #### A cloud without room
 
-The server can have no database for an account (`sync_unavailable`), and the database can refuse reads or writes until the month is over (`BLOCKED`, the host's word). Either way the app goes on without the sync and keeps everything, and says "Syncing is not available at the moment" once, at a moment when the app is in view. Settings says it for as long as it lasts. It asks again after a minute, and then waits twice as long each time, up to 6 hours (`db/sync-backoff.ts`). That is kept in `sync_meta`, so that a start of the app or a return to it neither asks sooner nor says it again. Whoever asks for a sync gets a try at once, and the answer. The first sync that gets through sends all that waited, and ends it. A try to delete the account that gets through to the cloud ends the waiting too. `test/cloud-without-room.test.tsx` has a cloud that refuses.
+The server can have no database for an account, or give no access to one that holds more than it may, which waiting does not end (`sync_unavailable`), and the database can refuse reads or writes until the month is over (`BLOCKED`, the host's word). Either way the app goes on without the sync and keeps everything, and says "Syncing is not available at the moment" once, at a moment when the app is in view. Settings says it for as long as it lasts. It asks again after a minute, and then waits twice as long each time, up to 6 hours (`db/sync-backoff.ts`). That is kept in `sync_meta`, so that a start of the app or a return to it neither asks sooner nor says it again. Whoever asks for a sync gets a try at once, and the answer. The first sync that gets through sends all that waited, and ends it. A try to delete the account that gets through to the cloud ends the waiting too. `test/cloud-without-room.test.tsx` has a cloud that refuses.
 
 #### Account change detection
 
@@ -1577,7 +1669,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `last_sync_completed_at`  | ISO timestamp of last successful sync                                                            |
 | `compared_at_version`     | The server's version when this device last knew all it holds                                     |
 | `compared_at`             | When it last compared                                                                            |
-| `compared_at_tag`         | That version, and the tag of its [note of changed rows](#comparing)                              |
+| `compared_at_tag`         | The last version known with a [note of changed rows](#comparing), and the tag of that note       |
 | `compared_whole_at`       | When it last compared everything                                                                 |
 | `has_pulled_all`          | `"1"` once this device has had all that the cloud had                                            |
 | `last_pushed_at`          | Edits since then go with the next push                                                           |
@@ -1597,7 +1689,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 | `letter_sizes_noted`      | `1` if each size that the cloud did not have is noted, or after a restore the books left (JSON)  |
 | `unsent_changes_queued`   | `queueUnsentChanges()` has run                                                                   |
 | `cards_moved_in_cloud`    | `moveCardsInCloud()` has run. Empty means not yet                                                |
-| `mark_in_cloud`           | The key in the server's `sync_meta` that counts its pushes, and what it is known to have counted |
+| `mark_in_cloud`           | The key in the cloud that counts its pushes, the count known, and the last one's version and tag |
 | `last_change_stored`      | The mark of the last `writeForSure()`                                                            |
 | `sessions_cleared_until`  | The server's date that this device last carried out                                              |
 | `sessions_cleared_here`   | When the practice history was cleared here, until it is sent                                     |
@@ -1613,7 +1705,7 @@ The download queue runs sequentially in priority order:
 
 1. **Full dictionary** — replaces the mini DB with the complete dictionary (~49MB compressed). Opens the new DB before it lets go of the old one, to avoid a null-flash. An open under way ends before the file is replaced on web, and one that starts later reads the new file, so only a small one that is in use is replaced. `dict-db-full` in AsyncStorage is set once the file is stored, before it is opened.
 
-   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update, or the page for one that is too old. A full file that is there and does not open is not given up: the small one opens that time, if it is not too old, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
+   On a phone the small file stays beside it, as old as it was, while the version on record becomes that of the full one. If the full file is lost, the small one answers for itself at the next start (`noteSmallVersion()`, from its `dict_meta`): it gets the offer of an update. A full file that is there and does not open is not given up: the small one opens that time, the full one is fetched anew beside it as if it were missing, and the next start tries the old one again.
 
 2. **Course** — only with its flag (~5MB), and beside the next ones if the flag comes later. Without Wi-Fi Learn offers to fetch it now, and then it comes alone; see [the course file](#the-course-file)
 3. **Audio** — word pronunciation MP3s (~190MB). It has a version of its own (`manifest.audioVersion`), so an update of the dictionary leaves it alone. A manifest without one is from before that, and means the first audio (`FIRST_AUDIO_VERSION`, 23). Builds from then stored the dictionary's version with it, so changed audio takes a number above both. Builds before JTN-140 stored `DICT_VERSION`, under another key, so `getAudioVersion()` takes what they stored for 23 at most. Newer audio is not taken while an update of the dictionary is on offer, but with it.
@@ -1628,7 +1720,7 @@ The download queue runs sequentially in priority order:
 4. **Strokes** — kanji stroke order data (~10MB)
 5. **Extended** — synonyms and names (~110MB)
 
-On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced.
+On native, every tier is installed by `installDbFile()` (`db/install-db-file.ts`): the bytes go to `<name>.db.download` beside the installed file, which is replaced only once the download has completed with a 200 and is a whole database. A failed update therefore leaves the working database alone, and an update needs room for both files. `openDbFile()` opens each on a connection of its own: by default expo-sqlite hands a second open of a path the first connection, which goes on reading the file that was replaced. And with `finalizeUnusedStatementsBeforeClosing: false`: otherwise a close, also the one at a reload of the app, first ends every statement of the connection. Full-text search keeps some of its own, which the `quick_check` below makes too, and ends them again as the database closes, which crashes the app. So whoever prepares a statement has to end it, as `getAllAsync()` and its like do.
 
 On web a download from which nothing comes for 30 seconds fails (`fetchBody()`), so that it can be tried again.
 
@@ -1641,7 +1733,9 @@ On web a download from which nothing comes for 30 seconds fails (`fetchBody()`),
 
 A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
 
-A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary, the first one or one in the place of one that is too old (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
+A start waits 5 seconds at most for a newer version of the app (`fallbackToCacheTimeout` in `app.config.js`, which only a new build changes), with the splash screen. One that comes later is stored and opens as below.
+
+A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
 "Whole" is told from SQLite's header, on every platform (`requireWholeDatabase()`): it holds the size in pages, so neither the sign-in page of a network nor a file that was cut off passes. Such a download is tried again on the next return to the app.
 
@@ -1649,7 +1743,7 @@ A newer version of the app that is found at a start is loaded and opened at once
 
 On a phone the app does not stop a download when it leaves the foreground. iOS goes on with it by itself, Android for as long as it lets the app run. If the app or the connection ends, the file starts from zero. iOS waits for a lost connection without a word, so after 15 seconds in which nothing arrived the gate says so (`DownloadProgress`). What the system says of a download that broke off is in its own words, and only in the log: the user reads that of `BrokenOffError`. A file for which there is no room is not begun (`NoRoomError`). The user is told once (`isNewlyFull()`), and it is downloaded on the first return with room for it.
 
-A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one. If the installed one is below `DICT_BASE_VERSION`, the gate says once it is drawn, whatever its state, that lists, books and progress are kept, also at later starts (`dict-db-outdated` in AsyncStorage), when nothing else tells this phone from a new one.
+A file on a phone that is marked as installed but is missing or empty counts as not installed. Without the full dictionary the mini one is opened, after the migrations that it missed meanwhile. Without both, the gate downloads the mini one.
 
 Audio, strokes and extended data are each opened once and stay open until the file is replaced or the databases move to another window (`ensureOptionalDb()` in `db/provider.tsx`). On web every open copies the whole file into SQLite's memory, which ends at 2 GB. When every return to the tab opened audio and strokes again, the seventh filled it. Our patch to expo-sqlite makes an open that finds no room there fail. Without it, the file was written over all open databases, `user.db` included, and none worked until a reload.
 
@@ -1667,14 +1761,14 @@ On native, background downloads are WiFi-gated. The full dictionary and the cour
 
 ### Sync UI (`components/BackgroundDownloadBanner.tsx`)
 
-A slim progress bar + label displayed above the tab bar (native) or below the navbar (web):
+A slim progress bar + label:
 
 - **Syncing**: blue progress bar with phase labels ("Syncing — Uploading lists...")
 - **Background download**: progress bar with download label and percentage
 - **Sync error**: red bar, dismissed after 15 seconds or when the next sync starts
 - **Silent sync**: progress bar hidden entirely (timer-based syncs)
 
-Nothing of it can be tapped, as it lies over the page or in the strip of the home bar.
+It covers nothing. Progress has one line in a strip that is free anyway: that of an iPhone's home bar, or the one between the tabs and the title on the web. There it grows no further than the strip, and is shortened at its end. Where there is no such strip, as on an iPhone with a home button and on Android, it has a row above the tabs on the first page of each tab, and further in only the bar, as a book or a study session keeps its room. A message, which is a failed sync or a wait for the last account, can be long, so it always has a row, as high as its text, above the tabs on phones and at the bottom on the web. So the banner is mounted twice, for the strip in `app/_layout.tsx` and for the row in `app/(tabs)/_layout.tsx`, and each shows only what is for its place.
 
 **A library that does not open** is told by `components/LateLibraryNotice.tsx`, as every page then waits without a word. It comes after 30 seconds without a database (`isLibraryLate` of the sync provider), whatever holds it up: the opening itself, work of the last account, or the check whose data it is. It does not come while the account's question is open, nor once the user went on without the library. An upgrade of a database with two years of data, with every index and both repairs still to be made, took 18 seconds on a busy disk and under one in memory. "Try again" starts the app anew (`restartApp()`), since another try beside the first would wait for the same thing, and the library still opens by itself if it can. While work of the last account is being saved the notice says so, and that what is not saved yet is lost then. It never offers a reset.
 
@@ -1777,7 +1871,7 @@ Tables that never leave the device are listed as `local` and cleared here only: 
 
 Everything chosen is deleted here in one transaction. It and a change of account run with foreign keys off, as SQLite otherwise deletes one row after the other to look for rows that depend on it: over ten seconds for 400,000 reviews. So nothing goes along with its parent, and each table has to be named. The same test fills every table there is and fails if a change of account leaves a row in one.
 
-A row that is marked deleted keeps its content, in the cloud too, as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
+A row that is marked deleted keeps its content, in the cloud too, except for [the text of a book](#sync-engine-dbsync-enginets), as [restoring a backup](#backup-and-restore-libdata-backupts) brings it back from there. Only deleting the account removes it, see [Account change detection](#account-change-detection).
 
 ### Key files
 
@@ -1822,7 +1916,8 @@ is kept nowhere: the request ends in an `AiNotAllowedError`, which is never retr
 use asks again. Of a game only Start asks. The batches after it come by themselves and stop if AI
 was switched off meanwhile. The dialog names everything that is sent, so it changes with the
 requests. The server sends OpenAI no user id. Under an answer goes a `ReportAiAnswer`, which opens a
-mail to support with the answer in it; the kanji stories have none yet.
+mail to support with the answer in it. A kanji story has it while it is in the editor as it came.
+Once it is saved it is the learner's own note, and nothing tells it from one they wrote.
 
 Request schemas live in `lib/api-contract.ts` — shared by the routes and, through
 `hc<AppType>`, by the typed RPC client (`lib/api-client.ts`). The zod helpers **truncate**
@@ -1842,7 +1937,7 @@ shared Turso database (`TURSO_QUOTA_DB_URL` + `TURSO_QUOTA_DB_TOKEN`), and asked
 
 A user's day is enough for 50 explained sentences, or 200 to 250 words in the games. An account has 30 units on
 each of its first three days, counted in UTC (`server/lib/account-age.ts`), and the app says so when they are used up.
-Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the usual limit holds, and it is asked again a minute later at the earliest.
+Clerk is asked for the day of the sign-up once for an account and a process. Without an answer the 30 units hold, without a word of a new account, and it is asked again a minute later at the earliest.
 An account that is deleted and made again is a new one, with its own counters.
 
 All five endpoints share one weighted `ai` bucket. Cost is **per request**, charged _before_
@@ -1873,7 +1968,8 @@ Rows are keyed by UTC day, so counters reset without a job; stale rows are prune
 process. Two deliberate behaviours:
 
 - **Fails closed.** If the counter database can't be reached, AI routes return 503 rather
-  than running uncapped — every AI feature depends on it being up.
+  than running uncapped — every AI feature depends on it being up. The app says that the AI is
+  not available (`ai_unavailable`).
 - **Needs the counter database.** With the env vars unset the AI routes return 503. Only the
   local dev server answers without counting (`allowUncountedAi()` in `server/dev.ts`), so
   self-hosters need a libSQL database for the counters too.
@@ -1894,7 +1990,7 @@ shared budget.
   to the function, so it is not counted. No address is stored, only a keyed hash that changes
   each day. Rows of windows that are over are removed when a server process starts.
 - **Syncs and books do not depend on the counters**, nor wait for them for more than a second
-  or two.
+  or two. Requests are still limited then.
 - **Every refusal is a 429** with `Retry-After`, and the app says when to try again. The day's AI
   limits are put into words by `lib/api-error.ts`, the one for a minute by the server. `download()`
   goes by `Retry-After` (`lib/try-again.ts`), as a site can refuse as well. A sync names no exact
@@ -2075,6 +2171,12 @@ In dev mode (`__DEV__`), `lib/proxy.ts` automatically routes proxy URLs to `loca
 Syosetu answers the production server with a 403 for every page of a novel, whatever headers it sends, so there novels open only in the native app. In development they open, as the proxy runs on your own computer. The search works. The website says so (`NOVELS_REFUSED` in `lib/syosetu-api.ts`).
 
 The API is deployed to Vercel as a single catch-all function (`api/[...route].ts` → `getRequestListener(app.fetch)` on the Node runtime; a `vercel.json` rewrite routes nested `/api/*` paths to it). Native (iOS/Android) doesn't use the local proxy — it calls external APIs directly — and uses the configured `EXPO_PUBLIC_API_BASE_URL` for the backend.
+
+### Deployments of the website
+
+Vercel deploys `master` alone (`git.deploymentEnabled` in `vercel.json`), so a pull request has no preview. To get one on purpose, run `vercel pull`, `vercel build` and `vercel deploy --prebuilt` in a checkout of the branch: that builds on your own computer and nothing at Vercel.
+
+Of `master` it builds only what is in the website: `scripts/skip-website-build.sh` skips a commit if nothing but docs, tests, `*.md` and `.github/` changed since the last deployment. A change in `public/`, `api/`, `server/` or `packages/` always builds. If a variable was changed at Vercel and not the code, deploy again with "Use project's Ignore Build Step" unchecked, or the build is skipped.
 
 ## SRS and Day Boundary
 
@@ -2353,6 +2455,18 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+#### Updates for two builds
+
+After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
+
+- **The newest build** gets its updates from `master`, as always.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
+  1. `git merge --no-ff --no-commit master`. Without these, the first merge only moves the branch to `master`, and it becomes the newer build. Git takes `master`'s native files without a conflict, so give those listed above the content they have in `HEAD`, without the files that are new in `plugins/`, and `git add` them. Commit once `git diff --cached -- app.config.js eas.json plugins ios lib/version.ts` shows nothing. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
+  2. `yarn install && yarn check:ota-native-deps`, then push and wait for CI, which runs for `ota/` branches too.
+  3. `yarn version:bump-ota && yarn update`. Back on `master`, run `yarn install` again.
+- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and tests hold that: `ASKED_FOR_FIRST` in the script names it and them.
+- **The dictionary** and the server are the same for both, so neither may ask for the newer build.
+
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes
 is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout
 with the last commit that released the build ("chore: release Build N"), and refuses with the name of each
@@ -2449,9 +2563,12 @@ Client devices compare their local version against both constants:
 | ------------------------------------------- | -------------------------------------------- |
 | `== DICT_VERSION`                           | Ready, no action needed                      |
 | `>= DICT_BASE_VERSION` but `< DICT_VERSION` | Run client-side SQL migrations (no download) |
-| `< DICT_BASE_VERSION` or missing            | Full re-download from GitHub                 |
+| `< DICT_BASE_VERSION`                       | Goes on with it, and is asked to update it   |
+| missing                                     | Download from GitHub                         |
 
-Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file that this version can open. In the others the installed dictionary opens without waiting for the network.
+Only the last row keeps the user out of the app (`DictDownloadGate`): there is no file to open. In the others the installed dictionary opens without waiting for the network.
+
+**A dictionary below `DICT_BASE_VERSION`** is used until the new one is there, without a connection too. Of the client migrations it gets those below the base and none above, or it would pass for a newer one. `isDictOutdated` has `DictUpdateOffer` say that this version of the app needs a newer one, and then it has no "Not now". So the base cannot be relied on: what reads a new table or column must do without it, as for a word's commonness. Builds before OTA 56 deleted such a dictionary at the start and kept the whole app shut until the next download.
 
 A published version above the local one is offered beside the app, on the start page of the dictionary, where "Not now" hides that version, and in Settings (`components/DictUpdateOffer.tsx`). Its button names all that the update downloads: the full dictionary, and the audio if that is newer (`sizeOfUpdate()`). The tap is the yes to that size, so the dictionary comes at once on mobile data too (`downloadUpdate()`), and not the mini one first: that would take the place of a full one, and whoever then has no Wi-Fi, no room or no patience would have fewer words than before. The installed dictionary stays until the new one is stored whole and, on a phone, has been opened. On a phone the checked file is renamed to `.ready` first, and whoever asks for the installed one finishes the exchange (`finishInstall()`), since iOS deletes the old file before it moves the new one. On web only the size of each part and the header are checked before the new one is stored, as opening it there would take the memory for a third copy. Whoever has only the mini dictionary and no room for the full one gets no update. The version is written last, so an update that fails or breaks off leaves the old file, its version and the offer. On web only a download writes the version: a start that did so too could put the old one back over it. An update that is stored but does not open is used from the next start on, which the same card says. Whoever still has only the mini DB gets no offer while the full one, which is the new version, downloads by itself.
 
@@ -2480,9 +2597,9 @@ There are two types of dictionary updates:
 1. Create a build-time migration and run `yarn migrate:dict` (rebuilds mini DB + manifest)
 2. Bump both `DICT_VERSION` and `DICT_BASE_VERSION` in `db/dict-version.ts`, to a number above every `DICT_VERSION` that has shipped: a phone that client migrations brought to 27 is never offered a dictionary published as 27, so the next one is 28 or higher. If no migration has that number, add an empty one, as `023-version-bump.ts` is
 3. Run `yarn build:counters`, and `yarn publish:dict` to upload to GitHub (publishes all six files)
-4. Deploy via OTA — devices re-download the mini dictionary at the gate, then full dictionary in background. Apps that do not have the OTA yet offer the published dictionary as an update
+4. Deploy via OTA — devices go on with [the older dictionary](#two-tier-versioning) until their user updates it. Apps that do not have the OTA yet offer the published dictionary as an update
 
-If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), 32, which [says how common a word is](#jlpt-levels), and 33, which [says how nouns are counted](#counters), are such. For 28, run `yarn build:course` before it.
+If the app works with the older dictionary as well, leave out steps 2 and 4: `yarn migrate:dict` applies every migration there is, also above `DICT_VERSION`, and all apps offer the result as an update. Versions 28, which empties the columns of the course, 29, which adds `jlpt_list_level`, 30, which [corrects levels](#jlpt-levels), 31, which [orders the word lists](#built-in-lists), 32, which [says how common a word is](#jlpt-levels), 33, which [says how nouns are counted](#counters), and 35, which takes kana and other signs out of the similar kanji, are such. 34 is kept for going back from 33. For 28, run `yarn build:course` before it.
 
 #### How migrations work with the mini DB
 
@@ -2509,7 +2626,7 @@ Guidelines for client migrations:
 
 #### Stroke counts
 
-They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. So do not take the count from the diagrams alone.
+They are KANJIDIC's first count, except for the 84 kanji in `db/stroke-count-corrections.ts`, where that is not the count of the form in the diagram. A full build, a dictionary already built and one already on a phone all take them from that list; web gets them with the next published dictionary. In 23 more kanji that have a count (`kanji_characters.stroke_count`) it still differs from the diagram (the length of `stroke_paths` in the strokes DB), and the MJ character table agrees with the count. Mostly the diagram shows another form there, such as 飴 with 14 strokes. The count of 耂 is that of 老. Strokes file 4, from an older release of KanjiVG, also has 參 with two strokes stored twice. File 6 has the diagrams of `KANJIVG_RELEASE`, as a full build makes them. So do not take the count from the diagrams alone.
 
 #### JLPT levels
 

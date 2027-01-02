@@ -10,6 +10,7 @@ import {
   AppState,
   useWindowDimensions,
   type PlatformIOSStatic,
+  ScrollView,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useSafeGoBack, useTabRouter } from "@/lib/navigation";
@@ -39,6 +40,7 @@ import {
   backLineHeight,
   linesOfMeaning,
   accentOf,
+  fitWord,
   getFaceText,
   sidesOfWord,
   typedSidesOfWord,
@@ -173,6 +175,12 @@ const SEQUENTIAL_BATCH = 10;
 
 const CARD_PEEK = 24;
 const CARD_GAP = 16;
+/** Of the card in view, whose neighbours show at the edges of the page. */
+const cardWidthIn = (pageWidth: number) => pageWidth - 2 * (16 + CARD_PEEK + CARD_GAP);
+/** Beside a word as wide as its card. */
+const WORD_MARGIN = 12;
+/** Of the number of a pitch accent, in characters of its word. */
+const PITCH_TYPE_WIDTH = 1.5;
 const SWIPE_THRESHOLD = 50;
 const SWIPE_VELOCITY = 500;
 const SLIDE_DURATION = 250;
@@ -518,10 +526,13 @@ const MAX_ENGLISH_FONT_SIZE = 18;
 /** Less where the window or the keyboard leaves less. */
 const CARD_HEIGHT = 400;
 const MAX_KEYWORD_FONT_SIZE = 34;
-function scaledFontStyle(
-  count: number,
-  face: CardFace,
-): { fontSize: number; lineHeight: number; textAlign: "center" } {
+interface FaceStyle {
+  fontSize: number;
+  lineHeight: number;
+  textAlign: "center";
+}
+
+function scaledFontStyle(count: number, face: CardFace): FaceStyle {
   const scale = 1 / (1 + (count - 1) * 0.5);
   const typeFactor =
     face === "english" || face === "keyword"
@@ -535,13 +546,15 @@ function scaledFontStyle(
   if (face === "english") size = Math.min(size, MAX_ENGLISH_FONT_SIZE);
   if (face === "keyword") size = Math.min(size, MAX_KEYWORD_FONT_SIZE);
   if (face === "mnemonic") size = Math.min(size, 18);
-  return {
-    fontSize: size,
-    lineHeight: Math.round(size * 1.3),
-    textAlign: "center" as const,
-    ...japaneseFontStyle(size),
-  };
+  return faceStyle(size);
 }
+
+const faceStyle = (fontSize: number): FaceStyle => ({
+  fontSize,
+  lineHeight: Math.round(fontSize * 1.3),
+  textAlign: "center",
+  ...japaneseFontStyle(fontSize),
+});
 
 // --- Self-contained card view: owns flip animation, stats, content rendering ---
 interface StudyCardViewProps {
@@ -611,7 +624,6 @@ const StudyCardView = React.memo(
     ref,
   ) {
     const screenWidth = useContainerWidth();
-    const isTablet = useIsTablet();
     const { fontScale = 1 } = useWindowDimensions();
     const mnemonicData = useMnemonicData(item.kind === "kanji" ? item.kanji.literal : null);
     // The notes load a tick after the card mounts, so this falls back to the
@@ -640,6 +652,12 @@ const StudyCardView = React.memo(
     // Per-card flip animation
     const flipProgress = useSharedValue(initialFlipped ? 1 : 0);
     const [flipped, setFlipped] = useState(initialFlipped);
+    /** Of what is on the back. With large text it can be higher than the card. */
+    const [backHeight, setBackHeight] = useState(0);
+    const backRef = useRef<ScrollView>(null);
+    useEffect(() => {
+      if (flipped) backRef.current?.scrollTo({ y: 0, animated: false });
+    }, [flipped]);
     const prevInitialFlipped = useRef(initialFlipped);
 
     // React to parent changing flip state (voice recognition flip, or re-rate reset)
@@ -733,10 +751,12 @@ const StudyCardView = React.memo(
     const stats = getCardStats(item.srsCard, flashcardMode);
     const checkCount = getCheckCount(item.srsCard, flashcardMode);
 
+    const wordWidth = cardWidthIn(screenWidth) - 2 * WORD_MARGIN;
+
     // Render kana face with pitch accent visualization when available
     function renderFaceContent(
       face: CardFace,
-      style: { fontSize: number; lineHeight: number; textAlign: "center" },
+      style: FaceStyle,
       opts?: { numberOfLines?: number; adjustsFontSizeToFit?: boolean; minimumFontScale?: number },
     ) {
       if (face === "mnemonic") {
@@ -767,8 +787,12 @@ const StudyCardView = React.memo(
         // Cap font size so all morae fit: card text area ≈ 45% of screen width
         const availableWidth = screenWidth * 0.45;
         const maxFontForFit = Math.floor(availableWidth / moraCount);
+        // A mora such as きゅ is two characters wide, and [0] can stand behind them, smaller.
+        const characters = [...accent.reading].length + PITCH_TYPE_WIDTH;
+        // Each is a text of its own, which no phone shrinks when its text is set to be large.
+        const widest = Math.floor(wordWidth / fontScale / characters);
         const MAX_PITCH_KANA = 36;
-        const fontSize = Math.min(style.fontSize, maxFontForFit, MAX_PITCH_KANA);
+        const fontSize = Math.min(style.fontSize, maxFontForFit, widest, MAX_PITCH_KANA);
         const lineHeight = Math.round(fontSize * 1.3);
         return (
           <PitchAccent
@@ -783,11 +807,15 @@ const StudyCardView = React.memo(
         );
       }
 
+      // The back has small words, and wraps them.
+      const isWord = opts?.adjustsFontSizeToFit === true;
+      const fit = isWord ? fitWord(text, style.fontSize, wordWidth) : null;
       return (
         <Text
-          style={style}
+          style={fit && fit.size < style.fontSize ? faceStyle(fit.size) : style}
           className="text-foreground"
-          numberOfLines={opts?.numberOfLines}
+          // One more, as no line may begin with a ー or a ョ, which goes there with the one before.
+          numberOfLines={fit && fit.lines > 1 ? fit.lines + 1 : opts?.numberOfLines}
           adjustsFontSizeToFit={opts?.adjustsFontSizeToFit}
           minimumFontScale={opts?.minimumFontScale}
         >
@@ -924,14 +952,12 @@ const StudyCardView = React.memo(
       }
 
       const { above: renderableBackFront, below: renderableBack } = sides;
-      const lines = linesOfMeaning({
+      const numberOfLines = linesOfMeaning({
         question: renderableBackFront,
         answer: renderableBack,
         height,
-        isLower: height < CARD_HEIGHT,
         fontScale,
         rem: remOfClasses(),
-        isTablet,
       });
       const spelling = item.kind === "entry" ? spellingOf(item.entry) : null;
       /** The kana of a word in kana have its kanji beside them, small, as in a list: いる 要る is not いる 居る. */
@@ -947,9 +973,22 @@ const StudyCardView = React.memo(
         );
       }
       const questionLines = (face: CardFace) =>
-        face === "english" ? { numberOfLines: lines.inQuestion } : undefined;
+        face === "english" ? { numberOfLines } : undefined;
       return (
-        <View className="items-center justify-center flex-1">
+        // As high as the card inside its border, so that what fits is where it was without it.
+        <ScrollView
+          // A swipe over it is still the row's: what scrolls does not take that over from around it.
+          style={[
+            { alignSelf: "stretch" },
+            Platform.OS === "web" && ({ touchAction: "pan-y" } as object),
+          ]}
+          contentContainerClassName="grow items-center justify-center"
+          contentContainerStyle={{ paddingHorizontal: 16 }}
+          ref={backRef}
+          // Before it is turned up, a finger on Android would scroll it unseen.
+          scrollEnabled={flipped && backHeight > height - 2}
+          onContentSizeChange={(_, contentHeight) => setBackHeight(contentHeight)}
+        >
           {renderableBackFront[0] &&
             renderBackFace(renderableBackFront[0], questionLines(renderableBackFront[0]))}
           {renderableBackFront.slice(1).map((face, i) => (
@@ -959,25 +998,14 @@ const StudyCardView = React.memo(
           ))}
           <View className="mt-6 items-center">
             <View className="h-px w-48 bg-muted-foreground/30 mb-4" />
-            {renderableBack[0] &&
-              renderBackFace(renderableBack[0], {
-                numberOfLines:
-                  renderableBack[0] === "english"
-                    ? lines.inAnswer
-                    : renderableBack[0] === "keyword"
-                      ? 2
-                      : undefined,
-              })}
+            {renderableBack[0] && renderBackFace(renderableBack[0])}
             {renderableBack.slice(1).map((face, i) => (
               <View key={`back-${i}`} style={{ marginTop: 4 }}>
-                {renderBackFace(face, {
-                  numberOfLines:
-                    face === "english" ? lines.inAnswer : face === "keyword" ? 2 : undefined,
-                })}
+                {renderBackFace(face)}
               </View>
             ))}
           </View>
-        </View>
+        </ScrollView>
       );
     }
 
@@ -1074,7 +1102,7 @@ const StudyCardView = React.memo(
         >
           <Card
             className="flex-1 items-center justify-center bg-secondary dark:bg-neutral-900"
-            style={{ overflow: "hidden", padding: 16 }}
+            style={{ overflow: "hidden", padding: 0 }}
           >
             {renderOverlays()}
             {renderBack()}
@@ -1530,6 +1558,7 @@ function StudyScreen() {
   const voiceCallbackRef = useRef<(transcript: string) => void>(() => {});
 
   const { isListening } = useVoiceRecognition({
+    isOn: !!list?.voiceMode,
     enabled: voiceEnabled,
     onResult: (transcript: string) => void voiceCallbackRef.current(transcript),
   });
@@ -3479,8 +3508,7 @@ function StudyScreen() {
   }
 
   // --- Carousel measurements ---
-  const containerWidth = clampedWidth - 32; // px-4 = 16px each side
-  const cardWidth = containerWidth - 2 * CARD_PEEK - 2 * CARD_GAP;
+  const cardWidth = cardWidthIn(clampedWidth);
   const slideDistance = cardWidth + CARD_GAP;
   const slideConfig = { duration: SLIDE_DURATION, easing: Easing.out(Easing.ease) };
 
@@ -3903,7 +3931,7 @@ function StudyScreen() {
         behavior="padding"
         enabled={isTablet || (Platform.OS === "ios" && (Platform as PlatformIOSStatic).isPad)}
       >
-        <GestureDetector gesture={composedGesture}>
+        <GestureDetector gesture={composedGesture} touchAction="pan-y">
           <View
             style={{
               overflow: "hidden",

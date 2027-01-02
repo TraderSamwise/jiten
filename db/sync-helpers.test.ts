@@ -11,6 +11,7 @@ import {
   hasLocalData,
   wipeAccountData,
 } from "./sync-helpers";
+import { needsCloud } from "./unsent-changes";
 
 vi.mock("@/components/GlobalErrorHandler", () => ({ notifyDbError: () => {} }));
 
@@ -213,6 +214,55 @@ describe("sync helper table contracts", () => {
     const own = ["app_flags", "sync_meta", "built_in_lists"];
     const missed = tables.map(({ name }) => name).filter((name) => !cleared.has(name));
     expect(missed.filter((name) => !own.includes(name))).toEqual([]);
+    db.close();
+  });
+
+  /** The same rule as for a single book, see `deleteBook()`. */
+  it.each([
+    ["without an account, of every book", null, 0, { saved: null, taken: null, seen: null }],
+    ["of a book that was only opened", "data_owner", 0, { saved: "s", taken: "t", seen: null }],
+    [
+      "before the owner is noted",
+      "remote_schema_version",
+      0,
+      { saved: "s", taken: "t", seen: null },
+    ],
+    ["also if it was deleted before", "data_owner", 1, { saved: "s", taken: "t", seen: null }],
+    ["also without an account", null, 1, { saved: null, taken: null, seen: null }],
+  ])("empties the text at once where no cloud hears of it: %s", async (_, owner, before, left) => {
+    const db = createTestDb();
+    if (owner) await db.runAsync("INSERT INTO sync_meta (key, value) VALUES (?, 'ann')", [owner]);
+    if (owner)
+      await db.runAsync("INSERT INTO sync_meta (key, value) VALUES ('removed_book:taken', '1')");
+    await db.runAsync(
+      `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at, deleted_at)
+       SELECT column1, 'T', column2, column3, '2026-12-01', '2026-12-01', IIF(?, '2026-12-02', NULL)
+       FROM (VALUES ('saved', 's', 1), ('taken', 't', 0), ('seen', 'p', 0))`,
+      [before],
+    );
+    const books = async () =>
+      db.getAllAsync<{ id: string; text: string | null; deleted: number }>(
+        "SELECT id, raw_content AS text, deleted_at IS NOT NULL AS deleted FROM books",
+      );
+    await deleteSelectedData(db, null, new Set(["lists", "notes"]));
+    expect((await books()).map(({ text }) => text)).toEqual(["s", "t", "p"]);
+    await deleteSelectedData(db, null, new Set(["books"]));
+    const now = await books();
+    expect(Object.fromEntries(now.map(({ id, text }) => [id, text]))).toEqual(left);
+    expect(now.every(({ deleted }) => deleted)).toBe(true);
+    db.close();
+  });
+
+  it("makes no database for books that were only opened, once they are deleted", async () => {
+    const db = createTestDb();
+    await setDataOwner(db, "ann");
+    await db.runAsync(
+      `INSERT INTO books (id, title, raw_content, saved, created_at, updated_at)
+       VALUES ('seen', 'T', 'p', 0, '2026-12-01', '2026-12-01')`,
+    );
+    await deleteSelectedData(db, null, new Set(["books"]));
+    expect(await needsCloud(db)).toBe(false);
+    expect(await db.getAllAsync("SELECT raw_content FROM books")).toEqual([{ raw_content: null }]);
     db.close();
   });
 

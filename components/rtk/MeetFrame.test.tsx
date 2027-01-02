@@ -14,7 +14,9 @@ import { MeetFrame } from "@/components/rtk/MeetFrame";
 import type { GenerationState } from "@/hooks/useMnemonicGeneration";
 import type { CourseFrame } from "@/lib/rtk-course";
 
+const openURL = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 vi.mock("react-native", () => ({
+  Linking: { openURL },
   ActivityIndicator: () => <span>loading</span>,
   // className comes through: whether an action is the weighted one on the screen
   // is the difference between a button and a line of small print.
@@ -111,12 +113,12 @@ const nothing: GenerationState = {
   message: null,
 };
 
-function view(
+function meet(
   generation: GenerationState,
   story: string | null = null,
   glyphOrigin: string | null = null,
 ) {
-  return render(
+  return (
     <MeetFrame
       frame={frame}
       primitives={[]}
@@ -130,9 +132,10 @@ function view(
       onKeyword={async () => {}}
       onKeep={() => {}}
       onSkip={() => {}}
-    />,
+    />
   );
 }
+const view = (...props: Parameters<typeof meet>) => render(meet(...props));
 
 function editor(): string | null {
   // The innermost span, so the mock's Cancel button is not part of the text.
@@ -392,6 +395,41 @@ describe("a refused regenerate", () => {
     });
     expect(editor()).toBeTruthy();
     expect(screen.getByText("Daily AI quota reached.")).toBeTruthy();
+  });
+});
+
+describe("reporting a story to support", () => {
+  const link = () => screen.queryByText(/^Report this answer to/);
+  const written: GenerationState = {
+    ...nothing,
+    literal: "親",
+    story: "A [tree] sees.",
+    attempt: 1,
+  };
+
+  it("opens a mail with the kanji, its keyword and the story of the AI", () => {
+    view(written);
+    fireEvent.click(link()!);
+    const body = new URL(openURL.mock.calls[0][0]).searchParams.get("body");
+    expect(body).toMatch(/About: 親 \(parent\)\n\nA \[tree\] sees\.$/);
+  });
+
+  it("is offered again once the AI is writing another, and for that one", () => {
+    const { rerender } = view(written);
+    rerender(meet({ ...written, loading: true }));
+    expect(link()).not.toBeNull();
+    rerender(meet({ ...written, story: "Another.", attempt: 2 }));
+    openURL.mockClear();
+    fireEvent.click(link()!);
+    expect(openURL.mock.calls[0][0]).toContain("Another.");
+  });
+
+  it("is not offered for what the learner writes, or had saved", () => {
+    view(nothing, "my own");
+    expect(link()).toBeNull();
+    fireEvent.click(screen.getByText("Edit it"));
+    expect(screen.getByText(/EDITOR.*my own/)).toBeTruthy();
+    expect(link()).toBeNull();
   });
 });
 

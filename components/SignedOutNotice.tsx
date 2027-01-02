@@ -7,7 +7,6 @@ import { Text } from "@/components/ui/text";
 import { hasHadOwner } from "@/db/data-owner";
 import { useUserDb } from "@/db/user-provider";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
-import { useIsUnderBanner } from "@/hooks/useIsUnderBanner";
 import { useAuth, useIsSignedOut } from "@/lib/auth";
 import { X } from "@/lib/icons";
 
@@ -57,13 +56,11 @@ export function SignedOutNotice() {
   const segments = useSegments() as string[];
   // A start at "/" has expo-router put other tabs below the ones in use.
   const isOnScreen = useIsFocused();
-  const isUnderBanner = useIsUnderBanner();
   const isShown =
     hasLeft &&
     isOnScreen &&
     !isClosed &&
     !wasClosed() && // Or in the tabs below, after a start at "/".
-    !isUnderBanner &&
     segments[0] === "(tabs)" &&
     segments.length === 2;
 

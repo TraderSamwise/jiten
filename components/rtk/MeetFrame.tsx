@@ -4,6 +4,7 @@ import { ActivityIndicator, TextInput, View } from "react-native";
 import { MnemonicEditor } from "@/components/MnemonicEditor";
 import { MnemonicText } from "@/components/MnemonicText";
 import { PrimitiveChips } from "@/components/PrimitiveChips";
+import { ReportAiAnswer } from "@/components/ReportAiAnswer";
 import { firstSentences } from "@/lib/wikitext";
 import { StepPage } from "@/components/rtk/StepPage";
 import { Pressable } from "@/components/ui/pressable";
@@ -272,6 +273,14 @@ export function MeetFrame({
             }}
             onCancel={() => setDismissed(editorKey)}
           />
+          {/* With the story as the AI wrote it, and nothing of what the learner made of it. */}
+          {takeGenerated && (
+            <ReportAiAnswer
+              about={`${frame.literal} (${shown})`}
+              answer={generation.story}
+              className="mt-3 self-start"
+            />
+          )}
         </View>
       ) : (
         <View className="mt-6 gap-3">

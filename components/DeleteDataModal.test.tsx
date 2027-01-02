@@ -5,6 +5,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, settle, type UserDb } from "@/test/real-pages";
 import { recovery } from "@/db/phone-recovery";
+import { useSync } from "@/db/sync-provider";
 import { useBookmarkStore } from "@/stores/bookmarks";
 import { DeleteDataModal } from "./DeleteDataModal";
 
@@ -44,6 +45,13 @@ it("does all the rest if the copy of a reset cannot be deleted, and says so", as
   expect(await userDb.getAllAsync("SELECT id FROM books WHERE deleted_at IS NULL")).toEqual([]);
   expect(alert).toHaveBeenCalledExactlyOnceWith("Delete Error", "no such file");
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("asks for a sync without a connection to the cloud too, and does not wait for it", async () => {
+  const ask = vi.spyOn(useSync(), "triggerSync").mockReturnValue(new Promise(() => {}));
+  await deleteWithout("Books");
+  expect(ask).toHaveBeenCalledOnce();
+  expect(alert).toHaveBeenCalledExactlyOnceWith("Deleted", "The data that you chose is deleted.");
 });
 
 it("leaves the copy of a reset if only some of the data is deleted", async () => {

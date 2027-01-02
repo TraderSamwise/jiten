@@ -4,6 +4,7 @@
  * docs/ARCHITECTURE.md.
  */
 import type { Client, InStatement } from "@libsql/client/web";
+import { TAG_OF } from "./changed-rows";
 import { isStorageFullError } from "./db-errors";
 import { receiptKey, type Sent } from "./receipts";
 import {
@@ -48,14 +49,17 @@ const IDS_AT_ONCE = 500;
 
 const UNIX_EPOCH_IN_DAYS = 2440587.5;
 const valueOf = (key: string) => `(SELECT value FROM sync_meta WHERE key = '${key}')`;
-/** `mark` is the key under which the device that asks has its pushes counted. */
-const readServer = (mark = ""): InStatement => ({
+/**
+ * `mark` is the key under which the device that asks has its pushes counted, and `known` a version
+ * whose note it knows.
+ */
+const readServer = (mark = "", known = 0): InStatement => ({
   sql: `SELECT ${valueOf("push_version")} AS version,
   (SELECT value FROM sync_meta WHERE key = ?) AS pushes,
-  (SELECT value FROM sync_meta WHERE key = ?) AS taken,
+  (SELECT value FROM sync_meta WHERE key = ?) AS taken, ${TAG_OF} AS tag,
   ${valueOf(SESSIONS_CLEARED_UNTIL_KEY)} AS cleared, ${valueOf(SESSIONS_ADDED_AT_KEY)} AS added,
   (julianday('now') - ${UNIX_EPOCH_IN_DAYS}) * 86400000 AS now`,
-  args: [mark, receiptKey(mark)],
+  args: [mark, receiptKey(mark), known],
 });
 
 const KEEP_LATER = "ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)";
@@ -71,6 +75,8 @@ export interface ServerState {
   pushes: number | null;
   /** What it took of the last of them, if its answer matters. */
   taken: Sent[];
+  /** Of the note of the version that was asked for. */
+  tag: string | null;
   /** The date until which the practice history is cleared. */
   until: string | null;
   /** How long the answer took. */
@@ -85,9 +91,10 @@ export async function askServer(
   turso: Client,
   mark?: string,
   surely = false,
+  known?: number,
 ): Promise<ServerState> {
   const askedAt = Date.now();
-  const query = readServer(mark);
+  const query = readServer(mark, known);
   const answer = surely ? (await turso.batch([query], "write"))[0] : await turso.execute(query);
   const [row] = answer.rows;
   const answeredAt = Date.now();
@@ -96,6 +103,7 @@ export async function askServer(
     version: Number(row.version ?? 0),
     pushes: row.pushes == null ? null : Number(row.pushes),
     taken: JSON.parse(String(row.taken ?? "[]")) as Sent[],
+    tag: row.tag == null ? null : String(row.tag),
     until: row.cleared == null ? null : String(row.cleared),
     took: answeredAt - askedAt,
     slowBy: Math.max(0, serverTime - askedAt),

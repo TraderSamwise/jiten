@@ -1,4 +1,6 @@
+import type { SQLiteDatabase } from "expo-sqlite";
 import { askAgainIfRefused, isRefusal, RefusedError } from "@/lib/ask-again";
+import { whenNotHeld } from "./quiet";
 
 // expo-file-system spoils the file at the path it is given when a download fails:
 // Android truncates it before the bytes arrive, and both platforms save an error page
@@ -27,10 +29,41 @@ export function requireWholeDatabase(header: Uint8Array, size: number): void {
 export const isDamage = (err: unknown) =>
   /malformed database schema|disk image is malformed|not a database/i.test(String(err));
 
+const METHODS = ["getAllAsync", "getFirstAsync", "runAsync", "execAsync", "closeAsync"] as const;
+
+/** Each as a whole: the package takes several steps for a query, and the last ends its statement. */
+function gated(db: SQLiteDatabase): SQLiteDatabase {
+  const methods = db as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const name of METHODS) {
+    const run = methods[name]?.bind(db);
+    if (run) methods[name] = (...args) => whenNotHeld(() => run(...args));
+  }
+  return db;
+}
+
+/**
+ * On a connection of its own. By default a second open of a path is handed the first one,
+ * which goes on reading the file that a download has since replaced.
+ */
+async function openOwn(filename: string) {
+  const SQLite = await import("expo-sqlite");
+  const open = () =>
+    SQLite.openDatabaseAsync(filename, {
+      useNewConnection: true,
+      // Else a close, as at a reload of the app, first ends every statement. Full-text search then
+      // ends its own again, and the app crashes. Ours have to be ended by whoever prepares them.
+      finalizeUnusedStatementsBeforeClosing: false,
+    });
+  return gated(await whenNotHeld(open));
+}
+
+/** What was found out of the file stands, whether or not it closes. */
+export const closeDbFile = (db: { closeAsync: () => Promise<void> }): Promise<void> =>
+  db.closeAsync().catch((err) => console.warn("[DB] A database file did not close:", err));
+
 /** Reads every page, as a file of the right size can be damaged anywhere. */
 async function requireSound(filename: string): Promise<void> {
-  const SQLite = await import("expo-sqlite");
-  const db = await SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+  const db = await openOwn(filename);
   try {
     const row = await db.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check(1)");
     if (row?.quick_check === "ok") return;
@@ -41,7 +74,7 @@ async function requireSound(filename: string): Promise<void> {
     if (!isDamage(err) && isOther) throw err;
     console.warn(`[DB] ${filename} is damaged:`, err);
   } finally {
-    await db.closeAsync();
+    await closeDbFile(db);
   }
   throw new DamagedDownloadError();
 }
@@ -90,10 +123,7 @@ export class NoRoomError extends Error {
   }
 }
 
-/**
- * On a connection of its own. By default a second open of a path is handed the first one,
- * which goes on reading the file that a download has since replaced.
- */
+/** Every database of the dictionary on a phone is opened here. */
 export async function openDbFile(filename: string) {
   await finishInstall(filename).catch(async (err) => {
     // The one that is installed is whole as well.
@@ -101,8 +131,7 @@ export async function openDbFile(filename: string) {
     if (!(await getInfoAsync(await pathOf(filename))).exists) throw err;
     console.warn(`[DB] Could not put the new ${filename} in its place:`, err);
   });
-  const SQLite = await import("expo-sqlite");
-  return SQLite.openDatabaseAsync(filename, { useNewConnection: true });
+  return openOwn(filename);
 }
 
 const pathOf = async (filename: string) => {

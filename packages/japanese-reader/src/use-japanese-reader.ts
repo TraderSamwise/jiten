@@ -48,6 +48,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { wordsOnPage, type ReaderPageWord } from "./page-words";
 import { NEAR, shownText, textAround } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
@@ -78,6 +79,8 @@ const TURNS_TO_READ_ON = 3;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
+/** A page that runs answers at once. One that the phone has ended does not at all. */
+const PAGE_TEXT_TIMEOUT_MS = 5000;
 const warnedKeys = new Set<string>();
 
 export interface JapaneseReaderSettings {
@@ -185,7 +188,18 @@ export interface UseJapaneseReaderResult {
   /** What a long press is asking about, while the sheet is open. */
   furiganaPinTarget: ReaderFuriganaPinTarget | null;
   closeFuriganaPinSheet: () => void;
+  /** The list of the words on the page shown, while it is open. Nothing is worked out for it before. */
+  pageWords: ReaderPageWords | null;
+  openPageWords: () => void;
+  closePageWords: () => void;
+  /** As a tap on the word in the book. */
+  tapPageWord: (word: ReaderPageWord) => void;
 }
+
+export type ReaderPageWords =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; words: ReaderPageWord[] };
 
 /** The run a long press landed on, and what it could be read as. */
 export interface ReaderFuriganaPinTarget {
@@ -503,9 +517,10 @@ export function useJapaneseReader({
   const bookmarkMembershipRef = useRef<ReaderBookmarkMembership | null>(bookmarks ?? null);
   /**
    * What is painted in the current slice, and for which words. That is what
-   * lets a tap name the bookmarked word inside its span.
+   * lets a tap name the bookmarked word inside its span. A promise, as a tap
+   * can come before they are found.
    */
-  const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
+  const bookmarkPlacementsRef = useRef<Promise<BookmarkPlacements[]>>(Promise.resolve([]));
   /**
    * The matcher's reading of the page it last read, so that saving a word
    * repaints instead of re-reading, and text that arrives is read alone. Only
@@ -516,6 +531,8 @@ export function useJapaneseReader({
     dictDb: ReaderSqlDb;
     analysis: PageAnalysis;
   } | null>(null);
+  /** The one that is being made or was last. */
+  const bookmarkAnalysisRunRef = useRef<Promise<unknown>>(Promise.resolve());
   /** Readings this book has been told to use, keyed on the run the page spells. */
   const furiganaPinsRef = useRef<ReadonlyMap<string, string>>(new Map());
   const [furiganaPinsKey, setFuriganaPinsKey] = useState("");
@@ -613,10 +630,12 @@ export function useJapaneseReader({
       runOffset: number | null,
     ) => {
       const top = results[0];
-      if (!dictDb || bookmarkPlacementsRef.current.length === 0 || !top) return;
+      if (!dictDb || !top) return;
       // Without the run there is nowhere to look the placement up, and a tap
       // that landed on no Japanese character has no bookmark under it anyway.
       if (run === null || runOffset === null) return;
+      const placements = await bookmarkPlacementsRef.current;
+      if (placements.length === 0) return;
 
       // The tap reports offsets in its own clipped window; the placements are
       // offsets in the run. The tapped character is the fixed point of both.
@@ -624,12 +643,7 @@ export function useJapaneseReader({
       // A run ends at the first mark, and a word can go on behind one. Nothing
       // painted outside the run belongs to this word.
       if (start < 0 || start + top.matchedText.length > run.length) return;
-      const contained = bookmarksInsideSpan(
-        run,
-        start,
-        start + top.matchedText.length,
-        bookmarkPlacementsRef.current,
-      );
+      const contained = bookmarksInsideSpan(run, start, start + top.matchedText.length, placements);
       if (contained.length === 0) return;
 
       const alreadyShown = new Set(results.flatMap((result) => result.entries.map((e) => e.id)));
@@ -813,37 +827,46 @@ export function useJapaneseReader({
   }, []);
 
   const syncBookmarkHighlights = useCallback(
-    async (contentHtml = htmlOf(sliceRef.current)) => {
+    (contentHtml = htmlOf(sliceRef.current)) => {
       const token = ++bookmarkHighlightRequestRef.current;
-      // Dropped first: between a slice swapping and the matcher returning, a
-      // tap would otherwise be answered from the slice that just left.
-      bookmarkPlacementsRef.current = [];
-      const enabled = readerBookmarkHighlightsRef.current;
-      const membership = bookmarkMembershipRef.current;
-      const version = enabled && membership ? membership.version : "";
+      const isWanted = () => bookmarkHighlightRequestRef.current === token;
+      const find = async (): Promise<BookmarkPlacements[]> => {
+        const enabled = readerBookmarkHighlightsRef.current;
+        const membership = bookmarkMembershipRef.current;
+        const version = enabled && membership ? membership.version : "";
 
-      if (!enabled || !dictDb || !membership || !contentHtml) {
+        if (!enabled || !dictDb || !membership || !contentHtml) {
+          readerViewRef.current?.postMessage(
+            JSON.stringify({ type: "setBookmarkHighlights", version, runs: [] }),
+          );
+          return [];
+        }
+
+        // One at a time, also of text that is not wanted any more: the next one goes on from it, where
+        // quick page turns would else begin it anew each time.
+        await bookmarkAnalysisRunRef.current.catch(() => {});
+        if (!isWanted()) return bookmarkPlacementsRef.current;
+        const cached = bookmarkAnalysisRef.current;
+        const earlier = cached?.dictDb === dictDb ? cached : null;
+        let analysis = earlier?.analysis;
+        if (!analysis || earlier?.html !== contentHtml) {
+          const run = analysePage(dictDb, contentHtml, analysis);
+          bookmarkAnalysisRunRef.current = run;
+          analysis = await run;
+          bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
+        }
+        if (!isWanted()) return bookmarkPlacementsRef.current;
+
+        const placements = matchPage(analysis, membership);
+        const runs = placements.map(({ run, spans }) => ({ run, spans }));
         readerViewRef.current?.postMessage(
-          JSON.stringify({ type: "setBookmarkHighlights", version, runs: [] }),
+          JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
         );
-        return;
-      }
-
-      const cached = bookmarkAnalysisRef.current;
-      const earlier = cached?.dictDb === dictDb ? cached : null;
-      const analysis =
-        earlier?.html === contentHtml
-          ? earlier.analysis
-          : await analysePage(dictDb, contentHtml, earlier?.analysis);
-      if (bookmarkHighlightRequestRef.current !== token) return;
-      bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
-
-      const placements = matchPage(analysis, membership);
-      const runs = placements.map(({ run, spans }) => ({ run, spans }));
-      bookmarkPlacementsRef.current = placements;
-      readerViewRef.current?.postMessage(
-        JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
-      );
+        return placements;
+      };
+      // At once, so that no tap is answered from the slice that just left.
+      bookmarkPlacementsRef.current = find();
+      return bookmarkPlacementsRef.current;
     },
     [dictDb],
   );
@@ -1726,6 +1749,33 @@ export function useJapaneseReader({
     return textAround(shown, line, place - charOffset);
   }, []);
 
+  const [pageWords, setPageWords] = useState<ReaderPageWords | null>(null);
+  /** Another one for each list, so that what was asked for an earlier one does not fill it. */
+  const pageWordsRequestRef = useRef(0);
+  const pageTextTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pageTextTimerRef.current), []);
+
+  const openPageWords = useCallback(() => {
+    const request = ++pageWordsRequestRef.current;
+    setPageWords({ status: "loading" });
+    clearTimeout(pageTextTimerRef.current);
+    pageTextTimerRef.current = setTimeout(
+      () => setPageWords((list) => list && { status: "failed" }),
+      PAGE_TEXT_TIMEOUT_MS,
+    );
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "readPage", request }));
+  }, []);
+
+  const closePageWords = useCallback(() => {
+    pageWordsRequestRef.current++;
+    clearTimeout(pageTextTimerRef.current);
+    setPageWords(null);
+  }, []);
+
+  const tapPageWord = useCallback(({ place, offset }: ReaderPageWord) => {
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "tapWord", place, offset }));
+  }, []);
+
   const handleMessage = useCallback(
     async (data: string) => {
       /** Once a popup waits for what is looked up. */
@@ -2052,6 +2102,19 @@ export function useJapaneseReader({
           // A book that was opened at its end has turned no page to it.
           pendingReadCompleteRef.current = true;
           scheduleReadingProgressFlush(true);
+        } else if (msg.type === "pageText") {
+          const isWanted = () => msg.request === pageWordsRequestRef.current;
+          if (!isWanted()) return;
+          clearTimeout(pageTextTimerRef.current);
+          try {
+            if (msg.failure) throw new Error(msg.failure);
+            if (!dictDb) throw new Error("there is no dictionary");
+            const words = await wordsOnPage(msg, dictDb, extendedDb);
+            if (isWanted()) setPageWords({ status: "ready", words });
+          } catch (err) {
+            console.warn("[reader] could not list the words of a page", err);
+            if (isWanted()) setPageWords({ status: "failed" });
+          }
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -2096,6 +2159,8 @@ export function useJapaneseReader({
   const handleDocumentTerminated = useCallback(() => {
     documentReadyRef.current = false;
     sliceRef.current = null;
+    // It will not answer any more.
+    setPageWords((list) => (list?.status === "loading" ? { status: "failed" } : list));
   }, []);
 
   const handleCopy = useCallback(() => {
@@ -2278,5 +2343,9 @@ export function useJapaneseReader({
     clearAllFuriganaPins,
     furiganaPinTarget,
     closeFuriganaPinSheet,
+    pageWords,
+    openPageWords,
+    closePageWords,
+    tapPageWord,
   };
 }

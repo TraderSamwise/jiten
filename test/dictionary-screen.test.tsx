@@ -81,7 +81,9 @@ vi.mock("@/components/ui/text", () => ({
 vi.mock("@/components/ui/button", () => ({
   Button: ({ label, onPress }: any) => <button onClick={onPress}>{label}</button>,
 }));
-vi.mock("@/components/EntryCard", () => ({ EntryCard: ({ entry }: any) => entry.id }));
+vi.mock("@/components/EntryCard", () => ({
+  EntryCard: ({ entry, showsMarks }: any) => entry.id + (showsMarks ? " with its marks" : ""),
+}));
 vi.mock("@/components/GlossGroupCard", () => ({ GlossGroupCard: () => null }));
 vi.mock("@/components/KanjiCard", () => ({ KanjiCard: ({ kanji }: any) => kanji.literal }));
 vi.mock("@/components/NameCard", () => ({ NameCard: ({ name }: any) => name.id }));
@@ -185,7 +187,7 @@ afterEach(() => {
 });
 
 describe.each([
-  ["normal", "word neko", "Type to search the dictionary"],
+  ["normal", "word neko with its marks", "Type to search the dictionary"],
   ["kanji", "犬", "Search by English meaning or Japanese reading"],
   ["names", "name neko", "Search Japanese names"],
   ["counter", "counter neko", "Search counters by word, reading, or meaning"],

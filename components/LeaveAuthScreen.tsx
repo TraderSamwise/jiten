@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { useNavigationContainerRef, useRouter, useSegments } from "expo-router";
 import { useAuth } from "@/lib/auth";
 
-const isAuthScreen = (page: string) => page === "sign-in" || page === "sign-up";
+const AUTH_SCREENS = ["sign-in", "sign-up", "sso-callback"];
+const isAuthScreen = (page: string) => AUTH_SCREENS.includes(page);
 
 export function useOnAuthScreen(): boolean {
   const [page] = useSegments() as string[];

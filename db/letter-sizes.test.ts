@@ -513,6 +513,24 @@ describe("a letter size", () => {
     await expectAll({ place: 5, size: 26 }, phone, tablet);
   });
 
+  it("survives such a copy also if only the cloud's own note told that the size had arrived", async () => {
+    // What is sent by its date looks back five minutes.
+    pass(10 * 60_000);
+    await addNote(phone);
+    await syncAll(phone, tablet, phone, tablet);
+    const older = server.serialize();
+    await choose(tablet, 26);
+    expect(await syncOn(tablet, unheard())).toMatchObject({ ok: false });
+    await tablet.runAsync("UPDATE user_kanji_notes SET mnemonic = 'a cat', updated_at = ?", [
+      new Date().toISOString(),
+    ]);
+    // It asks the cloud what has arrived, and gets no further.
+    expect(await syncOn(tablet, cutOff())).toMatchObject({ ok: false });
+    server = createSyncServer(Date.now, older);
+    await syncAll(tablet, phone, tablet, phone);
+    await expectAll({ place: 0, size: 26 }, phone, tablet);
+  });
+
   it.each([true, false])(
     "from an older build, not sent yet, is kept; news: %s",
     async (hasNews) => {
@@ -772,7 +790,32 @@ describe("a letter size", () => {
       await expectAll({ place: 0, size: 31 }, phone, tablet);
     });
 
-    it("as another window has gone to another one and back meanwhile", async () => {
+    /** Another size and back, sent with a page that is turned during the upload. */
+    const goesAndReads = async (size: number) => {
+      await choose(tablet, 54);
+      await choose(tablet, size);
+      const turso = connect(server);
+      const during = Object.assign(Object.create(turso), {
+        migrate: async (statements: Parameters<Client["migrate"]>[0]) => {
+          await readTo(tablet, 7);
+          return turso.migrate(statements);
+        },
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+    };
+
+    it.each([
+      [
+        "as another window has gone to another one and back meanwhile",
+        0,
+        async () => {
+          await choose(tablet, 54);
+          await choose(tablet, 53);
+          await syncAll(tablet);
+        },
+      ],
+      ["nor if that made it unsure", 7, () => goesAndReads(53)],
+    ])("%s", async (_, place, change) => {
       await choose(phone, 30);
       await syncAll(phone);
       server = createSyncServer();
@@ -783,14 +826,65 @@ describe("a letter size", () => {
       await syncAll(phone);
       const during = asked(async (ask) => {
         const answer = await ask();
-        await choose(tablet, 54);
-        await choose(tablet, 53);
-        await syncAll(tablet);
+        await change();
         return answer;
       });
       expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
       await syncAll(tablet, phone, tablet);
-      await expectAll({ place: 0, size: 53 }, phone, tablet);
+      await expectAll({ place, size: 53 }, phone, tablet);
+    });
+
+    it.each([
+      [
+        "this device has gone to another one and back",
+        0,
+        async () => {
+          await choose(tablet, 54);
+          await choose(tablet, 24);
+          await syncAll(tablet);
+        },
+      ],
+      [
+        "the other device has gone back to it",
+        0,
+        async () => {
+          await choose(phone, 24);
+          await syncAll(phone, tablet);
+        },
+      ],
+      ["this device has, and is unsure anew", 7, () => goesAndReads(24)],
+    ])("nor if it was unsure, and %s meanwhile", async (_, place, change) => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        await change();
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      await syncAll(tablet, phone, tablet);
+      await expectAll({ place, size: 24 }, phone, tablet);
+    });
+
+    it("and leaves a note that another window has written meanwhile", async () => {
+      await choose(tablet, 24);
+      await arrivesLate();
+      await syncAll(phone);
+      await choose(phone, 30);
+      await syncAll(phone);
+      const later = new Date(Date.now() + 1000).toISOString();
+      const during = asked(async (ask) => {
+        const answer = await ask();
+        const sql = "UPDATE sync_meta SET value = ? WHERE key = 'letter_size_unsure:b'";
+        expect(await tablet.runAsync(sql, [later])).toMatchObject({ changes: 1 });
+        return answer;
+      });
+      expect(await syncOn(tablet, during)).toMatchObject({ ok: true });
+      const sql = "SELECT value FROM sync_meta WHERE key = 'letter_size_unsure:b'";
+      expect(await tablet.getFirstAsync(sql)).toEqual({ value: later });
     });
 
     it("nor if a page was read there, and this one was unsure", async () => {

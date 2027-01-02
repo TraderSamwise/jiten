@@ -2319,6 +2319,20 @@ describe("the text of a deleted book", () => {
     expect(onServer("SELECT updated_at FROM books")).toEqual(updated);
   });
 
+  it("goes as late with Delete Data, as other devices have the book too", async () => {
+    const [a] = devices;
+    await addBook(a);
+    await settle();
+    await deleteSelectedData(a.db, a.turso!, new Set(["books"]));
+    await settle();
+    pass(29 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: "text", deleted: 1 }));
+    pass(2 * DAY);
+    await settle();
+    expect(await held()).toEqual(Array(3).fill({ text: null, deleted: 1 }));
+  });
+
   it("comes back with the book, if a device that had not heard of it read on", async () => {
     const [a, b] = devices;
     await addBook(a);

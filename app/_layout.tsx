@@ -15,6 +15,8 @@ import { OpeningJiten } from "@/components/FullScreenGate";
 import { BrowserHistory } from "@/components/BrowserHistory";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { LeaveAuthScreen, useOnAuthScreen } from "@/components/LeaveAuthScreen";
+// Notes from the start where the user is.
+import "@/lib/left-page";
 import { UserDatabaseProvider } from "@/db/user-provider";
 import { SyncProvider } from "@/db/sync-provider";
 import { AccountQuestion } from "@/components/AccountQuestion";
@@ -176,6 +178,7 @@ export default function RootLayout() {
                     name="sign-up"
                     options={{ headerShown: false, presentation: "modal" }}
                   />
+                  <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
                   <Stack.Screen
                     name="import-article"
                     options={{ headerShown: false, animation: "none" }}

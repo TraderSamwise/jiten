@@ -1,6 +1,7 @@
 import { toHiragana, toKatakana } from "wanakana";
 import type { CardFace, DictEntry, KanjiCharacter, PitchAccent } from "@/db/types";
 import { withoutDots } from "@/lib/japanese-surface";
+import { isCrudeSense, markOfSense } from "@/lib/sense-tags";
 import { getTargetReading } from "@/lib/typing-utils";
 import { spellingOf, type SpelledEntry } from "@/lib/word-spelling";
 
@@ -149,6 +150,12 @@ export function accentOf(entry: DictEntry): PitchAccent | null {
   return accent ? { ...accent, reading: withoutDots(reading) } : null;
 }
 
+/** The senses a card asks for: 犬 is not learned as "loser; asshole". The page of the word has them all. */
+const sensesToLearn = ({ senses }: DictEntry) => {
+  const firstPlain = senses.findIndex(({ misc }) => !markOfSense(misc));
+  return senses.filter(({ misc }, i) => firstPlain === -1 || i < firstPlain || !isCrudeSense(misc));
+};
+
 export function getFaceText(entry: DictEntry, face: CardFace): string {
   switch (face) {
     case "kanji":
@@ -157,11 +164,13 @@ export function getFaceText(entry: DictEntry, face: CardFace): string {
       return getTargetReading(entry);
     case "english": {
       const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
-      const parts = entry.senses.map((sense, i) => {
+      const senses = sensesToLearn(entry);
+      const parts = senses.map((sense, i) => {
         const glosses = sense.glosses.filter((g) => g.lang === "eng").map((g) => g.text);
         if (glosses.length === 0) return null;
-        const text = glosses.join(", ");
-        return entry.senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
+        // The mark first, as the end of a long meaning is cut off.
+        const text = `${markOfSense(sense.misc)} ${glosses.join(", ")}`.trim();
+        return senses.length > 1 ? `${CIRCLED[i] ?? `(${i + 1})`} ${text}` : text;
       });
       return parts.filter(Boolean).join(" ");
     }
@@ -199,8 +208,6 @@ export const BACK_FONT_SIZES: Record<CardFace, number> = {
 export const backLineHeight = (face: CardFace) => Math.round(BACK_FONT_SIZES[face] * 1.3);
 
 const BORDERS = 2;
-/** Above and below, in the card. */
-const PADDINGS = 32;
 /** Between two faces on the same side of the line. */
 const FACE_GAP = 4;
 /** The line between question and answer, `h-px` with `mt-6` and `mb-4`. */
@@ -211,31 +218,41 @@ interface MeaningRoom {
   answer: CardFace[];
   /** Of the card. */
   height: number;
-  /** Than a card is where it has room. */
-  isLower: boolean;
   fontScale: number;
   /** Of NativeWind, which is less on phones. */
   rem: number;
-  isTablet: boolean;
 }
 
-/** The most lines that a meaning can have on the back, by the side it is on, or the rest is cut off. */
-export function linesOfMeaning(card: MeaningRoom) {
-  const { question, answer, fontScale } = card;
+/**
+ * The most lines that a meaning can have on the back as the question, so that the answer below is
+ * in view: all that can be seen, into the padding. As the answer it is whole, and the back scrolls.
+ */
+export function linesOfMeaning({ question, answer, height, fontScale, rem }: MeaningRoom) {
   const faces = [...question, ...answer];
+  // Nobody knows how long a story is.
+  if (faces.includes("mnemonic")) return undefined;
   const gaps = Math.max(0, question.length - 1) + Math.max(0, answer.length - 1);
-  let room = card.height - BORDERS - lineBetween(card.rem) - gaps * FACE_GAP;
+  let room = height - BORDERS - lineBetween(rem) - gaps * FACE_GAP;
   for (const face of faces)
     if (face !== "english") room -= (face === "keyword" ? 2 : 1) * backLineHeight(face) * fontScale;
-  const linesIn = (height: number) =>
-    Math.max(1, Math.floor(height / (backLineHeight("english") * fontScale)));
-  const fitting = linesIn(room - PADDINGS);
-  // Nobody knows how long a story is.
-  const hasStory = faces.includes("mnemonic");
-  const most = card.isTablet && !hasStory ? fitting : 4;
-  return {
-    inAnswer: card.isLower ? Math.min(most, fitting) : most,
-    // All that can be seen, into the padding, as it had no limit before there was this one.
-    inQuestion: hasStory ? undefined : linesIn(room),
-  };
+  return Math.max(1, Math.floor(room / (backLineHeight("english") * fontScale)));
+}
+
+/** Below this a word takes another line instead of getting smaller, up to three. */
+const LEAST_WORD_SIZE = 36;
+/** All readings of a kanji can be 86 characters. They take as many lines as this size needs. */
+const LEAST_LONG_SIZE = 20;
+const MOST_LINES = 9;
+
+/**
+ * The size and the lines of a Japanese word that is no wider than `width`, as its characters are as wide
+ * as they are high. A browser does not shrink a text to fit, as the phones do.
+ */
+export function fitWord(text: string, size: number, width: number) {
+  const count = [...text].length;
+  for (let lines = 1; ; lines++) {
+    const fitting = Math.min(size, Math.floor(width / Math.ceil(count / lines)));
+    const least = Math.min(size, lines < 3 ? LEAST_WORD_SIZE : LEAST_LONG_SIZE);
+    if (fitting >= least || lines === MOST_LINES) return { size: fitting, lines };
+  }
 }

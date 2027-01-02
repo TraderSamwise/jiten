@@ -47,6 +47,12 @@
         address, the city and country that belong to it, the kind of device and the browser. It also
         keeps when you made your account, and which trial features are switched on for it.
       </p>
+      <p>
+        Where Jiten offers to sign you in with Apple or Google, you need no password. Clerk then
+        keeps the email address and the account number that they give it, and from Google also your
+        name and picture. Jiten does not use the name or the picture. If you hide your email address
+        at Apple, Clerk gets the one that Apple makes up for you.
+      </p>
       <p>A cloud database keeps a copy of:</p>
       <ul>
         <li>
@@ -84,7 +90,6 @@
       <p>
         In its first three days an account has a lower limit for AI. So when you use AI, our server
         asks Clerk when the account was made. The cloud copy of an account can hold up to 200 MB.
-        Our server keeps a note of this limit, which is deleted with your account.
       </p>
 
       <h2>AI features</h2>
@@ -115,15 +120,15 @@
       <dl>
         <dt>Clerk</dt>
         <dd>
-          Accounts and sign-in: your email address and password, and the record of where you are
-          signed in that is described above. Jiten contacts Clerk when it starts, also if you have
-          no account.
+          Accounts and sign-in: your email address, your password or what Apple or Google give it,
+          and the record of where you are signed in that is described above. Jiten contacts Clerk
+          when it starts, also if you have no account.
         </dd>
         <dt>Turso</dt>
         <dd>
-          The cloud database: the copy of your study data, the counts of requests and the note of
-          the size limit. When the app asks for access to your cloud copy, our server also asks
-          Turso how much of it was read this month.
+          The cloud database: the copy of your study data, and the counts of requests. When the app
+          asks for access to your cloud copy, our server also asks Turso how large it is, and how
+          much of it was read this month.
         </dd>
         <dt>Vercel</dt>
         <dd>
@@ -156,11 +161,13 @@
         <dd>
           Reports of errors, if they are switched on in the version you use: the kind of error, when
           and where in the code of the app it happened, the version of the app, and the kind and
-          version of your system or browser. On the website a report can also say that the browser
-          stopped something the page is not meant to load, or would have stopped it: what kind of
-          thing it was, and which of our services it came from or, if it was a script or a frame,
-          which site, and whether it was in the reader. What you write, read, search for or open is
-          not in them, and neither is your account. A device sends about ten a day at most.
+          version of your system or browser. If the app on an iPhone or iPad crashes, iOS tells it
+          at a later start, and it then sends the kind of crash, where in the code of the app and of
+          the system it happened, and the versions. On the website a report can also say that the
+          browser stopped something the page is not meant to load, or would have stopped it: what
+          kind of thing it was, and which of our services it came from or, if it was a script or a
+          frame, which site, and whether it was in the reader. What you write, read, search for or
+          open is not in them, and neither is your account. A device sends about ten a day at most.
         </dd>
         <dt>Book and article sites</dt>
         <dd>
@@ -176,7 +183,8 @@
         <dt>Apple or Google</dt>
         <dd>
           Speech recognition, if you answer flashcards by voice. It is part of your device's system,
-          which can send the recording to its maker. Jiten receives the text, not the recording.
+          which can send the recording to its maker. Jiten receives the text, not the recording. If
+          you sign in with Apple or Google, that company learns that you use Jiten.
         </dd>
         <dt>Other apps and sites</dt>
         <dd>
@@ -233,8 +241,7 @@
           30 days or more after the deletion, of a device that still has it: there and in the cloud.
           If none of your devices has it any more, the cloud keeps it until you delete your account.
           A device that has not heard of the deletion can still bring the book back. On a device
-          that never had an account the text goes at once if you delete the book itself, but not
-          with Delete Data.
+          that never had an account the text goes at once.
         </li>
         <li>
           A book that you only take out of your library is not deleted. It stays among the recent
@@ -252,7 +259,11 @@
         Once the account is gone, our server also deletes the cloud database itself. The counts of
         requests go within days. Our services delete their logs, error reports and backups after
         some time. If you cannot sign in any more, write to us from the email address of the
-        account.
+        account. See also <a href="/delete-account">how to delete your account</a>, step by step.
+      </p>
+      <p>
+        If you signed in with Apple or Google, Jiten can stay on the list of apps in your account
+        there. You can remove it in the settings of that account.
       </p>
 
       <h2>Changes</h2>

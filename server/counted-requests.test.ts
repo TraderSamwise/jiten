@@ -58,7 +58,12 @@ const answers = async (url: string) =>
           examples: [{ japanese: "猫だ", reading: "", english: "", note: "" }],
         }),
       })
-    : Response.json({ jwt: "jwt" });
+    : url.endsWith("/usage")
+      ? Response.json({
+          organization: { usage: { storage_bytes: 1 } },
+          database: { usage: { rows_read: 1 } },
+        })
+      : Response.json({ jwt: "jwt" });
 const upstream = vi.fn(answers);
 
 /** Ten seconds into a window of any length. */
@@ -123,8 +128,8 @@ describe.each([
     });
     // Nobody else has to wait, and nothing was asked for those who were refused.
     expect((await ASK[name]("2.2.2.2")).status).toBe(200);
-    // The size limit of a database and the rows read come with a token, and are no requests of their own.
-    const asked = upstream.mock.calls.filter(([url]) => !/\/(configuration|usage)$/.test(url));
+    // How much a database was used is asked beside a token, and is no request of its own.
+    const asked = upstream.mock.calls.filter(([url]) => !/\/usage$/.test(url));
     expect(asked).toHaveLength(limit + 1);
     wait(seconds);
     expect((await ASK[name]("1.1.1.1")).status).toBe(200);
@@ -363,16 +368,25 @@ describe("an account in its first three days", () => {
     expect(clerk.lookUps).toBe(1);
   });
 
-  it("has the usual limit while Clerk does not answer, which is asked again a minute later", async () => {
+  it("has the small limit while Clerk does not say how old it is, which is asked again a minute later", async () => {
     clerk.lookUps = 0;
     clerk.madeAt.new7 = Number.NaN;
-    expect(await left("new7")).toBe(99);
-    clerk.madeAt.new7 = Date.now();
-    expect(await left("new7")).toBe(98);
+    expect(await left("new7")).toBe(29);
+    clerk.madeAt.new7 = Date.UTC(2025, 0, 1);
+    expect(await left("new7")).toBe(28);
     expect(clerk.lookUps).toBe(1);
     wait(60);
-    expect(await left("new7")).toBe(27);
+    expect(await left("new7")).toBe(97);
     expect(clerk.lookUps).toBe(2);
+  });
+
+  it("is not called new if nobody knows, as it may be an old one", async () => {
+    clerk.madeAt.new8 = Number.NaN;
+    expect(await spend("new8")).toBe(30);
+    wait(60);
+    const body = await (await ASK.ai("new8")).json();
+    expect(body).toMatchObject({ code: "quota_exceeded", quota: { isNewAccount: false } });
+    expect(getApiErrorMessage(body, "")).toMatch(/^You have used up your AI for today\./);
   });
 });
 
@@ -451,18 +465,41 @@ describe.each(["refuses", "hangs", "is not set up"] as const)("if the database %
     expect((await settle(ASK.proxy("1.1.1.1"), 1_000))?.status).toBe(200);
   });
 
-  it("asks the AI nothing", async () => {
+  it("asks the AI nothing, and says neither to try again nor that the user has used it up", async () => {
     const answer = await settle(ASK.ai("ann"), 5_000);
     expect(answer?.status).toBe(503);
-    // Only the first two are over in a moment.
-    expect(await answer!.json()).toEqual(
-      trouble === "is not set up"
-        ? { error: AI_UNAVAILABLE, code: "ai_unavailable" }
-        : { error: expect.stringMatching(/Try again in a moment/) },
+    const body = await answer!.json();
+    expect(body).toEqual({ error: AI_UNAVAILABLE, code: "ai_unavailable" });
+    expect(getApiErrorMessage(body, "")).toBe(
+      "The AI is not available at the moment. Everything else works as usual.",
     );
     expect(upstream).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  ["token", 60],
+  ["proxy", 300],
+] as const)("counts a %s by itself if the database refuses", async (name, limit) => {
+  h.trouble = "refuses";
+  expect(await many(limit + 5, () => ASK[name]("1.1.1.1"))).toBe(limit);
+  expect((await ASK[name]("2.2.2.2")).status).toBe(200);
+  wait(600);
+  expect((await ASK[name]("1.1.1.1")).status).toBe(200);
+});
+
+it.each(["ai_user_usage", "ai_global_usage"])(
+  "says that the AI is not available if %s alone cannot be counted",
+  async (table) => {
+    await ASK.ai("ann");
+    h.db.exec(`DROP TABLE ${table}`);
+    const answer = await ASK.ai("ann");
+    expect([answer.status, await answer.json()]).toEqual([
+      503,
+      { error: AI_UNAVAILABLE, code: "ai_unavailable" },
+    ]);
+  },
+);
 
 it("lets a developer use the AI without the database", async () => {
   vi.stubEnv("TURSO_QUOTA_DB_URL", "");

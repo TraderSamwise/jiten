@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import Database from "better-sqlite3";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { runClientDictMigrations, CLIENT_DICT_MIGRATIONS } from "./dict-client-migrations";
@@ -52,8 +52,8 @@ describe("runClientDictMigrations", () => {
       "CREATE TABLE kanji_characters (literal TEXT PRIMARY KEY, heisig_index INTEGER, heisig_keyword TEXT, heisig_lesson INTEGER, stroke_count INTEGER, jlpt_level INTEGER)",
     );
     rawDb.exec("CREATE TABLE entries (id INTEGER PRIMARY KEY, jlpt_level INTEGER)");
-    const lowest = Math.min(...CLIENT_DICT_MIGRATIONS.map((m) => m.version));
-    const result = await runClientDictMigrations(db, lowest - 1, DICT_VERSION);
+    rawDb.exec(`UPDATE dict_meta SET value = '${DICT_BASE_VERSION}'`);
+    const result = await runClientDictMigrations(db, DICT_BASE_VERSION, DICT_VERSION);
     expect(result).toBe(DICT_VERSION);
     const cols = (rawDb.pragma("table_info(kanji_characters)") as { name: string }[]).map(
       (c) => c.name,
@@ -161,14 +161,9 @@ describe("determineUpdateAction", () => {
     expect(action.type).toBe("full-download");
   });
 
-  it("returns 'full-download' when local version < DICT_BASE_VERSION", () => {
-    const action = determineUpdateAction(DICT_BASE_VERSION - 1);
-    expect(action.type).toBe("full-download");
-  });
-
-  it("returns 'full-download' when local version is far below base", () => {
-    const action = determineUpdateAction(1);
-    expect(action.type).toBe("full-download");
+  it("does not ask for a download when local version < DICT_BASE_VERSION", () => {
+    for (const version of [DICT_BASE_VERSION - 1, 1])
+      expect(determineUpdateAction(version).type).toBe("client-migration");
   });
 
   // When DICT_VERSION === DICT_BASE_VERSION (currently both 14), there's
@@ -274,6 +269,27 @@ describe("re-applying the migrations the way web now does", () => {
       expect(cols.map((c) => c.name)).toContain("glyph_origin");
       raw.close();
     }
+  });
+
+  it("does not take an older file past the base, as that has what no migration brings", async () => {
+    vi.resetModules();
+    vi.doMock("./dict-version", () => ({ DICT_BASE_VERSION: 35, DICT_VERSION: 36 }));
+    const later = await import("./dict-client-migrations");
+    vi.doUnmock("./dict-version");
+    const sql = ["ALTER TABLE entries ADD COLUMN later TEXT"];
+    later.CLIENT_DICT_MIGRATIONS.push({ version: 36, description: "", sql, inMemorySafe: true });
+    const columns = (raw: Database.Database) =>
+      raw.prepare("SELECT name FROM pragma_table_info('entries')").pluck().all();
+
+    const older = baseImage();
+    expect(await later.runClientDictMigrations(older.db, 23, 36)).toBe(27);
+    expect(columns(older.raw)).not.toContain("later");
+    const base = baseImage();
+    base.raw.exec("UPDATE dict_meta SET value = '35'");
+    expect(await later.runClientDictMigrations(base.db, 35, 36)).toBe(36);
+    expect(columns(base.raw)).toContain("later");
+    older.raw.close();
+    base.raw.close();
   });
 
   it("goes by the version in the file, not by the one the app has stored", async () => {

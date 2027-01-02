@@ -14,6 +14,7 @@ import {
   say,
   spellWords,
   useStudyClock,
+  voice,
   wait,
 } from "./study-screen";
 
@@ -32,6 +33,17 @@ async function openAloud() {
     (await bench.db.getFirstAsync<{ reps: number }>("SELECT reps FROM srs_cards"))!.reps;
   return { reps };
 }
+
+it("voice mode keeps the audio session also while the answer is shown", async () => {
+  await openAloud();
+  expect(voice()).toEqual({ isListening: true, hasSession: true });
+  await flip();
+  expect(voice()).toEqual({ isListening: false, hasSession: true });
+  await leaveStudy();
+  await openBench({ mode: "srs", words: 1 });
+  await openStudy();
+  expect(voice()).toEqual({ isListening: false, hasSession: false });
+});
 
 describe("a word said aloud", () => {
   it.each(["橋", "橋。", reading(1), "ナイ"])("is passed when %s was heard", async (heard) => {

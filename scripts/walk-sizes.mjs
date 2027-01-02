@@ -58,12 +58,14 @@ const type = (placeholder, text) => async (page) => {
 };
 /** The name of a page, its address, the most its column may be wide, and what is done there. */
 const PAGES = [
-  ["search", "/dictionary", 800, type(/Search Japanese/, "eat")],
+  ["search", "/dictionary", 800, type(/^Search /, "eat")],
   ["word", "/dictionary/word/1326980", 800],
   ["kanji", "/dictionary/kanji/食", 800],
   ["lists", "/lists", 800, button("New List")],
   ["list", `/lists/${LIST}`, 800],
   ["library", "/reader", 800],
+  ["reader settings", "/reader", 700, openReaderSettings],
+  ["word in a book", "/reader", 800, openWordInBook],
   ["statistics", `/lists/stats?listId=${LIST}`, 700],
   ["marked", `/lists/marked-for-review?listId=${LIST}`, 800],
   ["settings", "/settings", 700],
@@ -79,6 +81,28 @@ const LOW_PAGES = [
   ["typing game", `/lists/typing-game?listId=${LIST}`, ["Close", "Start"]],
   ["connect game", `/lists/connect-game?listId=${LIST}`, ["Close", "Timed", "Start"]],
 ];
+
+const firstLine = (page) => page.frameLocator("iframe").getByText("こんな夢を見た").first();
+
+async function openBook(page) {
+  await page
+    .getByRole("button", { name: /^夢十夜/ })
+    .first()
+    .click();
+  await firstLine(page).waitFor();
+}
+
+async function openReaderSettings(page) {
+  await openBook(page);
+  await button("Reader settings")(page);
+}
+
+async function openWordInBook(page) {
+  await openBook(page);
+  // Its second character. The first is a space.
+  await firstLine(page).click({ position: { x: 20, y: 35 } });
+  await page.getByRole("button", { name: "Bookmark", exact: true }).waitFor();
+}
 
 async function openNewList(page) {
   await button("Bookmark")(page);
@@ -150,7 +174,7 @@ const open = (address) => page.goto(`http://localhost:${PORT}${address}`);
 
 await open("/dictionary");
 const download = page.getByText(/^Download Dictionary/);
-const search = page.getByPlaceholder(/Search Japanese/);
+const search = page.getByPlaceholder(/^Search /);
 await download.or(search).first().waitFor();
 // WebKit can still have it from another run.
 if (await download.isVisible()) await download.click();

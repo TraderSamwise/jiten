@@ -28,8 +28,25 @@ JLPT lists come from the words that the order prefers, so the ones picked by han
 written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
 `--diff` lists each query with another first word. Queries of a new kind belong in that file.
 
-The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
-locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
+`scripts/search.test.ts` says which words come first for the usual queries. It covers both paths: with
+full-text search, as on phones, and without, as on the web. CI runs it in the job `dictionary` with the
+published dictionary, and only warns if that cannot be downloaded. A dictionary that is not published yet
+has to be tested locally: with its two files in `assets/`, `yarn test:dictionary` runs the same tests, and
+without them it skips them.
+
+### Examples from before version 32
+
+Two sections name words with the dictionaries of 2026-12-29, where equal matches went by the JLPT level: "Dictionary forms come
+before beginnings" and "Small faults". Since [version 32](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy) they
+go by frequency. 69 of their examples that put one Japanese word before another were tried again. With dictionary 23 all are still so, with 33
+55 are. In 14 the other word is first now:
+
+- **Mended:** つづけ 続ける before 続く, おえ 終える before 追う, 溶かせた 溶かす before 溶く (溶かされる and 溶かされた too), しまって 仕舞う before 閉まる, ないた 泣く
+  before 鳴く, なした 成す before 為す, 愛して 愛する before 愛す, "uchiwa" 団扇 before 内輪, "koku" 石 before 刻, and "timing", which gives タイミング.
+- **Neither better nor worse:** いった and いっている 言う before 行く, 開いて ひらく before あく.
+- **Worse:** 抱いて いだく before だく.
+
+The examples in English were not tried, but for "timing".
 
 ## An outdated search stops (2027-01-01)
 
@@ -52,6 +69,77 @@ Measured with the SQLite of the website in Node and dictionary 33, in no browser
 of the times are too long. Before and after took turns, so they can be compared, but for differences as small as those of
 the first row, where nothing has changed. The number of statements before does not depend on the computer. The
 one after does: the faster it is, the more of an old search has run when the next letter comes.
+
+## Synonyms are asked for the common words first (2027-01-01)
+
+Without full-text search one statement took most of the time of an English word: the one for its synonyms. For "dog" it
+looked in all 249,000 meanings for 15 texts, and then took the 200 most common of the words it found. Now it asks
+only for the common words, a tenth of all, and that decides what follows:
+
+- **200 common words or more:** that is the answer.
+- **50 to 199:** a second statement goes through the others in the order of their ids and stops when there are 200. Words
+  that are not common and have no level all have the frequency 0, so that is their order. The 15 that have a level count
+  as common here.
+- **Fewer than 50** (a quarter of the limit): the one statement as before, for all words. Often few others match
+  then, so the second statement would seldom stop early, and it is the slower way to look at everything.
+
+What a search finds is the same: 481 English queries with dictionary 33 and 321 with dictionary 23 gave the same results,
+entry for entry, before and after the first version, and 319 and 318 of such queries with the way back to the one statement.
+
+- **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
+  home" took four times as long that way, and "half past" five times. For phrases see the next section.
+- **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster for most words, those
+  with fewer than 50 common matches: 112 against 169 ms in the middle of 21 such words, in Node.
+- **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
+  website's SQLite, the fastest of 6 to 14 runs of the synonym statements took 100 to 200 ms more for most of these:
+  "gentleman" 409 to 549 ms, "toothbrush" 465 to 569, "naturalism" 510 to 701, "hypnosis" 295 to 507.
+- **Words with many get faster:** "get" 1,770 to 183 ms, "walk" 2,166 to 282, "dog" 2,407 to 801, "canteen" 479 to 158,
+  "umbrella" 531 to 339. The computer was busy for all of these, and medians differed by up to four times between runs.
+- **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
+  that have 13 texts or more. 200 words in all are there for 129 of them.
+- **In a JLPT or own list the limit is 2,000,** so a quarter of it is 500. The app's lists are searched without synonyms, so
+  only a phrase of five or more content words could come here.
+
+### Tried and rejected
+
+- **`instr()` for `LIKE`:** the same rows in about three quarters of the time, which is too little.
+- **All words in the order of their frequency, in one statement:** it has to sort all of them first, and that alone took
+  longer than the common words now take.
+- **Always the second statement, from more texts on:** no number of texts is safe. "humanism" with 7 and "magnetism" with 8
+  took three to five times as long in Chromium. How many common words match decides it, not how many texts there are.
+- **The senses in the order they are stored, so that no sorting is needed:** about one and a half times as long, and one
+  sense in each dictionary is out of order.
+
+## In a phrase the word with the fewest texts is looked for first (2027-01-02)
+
+Without full-text search each word of a phrase was looked for in all 249,000 meanings, with its synonyms, and then the
+entries were kept that have them all. Now only the word with the fewest texts is looked for in all meanings. The entries
+it finds are then asked, one by one, whether they have the other words too. What is found is the same: 238 searches of two
+words or more gave the same results, entry for entry, with dictionary 33, and as many with dictionary 23.
+
+In Chromium with the website's SQLite, the statements that changed, with dictionary 33 (processor time, the fastest of two or
+three runs; the texts are those of the synonym statement, for all words of the phrase):
+
+| Phrase        | Texts | Before   | After    |
+| ------------- | ----- | -------- | -------- |
+| go home       | 17    | 3,594 ms | 390 ms   |
+| to get angry  | 31    | 6,787 ms | 2,074 ms |
+| get married   | 31    | 5,747 ms | 2,879 ms |
+| eat out       | 32    | 6,816 ms | 3,624 ms |
+| post office   | 32    | 5,675 ms | 3,130 ms |
+| train station | 32    | 7,185 ms | 4,079 ms |
+| hot spring    | 31    | 6,133 ms | 3,667 ms |
+| old man       | 32    | 5,699 ms | 3,831 ms |
+
+- **The gain is greatest where one word has no synonyms,** as "go" has none. Where both have about 15, one of them still has
+  to be looked for with all its texts in all meanings, and that is what remains.
+- **A word of one letter comes last,** however few texts it has. "i" is in 174,000 of 215,000 entries, and asking all of these
+  for the other word takes longer than going through all meanings once. In Node with the website's SQLite, one statement
+  of "i think" took 411 ms before, 1,906 with "i" first, and 187 with "i" last; one of "t shirt" 430, 855 and 119.
+  In Chromium all changed statements of "i think" went from 4,967 to 3,248 ms, "t shirt" 3,810 to 2,211, "vitamin c" 1,978
+  to 652.
+- **Frequent words of two letters or more may come first:** the synonym statement of "do business" went from 3,548 to 222 ms.
+  "in", "to", "be" and "a" are not looked for at all in a phrase.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
@@ -191,12 +279,14 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   "tok" とき (2nd to 14th), ちゅ ちゅう (2nd to 11th), "tsuk" つき (2nd to 7th). 221 words enter
   the first five after two kana and 46 leave; after four letters 284 and 51.
 
-### Two tests expected the old order
+### Tests that expected the old order
 
 - **"money"** gives お金 (level 5) before 金 (level 3). The new order is right: お金 is the
   everyday word, and 金 alone can be read きん, "gold".
 - **"text"** gives テキスト, whose whole meaning is "text". It gave 条文 and 本文, "text (of a
   law)" and "text (of a book)", only because their spellings are shorter.
+- **"women" and "added"** give 女性 and 加える from version 32 on, which are a little more frequent than the easier 女 and 足す
+  (484 to 477 and 354 to 308). Each means just that, so both orders are right, and the tests take the one of the dictionary they have.
 
 ### Tried and rejected
 
@@ -212,6 +302,8 @@ query for each word, up to 12,800 instead of 5,000, which may cost more on a pho
   for verbs and adjectives.
 
 ## Dictionary forms come before beginnings (2026-12-29)
+
+Some examples have turned since: see [Examples from before version 32](#examples-from-before-version-32).
 
 A conjugated form is looked up as the words it can be a form of. These used to rank below every
 word that begins with the query, a rule that had never been measured: 言った gave 言ったって and 死んだ
@@ -345,6 +437,8 @@ list is the same.
 - **Common dictionary forms above rare whole matches:** see the end of the next section.
 
 ## Small faults (2026-12-29)
+
+Some examples have turned since: see [Examples from before version 32](#examples-from-before-version-32).
 
 Six faults were left over from the first section. Four are mended, each by a general rule:
 
@@ -521,7 +615,8 @@ home" took 1.1 s before and after, as the phrase with "go" was looked for alread
   木 first, "mountains" has 山 and not 山々, and "tens" has 十 and not 何十. "appearing" has 現れる and not 様.
   These four are the whole loss at N3.
 - **"words"** with dictionary 23 has 言, 語 and 単語 before 言葉.
-- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off.
+- **"timing"** with dictionary 23 begins with 計る, before it was 来る. タイミング is still cut off, but
+  first with 33.
 - **A word that is a whole meaning only of rarer entries** comes after its base form: "times" has 時間 first and
   倍 tenth, "returns" 帰る and no longer 収益, "coming" 来る and no longer 到来.
 - **Adjectives in -ed and -ing** that are a later meaning of a word, place before and after: "entertaining" 面白い
@@ -704,14 +799,15 @@ Typing the 2,169 beginnings of words with a level that have kanji and end in kan
 show a first word, and the word meant leaves the first five for 12 of them, such as 日の and 中に. Without
 looking for a verb or adjective that goes on in kana it was 262 and 21.
 
-Names, with dictionary 33: of 7,508 sentences of Tatoeba that begin with a kanji 45 show a name, found nothing
-before, and begin with that name. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in 明日雪が降る. The person in full
+Names, with dictionary 33: of 7,638 sentences of Tatoeba that begin with a kanji 46 show a name and begin with it. 45 of
+them found nothing before, and 項羽 only 項. In another 12,750 it was 80 of 81: the reader takes 明日雪 as a name in
+明日雪が降る. It can also cut a name short, as 田中稔 in 田中稔子さんは. The person in full
 replaces a letter in 2 of 67,911 that begin with two kanji or more, 三島由紀夫 and 項羽, both rightly. No query of the
 sweep in Japanese shows a name, and of 8,505 texts in kana only ファト・フード, シリアン・コントロール and フスト・フード do.
 Of 11,507 beginnings and wrong endings of common words in kanji 6 show one that is not meant: 追込って, and five for
 跨がる such as 跨がた. Without the rule on what follows it was 402. With か, ら and ね among the endings 64 of 6,025
 beginnings and wrong endings of words with two kanji or more showed a name, and 24 without them. Not cutting a name
-in katakana takes 7 of 350 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
+in katakana takes 7 of 351 names from 4,056 sentences that begin in katakana: six were half a name, one was right,
 ヒルトン in ヒルトンホテルに.
 
 ### Time

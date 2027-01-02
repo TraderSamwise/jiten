@@ -96,6 +96,8 @@ export function parseListRow(row: any): WordList {
     frontFaces: parseFaces(rawFront, ["kanji"]),
     backFaces: parseFaces(rawBack, ["english"]),
     studyPosition: row.studyPosition ?? row.study_position ?? 0,
+    createdAt: row.createdAt ?? row.created_at,
+    updatedAt: row.updatedAt ?? row.updated_at,
     autoPlayAudio: Boolean(row.autoPlayAudio ?? row.auto_play_audio ?? 0),
     confusionDetection: (row.confusionDetection ?? row.confusion_detection ?? 1) !== 0,
     voiceMode: Boolean(row.voiceMode ?? row.voice_mode ?? 0),
@@ -176,9 +178,13 @@ export const useListsStore = create<ListsState>((set, get) => ({
   setLists: (lists) => set({ lists, listsLoaded: true }),
   addList: (list) => {
     noteListChange();
-    set((state) =>
-      state.lists.some((l) => l.id === list.id) ? state : { lists: [...state.lists, list] },
-    );
+    set(({ lists }) => {
+      if (lists.some((l) => l.id === list.id)) return {};
+      // Where `load()` has it too: the newest first.
+      const older = lists.findIndex((l) => l.createdAt <= list.createdAt);
+      const at = older < 0 ? lists.length : older;
+      return { lists: [...lists.slice(0, at), list, ...lists.slice(at)] };
+    });
   },
   removeList: (id) => {
     noteListChange();

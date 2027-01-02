@@ -59,7 +59,7 @@ export default function ListsIndexScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showSyncChoice, setShowSyncChoice] = useState(false);
   const [newName, setNewName] = useState("");
-  const { create, creating } = useCreateList();
+  const { create, creating, canCreate } = useCreateList();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   /** The list whose new name is being stored, which can take as long as a restore. */
@@ -393,7 +393,7 @@ export default function ListsIndexScreen() {
             size="sm"
             label={creating ? "Creating..." : "Create"}
             onPress={handleCreateList}
-            disabled={creating}
+            disabled={!canCreate}
           />
         </View>
       )}

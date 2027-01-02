@@ -98,6 +98,8 @@ describe.skipIf(!hasBothDbs)("a tap on a name in front of a number", () => {
     ["関羽一人が来た。", "関羽", ["関羽 かんう", "一人 (ひとり)"]],
     ["曹操三人が来た。", "曹操", ["曹操 そうそう", "三人 (さんにん)"]],
     ["柏軒七歳、", "柏軒", ["柏軒 はくけん", "七歳 (ななさい)"]],
+    // 春二 is a given name.
+    ["春二月の", "小春", ["春 (はる)", "二月 (にがつ)", "の (の)"]],
     // 徳三 is seen today, and 玄徳 is not.
     ["玄徳三顧の礼", "玄徳", ["玄徳 げんとく", "三顧の礼 (さんこのれい)"]],
   ])("has the name and the count, %s", async (line, name, expected) => {
@@ -219,6 +221,11 @@ describe.skipIf(!hasBothDbs)("the page with names", () => {
     "国[くに]一五〇[ひゃくごじゅう]の",
     "兵[へい]二三[にさん]百[ひゃく]を",
     "文[ぶん]稿[こう]二三[にさん]巻[かん]を",
+    // 春二, 秋八, 閏二 and 又三 are given names in the data.
+    "その春[はる]二月[にがつ]に",
+    "秋[あき]八月[はちがつ]の",
+    "閏[うるう]二月[にがつ]に",
+    "又[また]三月[さんがつ]には",
     // 丁目 and 大事 are words as well, and cut neither 三丁目 nor 一大事.
     "日本橋[にっぽんばし]通[つう]三丁[さんちょう]目[め]の",
     "鈴木[すずき]一大事[いちだいじ]だ",
@@ -248,6 +255,7 @@ describe.skipIf(!hasBothDbs)("the page with names", () => {
     "鈴木一[すずきはじめ]",
     "鈴木一[すずきはじめ]曰[いわ]く",
     "鈴木一[すずきはじめ]氏[し]は",
+    "憲三[けんぞう]月見[つきみ]に",
     // 博士 crosses the edge of 一博, a given name.
     "鈴木一[すずきはじめ]博士[はかせ]は",
     // 三大, 一来 and 三投 are words or counts, and 夫人, 大佐, 来た and 投手 cross their end.
