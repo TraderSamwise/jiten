@@ -643,6 +643,10 @@ const StudyCardView = React.memo(
     const [flipped, setFlipped] = useState(initialFlipped);
     /** Of what is on the back. With large text it can be higher than the card. */
     const [backHeight, setBackHeight] = useState(0);
+    const backRef = useRef<ScrollView>(null);
+    useEffect(() => {
+      if (flipped) backRef.current?.scrollTo({ y: 0, animated: false });
+    }, [flipped]);
     const prevInitialFlipped = useRef(initialFlipped);
 
     // React to parent changing flip state (voice recognition flip, or re-rate reset)
@@ -956,7 +960,9 @@ const StudyCardView = React.memo(
           style={{ alignSelf: "stretch" }}
           contentContainerClassName="grow items-center justify-center"
           contentContainerStyle={{ paddingHorizontal: 16 }}
-          scrollEnabled={backHeight > height - 2}
+          ref={backRef}
+          // Before it is turned up, a finger on Android would scroll it unseen.
+          scrollEnabled={flipped && backHeight > height - 2}
           onContentSizeChange={(_, contentHeight) => setBackHeight(contentHeight)}
         >
           {renderableBackFront[0] &&

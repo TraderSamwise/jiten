@@ -21,8 +21,10 @@ vi.mock("react-native", () => ({
       return h.os;
     },
   },
-  View: ({ children, style }: Children & { style?: { width?: string } }) => (
-    <div data-width={style?.width}>{children}</div>
+  View: ({ children, style }: Children & { style?: { width?: string; marginTop?: number } }) => (
+    <div data-width={style?.width} data-margin={style?.marginTop}>
+      {children}
+    </div>
   ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -71,7 +73,12 @@ it("speaks of one download, however many files there are, and of the course by i
 
 it("says why a sync failed until another one starts", () => {
   const show = (syncStatus: string) => {
-    h.sync = { syncStatus, syncProgress: 0, lastError: "no connection" };
+    h.sync = {
+      syncStatus,
+      syncProgress: 0,
+      lastError: "no connection",
+      isErrorShown: syncStatus === "error",
+    };
     rerender(<BackgroundDownloadBanner inRow />);
     return screen.queryByText(/Sync failed.*no connection/);
   };
@@ -123,7 +130,12 @@ it.each([0.7, 0.75, 0.85])("is full within half a second of the end, from %s", (
 
 describe("covers nothing", () => {
   const LINE = /Downloading the rest/;
-  const FAILED = { syncStatus: "error", syncProgress: 0, lastError: "no connection" };
+  const FAILED = {
+    syncStatus: "error",
+    syncProgress: 0,
+    lastError: "no connection",
+    isErrorShown: true,
+  };
   /** Where the label is: in the free strip, in a row of its own, or nowhere. */
   const placesOf = (label: RegExp) =>
     [false, true].map((inRow) => {
@@ -158,7 +170,8 @@ describe("covers nothing", () => {
     load();
     expect(placesOf(LINE)).toEqual(["", ""]);
     const { container } = render(<BackgroundDownloadBanner inRow />);
-    expect(container.querySelector("[data-width]")).not.toBeNull();
+    // One pixel high, and it takes none.
+    expect(container.querySelector("[data-margin='-1'] [data-width]")).not.toBeNull();
     cleanup();
     h.sync = FAILED;
     expect(placesOf(/Sync failed/)).toEqual(["", "up to any"]);

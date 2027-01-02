@@ -69,6 +69,8 @@ interface SyncContextType {
   /** When a sync last brought rows, or failed and may have. Can come before `lastSyncAt`. */
   lastPullAt: string | null;
   lastError: string | null;
+  /** Whether it is told now: for 15 seconds, or until the next sync starts. */
+  isErrorShown: boolean;
   /** `compareNow` when the user asked for a sync, rather than changed something. */
   triggerSync: (compareNow?: boolean) => Promise<SyncResult>;
   markDirty: () => void;
@@ -185,6 +187,7 @@ const SyncContext = createContext<SyncContextType>({
   lastSyncAt: null,
   lastPullAt: null,
   lastError: null,
+  isErrorShown: false,
   triggerSync: async () => noopResult,
   markDirty: () => {},
   noteClock: () => {},
@@ -1028,15 +1031,26 @@ export function SyncProvider({
     }
   }, [syncStatus, lastSyncAt, lastError, triggerBackgroundDownloads, isRealUser, isWaiting]);
 
+  const shownStatus = isWaiting ? "disabled" : syncStatus;
+  // Here and not in the banner, as that is in two places and comes back with the tabs.
+  const [isErrorShown, setIsErrorShown] = useState(false);
+  useEffect(() => {
+    setIsErrorShown(shownStatus === "error");
+    if (shownStatus !== "error") return;
+    const timer = setTimeout(() => setIsErrorShown(false), 15_000);
+    return () => clearTimeout(timer);
+  }, [shownStatus]);
+
   return (
     <SyncContext.Provider
       value={{
-        syncStatus: isWaiting ? "disabled" : syncStatus,
+        syncStatus: shownStatus,
         syncProgress,
         syncLabel,
         lastSyncAt,
         lastPullAt,
         lastError,
+        isErrorShown,
         triggerSync,
         markDirty,
         noteClock,

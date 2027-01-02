@@ -56,8 +56,12 @@ const lists = async (of: ReturnType<typeof createTestDb>) =>
   (await of.getAllAsync<{ name: string }>("SELECT name FROM lists")).map(({ name }) => name);
 const line = () => screen.queryByText(/are not here yet/);
 const Reason = () => {
-  const { lastError, replaceWithCloud } = useSync();
-  return <p onClick={() => replaceWithCloud().catch(() => {})}>{lastError ?? "No error"}</p>;
+  const { lastError, isErrorShown, replaceWithCloud } = useSync();
+  return (
+    <p data-shown={isErrorShown} onClick={() => replaceWithCloud().catch(() => {})}>
+      {lastError ?? "No error"}
+    </p>
+  );
 };
 const app = () => (
   <SyncProvider userId="ann" isAccountConfirmed getToken={async () => sessionTokenOf("ann")}>
@@ -240,7 +244,11 @@ it("is told once by a screen reader, and stays beside the banner that says why",
   await act(async () => void fireEvent.click(screen.getByText("Try again now")));
   await pass(2);
   expect(line()).not.toBeNull();
+  const isErrorShown = () => document.querySelector("p")!.dataset.shown;
+  expect(isErrorShown()).toBe("true");
+  // No longer than that, wherever the banner is by then.
   await pass(14);
+  expect(isErrorShown()).toBe("false");
   expect(line()).not.toBeNull();
   expect(h.announced).toHaveLength(1);
 });

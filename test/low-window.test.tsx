@@ -2,7 +2,7 @@
 
 /** What gives way in a low window. No test page here is laid out: these are the sizes asked for. */
 import React from "react";
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePage, openDatabases, openPage, type UserDb } from "./real-pages";
 
@@ -99,17 +99,26 @@ describe("the back of a flashcard", () => {
     );
 
   it.each(["simple_srs", "srs", "add_order"])(
-    "scrolls where it is higher than the card, and only there: %s",
+    "scrolls from its top where it is higher than the card, once it is turned up: %s",
     async (mode) => {
       await userDb.runAsync(`UPDATE lists SET flashcard_mode = ? WHERE id = 'l'`, [mode]);
       await useListsStore.getState().load(userDb);
       await openPage(<StudyScreen />, { listId: "l" });
-      await layOut(398);
-      expect(getComputedStyle(back()).overflowY).toBe("hidden");
       await layOut(430);
+      expect(getComputedStyle(back()).overflowY).toBe("hidden");
+      back().scrollTop = 20;
+      await act(async () => void fireEvent.click(screen.getByLabelText("Show answer")));
       expect(getComputedStyle(back()).overflowY).toBe("auto");
+      expect(back().scrollTop).toBe(0);
     },
   );
+
+  it("does not scroll where it fits", async () => {
+    await openPage(<StudyScreen />, { listId: "l" });
+    await layOut(398);
+    await act(async () => void fireEvent.click(screen.getByLabelText("Show answer")));
+    expect(getComputedStyle(back()).overflowY).toBe("hidden");
+  });
 });
 
 describe("a typed card makes room for the keyboard", () => {

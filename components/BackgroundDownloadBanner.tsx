@@ -9,7 +9,6 @@ import { useDatabase } from "@/db/provider";
 import { useSync } from "@/db/sync-provider";
 import { useIsWaitingForLastAccount } from "@/db/last-account";
 import { SYNC_UNAVAILABLE } from "@/lib/sync-unavailable";
-import { useShowsSyncError } from "@/hooks/useShowsSyncError";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,7 +41,15 @@ const GAP = { top: 56, left: 20, right: 20, paddingBottom: 16 } as const;
  */
 export function BackgroundDownloadBanner({ inRow = false }: { inRow?: boolean }) {
   const { backgroundStatus } = useDatabase();
-  const { syncStatus, syncProgress, syncLabel, lastError, isSilentSync, isLibraryLate } = useSync();
+  const {
+    syncStatus,
+    syncProgress,
+    syncLabel,
+    lastError,
+    isErrorShown: showError,
+    isSilentSync,
+    isLibraryLate,
+  } = useSync();
   const insets = useSafeAreaInsets();
   const segments = useSegments() as string[];
 
@@ -56,8 +63,6 @@ export function BackgroundDownloadBanner({ inRow = false }: { inRow?: boolean })
   const share = activeItem
     ? shareDone(backgroundStatus.filter(({ key }) => (key === "course") === isCourse))
     : 0;
-
-  const showError = useShowsSyncError();
 
   const hasActivity = isWaiting || (isSilentSync ? false : isSyncing) || showError || !!activeItem;
   const targetPercent =
