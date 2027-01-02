@@ -1,15 +1,7 @@
 import { state } from "./state";
 import { isJapanese } from "./japanese";
-import { guessWordLength, guessWordStart } from "./japanese";
-import {
-  nodeOffsetToAbsolute,
-  placeOfChar,
-  getTextFromPosition,
-  getTextBeforePosition,
-  isOnVisiblePage,
-  resolveCharacterAt,
-} from "./text";
-import { clearHighlight, applyHighlight } from "./highlight";
+import { isOnVisiblePage, resolveCharacterAt } from "./text";
+import { clearHighlight } from "./highlight";
 import {
   holdPlace,
   layOutOnNextFrame,
@@ -22,7 +14,7 @@ import {
 import { setupTouchHandlers } from "./touch";
 import { setupMouseHandlers } from "./mouse";
 import { setupMessageListener } from "./bridge";
-import { tappedRun } from "./bookmarks";
+import { tapCharacter } from "./tap";
 
 declare const window: Window & {
   __READER_CONFIG__: {
@@ -120,38 +112,7 @@ declare const window: Window & {
     tapRange.setEnd(node, Math.min(offset + 1, node.textContent!.length));
     if (!isOnVisiblePage(tapRange.getBoundingClientRect())) return;
 
-    state.lastTapNode = node;
-    state.lastTapOffset = offset;
-    state.lastTapCharOffset = state.sliceCharOffset + nodeOffsetToAbsolute(node, offset);
-
-    const before = getTextBeforePosition(node, offset, 15);
-    const after = getTextFromPosition(node, offset, 20);
-    if (!after || after.length === 0) return;
-
-    const text = before + after;
-    const tapOffset = before.length; // index of tapped char within combined window
-    // The whole run as well: the window above clips runs at both ends, so a
-    // bookmark placement cannot be looked up in it.
-    const run = tappedRun(node, offset);
-
-    // Instant heuristic highlight
-    const wordStart = guessWordStart(text, tapOffset);
-    const guessLen = guessWordLength(text.slice(wordStart));
-    applyHighlight(wordStart - tapOffset, guessLen);
-
-    window.ReactNativeWebView.postMessage(
-      JSON.stringify({
-        type: "tap",
-        text: text,
-        tapOffset: tapOffset,
-        // Where in the book the character is.
-        place: placeOfChar(state.lastTapCharOffset - state.sliceCharOffset),
-        run: run ? run.run : null,
-        runOffset: run ? run.offset : null,
-        x: e.clientX,
-        y: e.clientY,
-      }),
-    );
+    tapCharacter(caret, { x: e.clientX, y: e.clientY });
   });
 
   // Message listener (React Native bridge)

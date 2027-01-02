@@ -10,6 +10,7 @@
  */
 
 import type { SQLiteDatabase } from "expo-sqlite";
+import { DICT_BASE_VERSION } from "./dict-version";
 import { CORRECT_JLPT_LEVELS_SQL } from "./jlpt-level-corrections";
 import { CORRECT_STROKE_COUNTS_SQL } from "./stroke-count-corrections";
 
@@ -44,7 +45,8 @@ export interface ClientDictMigration {
 
 /**
  * Add new migrations here when bumping DICT_VERSION ahead of DICT_BASE_VERSION.
- * Each entry must have a unique version number greater than DICT_BASE_VERSION.
+ * Each entry must have a unique version number greater than DICT_BASE_VERSION. Those of an earlier
+ * base stay, as a phone goes on with an older dictionary until it gets a newer one.
  */
 export const CLIENT_DICT_MIGRATIONS: ClientDictMigration[] = [
   {
@@ -119,14 +121,16 @@ export async function runClientDictMigrations(
 ): Promise<number> {
   const { inMemory = false } = options;
   let currentVersion = (inMemory ? null : await readFileVersion(db)) ?? fromVersion;
+  // What an older file lacks up to the base comes with a new one alone, so it must not pass for that.
+  const limit = currentVersion < DICT_BASE_VERSION ? DICT_BASE_VERSION - 1 : toVersion;
   const pending = CLIENT_DICT_MIGRATIONS.filter(
-    (m) => m.version > currentVersion && m.version <= toVersion,
+    (m) => m.version > currentVersion && m.version <= limit,
   ).sort((a, b) => a.version - b.version);
 
   if (pending.length === 0) return currentVersion;
 
   console.log(
-    `[DictMigrate] Applying ${pending.length} client migration(s): v${currentVersion} → v${toVersion}`,
+    `[DictMigrate] Applying ${pending.length} client migration(s): v${currentVersion} → v${limit}`,
   );
 
   for (const migration of pending) {

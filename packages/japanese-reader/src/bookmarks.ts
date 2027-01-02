@@ -937,6 +937,65 @@ export const matchPage = (
     return matchAnalysedBookmarks({ ...analysis, occurrences }, bookmarks).placements;
   });
 
+/** A word of a run as the marks cut it, with the reading that the page shows over it. */
+export interface WordOfRun {
+  start: number;
+  length: number;
+  reading: string | null;
+}
+
+const KATAKANA_STRETCH = /[ァ-ヺー-ヿ]{2,}/g;
+
+/**
+ * The words of each run of a page, saved or not, in the order of the page. They are the ones that a mark
+ * would be on. Only a name that the dictionary of words lacks would be in pieces, as nobody can mark
+ * it, and is put together: what is under one reading, 佐藤, and katakana of which the cut leaves a
+ * single one, ハ, ー, マ, イオ and ニー.
+ */
+export async function wordsOfRuns(
+  dictDb: ReaderSqlDb,
+  html: string,
+): Promise<{ text: string; words: WordOfRun[] }[]> {
+  const analysis = await analyseHtmlForBookmarks(dictDb, html);
+  return extractVisibleRuns(html).map(({ chars, ruby }) => {
+    const text = chars.join("");
+    const found = analysis.occurrences.get(text) ?? [];
+    const cut: { start: number; length: number }[] = [];
+    let end = 0;
+    for (const { start, length } of [...found].sort(
+      (a, b) => a.start - b.start || b.length - a.length,
+    )) {
+      if (start < end) continue;
+      cut.push({ start, length });
+      end = start + length;
+    }
+    const inPieces = [...text.matchAll(KATAKANA_STRETCH)]
+      .map(({ 0: { length }, index: start }) => ({ start, length }))
+      .filter((stretch) => cut.some((one) => one.length === 1 && isWithin(one, stretch)));
+    const isInside = (at: number) =>
+      [...ruby, ...inPieces].some(({ start, length }) => start < at && at < start + length);
+    const whole: typeof cut = [];
+    for (const { start, length } of cut) {
+      if (whole.length > 0 && isInside(start))
+        whole.at(-1)!.length = start + length - whole.at(-1)!.start;
+      else whole.push({ start, length });
+    }
+    const byStart = new Map(ruby.map((one) => [one.start, one]));
+    // Not a small っ or a ー that is left over between two words.
+    const isWord = ({ start, length }: (typeof cut)[number]) =>
+      length > 1 || isKanjiChar(chars[start]) || analysis.wordRows.has(chars[start]);
+    const words = whole.filter(isWord).map(({ start, length }) => {
+      return { start, length, reading: shownReading(chars, byStart, start, length) };
+    });
+    return { text, words };
+  });
+}
+
+const isWithin = (
+  one: { start: number; length: number },
+  other: { start: number; length: number },
+) => one.start >= other.start && one.start + one.length <= other.start + other.length;
+
 async function analyseRuns(
   dictDb: ReaderSqlDb,
   html: string,

@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   visited: [] as string[],
   /** What the pages of the book in the web view tell the app. */
   tellFromBook: (_message: string) => {},
+  /** What the app told them, since the page was opened. */
+  toldToBook: [] as { type: string; [key: string]: unknown }[],
   /** What the gestures of the page call, by its name. */
   gesture: {} as Record<string, (event: object) => void>,
 }));
@@ -165,7 +167,10 @@ vi.mock("@tradersamwise/jiten-reader-react-native/reader-view", () => ({
     h.tellFromBook = onMessage;
     const page = React.useRef<HTMLElement>(null);
     const focus = () => page.current!.focus();
-    React.useImperativeHandle(ref, () => ({ focus, postMessage() {} }));
+    React.useImperativeHandle(ref, () => ({
+      focus,
+      postMessage: (message: string) => void h.toldToBook.push(JSON.parse(message)),
+    }));
     return <article ref={page} tabIndex={-1} />;
   },
 }));
@@ -383,6 +388,7 @@ export function closePage() {
   cleanup();
   h.isSignedOut = false;
   h.visited = [];
+  h.toldToBook = [];
   h.isFocused = true;
 }
 
@@ -394,6 +400,9 @@ export async function tellFromBook(message: { type: string; [key: string]: unkno
   h.tellFromBook(JSON.stringify(message));
   await settle();
 }
+
+/** What the app told the pages of the book, of one type. */
+export const toldToBook = (type: string) => h.toldToBook.filter((told) => told.type === type);
 
 /** A tap on the percentage at the foot of a book. */
 export const tapPercentage = () => tellFromBook({ type: "percentTap" });

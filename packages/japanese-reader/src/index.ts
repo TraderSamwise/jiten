@@ -59,6 +59,7 @@ export type {
   ReaderViewProps,
   ReaderViewRef,
 } from "./types";
+export type { ReaderPageWord } from "./page-words";
 export type {
   FuriganaEntry,
   FuriganaKanjiSet,
@@ -71,6 +72,7 @@ export type {
   JapaneseReaderSettingsActions,
   JapaneseReaderSettingsDraft,
   ReaderLoadingState,
+  ReaderPageWords,
   ReaderSelectionTooltip,
   UseJapaneseReaderOptions,
   UseJapaneseReaderResult,

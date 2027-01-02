@@ -885,24 +885,45 @@ export function DictionaryPopup({
     );
   }
 
+  const close = (
+    <Pressable onPress={onClose} className="p-1" accessibilityLabel="Close">
+      <X size={20} className="text-muted-foreground" />
+    </Pressable>
+  );
+  /**
+   * Where it is beside a word, without one: a screen reader does not find the area around the popup.
+   * It comes last, as what is above it is what it closes.
+   */
+  const closeWithoutWord = (
+    <View className="absolute top-3" style={{ right: side }}>
+      {close}
+    </View>
+  );
+
   function renderContent() {
     const explanationPanel = renderExplanationPanel();
 
     // Loading state
     if (loading && !hasResults && !explanationPanel) {
       return (
-        <View className="items-center py-8">
-          <ActivityIndicator size="large" />
-        </View>
+        <>
+          <View className="items-center py-8">
+            <ActivityIndicator size="large" />
+          </View>
+          {closeWithoutWord}
+        </>
       );
     }
 
     // Error state
     if (errorMessage && !explanationPanel) {
       return (
-        <AnnouncedText className="text-center text-muted-foreground py-8">
-          {errorMessage}
-        </AnnouncedText>
+        <>
+          <AnnouncedText className="text-center text-muted-foreground px-8 py-8">
+            {errorMessage}
+          </AnnouncedText>
+          {closeWithoutWord}
+        </>
       );
     }
 
@@ -922,6 +943,7 @@ export function DictionaryPopup({
           ) : (
             <NothingFound key={query} message={emptyLookupMessage(query)} />
           )}
+          {closeWithoutWord}
         </>
       );
     }
@@ -994,9 +1016,7 @@ export function DictionaryPopup({
                 />
               </Pressable>
             )}
-            <Pressable onPress={onClose} className="p-1" accessibilityLabel="Close">
-              <X size={20} className="text-muted-foreground" />
-            </Pressable>
+            {close}
           </View>
         </View>
 
@@ -1172,6 +1192,7 @@ export function DictionaryPopup({
         onLayout={(event) => {
           onPanelTopChange?.(Math.floor(event.nativeEvent.layout.y));
         }}
+        onAccessibilityEscape={onClose}
         style={[
           animatedStyle,
           {

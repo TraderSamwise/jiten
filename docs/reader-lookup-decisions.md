@@ -68,7 +68,7 @@ about 97 of 100 taps there, and in about 91 of 100 in 450 taps of older books an
 | a form that is not known          |            0.4 | 買わねば, mended, JTN-287                         |
 
 Of the furigana 1,105 of 19,844 words with kanji differ from the index. 24 of 200 read are real faults, about 7 in 1,000 words: 方 かた for ほう, 頭がよい あたまがいい,
-２軒 のき.
+２軒 のき. By 2027-01-01 it is about 1.5 in 1,000, see "Counts that a rarer word takes" (JTN-294).
 
 **Measure from a copy of the tree, not by reverting the one you are working
 in.** `git archive <sha> | tar -x -C <dir>`, then symlink `node_modules`, the
@@ -1182,6 +1182,55 @@ one changed, 目をつむって, which had めをつぶ. Of the 2,000 most frequ
 **Accepted, by name:** 正しく is ただしく where old prose means まさしく, 正しく妻の声, 10 of 44 places in the books. So are 山を降って ふって (2), 甘く あまく for うまく (2), ひよどり越え こえ (4) and
 others behind a noun in kana, いちご尽くし and へい伝い, 湾を出ず でず (2), and 弾ける ひける for what bursts, 花火, バブル and 笑顔 (1). Where the furigana is hidden a saved word
 that gave way, 正しく まさしく or 越え ごえ, is still marked on the common one.
+
+### Two words of one spelling
+
+2027-01-01, JTN-294. 雨が降り had お over 降, as バスを降り has, 大学に通って とお, 金の指輪 かね and 煙草を止めた と. The dictionary has both words, and only what stands around tells
+which is meant. `reading-in-place.ts` has rules for 31 kanji: the reading that was given too rarely, and the places where it is right. The page and a tap ask the same rules, and no rule looks further back
+than 12 characters, so that a tap in the middle of a word still sees them, nor over the end of a sentence.
+
+Counted on 20,035 lines with one of the kanji or counts of this and the next section, from Tatoeba, books and novels about old China, and 2,000 others. With names off 647 places of Tatoeba go from wrong to
+right by its index and 25 from right to wrong; of the 25 most are the index's own fault, 年に３５週間 とし, 法律の下 した and 一行おきに いっこう. With names on it is 645 and 25.
+
+- **A verb goes by its object or its place**: 開く by 窓を and 視界が, 降る by rain and snow, 通う by 学校に, 止める やめる by 仕事を, 退ける by 要求を, 被る by 損害を. 開けば is ひらけば, 車から降りた おりた
+  also in the rain, and what another does, 涙が流れるのを止められない, is とめる.
+- **行った is おこなった behind what is done**, 実験を行った, which is a noun of two kanji or in katakana, and not behind what is walked along, 国境を, 海岸を and 駅前を, nor 見学に行った.
+- **金 is きん before what is made of gold** and beside another metal, but not 金がとれる, **表 ひょう** where it has rows or shows something, **空 から** of what holds something, **風 ふう** behind 変な and という, **床 とこ** where
+  somebody goes to bed, and not 床にはいろいろ or 床から出た釘, **種 しゅ** behind ある and 同じ, **額 がく** behind what is paid, **値 ね** where it rises or is asked, but あたい of what is measured, 血糖の値.
+- **辛い is からい only where something to eat is near**, or in 辛いもの and 辛いのが好き, and else つらい. 見るのは辛いものがある is つらい. 辛いから気をつけて is からい and 辛くも からくも.
+- **大 is だい and 御 ご before two kanji**, 大論争 and 御意見, but for the words that are Japanese, 大廊下 and 御提灯, of which there is a list: the dictionary does not tell which they are.
+
+**Accepted, by name:** 腐るのを止める, to keep it from going bad, is やめる now, and so is 口論するのを止めた, where somebody else may have stopped them. 彼女が外国に行くのは止められない and 喧嘩を止めようとした can be either, and had とめる. あなたの値が下がりますよ,
+somebody's worth, is ね and was あたい, and 打側みて is がわ, where 側む is meant.
+
+A second reader took 200 of the changed places blind, each with both readings in an order by chance: 179 for the new one, 6 for the one before, 11 for either and 4 for neither. They then looked for sentences that the rules
+had not met, 道の端に退いた, 生まれた年に三人 and 湿った風に, and the rules were narrowed until those had the reading of before again. What is still wrong of them: 雪 and a verb far behind it, a word that is not in a
+list, as 御帳 and food in katakana, and 教えられる側から見る, where a tap answers そばから as it did.
+
+**Left, and worse than before:** 気をつけて。辛いよ, 甲州葉の辛い煙草 and 辛いやつを一つ as つら; 煙が床から出る and 水が床から出なかった as とこ, which is right of who gets up; 一歩先を行った研究 as おこな; 劉表の側に,
+where 表 is the end of a name, as がわ; 先手に加わるのをお止めなされた as や; and 十分とかかわりを持つ as じゅっぷん.
+
+**Left:** 後 behind a noun, 手術後 and 彼は後に, 金をくれ, 額 at the head of a sentence, もう若くはない, which a tap takes for もしくは as before, and a verb whose object is further in front than 12 characters.
+
+### Counts that a rarer word takes
+
+2027-01-01, JTN-294. A count in kanji can be spelled as a word is, and the word won: 二十年 はたとせ, 百歳 ひゃくねん, 三十日 みそか, 五十日 いそか, 五分待つ ごぶ and 五月一日 いちにち. `countInPlace` has
+what stands around the count, for the page and for a tap.
+
+- **二十年, 四十日 and 百歳 are always counted.** はたとせ and ひゃくねん are in no text here but in verses, and しとか is a place. 五十日 is いそか nowhere, and ごとび only before 渋滞, 混む or 支払. 三十日 is
+  さんじゅうにち but for 大三十日. A tap does not answer with the rarer word either, and a tap on 五十日 answers 五十, as on 六十日.
+- **五分 is minutes** where one waits, is late, walks or needs them, behind an hour or 歩いて, and before seconds. 十分 is so too, but 十分休んだ, もう十分待った, 十分早い and 歩いて十分だ are "enough". It is none before の and a
+  number, 三分の一, in 五分咲き, nor behind 割, 度, 寸, 尺, 厘 and 両.
+- **一日 is ついたち behind a month**, 五月一日 and 先月一日, but not 今月一日も休まない. **一月 is いちがつ** in a date, behind a year and beside another month, and ひとつき in 一月ほど, 一月前 and 来て一月になる.
+- **午後一時** is no longer 午後一 ごごいち and 時. **一時に** is いちじに behind 午後 and where something begins, and else いちどきに, which it is nearly always in the books.
+- **一行 is いちぎょう** where it is written or read, and いっこう in 最後の一行が着く, and **一間 ひとま** behind 畳 and 畳半.
+- **四 and 七 before 十分 are よん and なな**, 四十分 よんじゅっぷん, and し and しち only before another digit, 四五分.
+- **日 by itself behind a number is にち** and 日間 にちかん, where 四十日 had ひ.
+
+Together with the section above the page is read wrong in about 1.5 of 1,000 words with kanji of Tatoeba, where it was 3.3: 24,000 sentences at random, 81,930 such words, 482 that differ from the index, where it was 615,
+and about 120 real faults among them, each read. What is left most often is a word that takes the kana in front of it along, この間|違い あいだちがい, て形|を けい, と金|が きん and その気|の毒 けのどく, and then 止める, 種, 町中 and 綿.
+
+**Accepted, by name:** 一月も二月も has に over 二月, 三十日 is みそか nowhere, and 一日 alone stays いちにち, also where a diary means the first. 五分だ alone, 五分の, and 五分で without 終わる, 済む, 食べる, 作る, 着く or the like stay ごぶ.
 
 ### 方 is ほう where a side is meant
 
@@ -3456,8 +3505,8 @@ still ころ, and a tap on 頃 alone answers ころ.
 between あと and で, だ, しか or の, and 五分 and 十分 before ほど and 程度 too. Not in 一分ほど減った, 十分|間に合う, 十分|後悔 and 十分|前もって, in あと四分の三, nor as a tenth of what stands in front, 打率三割五分前後 and 三十七度五分ほど. 末 behind a year or a month was すえ and is まつ, but 四月末日
 and 三月末頃 are words, and 一月 is いちがつ before it and before 上旬, 中旬 and 下旬. 付 and 付け behind a day are づけ, and not in 10日付けたまま and 三日付け忘れた.
 
-**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** 五分で, 五分も and 五分の stay ごぶ, as either is meant there, 五分の魂 and 徒歩五分の場所, and so do 三分ほどたって,
-あと五分！, 五分間隔を守る and 今度十分ほど待って, as 度 is not asked for a number in front. 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
+**Accepted:** a part that stands alone, 勝率は五分前後, 苗を二分間引く and 湯が一分近く減った, is minutes now, and so is 十分 as "enough" in 十分間を空けて, 十分ほどよく焼けた and 手をかけたあと十分だ. 三日付けはじめた in kana has づけ. **Still so:** あと五分！ and 五分間隔を守る stay ごぶ, 三分ほどたって さんぶん and 今度十分ほど待って じゅうぶん, as 度 is not asked for a number in front. 五分で着く, 五分も待った
+and 徒歩五分の場所 are minutes since, see "Counts that a rarer word takes". 9日付けと書いた and 9日付けにて stay つけ. A tap on 十分 in 十分間 has じっぷん first, as the dictionary does, and the page じゅっぷん.
 
 **A number takes no kanji of a few words behind it for its own** (`NUMBERED_WORD` in `counts.ts`), 2部 of 2部屋, 4大 of 4大会, 二世 of 二世帯, 三種 of 三種目 and 4分 of 4分野, 21 places. The words are named, as 2部構成 and
 三年生 are right, and so is what goes on behind them: 四大|会計事務所, 一部|屋根, 九大|学長, 一言|語った, 三大|学会 and 二世|代表 stay cut there. That list can't be complete, and what it misses is cut behind the
@@ -4233,15 +4282,16 @@ takes the longest name, and the numeral belongs to what stands behind.
 
 **A name that ends in one numeral gives way where that numeral begins something with what follows** (`endsInOthersNumeral`, asked by the page and by a tap):
 
-- **a number that goes on**, 国|二十二, 兵|二万, 兵|二三百 and 朝倉|一五〇. 三二十 is none, and nobody is 三四十歳: 憲三|二十五歳 and 憲三|四十歳 keep the name. Or
+- **a number that goes on**, 国|二十二, 兵|二万, 兵|二三百 and 朝倉|一五〇. 三二十 is none, and nobody is 三四十歳: 憲三|二十五歳 and 憲三|四十歳 keep the name;
+- **a month**, 春|二月, 秋|八月, 閏|二月 and 又|三月, where the page with names and counters on had 春二 and 月 つき. 憲三|月見 and 憲三|月光 keep the name. Or
 - **a word, a count or a name of the data** of two or three characters, 井上|一郎, 鈴木|一行, 明|三日 and 鈴木|一大事. Two numerals are a word only as neighbours, 文稿|二三巻: the data has 三一 さんぴん, which cut 憲三|一行.
 
 It keeps its numeral
 
-- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. Before a number only the words of a short list are asked (`WORD_LIKE_NUMBER`), as 百人 and 十人 would hold back 三百人: 十月, 十字架, 百姓, 百科, 千葉, 千島, 万国, 万一 and the like. 又は, 共に, 両人 and 両名 are never counted. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
+- before a title, 鈴木一氏, and where a common word crosses the end of the other: 鈴木一|博士, though 一博 is a given name, 順二|夫人, 憲三|大佐 and 俊三|社長. Before a number only the words of a short list are asked (`WORD_LIKE_NUMBER`), as 百人 and 十人 would hold back 三百人: 十月, 十字架, 百姓, 百科, 千葉, 千島, 万国, 万一 and the like. 又は, 共に, 両人 and 両名 are taken as never counted. A longer entry is asked as well, so that 大事 does not hold back 一大事, and a number before 丁目 is always one;
 - where it is a surname itself, 金田一|春子. Names in two kanji are so many that this is no evidence there: 兵三 and 金五 are surnames of the data as well;
 - where what remains is read otherwise alone and is no surname: 保己一, as 保己 is やすみ, and 喜久三. Of two kanji the first has to be read by its sound alone: 伝七|郎, as 伝 is つて, and 角三;
-- where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八. Nothing begins with hiragana, as it does in 三カ国: 三とい in 憲三という人 and 三して are forms of 三つ and 三する to the dictionary.
+- where nothing begins at it, 鈴木一は and 井上一も, and where it ends a number, 百八. Nothing begins with hiragana, though katakana counts, 三カ国: 三とい in 憲三という人 and 三して are forms of 三つ and 三する to the dictionary.
 
 Every line of the books and Tatoeba in which a name of the data ends in a numeral with a kanji behind it was rendered before and after, 7,514 in all. 275 change, in 327 places, and every kind of change was read. The ages in a chronicle are the most, 国|二十二 and 春|四十一 where くにじ and はるよ
 stood, then 丁|二郎, 兵|三万, 井上|一郎, 挙|一男|二女 and 朝倉|一五〇. Where the books print a reading at such a place the page has it in eight more, and in one no more. Of 1,779 made-up pairs of a name and what begins with a numeral 865 change, and of those a sample was read and was right. Of 10,157 taps in 2,517 lines
@@ -4257,7 +4307,8 @@ with such a name 36 change, and 祐八 is the one that is worse. Names off and e
 - 半七郎 (8) has 半 and 七郎 for 半七 and 郎, which sounds the same.
 
 In none of the texts, and worse if they come: a word of three characters that takes the numeral, 武一時代 with 一時代, 武一家族 and 憲三番組, which the same rule needs for 剣|一振り and 鈴木|一大事. And one character behind a name that makes a word, a count or a name with its numeral. 憲三宅 has 憲 and 三宅, 善一師 and 井上一師 かずし, and a credit, 憲三作, 憲三訳 and 鈴木一編, has 三作, 三訳 みわけ and 一編. Nothing crosses there, and the same characters are what mends 明|三日. A name seen 20 times or more, 誠一 and 健二,
-gives way to nothing. 伝七百両 has 七百, which can be meant, and two names side by side, 順二三郎, have 二三郎. Of 兵|三万一 the page makes 兵三 and 万一.
+gives way to nothing. 伝七百両 has 七百, which can be meant, and two names side by side, 順二三郎, have 二三郎. Of 兵|三万一 the page makes 兵三 and 万一, of 国|三万里の長城 国三 and 万里の長城,
+and of 国|二千切手 and 兵|二千切符 国二 and 兵二 with 千. With counters on 兵|一両人 and 兵|一両名 have 兵一, as 両人 and 両名 hold the name back.
 
 **Still wrong:** 井上一二三 has 一二 and 三, and 金田一郎 きんだいち. The nickname 鎮三山 ちんさんざん was しげみ and やま, and is ちん and さんやま. 相一男児 and 唱一歌人 (1 each) are still そういち and しょういち, as 男児 and 歌人 cross the end like 夫人 in 順二夫人. What stands behind is right and not always its reading, 二里 にさと, which is no matter of this rule.
 
