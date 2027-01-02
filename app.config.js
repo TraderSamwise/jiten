@@ -112,8 +112,9 @@ module.exports = {
       versionCode: APP_VERSION.buildNumber,
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
-      // They come in with packages, and nothing here needs them: files go through Android's own
-      // picker and share sheet, sound stops with the app, and no sign-in asks for a fingerprint.
+      // They come in with Expo's template and with packages, and nothing here needs them: files go
+      // through Android's own picker and share sheet, no sound plays once the app is closed, and no
+      // sign-in asks for a fingerprint.
       blockedPermissions: [
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE",
