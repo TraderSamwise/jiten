@@ -113,11 +113,12 @@ meanings with `LIKE` and `GLOB`. Nothing runs it any more, so it is gone, and th
 
 - **Given up: a search where SQLite has no full-text search.** It now fails there. The build of the extended dictionary
   stops too, and no longer leaves the table out.
-- **Every dictionary has the tables since 2026-02-11.** The words' table was there from the first, the kanji's came that
-  day with the kanji index itself, and the names' on 2026-03-01 with the first file of names that is downloaded whole.
-  The small dictionary has had the first two since there is one (version 21). One from before that day has no kanji at
-  all: words are found in it, a search for kanji fails as it did before, and the page of the dictionary says that it
-  needs an update.
+- **Every dictionary of words and kanji has the tables since version 13 (2026-02-28).** The words' table was there from
+  the first. The kanji's came with the kanji index in version 2 (2026-02-11), but version 12, the newest for about an
+  hour, was probably without the whole index again, going by its size. The names' table came on 2026-03-01 with the first
+  file of names that is downloaded whole. The small dictionary has had the first two since there is one (version 21). One
+  without them has no kanji at all: words are found in it, a search for kanji fails as it did before, and the page of the
+  dictionary says that it needs an update.
 - **Three sections below are about that second search alone** and stay for what they measured: "Synonyms are asked for
   the common words first", "In a phrase the word with the fewest texts is looked for first", and the times of "An outdated
   search stops".
