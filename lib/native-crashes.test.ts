@@ -209,6 +209,34 @@ it("has where a recursion without end crashed, however deep it is", async () => 
   expect(frames[0].instruction_addr).toBe("0x100000063");
 });
 
+it("does not show another thread as the one that crashed", async () => {
+  const other = { threadAttributed: false, callStackRootFrames: [frame(APP, 1, "jiten")] };
+  const empty = { threadAttributed: true, callStackRootFrames: [] };
+  phone.kept = keep(crash({ stacks: threads(other, empty) }));
+  await start();
+  expect(sent()[0].exception.values[0].stacktrace.frames).toEqual([]);
+  phone.kept = keep(crash({ stacks: threads({ ...other, threadAttributed: undefined }) }));
+  await start();
+  expect(sent()[1].exception.values[0].stacktrace.frames).toHaveLength(1);
+});
+
+it("is not kept from the others by one that cannot be read", async () => {
+  vi.spyOn(String.prototype, "matchAll").mockImplementationOnce(() => {
+    throw new RangeError("Maximum regex stack depth reached");
+  });
+  phone.kept = keep(crash({ signal: 4 }), crash());
+  await start();
+  expect(sent().map(({ exception }) => exception.values[0].type)).toEqual(["SIGSEGV"]);
+  expect(phone.kept).toEqual({});
+});
+
+it("forgets one that the server will never take", async () => {
+  phone.kept = keep(crash());
+  post.mockResolvedValueOnce(new Response("", { status: 400 }));
+  await start();
+  expect(phone.kept).toEqual({});
+});
+
 it("leaves out a place that is none", async () => {
   const places = [-1, 2 ** 32, 2 ** 60, 7].map((offset) => frame(APP, offset, "jiten"));
   phone.kept = keep(crash({ stacks: crashed(...places) }));
@@ -227,9 +255,13 @@ it.each([
   expect(sent()[0].contexts.os).toEqual({ name: "iOS", ...os });
 });
 
-it("keeps a crash until it is sent", async () => {
+it.each([
+  ["there is no connection", () => Promise.reject(new Error("offline"))],
+  ["the server is busy", async () => new Response("", { status: 429 })],
+  ["the server fails", async () => new Response("", { status: 503 })],
+])("keeps a crash until it is sent, if %s", async (_, answer) => {
   phone.kept = keep(crash());
-  post.mockRejectedValueOnce(new Error("offline"));
+  post.mockImplementationOnce(answer);
   await start();
   expect(phone.kept).not.toEqual({});
   // It counts for that day all the same.

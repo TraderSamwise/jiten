@@ -274,8 +274,9 @@ async function submit(
   counting = isNew.then(() => {});
   if (!(await isNew)) return false;
   try {
-    await send(address, report);
-    return true;
+    const { status } = await send(address, report);
+    // Any other refusal is of this report, and would come again each day.
+    return status !== 429 && status < 500;
   } catch {
     return false;
   }
@@ -321,9 +322,9 @@ async function captureCrashes() {
     if (!address) return;
     for (const { crash, forget } of await readCrashes())
       // The others stay, and are tried again on another day.
-      void submit(address, reportOfCrash(crash), MAX_REPORTS_A_DAY).then((isSent) => {
-        if (isSent) forget();
-      });
+      submit(address, reportOfCrash(crash), MAX_REPORTS_A_DAY)
+        .then((isSent) => isSent && forget())
+        .catch(() => {});
   } catch {
     // As above.
   }

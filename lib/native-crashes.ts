@@ -98,11 +98,11 @@ function partsOf(json: string): Part[] {
 function stackOf(json: unknown) {
   const parts = typeof json === "string" ? partsOf(json) : [];
   const calls = parts.filter((part) => "offsetIntoBinaryTextSegment" in part);
-  const thread = calls.find((call) => call.thread?.threadAttributed === true)?.thread;
+  const thread = parts.find((part) => part.threadAttributed === true) ?? calls[0]?.thread;
   const images = new Map<string, Image>();
   const frames: NativeFrame[] = [];
   for (const call of calls) {
-    if (call.thread !== (thread ?? calls[0].thread)) continue;
+    if (call.thread !== thread) continue;
     if (frames.length === MAX_FRAMES) break;
     const offset = call.offsetIntoBinaryTextSegment;
     // Apple leaves the name of the app's own out at times.
@@ -180,8 +180,12 @@ export async function readCrashes(): Promise<{ crash: NativeCrash; forget: () =>
   const reports = Object.entries(await native.readAsync());
   return reports.flatMap(([name, report]) => {
     const forget = () => native.forget(name);
-    const crash = readCrash(report);
-    if (crash) return [{ crash, forget }];
+    try {
+      const crash = readCrash(report);
+      if (crash) return [{ crash, forget }];
+    } catch {
+      // Hermes gives up on some damaged texts.
+    }
     forget();
     return [];
   });
