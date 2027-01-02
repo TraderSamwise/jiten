@@ -144,6 +144,8 @@ describe("the names of the tabs", () => {
 
   it("are as the system has them in the app", async () => {
     const { sizes, ...options } = await open("ios", 390, 844);
+    // A phone has no media queries to listen to.
+    expect(turned.size).toBe(0);
     expect(sizes).toEqual(ALL(25));
     expect(Object.keys(options).sort()).toEqual([
       "freezeOnBlur",
