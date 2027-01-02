@@ -10,6 +10,7 @@ import {
   FormError,
   PasswordField,
 } from "@/components/auth/fields";
+import { ProviderButtons } from "@/components/auth/ProviderButtons";
 import { Button } from "@/components/ui/button";
 import { useAuthRequest } from "@/hooks/useAuthRequest";
 import { answered, NOT_ENOUGH, NOT_LOADED, SignInError } from "@/lib/clerk-errors";
@@ -68,6 +69,8 @@ function SignUpScreen() {
     <AuthPage title="Create Account">
       {!pendingVerification ? (
         <>
+          <ProviderButtons />
+
           <EmailField
             value={email}
             onChangeText={setEmail}

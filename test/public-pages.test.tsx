@@ -78,6 +78,7 @@ describe("the policy", () => {
   it("says all that the app declares to Apple", () => {
     const LINKED = {
       EmailAddress: "Clerk keeps your email address",
+      Name: "from Google also your name",
       UserID: "the id of your account",
       CoarseLocation: "the city and country",
       OtherUserContent: "the books and articles you saved to your library, with their text",

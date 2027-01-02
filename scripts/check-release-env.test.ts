@@ -84,3 +84,32 @@ it("is in nothing that the repository runs for the website, whose address it wou
 it("has the address for phones where there is no setting", () => {
   expect(DEFAULT_DICT_MANIFEST_URL).toBe(PHONES);
 });
+
+describe("the buttons of Apple and Google", () => {
+  const APPLE = "EXPO_PUBLIC_APPLE_SIGN_IN";
+  const GOOGLE = "EXPO_PUBLIC_GOOGLE_SIGN_IN";
+  const checkWith = (...lines: string[]) => {
+    write(".env.production", `${REQUIRED}${lines.join("\n")}\n`);
+    return check("testflight");
+  };
+
+  it.each([
+    { lines: [`${APPLE}=1`] },
+    { lines: [`${APPLE}=1`, `${GOOGLE}=1`] },
+    { lines: [`${APPLE}=`, `${GOOGLE}=`] },
+  ])("lets a release go out with $lines", ({ lines }) => {
+    expect(checkWith(...lines)).toEqual({ isLetThrough: true, stderr: "" });
+  });
+
+  it("stops one with a value that would show no button", () => {
+    const { isLetThrough, stderr } = checkWith(`${APPLE}=true`);
+    expect(isLetThrough).toBe(false);
+    expect(stderr).toContain(`${APPLE} must be 1`);
+  });
+
+  it("stops one with Google's button alone, which the app does not show", () => {
+    const { isLetThrough, stderr } = checkWith(`${GOOGLE}=1`);
+    expect(isLetThrough).toBe(false);
+    expect(stderr).toContain(`without ${APPLE}`);
+  });
+});
