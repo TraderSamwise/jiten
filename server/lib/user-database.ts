@@ -3,12 +3,6 @@ import { createHash } from "node:crypto";
 import { createClerkClient } from "@clerk/backend";
 
 import { ApiError } from "../../api/_shared/auth";
-import {
-  forgetSizeLimit,
-  isQuotaDbConfigured,
-  noteSizeLimit,
-  readSizeLimit,
-} from "../../api/_shared/rate-limit";
 import { NO_DATABASE_CODE } from "../../lib/no-database";
 import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "../../lib/sync-unavailable";
 import { withLimit } from "../../lib/with-limit";
@@ -18,19 +12,15 @@ import { warnLead } from "./warn-lead";
 const TOKEN_LIFETIME = "1d";
 
 /**
- * What a user's database may hold. 50,000 cards, their words, 300 books and 50 imported novels are 114 MB. Every
- * database gets a new value here the next time its user's app asks for a token.
+ * What a user's database may hold, in bytes. Five years of daily study are about 35 MB, and 50,000 cards, their
+ * words, 300 books and 50 imported novels 114 MB.
  */
-const SIZE_LIMIT = "200mb";
-/** A token waits no longer than this for the host to take the size limit, which it does once. */
-const SIZE_LIMIT_TIMEOUT_MS = 3_000;
-/** And no longer than this for the note whether it did. What is not known by then is left to the next token. */
-const NOTE_TIMEOUT_MS = 300;
-/** Nor than this for the count of all databases, after one was made. */
+const MAX_STORED = 200_000_000;
+/** A token waits no longer than this for the count of all databases, after one was made. */
 const COUNT_TIMEOUT_MS = 2_000;
 /** Nor than this for a deletion, or the request would end before anybody is told that it failed. */
 const DELETE_TIMEOUT_MS = 6_000;
-/** Nor than this for the rows that were read, which the host is asked beside the token. */
+/** Nor than this for how much the database was used, which the host is asked beside the token. */
 const USAGE_TIMEOUT_MS = 1_500;
 
 /**
@@ -72,7 +62,7 @@ const unavailable = () => new ApiError(503, SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_C
 
 /** Asks the host about the organization. An answer with a status in `expected` is no failure. */
 export async function askHost(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "DELETE",
   // Without one it would be the organization itself.
   path: "/usage" | "/databases" | `/databases/${string}`,
   expected: number[],
@@ -129,44 +119,7 @@ async function isUser(userId: string): Promise<boolean> {
   }
 }
 
-/** Databases that this process knows to have the limit. */
-const limited = new Set<string>();
-
-async function noteLimited(name: string) {
-  limited.add(name);
-  if (!isQuotaDbConfigured()) return;
-  await noteSizeLimit(name, SIZE_LIMIT).catch((err) =>
-    console.error(`[user-database] Could not note the size limit of ${name}:`, err),
-  );
-}
-
-/** Whether the host was told the size limit, or null if that cannot be read. */
-async function isLimited(name: string): Promise<boolean | null> {
-  if (limited.has(name)) return true;
-  if (!isQuotaDbConfigured()) return false;
-  try {
-    return (await readSizeLimit(name)) === SIZE_LIMIT;
-  } catch (err) {
-    console.error(`[user-database] Could not read the size limit of ${name}:`, err);
-    return null;
-  }
-}
-
-/** For a database that was made without the limit, or with another. If it fails, the next token tries again. */
-async function limitSize(name: string): Promise<void> {
-  try {
-    const body = { size_limit: SIZE_LIMIT };
-    await withLimit(
-      askHost("PATCH", `/databases/${name}/configuration`, [], body),
-      SIZE_LIMIT_TIMEOUT_MS,
-    );
-    await noteLimited(name);
-  } catch (err) {
-    console.error(`[user-database] No size limit for ${name} yet:`, err);
-  }
-}
-
-/** Deletes the user's database, if there is one, and the note of its size limit. Fails if either cannot be deleted. */
+/** Deletes the user's database, if there is one. Fails if it cannot be deleted. */
 export async function deleteDatabase(userId: string): Promise<void> {
   const name = nameOf(userId);
   try {
@@ -175,13 +128,6 @@ export async function deleteDatabase(userId: string): Promise<void> {
       throw err instanceof ApiError ? err : because("Turso took too long", unavailable());
     });
     if (status !== 404) console.log(`[user-database] Deleted ${name}`);
-    limited.delete(name);
-    if (isQuotaDbConfigured())
-      await forgetSizeLimit(name).catch((err) => {
-        console.error(`[user-database] Could not forget the size limit of ${name}:`, err);
-        const message = "Could not delete all of the account. Try again in a moment.";
-        throw because("The note of its size limit stays", new ApiError(503, message));
-      });
   } catch (err) {
     const { cause, message } = err as Error;
     await warnLead("not-deleted", `A deleted account still has data here. ${cause ?? message}`);
@@ -193,7 +139,7 @@ export async function deleteDatabase(userId: string): Promise<void> {
 async function createDatabase(userId: string): Promise<boolean> {
   if (!(await isUser(userId))) return false;
   const name = nameOf(userId);
-  const wanted = { name, group: setting("TURSO_GROUP"), size_limit: SIZE_LIMIT };
+  const wanted = { name, group: setting("TURSO_GROUP") };
   const { status } = await askHost("POST", "/databases", [409], wanted);
   // Another request has made it, and looks after it.
   if (status === 409) return true;
@@ -203,31 +149,56 @@ async function createDatabase(userId: string): Promise<boolean> {
     await deleteDatabase(userId);
     return false;
   }
-  // Only now, as nobody would come back for the note of an account that is gone.
-  await Promise.all([noteLimited(name), warnOfManyDatabases()]);
+  await warnOfManyDatabases();
   return true;
 }
 
+/** Rows read this month, and bytes stored now. What the host does not say is missing. */
+type Usage = Partial<Record<"rows_read" | "storage_bytes", number>>;
 /** The host's own programs read `usage`, its documentation says `total`. */
 interface DatabaseUsage {
-  database?: Partial<Record<"usage" | "total", { rows_read?: number }>>;
+  database?: Partial<Record<"usage" | "total", Usage>>;
 }
 
-/** How many rows of it were read this month. Null if there is no such database, or the host does not say so in time. */
-async function rowsReadOf(name: string): Promise<number | null> {
+/** How much a database was used. Empty if there is none, or the host does not say so in time. */
+async function usageOf(name: string): Promise<Usage> {
   try {
     const answer = askHost("GET", `/databases/${name}/usage`, [404]).then((response) =>
       response.ok ? (response.json() as Promise<DatabaseUsage>) : null,
     );
-    const usage = await withLimit(answer, USAGE_TIMEOUT_MS);
-    if (!usage) return null;
-    const { usage: a, total: b } = usage.database ?? {};
-    const said = [a?.rows_read, b?.rows_read].filter((rows) => typeof rows === "number");
-    if (said.length === 0) throw new Error("The answer has no such number");
-    return Math.max(...said);
+    const { usage, total } = (await withLimit(answer, USAGE_TIMEOUT_MS))?.database ?? {};
+    const larger = (key: keyof Usage) => {
+      const said = [usage?.[key], total?.[key]].filter((number) => typeof number === "number");
+      return said.length > 0 ? Math.max(...said) : undefined;
+    };
+    return { rows_read: larger("rows_read"), storage_bytes: larger("storage_bytes") };
   } catch (err) {
     console.error(`[user-database] Could not read how much ${name} was used:`, err);
-    return null;
+    return {};
+  }
+}
+
+/** Throws if the database was read, or holds, more than it may. What is not known stands in nobody's way. */
+async function checkUsage(name: string, usage: Usage): Promise<void> {
+  const { rows_read = 0, storage_bytes = 0 } = usage;
+  const unknown = [
+    usage.rows_read === undefined && "how many rows were read",
+    usage.storage_bytes === undefined && "how much is stored",
+  ].filter(Boolean);
+  if (unknown.length > 0)
+    await warnLead("usage-unknown", `The host does not say ${unknown.join(" or ")}`);
+  if (rows_read > rowsReadLimit()) {
+    console.warn(`[user-database] ${rows_read} rows of ${name} were read this month`);
+    await warnLead("rows-read", "An account has read as many rows as it may this month");
+    throw unavailable();
+  }
+  if (storage_bytes > MAX_STORED / 2) {
+    console.warn(`[user-database] ${name} holds ${storage_bytes} bytes`);
+    await warnLead("half-full", "An account holds over half of what it may");
+  }
+  if (storage_bytes > MAX_STORED) {
+    await warnLead("full", "An account holds more than it may");
+    throw unavailable();
   }
 }
 
@@ -239,26 +210,14 @@ export async function accessTo(
   const name = nameOf(userId);
   const path =
     `/databases/${name}/auth/tokens?expiration=${TOKEN_LIFETIME}&authorization=full-access` as const;
-  const noted = isLimited(name);
-  const rowsRead = rowsReadOf(name);
+  const usage = usageOf(name);
   let response = await askHost("POST", path, [404]);
   if (response.status === 404) {
     if (mustExist) throw new ApiError(404, "There is no database yet.", NO_DATABASE_CODE);
     if (!(await createDatabase(userId))) throw new ApiError(401, "This account no longer exists.");
     response = await askHost("POST", path, []);
   } else {
-    const read = await rowsRead;
-    if (read === null) {
-      await warnLead("rows-read-unknown", "The host does not say how many rows were read");
-    } else if (read > rowsReadLimit()) {
-      console.warn(`[user-database] ${read} rows of ${name} were read this month`);
-      await warnLead("rows-read", "An account has read as many rows as it may this month");
-      throw unavailable();
-    }
-    const isKnown = await withLimit(noted, NOTE_TIMEOUT_MS).catch(() => null);
-    if (isKnown) limited.add(name);
-    else if (isKnown === false) await limitSize(name);
-    else console.warn(`[user-database] Not known in time whether ${name} has the size limit`);
+    await checkUsage(name, await usage);
   }
   const { jwt } = (await response.json()) as { jwt?: string };
   if (!jwt) {
