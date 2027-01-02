@@ -10,6 +10,7 @@ import { Platform } from "react-native";
 import { isClosedUserDbConnectionError } from "@/db/db-errors";
 
 import { env } from "./env";
+import { takeCrashes, type NativeCrash } from "./native-crashes";
 import { describeViolation } from "./policy-violations";
 import { addressOf, envelopeOf, newEventId } from "./sentry-envelope";
 import { APP_VERSION } from "./version";
@@ -19,6 +20,8 @@ export const MAX_REPORTS_A_DAY = 10;
 /** Of these, for what the content policy refuses, so that there is room for errors. */
 const MAX_VIOLATIONS_A_DAY = 5;
 const REPORTS_KEY = "jiten_error_reports";
+/** iOS can tell of a crash only some time into the next start. */
+const LATE_CRASHES_MS = 20_000;
 const MAX_CAUSES = 3;
 const MAX_FRAMES = 30;
 const LONGEST_LINE = 300;
@@ -32,6 +35,7 @@ export const TAGS = {
     "content_policy",
     "database",
     "first_sync_choice",
+    "native_crash",
     "ota_update",
     "react_error_boundary",
     "store-hydration",
@@ -175,7 +179,7 @@ function withCauses(err: unknown): unknown[] {
 interface Value {
   type: string;
   value: string;
-  stacktrace?: { frames: Frame[] };
+  stacktrace?: { frames: Frame[] } | NativeCrash["value"]["stacktrace"];
 }
 
 function reportOf(values: Value[], tags: Tags) {
@@ -239,13 +243,30 @@ let handled = { day: "", errors: new Set<string>() };
 const reported = new WeakSet<object>();
 let counting = Promise.resolve();
 
+/** A crash was in an earlier start, which another build or update can have been. */
+function reportOfCrash({ release, dist, os, value, images }: NativeCrash) {
+  const report = reportOf([value], { type: "native_crash", fatal: "true" });
+  return {
+    ...report,
+    platform: "cocoa",
+    level: "fatal",
+    release,
+    dist,
+    contexts: { os },
+    debug_meta: { images },
+  };
+}
+
 /** Sends it, unless it is not new or `most` were sent today. */
-function submit(address: string, values: Value[], tags: Tags, most: number) {
+function submit(
+  address: string,
+  report: ReturnType<typeof reportOf> | ReturnType<typeof reportOfCrash>,
+  most: number,
+) {
   const day = today();
   if (handled.day !== day) handled = { day, errors: new Set() };
   if (handled.errors.size >= most) return;
-  const report = reportOf(values, tags);
-  const error = JSON.stringify([report.tags, values]);
+  const error = JSON.stringify([report.tags, report.exception.values]);
   if (handled.errors.has(error)) return;
   handled.errors.add(error);
   // One after the other, so that each counts those before it.
@@ -270,7 +291,7 @@ export function captureException(err: unknown, { tags = {} }: { tags?: Tags } = 
     objects.forEach((one) => reported.add(one));
 
     // Sentry wants the first cause first.
-    submit(address, errors.map(describe).reverse(), tags, MAX_REPORTS_A_DAY);
+    submit(address, reportOf(errors.map(describe).reverse(), tags), MAX_REPORTS_A_DAY);
   } catch {
     // An error that cannot even be read must not cause another one.
   }
@@ -287,7 +308,19 @@ function captureViolation(event: SecurityPolicyViolationEvent) {
     value: text,
     ...(source ? { stacktrace: { frames: [source] } } : {}),
   };
-  submit(address, [value], { type: "content_policy" }, MAX_VIOLATIONS_A_DAY);
+  submit(address, reportOf([value], { type: "content_policy" }), MAX_VIOLATIONS_A_DAY);
+}
+
+/** Reports the crashes of native code that iOS has told of since. */
+async function captureCrashes() {
+  try {
+    const address = addressToday();
+    if (!address) return;
+    for (const crash of await takeCrashes())
+      submit(address, reportOfCrash(crash), MAX_REPORTS_A_DAY);
+  } catch {
+    // As above.
+  }
 }
 
 interface WithHermes {
@@ -319,6 +352,8 @@ export function initSentry() {
     });
     return;
   }
+  void captureCrashes();
+  setTimeout(captureCrashes, LATE_CRASHES_MS);
   // React Native does this in development only.
   (globalThis as WithHermes).HermesInternal?.enablePromiseRejectionTracker?.({
     allRejections: true,

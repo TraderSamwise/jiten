@@ -13,6 +13,7 @@
       }
     },
     "testflight": {
+      "buildArtifactPaths": ["ios/build/*.dSYM.zip"],
       "node": "24.16.0",
       "ios": {
         "buildConfiguration": "Release",
@@ -23,6 +24,7 @@
       "channel": "testflight"
     },
     "production": {
+      "buildArtifactPaths": ["ios/build/*.dSYM.zip"],
       "node": "24.16.0",
       "ios": {
         "buildConfiguration": "Release",
