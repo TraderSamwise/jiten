@@ -1211,8 +1211,38 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(found).toEqual(expect.arrayContaining(ids));
     });
 
-    test("a phrase is asked for in all words at once", async () => {
-      expect(await askedFirstForCommon("go home")).toEqual([]);
+    test("a phrase: the word with the fewest texts finds the words, in any order of the two", async () => {
+      const asked = await askedFirstForCommon("go home");
+      const turned = await askedFirstForCommon("home go");
+      expect(asked).toHaveLength(3);
+      expect(turned.map(({ rows }) => rows)).toEqual(asked.map(({ rows }) => rows));
+      const [synonyms] = asked.slice(-1);
+      expect(turned[2]).toEqual(synonyms);
+      expect(synonyms.params.slice(0, 2)).toEqual(["%go%", "%home%"]);
+      const each = synonyms.sql
+        .replace("EXISTS (SELECT 1", "e.id IN (SELECT s.entry_id")
+        .replace("s.entry_id = e.id AND ", "");
+      expect(each).not.toContain("= e.id");
+      expect(await db.getAllAsync(each, synonyms.params)).toEqual(synonyms.rows);
+    });
+
+    test("a phrase with a single letter: the other word finds the words", async () => {
+      const asked = await askedFirstForCommon("i think");
+      expect(asked).toHaveLength(3);
+      for (const { params } of asked) {
+        expect(params[0]).toMatch(/^%thin/);
+        expect(params.slice(-2)).toEqual(["%i%", 200]);
+      }
+    });
+
+    test("the words of a phrase can be in different meanings of an entry", async () => {
+      const [{ rows }] = await askedFirstForCommon("trivial trifling foolish");
+      const having = (word: string) => `SELECT entry_id FROM senses WHERE glosses LIKE '%${word}%'`;
+      const words = ["trivial", "trifling", "foolish"];
+      const all = await db.getAllAsync<{ entry_id: number }>(words.map(having).join(" INTERSECT "));
+      expect(all).not.toEqual([]);
+      const ids = (rows as { entry_id: number }[]).map((row) => row.entry_id);
+      expect(ids.sort((a, b) => a - b)).toEqual(all.map((row) => row.entry_id));
     });
 
     test("only common words have a priority, so the others are in the order of their ids", async () => {
