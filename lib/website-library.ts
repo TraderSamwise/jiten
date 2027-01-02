@@ -12,11 +12,12 @@ const NOTES = {
   lost: "library-lost",
   /** When the browser was last asked to keep it. */
   asked: "library-asked-to-keep",
-  /** Somebody has been here before. */
-  visited: "visited",
+  /** When somebody was here first. */
+  firstSeen: "first-seen",
 } as const;
-/** For as long as the tab is open, also over a reload. */
-const FIRST_VISIT = "first-visit";
+
+/** A tab can stay open for weeks, and a reload is no other visit. */
+const FIRST_VISIT_MS = 12 * 60 * 60 * 1000;
 
 /** A browser that has said no can say yes to somebody who comes more often. */
 const ASK_AGAIN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -40,11 +41,12 @@ function note(key: string, value: string | null) {
   }
 }
 
-/** Lists of the user's own, studied ones, and books that were added or begun. */
+/** Lists of the user's own, studied ones, notes on kanji, and books that were added or begun. */
 const OF_THE_USER = `SELECT
   EXISTS (SELECT 1 FROM lists WHERE deleted_at IS NULL AND (is_default = 0 OR study_position > 0)
     AND id NOT LIKE '\\_smart\\_%' ESCAPE '\\' AND id NOT LIKE '\\_marked\\_%' ESCAPE '\\')
   OR EXISTS (SELECT 1 FROM srs_cards WHERE deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM user_kanji_notes WHERE deleted_at IS NULL)
   OR EXISTS (SELECT 1 FROM books WHERE deleted_at IS NULL AND (is_default = 0 OR char_offset > 0))
   AS found`;
 
@@ -62,21 +64,21 @@ export function forgetOldLibrary() {
 }
 
 function isFirstVisit(): boolean {
-  try {
-    if (read(NOTES.visited) === null) sessionStorage.setItem(FIRST_VISIT, "1");
-    note(NOTES.visited, "1");
-    return sessionStorage.getItem(FIRST_VISIT) !== null;
-  } catch {
-    return true;
-  }
+  const firstSeen = read(NOTES.firstSeen);
+  if (firstSeen === null) note(NOTES.firstSeen, String(Date.now()));
+  return firstSeen === null || Date.now() - Number(firstSeen) < FIRST_VISIT_MS;
 }
+
+/** Also where the browser keeps no note of it, or a user would be asked on each page. */
+let askedHere = -Infinity;
 
 /** Firefox asks the user, and the others decide by themselves. */
 async function askToKeep() {
   const { storage } = navigator;
-  const askedAt = Number(read(NOTES.asked) ?? -Infinity);
+  const askedAt = Math.max(askedHere, Number(read(NOTES.asked) ?? -Infinity));
   if (!storage?.persist || Date.now() - askedAt < ASK_AGAIN_MS) return;
-  note(NOTES.asked, String(Date.now()));
+  askedHere = Date.now();
+  note(NOTES.asked, String(askedHere));
   if (!(await storage.persisted())) await storage.persist();
 }
 

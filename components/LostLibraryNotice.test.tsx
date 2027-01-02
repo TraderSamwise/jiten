@@ -38,11 +38,15 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const db = () => h.db as Db;
 const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
 
-/** The website is opened: in a new tab, or the same one is loaded again. */
-async function visit({ isReload = false } = {}) {
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+let now = 0;
+
+/** The website is opened or loaded again, so much later than the last time. */
+async function visit(later = DAY) {
   cleanup();
   vi.resetModules();
-  if (!isReload) sessionStorage.clear();
+  now += later;
   const { LostLibraryNotice } = await import("./LostLibraryNotice");
   const { rerender } = render(<LostLibraryNotice />);
   await settle();
@@ -64,6 +68,8 @@ const addList = (id = "mine") =>
 
 beforeEach(() => {
   localStorage.clear();
+  now = 1_800_000_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
   vi.clearAllMocks();
   Object.assign(h, { OS: "web", isSignedOut: true, isFocused: true, push: [], told: [] });
   h.segments = ["(tabs)", "lists"];
@@ -75,7 +81,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("asks the browser to keep the library", () => {
@@ -92,6 +98,10 @@ describe("asks the browser to keep the library", () => {
   it.each([
     ["a list", "INSERT INTO lists (id, name, created_at, updated_at) VALUES ('l', 'L', '', '')"],
     [
+      "a note on a kanji",
+      "INSERT INTO user_kanji_notes (literal, mnemonic, updated_at) VALUES ('猫', 'A cat', '')",
+    ],
+    [
       "a book of their own",
       "INSERT INTO books (id, title, source, created_at, updated_at) VALUES ('b', 'B', 'import', '', '')",
     ],
@@ -102,16 +112,33 @@ describe("asks the browser to keep the library", () => {
   ])("with %s, but not on a first visit, and only once in 30 days", async (_, sql) => {
     await db().runAsync(sql);
     await visit();
-    await visit({ isReload: true });
+    await visit(HOUR);
     expect(persist).not.toHaveBeenCalled();
     await visit();
     await visit();
     expect(persist).toHaveBeenCalledTimes(1);
-
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 24 * 60 * 60 * 1000);
-    await visit();
+    await visit(31 * DAY);
     expect(persist).toHaveBeenCalledTimes(2);
-    vi.restoreAllMocks();
+  });
+
+  it("in a tab that has been open since the first visit, once a page is left another day", async () => {
+    await addList();
+    const go = await visit();
+    now += DAY;
+    await go(["(tabs)", "reader"]);
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
+  it("once, and not on each page, if it keeps no note of that", async () => {
+    await addList();
+    await visit();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const go = await visit();
+    for (const tab of ["reader", "dictionary", "lists"]) await go(["(tabs)", tab]);
+    expect(persist).toHaveBeenCalledTimes(1);
   });
 
   it("as soon as a page is left on which a book was begun", async () => {
@@ -174,6 +201,19 @@ describe("a library that is gone", () => {
     await go(["(tabs)", "dictionary"]);
     expect(notice()).toBeNull();
     await db().runAsync("DELETE FROM lists");
+    await visit();
+    expect(notice()).toBeNull();
+  });
+
+  it("is not told of if its last book was deleted just before the tab was closed", async () => {
+    await db().runAsync(
+      "INSERT INTO books (id, title, source, created_at, updated_at) VALUES ('b', 'B', 'import', '', '')",
+    );
+    await visit();
+    await db().runAsync("UPDATE books SET deleted_at = 'now'");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    await loseLibrary();
     await visit();
     expect(notice()).toBeNull();
   });

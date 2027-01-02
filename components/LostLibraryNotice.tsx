@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import React, { useEffect, useReducer, useState } from "react";
+import { Platform, View } from "react-native";
 import { useRouter, useSegments } from "expo-router";
 import { useIsFocused } from "@react-navigation/native";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,13 @@ export function LostLibraryNotice() {
   const page = segments.join("/");
   const ownLists = useListsStore((s) => s.lists.filter((list) => !list.isDefault).length);
   const [isLost, setIsLost] = useState(false);
+  // Or what was deleted on this page would be missed once the tab is closed.
+  const [turns, noteTurn] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    document.addEventListener("visibilitychange", noteTurn);
+    return () => document.removeEventListener("visibilitychange", noteTurn);
+  }, []);
 
   // Again on each page, as a book or a session may have been begun on the last one.
   useEffect(() => {
@@ -47,7 +54,7 @@ export function LostLibraryNotice() {
     return () => {
       isCurrent = false;
     };
-  }, [userDb, page, ownLists]);
+  }, [userDb, page, ownLists, turns]);
 
   const isNews = isLost && isSignedOut;
   const isShown = isNews && isOnScreen && segments[0] === "(tabs)" && segments.length === 2;
