@@ -1,3 +1,4 @@
+import { clerkErrorCode, NO_CONNECTION, SignInError } from "./clerk-errors";
 import { claimsOf } from "./token-claims";
 import { signOutsSoFar } from "./turso-token";
 import { withLimit } from "./with-limit";
@@ -11,11 +12,43 @@ const RECENT_MINUTES = 5;
 /** Nobody can say whether the account still exists. The message says what the user can do. */
 export class UnclearAccountError extends Error {}
 
+/** Whoever asks has to show first that the account is theirs. The message is for where that cannot be done. */
+export class OldSignInError extends SignInError {
+  constructor(options?: ErrorOptions) {
+    super(
+      "For this you have to have signed in within the last few minutes. Please sign out, sign in again and then delete the account. Signing out clears nothing on this device.",
+      options,
+    );
+  }
+}
+
+/** Shows that whoever holds the device is the owner of the account, which counts like a new sign-in. */
+export interface OwnerCheck {
+  /** Those that the account has, the better one first. */
+  ways: ("password" | "code")[];
+  /** Where a code goes, as far as it may be shown. */
+  email: string;
+  sendCode: () => Promise<void>;
+  /** Ends well only if Clerk's server took the password or the code. */
+  prove: (way: "password" | "code", secret: string) => Promise<void>;
+}
+
 export interface AccountDeletion {
-  /** Fails if the account cannot be deleted now. For before anything is done about its data. */
-  check: () => Promise<void>;
+  /**
+   * Fails if the account cannot be deleted now. For before anything is done about its data. With an
+   * `OldSignInError` it can be after `askOwner()`, which `hasProved` then tells of.
+   */
+  check: (hasProved?: boolean) => Promise<void>;
+  askOwner: () => Promise<OwnerCheck>;
   /** Ends well only if the account is known to be gone. Nobody may sign out meanwhile. */
   run: () => Promise<void>;
+}
+
+interface Verification {
+  status: string | null;
+  supportedFirstFactors:
+    | { strategy: string; emailAddressId?: string; safeIdentifier?: string }[]
+    | null;
 }
 
 /** What this needs of Clerk, read anew each time as both change. */
@@ -23,6 +56,16 @@ interface ClerkState {
   readonly user?: { id: string; deleteSelfEnabled: boolean; delete: () => Promise<void> } | null;
   readonly session?: {
     getToken: (options: { skipCache: boolean }) => Promise<string | null>;
+    startVerification: (params: { level: "first_factor" }) => Promise<Verification>;
+    prepareFirstFactorVerification: (factor: {
+      strategy: "email_code";
+      emailAddressId: string;
+    }) => Promise<Verification>;
+    attemptFirstFactorVerification: (
+      attempt:
+        | { strategy: "password"; password: string }
+        | { strategy: "email_code"; code: string },
+    ) => Promise<Verification>;
   } | null;
   setActive: (state: { session: null }) => Promise<void>;
 }
@@ -56,30 +99,35 @@ async function requireSession(
   return token;
 }
 
-const signInFirst = (cause?: unknown) =>
-  new Error(
-    "For this you have to have signed in within the last few minutes. Please sign out, sign in again and then delete the account. Signing out clears nothing on this device.",
-    { cause },
-  );
-
 /**
  * Whether the token says that the last sign-in is too old. Its claim `fva` has the minutes since
  * the first and the second factor were verified, -1 for none. In any other form it says nothing.
+ * `askOwner()` renews the first only, and no account has a second that it could ask for.
  */
-function isSignInOld(token: string): boolean {
+function isSignInOld(token: string, hasProved: boolean): boolean {
   const ages = claimsOf(token)?.fva;
   return (
     Array.isArray(ages) &&
     ages.length === 2 &&
     ages.every((age) => typeof age === "number") &&
-    Math.max(...ages) > RECENT_MINUTES
+    (hasProved ? ages[0] : Math.max(...ages)) > RECENT_MINUTES
   );
+}
+
+/** On a phone, or in a browser that is offline, a request that fails ends with nothing in it. */
+async function verification(request: Promise<Verification>): Promise<Verification> {
+  let isLate = false;
+  const result = await withLimit(request, SESSION_LIMIT_MS, () => (isLate = true)).catch((err) => {
+    throw isLate ? new SignInError(NO_CONNECTION, { cause: err }) : err;
+  });
+  if (!result.status) throw new SignInError(NO_CONNECTION);
+  return result;
 }
 
 function refusal(err: unknown): unknown {
   const { errors } = err as { errors?: { code: string }[] };
   const wantsSignIn = errors?.some(({ code }) => code === "session_reverification_required");
-  return wantsSignIn ? signInFirst(err) : err;
+  return wantsSignIn ? new OldSignInError({ cause: err }) : err;
 }
 
 /** For when `delete()` has ended without an error, and there was a session just before. */
@@ -92,7 +140,7 @@ async function isGone(clerk: ClerkState, userId: string): Promise<boolean> {
 /** Of this account only, whoever is signed in by the time it goes on. */
 export function accountDeletion(clerk: ClerkState, userId: string): AccountDeletion {
   return {
-    async check() {
+    async check(hasProved = false) {
       if (!clerk.user?.deleteSelfEnabled) throw new Error("This account cannot be deleted here.");
       // The server refuses then, but only after the cloud was cleared.
       const token = await requireSession(
@@ -100,7 +148,48 @@ export function accountDeletion(clerk: ClerkState, userId: string): AccountDelet
         userId,
         "You are no longer signed in to this account. If you deleted it before, try to sign in: if that is not possible, it is gone.",
       );
-      if (isSignInOld(token)) throw signInFirst();
+      if (isSignInOld(token, hasProved)) throw new OldSignInError();
+    },
+
+    async askOwner() {
+      // Kept, so that what is proved is proved for this account, whoever signs in meanwhile.
+      const { session, user } = clerk;
+      if (!session || user?.id !== userId)
+        throw new Error("You are no longer signed in to this account.");
+      const { supportedFirstFactors } = await verification(
+        session.startVerification({ level: "first_factor" }),
+      );
+      const hasPassword = !!supportedFirstFactors?.some((f) => f.strategy === "password");
+      const mail = supportedFirstFactors?.find((f) => f.strategy === "email_code");
+      const ways: OwnerCheck["ways"] = [];
+      if (hasPassword) ways.push("password");
+      if (mail?.emailAddressId) ways.push("code");
+      if (ways.length === 0) throw new OldSignInError();
+      return {
+        ways,
+        email: mail?.safeIdentifier ?? "your email address",
+        async sendCode() {
+          const emailAddressId = mail?.emailAddressId ?? "";
+          await verification(
+            session.prepareFirstFactorVerification({ strategy: "email_code", emailAddressId }),
+          );
+        },
+        async prove(way, secret) {
+          const attempt =
+            way === "password"
+              ? ({ strategy: "password", password: secret } as const)
+              : ({ strategy: "email_code", code: secret.trim() } as const);
+          const { status } = await verification(
+            session.attemptFirstFactorVerification(attempt),
+          ).catch((err) => {
+            if (clerkErrorCode(err) !== "form_password_incorrect") throw err;
+            // Clerk's words for it point to the sign-in page.
+            const orCode = ways.includes("code") ? ", or have a code sent" : "";
+            throw new SignInError(`That password is not right. Try again${orCode}.`);
+          });
+          if (status !== "complete") throw new OldSignInError({ cause: status });
+        },
+      };
     },
 
     async run() {

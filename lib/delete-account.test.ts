@@ -3,7 +3,8 @@
  * is the point, and it is not the same on a phone as in a browser.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountDeletion, UnclearAccountError } from "./delete-account";
+import { clerkErrorMessage } from "./clerk-errors";
+import { accountDeletion, OldSignInError, UnclearAccountError } from "./delete-account";
 import { forgetTursoToken } from "./turso-token";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -31,6 +32,8 @@ const net = vi.hoisted(() => ({
   ages: undefined as unknown,
   /** Whose session it is by then. */
   owner: "ann",
+  factors: [] as object[],
+  secrets: [] as string[],
   sent: [] as string[],
 }));
 
@@ -72,7 +75,40 @@ const environment = {
   organization_settings: {},
   commerce_settings: { billing: { user: {}, organization: {} } },
 };
-async function answer(to: string | URL) {
+const PASSWORD = { strategy: "password" };
+const CODE = { strategy: "email_code", email_address_id: "e1", safe_identifier: "a**@x.org" };
+/** As Clerk's server answers for a session whose owner has to show again who they are. */
+function verify(pathname: string, body: URLSearchParams) {
+  const said = (status: string) =>
+    json({
+      response: {
+        object: "session_verification",
+        id: "v1",
+        status,
+        level: "first_factor",
+        session: client().sessions[0] ?? null,
+        supported_first_factors: net.factors,
+      },
+      client: client(),
+    });
+  if (!pathname.startsWith("/v1/client/sessions/s1/verify")) return json({}, 404);
+  if (!net.exists || !net.hasSession)
+    return json({ errors: [{ code: "resource_not_found", message: "gone" }] }, 404);
+  if (!pathname.endsWith("/attempt_first_factor")) {
+    if (pathname.endsWith("/prepare_first_factor"))
+      net.secrets.push(`to ${body.get("email_address_id")}`);
+    return said("needs_first_factor");
+  }
+  const secret = body.get("password") ?? body.get("code") ?? "";
+  net.secrets.push(`${body.get("strategy")} ${secret}`);
+  if (secret !== "right") {
+    const code = body.has("password") ? "form_password_incorrect" : "form_code_incorrect";
+    return json({ errors: [{ code, message: "no", meta: {} }] }, 422);
+  }
+  net.ages = [0, (net.ages as number[])[1]];
+  return said("complete");
+}
+async function answer(to: string | URL, { body }: RequestInit = {}) {
   const { pathname, searchParams } = new URL(String(to));
   net.sent.push(`${searchParams.get("_method") ?? ""} ${pathname}`);
   if (net.down) throw new TypeError("Network request failed");
@@ -81,6 +117,8 @@ async function answer(to: string | URL) {
     return net.exists && net.hasSession
       ? json({ jwt: newToken({ name: "一ü?>", fva: net.ages, sub: net.owner }) })
       : json({ errors: [{ code: "resource_not_found", message: "gone" }] }, 404);
+  if (pathname.includes("/verify"))
+    return verify(pathname, new URLSearchParams(String(body ?? "")));
   if (pathname.endsWith("/me")) {
     if (net.fate === "refused") return json({ errors: [net.refusal] }, 403);
     if (net.fate === "session ended") {
@@ -111,6 +149,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     for (const level of ["log", "warn", "error"] as const)
       vi.spyOn(console, level).mockImplementation(() => {});
     Object.assign(net, { fate: "answered", down: false, online: true, exists: true, sent: [] });
+    Object.assign(net, { factors: [PASSWORD, CODE], secrets: [] });
     Object.assign(net, {
       canDeleteSelf: true,
       ages: undefined,
@@ -220,6 +259,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     const fake = {
       user: own,
       session: {
+        ...clerk.session,
         getToken: async () => {
           fake.user = { ...own, id: "ben" };
           return token();
@@ -277,6 +317,97 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
     expect(await outcome).toBeInstanceOf(UnclearAccountError);
   });
 
+  describe("with a sign-in of long ago", () => {
+    beforeEach(() => void (net.ages = [5000, -1]));
+    const failureOf = (work: Promise<unknown>) =>
+      work.then(
+        () => "none",
+        (err) => clerkErrorMessage(err, "unknown"),
+      );
+
+    it.each([
+      ["password", "right", "password right"],
+      ["code", " right ", "email_code right"],
+    ] as const)("goes on once the %s was right", async (way, secret, sent) => {
+      const deletion = accountDeletion(clerk, "ann");
+      await expect(deletion.check()).rejects.toThrow(OldSignInError);
+      const owner = await deletion.askOwner();
+      expect(owner).toMatchObject({ ways: ["password", "code"], email: "a**@x.org" });
+      await owner.prove(way, secret);
+      expect(net.secrets).toEqual([sent]);
+      await deletion.check(true);
+      await deletion.run();
+      expect(net.exists).toBe(false);
+    });
+
+    it.each([
+      ["password", /^That password is not right.*have a code sent/],
+      ["code", /^That code is not right/],
+    ] as const)("does not go on after a wrong %s", async (way, words) => {
+      const deletion = accountDeletion(clerk, "ann");
+      const owner = await deletion.askOwner();
+      expect(await failureOf(owner.prove(way, "wrong"))).toMatch(words);
+      await expect(deletion.check()).rejects.toThrow(OldSignInError);
+      // Nor would it if the dialog took it for right.
+      await expect(deletion.check(true)).rejects.toThrow(OldSignInError);
+      expect(wasAsked()).toBe(false);
+    });
+
+    it("sends a code to the address of the account", async () => {
+      const owner = await accountDeletion(clerk, "ann").askOwner();
+      await owner.sendCode();
+      expect(net.secrets).toEqual(["to e1"]);
+    });
+
+    it("asks for the code alone if the account has no password", async () => {
+      net.factors = [CODE];
+      expect((await accountDeletion(clerk, "ann").askOwner()).ways).toEqual(["code"]);
+    });
+
+    it.each([[[]], [[{ strategy: "passkey" }]], [[{ strategy: "email_code" }]]])(
+      "leaves only a new sign-in if the account has neither (%j)",
+      async (factors) => {
+        net.factors = factors;
+        await expect(accountDeletion(clerk, "ann").askOwner()).rejects.toThrow(
+          /sign out, sign in again/,
+        );
+      },
+    );
+
+    it("does not mind a second factor of long ago once the first is renewed", async () => {
+      net.ages = [5000, 5000];
+      const deletion = accountDeletion(clerk, "ann");
+      await (await deletion.askOwner()).prove("password", "right");
+      await expect(deletion.check()).rejects.toThrow(OldSignInError);
+      await deletion.check(true);
+    });
+
+    it("proves nothing for another account that has signed in since", async () => {
+      const deletion = accountDeletion(clerk, "ann");
+      const owner = await deletion.askOwner();
+      await owner.prove("password", "right");
+      net.owner = "ben";
+      await expect(deletion.check(true)).rejects.toThrow(UnclearAccountError);
+      await expect(accountDeletion(clerk, "ben").askOwner()).rejects.toThrow(/no longer signed in/);
+      expect(wasAsked()).toBe(false);
+    });
+
+    it.each([true, false])("says so without a connection (online: %s)", async (on) => {
+      vi.useFakeTimers();
+      const owner = await accountDeletion(clerk, "ann").askOwner();
+      Object.assign(net, { down: true, online: on });
+      for (const request of [
+        () => owner.prove("password", "right"),
+        () => owner.sendCode(),
+        () => accountDeletion(clerk, "ann").askOwner(),
+      ]) {
+        const failure = failureOf(request());
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(await failure).toMatch(/could not be reached/);
+      }
+    });
+  });
+
   describe("beforehand", () => {
     it("asks for the session anew, though there is a token for it", async () => {
       expect(await clerk.session.getToken()).toBe(jwt);
@@ -315,9 +446,7 @@ describe.each(["web", "native"] as const)("deleting the account on %s", (platfor
       ["days ago", [5000, 5000]],
     ])("wants a new sign-in after one %s", async (_, ages) => {
       net.ages = ages;
-      await expect(accountDeletion(clerk, "ann").check()).rejects.toThrow(
-        /sign out, sign in again/,
-      );
+      await expect(accountDeletion(clerk, "ann").check()).rejects.toThrow(OldSignInError);
       expect(wasAsked()).toBe(false);
     });
 

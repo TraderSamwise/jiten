@@ -21,6 +21,7 @@ import { writeForSure } from "@/db/sync-local";
 import { USER_DB_MIGRATIONS } from "@/db/user-migrations";
 import { wrapUserDb, type WrappedUserDb } from "@/db/user-db";
 import { importBackup } from "@/lib/data-backup";
+import type { OwnerCheck } from "@/lib/delete-account";
 import { runSyncChoice } from "@/lib/sync-choice";
 import { importListToDb } from "@/lib/list-transfer";
 import { takeBackConfusion } from "@/lib/practice-logger";
@@ -97,7 +98,8 @@ const h = vi.hoisted(() => ({
   slow: null as string | null,
   deleteAccount: null as (() => Promise<void>) | null,
   /** What Clerk says before that. */
-  checkAccount: async (): Promise<void> => {},
+  checkAccount: async (_hasProved?: boolean): Promise<void> => {},
+  askOwner: async (): Promise<OwnerCheck> => Promise.reject(new Error("not expected")),
   DeleteAccountModal: null as any,
   /** Set, the screen is the dialog of the hard sync. */
   hardSync: false,
@@ -294,7 +296,11 @@ vi.mock("@/components/AssociationBackfill", () => ({
       <h.DeleteAccountModal
         visible
         onClose={() => {}}
-        accountDeletion={{ check: () => h.checkAccount(), run: () => h.deleteAccount!() }}
+        accountDeletion={{
+          check: (hasProved?: boolean) => h.checkAccount(hasProved),
+          askOwner: () => h.askOwner(),
+          run: () => h.deleteAccount!(),
+        }}
       />
     );
   },
@@ -344,6 +350,14 @@ vi.mock("react-native", () => ({
   AppState: { addEventListener: () => ({ remove() {} }) },
   View: ({ children }: any) => children ?? null,
   ScrollView: ({ children }: any) => children,
+  KeyboardAvoidingView: ({ children }: any) => children,
+  TextInput: ({ value, onChangeText, accessibilityLabel }: any) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      onChange={(e) => onChangeText(e.target.value)}
+    />
+  ),
   Modal: ({ children }: any) => children,
   ActivityIndicator: () => null,
   AccessibilityInfo: { announceForAccessibility() {} },
@@ -1860,10 +1874,13 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(h.alerts).toEqual(["it is gone if you deleted it before"]);
     });
 
-    it("deletes it after the new sign-in that Clerk wants, and loses nothing until then", async () => {
+    it("deletes it after the new sign-in or the password that Clerk wants, and loses nothing until then", async () => {
       let signedInAt = Date.now();
       const minutes = () => Math.floor((Date.now() - signedInAt) / 60_000);
       const { accountDeletion } = await import("@/lib/delete-account");
+      const verify = (status: string, factors: { strategy: string }[] = []) =>
+        Promise.resolve({ status, supportedFirstFactors: factors });
+      const factors: { strategy: string }[] = [];
       const clerk = {
         get user() {
           if (!h.user) return null;
@@ -1877,9 +1894,18 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
           };
         },
         setActive: async () => {},
-        session: { getToken: async () => sessionTokenOf("ann", { fva: [minutes(), -1] }) },
+        session: {
+          getToken: async () => sessionTokenOf("ann", { fva: [minutes(), -1] }),
+          startVerification: () => verify("needs_first_factor", factors),
+          prepareFirstFactorVerification: () => verify("needs_first_factor"),
+          attemptFirstFactorVerification: () => {
+            signedInAt = Date.now();
+            return verify("complete");
+          },
+        },
       };
-      h.checkAccount = () => accountDeletion(clerk, "ann").check();
+      h.checkAccount = (hasProved) => accountDeletion(clerk, "ann").check(hasProved);
+      h.askOwner = () => accountDeletion(clerk, "ann").askOwner();
       h.deleteAccount = () => accountDeletion(clerk, "ann").run();
       await signIn();
       await pass(12 * 60_000);
@@ -1906,6 +1932,16 @@ describe.each(["web", "native"] as const)("switching accounts on %s", (platform)
       expect(questions).toEqual([]);
       expect(await rows(h.device)).toEqual([...before, ...inAll([added])].sort());
       h.alerts = [];
+
+      // Too old again, and now there is a password, which spares the new sign-in.
+      await pass(12 * 60_000);
+      removal.mockClear();
+      factors.push({ strategy: "password" });
+      await deleteAccount();
+      expect(h.alerts).toEqual([]);
+      expect(removal).not.toHaveBeenCalled();
+      expect(h.user).not.toBeNull();
+      fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
       await deleteAccount();
       expect(h.alerts).toEqual([DELETED]);
       expect(h.user).toBeNull();
