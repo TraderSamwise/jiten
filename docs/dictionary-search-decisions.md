@@ -72,7 +72,7 @@ entry for entry, before and after the first version, and 319 and 318 of such que
 - **Only for one group of texts.** Few words match a phrase, so asking for the common ones first only takes longer: "go
   home" took four times as long that way, and "half past" five times. Phrases keep the one statement.
 - **Only from five texts on** (`MANY_TEXTS`). With fewer, going through all meanings once is faster for most words, those
-  with fewer than 50 common matches: 205 against 278 ms in the middle of 20 such words, in Node.
+  with fewer than 50 common matches: 112 against 169 ms in the middle of 21 such words, in Node.
 - **Words with few common matches take longer,** because the first statement is then for nothing. In Chromium with the
   website's SQLite, the fastest of 6 to 14 runs of the synonym statements took 100 to 200 ms more for most of these:
   "gentleman" 409 to 549 ms, "toothbrush" 465 to 569, "naturalism" 510 to 701, "hypnosis" 295 to 507.
@@ -81,7 +81,7 @@ entry for entry, before and after the first version, and 319 and 318 of such que
 - **How often the first statement is enough:** for 74 of 149 first meanings of the words of N5 to N3, and for 57 of the 85
   that have 13 texts or more. 200 words in all are there for 129 of them.
 - **In a JLPT or own list the limit is 2,000,** so a quarter of it is 500. The app's lists are searched without synonyms, so
-  only a phrase of five or more words could come here.
+  only a phrase of five or more content words could come here.
 
 ### Tried and rejected
 
