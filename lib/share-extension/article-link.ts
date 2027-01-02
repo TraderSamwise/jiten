@@ -23,7 +23,7 @@ export function articleLink({ content = "", ...article }: SharedArticle): string
     ...article,
     other: other && { ...other, text: shorten(other.text) },
     content: shorten(content),
-    cut: Math.max(content.length, other?.text?.length ?? 0) > MAX_CONTENT,
+    cut: (content.trim() ? content : (other?.text ?? "")).length > MAX_CONTENT,
   });
   // expo-router decodes a link four times on its way to a screen, and in between
   // reads it as a query again. So nothing in it may look encoded, or be & = + or #.

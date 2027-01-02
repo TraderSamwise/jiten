@@ -563,6 +563,39 @@ describe("sharing an article", () => {
       expect((await books()).map((book: any) => book.title)).toEqual(["二つ目"]);
     });
 
+    const PAGE = { title: "猫の話", content: LONG, url: AT };
+    it.each([
+      ["a page of Safari", { preprocessingResults: PAGE }, { preprocessingResults: PAGE }],
+      ["a text", { text: "文" }, { text: "文" }],
+      ["a link, and then its page", { url: AT }, { preprocessingResults: PAGE }],
+    ])("says nothing if %s is shared once more while it waits", async (_, first, again) => {
+      const { db } = h;
+      h.db = null;
+      const { rerender } = open(first as any);
+      await act(async () => {});
+      render(<ShareExtension {...(again as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      rerender(<ImportArticleScreen />);
+      await act(async () => {});
+      h.db = db;
+      rerender(<ImportArticleScreen />);
+      await isStored();
+      expect(h.alert).not.toHaveBeenCalled();
+      expect(await books()).toHaveLength(1);
+    });
+
+    it("tells of the first too if the second did not arrive", async () => {
+      const { rerender } = open({ url: AT });
+      await waitFor(() => expect(h.webViews).toHaveLength(1));
+      h.params = { file: `${Date.now().toString(36)}-abc` };
+      rerender(<ImportArticleScreen />);
+      await waitFor(() => expect(h.replace).toHaveBeenCalled());
+      expect(h.alert.mock.calls.map(([title]) => title)).toEqual([
+        "Not saved",
+        "Article not saved",
+      ]);
+    });
+
     it("says nothing if the same link is only shared once more", async () => {
       const { rerender } = open({ url: AT });
       await waitFor(() => expect(h.webViews).toHaveLength(1));
@@ -586,20 +619,49 @@ describe("sharing an article", () => {
       expect(h.alert).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["a picture", "interactive", 6_000],
-      ["its very text", "loading", 20_000],
-    ] as const)("takes the text that is there if %s hangs", async (_, hangsAs, from) => {
-      h.pages[AT] = { html: ARTICLE, loadsFor: 1_000_000, hangsAs };
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      open({ url: AT });
-      await waitFor(() => expect(h.webViews).not.toHaveLength(0));
-      await act(async () => void (await vi.advanceTimersByTimeAsync(from - 1_000)));
-      expect(h.dispatch).not.toHaveBeenCalled();
-      await act(async () => void (await vi.advanceTimersByTimeAsync(2_000)));
-      vi.useRealTimers();
-      await isStored();
-      expect(h.alert).not.toHaveBeenCalled();
+    describe("with something that hangs", () => {
+      const at = async (ms: number) =>
+        act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      async function openHanging(html: string, hangsAs: DocumentReadyState, loadsFor = 1_000_000) {
+        h.pages[AT] = { html, laterHtml: ARTICLE, loadsFor, hangsAs };
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        open({ url: AT });
+        await waitFor(() => expect(h.webViews).not.toHaveLength(0));
+      }
+
+      it("takes a long text that is there after ten seconds", async () => {
+        await openHanging(ARTICLE, "interactive");
+        await at(9_000);
+        expect(h.dispatch).not.toHaveBeenCalled();
+        await at(3_000);
+        vi.useRealTimers();
+        await isStored();
+        expect(h.alert).not.toHaveBeenCalled();
+      });
+
+      it("gives a short one more time, as it can be what a page shows while it waits", async () => {
+        await openHanging(body(`<p>${LONG}</p>`), "interactive", 17_000);
+        await at(16_000);
+        expect(h.dispatch).not.toHaveBeenCalled();
+        await at(4_000);
+        vi.useRealTimers();
+        await isStored();
+        expect((await books())[0].raw_content).toContain("二。");
+      });
+
+      it("takes a short one in the end", async () => {
+        await openHanging(body(`<p>${LONG}</p>`), "interactive");
+        await at(23_000);
+        vi.useRealTimers();
+        await isStored();
+      });
+
+      it("never takes a text that is still coming for the whole", async () => {
+        await openHanging(ARTICLE, "loading");
+        await at(31_000);
+        vi.useRealTimers();
+        await isRefused();
+      });
     });
 
     it("lets the page do nothing but load", async () => {

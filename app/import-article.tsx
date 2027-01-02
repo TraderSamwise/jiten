@@ -13,7 +13,7 @@ import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
 import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
-import { withoutPage } from "@/lib/share-extension/without-page";
+import { addressOf, withoutPage } from "@/lib/share-extension/without-page";
 import { plainSiteOf } from "@/lib/web-address";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -77,7 +77,8 @@ const LATE_MS = 10_000;
 /** What the share button brought and is not stored yet, for the article that takes its place. */
 interface Waiting {
   name: string;
-  address?: string;
+  /** The address of its page, or else its text: it can be shared once more. */
+  what: string;
 }
 
 interface ImportArticleProps {
@@ -110,23 +111,28 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   useEffect(() => {
+    /** Of what was shared before. Not if that is only shared once more. */
+    const tellLost = (what?: string) => {
+      const lost = waiting.current;
+      waiting.current = null;
+      if (lost && lost.what !== what)
+        alert("Not saved", `${lost.name} was not saved yet. Please share it again.`);
+    };
     readArticle(params)
       .then((article) => sortOut(article, !!params.file))
       .then(
         (found) => {
           const { address, article } = found;
-          const lost = waiting.current;
-          // Not if the same page was only shared once more.
-          if (lost && (!address || lost.address !== address))
-            alert("Not saved", `${lost.name} was not saved yet. Please share it again.`);
+          const what = address ?? addressOf(article?.url) ?? article?.content;
+          tellLost(what);
           const name = address ? plainSiteOf(address) : `"${article?.title || "Your article"}"`;
-          waiting.current =
-            params.file && (address || article) ? { name: name ?? "", address } : null;
+          if (params.file && name && what) waiting.current = { name, what };
           if (address) setAddress(address);
           else setArrived(found);
         },
         (err) => {
           console.warn("[import-article] Could not read the article:", err);
+          tellLost();
           setArrived({ reason: "broken" });
         },
       );

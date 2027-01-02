@@ -7,52 +7,53 @@ import { pageScript } from "@/lib/share-extension/page-script";
 
 const LIMIT_MS = 30_000;
 /**
- * From when on a page is read that is not whole yet, as one picture or advert that hangs keeps it
- * from ever being so. Once it is "interactive" it has all that came with it, but for these.
+ * One picture or advert that hangs keeps a page from ever being whole. So from the first on a long
+ * text is enough once all of the page has come but for these, and from the last on any text. The
+ * script is put in at each, as the page itself can come late.
  */
-const PARSED_ENOUGH_MS = 6_000;
-const ANYTHING_ENOUGH_MS = 20_000;
+const PATIENCE_MS = [10_000, 15_000, 20_000];
 
 /** The app would show what a page says with these, above itself. */
 const SILENT = "window.alert = window.confirm = window.prompt = () => null; true;";
 /**
- * Reads the page once it has come as far as `enough`, and says so with `mark`, which no frame and no
- * message of the page has. Some pages get their text only after that, so a short one is read
- * until it stays as it is, and an empty one for 20 seconds.
+ * Reads the page once it is whole, and says so with `mark`, which no frame and no message of the page
+ * has. Some pages get their text only after that, so a short one is read until it stays as it is, and
+ * an empty one for 20 seconds. `patience` is the last of `PATIENCE_MS` that is over, or -1.
  */
-const readWith = (mark: string, enough: DocumentReadyState) => `
+const readWith = (mark: string, patience: number) => `
 if (!window["${mark}"]) {
   ${pageScript}
+  let patience = -1;
   let best = { content: "" };
   let before = -1;
   let tries = 0;
-  const look = () => ExtensionPreprocessingJS.run({
-    completionFunction(found) {
-      if (found.content.length > best.content.length) best = found;
-      const length = best.content.trim().length;
-      tries += 1;
-      const isWhole =
-        length >= 500 ||
-        (length >= 100 && length === before) ||
-        (length > 0 && tries >= 5) ||
-        tries >= 20;
-      before = length;
-      if (isWhole) window.ReactNativeWebView.postMessage(JSON.stringify({ mark: "${mark}", best }));
-      else setTimeout(look, 1000);
-    },
-  });
-  const states = ["loading", "interactive", "complete"];
-  let needed = 2;
-  const begin = () => {
-    if (states.indexOf(document.readyState) >= needed) look();
-    else setTimeout(begin, 200);
+  const isEnough = (length, isWhole) => {
+    if (length >= 500) return true;
+    if (!isWhole) return length > 0 && patience === ${PATIENCE_MS.length - 1};
+    tries += 1;
+    const stays = length === before;
+    before = length;
+    return (length >= 100 && stays) || (length > 0 && tries >= 5) || tries >= 20;
   };
-  window["${mark}"] = (enough) => {
-    needed = Math.min(needed, states.indexOf(enough));
+  const look = () => {
+    const isWhole = document.readyState === "complete";
+    // Never while the text itself is still coming, or half of it would pass for all.
+    const isParsed = document.readyState === "interactive" && patience >= 0;
+    if (!document.body || !(isWhole || isParsed)) return setTimeout(look, 200);
+    ExtensionPreprocessingJS.run({
+      completionFunction(found) {
+        if (found.content.length > best.content.length) best = found;
+        if (!isEnough(best.content.trim().length, isWhole)) setTimeout(look, 1000);
+        else window.ReactNativeWebView.postMessage(JSON.stringify({ mark: "${mark}", best }));
+      },
+    });
   };
-  begin();
+  window["${mark}"] = (now) => {
+    patience = Math.max(patience, now);
+  };
+  look();
 }
-window["${mark}"]("${enough}");
+window["${mark}"](${patience});
 true;`;
 
 interface PageReaderProps {
@@ -65,14 +66,10 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
   const webView = useRef<WebView>(null);
 
   const [mark] = useState(() => `jiten${Math.random().toString(36).slice(2)}`);
-  const read = (enough: DocumentReadyState) =>
-    webView.current?.injectJavaScript(readWith(mark, enough));
+  const read = (patience: number) => webView.current?.injectJavaScript(readWith(mark, patience));
   useEffect(() => {
-    const timers = [
-      setTimeout(() => read("interactive"), PARSED_ENOUGH_MS),
-      setTimeout(() => read("loading"), ANYTHING_ENOUGH_MS),
-      setTimeout(onFail, LIMIT_MS),
-    ];
+    const timers = PATIENCE_MS.map((ms, i) => setTimeout(() => read(i), ms));
+    timers.push(setTimeout(onFail, LIMIT_MS));
     return () => timers.forEach(clearTimeout);
   }, []);
 
@@ -113,7 +110,7 @@ export function PageReader({ address, onRead, onFail }: PageReaderProps) {
         injectedJavaScriptBeforeContentLoaded={SILENT}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         // Also as a page changes its address by itself, which can be long before it is whole.
-        onLoad={() => read("complete")}
+        onLoad={() => read(-1)}
         onMessage={hear}
         onError={onFail}
         onHttpError={onFail}

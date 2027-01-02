@@ -1,11 +1,14 @@
 import { webAddress } from "../web-address";
 import type { SharedArticle } from "./article-link";
 
-/** An address at the end, after no more than the title of its page may have. Japanese marks end it. */
+/**
+ * An address at the end, after no more than a title, or a line or two about it. Who shares that wants
+ * the page. Japanese marks end an address.
+ */
 const ADDRESS = /^[^]{0,150}?(https?:\/\/[^\s、。，．！？「」『』（）【】]+)$/i;
 
 /** As it is to be asked for, or null if it is none of the web. iOS loads nothing by plain http. */
-function addressOf(text: string | undefined): string | null {
+export function addressOf(text: string | undefined): string | null {
   const known = webAddress(text?.trim());
   // Written out, as `https:example.com` would end the app in the WebView.
   return known && new URL(known).href.replace(/^http:/, "https:");
