@@ -8,7 +8,7 @@
  * the dictionary nothing.
  */
 import Database from "better-sqlite3";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { DICT_DB_PATH, hasDictDb } from "../../../test/dictionary-db";
 import {
@@ -57,6 +57,18 @@ describe.skipIf(!hasDictDb)("analysis and match", () => {
     matchAnalysedBookmarks(analysis, { version: "b", hasEntryId: (id) => id === KAYOU });
 
     expect(counting.queries).toBe(afterReading);
+  });
+
+  it("lets a tap in between again and again while it reads", async () => {
+    let now = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => (now += 5));
+    let taps = 0;
+    const tapping = setInterval(() => taps++, 0);
+    await analysePage(countingDb().db, HTML);
+    clearInterval(tapping);
+    vi.restoreAllMocks();
+    // Its text has hundreds of words that could be one, each looked at by itself.
+    expect(taps).toBeGreaterThan(20);
   });
 
   it("gives the same answer as reading the page each time", async () => {

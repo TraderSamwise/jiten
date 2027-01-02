@@ -10,6 +10,8 @@ import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // A page of 36 characters by the hook's reckoning, about what the layout holds.
+// The timers here stand still, and the clock does not: it would pause and never go on.
+vi.mock("./give-way", () => ({ givingWay: () => () => undefined }));
 vi.mock("react-native", async () => ({
   ...(await vi.importActual<object>("../../../test/__mocks__/react-native")),
   Dimensions: { get: () => ({ width: 132, height: 152 }) },
@@ -2221,6 +2223,31 @@ describe("a novel in pieces, with readings of its own", () => {
       const before = loaded();
       await read(reader, "back", 17);
       expect(loaded()).toBe(before);
+      await reader.close();
+    });
+
+    test("and reads text for marks once, though pages are turned meanwhile", async () => {
+      const backend = withWordSaved();
+      const ask = backend.dictDb!.getAllAsync;
+      let goOn = () => {};
+      const isSlow = new Promise<void>((resolve) => (goOn = resolve));
+      const asked: string[] = [];
+      backend.dictDb!.getAllAsync = async (sql, params) => {
+        if (/^SELECT text, entry_id FROM kanji/.test(sql.trim()))
+          asked.push(...(params as string[]));
+        await isSlow;
+        return ask(sql, params);
+      };
+      const reader = await openNovel(backend);
+      const atFirst = asked.length;
+      expect(atFirst).toBeGreaterThan(0);
+      await read(reader, "next", 30);
+      // No second reading beside the first one, of which it would know nothing.
+      expect(asked).toHaveLength(atFirst);
+      goOn();
+      const marks = () => document.querySelectorAll("#page .bookmarked-word").length;
+      for (let i = 0; i < 20 && marks() === 0; i++) await reader.settle();
+      expectMarksOnWord();
       await reader.close();
     });
 

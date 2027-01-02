@@ -516,6 +516,8 @@ export function useJapaneseReader({
     dictDb: ReaderSqlDb;
     analysis: PageAnalysis;
   } | null>(null);
+  /** The one that is being made or was last. */
+  const bookmarkAnalysisRunRef = useRef<Promise<unknown>>(Promise.resolve());
   /** Readings this book has been told to use, keyed on the run the page spells. */
   const furiganaPinsRef = useRef<ReadonlyMap<string, string>>(new Map());
   const [furiganaPinsKey, setFuriganaPinsKey] = useState("");
@@ -829,14 +831,21 @@ export function useJapaneseReader({
         return;
       }
 
+      // One at a time, also of text that is not wanted any more: the next one goes on from it, where
+      // quick page turns would else begin it anew each time.
+      const isWanted = () => bookmarkHighlightRequestRef.current === token;
+      await bookmarkAnalysisRunRef.current.catch(() => {});
+      if (!isWanted()) return;
       const cached = bookmarkAnalysisRef.current;
       const earlier = cached?.dictDb === dictDb ? cached : null;
-      const analysis =
-        earlier?.html === contentHtml
-          ? earlier.analysis
-          : await analysePage(dictDb, contentHtml, earlier?.analysis);
-      if (bookmarkHighlightRequestRef.current !== token) return;
-      bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
+      let analysis = earlier?.analysis;
+      if (!analysis || earlier?.html !== contentHtml) {
+        const run = analysePage(dictDb, contentHtml, analysis);
+        bookmarkAnalysisRunRef.current = run;
+        analysis = await run;
+        bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
+      }
+      if (!isWanted()) return;
 
       const placements = matchPage(analysis, membership);
       const runs = placements.map(({ run, spans }) => ({ run, spans }));

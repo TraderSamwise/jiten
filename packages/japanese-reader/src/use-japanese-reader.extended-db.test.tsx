@@ -15,6 +15,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { AppState } from "react-native";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+// The timers here stand still, and the clock does not: it would pause and never go on.
+vi.mock("./give-way", () => ({ givingWay: () => () => undefined }));
 vi.mock("react-native", async () => ({
   ...(await vi.importActual<object>("../../../test/__mocks__/react-native")),
   Dimensions: { get: () => ({ width: 390, height: 844 }) },
