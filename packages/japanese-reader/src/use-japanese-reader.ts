@@ -48,6 +48,7 @@ import {
   smartLookupWithOffset,
 } from "./lookup";
 import { lookupEntriesByIds } from "./lookup-db";
+import { wordsOnPage, type ReaderPageWord } from "./page-words";
 import { NEAR, shownText, textAround } from "./person-names";
 import { prepareWordCosts } from "./word-boundaries";
 import type {
@@ -185,7 +186,18 @@ export interface UseJapaneseReaderResult {
   /** What a long press is asking about, while the sheet is open. */
   furiganaPinTarget: ReaderFuriganaPinTarget | null;
   closeFuriganaPinSheet: () => void;
+  /** The list of the words on the page shown, while it is open. Nothing is worked out for it before. */
+  pageWords: ReaderPageWords | null;
+  openPageWords: () => void;
+  closePageWords: () => void;
+  /** As a tap on the word in the book. */
+  tapPageWord: (word: ReaderPageWord) => void;
 }
+
+export type ReaderPageWords =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; words: ReaderPageWord[] };
 
 /** The run a long press landed on, and what it could be read as. */
 export interface ReaderFuriganaPinTarget {
@@ -1735,6 +1747,25 @@ export function useJapaneseReader({
     return textAround(shown, line, place - charOffset);
   }, []);
 
+  const [pageWords, setPageWords] = useState<ReaderPageWords | null>(null);
+  /** Another one for each list, so that what was asked for an earlier one does not fill it. */
+  const pageWordsRequestRef = useRef(0);
+
+  const openPageWords = useCallback(() => {
+    const request = ++pageWordsRequestRef.current;
+    setPageWords({ status: "loading" });
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "readPage", request }));
+  }, []);
+
+  const closePageWords = useCallback(() => {
+    pageWordsRequestRef.current++;
+    setPageWords(null);
+  }, []);
+
+  const tapPageWord = useCallback(({ place, offset }: ReaderPageWord) => {
+    readerViewRef.current?.postMessage(JSON.stringify({ type: "tapWord", place, offset }));
+  }, []);
+
   const handleMessage = useCallback(
     async (data: string) => {
       /** Once a popup waits for what is looked up. */
@@ -2061,6 +2092,17 @@ export function useJapaneseReader({
           // A book that was opened at its end has turned no page to it.
           pendingReadCompleteRef.current = true;
           scheduleReadingProgressFlush(true);
+        } else if (msg.type === "pageText") {
+          const isWanted = () => msg.request === pageWordsRequestRef.current;
+          if (!isWanted()) return;
+          try {
+            if (!dictDb) throw new Error("there is no dictionary");
+            const words = await wordsOnPage(msg, dictDb, extendedDb);
+            if (isWanted()) setPageWords({ status: "ready", words });
+          } catch (err) {
+            console.warn("[reader] could not list the words of a page", err);
+            if (isWanted()) setPageWords({ status: "failed" });
+          }
         } else if (msg.type === "percentTap") {
           setShowJumpSlider(true);
         } else if (msg.type === "ready") {
@@ -2105,6 +2147,8 @@ export function useJapaneseReader({
   const handleDocumentTerminated = useCallback(() => {
     documentReadyRef.current = false;
     sliceRef.current = null;
+    // It will not answer any more.
+    setPageWords((list) => (list?.status === "loading" ? { status: "failed" } : list));
   }, []);
 
   const handleCopy = useCallback(() => {
@@ -2287,5 +2331,9 @@ export function useJapaneseReader({
     clearAllFuriganaPins,
     furiganaPinTarget,
     closeFuriganaPinSheet,
+    pageWords,
+    openPageWords,
+    closePageWords,
+    tapPageWord,
   };
 }

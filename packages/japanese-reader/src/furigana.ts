@@ -2512,6 +2512,19 @@ const EVERY_WORD: ReaderFuriganaSettings = {
   ruleLevels: { ...defaultReaderFuriganaSettings.ruleLevels, matchAnyKanji: EVERY_LEVEL },
 };
 
+/** A part of a page with the reading over every word and name that has a kanji, whatever the settings are. */
+export async function withEveryReading(
+  html: string,
+  dictDb: ReaderSqlDb,
+  extendedDb: ReaderSqlDb | null,
+): Promise<string> {
+  const every = { all: true, chars: new Set<string>() };
+  const surfaces = extractSurfacesFromHtml(html, every);
+  const words = await resolveFuriganaBatch(surfaces, dictDb, extendedDb);
+  const settings = { ...EVERY_WORD, showNames: true, showCounters: true };
+  return applyFuriganaToHtml(html, new Map(Object.entries(words)), every, settings);
+}
+
 /** For a tap, which has no page: where the word that a page has around `at` begins, and ends with its last kanji. */
 export async function wordOnPageAround(
   text: string,

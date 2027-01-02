@@ -16,6 +16,7 @@ import {
   expandPageForHighlight,
   contractPageForHighlight,
 } from "./pagination";
+import { pageText, tapWord } from "./page-text";
 import { resetBookmarkHighlightState, setBookmarkHighlights } from "./bookmarks";
 
 function applyTheme(theme: {
@@ -105,6 +106,11 @@ export function setupMessageListener(): void {
             }),
           );
         });
+      } else if (msg.type === "readPage") {
+        const answer = { type: "pageText", request: msg.request, ...pageText() };
+        (window as any).ReactNativeWebView.postMessage(JSON.stringify(answer));
+      } else if (msg.type === "tapWord") {
+        tapWord(msg.place, msg.offset);
       } else if (msg.type === "clearHighlight") {
         clearHighlight();
       } else if (msg.type === "setNextContent") {

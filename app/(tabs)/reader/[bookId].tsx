@@ -17,6 +17,7 @@ import { useAtom } from "jotai";
 import { CustomHeaderScreen, useWebBackdrop } from "@/components/CustomHeaderScreen";
 import { DictionaryPopup } from "@/components/DictionaryPopup";
 import { FuriganaPinSheet } from "@/components/FuriganaPinSheet";
+import { PAGE_WORDS_TITLE, PageWords } from "@/components/PageWords";
 import { PhasedLoadingOverlay } from "@/components/PhasedLoadingOverlay";
 import { Separator } from "@/components/ui/separator";
 import { Pressable } from "@/components/ui/pressable";
@@ -33,6 +34,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  List,
   SlidersHorizontal,
   Trash2,
   User,
@@ -65,6 +67,7 @@ import { ReaderView } from "@tradersamwise/jiten-reader-react-native/reader-view
 import { createJitenReaderBookSource } from "./book-source";
 import { createJitenFuriganaPins } from "./furigana-pins";
 import { announce } from "@/lib/announce";
+import { useIsScreenReaderOn } from "@/lib/screen-reader";
 import { alert, confirm } from "@/lib/confirm";
 import { describeLoadFailure } from "@/lib/describe-failure";
 import { tellNotSaved } from "@/lib/not-saved";
@@ -811,7 +814,12 @@ export default function BookReaderScreen() {
     clearFuriganaPin,
     clearAllFuriganaPins,
     furiganaPins,
+    pageWords,
+    openPageWords,
+    closePageWords,
+    tapPageWord,
   } = reader;
+  const isScreenReaderOn = useIsScreenReaderOn();
 
   useEffect(() => {
     if (wayBack !== null)
@@ -900,9 +908,10 @@ export default function BookReaderScreen() {
 
   const openSettings = useCallback(() => {
     closePopup();
+    closePageWords();
     setDraftSettings(createSettingsDraft());
     setShowSettings(true);
-  }, [closePopup, createSettingsDraft]);
+  }, [closePageWords, closePopup, createSettingsDraft]);
 
   const saveSettings = useCallback(() => {
     setShowSettings(false);
@@ -1083,6 +1092,20 @@ export default function BookReaderScreen() {
                 )}
               </Pressable>
             )}
+            {isScreenReaderOn && readerViewProps && (
+              <Pressable
+                onPress={() => {
+                  closePopup();
+                  if (pageWords) closePageWords();
+                  else openPageWords();
+                }}
+                className="p-2"
+                accessibilityLabel={PAGE_WORDS_TITLE}
+                aria-expanded={pageWords !== null}
+              >
+                <List size={20} className="text-foreground" />
+              </Pressable>
+            )}
             {book && (
               <Pressable
                 onPress={toggleSettings}
@@ -1104,7 +1127,7 @@ export default function BookReaderScreen() {
               <View
                 style={{ flex: 1 }}
                 collapsable={false}
-                aria-hidden={showSettings || showJumpSlider}
+                aria-hidden={showSettings || showJumpSlider || (pageWords !== null && !isPopupOpen)}
               >
                 <ReaderView
                   ref={readerViewRef}
@@ -1574,6 +1597,16 @@ export default function BookReaderScreen() {
               onRemove={handleRemoveFuriganaPin}
               onClose={closeFuriganaPinSheet}
             />
+
+            {pageWords && (
+              <PageWords
+                list={pageWords}
+                isAway={isPopupOpen}
+                onChoose={tapPageWord}
+                onRetry={openPageWords}
+                onClose={closePageWords}
+              />
+            )}
 
             <DictionaryPopup
               visible={showLookupPopup}
