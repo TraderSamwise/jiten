@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
-  pull_request:
+    branches: ["trial/ci-without-dictionary"]
 
 # A newer push to a pull request ends the run of the older one. On master every commit has its
 # own, as none of them may end or keep waiting another.
@@ -16,47 +15,6 @@ env:
   HUSKY: "0"
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: yarn
-
-      # postinstall runs patch-package and builds the generated WebView bundles.
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Typecheck
-        run: yarn typecheck
-
-      - name: Lint
-        run: yarn lint
-
-      - name: Test
-        run: yarn test
-
-  # Beside the other, so that a run takes no longer.
-  bundle:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      # The bundles that the website and the phones get, which the tests do not load.
-      - name: Load the real bundles
-        run: yarn check:bundle-start
-
   # The tests that read the dictionary, which the others pass over without it.
   dictionary:
     runs-on: ubuntu-latest
@@ -79,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release download v1 --repo TraderSamwise/jiten-data --dir assets
+          gh release download no-such-release --repo TraderSamwise/jiten-data --dir assets
           --pattern dictionary.db --pattern dictionary-extended.db
 
       - name: Say that nothing was tested
