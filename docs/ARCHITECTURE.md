@@ -60,6 +60,15 @@ Current personal-account identifiers:
 - share extension: `tokyo.jiten.mobile.ShareExtension`
 - app group: `group.tokyo.jiten.mobile`
 
+### The Name People See on iOS
+
+`DISPLAY_NAME` in `app.config.js`, "Jiten", stands under the icon, in iOS's questions about the microphone and
+speech recognition, and, by `plugins/with-share-extension-name.js`, in the share sheet. `name` stays "jiten",
+as the Xcode project, its targets and the share extension's folder are called by it.
+
+`CFBundleName` stays too, though iOS is said to use it in the question before a sign-in in the browser sheet, as with
+Google. By it Expo looks for the class with all native modules, as `<CFBundleName>.ExpoModulesProvider`.
+
 ### iOS Scene Life Cycle
 
 From April 2027 Apple takes only apps built with the iOS 27 SDK (Xcode 27), and iOS stops such an
