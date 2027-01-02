@@ -4,7 +4,7 @@
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closePage, openDatabases, openPage, type UserDb } from "./real-pages";
+import { closePage, openDatabases, openPage, setCourse, type UserDb } from "./real-pages";
 
 // What the components get as "react-native".
 const { Dimensions, Platform } =
@@ -22,6 +22,7 @@ vi.mock("@/lib/env", () => ({ env: { API_BASE_URL: "http://localhost" } }));
 import { GameOverScreen } from "@/components/connect-game/GameOverScreen";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import StudyScreen from "@/app/(tabs)/lists/study";
+import { useFlagsStore } from "@/stores/flags";
 import { useListsStore } from "@/stores/lists";
 import { createInitialState } from "@/lib/connect-game/engine";
 
@@ -37,6 +38,7 @@ afterEach(() => {
   closePage();
   Object.assign(Platform, { OS: "web", isPad: undefined });
   useListsStore.setState(useListsStore.getInitialState());
+  useFlagsStore.setState({ account: [] });
   vi.restoreAllMocks();
 });
 
@@ -65,23 +67,6 @@ describe("a flashcard", () => {
     // On its front three, and on its back what fits above the answer.
     expect(linesOfMeaning()).toEqual(expect.arrayContaining([3, 6]));
   });
-
-  it.each([
-    ["a phone", 375, 400, 4],
-    ["a low window", 600, 190, 4],
-    ["a phone with the largest text", 375, 325, 13, 3.1],
-    ["an iPad", 820, 400, 12],
-    ["an iPad with larger text", 820, 400, 8, 1.35],
-    ["an iPad's keyboard", 1180, 220, 4],
-  ])(
-    "has the lines of a meaning that it can on %s",
-    async (_, width, height, lines, fontScale = 1) => {
-      windowOf(width, fontScale);
-      await openPage(<StudyScreen />, { listId: "l" });
-      await layOutCard(height);
-      expect(linesOfMeaning()).toContain(lines);
-    },
-  );
 });
 
 describe("the back of a flashcard", () => {
@@ -112,6 +97,40 @@ describe("the back of a flashcard", () => {
       expect(back().scrollTop).toBe(0);
     },
   );
+
+  it.each([
+    ["a word", 1, null, '["kanji"]', '["kana","english"]', /^cat$/],
+    ["a kanji", 0, "猫", '["kanji"]', '["english","kana"]', /^cat$/],
+    ["a kanji of the course", 0, "猫", '["kanji"]', '["keyword"]', /^pussycat$/],
+  ])("has the whole answer of %s, on a phone and on an iPad", async (...row) => {
+    const [, entryId, literal, front, back, meaning] = row;
+    await userDb.runAsync(`UPDATE lists SET front_faces = ?, back_faces = ? WHERE id = 'l'`, [
+      front,
+      back,
+    ]);
+    await userDb.runAsync(
+      `UPDATE list_entries SET entry_id = ?, kanji_literal = ? WHERE id = 'e1'`,
+      [entryId, literal],
+    );
+    await useListsStore.getState().load(userDb);
+    useFlagsStore.setState({ account: ["rtk"] });
+    setCourse(true);
+    for (const width of [320, 390, 820]) {
+      windowOf(width);
+      await openPage(<StudyScreen />, { listId: "l" });
+      const answers = screen.getAllByText(meaning);
+      expect(answers.map((el) => el.style.getPropertyValue("-webkit-line-clamp"))).toEqual([""]);
+      closePage();
+    }
+  });
+
+  it("leaves a swipe over it to the row of cards where it scrolls", async () => {
+    await openPage(<StudyScreen />, { listId: "l" });
+    await layOut(1400);
+    await act(async () => void fireEvent.click(screen.getByLabelText("Show answer")));
+    expect(getComputedStyle(back()).overflowY).toBe("auto");
+    expect(back().style.touchAction || getComputedStyle(back()).touchAction).toBe("pan-y");
+  });
 
   it("does not scroll where it fits", async () => {
     await openPage(<StudyScreen />, { listId: "l" });
