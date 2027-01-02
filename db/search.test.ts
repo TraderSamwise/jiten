@@ -884,23 +884,15 @@ describe("searchDictionary on words that match equally well", () => {
     expect(await searchListEntries(db, "thing", list)).toEqual([6000001, 6000000]);
   });
 
-  test.each([true, false])("a list has all words of a meaning, FTS5 %s", async (fts5) => {
+  test("a list has all words of a meaning", async () => {
     const common = Array.from({ length: 2100 }, (_, i) => noun(`常${i}`, `た${i}`, `ta${i}`, 5));
     const words = [...common, noun("稀", "まれ", "mare", 1)];
     add(...words.map((word) => ({ ...word, glosses: ["thing of value"] })));
-    const searched = {
-      getAllAsync: async (sql: string, params: unknown[]) => {
-        if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return raw.prepare(sql).all(...params);
-      },
-    } as unknown as SQLiteDatabase;
-    vi.resetModules();
-    const { searchListEntries: searchList } = await import("./search");
     const rare = 6000000 + common.length;
-    expect(await searchList(searched, "thing", new Set([rare, 6000000]))).toEqual([6000000, rare]);
+    expect(await searchListEntries(db, "thing", new Set([rare, 6000000]))).toEqual([6000000, rare]);
     // "of" is only looked for as it stands, two words as both of them, and then as either.
     for (const query of ["of", "thi", "value thing", "thing zebra"]) {
-      expect(await searchList(searched, query, new Set([rare]))).toEqual([rare]);
+      expect(await searchListEntries(db, query, new Set([rare]))).toEqual([rare]);
     }
   });
 
@@ -1042,23 +1034,11 @@ describe("searchDictionary on other ways to write a word", () => {
   });
 });
 
-describe("searchDictionary without full-text search", () => {
-  /** The search as a page just loaded has it: it remembers whether there is full-text search. */
-  const load = async () => {
-    vi.resetModules();
-    const web = await import("./search");
-    const withoutFts = {
-      getAllAsync: async (sql: string, params: unknown[]) => {
-        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return raw.prepare(sql).all(...params);
-      },
-    } as unknown as SQLiteDatabase;
-    return async (query: string) => {
-      const { englishMatches } = await web.searchDictionary(withoutFts, query);
-      return englishMatches?.map((match) => headword(match.entry)) ?? [];
-    };
+describe("searchDictionary in English", () => {
+  const search = async (query: string) => {
+    const { englishMatches } = await searchDictionary(db, query);
+    return englishMatches?.map((match) => headword(match.entry)) ?? [];
   };
-  const search = async (query: string) => (await load())(query);
 
   beforeEach(() => {
     const words: [string, string, number][] = [
@@ -1107,44 +1087,37 @@ describe("searchDictionary without full-text search", () => {
     expect((await search(query)).slice(0, words.length)).toEqual(words);
   });
 
-  test("common words come first, as with full-text search", async () => {
+  test("common words come first", async () => {
     raw.exec("UPDATE entries SET jlpt_level = 5 WHERE id = 5000001");
     raw.exec("UPDATE entries SET jlpt_level = 1 WHERE id = 5000000");
     raw.exec(
       `UPDATE senses SET glosses = '[{"lang":"eng","text":"dog"}]' WHERE entry_id = 5000000`,
     );
     expect((await search("dog")).slice(0, 2)).toEqual(["ワン子", "犬"]);
-    const { english } = await searchDictionary(db, "dog");
-    expect(english.slice(0, 2).map(headword)).toEqual(["ワン子", "犬"]);
   });
 
   test("a second search that starts before the first has ended finds its words too", async () => {
-    const searchPage = await load();
-    const [dog, hurry] = await Promise.all([searchPage("dog"), searchPage("hurry")]);
+    const [dog, hurry] = await Promise.all([search("dog"), search("hurry")]);
     expect(dog).toEqual(["犬", "ワン子", "教義"]);
     expect(hurry).toEqual(["急ぐ", "急ぎ"]);
   });
 
   test("a search for quotes alone does not break the next one", async () => {
-    const searchPage = await load();
-    expect(await searchPage('" " "')).toEqual([]);
-    expect(await searchPage("hurry")).toEqual(["急ぐ", "急ぎ"]);
+    expect(await search('" " "')).toEqual([]);
+    expect(await search("hurry")).toEqual(["急ぐ", "急ぎ"]);
   });
 
   test("a search that nobody waits for any more runs no further statement", async () => {
-    await load();
-    const web = await import("./search");
     let statements = 0;
     let wanted = Infinity;
     const counted = {
       getAllAsync: async (sql: string, params: unknown[]) => {
-        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
         statements++;
         return raw.prepare(sql).all(...params);
       },
     } as unknown as SQLiteDatabase;
     const search = () =>
-      web.searchDictionary(counted, "rob banks", 50, counted, () => statements < wanted);
+      searchDictionary(counted, "rob banks", 50, counted, () => statements < wanted);
     const { englishMatches } = await search();
     expect(englishMatches?.map((match) => headword(match.entry))).toContain("強盗");
     const all = statements;
@@ -1242,17 +1215,9 @@ describe.skipIf(!hasBothDbs)("searchDictionary on conjugated words, built dictio
   });
 });
 
-describe.each(["with", "without"])("searchDictionary on English word forms, %s fts5", (fts) => {
+describe("searchDictionary on English word forms", () => {
   const search = async (query: string) => {
-    vi.resetModules();
-    const fresh = await import("./search");
-    const asPlatform = {
-      getAllAsync: async (sql: string, params: unknown[]) => {
-        if (fts === "without" && sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return raw.prepare(sql).all(...params);
-      },
-    } as unknown as SQLiteDatabase;
-    const { englishMatches } = await fresh.searchDictionary(asPlatform, query);
+    const { englishMatches } = await searchDictionary(db, query);
     return englishMatches?.map((match) => headword(match.entry)) ?? [];
   };
 

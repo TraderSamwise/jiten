@@ -7,14 +7,13 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runClientDictMigrations } from "../db/dict-client-migrations";
 import { DICT_BASE_VERSION, DICT_VERSION } from "../db/dict-version";
 import { hasColumn } from "../db/dictionary-columns";
 import { DICT_DB_PATH, EXT_DB_PATH, hasBothDbs } from "../test/dictionary-db";
 
-// Every suite here queries the built dictionaries, which a fresh checkout and CI
-// do not have. Skipping is honest; failing would claim the code is broken.
+// Needs the built dictionaries, and is skipped without them. CI has them in its job `dictionary`.
 const describeWithDb = hasBothDbs ? describe : describe.skip;
 
 interface DictResult {
@@ -80,14 +79,10 @@ function expectHasResults(results: DictResult[]) {
 let db: SQLiteDatabase;
 let extDb: SQLiteDatabase;
 
-/** Opens a dictionary; without `fts5` it fails like the SQLite of the web app. */
-function open(dbPath: string, fts5: boolean): SQLiteDatabase {
+function open(dbPath: string): SQLiteDatabase {
   const file = new Database(dbPath, { readonly: true });
   return {
-    getAllAsync: async (sql: string, params: unknown[] = []) => {
-      if (!fts5 && sql.includes("MATCH")) throw new Error("no such module: fts5");
-      return file.prepare(sql).all(...params);
-    },
+    getAllAsync: async (sql: string, params: unknown[] = []) => file.prepare(sql).all(...params),
     getFirstAsync: async (sql: string, params: unknown[] = []) =>
       file.prepare(sql).get(...params) ?? null,
     closeAsync: async () => void file.close(),
@@ -109,16 +104,14 @@ async function migratedCopy(dir: string): Promise<string> {
   return copy;
 }
 
-describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
+describeWithDb("Search", () => {
   let dir: string;
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "search-"));
-    // The search remembers whether the database has full-text search.
-    vi.resetModules();
     search = (await import("@/db/search")).searchDictionary;
-    db = open(await migratedCopy(dir), mode === "FTS5");
-    extDb = open(EXT_DB_PATH, mode === "FTS5");
+    db = open(await migratedCopy(dir));
+    extDb = open(EXT_DB_PATH);
   });
 
   afterAll(async () => {
@@ -418,8 +411,7 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expectFirstKanji(await searchDictionary(db, query), "犬");
     });
 
-    // Without full-text search the quotes do not match the stored JSON, where they are escaped.
-    test.skipIf(mode === "LIKE")("quotes within a meaning are kept", async () => {
+    test("quotes within a meaning are kept", async () => {
       const query = 'as (e.g. "as one is told", "as one wishes")';
       expectFirstKanji(await searchDictionary(db, query), "次第");
     });
@@ -1178,86 +1170,4 @@ describeWithDb.each(["FTS5", "LIKE"] as const)("Search [%s]", (mode) => {
       expect(await searchListEntries(db, kana, list, extDb)).toContain(id);
     });
   });
-
-  describe.skipIf(mode === "FTS5")("A word with many synonyms", () => {
-    async function askedFirstForCommon(query: string, part = "EXISTS") {
-      const asked: { sql: string; params: string[]; rows: unknown[] }[] = [];
-      const noted = {
-        getAllAsync: async (sql: string, params: string[] = []) => {
-          const rows = await db.getAllAsync(sql, params);
-          if (sql.includes(part)) asked.push({ sql, params, rows: [...rows] });
-          return rows;
-        },
-        getFirstAsync: (sql: string, params: string[] = []) => db.getFirstAsync(sql, params),
-      } as unknown as SQLiteDatabase;
-      await search(noted, query, 50, extDb);
-      return asked;
-    }
-
-    test.each([
-      ["walk", 1],
-      ["umbrella", 2],
-    ])("%s: the common words first, in %i statements", async (query, statements) => {
-      const asked = await askedFirstForCommon(query);
-      expect(asked).toHaveLength(statements);
-      const [{ sql, params }] = asked;
-      expect(sql).toContain(">= 100 ORDER BY frequency DESC, e.id");
-      const all = await db.getAllAsync(sql.replace(">= 100", ">= 0"), params);
-      expect(all).toHaveLength(200);
-      expect(asked.flatMap(({ rows }) => rows)).toEqual(all);
-    });
-
-    test("hypnosis: with few common words, all words are asked for in one statement", async () => {
-      const asked = await askedFirstForCommon("hypnosis", "senses s WHERE");
-      expect(asked).toHaveLength(2);
-      const [common, all] = asked;
-      expect(common.rows.length).toBeLessThan(50);
-      expect(all.sql).not.toContain("EXISTS");
-      expect(all.rows.length).toBeGreaterThan(common.rows.length);
-      expect(all.rows.slice(0, common.rows.length)).toEqual(common.rows);
-      const { englishMatches } = await search(db, "hypnosis", 50, extDb);
-      const found = englishMatches?.map((match) => match.entry.id);
-      const ids = (all.rows as { entry_id: number }[]).map((row) => row.entry_id);
-      expect(found).toEqual(expect.arrayContaining(ids));
-    });
-
-    test("a phrase: the word with the fewest texts finds the words, in any order of the two", async () => {
-      const asked = await askedFirstForCommon("go home");
-      const turned = await askedFirstForCommon("home go");
-      expect(asked).toHaveLength(3);
-      expect(turned.map(({ rows }) => rows)).toEqual(asked.map(({ rows }) => rows));
-      const [synonyms] = asked.slice(-1);
-      expect(turned[2]).toEqual(synonyms);
-      expect(synonyms.params.slice(0, 2)).toEqual(["%go%", "%home%"]);
-      const each = synonyms.sql
-        .replace("EXISTS (SELECT 1", "e.id IN (SELECT s.entry_id")
-        .replace("s.entry_id = e.id AND ", "");
-      expect(each).not.toContain("= e.id");
-      expect(await db.getAllAsync(each, synonyms.params)).toEqual(synonyms.rows);
-    });
-
-    test("a phrase with a single letter: the other word finds the words", async () => {
-      const asked = await askedFirstForCommon("i think");
-      expect(asked).toHaveLength(3);
-      for (const { params } of asked) {
-        expect(params[0]).toMatch(/^%thin/);
-        expect(params.slice(-2)).toEqual(["%i%", 200]);
-      }
-    });
-
-    test("the words of a phrase can be in different meanings of an entry", async () => {
-      const [{ rows }] = await askedFirstForCommon("trivial trifling foolish");
-      const having = (word: string) => `SELECT entry_id FROM senses WHERE glosses LIKE '%${word}%'`;
-      const words = ["trivial", "trifling", "foolish"];
-      const all = await db.getAllAsync<{ entry_id: number }>(words.map(having).join(" INTERSECT "));
-      expect(all).not.toEqual([]);
-      const ids = (rows as { entry_id: number }[]).map((row) => row.entry_id);
-      expect(ids.sort((a, b) => a - b)).toEqual(all.map((row) => row.entry_id));
-    });
-
-    test("only common words have a priority, so the others are in the order of their ids", async () => {
-      const others = "SELECT count(*) AS count FROM entries WHERE common = 0 AND priority <> 0";
-      expect(await db.getFirstAsync(others)).toEqual({ count: 0 });
-    });
-  });
-}); // end describe.each FTS5/LIKE
+});

@@ -2,12 +2,11 @@
  * What the dictionary search puts first: for the queries of test/search-queries.txt, where the
  * right words are written down, and for the first meaning of each word of N5 to N3.
  *
- *   yarn sweep:search --out before.json [--dictionary <file>] [--no-fts] [--every 10]
+ *   yarn sweep:search --out before.json [--dictionary <file>] [--every 10]
  *   yarn sweep:search --diff before.json after.json
  *
- * `--no-fts` is the search of the web app, which takes many times as long. Needs the built
- * dictionaries, so this is a local gate and does not run in CI. Read every line of the diff:
- * for N5 to N3 only the word itself counts as right, and often another one is as good.
+ * Needs the built dictionaries, so this is a local gate and does not run in CI. Read every line of
+ * the diff: for N5 to N3 only the word itself counts as right, and often another one is as good.
  */
 import Database from "better-sqlite3";
 import { readFileSync, writeFileSync } from "fs";
@@ -107,13 +106,9 @@ async function sweep(out: string) {
 
   const dict = new Database(arg("--dictionary", DICT_DB_PATH), { readonly: true });
   const extended = new Database(EXT_DB_PATH, { readonly: true });
-  const withoutFts = process.argv.includes("--no-fts");
   const wrap = (db: Database.Database) =>
     ({
-      getAllAsync: async (sql: string, params: unknown[] = []) => {
-        if (withoutFts && sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return db.prepare(sql).all(...params);
-      },
+      getAllAsync: async (sql: string, params: unknown[] = []) => db.prepare(sql).all(...params),
       getFirstAsync: async (sql: string, params: unknown[] = []) =>
         db.prepare(sql).get(...params) ?? null,
     }) as unknown as Parameters<typeof searchDictionary>[0];

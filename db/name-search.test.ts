@@ -253,23 +253,9 @@ describe("whole names come first in letters", () => {
       [null, "コリア", "Korea; Corea"],
     ]);
     expect(await search(query)).toEqual(names);
-    // As in a SQLite built without full-text search.
-    vi.resetModules();
-    const web = await import("./name-search");
-    const withoutFts = {
-      getAllAsync: async (sql: string, params: unknown[] = []) => {
-        if (sql.includes("MATCH")) throw new Error("no such module: fts5");
-        return raw.prepare(sql).all(...params);
-      },
-    } as unknown as SQLiteDatabase;
-    const found = (await web.searchNames(withoutFts, query)).map((name) => name.kanji ?? name.kana);
-    expect(found).toEqual(expect.arrayContaining(names));
-    expect(found[0]).toBe(names[0]);
     if (query !== "London" && query !== "Paris") return;
     // It also comes first where there is no room for all.
     expect(await search(query, "all", 1)).toEqual([names[0]]);
-    const [only] = await web.searchNames(withoutFts, query, 1);
-    expect(only.kana).toBe(names[0]);
   });
 });
 
@@ -385,24 +371,4 @@ describe("a search that does not end well", () => {
 test("an extended database from before the counts lists the names all the same", async () => {
   open([...RARE.slice(0, 2), ["鈴木田", "すずきだ", "Suzukida"]], { hasFreq: false });
   expect(await search("すずき")).toEqual(["鈴0", "鈴1", "鈴木田"]);
-});
-
-test("without full-text search, two searches at the same time both find names", async () => {
-  open([
-    [null, "オブライエン", "O'Brien"],
-    [null, "シンプソン", "Simpson"],
-  ]);
-  const withoutFts = {
-    getAllAsync: async (sql: string, params: unknown[] = []) => {
-      if (sql.includes("MATCH")) throw new Error("no such module: fts5");
-      return raw.prepare(sql).all(...params);
-    },
-  } as unknown as SQLiteDatabase;
-  // The search remembers whether there is full-text search.
-  vi.resetModules();
-  const web = await import("./name-search");
-  const found = await Promise.all(
-    ["O'Brien", "Simpson"].map((query) => web.searchNames(withoutFts, query)),
-  );
-  expect(found.flat().map((name) => name.kana)).toEqual(["オブライエン", "シンプソン"]);
 });

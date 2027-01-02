@@ -818,7 +818,7 @@ The list detail screen (`app/(tabs)/lists/[id].tsx`) supports searching within a
 The dictionary and the user's data are separate databases, which cannot be joined. So `searchListEntries()` in `db/search.ts` gives the ids of the list to a normal dictionary search and keeps what is in the list.
 
 - **Spelling, in kana, kanji or romaji:** finds every word of the list that begins with the query. One kana begins thousands of words, more than the search looks at, so in that case `matchPrefixes()` asks a second time for those of the list alone.
-- **Meaning:** finds every word of the list too. The English search looks at the 1,000 to 2,000 most common matches of the dictionary, and where that limit cuts some off, `matchByFrequency()` asks a second time in the same way.
+- **Meaning:** finds every word of the list too. The English search looks at the 1,000 to 2,000 most common matches of the dictionary, and where that limit cuts some off, `matchGlosses()` is asked a second time in the same way.
 
 Kanji entries in lists are searched separately via simple literal/meaning matching since kanji lists are small.
 
@@ -2462,13 +2462,18 @@ runtime version changed since the last native build, because an OTA can only tar
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
 
+`yarn eas build --local` makes the same build on a Mac, free of charge. Two traps:
+
+- **A new capability**, such as Sign in with Apple: with an App Store Connect key, `eas-cli` 20 says "Synced capabilities: Enabled" although Apple refused, hides the error and signs with the old profile. Look at the app's identifier at Apple first. If it is not on there, switch it on (`POST /v1/bundleIdCapabilities` takes the key). Then `eas-cli` finds the profile invalid and renews it.
+- **`brew install fastlane`** can bring a newer Ruby, with which the installed CocoaPods does not start. Try `pod --version` after it, and mend it with `brew upgrade cocoapods`.
+
 #### Updates for two builds
 
 After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
 
 - **The newest build** gets its updates from `master`, as always.
-- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
-  1. `git merge --no-ff --no-commit master`. Without these, the first merge only moves the branch to `master`, and it becomes the newer build. Git takes `master`'s native files without a conflict, so give those listed above the content they have in `HEAD`, without the files that are new in `plugins/`, and `git add` them. Commit once `git diff --cached -- app.config.js eas.json plugins ios lib/version.ts` shows nothing. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `modules/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
+  1. `git merge --no-ff --no-commit master`. Without these, the first merge only moves the branch to `master`, and it becomes the newer build. Git takes `master`'s native files without a conflict, so give those listed above the content they have in `HEAD`, without the files that are new in `plugins/` and `modules/`, and `git add` them. Commit once `git diff --cached -- app.config.js eas.json plugins modules ios lib/version.ts` shows nothing. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
   2. `yarn install && yarn check:ota-native-deps`, then push and wait for CI, which runs for `ota/` branches too.
   3. `yarn version:bump-ota && yarn update`. Back on `master`, run `yarn install` again.
 - **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and tests hold that: `ASKED_FOR_FIRST` in the script names it and them.
