@@ -105,10 +105,15 @@ it("waits for the sync, and both finish", async () => {
   unmount();
 });
 
-// As in study-wiring.test.ts: no test renders the screen, so its call is checked here.
-it("is how the Lists screen imports", () => {
-  const screen = readFileSync("app/(tabs)/lists/index.tsx", "utf8");
-  expect(screen).toMatch(/await withoutSync\(\(\) =>\s*importListToDb\(/);
+// As in study-wiring.test.ts: the tests of the pages have no real sync, so the call is checked here.
+it("is how the app imports, from a button and from a file that was opened", () => {
+  const hook = readFileSync("hooks/useListImport.ts", "utf8");
+  expect(hook).toMatch(/await withoutSync\(\(\) =>\s*importListToDb\(/);
+  for (const page of ["app/(tabs)/lists/index.tsx", "app/import-file.tsx"]) {
+    const text = readFileSync(page, "utf8");
+    expect(text).toMatch(/importList\b.* = useListImport\(/);
+    expect(text).not.toContain("importListToDb");
+  }
 });
 
 it("leaves no empty list behind if it cannot start", async () => {
