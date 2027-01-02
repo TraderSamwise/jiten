@@ -36,6 +36,7 @@ import { createMigratedDb, createTestDb } from "@/test/test-db";
 type TestDb = ReturnType<typeof createTestDb>;
 
 const h = vi.hoisted(() => ({
+  row: (): React.ReactNode => null,
   /** The user database provider of the platform under test. */
   userProvider: null as any,
   syncProvider: null as any,
@@ -369,9 +370,10 @@ vi.mock("expo-splash-screen", () => ({
 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
-  Stack: Object.assign(() => null, { Screen: () => null }),
+  // The tabs, with the one thing in them that these tests read.
+  Stack: Object.assign(() => h.row(), { Screen: () => null }),
   useRouter: () => ({ replace() {} }),
-  useSegments: () => [],
+  useSegments: () => ["(tabs)", "lists"],
   useNavigationContainerRef: () => ({}),
 }));
 vi.mock("@/components/BrowserHistory", () => ({ BrowserHistory: () => null }));
@@ -490,6 +492,8 @@ async function start(platform: "web" | "native") {
   h.DeleteAccountModal = (await import("@/components/DeleteAccountModal")).DeleteAccountModal;
   h.HardSyncModal = (await import("@/components/HardSyncModal")).HardSyncModal;
   const { default: RootLayout } = await import("@/app/_layout");
+  const { BackgroundDownloadBanner } = await import("@/components/BackgroundDownloadBanner");
+  h.row = () => <BackgroundDownloadBanner inRow />;
   render(<RootLayout />);
   const isUp = () => h.app?.db || h.questions.length || h.choice.visible;
   for (let i = 0; i < 100 && !isUp(); i++) await pass(10);
