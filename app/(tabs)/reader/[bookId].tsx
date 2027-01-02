@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   View,
   Animated,
+  BackHandler,
   Dimensions,
   Easing,
   Linking,
@@ -923,6 +924,20 @@ export default function BookReaderScreen() {
     setDraftSettings(createSettingsDraft());
   }, [createSettingsDraft]);
 
+  // Android's back button, which would leave the book.
+  const isListOpen = pageWords !== null;
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "android" || !isListOpen) return;
+      const back = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (isPopupOpen) closePopup();
+        else closePageWords();
+        return true;
+      });
+      return () => back.remove();
+    }, [closePageWords, closePopup, isListOpen, isPopupOpen]),
+  );
+
   // The button that opened them is gone. To the title, where Enter sets nothing off.
   const settingsTitleRef = useRef<View>(null);
   useEffect(() => {
@@ -1096,10 +1111,12 @@ export default function BookReaderScreen() {
               <Pressable
                 onPress={() => {
                   closePopup();
+                  dismissJumpSlider();
                   if (pageWords) closePageWords();
                   else openPageWords();
                 }}
                 className="p-2"
+                disabled={loadingState.visible}
                 accessibilityLabel={PAGE_WORDS_TITLE}
                 aria-expanded={pageWords !== null}
               >

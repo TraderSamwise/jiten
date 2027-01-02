@@ -2,9 +2,11 @@ import React, { memo, useCallback, useEffect, useRef } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import type { ReaderPageWord, ReaderPageWords } from "@tradersamwise/jiten-reader-react-native";
 import { LoadFailed } from "@/components/LoadFailed";
+import { AnnouncedText } from "@/components/ui/announced-text";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { useAnnouncement } from "@/hooks/useAnnouncement";
+import { describeCount } from "@/lib/describe-count";
 import { X } from "@/lib/icons";
 import { focusScreenReader } from "@/lib/screen-reader";
 import { useSidePadding } from "@/lib/use-container-width";
@@ -57,7 +59,7 @@ export function PageWords({ list, isAway, onChoose, onRetry, onClose }: PageWord
     if (!isAway) focusScreenReader(chosenRef.current ? chosenRef : titleRef);
   }, [isAway]);
 
-  useAnnouncement(words && words.length > 0 && `${words.length} words`);
+  useAnnouncement(words && words.length > 0 && describeCount(words.length));
 
   const handleChoose = useCallback(
     (word: ReaderPageWord, row: View | null) => {
@@ -96,9 +98,9 @@ export function PageWords({ list, isAway, onChoose, onRetry, onClose }: PageWord
           <LoadFailed message="The words of this page could not be listed." onRetry={onRetry} />
         )}
         {words?.length === 0 && (
-          <Text className="py-8 text-center text-muted-foreground">
+          <AnnouncedText className="py-8 text-center text-muted-foreground">
             There are no Japanese words on this page.
-          </Text>
+          </AnnouncedText>
         )}
         {words?.map((word) => (
           <WordRow key={`${word.place}-${word.offset}`} word={word} onChoose={handleChoose} />

@@ -79,6 +79,8 @@ const TURNS_TO_READ_ON = 3;
 const READER_LOAD_DISMISS_DELAY_MS = 220;
 const SLICE_RENDER_CACHE_LIMIT = 48;
 const TAP_TOOLTIP_FALLBACK_MS = 1000;
+/** A page that runs answers at once. One that the phone has ended does not at all. */
+const PAGE_TEXT_TIMEOUT_MS = 5000;
 const warnedKeys = new Set<string>();
 
 export interface JapaneseReaderSettings {
@@ -1750,15 +1752,23 @@ export function useJapaneseReader({
   const [pageWords, setPageWords] = useState<ReaderPageWords | null>(null);
   /** Another one for each list, so that what was asked for an earlier one does not fill it. */
   const pageWordsRequestRef = useRef(0);
+  const pageTextTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pageTextTimerRef.current), []);
 
   const openPageWords = useCallback(() => {
     const request = ++pageWordsRequestRef.current;
     setPageWords({ status: "loading" });
+    clearTimeout(pageTextTimerRef.current);
+    pageTextTimerRef.current = setTimeout(
+      () => setPageWords((list) => list && { status: "failed" }),
+      PAGE_TEXT_TIMEOUT_MS,
+    );
     readerViewRef.current?.postMessage(JSON.stringify({ type: "readPage", request }));
   }, []);
 
   const closePageWords = useCallback(() => {
     pageWordsRequestRef.current++;
+    clearTimeout(pageTextTimerRef.current);
     setPageWords(null);
   }, []);
 
@@ -2095,7 +2105,9 @@ export function useJapaneseReader({
         } else if (msg.type === "pageText") {
           const isWanted = () => msg.request === pageWordsRequestRef.current;
           if (!isWanted()) return;
+          clearTimeout(pageTextTimerRef.current);
           try {
+            if (msg.failure) throw new Error(msg.failure);
             if (!dictDb) throw new Error("there is no dictionary");
             const words = await wordsOnPage(msg, dictDb, extendedDb);
             if (isWanted()) setPageWords({ status: "ready", words });

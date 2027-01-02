@@ -87,8 +87,14 @@ export function pageText(): { html: string; runs: RunOnPage[] } {
       const place = state.sliceCharOffset + placeOf(begin);
       runs.push({ text: text.slice(begin, start), place, from, to });
       const [head, tail] = [pieceOf(begin), pieceOf(start - 1)];
-      if (isEmpty) range.setStart(head.node, begin - head.at);
-      range.setEnd(tail.node, start - tail.at);
+      // With the reading, which is behind the text of its word.
+      const [firstRuby, lastRuby] = [head, tail].map(({ node }) =>
+        node.parentElement!.closest("ruby"),
+      );
+      if (isEmpty && firstRuby) range.setStartBefore(firstRuby);
+      else if (isEmpty) range.setStart(head.node, begin - head.at);
+      if (lastRuby) range.setEndAfter(lastRuby);
+      else range.setEnd(tail.node, start - tail.at);
       isEmpty = false;
     }
     if (isEmpty) continue;
@@ -97,6 +103,18 @@ export function pageText(): { html: string; runs: RunOnPage[] } {
     html += `<p>${copy.innerHTML}</p>`;
   }
   return { html, runs };
+}
+
+/** Answers also where it fails, as the list would wait for it. */
+export function tellPageText(request: number): void {
+  const answer = { type: "pageText", request };
+  let message: object;
+  try {
+    message = { ...answer, ...pageText() };
+  } catch (err) {
+    message = { ...answer, failure: String(err) };
+  }
+  window.ReactNativeWebView.postMessage(JSON.stringify(message));
 }
 
 /** As a tap on the character that is so far into the run which begins at this place of the book. */

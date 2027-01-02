@@ -76,6 +76,23 @@ describe("the text of the page shown", () => {
     expect(shownOf(ask().runs)).toEqual([1, 2, 3, 4, 5].map(line));
   });
 
+  it("keeps the reading of a word that it begins or ends with", () => {
+    const clear = "<ruby>清<rt>きよ</rt></ruby>";
+    const marked = '<ruby><span class="bookmarked-word">話</span><rt>はなし</rt></ruby>';
+    show(`<p>「${clear}」</p><p>おい、${marked}。</p><p>${RUBY}が</p>`);
+    expect(ask().html).toBe(`<p>${clear}</p><p>おい、${marked}</p><p>${RUBY}が</p>`);
+  });
+
+  it("is answered for with the failure if it cannot be read", () => {
+    show("<p>猫</p>");
+    vi.spyOn(Range.prototype, "cloneContents").mockImplementation(() => {
+      throw new Error("no room");
+    });
+    receive({ type: "readPage", request: 3 });
+    expect(told("pageText")).toEqual([{ type: "pageText", request: 3, failure: "Error: no room" }]);
+    vi.restoreAllMocks();
+  });
+
   it("does not run from one block into the next", () => {
     show("<h2>第一章</h2><p>猫<b>が</b>いる</p>");
     expect(ask().runs.map(({ text }) => text)).toEqual(["第一章", "猫がいる"]);

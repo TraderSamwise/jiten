@@ -32,9 +32,12 @@ export async function wordsOnPage(
 ): Promise<ReaderPageWord[]> {
   // A mark or an emphasis on a part of a word would hide the word.
   const plain = html.replace(/<\/?(?:span|em|strong|b|i)\b[^>]*>/gi, "");
-  const wordsOf = await wordsOfRuns(dictDb, await withEveryReading(plain, dictDb, extendedDb));
-  return runs.flatMap(({ text, place, from, to }) =>
-    (wordsOf.get(text) ?? [])
+  const cut = await wordsOfRuns(dictDb, await withEveryReading(plain, dictDb, extendedDb));
+  // The same text can have another reading in another place.
+  const wordsOf = (text: string, i: number) =>
+    (cut[i]?.text === text ? cut[i] : cut.find((run) => run.text === text))?.words ?? [];
+  return runs.flatMap(({ text, place, from, to }, i) =>
+    wordsOf(text, i)
       .filter(({ start, length }) => start < to && start + length > from)
       .map(({ start, length, reading }) => {
         const word = text.slice(start, start + length);

@@ -87,6 +87,11 @@ describe("the words on a page", () => {
     ]);
   });
 
+  it("have the reading of their own place where the same text has two", async () => {
+    const html = "<p><ruby>猫<rt>にゃんこ</rt></ruby>、<ruby>猫<rt>ねこ</rt></ruby></p>";
+    expect(told(await list(html, runsOf("猫、猫")))).toEqual(["猫 にゃんこ", "猫 ねこ"]);
+  });
+
   it("are those of which something is on the page, each from there on", async () => {
     const run = { text: "猫が魚を食べた", place: 40, from: 1, to: 5 };
     const words = await list("<p>猫が魚を食べた</p>", [run]);
