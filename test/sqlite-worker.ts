@@ -29,6 +29,7 @@ export class Opfs {
   /** While set, every change is added to it. */
   changes: Change[] | null = null;
   onChange: (() => void) | null = null;
+  onRead: (() => void) | null = null;
 
   constructor(readonly files = new Map<string, Uint8Array>()) {}
 
@@ -77,7 +78,8 @@ export class Opfs {
           throw new Error("NoModificationAllowedError: Access Handles cannot be created");
         openIn.set(file, worker);
         return {
-          read(into: ArrayBufferView, { at = 0 } = {}) {
+          read: (into: ArrayBufferView, { at = 0 } = {}) => {
+            this.onRead?.();
             const part = files.get(file)!.subarray(at, at + into.byteLength);
             bytesOf(into).set(part);
             return part.length;

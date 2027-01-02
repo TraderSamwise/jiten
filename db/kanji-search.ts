@@ -210,7 +210,7 @@ async function searchKanjiByMeaning(
   }
 }
 
-/** For a SQLite that is built without full-text search. */
+/** SQLite on web is built without full-text search. */
 async function searchKanjiByMeaningWithoutFts(
   db: SQLite.SQLiteDatabase,
   query: string,

@@ -54,6 +54,10 @@ Measured on a busy machine, with Playwright's browsers on Linux: the median of t
 - **The user's own data stays in the same files.** `official-sqlite.js` in our patch to expo-sqlite gives SQLite
   the same `AccessHandlePoolVFS` as before. In all three browsers a filled `user.db` went from the old SQLite to the
   new one and back, twice, with every row the same. So did one whose page was closed in the middle of a write.
+- **The package holds more than it says.** Its `next_stmt` also lists the statements that full-text search keeps for
+  itself, which may not be finalized from outside, so `official-sqlite.js` knows its own. What is thrown inside the
+  file layer passes straight through SQLite and leaves a half-done transaction, so every call there gives an error code.
+  A `locateFile` made where SQLite starts would hold the memory of one that has ended.
 - **Given up: the pool of files that SQLite's package brings** (`opfs-sahpool`). It puts other sums over the names of
   its files, and the SQLite from before would take them for damaged and empty them. With it there is no way back.
 - **Given up: a second SQLite for the dictionary alone.** It would be two to keep in step, without a gain.

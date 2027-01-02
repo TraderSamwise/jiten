@@ -53,6 +53,63 @@ describe("the patched SQLite worker", () => {
     expect(await worker.getAllAsync(found)).toEqual([{ x: "hot springs" }]);
   });
 
+  it("closes a database whose full-text search was used, and leaves the others alone", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync("CREATE TABLE t (x)");
+    for (const finalizeUnusedStatementsBeforeClosing of [true, false, true]) {
+      const options = { finalizeUnusedStatementsBeforeClosing };
+      const other = { nativeDatabaseId: 2, databasePath: ":memory:" };
+      await worker.send("open", { ...other, options });
+      await worker.send("exec", {
+        ...other,
+        source: `CREATE VIRTUAL TABLE f USING fts5 (x); INSERT INTO f VALUES ('water');
+          SELECT x FROM f WHERE f MATCH 'water'`,
+      });
+      await worker.send("close", other);
+      await worker.execAsync("INSERT INTO t VALUES (1)");
+    }
+    expect(await count(worker)).toBe(3);
+  });
+
+  it("undoes a transaction in which the file could not be read", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    const row = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)";
+    await worker.execAsync(`CREATE TABLE t (x, y); PRAGMA cache_size = 5;
+      INSERT INTO t ${row} SELECT 'old', hex(zeroblob(200)) FROM n`);
+    for (const nth of [1, 5, 9, 13]) {
+      let reads = 0;
+      opfs.onRead = () => {
+        if (++reads === nth) throw new DOMException("gone", "InvalidStateError");
+      };
+      await expect(worker.execAsync("UPDATE t SET x = 'new'")).rejects.toThrow("disk I/O error");
+      opfs.onRead = null;
+      expect(await count(worker, "x = 'old'")).toBe(2000);
+    }
+    const check = await worker.getFirstAsync("PRAGMA integrity_check");
+    expect(check).toEqual({ integrity_check: "ok" });
+  });
+
+  it("runs a prepared statement again after it failed", async () => {
+    const worker = await startWorker(opfs);
+    await worker.open();
+    await worker.execAsync("CREATE TABLE t (x UNIQUE); INSERT INTO t VALUES (1)");
+    const insert = { nativeDatabaseId: 1, nativeStatementId: 1 };
+    await worker.send("prepare", { ...insert, source: "INSERT INTO t VALUES (?)" });
+    const run = (x: number) =>
+      worker.send("run", {
+        ...insert,
+        bindParams: [x],
+        bindBlobParams: {},
+        shouldPassAsArray: true,
+      });
+    await expect(run(1)).rejects.toThrow("UNIQUE constraint");
+    await run(2);
+    await worker.send("finalize", insert);
+    expect(await count(worker)).toBe(2);
+  });
+
   it("opens once the other window has let go, after an open that failed", async () => {
     const a = await startWorker(opfs);
     await a.open();
