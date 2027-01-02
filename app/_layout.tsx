@@ -131,6 +131,13 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    import("@/lib/share-extension/article-file")
+      .then(({ clearOldArticles }) => clearOldArticles())
+      .catch((err) => console.warn("Could not clear old shared articles:", err));
+  }, []);
+
+  useEffect(() => {
     if (error) throw error;
   }, [error]);
 
