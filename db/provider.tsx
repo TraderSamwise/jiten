@@ -1349,11 +1349,11 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
         if (err instanceof DatabaseElsewhereError || lostClaim() || isDatabaseElsewhere()) return;
         console.error("[DB] Download error:", err);
         const kind = classifyOpenError(err);
-        if (isStored && kind === "fatal") failedOpens.current += 1;
         if (isStored && dictDbRef.current) {
           setDownloadStatus({ state: "ready", opensAtNextStart: true });
           return;
         }
+        if (isStored && kind === "fatal") failedOpens.current += 1;
         setDownloadStatus({
           state: "error",
           message: isOpfsLockError(err)
