@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { STARTER_BOOK_CONTENT } from "../../../lib/starter-book-content";
 import { bookTextToHtml } from "./aozora-parser";
 import { hasReadings, readLine, textOf, type TextFormat } from "./book-notation";
@@ -337,6 +337,27 @@ test("only the last of many bars belongs to the word", () => {
   expect(sliceContent(model, 999, 1, 0).text).toBe("|鳥《とり》");
 });
 
+/** Hermes, which runs the app on a phone, gives the groups of `matchAll()` no names. */
+test("readings are found without names for the groups", () => {
+  const lines = TEXTS.flatMap(([, format, text]) =>
+    text.split("\n").map((line) => ({ line, format })),
+  );
+  const read = () => lines.map(({ line, format }) => readLine(line, format));
+  const pieces = read();
+  expect(pieces.flat().some(({ reading }) => reading)).toBe(true);
+  const matchAll = String.prototype.matchAll;
+  const spy = vi.spyOn(String.prototype, "matchAll").mockImplementation(function* (
+    this: string,
+    pattern: RegExp,
+  ) {
+    for (const match of matchAll.call(this, pattern))
+      yield Object.assign(match, { groups: undefined });
+  } as typeof matchAll);
+  const onPhone = read();
+  spy.mockRestore();
+  expect(onPhone).toEqual(pieces);
+});
+
 describe("a place that an earlier version saved", () => {
   /** Where it is now, if the slice of then began right there or `window` before it. */
   const now = (
@@ -358,6 +379,23 @@ describe("a place that an earlier version saved", () => {
     ["such a line, in a chapter", "syosetu", "《第一話》\n本文。"],
   ])("a book that was never opened starts at its start, before %s", (_name, source, text) => {
     expect(now(text, 0, 0, 0, source)).toBe(0);
+  });
+
+  test.each([
+    ["import", "坐《すわ》って｜山猫《やまねこ》と\n\n犬。右|堀田原《ほったはら》"],
+    ["article", "　坐って｜山猫《やまねこ》と《犬》。\n｜右《みぎ》"],
+  ])("on a phone that took no reading for one, in an %s", (source, text) => {
+    const model = parseStoredBook(source, text);
+    const written = text.replaceAll("\n", "");
+    const places = [...written].map((_, place) => now(text, place, written.length, 0, source));
+    const shown = text.replace(/[｜|](?=.+?《)|《[^》犬]+》|\n/g, "");
+    expect(model.totalChars).toBe(shown.length);
+    // Each character that the page shows has its place, and a reading that of its word's end.
+    for (const [place, character] of [...written].entries())
+      if (!/[｜|《》]/.test(character) && shown[places[place]] !== character)
+        expect(written.slice(0, place)).toMatch(/《[^》]*$/);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(now(text, written.length, written.length, 0, source)).toBe(shown.length);
   });
 
   test("in the middle of a line, in a text whose tags were taken for markup then", () => {
