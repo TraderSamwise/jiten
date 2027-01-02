@@ -2,7 +2,7 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useCallback, useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { Platform, StatusBar } from "react-native";
 import { useColorScheme } from "nativewind";
 import { ThemeProvider, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -153,6 +153,10 @@ export default function RootLayout() {
 
   return (
     <GlobalErrorHandler>
+      {/* The app is drawn under it on Android, where the clock is white until somebody says otherwise. */}
+      {Platform.OS === "android" && (
+        <StatusBar barStyle={colorScheme === "dark" ? "light-content" : "dark-content"} />
+      )}
       <BrowserHistory />
       <ReducedMotionConfig mode={ReduceMotion.Never} />
       <GestureHandlerRootView

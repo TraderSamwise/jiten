@@ -893,7 +893,7 @@ function ListDetailScreen() {
           totalCount > 0 ? (
             <View className="mb-2">
               <TextInput
-                className="h-10 rounded-lg border border-border bg-background px-3 text-foreground placeholder:text-muted-foreground"
+                className="h-10 rounded-lg border border-border bg-background px-3 py-0 text-foreground placeholder:text-muted-foreground"
                 placeholder={`Search ${describeCount(totalCount, kanjiCount)}...`}
                 accessibilityLabel="Search this list"
                 value={search}
