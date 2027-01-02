@@ -379,8 +379,15 @@ describe("the size of a word on a card", () => {
       for (const width of [150, WIDTH, 684]) {
         const { size, lines } = fitWord("あ".repeat(count), 84, width);
         expect(size * Math.ceil(count / lines)).toBeLessThanOrEqual(width);
-        expect(lines).toBeLessThanOrEqual(3);
+        if (count <= 36 && width >= WIDTH) expect(lines).toBeLessThanOrEqual(3);
       }
+  });
+
+  it("leaves the many readings of a kanji large enough to read, and within the card", () => {
+    const { size, lines } = fitWord("あ".repeat(86), 67, WIDTH);
+    expect(size).toBeGreaterThanOrEqual(20);
+    // One line more than these, for the rules of breaking lines.
+    expect((lines + 1) * size * 1.3).toBeLessThan(400);
   });
 
   it("counts a kanji of two code units as one character", () => {

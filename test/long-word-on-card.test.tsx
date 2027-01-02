@@ -44,8 +44,8 @@ async function ask(word: string, width: number) {
 }
 
 /** The sizes of the sounds of a reading, drawn one by one below the line of its accent. */
-async function askReading(reading: string, width: number) {
-  vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale: 1 });
+async function askReading(reading: string, width: number, fontScale = 1) {
+  vi.spyOn(Dimensions, "get").mockReturnValue({ width, height: 800, scale: 2, fontScale });
   const { dictDb } = databases();
   await dictDb.getAllAsync("UPDATE kana SET text = ? WHERE entry_id = 1 RETURNING id", [reading]);
   await dictDb.getAllAsync("INSERT INTO pitch_accents VALUES (1, ?, 3) RETURNING entry_id", [
@@ -67,6 +67,14 @@ it.each(["きゅうきゅうしゃ", "しゅっちょうじょ", "コミュニ�
   "the reading %s with its accent is there whole on a phone",
   async (reading) => {
     expect((await askReading(reading, 390)) * reading.length).toBeLessThanOrEqual(278 - 24);
+  },
+);
+
+it.each([1.35, 2])(
+  "so is ありがとう where a phone draws its text %s times as large",
+  async (scale) => {
+    const size = await askReading("ありがとう", 390, scale);
+    expect(size * scale * 5).toBeLessThanOrEqual(278 - 24);
   },
 );
 

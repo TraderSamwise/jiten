@@ -240,17 +240,19 @@ export function linesOfMeaning({ question, answer, height, fontScale, rem }: Mea
 
 /** Below this a word takes another line instead of getting smaller, up to three. */
 const LEAST_WORD_SIZE = 36;
-const MOST_WORD_LINES = 3;
+/** All readings of a kanji can be 86 characters. They take as many lines as this size needs. */
+const LEAST_LONG_SIZE = 20;
+const MOST_LINES = 9;
 
 /**
  * The size and the lines of a Japanese word that is no wider than `width`, as its characters are as wide
- * as they are high. A browser does not shrink a text to fit, and a phone shrinks it to a half at most.
+ * as they are high. A browser does not shrink a text to fit, as the phones do.
  */
 export function fitWord(text: string, size: number, width: number) {
   const count = [...text].length;
   for (let lines = 1; ; lines++) {
     const fitting = Math.min(size, Math.floor(width / Math.ceil(count / lines)));
-    if (fitting >= Math.min(size, LEAST_WORD_SIZE) || lines === MOST_WORD_LINES)
-      return { size: fitting, lines };
+    const least = Math.min(size, lines < 3 ? LEAST_WORD_SIZE : LEAST_LONG_SIZE);
+    if (fitting >= least || lines === MOST_LINES) return { size: fitting, lines };
   }
 }

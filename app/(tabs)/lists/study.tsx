@@ -788,7 +788,9 @@ const StudyCardView = React.memo(
         const availableWidth = screenWidth * 0.45;
         const maxFontForFit = Math.floor(availableWidth / moraCount);
         // A mora such as きゅ is two characters wide, and [0] can stand behind them, smaller.
-        const widest = Math.floor(wordWidth / ([...accent.reading].length + PITCH_TYPE_WIDTH));
+        const characters = [...accent.reading].length + PITCH_TYPE_WIDTH;
+        // Each is a text of its own, which no phone shrinks when its text is set to be large.
+        const widest = Math.floor(wordWidth / fontScale / characters);
         const MAX_PITCH_KANA = 36;
         const fontSize = Math.min(style.fontSize, maxFontForFit, widest, MAX_PITCH_KANA);
         const lineHeight = Math.round(fontSize * 1.3);
