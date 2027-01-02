@@ -36,7 +36,8 @@ export function AuthPage({
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-background"
-      behavior={IS_IOS ? "padding" : "height"}
+      // Not "height", see study.tsx.
+      behavior="padding"
       onLayout={IS_IOS ? (e) => setHeight(e.nativeEvent.layout.height) : undefined}
       // On iOS the page is a sheet, which begins below the top of the window. On an iPad it also
       // ends above the bottom, so there the page makes more room than it has to.

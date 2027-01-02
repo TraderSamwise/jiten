@@ -11,6 +11,7 @@ import {
   has,
   holdDictionary,
   holdUserDb,
+  keyboardRoom,
   lackWords,
   leaveStudy,
   onMarkDirty,
@@ -642,4 +643,15 @@ describe("a reading that was seen before it was typed", () => {
     await type(reading(1));
     expect(await answers(bench)).toEqual([{ correct: 1, assisted: 1 }]);
   });
+});
+
+/**
+ * React Native measures from the top of the screen, which has the inset and the header in it: with
+ * an offset for them they would count twice, and leave as much above the keyboard. "height" goes by
+ * the first layout, and on Android never settles once the window was turned.
+ */
+it("the game ends right above the keyboard", async () => {
+  await start(2);
+  expect(keyboardRoom()).toMatchObject({ behavior: "padding" });
+  expect(keyboardRoom().keyboardVerticalOffset ?? 0).toBe(0);
 });
