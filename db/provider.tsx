@@ -239,6 +239,10 @@ async function openReadable(filename: string): Promise<SQLite.SQLiteDatabase> {
   return db;
 }
 
+/** For a file that does not tell its own: what is on record can be that of another, newer one. */
+const lowestVersion = async () =>
+  Math.min((await getStoredDictVersion()) ?? DICT_BASE_VERSION, DICT_BASE_VERSION);
+
 /**
  * Open the dict DB. On native, checks isDictFull() to open the full DB
  * file (dictionary-full.db) vs the mini (dictionary.db). `onlyFull` is for a full one that is
@@ -250,7 +254,7 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
       try {
         const full = await openReadable("dictionary-full.db");
         // The version on record can be that of the small one, if that was opened in its place.
-        await runClientDictMigrations(full, DICT_BASE_VERSION, DICT_VERSION);
+        await runClientDictMigrations(full, await lowestVersion(), DICT_VERSION);
         didFullFail = false;
         return full;
       } catch (err) {
@@ -264,7 +268,7 @@ async function openDictDb(onlyFull = false): Promise<SQLite.SQLiteDatabase> {
       throw await doesNotOpen(err);
     });
     // What changed while a full one was in use, which has been lost since, passed it by.
-    await runClientDictMigrations(mini, DICT_BASE_VERSION, DICT_VERSION);
+    await runClientDictMigrations(mini, await lowestVersion(), DICT_VERSION);
     return mini;
   }
 
@@ -1017,6 +1021,8 @@ export function DatabaseProvider({ children }: { children: React.ReactNode }) {
               console.warn("[DB] Could not note the version of the dictionary:", err),
             );
           if (lostClaim()) return discard(db);
+          // The file can be newer than the record, as after an app that ended before it noted that.
+          setIsDictOutdated(finalVersion < DICT_BASE_VERSION);
         }
 
         openRetryAttempt.current = 0;

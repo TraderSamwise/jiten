@@ -65,7 +65,7 @@ it("says that the app needs the update, which then cannot be put off", () => {
   db.downloadStatus = { state: "ready" };
   render(<DictUpdateOffer isDismissible />);
   expect(text()).toMatch(needed);
-  expect(text()).toContain("You can download it once there is a connection.");
+  expect(text()).toContain("as soon as Jiten reaches its dictionary server.");
   expect(screen.queryByRole("button")).toBeNull();
 });
 

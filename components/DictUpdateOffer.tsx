@@ -59,7 +59,7 @@ export function DictUpdateOffer(props: DictUpdateOfferProps) {
     return (
       <Card className="mb-4">
         <Text className="text-sm text-foreground">
-          {`${OUTDATED} You can download it once there is a connection.`}
+          {`${OUTDATED} You can download it here as soon as Jiten reaches its dictionary server.`}
         </Text>
       </Card>
     );

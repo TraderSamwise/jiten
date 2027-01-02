@@ -1113,6 +1113,36 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       });
     });
 
+    it("goes by the file if the app ended before it noted the update", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      fs.writeFileSync(pathOf("dictionary-full.db"), databaseBytes("old full", PUBLISHED_NOW));
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.isDictOutdated).toBe(false);
+      expect(await getStoredDictVersion()).toBe(PUBLISHED_NOW);
+    });
+
+    it("goes by the record for a full one that does not tell its version", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      fs.writeFileSync(pathOf("dictionary-full.db"), databaseBytes("old full"));
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.isDictOutdated).toBe(true);
+      expect(await getStoredDictVersion()).toBe(DICT_BASE_VERSION - 1);
+    });
+
+    it("calls it older no more once the full one has come by itself, on Wi-Fi", async () => {
+      fs.rmSync(pathOf("dictionary-full.db"));
+      await AsyncStorage.removeItem("dict-db-full");
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      smallOf(DICT_BASE_VERSION - 1);
+      device.onWifi = true;
+      await begin();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("ready"));
+      expect((await labels()).dict).toBe("new full");
+      expect(shown.current.isDictOutdated).toBe(false);
+    });
+
     it("brings the full one up to date at the next start, if the app is newer", async () => {
       await setStored({ "dict-db-version": DICT_BASE_VERSION });
       for (const [file, label] of [
@@ -3238,7 +3268,6 @@ describe("in a browser", () => {
       };
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("127 MB");
       expect(sizeOfRest(update)).toBe("327 MB");
-      // Whose dictionary was too old has the other files, but the full one comes anew.
       Platform.OS = "ios";
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("327 MB");
       // Without a small one the first start takes the full one itself.
