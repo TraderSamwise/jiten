@@ -16,7 +16,7 @@ const TODAY: Record<string, string> = {
 const kanjiExcept = (some: string) => `(?<=[^\\P{Script=Han}${some}][かこそならわ]?)`;
 const FIRST_KANJI = "(?<!\\p{Script=Han})[^\\P{Script=Han}";
 /** Nouns by themselves, 損は|ない. */
-const NOUNS_BEFORE_WA = "会會歌味問害損能意論舞唄恋荷敵番商喪息";
+const NOUNS_BEFORE_WA = "会會歌味害損能意論舞唄恋荷敵番商喪息";
 
 /**
  * The kana that a verb had behind its kanji before the reform. は, ひ and へ are more often a particle or the
@@ -30,8 +30,10 @@ const OLD_KANA = new RegExp(
     // 迎へ alone is a verb, and 例へ, 代へ and 数へ only before the rest of one.
     "(?<=[迎考与與加伝傳備堪耐添従從控整携湛蓄貯仕抑支替換植衰萎絶聳震憂飢構抱捉捕唱答終教訴誂譬据怯鍛揃違讃称給])へ",
     `${kanjiExcept("会會歌問越超")}へ(?=[てたるばずぬなよろざ]|ま[しすせ]|られ|させ|つつ|そう)`,
-    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}])は(?=[らりるれせずぬね]|しめ|っ[たて])`,
-    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}戦通])は(?=な[いかくけ])`,
+    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}問])は(?=[らりるれせずぬね]|しめ|っ[たて])`,
+    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}問戦通])は(?=な[いかくけ])`,
+    // 狂はんとす and 再び問はん, but 二合|はん炊く and 支払|はんい.
+    `(?<=${FIRST_KANJI}${NOUNS_BEFORE_WA}合])は(?=ん)`,
     // 思はう is 思おう. Only these, as お通は|うつつ and 武蔵は|うまい are more frequent than all others.
     "(?<=[思言云行買使貰食喰笑追])は(?=う)",
   ].join("|"),
@@ -51,11 +53,11 @@ export function inKanaOfToday(text: string): string | null {
   return today === text ? null : today;
 }
 
-/** What goes on as another word: 川は|ずっと, 声は|りっぱ, お通|ひとり and 敵|ふたつ. */
+/** What goes on as another word: 川は|ずっと, 祝|はんぶん, 声は|りっぱ, お通|ひとり and 敵|ふたつ. */
 const ANOTHER_WORD = new RegExp(
   "^(?:" +
     [
-      "は(?:ず[っれ]|せ[っいめ]|れ[いっ]|れん[らが]|り[っんこゆ]|る[すい]|ぬる|ぬい[ぐだ]|ぬけ[るたなてだ]|ぬれ[るたて]|ね[むこるてだっ]|ら[くん])",
+      "は(?:ず[っれ]|せ[っいめ]|れ[いっ]|れん[らが]|り[っんこゆ]|る[すい]|ぬる|ぬい[ぐだ]|ぬけ[るたなてだ]|ぬれ[るたて]|ね[むこるてだっ]|ら[くん]|ん(?:[いぶぱべぺ]|ばい|にん|だん|たい|てい|こ(?![とそ])))",
       "ひ(?:と[りつびまめ]|ど[いくか]|ら[きくめ]|きず|さしぶ|さしく|さ[さび]|ざ(?!ら)|そ[かむ]|び[くいか]|る[むん]|[っゃゅょ])",
       "ふ(?:た[つり]|たた[びむ]|つう|え[るたてな]|る[えう]|か[くさふま]|り[むかがを]|[っゃゅょ])",
     ].join("|") +
@@ -66,7 +68,7 @@ const ANOTHER_WORD = new RegExp(
  * 昨日言はれた, and not 逮捕へ|たどる or 試合は|ずるい.
  */
 const PARTICLE_BEHIND_NOUN =
-  /^(?:は(?!れ[たるてばま]|せ[たるてま]|ず(?![っいるられぶぼしば])|ぬ)|へ(?![てるばずざ給]|た(?![どちくっまい])|ま[しすせ]|な[いかけ]))/;
+  /^(?:は(?!ん|れ[たるてばま]|せ[たるてま]|ず(?![っいるられぶぼしば])|ぬ)|へ(?![てるばずざ給]|た(?![どちくっまい])|ま[しすせ]|な[いかけ]))/;
 const ENDS_IN_NOUN = /[\p{Script=Han}ァ-ヺーA-Za-zＡ-Ｚａ-ｚ0-9０-９〇]$/u;
 /** 今|きめる, 赤|きつね, 大変|うるさい and 激|ゆるい. */
 const WORD_BEHIND_KANJI =
@@ -92,6 +94,8 @@ export function isNoOlderForm(
   }
   const at = reason === OLD_SPELLING_REASON ? surface.search(OLD_KANA) : -1;
   if (at < 0) return false;
+  // んと欲す is a phrase of its own, as behind 知らん.
+  if (surface.endsWith("ん") && onPage.startsWith("と欲", surface.length)) return true;
   const fromKana = onPage.slice(at);
   if (ANOTHER_WORD.test(fromKana)) return true;
   const isOneKanji = /^(?!給)\p{Script=Han}$/u.test(surface.slice(0, at));
