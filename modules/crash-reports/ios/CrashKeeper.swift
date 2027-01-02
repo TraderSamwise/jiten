@@ -1,9 +1,9 @@
 import Foundation
 import MetricKit
 
-/// Keeps what iOS tells of this app's own crashes until JavaScript asks for it. iOS tells it at a
+/// Keeps what iOS tells of this app's own crashes until JavaScript has sent it. iOS tells it at a
 /// later start, and a crash can come before JavaScript runs. Nothing here may throw: a start must
-/// not fail over the report of another one.
+/// not fail over the report of another one. And as no update can mend this, it reads little.
 final class CrashKeeper: NSObject, MXMetricManagerSubscriber {
   static let shared = CrashKeeper()
 
@@ -43,13 +43,19 @@ final class CrashKeeper: NSObject, MXMetricManagerSubscriber {
     queue.async { self.write(State(running: running, isOff: !isWanted), to: self.stateFile) }
   }
 
-  /// Each as JSON. They are given once.
-  func take() -> [String] {
+  /// Each as JSON, by the name of its file.
+  func read() -> [String: String] {
     queue.sync {
-      kept().compactMap { file in
-        defer { try? FileManager.default.removeItem(at: file) }
-        return try? String(contentsOf: file, encoding: .utf8)
+      kept().reduce(into: [:]) { reports, file in
+        reports[file.lastPathComponent] = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
       }
+    }
+  }
+
+  func forget(_ name: String) {
+    queue.async {
+      self.kept().filter { $0.lastPathComponent == name }
+        .forEach { try? FileManager.default.removeItem(at: $0) }
     }
   }
 
@@ -62,12 +68,13 @@ final class CrashKeeper: NSObject, MXMetricManagerSubscriber {
       "system": crash.metaData.osVersion,
     ]
     report["exception"] = crash.exceptionType
-    report["code"] = crash.exceptionCode
+    // As text, since some fill 64 bits, which JavaScript has no number for.
+    report["code"] = crash.exceptionCode?.stringValue
     report["signal"] = crash.signal
     report["reason"] = crash.terminationReason.flatMap(numberIn)
     report["ranBefore"] = ranBefore
-    report["stacks"] = try? JSONSerialization.jsonObject(
-      with: crash.callStackTree.jsonRepresentation())
+    // Not parsed here: each call lies within the one before, and a recursion is too deep for that.
+    report["stacks"] = String(data: crash.callStackTree.jsonRepresentation(), encoding: .utf8)
     guard JSONSerialization.isValidJSONObject(report) else { return nil }
     return try? JSONSerialization.data(withJSONObject: report)
   }

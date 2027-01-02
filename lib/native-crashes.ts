@@ -8,8 +8,9 @@ import { APP_VERSION } from "./version";
 interface NativeModule {
   /** Of this start, for a crash in it. Unless `isWanted`, the next start does not listen. */
   noteStart: (running: string, isWanted: boolean) => void;
-  /** What was kept since the last time, each as JSON. */
-  takeAsync: () => Promise<string[]>;
+  /** What is kept, each as JSON, by a name. */
+  readAsync: () => Promise<Record<string, string>>;
+  forget: (name: string) => void;
 }
 
 /** An update can end it here, should it ever do harm. */
@@ -59,34 +60,54 @@ export interface NativeCrash {
   images: Image[];
 }
 
-interface Binary {
-  binaryName?: unknown;
-  binaryUUID?: unknown;
-  offsetIntoBinaryTextSegment?: unknown;
-  subFrames?: unknown;
-}
 const isWhole = (value: unknown): value is number => Number.isSafeInteger(value);
 const fits = (value: unknown, pattern: RegExp) =>
   typeof value === "string" && pattern.test(value) ? value : undefined;
 const hex = (value: number) => `0x${value.toString(16)}`;
-const first = (list: unknown) => (Array.isArray(list) ? list[0] : undefined);
 
-/** From the outermost call to the one that crashed, as Apple and Sentry both have it. */
-function stackOf(stacks: unknown) {
-  const { callStacks } = (stacks ?? {}) as { callStacks?: unknown };
-  const threads = (Array.isArray(callStacks) ? callStacks : []) as {
-    threadAttributed?: unknown;
-    callStackRootFrames?: unknown;
-  }[];
-  const crashed = threads.find((thread) => thread?.threadAttributed === true) ?? threads[0];
+/** An object of Apple's JSON, with the thread that it is in. */
+interface Part {
+  thread?: Part;
+  [key: string]: unknown;
+}
+
+/**
+ * All objects in the order in which they begin. Not with `JSON.parse()`: each call lies within the
+ * one that it made, and Hermes gives up after 512 levels, where a recursion is not yet half told.
+ */
+function partsOf(json: string): Part[] {
+  const parts: Part[] = [];
+  const open: Part[] = [];
+  const TOKENS =
+    /"(\w+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)"|(-?\d+)|(true|false))|"(?:[^"\\]|\\.)*"|[{}]/g;
+  for (const [token, key, text, number, truth] of json.matchAll(TOKENS)) {
+    const part = open.at(-1);
+    if (token === "{") {
+      // The whole is the first, and the threads are right in it.
+      const next: Part = { thread: open[1] };
+      parts.push(next);
+      open.push(next);
+    } else if (token === "}") open.pop();
+    else if (key && key !== "thread" && part)
+      part[key] = text ?? (number ? Number(number) : truth === "true");
+  }
+  return parts;
+}
+
+/** Apple begins with the call that crashed, and Sentry ends with it. */
+function stackOf(json: unknown) {
+  const parts = typeof json === "string" ? partsOf(json) : [];
+  const calls = parts.filter((part) => "offsetIntoBinaryTextSegment" in part);
+  const thread = calls.find((call) => call.thread?.threadAttributed === true)?.thread;
   const images = new Map<string, Image>();
   const frames: NativeFrame[] = [];
-  let next = first(crashed?.callStackRootFrames) as Binary | undefined;
-  for (; next && typeof next === "object"; next = first(next.subFrames) as Binary | undefined) {
-    const offset = next.offsetIntoBinaryTextSegment;
+  for (const call of calls) {
+    if (call.thread !== (thread ?? calls[0].thread)) continue;
+    if (frames.length === MAX_FRAMES) break;
+    const offset = call.offsetIntoBinaryTextSegment;
     // Apple leaves the name of the app's own out at times.
-    const name = fits(next.binaryName, /^[\w.+-]{1,80}$/);
-    const id = fits(next.binaryUUID, /^[0-9A-Fa-f-]{32,36}$/);
+    const name = fits(call.binaryName, /^[\w.+-]{1,80}$/);
+    const id = fits(call.binaryUUID, /^[0-9A-Fa-f-]{32,36}$/);
     if (!isWhole(offset) || offset < 0 || offset >= ROOM || !(id ?? name)) continue;
     const key = id ?? name!;
     const image = images.get(key) ?? {
@@ -102,8 +123,7 @@ function stackOf(stacks: unknown) {
     });
   }
   return {
-    // The end of a recursion without end says the most.
-    frames: frames.slice(-MAX_FRAMES),
+    frames: frames.reverse(),
     images: [...images.values()].filter((image) => image.debug_id),
   };
 }
@@ -117,23 +137,25 @@ export function readCrash(json: string): NativeCrash | null {
     return null;
   }
   if (!report || typeof report !== "object") return null;
-  const { exception, code, signal, ranBefore } = report;
+  const { exception, signal, ranBefore } = report;
   const build = fits(report.build, /^\d{1,9}$/);
   const app = fits(report.app, /^\d{1,4}(\.\d{1,4}){0,3}$/);
   if (!build || !app) return null;
 
   const { frames, images } = stackOf(report.stacks);
-  const system = /(\d{1,3}(?:\.\d{1,3}){0,2})(?: \((\w{1,12})\))?$/.exec(
+  // "iPhone OS 27.1 (24B82)", and with a quick security fix "27.1 (a) (24B771)".
+  const system = /(\d{1,3}(?:\.\d{1,3}){0,2})(?: \([a-z]\))?(?: \((\w{3,12})\))?$/.exec(
     typeof report.system === "string" ? report.system : "",
   );
   const [ranBuild, update] = fits(ranBefore, /^\d{1,9}\.\d{1,9}$/)?.split(".") ?? [];
   const named = (value: unknown, names: Record<number, string>) =>
     isWhole(value) ? (names[value] ?? String(value)) : undefined;
   const reason = fits(report.reason, /^(0x[0-9a-f]{1,16}|\d{1,10})$/i)?.toLowerCase();
+  const code = fits(report.code, /^-?\d{1,20}$/);
   const signalName = named(signal, SIGNALS);
   const parts = [
     named(exception, EXCEPTIONS),
-    isWhole(code) && `code ${code}`,
+    code && `code ${code}`,
     reason && `reason ${reason}`,
   ].filter(Boolean);
   return {
@@ -150,11 +172,17 @@ export function readCrash(json: string): NativeCrash | null {
   };
 }
 
-/** Those since the last time. None in a build without the module, as 27 and before. */
-export async function takeCrashes(): Promise<NativeCrash[]> {
+/** Each with a way to forget it once it is sent. None in a build without the module, as 27 and before. */
+export async function readCrashes(): Promise<{ crash: NativeCrash; forget: () => void }[]> {
   const native = optionalNativeModule<NativeModule>("CrashReports");
   if (!native) return [];
   native.noteStart(`${APP_VERSION.buildNumber}.${APP_VERSION.otaVersion}`, IS_WANTED);
-  const reports = await native.takeAsync();
-  return reports.map(readCrash).filter((crash) => crash !== null);
+  const reports = Object.entries(await native.readAsync());
+  return reports.flatMap(([name, report]) => {
+    const forget = () => native.forget(name);
+    const crash = readCrash(report);
+    if (crash) return [{ crash, forget }];
+    forget();
+    return [];
+  });
 }

@@ -9,8 +9,12 @@ public final class CrashReportsModule: Module {
       CrashKeeper.shared.noteStart(running: running, isWanted: isWanted)
     }
 
-    AsyncFunction("takeAsync") { () -> [String] in
-      CrashKeeper.shared.take()
+    AsyncFunction("readAsync") { () -> [String: String] in
+      CrashKeeper.shared.read()
+    }
+
+    Function("forget") { (name: String) in
+      CrashKeeper.shared.forget(name)
     }
   }
 }
