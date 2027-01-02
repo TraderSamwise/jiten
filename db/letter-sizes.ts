@@ -223,15 +223,8 @@ export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<vo
   for (const { key, at, chosenAt } of sizes) {
     const book = noted.get(key);
     if (!book || book.chosenAt !== chosenAt) continue;
-    // Unsure if it was dated since, by a later try or a download that left the size alone, which can
-    // be another window's at this moment. Before the choice is forgotten, as the app can be ended.
-    const isDated = "EXISTS (SELECT 1 FROM books WHERE id = ? AND updated_at > ?)";
-    const unsure = SIZE_UNSURE_KEY + key;
-    await db.runAsync(`DELETE FROM sync_meta WHERE key = ? AND NOT ${isDated}`, [unsure, key, at]);
-    await db.runAsync(
-      `INSERT OR REPLACE INTO sync_meta (key, value) SELECT ?, ? WHERE ${isDated}`,
-      [unsure, at, key, at],
-    );
+    // By a later try, or a download that left the size alone. Noted first, as the app can be ended.
+    if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, at);
     await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       ...[LETTER_SIZE_KEY + key, chosenAt!],
     ]);

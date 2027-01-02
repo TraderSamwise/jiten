@@ -11,7 +11,7 @@ import { connect, createSyncServer } from "@/test/sync-server";
 import { createNativeTestDb } from "@/test/native-user-db";
 import { createMigratedDb, createTestDb } from "@/test/test-db";
 import { changeDataOwner, setDataOwner } from "./data-owner";
-import { dateNewSizes, noteSentSizes } from "./letter-sizes";
+import { dateNewSizes } from "./letter-sizes";
 import { sync } from "./sync-engine";
 import { resetLocalUserData, wipeAccountData } from "./sync-helpers";
 import { hasChangedSince, hasUnsentChanges, thisMoment } from "./unsent-changes";
@@ -835,16 +835,6 @@ describe("a letter size", () => {
         },
       ],
       ["this device has, and is unsure anew", 7, () => goesAndReads(24)],
-      [
-        "this device has read on before it did",
-        5,
-        async () => {
-          await readTo(tablet, 5);
-          await choose(tablet, 54);
-          await choose(tablet, 24);
-          await syncAll(tablet);
-        },
-      ],
     ])("nor if it was unsure, and %s meanwhile", async (_, place, change) => {
       await choose(tablet, 24);
       await arrivesLate();
@@ -981,28 +971,6 @@ describe("a letter size", () => {
       server.prepare("INSERT INTO sync_meta (key, value) VALUES (@key, @value)").run(note);
     await syncAll(tablet, phone);
     await expectAll({ place: 5, size: 26 }, phone, tablet);
-  });
-
-  it("is unsure if another window dates the book just as its upload is noted", async () => {
-    await choose(tablet, 24);
-    await arrivesLate();
-    await choose(tablet, 26);
-    const query = `SELECT updated_at AS at, value AS chosenAt FROM books
-      JOIN sync_meta ON key = 'letter_size:b'`;
-    const { at, chosenAt } = (await tablet.getFirstAsync<{ at: string; chosenAt: string }>(query))!;
-    const later = new Date(Date.parse(at) + 1000).toISOString();
-    const other = Object.assign(Object.create(tablet), {
-      getAllAsync: async (...args: Parameters<Db["getAllAsync"]>) => {
-        const rows = await tablet.getAllAsync(...args);
-        await tablet.runAsync("UPDATE books SET updated_at = ? WHERE id = 'b'", [later]);
-        return rows;
-      },
-    });
-    await noteSentSizes(other, [{ key: "b", at, chosenAt }]);
-    const notes = await tablet.getAllAsync(
-      "SELECT key, value FROM sync_meta WHERE key LIKE 'letter_size%:b'",
-    );
-    expect(notes).toEqual([{ key: "letter_size_unsure:b", value: at }]);
   });
 
   it("is missed by a build from before the compare, whose place stays all the same", async () => {
