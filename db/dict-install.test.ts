@@ -293,10 +293,9 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
     expect(fs.readdirSync(sqliteDir())).toEqual(["dictionary-full.db"]);
   });
 
-  it("keeps an installed dictionary that client migrations can bring up to date", async () => {
-    const stored = async (version: number, app: number) => {
+  it("keeps an installed dictionary of any version until there is another", async () => {
+    const stored = async (version: number) => {
       await setLocalVersion(version);
-      await AsyncStorage.setItem("dict-db-format", String(app));
       await setDictFull();
       fs.writeFileSync(installed("dictionary-full.db"), "a database");
       const ready = await isDictReady();
@@ -304,11 +303,11 @@ describe.each(["ios", "android"] as const)("installing a dictionary file on %s",
       return { ready, version: await getStoredDictVersion(), full };
     };
     const [base, now] = [DICT_BASE_VERSION, DICT_VERSION];
-    expect(await stored(base, now - 1)).toEqual({ ready: false, version: base, full: true });
-    // A newer app was rolled back, or this one is newer than the app that downloaded it.
-    expect(await stored(now + 1, now + 1)).toEqual({ ready: true, version: now + 1, full: true });
-    expect(await stored(now, now - 1)).toEqual({ ready: true, version: now, full: true });
-    expect(await stored(base - 1, base - 1)).toEqual({ ready: false, version: null, full: false });
+    expect(await stored(base)).toEqual({ ready: false, version: base, full: true });
+    // A newer app was rolled back.
+    expect(await stored(now + 1)).toEqual({ ready: true, version: now + 1, full: true });
+    expect(await stored(now)).toEqual({ ready: true, version: now, full: true });
+    expect(await stored(base - 1)).toEqual({ ready: false, version: base - 1, full: true });
   });
 
   it("does not count a full dictionary as installed before it is brought up to date", async () => {

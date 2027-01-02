@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   downloadStatus: {} as object,
   backgroundStatus: [] as object[],
+  isDictOutdated: false,
   startDownload: vi.fn(),
 }));
 vi.mock("react-native", async () => ({
@@ -43,8 +44,30 @@ const text = () => document.body.textContent;
 beforeEach(() => {
   db.downloadStatus = offer(26);
   db.backgroundStatus = [];
+  db.isDictOutdated = false;
 });
 afterEach(cleanup);
+
+it("says that the app needs the update, which then cannot be put off", () => {
+  const needed = /^This version of Jiten needs a newer dictionary .* are not affected\./;
+  db.downloadStatus = offer(25);
+  render(<DictUpdateOffer isDismissible />);
+  fireEvent.click(screen.getByText("Not now"));
+  cleanup();
+  db.isDictOutdated = true;
+  render(<DictUpdateOffer isDismissible />);
+  expect(text()).toMatch(needed);
+  expect(screen.getByText(/^Update/)).toBeTruthy();
+  expect(screen.queryByText("Not now")).toBeNull();
+  cleanup();
+
+  // Without a connection nothing is known of an update.
+  db.downloadStatus = { state: "ready" };
+  render(<DictUpdateOffer isDismissible />);
+  expect(text()).toMatch(needed);
+  expect(text()).toContain("as soon as Jiten reaches its dictionary server.");
+  expect(screen.queryByRole("button")).toBeNull();
+});
 
 it("names the size of all that the update brings, with the audio only if that is newer", async () => {
   await AsyncStorage.setItem("audio-db-version", "23");
