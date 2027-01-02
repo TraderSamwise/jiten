@@ -128,8 +128,8 @@ describe.each([
     });
     // Nobody else has to wait, and nothing was asked for those who were refused.
     expect((await ASK[name]("2.2.2.2")).status).toBe(200);
-    // The size limit of a database and the rows read come with a token, and are no requests of their own.
-    const asked = upstream.mock.calls.filter(([url]) => !/\/(configuration|usage)$/.test(url));
+    // How much a database was used is asked beside a token, and is no request of its own.
+    const asked = upstream.mock.calls.filter(([url]) => !/\/usage$/.test(url));
     expect(asked).toHaveLength(limit + 1);
     wait(seconds);
     expect((await ASK[name]("1.1.1.1")).status).toBe(200);
