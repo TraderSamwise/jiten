@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupMessageListener } from "./bridge";
 import { applyHighlight, clearHighlight } from "./highlight";
+import { setupMouseHandlers } from "./mouse";
 import { goToPage, reportScroll } from "./pagination";
 import { state } from "./state";
 
@@ -87,6 +88,59 @@ describe("what the page reports about its slice", () => {
     goToPage(1);
     expect(reports("scroll")).toMatchObject([{ isLastPage: false }]);
     expect(reports("pageRendered")).toMatchObject([{ lastCharOffset: 106 }]);
+  });
+
+  describe("with a selection being made", () => {
+    /** The mouse over one of the characters of the page, or a part that it is to say nothing of. */
+    const drag = (type: string, buttons: number, offset: number, clientY: number) => {
+      const text = state.pageEl!.querySelector("p")!.firstChild!;
+      document.caretRangeFromPoint = () => {
+        const range = document.createRange();
+        range.setStart(text, offset);
+        return range;
+      };
+      state.contentEl!.dispatchEvent(new MouseEvent(type, { buttons, clientY }));
+    };
+    const ruby = "<ruby>犬<rp>（</rp><rt>いぬ</rt><rp>）</rp></ruby>";
+    beforeEach(() => {
+      Object.assign(state, { dragMode: "idle", dragStart: null, dragEnd: null });
+      setupMouseHandlers();
+      Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+      document.elementFromPoint = () => state.pageEl;
+    });
+
+    it.each([
+      ["onward", 2, 4],
+      ["backward", 4, 2],
+    ])("keeps it, as more than one can have is put in front: %s", (_way, from, to) => {
+      drag("mousedown", 1, from, 0);
+      drag("mousemove", 1, to, 40);
+      const html = `<p>${ruby}${"零".repeat(1197)}</p>`;
+      receive({ type: "setPrevContent", html, charCount: 1200, endChar: 100 });
+      const last = state.pageEl!.querySelectorAll("p")[1].firstChild!;
+      document.caretRangeFromPoint = () => {
+        const range = document.createRange();
+        range.setStart(last, 0);
+        return range;
+      };
+      state.contentEl!.dispatchEvent(new MouseEvent("mouseup", { clientY: 40 }));
+      expect(reports("error")).toEqual([]);
+      expect(reports("selection")).toMatchObject([{ text: "三四", place: 102 }]);
+    });
+
+    it("drops it with a page that begins elsewhere, and makes the next", () => {
+      drag("mousedown", 1, 2, 0);
+      drag("mousemove", 1, 4, 40);
+      const html = "<p>いろはにほへと</p>";
+      const slice = { sliceId: 2, sliceCharOffset: 500, loadedEndChar: 507, targetLocalChar: 0 };
+      receive({ type: "reloadContent", html, ...slice });
+      drag("mouseup", 0, 4, 40);
+      expect(reports("selection")).toEqual([]);
+      drag("mousedown", 1, 1, 0);
+      drag("mousemove", 1, 3, 40);
+      drag("mouseup", 0, 3, 40);
+      expect(reports("selection")).toMatchObject([{ text: "ろは", place: 501 }]);
+    });
   });
 
   it("names the new slice from the moment a reload replaces the old one", () => {

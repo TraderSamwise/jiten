@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { NO_DATABASE_CODE, NoDatabaseYetError } from "./no-database";
 import { SYNC_UNAVAILABLE, SYNC_UNAVAILABLE_CODE } from "./sync-unavailable";
 import { isTokenOf } from "./token-claims";
 
@@ -43,13 +44,15 @@ type GetClerkToken = (options?: { skipCache?: boolean }) => Promise<string | nul
 /**
  * The account's database in the cloud, with a token for it: what is stored on the device, unless
  * its token was `refused`, or else what the server says. Throws if there is none, and if another
- * account is signed in before the request or after its answer.
+ * account is signed in before the request or after its answer. A database that is missing is made,
+ * unless it `mustExist`.
  */
 export async function getCloudAccess(
   userId: string,
   getClerkToken: GetClerkToken,
   apiBaseUrl: string,
   refused?: string,
+  mustExist = false,
 ): Promise<CloudAccess> {
   const cacheKey = cacheKeyOf(userId);
   const signOutsBefore = signOuts;
@@ -64,7 +67,7 @@ export async function getCloudAccess(
   if (!clerkToken) throw new Error("Network request failed");
   if (!isTokenOf(clerkToken, userId)) throw anotherAccount();
 
-  const response = await fetch(`${apiBaseUrl}/api/turso-token`, {
+  const response = await fetch(`${apiBaseUrl}/api/turso-token${mustExist ? "?existing=1" : ""}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${clerkToken}`,
@@ -78,6 +81,7 @@ export async function getCloudAccess(
     if (response.ok) throw err;
   });
   if (answer?.code === SYNC_UNAVAILABLE_CODE) throw new Error(SYNC_UNAVAILABLE);
+  if (answer?.code === NO_DATABASE_CODE) throw new NoDatabaseYetError();
   const access = response.ok ? toAccess(answer) : null;
   if (!access) throw new Error(`The server gave no access to your data (${response.status}).`);
 

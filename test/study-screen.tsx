@@ -184,6 +184,7 @@ vi.mock("@/lib/voice-recognition", () => ({
     h.hear = asked.enabled ? asked.onResult : null;
     return { isListening: asked.enabled };
   },
+  isVoiceRecognitionAvailable: () => true,
   requestVoicePermissions: async () => true,
 }));
 vi.mock("@/lib/audio", () => ({ playEntryAudio: () => {} }));

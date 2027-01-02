@@ -99,6 +99,11 @@ export const isHighlighted = () => activeCharRange !== null;
  */
 export function moveTextPositions(by: number): void {
   state.lastTapCharOffset += by;
+  if (state.dragStart !== null) {
+    state.dragStart.onward += by;
+    state.dragStart.backward += by;
+  }
+  if (state.dragEnd !== null) state.dragEnd += by;
   if (!activeCharRange) return;
   activeCharRange = { start: activeCharRange.start + by, end: activeCharRange.end + by };
 }

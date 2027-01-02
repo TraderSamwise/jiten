@@ -168,6 +168,23 @@ p.o-midashi ruby rt {
   text-emphasis: none;
 }
 
+/* Chrome alone puts the reading of a lowered word further out, if the line has another reading, and the
+   edge of the page cuts it. So that word goes back to where it was. Only Safari knows the font. */
+@supports (-webkit-appearance: none) and (not (-moz-appearance: none)) and
+  (not (font: -apple-system-body)) {
+  .furigana-active .bouten ruby {
+    vertical-align: 0.25em;
+    position: relative;
+    right: 0.25em;
+  }
+
+  .furigana-active h3 .bouten ruby,
+  .furigana-active p.o-midashi .bouten ruby {
+    vertical-align: 0.3em;
+    right: 0.3em;
+  }
+}
+
 /* The lines beside words in an Aozora download, all shown as a plain one. They are named for text
    that runs across: what is under it there is on the right here. Japanese text swaps the usual
    sides, so the side is given. In Chrome a thicker line moves a reading out and widens the line. */

@@ -24,6 +24,7 @@ import {
   useWebBackdrop,
 } from "@/components/CustomHeaderScreen";
 import { withBuiltInLists } from "@/components/BuiltInLists";
+import { GameNeedsAccount } from "@/components/GameNeedsAccount";
 import { GameSelectScreen } from "@/components/GameSelectScreen";
 import { RomajiHint } from "@/components/RomajiHint";
 import { ReportAiAnswer } from "@/components/ReportAiAnswer";
@@ -671,11 +672,7 @@ function ContextGameScreen() {
           </View>
           <RomajiHint />
 
-          {!canPlay && (
-            <Text className="text-sm text-destructive text-center mb-4">
-              Sentences are generated fresh each round, so this game needs you signed in and online.
-            </Text>
-          )}
+          {!canPlay && <GameNeedsAccount />}
           {startError && (
             <AnnouncedText className="text-sm text-destructive text-center mb-4">
               {startError}

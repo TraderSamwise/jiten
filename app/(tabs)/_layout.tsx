@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Platform, View } from "react-native";
 import { Tabs, useRouter } from "expo-router";
 import { BottomTabBar } from "@react-navigation/bottom-tabs";
+import { useIsFocused } from "@react-navigation/native";
 import { useColorScheme } from "nativewind";
 import { Search, BookOpen, BookText, GraduationCap, Settings } from "@/lib/icons";
 import { useUserDb } from "@/db/user-provider";
@@ -10,6 +11,8 @@ import { hydrateUserStores } from "@/lib/hydrate-user-stores";
 import { captureException } from "@/lib/sentry";
 import { webHeaderStyle } from "@/lib/navigation";
 import { markSessionNavigated } from "@/lib/session-navigation";
+import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
+import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { LateLibraryNotice } from "@/components/LateLibraryNotice";
 import { SignedOutNotice } from "@/components/SignedOutNotice";
 import { SyncButton } from "@/components/SyncButton";
@@ -23,6 +26,8 @@ export default function TabLayout() {
   const userDb = useUserDb();
   const router = useRouter();
   const hasRtk = useFeature("rtk");
+  // A start at "/" has expo-router put other tabs below the ones in use.
+  const isOnScreen = useIsFocused();
 
   useEffect(() => {
     if (!userDb) return;
@@ -55,7 +60,9 @@ export default function TabLayout() {
         tabBar={(props) => (
           <>
             {!isWeb && <LateLibraryNotice />}
+            {!isWeb && <FirstSyncNotice />}
             {!isWeb && <SignedOutNotice />}
+            {!isWeb && isOnScreen && <BackgroundDownloadBanner inRow />}
             <BottomTabBar {...props} />
           </>
         )}
@@ -144,7 +151,9 @@ export default function TabLayout() {
         />
       </Tabs>
       {isWeb && <LateLibraryNotice />}
+      {isWeb && <FirstSyncNotice />}
       {isWeb && <SignedOutNotice />}
+      {isWeb && isOnScreen && <BackgroundDownloadBanner inRow />}
       {isWeb && <SyncButton />}
     </View>
   );

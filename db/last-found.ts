@@ -1,6 +1,6 @@
 import type { Client } from "@libsql/client/web";
 
-/** A search reads all rows of the account on the server, which is what the hosting bills for. */
+/** A search can read all rows that the account has on the server. */
 const COMPARE_INTERVAL_MS = 10 * 60_000;
 
 export const isRecent = (at: string) => {

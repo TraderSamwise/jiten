@@ -181,7 +181,9 @@ vi.mock("@clerk/clerk-expo", () => {
 });
 vi.mock("@/lib/auth", () => {
   const auth = {
-    isSignedIn: true,
+    get isSignedIn() {
+      return !h.isSignedOut;
+    },
     isLoaded: true,
     userId: "local",
     getToken: () => h.session.getToken(),
@@ -217,7 +219,7 @@ vi.mock("@/db/sync-provider", () => {
     markDirty() {},
     noteClock() {},
     triggerSync: async () => {},
-    clearCloud: async () => {},
+    clearCloud: async () => true,
     withoutSync: (task: () => Promise<unknown>) => task(),
   };
   return { useSync: () => sync };

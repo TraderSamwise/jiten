@@ -36,8 +36,22 @@ locally. It covers both paths: with full-text search, as on phones, and without,
 A browser runs one statement after the other, and without full-text search an English word takes several slow
 ones. So the search for "do" made the one for "dog" wait to its end. Now `searchDictionary` asks before each
 statement whether the screen still waits for it (`isWanted`), and stops if not: after the next letter, in another
-mode and when the page is left. `searchNames` does the same, also after a tap on another group. The statement
-that is running ends first, as nothing can interrupt it there. What a search finds is the same.
+mode and when the page is closed, but not when another tab is opened. `searchNames` does the same, also after a tap
+on another group. The statement that is running ends first, as nothing can interrupt it there. What a search finds
+is the same.
+
+From the last letter to the result, in seconds, the median of five, and the number of statements that ran:
+
+| Typed               | dog, before | dog, after | walk, before | walk, after | eat, before | eat, after |
+| ------------------- | ----------- | ---------- | ------------ | ----------- | ----------- | ---------- |
+| All letters at once | 5.9, 15     | 5.0, 15    | 3.9, 15      | 4.5, 15     | 7.3, 15     | 7.0, 15    |
+| A letter in 0.25 s  | 10.9, 46    | 6.9, 19    | 12.4, 61     | 7.7, 20     | 13.9, 45    | 7.5, 19    |
+| A letter in 0.4 s   | 12.7, 46    | 6.0, 19    | 12.2, 61     | 6.6, 20     | 13.1, 45    | 7.6, 20    |
+
+Measured with the SQLite of the website in Node and dictionary 33, in no browser. The computer had other work, so all
+of the times are too long. Before and after took turns, so they can be compared, but for differences as small as those of
+the first row, where nothing has changed. The number of statements before does not depend on the computer. The
+one after does: the faster it is, the more of an old search has run when the next letter comes.
 
 ## Equal matches are ordered by JLPT level (2026-12-29)
 
@@ -840,6 +854,17 @@ For 1,134 queries of the four lists the median is 1.0 ms before and after, and t
 - **Another spelling for what is a common word already:** it would put 高校 on the page for "koko", ここ.
 - **Rare words by another spelling:** a short text has several, such as 校旗 for "koki".
 - **Joining several words whatever their length:** 33 of the 3,817 English phrases would begin with another word.
+- **A rare word that is read as typed, behind what the text means in English:** "soda" begins with 粗朶, brushwood, and
+  サイダー comes later. Only the 2,022 texts that are both a reading and a whole English meaning can change, and
+  dictionaries 23 and 33 give the same.
+  - Behind a **common** word: 3 change, "bake" to 焼く, "waken" to 起こす and "gee" to もう. All three are better, but "soda"
+    is not among them, as no word that means it is marked common. Too few for a rule of their own.
+  - Behind **any** word: 125 change. 24 are English words that get better, such as "soda", "moose", "mute" and "yoyo". 20
+    are Japanese words as English writes them, "shumai" 焼売 and "gobo" 牛蒡, some of them in place of another word that is
+    read just so: today "jujutsu" gives 呪術 and "kukai" 句会. 33 are abbreviations, and
+    there the word typed in romaji is no longer first: "uni" is ユーザー網インタフェース before 海胆, "ema" 企業経営協会
+    before 絵馬. The other 48 are mostly as good as before or worse: "susu" is a dolphin before 煤, "nu" the Greek
+    letter before ぬ.
 
 ## A note and "to get" do not hide the word (2027-01-01)
 
@@ -880,7 +905,7 @@ The first word also changes for 173 of the 1,623 English words and phrases that 
 note or after such a verb (184 of 1,698 with 23). Mostly for the better: "milk" 牛乳, "rice" 米, "ring" 指輪, "soup"
 スープ, "nurse" 看護婦, "washer" 洗濯機, "outlet" コンセント, "cardboard" 段ボール, "wet" 濡れる, "cloudy" 曇る.
 
-That no harder word passes costs 2 of the 37 that the note alone would bring, "through" 中 and "tens" 何十, with
+That no harder word passes costs 2 of the 39 that the note alone would bring, "through" 中 and "tens" 何十, with
 dictionary 23 also "a year" 年間. It saves "looks" 顔立ち, "sight" 照準 and "remains" 亡骸.
 
 The time of a search is 13.2 ms before and 13.6 after, in the middle of the 564 English queries of the sweep, with

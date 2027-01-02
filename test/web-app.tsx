@@ -130,6 +130,8 @@ export const STUBS: Record<string, string> = {
   "@/lib/hydrate-user-stores": `export const hydrateUserStores = async () => {};`,
   "@/lib/sentry": `export const captureException = () => {};`,
   "@/components/LateLibraryNotice": `export const LateLibraryNotice = () => null;`,
+  "@/components/FirstSyncNotice": `export const FirstSyncNotice = () => null;`,
+  "@/components/BackgroundDownloadBanner": `export const BackgroundDownloadBanner = () => null;`,
   "@/components/SyncButton": `export const SyncButton = () => null;`,
   "@/components/ErrorBoundary": `export const ErrorBoundary = ({ error }) => String(error);`,
   "expo-constants": `

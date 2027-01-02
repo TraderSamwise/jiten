@@ -13,7 +13,7 @@ const LONGEST_WAIT_MS = 6 * 60 * 60_000;
 export interface Backoff {
   until: number;
   waitMs: number;
-  /** The user was told, which is once until a sync gets through. */
+  /** The user was told, which is once until a sync gets through or a deletion reaches the cloud. */
   isTold: boolean;
 }
 

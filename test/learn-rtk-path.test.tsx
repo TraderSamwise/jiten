@@ -357,6 +357,18 @@ describe("the quick way on", () => {
     expect(await screen.findByText("5 due")).toBeTruthy();
   });
 
+  it.each([
+    [0, 5, "5 new", "Not studied as flashcards yet."],
+    [3, 5, "3 due", "5 new"],
+  ])("names first what there is to do (%i due, %i new)", async (due, unseen, title, line) => {
+    h.counts = { due, unseen, scheduled: 5, nextDueAt: null, dueThrough: "" };
+    render(<RtkScreen />);
+    fireEvent.click(screen.getByText("Review"));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.queryByText(/Nothing due/)).toBeNull();
+  });
+
   it("says so when every frame is crowned", () => {
     const done = lesson(2, 19, 16, [3, 3, 3, 3]);
     h.path = { summary: summaryOf([done]), unavailable: false };

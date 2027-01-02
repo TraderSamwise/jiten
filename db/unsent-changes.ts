@@ -11,6 +11,7 @@ import {
   UNSENT_QUEUED_KEY,
 } from "./sync-helpers";
 import { IS_CHANGED_BUILT_IN, IS_NOT_NOTED } from "./built-in-lists";
+import { hasAnythingToCompare } from "./sync-compare";
 import { REFUSED_KEY } from "./sync-engine";
 import { COMPARED_VERSION_KEY } from "./sync-local";
 import type { WrappedUserDb } from "./user-db";
@@ -69,6 +70,13 @@ export async function hasUnsentChanges(db: WrappedUserDb): Promise<boolean> {
   if ((await readRow<{ found: number }>(db, isLeft, [])).found) return true;
   return (await hasNewSize(db)) || hasRowsDated(db, pushedAt);
 }
+
+/**
+ * Whether the account needs a database in the cloud for what is here. A device that has synced
+ * always does: if the database is gone, this one may be all that can fill another.
+ */
+export const needsCloud = async (db: WrappedUserDb): Promise<boolean> =>
+  (await hasSynced(db)) || (await hasAnythingToCompare(db)) || (await hasUnsentChanges(db));
 
 /** What is sent, by date. A sync first writes the built-in lists into a table of their own. */
 const SENT: { name: string; pk: string; timestampCol: string; pushFilter?: string }[] = [

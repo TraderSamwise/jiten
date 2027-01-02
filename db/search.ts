@@ -1647,7 +1647,10 @@ async function findFirstWord(
 
 // ─── Main search ───
 
-/** Runs to its end, unless `isWanted` says no before one of its statements: then it is rejected. */
+/**
+ * Runs to its end, unless `isWanted` says no before one of its statements. What it gives then,
+ * mostly an error, is not for showing.
+ */
 export async function searchDictionary(
   dictDb: SQLite.SQLiteDatabase,
   query: string,

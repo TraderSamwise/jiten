@@ -349,7 +349,7 @@ const NOT_AN_EDIT = [
   /^\s*(BEGIN|ROLLBACK|PRAGMA)\b/i,
   // A text the sync downloaded, and downloads again. A restore's has the id first.
   /^\s*UPDATE books SET raw_content = \? WHERE raw_content IS NULL AND id = \?\s*$/i,
-  // One of a book deleted long ago, which the next sync drops as well.
+  // One of a deleted book. The next sync drops it as well, or it goes along with the deletion, which is an edit.
   /^\s*UPDATE books SET raw_content = NULL\b/i,
   // The starter book's, which the library fills in each time it is shown.
   /^\s*UPDATE books SET raw_content = \?\s+WHERE is_default = 1 AND raw_content IS NULL\b/i,

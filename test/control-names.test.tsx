@@ -22,6 +22,7 @@ vi.mock("@/lib/voice-recognition", () => ({
     heardAloud = onResult;
     return { isListening: true };
   },
+  isVoiceRecognitionAvailable: () => true,
   requestVoicePermissions: async () => true,
 }));
 const batch = vi.hoisted(() => {
