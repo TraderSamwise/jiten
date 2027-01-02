@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   tellFromBook: (_message: string) => {},
   /** What the app told them, since the page was opened. */
   toldToBook: [] as { type: string; [key: string]: unknown }[],
+  /** The file that the user picks. */
+  picked: null as { uri: string; file?: File } | null,
   /** What the gestures of the page call, by its name. */
   gesture: {} as Record<string, (event: object) => void>,
 }));
@@ -96,7 +98,9 @@ vi.mock("@shopify/flash-list", () => ({
 }));
 vi.mock("@/lib/announce", () => vi.importActual("@/lib/announce.web"));
 vi.mock("nativewind", () => ({ useColorScheme: () => ({ colorScheme: "light" }) }));
-vi.mock("expo-document-picker", () => ({}));
+vi.mock("expo-document-picker", () => ({
+  getDocumentAsync: async () => ({ canceled: false, assets: [h.picked] }),
+}));
 vi.mock("@react-navigation/elements", () => ({ HeaderBackButton: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
@@ -403,6 +407,10 @@ export async function tellFromBook(message: { type: string; [key: string]: unkno
 
 /** What the app told the pages of the book, of one type. */
 export const toldToBook = (type: string) => h.toldToBook.filter((told) => told.type === type);
+
+/** For the next import. */
+export const pickFile = (text: string, name: string) =>
+  void (h.picked = { uri: `file:${name}`, file: new File([text], name) });
 
 /** A tap on the percentage at the foot of a book. */
 export const tapPercentage = () => tellFromBook({ type: "percentTap" });
