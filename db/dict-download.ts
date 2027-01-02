@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { readFileVersion, runClientDictMigrations } from "./dict-client-migrations";
 import { forgetDamagedArrivals } from "./damaged-downloads";
-import { DICT_BASE_VERSION, DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
+import { DICT_VERSION, FIRST_AUDIO_VERSION } from "./dict-version";
 import { logDamage, noteFileWork } from "./dictionary-errors";
 import {
   brokenOff,
@@ -74,8 +74,6 @@ export type UpdateAction =
 const VERSION_KEY = "dict-db-version";
 const FORMAT_KEY = "dict-db-format";
 const FULL_DB_KEY = "dict-db-full";
-/** Set from the moment in which the installed one was found too old until another is there. */
-const OUTDATED_KEY = "dict-db-outdated";
 const DB_NAME = "dictionary.db";
 const FULL_DB_NAME = "dictionary-full.db";
 const AUDIO_VERSION_KEY = "audio-db-version";
@@ -94,20 +92,9 @@ async function getLocalVersion(): Promise<number | null> {
   return v ? parseInt(v, 10) : null;
 }
 
-async function getLocalFormat(): Promise<number | null> {
-  const f = await AsyncStorage.getItem(FORMAT_KEY);
-  return f ? parseInt(f, 10) : null;
-}
-
 export async function setLocalVersion(version: number): Promise<void> {
   await AsyncStorage.setItem(VERSION_KEY, String(version));
   await AsyncStorage.setItem(FORMAT_KEY, String(DICT_VERSION));
-  await AsyncStorage.removeItem(OUTDATED_KEY);
-}
-
-/** Whether there was a dictionary here that this version of the app cannot use. */
-export async function wasDictOutdated(): Promise<boolean> {
-  return (await AsyncStorage.getItem(OUTDATED_KEY)) !== null;
 }
 
 export async function isDictFull(): Promise<boolean> {
@@ -117,10 +104,6 @@ export async function isDictFull(): Promise<boolean> {
 
 export async function setDictFull(): Promise<void> {
   await AsyncStorage.setItem(FULL_DB_KEY, "true");
-}
-
-async function clearDictFull(): Promise<void> {
-  await AsyncStorage.removeItem(FULL_DB_KEY);
 }
 
 /** Neither the web nor Android ends a request that is never answered. */
@@ -165,26 +148,12 @@ export async function fetchManifest(): Promise<DictManifest> {
 
 export async function isDictReady(): Promise<boolean> {
   const version = await getLocalVersion();
-  const format = await getLocalFormat();
-  // From DICT_BASE_VERSION on, the client migrations bring the installed file up to
-  // date. Clearing it here would shut an offline user out until the next download.
-  if (version !== null && format !== null && version < DICT_BASE_VERSION) {
-    // First, or a start that is cut off here would leave somebody who looks new.
-    await AsyncStorage.setItem(OUTDATED_KEY, "true").catch((err) =>
-      console.warn("[DB] No room to note that the dictionary is too old:", err),
-    );
-    await clearStaleWebData(format);
-    await AsyncStorage.removeItem(VERSION_KEY);
-    await AsyncStorage.removeItem(FORMAT_KEY);
-    await dropFullDictionary();
-    return false;
-  }
   return version !== null && version >= DICT_VERSION;
 }
 
-/** The full file has no version of its own on record, so a new base must not keep an old one. */
+/** The full file has no version of its own on record, so an old one must not stay beside a new small one. */
 async function dropFullDictionary(): Promise<void> {
-  await clearDictFull();
+  await AsyncStorage.removeItem(FULL_DB_KEY);
   if (Platform.OS === "web") return;
   await deleteDbFile(FULL_DB_NAME).catch((err) =>
     console.warn("[DB] Could not delete the old full dictionary:", err),
@@ -199,7 +168,6 @@ export async function deleteDownloadedData(): Promise<void> {
     VERSION_KEY,
     FORMAT_KEY,
     FULL_DB_KEY,
-    OUTDATED_KEY,
     AUDIO_VERSION_KEY,
     OLD_AUDIO_VERSION_KEY,
     AUDIO_PACKS_KEY,
@@ -254,10 +222,8 @@ export function determineUpdateAction(localVersion: number | null): UpdateAction
   if (localVersion !== null && localVersion >= DICT_VERSION) {
     return { type: "none" };
   }
-  if (localVersion === null || localVersion < DICT_BASE_VERSION) {
-    return { type: "full-download" };
-  }
-  // localVersion >= DICT_BASE_VERSION && localVersion < DICT_VERSION
+  if (localVersion === null) return { type: "full-download" };
+  // Also for one below DICT_BASE_VERSION, which is used until there is a newer one.
   return { type: "client-migration", fromVersion: localVersion, toVersion: DICT_VERSION };
 }
 
@@ -275,11 +241,8 @@ export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)}
 export const sizeToFetch = (manifest: DictManifest) =>
   megabytes(dictionaryToFetch(manifest).sizeBytes);
 
-/**
- * Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. Who only needs
- * a newer dictionary has the other files.
- */
-export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): string | null {
+/** Of what then comes by itself, and on phones only on Wi-Fi. Null if nothing does. */
+export function sizeOfRest(manifest: DictManifest): string | null {
   const isFullFirst = dictionaryToFetch(manifest).url === manifest.url;
   // The website with packs fetches a recording as it is played.
   const hasAudio = manifest.audioUrl && !(Platform.OS === "web" && manifest.audioPacks);
@@ -287,7 +250,7 @@ export function sizeOfRest(manifest: DictManifest, hasOtherFiles = false): strin
     (hasAudio ? (manifest.audioSizeBytes ?? 0) : 0) +
     (manifest.strokes?.sizeBytes ?? 0) +
     (manifest.extended?.sizeBytes ?? 0);
-  const bytes = (isFullFirst ? 0 : manifest.sizeBytes) + (hasOtherFiles ? 0 : others);
+  const bytes = (isFullFirst ? 0 : manifest.sizeBytes) + others;
   return bytes > 0 ? megabytes(bytes) : null;
 }
 
@@ -375,36 +338,6 @@ export async function downloadUpdate(
   await downloadFullDictionary(manifest, onProgress, onStatusChange);
   await setDictFull();
   await setLocalVersion(manifest.version);
-}
-
-/** Clean up data left behind by previous broken download formats. */
-async function clearStaleWebData(oldFormat: number): Promise<void> {
-  if (Platform.OS !== "web") return;
-  try {
-    // Format v1 wrote raw file to OPFS root
-    if (oldFormat <= 1) {
-      const root = await navigator.storage.getDirectory();
-      try {
-        await root.removeEntry(DB_NAME);
-      } catch {}
-    }
-    // Format v2 may have imported into wa-sqlite VFS
-    if (oldFormat <= 2) {
-      try {
-        const SQLite = require("expo-sqlite");
-        await SQLite.deleteDatabaseAsync(DB_NAME);
-      } catch {}
-    }
-    // Not the other files, which do not depend on the dictionary's version.
-    try {
-      await changeStored((store) => {
-        store.delete(IDB_KEY);
-        store.delete(IDBKeyRange.bound(`${IDB_KEY}:`, `${IDB_KEY}:\uffff`));
-      });
-    } catch {}
-  } catch (err) {
-    console.warn("[DB] Error cleaning stale data:", err);
-  }
 }
 
 /** A download from which nothing more comes would otherwise stay on the screen for ever. */

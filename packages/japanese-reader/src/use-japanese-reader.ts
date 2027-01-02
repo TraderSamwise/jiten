@@ -517,9 +517,10 @@ export function useJapaneseReader({
   const bookmarkMembershipRef = useRef<ReaderBookmarkMembership | null>(bookmarks ?? null);
   /**
    * What is painted in the current slice, and for which words. That is what
-   * lets a tap name the bookmarked word inside its span.
+   * lets a tap name the bookmarked word inside its span. A promise, as a tap
+   * can come before they are found.
    */
-  const bookmarkPlacementsRef = useRef<BookmarkPlacements[]>([]);
+  const bookmarkPlacementsRef = useRef<Promise<BookmarkPlacements[]>>(Promise.resolve([]));
   /**
    * The matcher's reading of the page it last read, so that saving a word
    * repaints instead of re-reading, and text that arrives is read alone. Only
@@ -629,10 +630,12 @@ export function useJapaneseReader({
       runOffset: number | null,
     ) => {
       const top = results[0];
-      if (!dictDb || bookmarkPlacementsRef.current.length === 0 || !top) return;
+      if (!dictDb || !top) return;
       // Without the run there is nowhere to look the placement up, and a tap
       // that landed on no Japanese character has no bookmark under it anyway.
       if (run === null || runOffset === null) return;
+      const placements = await bookmarkPlacementsRef.current;
+      if (placements.length === 0) return;
 
       // The tap reports offsets in its own clipped window; the placements are
       // offsets in the run. The tapped character is the fixed point of both.
@@ -640,12 +643,7 @@ export function useJapaneseReader({
       // A run ends at the first mark, and a word can go on behind one. Nothing
       // painted outside the run belongs to this word.
       if (start < 0 || start + top.matchedText.length > run.length) return;
-      const contained = bookmarksInsideSpan(
-        run,
-        start,
-        start + top.matchedText.length,
-        bookmarkPlacementsRef.current,
-      );
+      const contained = bookmarksInsideSpan(run, start, start + top.matchedText.length, placements);
       if (contained.length === 0) return;
 
       const alreadyShown = new Set(results.flatMap((result) => result.entries.map((e) => e.id)));
@@ -829,44 +827,46 @@ export function useJapaneseReader({
   }, []);
 
   const syncBookmarkHighlights = useCallback(
-    async (contentHtml = htmlOf(sliceRef.current)) => {
+    (contentHtml = htmlOf(sliceRef.current)) => {
       const token = ++bookmarkHighlightRequestRef.current;
-      // Dropped first: between a slice swapping and the matcher returning, a
-      // tap would otherwise be answered from the slice that just left.
-      bookmarkPlacementsRef.current = [];
-      const enabled = readerBookmarkHighlightsRef.current;
-      const membership = bookmarkMembershipRef.current;
-      const version = enabled && membership ? membership.version : "";
-
-      if (!enabled || !dictDb || !membership || !contentHtml) {
-        readerViewRef.current?.postMessage(
-          JSON.stringify({ type: "setBookmarkHighlights", version, runs: [] }),
-        );
-        return;
-      }
-
-      // One at a time, also of text that is not wanted any more: the next one goes on from it, where
-      // quick page turns would else begin it anew each time.
       const isWanted = () => bookmarkHighlightRequestRef.current === token;
-      await bookmarkAnalysisRunRef.current.catch(() => {});
-      if (!isWanted()) return;
-      const cached = bookmarkAnalysisRef.current;
-      const earlier = cached?.dictDb === dictDb ? cached : null;
-      let analysis = earlier?.analysis;
-      if (!analysis || earlier?.html !== contentHtml) {
-        const run = analysePage(dictDb, contentHtml, analysis);
-        bookmarkAnalysisRunRef.current = run;
-        analysis = await run;
-        bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
-      }
-      if (!isWanted()) return;
+      const find = async (): Promise<BookmarkPlacements[]> => {
+        const enabled = readerBookmarkHighlightsRef.current;
+        const membership = bookmarkMembershipRef.current;
+        const version = enabled && membership ? membership.version : "";
 
-      const placements = matchPage(analysis, membership);
-      const runs = placements.map(({ run, spans }) => ({ run, spans }));
-      bookmarkPlacementsRef.current = placements;
-      readerViewRef.current?.postMessage(
-        JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
-      );
+        if (!enabled || !dictDb || !membership || !contentHtml) {
+          readerViewRef.current?.postMessage(
+            JSON.stringify({ type: "setBookmarkHighlights", version, runs: [] }),
+          );
+          return [];
+        }
+
+        // One at a time, also of text that is not wanted any more: the next one goes on from it, where
+        // quick page turns would else begin it anew each time.
+        await bookmarkAnalysisRunRef.current.catch(() => {});
+        if (!isWanted()) return bookmarkPlacementsRef.current;
+        const cached = bookmarkAnalysisRef.current;
+        const earlier = cached?.dictDb === dictDb ? cached : null;
+        let analysis = earlier?.analysis;
+        if (!analysis || earlier?.html !== contentHtml) {
+          const run = analysePage(dictDb, contentHtml, analysis);
+          bookmarkAnalysisRunRef.current = run;
+          analysis = await run;
+          bookmarkAnalysisRef.current = { html: contentHtml, dictDb, analysis };
+        }
+        if (!isWanted()) return bookmarkPlacementsRef.current;
+
+        const placements = matchPage(analysis, membership);
+        const runs = placements.map(({ run, spans }) => ({ run, spans }));
+        readerViewRef.current?.postMessage(
+          JSON.stringify({ type: "setBookmarkHighlights", version, runs }),
+        );
+        return placements;
+      };
+      // At once, so that no tap is answered from the slice that just left.
+      bookmarkPlacementsRef.current = find();
+      return bookmarkPlacementsRef.current;
     },
     [dictDb],
   );

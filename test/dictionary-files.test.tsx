@@ -156,6 +156,7 @@ import {
 import { forgetDamagedArrivals } from "@/db/damaged-downloads";
 import { isFirstDownloadRunning } from "@/db/first-download";
 import { DatabaseProvider, useDatabase } from "@/db/provider";
+import { DictUpdateOffer } from "@/components/DictUpdateOffer";
 import { GlobalErrorHandler } from "@/components/GlobalErrorHandler";
 import { useFlagsStore } from "@/stores/flags";
 import { device, fileSystem, sqlite } from "./native-files";
@@ -698,70 +699,71 @@ function opensWithoutTheNetwork(
     await settle();
   });
 
-  it("stays shut with a dictionary too old for this version, and says why", async () => {
-    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
-    startApp();
-    await screen.findByText(/This version of Jiten needs a newer dictionary/);
-    expect(isShown()).toBe(false);
-    await act(() => shown.current.startDownload());
-    expect((await labels()).dict).toBe("new mini");
-    await waitFor(() => expect(isShown()).toBe(true));
-  });
-
-  it("says that all else is kept, without a connection and at the next start too", async () => {
-    const KEPT = /Your lists, books and progress are kept\./;
-    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
-    const real = fetch;
-    vi.stubGlobal("fetch", async () => {
-      throw new TypeError("Network request failed");
+  describe("with a dictionary older than this version of the app wants", () => {
+    const OLD = DICT_BASE_VERSION - 1;
+    const offline = () =>
+      vi.stubGlobal("fetch", async () => {
+        throw new TypeError("Network request failed");
+      });
+    const startOld = () => {
+      start(
+        <DictDownloadGate>
+          {THE_APP}
+          <DictUpdateOffer isDismissible />
+        </DictDownloadGate>,
+      );
+      return waitFor(() => expect(isShown()).toBe(true));
+    };
+    const goesOn = async () => {
+      expect([isShown(), (await labels()).dict]).toEqual([true, label]);
+      screen.getByText(/needs a newer dictionary .* lists, books and progress are not affected/);
+    };
+    beforeEach(async () => {
+      await setStored({ "dict-db-version": OLD });
+      if (Platform.OS === "web") return;
+      for (const file of ["dictionary.db", "dictionary-full.db"]) {
+        const raw = new Database(path.join(device.root, "SQLite", file));
+        raw.exec(`INSERT INTO dict_meta VALUES ('version', '${OLD}')`);
+        raw.close();
+      }
     });
-    for (let starts = 0; starts < 2; starts++) {
-      startApp();
-      await screen.findByText(/could not reach its dictionary server/);
-      screen.getByText(KEPT);
+
+    it("goes on with it without a connection, at each start, and says so", async () => {
+      offline();
+      for (let starts = 0; starts < 2; starts++) {
+        await startOld();
+        await goesOn();
+        await comeBack();
+        await goesOn();
+        cleanup();
+      }
+      expect(await getStoredDictVersion()).toBe(OLD);
+    });
+
+    it("keeps it if the download breaks off, and takes the new one once that is whole", async () => {
+      const whole = device.served[FILES.full];
+      device.served[FILES.full] = whole.subarray(0, whole.length - 1);
+      await startOld();
+      fireEvent.click(await screen.findByText(/^Update/));
+      await screen.findByText(/^The dictionary was not updated/);
+      expect([isShown(), (await labels()).dict]).toEqual([true, label]);
+      expect(await getStoredDictVersion()).toBe(OLD);
+      const online = fetch;
+      offline();
       cleanup();
-    }
-    vi.stubGlobal("fetch", real);
-    startApp();
-    await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    screen.getByText(KEPT);
-    expect(screen.queryByText(/before you can search/)).toBeNull();
-    await act(() => shown.current.startDownload());
-    await waitFor(() => expect(isShown()).toBe(true));
-    await settle();
+      await startOld();
+      await goesOn();
 
-    // Whoever has none at all is told of nothing that is kept.
-    cleanup();
-    await AsyncStorage.removeItem("dict-db-version");
-    startApp();
-    await screen.findByText(/before you can search/);
-    expect(screen.queryByText(KEPT)).toBeNull();
-  });
-
-  it("blames the old dictionary no more once the new one is there but does not open", async () => {
-    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
-    startApp();
-    await screen.findByText(/needs a newer dictionary/);
-    failNextOpen();
-    await act(() => shown.current.startDownload());
-    expect(shown.current.downloadStatus.state).toBe("error");
-    expect(screen.queryByText(/needs a newer dictionary/)).toBeNull();
-  });
-
-  it("says that all else is kept on a device too full to note it", async () => {
-    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
-    const { setItem } = AsyncStorage;
-    vi.spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
-      if (key === "dict-db-outdated") throw new Error("database or disk is full");
-      return setItem(key, value);
+      vi.stubGlobal("fetch", online);
+      device.served[FILES.full] = whole;
+      await comeBack();
+      fireEvent.click(await screen.findByText(/^Update/));
+      await waitFor(async () => expect((await labels()).dict).toBe("new full"));
+      await waitFor(() => expect(shown.current.downloadStatus.state).toBe("ready"));
+      expect([isShown(), shown.current.isDictOutdated]).toEqual([true, false]);
+      expect(screen.queryByText(/newer dictionary/)).toBeNull();
+      expect(await getStoredDictVersion()).toBe(DICT_VERSION);
     });
-    startApp();
-    await screen.findByText(/Your lists, books and progress are kept\./);
-    await screen.findByText(/^Download Dictionary/);
-    // This run finds neither the version nor the note.
-    await comeBack();
-    await screen.findByText(/^Download Dictionary/);
-    screen.getByText(/Your lists, books and progress are kept\./);
   });
 
   it("says that an update opens at the next start if it does not open now", async () => {
@@ -1071,12 +1073,15 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect([jobs()["full-dict"], device.downloads]).toEqual(["deferred", []]);
     });
 
-    it("does not open a small one that is too old for the app, and says why", async () => {
+    it("opens a small one that is older than the app wants, and offers the newer one", async () => {
       fs.rmSync(pathOf("dictionary-full.db"));
       smallOf(DICT_BASE_VERSION - 1);
       await begin();
-      expect(shown.current).toMatchObject({ dictDb: null, isDictOutdated: true });
-      expect(shown.current.downloadStatus.state).toBe("needs-download");
+      expect((await labels()).dict).toBe("old mini");
+      expect(shown.current).toMatchObject({
+        isDictOutdated: true,
+        downloadStatus: { update: { version: PUBLISHED_NOW } },
+      });
       expect(device.downloads).toEqual([]);
     });
 
@@ -1093,17 +1098,49 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(jobs()["full-dict"]).toBeUndefined();
     });
 
-    it("keeps the full one that did not open though the small one is too old", async () => {
+    it("keeps the full one that did not open, and has an older small one meanwhile", async () => {
       smallOf(DICT_BASE_VERSION - 1);
       openFrom(2);
       await begin();
-      expect(shown.current.dictDb).toBeNull();
-      // And not that another tab has it, as a browser says of such an error.
-      const message = expect.stringMatching(/does not open. Connect to the internet/);
-      expect(shown.current.downloadStatus).toEqual({ state: "error", message });
+      expect((await labels()).dict).toBe("old mini");
+      expect(jobs()["full-dict"]).toBe("deferred");
       cleanup();
       await begin();
       expect((await labels()).dict).toBe("old full");
+      expect(shown.current).toMatchObject({
+        isDictOutdated: false,
+        downloadStatus: { state: "ready" },
+      });
+    });
+
+    it("goes by the file if the app ended before it noted the update", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      fs.writeFileSync(pathOf("dictionary-full.db"), databaseBytes("old full", PUBLISHED_NOW));
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.isDictOutdated).toBe(false);
+      expect(await getStoredDictVersion()).toBe(PUBLISHED_NOW);
+    });
+
+    it("goes by the record for a full one that does not tell its version", async () => {
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      fs.writeFileSync(pathOf("dictionary-full.db"), databaseBytes("old full"));
+      await begin();
+      expect((await labels()).dict).toBe("old full");
+      expect(shown.current.isDictOutdated).toBe(true);
+      expect(await getStoredDictVersion()).toBe(DICT_BASE_VERSION - 1);
+    });
+
+    it("calls it older no more once the full one has come by itself, on Wi-Fi", async () => {
+      fs.rmSync(pathOf("dictionary-full.db"));
+      await AsyncStorage.removeItem("dict-db-full");
+      await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
+      smallOf(DICT_BASE_VERSION - 1);
+      device.onWifi = true;
+      await begin();
+      await waitFor(() => expect(jobs()["full-dict"]).toBe("ready"));
+      expect((await labels()).dict).toBe("new full");
+      expect(shown.current.isDictOutdated).toBe(false);
     });
 
     it("brings the full one up to date at the next start, if the app is newer", async () => {
@@ -1240,11 +1277,15 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
       expect(shown.current.downloadStatus).toMatchObject({ message: "the storage cannot be read" });
     });
 
-    it("says how to get one if the full one never opens and the small one is too old", async () => {
+    it("says how to get one if the full one never opens and neither does the small one", async () => {
       const online = fetch;
       vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Network request failed")));
-      smallOf(DICT_BASE_VERSION - 1);
-      openFrom(Infinity);
+      const open = sqlite.openDatabaseAsync;
+      const broken = vi.spyOn(sqlite, "openDatabaseAsync");
+      broken.mockImplementation(async (name, options) => {
+        if (name.startsWith("dictionary")) throw new Error("disk I/O error");
+        return open(name, options);
+      });
       const press = async (name: string | RegExp) => {
         await act(async () => void fireEvent.click(screen.getByText(name)));
         await settle();
@@ -1257,6 +1298,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
         expect(screen.getByText(/could not reach its dictionary server. Check/)).toBeTruthy();
       }
       vi.stubGlobal("fetch", online);
+      broken.mockRestore();
       await press("Retry");
       expect(device.downloads).toEqual([]);
       await press(/^Download Dictionary/);
@@ -1953,7 +1995,7 @@ describe.each(["ios", "android"] as const)("on %s", (platform) => {
 
   it.each([
     ["the first download", null, true],
-    ["the download in the place of one too old", DICT_BASE_VERSION - 1, true],
+    ["an update of one older than the app wants", DICT_BASE_VERSION - 1, false],
     ["an update beside the app", DICT_VERSION, false],
   ])("knows whether the app may be started anew during %s", async (_, version, is) => {
     if (version) await setStored({ "dict-db-version": version });
@@ -2517,11 +2559,10 @@ describe("in a browser", () => {
   );
 
   /** After it the network is still gone. */
-  const breakOffFirst = async (stored: Record<string, number> = {}) => {
+  const breakOffFirst = async () => {
     manifest.version = DICT_BASE_VERSION;
     idb.values.clear();
     for (const key of Object.keys(INSTALLED)) await AsyncStorage.removeItem(key);
-    await setStored(stored);
     start(<DictDownloadGate>{THE_APP}</DictDownloadGate>);
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
     vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch")));
@@ -2533,14 +2574,12 @@ describe("in a browser", () => {
     return setStored({ ...INSTALLED, "dict-db-version": DICT_BASE_VERSION });
   };
 
-  it("opens what another window brought without a connection, and no longer calls it too old", async () => {
-    await breakOffFirst({ "dict-db-version": DICT_BASE_VERSION - 1, "dict-db-format": 1 });
-    expect(shown.current.isDictOutdated).toBe(true);
+  it("opens what another window brought without a connection", async () => {
+    await breakOffFirst();
     await bringFromElsewhere();
     await act(() => shown.current.retryManifest());
     expect(shown.current.downloadStatus.state).toBe("ready");
     expect((await labels()).dict).toBe("brought");
-    expect(shown.current.isDictOutdated).toBe(false);
   });
 
   it("says why, and downloads nothing, if it cannot tell whether there is a dictionary", async () => {
@@ -3089,20 +3128,18 @@ describe("in a browser", () => {
     await waitFor(async () => expect((await labels()).strokes).toBe("new strokes"));
   });
 
-  it("keeps the other files when the dictionary is too old", async () => {
-    const old = DICT_BASE_VERSION - 1;
-    await setStored({ "dict-db-version": old, "dict-db-format": old });
+  it("keeps the other files with the update of a dictionary older than the app wants", async () => {
+    await setStored({ "dict-db-version": DICT_BASE_VERSION - 1 });
     start();
     await waitFor(() => expect(shown.current.downloadStatus.state).toBe("needs-download"));
-    expect([...idb.values.keys()].filter((key) => key.startsWith("dictionary:"))).toEqual([]);
     await act(() => shown.current.startDownload());
     await settle();
     expect(await labels()).toMatchObject({
-      dict: "new mini",
+      dict: "new full",
       strokes: "old dictionary-strokes",
       extended: "old dictionary-extended",
     });
-    expect(device.downloads).toEqual(["dictionary-mini.db"]);
+    expect(device.downloads).toEqual(["dictionary.db"]);
   });
 
   describe("with a host that has the recordings in packs", () => {
@@ -3231,8 +3268,6 @@ describe("in a browser", () => {
       };
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("127 MB");
       expect(sizeOfRest(update)).toBe("327 MB");
-      // Whose dictionary was too old has the other files, but the full one comes anew.
-      expect(sizeOfRest(update, true)).toBe("100 MB");
       Platform.OS = "ios";
       expect(sizeOfRest({ ...update, audioPacks: packs })).toBe("327 MB");
       // Without a small one the first start takes the full one itself.
