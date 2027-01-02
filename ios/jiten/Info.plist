@@ -40,16 +40,6 @@
 	<string>28</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>midori</string>
-		<string>shirabelookup</string>
-		<string>dakanji</string>
-		<string>imiwa</string>
-		<string>googletranslate</string>
-		<string>claude</string>
-		<string>chatgpt</string>
-	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>LSRequiresIPhoneOS</key>

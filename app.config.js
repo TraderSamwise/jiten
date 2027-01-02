@@ -88,15 +88,6 @@ module.exports = {
         // expo-file-system has code that can read them.
         NSPhotoLibraryUsageDescription:
           "Jiten does not use your photos. A component it is built with can read files from them.",
-        LSApplicationQueriesSchemes: [
-          "midori",
-          "shirabelookup",
-          "dakanji",
-          "imiwa",
-          "googletranslate",
-          "claude",
-          "chatgpt",
-        ],
       },
       privacyManifests: {
         NSPrivacyTracking: false,
