@@ -95,6 +95,19 @@ describe("how to delete an account", () => {
     for (const part of Object.values(COPIED)) expect(deleted).toContain(part);
   });
 
+  it("calls the buttons what the app calls them", () => {
+    const BUTTONS = {
+      "app/(tabs)/settings.tsx": ["Sync Now", "Export Data", "Delete Account", "Delete Data"],
+      "app/sign-in.tsx": ["Forgot password?"],
+    };
+    for (const [file, labels] of Object.entries(BUTTONS))
+      for (const label of labels) {
+        expect(text).toContain(`tap ${label}`);
+        expect(readFileSync(path.join(ROOT, file), "utf8")).toContain(`"${label}"`);
+      }
+    expect(text.match(/\btap\b/g)).toHaveLength(Object.values(BUTTONS).flat().length);
+  });
+
   it("says of what goes later and what stays the same as the policy", () => {
     const policy = textOf("/privacy");
     for (const said of [
