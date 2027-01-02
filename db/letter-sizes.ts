@@ -189,8 +189,8 @@ export async function settleLetterSizes(
       // A try before this one may have asked a cloud that had no such book yet. Another device has
       // sent it since, with another size under the same date.
       else if (isUnsent || unsure.has(id)) {
-        // Not if another window has taken or sent a later one meanwhile. That dates the book, and
-        // ends or changes the note of an unsure one. A page that is turned only dates it.
+        // Not if another window has taken or sent a later one meanwhile. That dates the book, and its
+        // sync ends or changes the note of an unsure one. A page that is turned only dates it.
         const take = `UPDATE books SET font_size = ?
           WHERE id = ? AND font_size IS ? AND NOT ${HAS_NEW_SIZE} AND (updated_at = ?
             OR EXISTS (SELECT 1 FROM sync_meta WHERE key = ? AND value = ?))`;
@@ -223,9 +223,15 @@ export async function noteSentSizes(db: WrappedUserDb, sent: Sent[]): Promise<vo
   for (const { key, at, chosenAt } of sizes) {
     const book = noted.get(key);
     if (!book || book.chosenAt !== chosenAt) continue;
-    // By a later try, or a download that left the size alone. Noted first, as the app can be ended.
-    if (book.updatedAt > at) await setSyncMeta(db, SIZE_UNSURE_KEY + key, at);
-    else await db.runAsync("DELETE FROM sync_meta WHERE key = ?", [SIZE_UNSURE_KEY + key]);
+    // Unsure if it was dated since, by a later try or a download that left the size alone, which can
+    // be another window's at this moment. Before the choice is forgotten, as the app can be ended.
+    const isDated = "EXISTS (SELECT 1 FROM books WHERE id = ? AND updated_at > ?)";
+    const unsure = SIZE_UNSURE_KEY + key;
+    await db.runAsync(`DELETE FROM sync_meta WHERE key = ? AND NOT ${isDated}`, [unsure, key, at]);
+    await db.runAsync(
+      `INSERT OR REPLACE INTO sync_meta (key, value) SELECT ?, ? WHERE ${isDated}`,
+      [unsure, at, key, at],
+    );
     await db.runAsync("DELETE FROM sync_meta WHERE key = ? AND value = ?", [
       ...[LETTER_SIZE_KEY + key, chosenAt!],
     ]);
