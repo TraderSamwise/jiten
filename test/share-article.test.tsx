@@ -31,7 +31,8 @@ const h = vi.hoisted(() => ({
       laterHtml?: string;
       /** In milliseconds. */
       loadsFor?: number;
-      hangsAs?: DocumentReadyState;
+      /** What does, if it does not load at once: its text, a script at its end, or a picture. */
+      hangs?: "text" | "script" | "picture";
       sends?: string[];
       /** Right after it was read. */
       breaks?: boolean;
@@ -139,7 +140,17 @@ vi.mock("react-native-webview", () => ({
           if (breaks) given.onContentProcessDidTerminate();
         },
       };
-      let state: DocumentReadyState = loadsFor ? (page.hangsAs ?? "interactive") : "complete";
+      const { hangs = "picture" } = page;
+      let state: DocumentReadyState =
+        loadsFor === 0 ? "complete" : hangs === "text" ? "loading" : "interactive";
+      let isParsed = loadsFor === 0 || hangs === "picture";
+      Object.defineProperty(dom.window.performance, "timing", {
+        value: {
+          get domContentLoadedEventStart() {
+            return isParsed ? 1 : 0;
+          },
+        },
+      });
       Object.defineProperty(document, "readyState", { get: () => state });
       // As for a page that changes its address by itself while it is loading.
       given.onLoad();
@@ -148,6 +159,7 @@ vi.mock("react-native-webview", () => ({
         if (laterHtml) document.body.innerHTML = laterHtml;
         if (!loadsFor) return;
         state = "complete";
+        isParsed = true;
         given.onLoad();
       }, loadsFor || 1500);
       return () => {
@@ -584,6 +596,23 @@ describe("sharing an article", () => {
       expect(await books()).toHaveLength(1);
     });
 
+    it("knows a page again that its link led on to", async () => {
+      const { db } = h;
+      h.db = null;
+      const end = "https://www.example.com/a/neko";
+      h.pages[AT] = { url: end, html: ARTICLE };
+      const { rerender } = open({ url: AT });
+      await waitFor(() => expect([...h.shared!.values()][0]).toContain(end));
+      render(<ShareExtension {...({ preprocessingResults: { ...PAGE, url: end } } as any)} />);
+      h.params = arrive(h.openHostApp.mock.lastCall![0]);
+      rerender(<ImportArticleScreen />);
+      await act(async () => {});
+      h.db = db;
+      rerender(<ImportArticleScreen />);
+      await isStored();
+      expect(h.alert).not.toHaveBeenCalled();
+    });
+
     it("tells of the first too if the second did not arrive", async () => {
       const { rerender } = open({ url: AT });
       await waitFor(() => expect(h.webViews).toHaveLength(1));
@@ -622,15 +651,19 @@ describe("sharing an article", () => {
     describe("with something that hangs", () => {
       const at = async (ms: number) =>
         act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-      async function openHanging(html: string, hangsAs: DocumentReadyState, loadsFor = 1_000_000) {
-        h.pages[AT] = { html, laterHtml: ARTICLE, loadsFor, hangsAs };
+      async function openHanging(
+        html: string,
+        hangs: "text" | "script" | "picture",
+        loadsFor = 1_000_000,
+      ) {
+        h.pages[AT] = { html, laterHtml: ARTICLE, loadsFor, hangs };
         vi.useFakeTimers({ shouldAdvanceTime: true });
         open({ url: AT });
         await waitFor(() => expect(h.webViews).not.toHaveLength(0));
       }
 
       it("takes a long text that is there after ten seconds", async () => {
-        await openHanging(ARTICLE, "interactive");
+        await openHanging(ARTICLE, "picture");
         await at(9_000);
         expect(h.dispatch).not.toHaveBeenCalled();
         await at(3_000);
@@ -640,7 +673,7 @@ describe("sharing an article", () => {
       });
 
       it("gives a short one more time, as it can be what a page shows while it waits", async () => {
-        await openHanging(body(`<p>${LONG}</p>`), "interactive", 17_000);
+        await openHanging(body(`<p>${LONG}</p>`), "picture", 17_000);
         await at(16_000);
         expect(h.dispatch).not.toHaveBeenCalled();
         await at(4_000);
@@ -650,17 +683,28 @@ describe("sharing an article", () => {
       });
 
       it("takes a short one in the end", async () => {
-        await openHanging(body(`<p>${LONG}</p>`), "interactive");
+        await openHanging(body(`<p>${LONG}</p>`), "picture");
         await at(23_000);
         vi.useRealTimers();
         await isStored();
       });
 
-      it("never takes a text that is still coming for the whole", async () => {
-        await openHanging(ARTICLE, "loading");
-        await at(31_000);
+      it.each(["text", "script"] as const)(
+        "never takes what is there for the whole while a %s is still coming",
+        async (hangs) => {
+          await openHanging(body(`<p>似た記事。${LONG.repeat(4)}</p>`), hangs);
+          await at(31_000);
+          vi.useRealTimers();
+          await isRefused();
+        },
+      );
+
+      it("waits for the script that writes the article", async () => {
+        await openHanging(body(`<p>似た記事。${LONG.repeat(4)}</p>`), "script", 22_000);
+        await at(24_000);
         vi.useRealTimers();
-        await isRefused();
+        await isStored();
+        expect((await books())[0].raw_content).not.toContain("似た記事");
       });
     });
 

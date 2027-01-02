@@ -37,8 +37,9 @@ if (!window["${mark}"]) {
   };
   const look = () => {
     const isWhole = document.readyState === "complete";
-    // Never while the text itself is still coming, or half of it would pass for all.
-    const isParsed = document.readyState === "interactive" && patience >= 0;
+    // Never while the text itself is still coming, or a script of the page that may write it: half
+    // of it, or what stands there meanwhile, would pass for all. This event waits for both.
+    const isParsed = performance.timing.domContentLoadedEventStart > 0 && patience >= 0;
     if (!document.body || !(isWhole || isParsed)) return setTimeout(look, 200);
     ExtensionPreprocessingJS.run({
       completionFunction(found) {

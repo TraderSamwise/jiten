@@ -140,6 +140,8 @@ function ImportArticle({ params, waiting }: ImportArticleProps) {
 
   async function takePage(article: SharedArticle) {
     if (!article.content?.trim()) return setArrived({ reason: "unread" });
+    // A link can lead on to another address, which Safari then gives for the same page.
+    if (waiting.current) waiting.current.what = addressOf(article.url) ?? waiting.current.what;
     try {
       const { keepArticle } = await import("@/lib/share-extension/article-file");
       keepArticle(params.file, article);
