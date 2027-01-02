@@ -233,6 +233,8 @@ interface Run {
   /** No two syncs at once, and none that arrives late. */
   isInTurn?: boolean;
   isTraced?: boolean;
+  /** The second device was set up from the backup of the first, so the cloud takes them for one. */
+  isCopy?: boolean;
 }
 
 interface Problems {
@@ -312,7 +314,7 @@ async function runOnce(run: Run): Promise<Problems> {
   // older cards. In two of three runs the cloud has the real one, and else the other device alone,
   // until it compares. In three of four runs some device deletes the recovered list, if it has it by
   // then. The real one has to be whole everywhere in the end.
-  const [damaged, intact] = seed % 2 ? [0, 1] : [1, 0];
+  const [damaged, intact] = seed % 2 && !run.isCopy ? [0, 1] : [1, 0];
   const isInCloud = seed % 3 > 0;
   const restoredAt = 5 + (seed % 20);
   const atDeletion = diceFrom(seed + 2e6);
@@ -352,6 +354,9 @@ async function runOnce(run: Run): Promise<Problems> {
     await engine.seedDefaultListsIfNeeded(db, DICTIONARIES[i]);
     now += 1000;
     await engine.sync(db, connect(cloud), { userId: "me" });
+    if (i > 0 || !run.isCopy) continue;
+    const raw = new Database(devices[0].raw.serialize());
+    Object.assign(devices[1], install(starts[1], raw), { raw });
   }
   if (!isInCloud) await addOwnList(devices[intact].db);
 
@@ -632,6 +637,7 @@ async function main() {
   for (let seed = first; seed < first + runs && performance.now() < until; seed++) {
     const way = ways[seed % ways.length];
     const run = { seed, thisBuild, other, way, mayLose, isTraced: arg("trace") !== undefined };
+    if (arg("one-mark") !== undefined) Object.assign(run, { isCopy: true });
     const before = alarms;
     const { always, choices } = await runOnce(run);
     if (!mayLose && alarms > before) always.push("the cloud was taken for lost");
