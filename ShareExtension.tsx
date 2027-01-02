@@ -14,10 +14,11 @@ function linkFor(article: SharedArticle): string {
   }
 }
 
-export default function ShareExtension({ preprocessingResults }: InitialProps) {
+/** Only Safari gives the page itself. Any other app has a link or a text. */
+export default function ShareExtension({ preprocessingResults, url, text }: InitialProps) {
   useEffect(() => {
-    const results = (preprocessingResults ?? {}) as SharedArticle;
-    openHostApp(linkFor(results));
+    const page = preprocessingResults as SharedArticle | undefined;
+    openHostApp(linkFor({ ...page, other: { url, text } }));
     close();
   }, []);
 

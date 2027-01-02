@@ -1,0 +1,154 @@
+diff --git a/node_modules/react-native-webview/apple/RNCWebViewImpl.m b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+index 7f5c24d..a330ee9 100644
+--- a/node_modules/react-native-webview/apple/RNCWebViewImpl.m
++++ b/node_modules/react-native-webview/apple/RNCWebViewImpl.m
+@@ -20,6 +20,19 @@
+ static NSTimer *keyboardTimer;
+ static NSString *const HistoryShimName = @"ReactNativeHistoryShim";
+ static NSString *const MessageHandlerName = @"ReactNativeWebView";
++
++/**
++ * jiten patch: what a page says, if it is text with a `UTF8String`, which the events are made of. Half of
++ * a character has none.
++ */
++static NSString *textOf(id said)
++{
++  return [said isKindOfClass:[NSString class]] && [said UTF8String] ? said : nil;
++}
++
++/** jiten patch: far more than any page of the app says at once. */
++static const NSUInteger LongestMessage = 20000000;
++
+ static NSURLCredential* clientAuthenticationCredential;
+ static NSDictionary* customCertificatesForHost;
+ 
+@@ -775,17 +788,21 @@ - (void)setAutomaticallyAdjustsScrollIndicatorInsets:(BOOL)automaticallyAdjustsS
+ - (void)userContentController:(WKUserContentController *)userContentController
+       didReceiveScriptMessage:(WKScriptMessage *)message
+ {
++  // jiten patch: only text is passed on.
++  if (![message.body isKindOfClass:[NSString class]] || [message.body length] > LongestMessage) return;
++  NSString *said = textOf(message.body);
++  if (!said) return;
+   if ([message.name isEqualToString:HistoryShimName]) {
+     if (_onLoadingFinish) {
+       NSMutableDictionary<NSString *, id> *event = [self baseEvent];
+-      [event addEntriesFromDictionary: @{@"navigationType": message.body}];
++      [event addEntriesFromDictionary: @{@"navigationType": said}];
+       _onLoadingFinish(event);
+     }
+   } else if ([message.name isEqualToString:MessageHandlerName]) {
+     if (_onMessage) {
+       NSMutableDictionary<NSString *, id> *event = [self baseEvent];
+-      [event addEntriesFromDictionary: @{@"data": message.body}];
+-      [event addEntriesFromDictionary: @{@"url": message.frameInfo.request.URL.absoluteString}];
++      [event addEntriesFromDictionary: @{@"data": said}];
++      [event addEntriesFromDictionary: @{@"url": message.frameInfo.request.URL.absoluteString ?: @""}];
+       _onMessage(event);
+     }
+   }
+@@ -1133,7 +1150,7 @@ - (void)layoutSubviews
+ {
+   NSDictionary *event = @{
+     @"url": _webView.URL.absoluteString ?: @"",
+-    @"title": _webView.title ?: @"",
++    @"title": textOf(_webView.title) ?: @"",
+     @"loading" : @(_webView.loading),
+     @"canGoBack": @(_webView.canGoBack),
+     @"canGoForward" : @(_webView.canGoForward)
+@@ -1196,94 +1213,7 @@ - (void)                    webView:(WKWebView *)webView
+ 
+ #pragma mark - WKNavigationDelegate methods
+ 
+-/**
+- * alert
+- */
+-- (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler
+-{
+-#if !TARGET_OS_OSX
+-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:message preferredStyle:UIAlertControllerStyleAlert];
+-  [alert addAction:[UIAlertAction actionWithTitle:@"Ok" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+-    completionHandler();
+-  }]];
+-  [[self topViewController] presentViewController:alert animated:YES completion:NULL];
+-#else
+-  NSAlert *alert = [[NSAlert alloc] init];
+-  [alert setMessageText:message];
+-  [alert beginSheetModalForWindow:[NSApp keyWindow] completionHandler:^(__unused NSModalResponse response){
+-    completionHandler();
+-  }];
+-#endif // !TARGET_OS_OSX
+-}
+-
+-/**
+- * confirm
+- */
+-- (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completionHandler{
+-#if !TARGET_OS_OSX
+-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:message preferredStyle:UIAlertControllerStyleAlert];
+-  [alert addAction:[UIAlertAction actionWithTitle:@"Ok" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+-    completionHandler(YES);
+-  }]];
+-  [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
+-    completionHandler(NO);
+-  }]];
+-  [[self topViewController] presentViewController:alert animated:YES completion:NULL];
+-#else
+-  NSAlert *alert = [[NSAlert alloc] init];
+-  [alert setMessageText:message];
+-  [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK button")];
+-  [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel button")];
+-  void (^callbacksHandlers)(NSModalResponse response) = ^void(NSModalResponse response) {
+-    completionHandler(response == NSAlertFirstButtonReturn);
+-  };
+-  [alert beginSheetModalForWindow:[NSApp keyWindow] completionHandler:callbacksHandlers];
+-#endif // !TARGET_OS_OSX
+-}
+-
+-/**
+- * prompt
+- */
+-- (void)webView:(WKWebView *)webView runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *))completionHandler{
+-#if !TARGET_OS_OSX
+-  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"" message:prompt preferredStyle:UIAlertControllerStyleAlert];
+-  [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+-    textField.text = defaultText;
+-  }];
+-  UIAlertAction *okAction = [UIAlertAction actionWithTitle:@"Ok" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+-    completionHandler([[alert.textFields lastObject] text]);
+-  }];
+-  [alert addAction:okAction];
+-  UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(__unused UIAlertAction *action) {
+-    completionHandler(nil);
+-  }];
+-  [alert addAction:cancelAction];
+-  alert.preferredAction = okAction;
+-  [[self topViewController] presentViewController:alert animated:YES completion:NULL];
+-#else
+-  NSAlert *alert = [[NSAlert alloc] init];
+-  [alert setMessageText:prompt];
+-
+-  const NSRect RCTSingleTextFieldFrame = NSMakeRect(0.0, 0.0, 275.0, 22.0);
+-  NSTextField *textField = [[NSTextField alloc] initWithFrame:RCTSingleTextFieldFrame];
+-  textField.cell.scrollable = YES;
+-  if (@available(macOS 10.11, *)) {
+-    textField.maximumNumberOfLines = 1;
+-  }
+-  textField.stringValue = defaultText;
+-  [alert setAccessoryView:textField];
+-
+-  [alert addButtonWithTitle:NSLocalizedString(@"OK", @"OK button")];
+-  [alert addButtonWithTitle:NSLocalizedString(@"Cancel", @"Cancel button")];
+-  [alert beginSheetModalForWindow:[NSApp keyWindow] completionHandler:^(NSModalResponse response) {
+-    if (response == NSAlertFirstButtonReturn) {
+-      completionHandler([textField stringValue]);
+-    } else {
+-      completionHandler(nil);
+-    }
+-  }];
+-#endif // !TARGET_OS_OSX
+-}
++// jiten patch: without the methods for alert(), confirm() and prompt(), WebKit answers a page itself and shows nothing.
+ 
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 150000 /* iOS 15 */
+ /**

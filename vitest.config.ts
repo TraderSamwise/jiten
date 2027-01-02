@@ -46,6 +46,7 @@ export default defineConfig({
       "@/lib/confirm": path.resolve(__dirname, "lib/confirm.web.ts"),
       "@/lib/file-transfer": path.resolve(__dirname, "lib/file-transfer.web.ts"),
       "@/lib/apply-theme": path.resolve(__dirname, "lib/apply-theme.web.ts"),
+      "@/components/PageReader": path.resolve(__dirname, "components/PageReader.web.tsx"),
       "@/": path.resolve(__dirname, "") + "/",
       "@tradersamwise/jiten-reader-react-native/reader-view": path.resolve(
         __dirname,

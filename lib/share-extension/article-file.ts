@@ -40,6 +40,11 @@ export function leaveArticle(article: SharedArticle): string {
   return `import-article?file=${name}`;
 }
 
+/** In the place of what was left, as the app can be given the same link once more. */
+export function keepArticle(name: string, article: SharedArticle): void {
+  new File(openFolder(), `${name}.json`).write(JSON.stringify(article));
+}
+
 /** For the start of the app. Opening the folder does it. */
 export const clearOldArticles = (): void => void openFolder();
 

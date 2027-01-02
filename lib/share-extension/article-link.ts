@@ -6,18 +6,30 @@ export interface SharedArticle {
   imageUrl?: string;
   /** The text was too long for a link, so this is only its beginning. */
   cut?: boolean;
+  /** What came without a page, or beside one: as an app that is not Safari shares it. */
+  other?: { url?: string; text?: string };
 }
 
 // Longer than this may not fit in a link.
 const MAX_CONTENT = 200_000;
 
+/** Several novels. A page can have any length, and a book is read and sent whole. */
+export const MOST_CHARACTERS = 2_000_000;
+/** Of a title, or of who wrote it. The library shows both. */
+export const LONGEST_NAME = 300;
+
+/** Not between the halves of a character. */
+export const shorten = (text = "", most = MAX_CONTENT) =>
+  text.length > most ? text.slice(0, most).replace(/[\ud800-\udbff]$/, "") : text;
+
 /** The link that hands an article to the app, where `app/import-article.tsx` stores it. */
 export function articleLink({ content = "", ...article }: SharedArticle): string {
+  const { other } = article;
   const json = JSON.stringify({
     ...article,
-    // Not between the halves of a character.
-    content: content.slice(0, MAX_CONTENT).replace(/[\ud800-\udbff]$/, ""),
-    cut: content.length > MAX_CONTENT,
+    other: other && { ...other, text: shorten(other.text) },
+    content: shorten(content),
+    cut: (content.trim() ? content : (other?.text ?? "")).length > MAX_CONTENT,
   });
   // expo-router decodes a link four times on its way to a screen, and in between
   // reads it as a query again. So nothing in it may look encoded, or be & = + or #.
