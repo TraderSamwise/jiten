@@ -77,6 +77,25 @@ it("can still back up the data when an error screen takes the app's place", asyn
   expectInUse(page);
 });
 
+it("notes that a library is gone only if there was one and its file is made anew", async () => {
+  const { localStorage } = origin;
+  const a = await openWindow("A");
+  expect(localStorage.has("library-lost")).toBe(false);
+  // As the page notes once the user has a list.
+  localStorage.set("library-begun", "1");
+  a.close();
+  const b = await openWindow("B");
+  expect([...localStorage.keys()]).toEqual(["library-begun"]);
+  b.close();
+
+  const emptied = new Origin();
+  emptied.localStorage.set("library-begun", "1");
+  await emptied.open("C");
+  await wait(5000);
+  expect([...emptied.localStorage.keys()]).toEqual(["library-lost"]);
+  emptied.dispose();
+});
+
 describe("two windows in view", () => {
   it("leaves the databases with the one opened last, and the other says so", async () => {
     const a = await openWindow("A");

@@ -13,6 +13,7 @@ import { type BackupOutcome, describeUnread } from "@/lib/data-backup";
 import type { MadeFile } from "@/lib/file-transfer";
 import { withShortFile } from "@/lib/read-around-damage";
 import { restartApp } from "@/lib/restart-app";
+import { forgetOldLibrary } from "@/lib/website-library";
 import { withLimit } from "@/lib/with-limit";
 import { Pressable } from "@/components/ui/pressable";
 
@@ -59,6 +60,7 @@ async function saveBackup(backup: MadeFile) {
 /** False if all is still as it was. */
 async function resetDatabase(): Promise<boolean> {
   if (Platform.OS === "web") {
+    forgetOldLibrary();
     try {
       await SQLite.deleteDatabaseAsync("user.db");
     } catch {

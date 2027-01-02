@@ -15,6 +15,7 @@ import { markSessionNavigated } from "@/lib/session-navigation";
 import { BackgroundDownloadBanner } from "@/components/BackgroundDownloadBanner";
 import { FirstSyncNotice } from "@/components/FirstSyncNotice";
 import { LateLibraryNotice } from "@/components/LateLibraryNotice";
+import { LostLibraryNotice } from "@/components/LostLibraryNotice";
 import { SignedOutNotice } from "@/components/SignedOutNotice";
 import { SyncButton } from "@/components/SyncButton";
 import { useFeature } from "@/stores/flags";
@@ -179,6 +180,7 @@ export default function TabLayout() {
       {isWeb && <LateLibraryNotice />}
       {isWeb && <FirstSyncNotice />}
       {isWeb && <SignedOutNotice />}
+      {isWeb && <LostLibraryNotice />}
       {isWeb && isOnScreen && <BackgroundDownloadBanner inRow />}
       {isWeb && <SyncButton />}
     </View>
