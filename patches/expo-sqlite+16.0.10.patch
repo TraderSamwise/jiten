@@ -12,8 +12,258 @@ index 717c987..fff9b57 100644
 +  if (!worker) return;
 +  await invokeWorkerAsync(getWorker(), 'closeVFS' as any, {});
 +};
+diff --git a/node_modules/expo-sqlite/web/official-sqlite.js b/node_modules/expo-sqlite/web/official-sqlite.js
+new file mode 100644
+index 0000000..c91f07e
+--- /dev/null
++++ b/node_modules/expo-sqlite/web/official-sqlite.js
+@@ -0,0 +1,244 @@
++// The functions of wa-sqlite's API that worker.ts calls, over SQLite's own WebAssembly package.
++import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
++import wasmModule from '@sqlite.org/sqlite-wasm/sqlite3.wasm';
++import * as SQLite from './wa-sqlite/sqlite-constants';
++import { SQLiteError } from './wa-sqlite/sqlite-api';
++
++export * from './wa-sqlite/sqlite-constants';
++
++// Out here, as the package keeps it: in startSQLite it would hold that one's memory after its end.
++const locateFile = () => wasmModule;
++
++export async function startSQLite() {
++  const { capi, wasm, vfs: vfsTools } = await sqlite3InitModule({ locateFile });
++  const { exports: c } = wasm;
++  const encoder = new TextEncoder();
++  const decoder = new TextDecoder();
++  const out = c.sqlite3_malloc(16);
++  // Those prepared here, with their database. Full-text search keeps some of its own, which SQLite
++  // lists too, and which only it may do away with.
++  const statements = new Map();
++
++  function alloc(bytes, end = 0) {
++    const pointer = c.sqlite3_malloc(bytes.byteLength + end);
++    if (!pointer) throw new SQLiteError('out of memory', SQLite.SQLITE_NOMEM);
++    const heap = wasm.heap8u();
++    heap.set(bytes, pointer);
++    heap.fill(0, pointer + bytes.byteLength, pointer + bytes.byteLength + end);
++    return pointer;
++  }
++  const allocText = (text) => alloc(encoder.encode(text), 1);
++
++  function withText(text, run) {
++    const pointer = text == null ? 0 : allocText(text);
++    try {
++      return run(pointer);
++    } finally {
++      c.sqlite3_free(pointer);
++    }
++  }
++
++  function check(name, code, db, allowed = [SQLite.SQLITE_OK]) {
++    if (allowed.includes(code)) return code;
++    const message = db
++      ? `Error code ${c.sqlite3_errcode(db)}: ${wasm.cstrToJs(c.sqlite3_errmsg(db))}`
++      : name;
++    throw new SQLiteError(message, code);
++  }
++
++  const dbOf = (stmt) => c.sqlite3_db_handle(stmt);
++  const safeInt = (value) =>
++    value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER ? value : Number(value);
++  const bound = (name, stmt, code) => check(name, code, dbOf(stmt));
++
++  /** Prepares the statement at `pointer`, and tells where the next one starts. */
++  function prepareAt(db, pointer, end) {
++    const code = c.sqlite3_prepare_v3(db, pointer, end - pointer, 0, out, out + 4);
++    check('sqlite3_prepare_v3', code, db);
++    const stmt = wasm.peekPtr(out);
++    if (stmt) statements.set(stmt, db);
++    return { stmt, next: wasm.peekPtr(out + 4) };
++  }
++
++  const api = {
++    open_v2(name, flags = SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE, vfs = null) {
++      return withText(name, (zName) =>
++        withText(vfs, (zVfs) => {
++          const code = c.sqlite3_open_v2(zName, out, flags, zVfs);
++          const db = wasm.peekPtr(out);
++          if (code !== SQLite.SQLITE_OK) c.sqlite3_close_v2(db);
++          check('sqlite3_open_v2', code);
++          return db;
++        })
++      );
++    },
++    /** Refuses while a statement is left, which the package's sqlite3_close_v2 does not. */
++    close: (db) =>
++      check(
++        'sqlite3_close',
++        api.next_stmt(db, 0) ? SQLite.SQLITE_BUSY : capi.sqlite3_close_v2(db),
++        db
++      ),
++    async *statements(db, sql) {
++      const bytes = encoder.encode(sql);
++      const head = alloc(bytes, 1);
++      try {
++        for (let at = head; ; ) {
++          const { stmt, next } = prepareAt(db, at, head + bytes.byteLength + 1);
++          if (!stmt) return;
++          at = next;
++          yield stmt;
++        }
++      } finally {
++        c.sqlite3_free(head);
++      }
++    },
++    async exec(db, sql) {
++      for await (const stmt of api.statements(db, sql)) {
++        try {
++          while (api.step(stmt) === SQLite.SQLITE_ROW);
++        } finally {
++          api.finalize(stmt);
++        }
++      }
++    },
++    step(stmt) {
++      const code = c.sqlite3_step(stmt);
++      if (code === SQLite.SQLITE_ROW || code === SQLite.SQLITE_DONE) return code;
++      return bound('sqlite3_step', stmt, code);
++    },
++    reset: (stmt) => bound('sqlite3_reset', stmt, c.sqlite3_reset(stmt)),
++    finalize(stmt) {
++      statements.delete(stmt);
++      return c.sqlite3_finalize(stmt);
++    },
++    next_stmt(db, stmt) {
++      const own = [...statements.keys()].filter((key) => statements.get(key) === db);
++      return own[own.indexOf(stmt) + 1] ?? 0;
++    },
++    get_autocommit: (db) => c.sqlite3_get_autocommit(db),
++    changes: (db) => c.sqlite3_changes(db),
++    last_insert_rowid: (db) => safeInt(c.sqlite3_last_insert_rowid(db)),
++    db_filename: (db, schema) =>
++      withText(schema, (zSchema) => wasm.cstrToJs(c.sqlite3_db_filename(db, zSchema)) ?? ''),
++
++    clear_bindings: (stmt) => bound('clear', stmt, c.sqlite3_clear_bindings(stmt)),
++    bind_parameter_index: (stmt, name) =>
++      withText(name, (zName) => c.sqlite3_bind_parameter_index(stmt, zName)),
++    bind_null: (stmt, i) => bound('bind', stmt, c.sqlite3_bind_null(stmt, i)),
++    bind_int: (stmt, i, value) => bound('bind', stmt, c.sqlite3_bind_int(stmt, i, value)),
++    bind_int64: (stmt, i, value) => bound('bind', stmt, c.sqlite3_bind_int64(stmt, i, value)),
++    bind_double: (stmt, i, value) => bound('bind', stmt, c.sqlite3_bind_double(stmt, i, value)),
++    bind_text: (stmt, i, value) =>
++      bound(
++        'bind',
++        stmt,
++        c.sqlite3_bind_text(stmt, i, allocText(value), -1, capi.SQLITE_WASM_DEALLOC)
++      ),
++    bind_blob(stmt, i, value) {
++      const pointer = alloc(value, 1);
++      const free = capi.SQLITE_WASM_DEALLOC;
++      return bound('bind', stmt, c.sqlite3_bind_blob(stmt, i, pointer, value.byteLength, free));
++    },
++
++    column_count: (stmt) => c.sqlite3_column_count(stmt),
++    column_name: (stmt, i) => wasm.cstrToJs(c.sqlite3_column_name(stmt, i)),
++    column_type: (stmt, i) => c.sqlite3_column_type(stmt, i),
++    column_int_safe: (stmt, i) => safeInt(c.sqlite3_column_int64(stmt, i)),
++    column_double: (stmt, i) => c.sqlite3_column_double(stmt, i),
++    column_text(stmt, i) {
++      const pointer = c.sqlite3_column_text(stmt, i);
++      const end = pointer + c.sqlite3_column_bytes(stmt, i);
++      return decoder.decode(wasm.heap8u().subarray(pointer, end));
++    },
++    column_blob(stmt, i) {
++      const pointer = c.sqlite3_column_blob(stmt, i);
++      return wasm.heap8u().slice(pointer, pointer + c.sqlite3_column_bytes(stmt, i));
++    },
++
++    deserialize(db, schema, data) {
++      const flags = SQLite.SQLITE_DESERIALIZE_RESIZEABLE | SQLite.SQLITE_DESERIALIZE_FREEONCLOSE;
++      const pointer = alloc(data);
++      const size = BigInt(data.byteLength);
++      const code = withText(schema, (zSchema) =>
++        c.sqlite3_deserialize(db, zSchema, pointer, size, size, flags)
++      );
++      return check('sqlite3_deserialize', code, db);
++    },
++    serialize(db, schema) {
++      const pointer = withText(schema, (zSchema) => c.sqlite3_serialize(db, zSchema, out, 0));
++      if (!pointer) return check('sqlite3_serialize', SQLite.SQLITE_ERROR, db);
++      const bytes = wasm.heap8u().slice(pointer, pointer + Number(wasm.peek(out, 'i64')));
++      c.sqlite3_free(pointer);
++      return bytes;
++    },
++    backup(to, toName, from, fromName) {
++      const backup = capi.sqlite3_backup_init(to, toName, from, fromName);
++      if (!backup) return check('sqlite3_backup_init', SQLite.SQLITE_ERROR, to);
++      c.sqlite3_backup_step(backup, -1);
++      return check('sqlite3_backup_finish', c.sqlite3_backup_finish(backup), to);
++    },
++    update_hook(db, onChange) {
++      capi.sqlite3_update_hook(db, (_, ...change) => onChange(...change), 0);
++    },
++
++    /** Registers one of wa-sqlite's VFS classes, whose files stay as they are. */
++    vfs_register(files, asDefault) {
++      const view = (pointer, size) => new DataView(wasm.heap8u().buffer, pointer, size);
++      const bytes = (pointer, size) => wasm.heap8u().subarray(pointer, pointer + size);
++      const nameAt = (pointer) => (pointer ? wasm.cstrToJs(pointer) : null);
++      const io = new capi.sqlite3_io_methods();
++      io.$iVersion = 1;
++      vfsTools.installVfs({
++        io: {
++          struct: io,
++          methods: {
++            xClose: (file) => files.jClose(file),
++            xRead: (file, to, n, at) => files.jRead(file, bytes(to, n), Number(at)),
++            xWrite: (file, from, n, at) => files.jWrite(file, bytes(from, n), Number(at)),
++            xTruncate: (file, size) => files.jTruncate(file, Number(size)),
++            xSync: (file, flags) => files.jSync(file, flags),
++            xFileSize: (file, size) => files.jFileSize(file, view(size, 8)),
++            xLock: (file, type) => files.jLock(file, type),
++            xUnlock: (file, type) => files.jUnlock(file, type),
++            xCheckReservedLock: (file, result) => files.jCheckReservedLock(file, view(result, 4)),
++            xFileControl: (file, op) => files.jFileControl(file, op, null),
++            xSectorSize: (file) => files.jSectorSize(file),
++            xDeviceCharacteristics: (file) => files.jDeviceCharacteristics(file),
++          },
++        },
++      });
++      const vfs = new capi.sqlite3_vfs();
++      const standard = new capi.sqlite3_vfs(capi.sqlite3_vfs_find(null));
++      vfs.$iVersion = 2;
++      vfs.$szOsFile = capi.sqlite3_file.structInfo.sizeof;
++      vfs.$mxPathname = files.mxPathname;
++      vfs.$xRandomness = standard.$xRandomness;
++      vfs.$xSleep = standard.$xSleep;
++      vfs.$xCurrentTimeInt64 = standard.$xCurrentTimeInt64;
++      standard.dispose();
++      vfsTools.installVfs({
++        vfs: {
++          struct: vfs,
++          name: files.name,
++          asDefault,
++          methods: {
++            xOpen(_, name, file, flags, outFlags) {
++              const code = files.jOpen(nameAt(name), file, flags, view(outFlags || out, 4));
++              const opened = new capi.sqlite3_file(file);
++              opened.$pMethods = code === SQLite.SQLITE_OK ? io.pointer : 0;
++              opened.dispose();
++              return code;
++            },
++            xDelete: (_, name, sync) => files.jDelete(nameAt(name), sync),
++            xAccess: (_, name, flags, result) =>
++              files.jAccess(nameAt(name), flags, view(result, 4)),
++            xFullPathname: (_, name, size, to) => files.jFullPathname(nameAt(name), bytes(to, size)),
++            xGetLastError: () => SQLite.SQLITE_OK,
++          },
++        },
++      });
++    },
++  };
++  return api;
++}
 diff --git a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
-index cbb68f3..a2dbfb3 100644
+index cbb68f3..75a47cb 100644
 --- a/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
 +++ b/node_modules/expo-sqlite/web/wa-sqlite/AccessHandlePoolVFS.js
 @@ -24,6 +24,17 @@ const PERSISTENT_FILE_TYPES =
@@ -49,7 +299,56 @@ index cbb68f3..a2dbfb3 100644
      return vfs;
    }
  
-@@ -141,9 +158,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -107,15 +124,17 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jClose(fileId) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    if (file) {
+-      file.accessHandle.flush();
+-      this.#mapIdToFile.delete(fileId);
+-      if (file.flags & VFS.SQLITE_OPEN_DELETEONCLOSE) {
+-        this.#deletePath(file.path);
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      if (file) {
++        this.#mapIdToFile.delete(fileId);
++        file.accessHandle.flush();
++        if (file.flags & VFS.SQLITE_OPEN_DELETEONCLOSE) {
++          this.#deletePath(file.path);
++        }
+       }
+-    }
+-    return VFS.SQLITE_OK;
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_CLOSE);
+   }
+ 
+   /**
+@@ -125,13 +144,15 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jRead(fileId, pData, iOffset) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    const nBytes = file.accessHandle.read(pData.subarray(), { at: HEADER_OFFSET_DATA + iOffset });
+-    if (nBytes < pData.byteLength) {
+-      pData.fill(0, nBytes, pData.byteLength);
+-      return VFS.SQLITE_IOERR_SHORT_READ;
+-    }
+-    return VFS.SQLITE_OK;
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      const nBytes = file.accessHandle.read(pData.subarray(), { at: HEADER_OFFSET_DATA + iOffset });
++      if (nBytes < pData.byteLength) {
++        pData.fill(0, nBytes, pData.byteLength);
++        return VFS.SQLITE_IOERR_SHORT_READ;
++      }
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_READ);
+   }
+ 
+   /**
+@@ -141,9 +162,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
     * @returns {number}
     */
    jWrite(fileId, pData, iOffset) {
@@ -64,7 +363,7 @@ index cbb68f3..a2dbfb3 100644
    }
  
    /**
-@@ -152,9 +171,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -152,9 +175,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
     * @returns {number}
     */
    jTruncate(fileId, iSize) {
@@ -79,7 +378,7 @@ index cbb68f3..a2dbfb3 100644
    }
  
    /**
-@@ -163,9 +184,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -163,9 +188,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
     * @returns {number}
     */
    jSync(fileId, flags) {
@@ -94,7 +393,24 @@ index cbb68f3..a2dbfb3 100644
    }
  
    /**
-@@ -206,9 +229,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -174,10 +201,12 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+    * @returns {number}
+    */
+   jFileSize(fileId, pSize64) {
+-    const file = this.#mapIdToFile.get(fileId);
+-    const size = file.accessHandle.getSize() - HEADER_OFFSET_DATA;
+-    pSize64.setBigInt64(0, BigInt(size), true);
+-    return VFS.SQLITE_OK;
++    return attempt(() => {
++      const file = this.#mapIdToFile.get(fileId);
++      const size = file.accessHandle.getSize() - HEADER_OFFSET_DATA;
++      pSize64.setBigInt64(0, BigInt(size), true);
++      return VFS.SQLITE_OK;
++    }, VFS.SQLITE_IOERR_FSTAT);
+   }
+ 
+   jSectorSize(fileId) {
+@@ -206,9 +235,11 @@ export class AccessHandlePoolVFS extends FacadeVFS {
     * @returns {number}
     */
    jDelete(zName, syncDir) {
@@ -109,7 +425,7 @@ index cbb68f3..a2dbfb3 100644
    }
  
    async close() {
-@@ -299,7 +324,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -299,7 +330,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
      }
  
      // Open access handles in parallel, separating associated and unassociated.
@@ -119,7 +435,7 @@ index cbb68f3..a2dbfb3 100644
        files.map(async ([name, handle]) => {
          const accessHandle = await handle.createSyncAccessHandle();
          this.#mapAccessHandleToName.set(accessHandle, name);
-@@ -311,6 +337,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
+@@ -311,6 +343,8 @@ export class AccessHandlePoolVFS extends FacadeVFS {
          }
        })
      );
@@ -128,24 +444,30 @@ index cbb68f3..a2dbfb3 100644
    }
  
    #releaseAccessHandles() {
-diff --git a/node_modules/expo-sqlite/web/wa-sqlite/sqlite-api.js b/node_modules/expo-sqlite/web/wa-sqlite/sqlite-api.js
-index 2f88888..7380bfe 100644
---- a/node_modules/expo-sqlite/web/wa-sqlite/sqlite-api.js
-+++ b/node_modules/expo-sqlite/web/wa-sqlite/sqlite-api.js
-@@ -478,6 +478,8 @@ export function Factory(Module) {
-       verifyDatabase(db);
-       const size = data.byteLength;
-       const ptr = Module._sqlite3_malloc(size);
-+      // jiten patch: without memory this is 0, and the copy would overwrite every open database.
-+      if (!ptr) throw new SQLiteError('out of memory', SQLite.SQLITE_NOMEM);
-       Module.HEAPU8.subarray(ptr).set(data);
-       const result = f(db, schema, ptr, size, size, flags);
-       return check(fname, result, db);
 diff --git a/node_modules/expo-sqlite/web/worker.ts b/node_modules/expo-sqlite/web/worker.ts
-index deaf721..99b8192 100644
+index deaf721..6c1565b 100644
 --- a/node_modules/expo-sqlite/web/worker.ts
 +++ b/node_modules/expo-sqlite/web/worker.ts
-@@ -61,7 +61,25 @@ const sessionIdMap = new Map<number, SessionEntity>();
+@@ -9,7 +9,7 @@ import { type Changeset } from '../src/NativeSession';
+ import { type SQLiteColumnNames, type SQLiteColumnValues } from '../src/NativeStatement';
+ import { AccessHandlePoolVFS } from './wa-sqlite/AccessHandlePoolVFS';
+ import { MemoryVFS } from './wa-sqlite/MemoryVFS';
+-import * as SQLite from './wa-sqlite/sqlite-api';
++import * as SQLite from './official-sqlite';
+ import {
+   SQLITE_ROW,
+   SQLITE_DONE,
+@@ -17,9 +17,6 @@ import {
+   SQLITE_OPEN_READWRITE,
+   SQLITE_OPEN_CREATE,
+ } from './wa-sqlite/sqlite-constants';
+-import WaSQLiteFactory from './wa-sqlite/wa-sqlite';
+-// @ts-expect-error wasm module is not typed
+-import wasmModule from './wa-sqlite/wa-sqlite.wasm';
+ import {
+   type SQLiteWorkerMessage,
+   type SQLiteWorkerMessageType,
+@@ -61,7 +58,25 @@ const sessionIdMap = new Map<number, SessionEntity>();
  
  class SQLiteErrorException extends Error {}
  
@@ -172,7 +494,7 @@ index deaf721..99b8192 100644
    let result: ResultType | null = null;
    let error: Error | null = null;
    try {
-@@ -83,7 +101,7 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
+@@ -83,7 +98,7 @@ self.onmessage = async (event: MessageEvent<SQLiteWorkerMessage>) => {
      error,
      syncTrait,
    });
@@ -181,7 +503,7 @@ index deaf721..99b8192 100644
  
  async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
    type,
-@@ -91,6 +109,13 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
+@@ -91,6 +106,13 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
  }: MessageTypeMap[T]): Promise<ResultType> {
    let result: ResultType | undefined;
  
@@ -195,7 +517,7 @@ index deaf721..99b8192 100644
    switch (type) {
      case 'backupDatabase': {
        await backupDatabase(
-@@ -227,6 +252,30 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
+@@ -227,6 +249,30 @@ async function handleMessageImpl<T extends SQLiteWorkerMessageType>({
        break;
      }
  
@@ -226,7 +548,7 @@ index deaf721..99b8192 100644
      default: {
        throw new Error(`Unknown message type: ${type}`);
      }
-@@ -297,8 +346,12 @@ async function finalize(nativeDatabaseId: number, nativeStatementId: number): Pr
+@@ -297,8 +343,12 @@ async function finalize(nativeDatabaseId: number, nativeStatementId: number): Pr
    if (!stmt) throw new Error(`Statement not found - nativeStatementId[${nativeStatementId}]`);
  
    statementIdMap.delete(nativeStatementId);
@@ -241,7 +563,17 @@ index deaf721..99b8192 100644
    }
  }
  
-@@ -772,7 +825,23 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
+@@ -445,7 +495,8 @@ async function run(
+   const stmt = statementIdMap.get(nativeStatementId);
+   if (!stmt) throw new Error(`Statement not found - nativeStatementId[${nativeStatementId}]`);
+ 
+-  sqlite3.reset(stmt.pointer);
++  // jiten patch: after a run that failed, this fails once more with the same error.
++  try { sqlite3.reset(stmt.pointer); } catch {}
+   sqlite3.clear_bindings(stmt.pointer);
+   for (const [key, param] of Object.entries(bindParams)) {
+     const index = getBindParamIndex(sqlite3, stmt.pointer, key, shouldPassAsArray);
+@@ -772,22 +823,35 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
    if (error) throw error;
  }
  
@@ -266,3 +598,29 @@ index deaf721..99b8192 100644
    sqlite3: SQLiteAPI;
    vfs: AccessHandlePoolVFS;
    vfsMemory: MemoryVFS;
+ }> {
+   if (!_sqlite3) {
+-    const module = await WaSQLiteFactory({
+-      locateFile: () => wasmModule,
+-    });
+-    _sqlite3 = SQLite.Factory(module) as SQLiteAPI;
++    _sqlite3 = (await SQLite.startSQLite()) as SQLiteAPI;
+     if (!_sqlite3) {
+       throw new Error('Failed to initialize wa-sqlite');
+     }
+ 
+     if (_vfs == null) {
+-      _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
++      _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, null);
+       if (_vfs == null) {
+         throw new Error('Failed to initialize AccessHandlePoolVFS');
+       }
+@@ -795,7 +859,7 @@ async function maybeInitAsync(): Promise<{
+     _sqlite3.vfs_register(_vfs, true);
+ 
+     if (_vfsMemory == null) {
+-      _vfsMemory = await MemoryVFS.create(VFS_NAME_MEMORY, module);
++      _vfsMemory = await MemoryVFS.create(VFS_NAME_MEMORY, null);
+       if (_vfsMemory == null) {
+         throw new Error('Failed to initialize MemoryVFS');
+       }

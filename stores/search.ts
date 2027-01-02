@@ -19,6 +19,8 @@ interface SearchState {
   /** The kanji in the field whose page was opened, so that only typing opens one again. */
   openedKanji: string | null;
   setQuery: (query: string) => void;
+  /** For a link, which is to words whatever was searched for last. */
+  searchForWords: (query: string) => void;
   setResults: (results: SearchResults) => void;
   setIsSearching: (isSearching: boolean) => void;
   setSearchMode: (mode: SearchMode) => void;
@@ -32,7 +34,7 @@ interface SearchState {
   clear: () => void;
 }
 
-export const useSearchStore = create<SearchState>((set) => ({
+export const useSearchStore = create<SearchState>((set, get) => ({
   query: "",
   results: EMPTY_RESULTS,
   isSearching: false,
@@ -45,6 +47,10 @@ export const useSearchStore = create<SearchState>((set) => ({
   openedKanji: null,
   setQuery: (query) =>
     set((state) => (query === state.query ? state : { query, openedKanji: null })),
+  searchForWords: (query) => {
+    if (get().searchMode !== "normal") get().setSearchMode("normal");
+    get().setQuery(query);
+  },
   setResults: (results) => set({ results, isSearching: false }),
   setIsSearching: (isSearching) => set({ isSearching }),
   // What was typed is searched for again, which the page begins a moment later.

@@ -2,7 +2,7 @@
 
 /** What the two search screens say about what they found. Only the sites are made up. */
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Box = { children?: React.ReactNode };
@@ -91,12 +91,18 @@ describe.each([
   ["Aozora", BrowseAozoraScreen, h.searchBooks, /Search Aozora Bunko/],
   ["Syosetu", BrowseSyosetuScreen, h.searchNovels, /Search Syosetu/],
 ])("the search of %s", (_name, Screen, asked, hint) => {
+  it("searches for the words of a link that comes later", async () => {
+    render(<Screen />);
+    act(() => h.useSearchInAddress.mock.lastCall![1]("空"));
+    await waitFor(() => expect(asked).toHaveBeenCalledWith("空"));
+  });
+
   it("says that nothing was found, and gives its hint only before a search", async () => {
     render(<Screen />);
     expect(screen.getByText(hint)).toBeTruthy();
     search("空");
     await waitFor(() => expect(screen.getByText('Nothing was found for "空".')).toBeTruthy());
-    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("空");
+    expect(h.useSearchInAddress).toHaveBeenLastCalledWith("空", expect.any(Function));
     expect(screen.queryByText(hint)).toBeNull();
 
     search("");

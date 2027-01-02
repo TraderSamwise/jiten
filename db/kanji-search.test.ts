@@ -254,7 +254,7 @@ describe("searchKanjiAsync", () => {
     expect(await search("こう")).toHaveLength(60);
   });
 
-  describe("on web, which has no full-text search", () => {
+  describe("without full-text search", () => {
     beforeEach(() => {
       hasFts = false;
     });
