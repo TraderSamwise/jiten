@@ -18,6 +18,9 @@ import SsoCallbackScreen from "@/app/sso-callback";
 let check: { place: string; options: Record<string, (value?: string) => void> } | undefined;
 
 beforeEach(async () => {
+  // As on the website, Clerk looks after its session in the background for ever, and has nothing to
+  // stop that. These go with the test, and with them what it still waits for.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   await openDatabases();
   check = undefined;
   vi.stubGlobal("turnstile", {
@@ -51,6 +54,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   closePage();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
