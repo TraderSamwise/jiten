@@ -279,6 +279,20 @@ describe("asking for access", () => {
     expect(databases.size).toBe(0);
   });
 
+  it("leaves it to the sign-in service's news if it cannot be deleted then, and we hear of it", async () => {
+    let lookUps = 0;
+    h.onLookUp = () => {
+      if (++lookUps === 2) h.users.delete("ann");
+    };
+    trouble = { request: /^DELETE/, status: 500 };
+    // On a day of its own, as it is told once a day.
+    const now = vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2099-01-01");
+    expect((await access("ann")).status).toBe(503);
+    now.mockRestore();
+    expect(databases.size).toBe(1);
+    expect(events.map(({ message }) => message)).toEqual([expect.stringMatching(/still has data/)]);
+  });
+
   it("makes none while nobody can say whether there is such an account", async () => {
     h.onLookUp = () => {
       throw Object.assign(new Error("busy"), { status: 429 });
@@ -475,10 +489,14 @@ describe("what a database holds", () => {
     expect(databases.size).toBe(0);
   });
 
-  it("stands in nobody's way if the host leaves it out, and we hear of it", async () => {
+  it.each([
+    ["nothing", {}],
+    ["null", { storage_bytes: null }],
+    ["a word", { storage_bytes: "300000000" }],
+  ])("stands in nobody's way if the host says %s of it, and we hear of it", async (_, said) => {
     vi.stubGlobal("fetch", async (address: string, init: { method: string; body?: string }) =>
       /usage$/.test(address) && address.includes("/databases/")
-        ? Response.json({ database: { usage: { rows_read: 1 } } })
+        ? Response.json({ database: { usage: { rows_read: 1, ...said } } })
         : host(address, init),
     );
     expect((await ask()).status).toBe(200);
