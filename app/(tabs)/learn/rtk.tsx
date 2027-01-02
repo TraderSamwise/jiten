@@ -197,11 +197,17 @@ function ReviewPane({
     <View className="mt-4">
       <Card className="p-4">
         <Text className="text-base font-semibold text-foreground">
-          {counts.due > 0 ? `${counts.due} due` : `Nothing due ${isMoreToday ? "now" : "today"}`}
+          {counts.due > 0
+            ? `${counts.due} due`
+            : counts.unseen > 0
+              ? `${counts.unseen} new`
+              : `Nothing due ${isMoreToday ? "now" : "today"}`}
         </Text>
         <Text className="mt-1 text-sm text-muted-foreground">
           {counts.unseen > 0
-            ? `${counts.unseen} new`
+            ? counts.due > 0
+              ? `${counts.unseen} new`
+              : "Not studied as flashcards yet."
             : nextCardLine(counts.nextDueAt, counts.dueThrough, dayResetHour)}
         </Text>
         <Text className="mt-2 text-xs text-muted-foreground">
