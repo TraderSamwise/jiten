@@ -78,6 +78,13 @@ export async function startClerk(
     }
   });
 
+  // Clerk renews the session in one tab at a time. Here another tab does, as Clerk would else go on after the test,
+  // when there is no window.
+  if (hasBotCheck) {
+    vi.stubGlobal("isSecureContext", true);
+    const locks = { request: () => new Promise(() => {}) };
+    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+  }
   // One for development looks for more of a browser than there is here.
   const clerk = new Clerk(`pk_${hasBotCheck ? "live" : "test"}_${btoa("clerk.example.test$")}`);
   await clerk.load({ standardBrowser: hasBotCheck });
