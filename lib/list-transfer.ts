@@ -369,16 +369,20 @@ function readCards<T extends FsrsCard | SimpleCard>(
 const readPlace = (history?: { studyPosition?: unknown }) =>
   Math.max(0, Math.trunc(Number(history?.studyPosition)) || 0);
 
+const saysList = (json: string) => /[{,]\s*"format"\s*:\s*"jiten-list-v/.test(json);
+/** As every backup begins. Not parsed for this, as one can be very large, or cut off. */
+export const isBackup = (json: string) =>
+  /^\uFEFF?\s*\{\s*"version"\s*:/.test(json) && !saysList(json);
+/** Whether a file says that it is a list, or its name does. It can be damaged all the same. */
+export const isListFile = (json: string, name: string) =>
+  /\.jiten$/i.test(name) || (/^\uFEFF?\s*\{/.test(json) && saysList(json));
+
 /**
  * The file as the import takes it. People edit these by hand: a word that cannot
  * be read is an error, not a word less, and one listed twice is taken once.
  */
 export function parseListImport(json: string): JitenExportFile {
-  // As every backup begins. Not parsed for this, as one can be very large, or cut off.
-  if (
-    /^\uFEFF?\s*\{\s*"version"\s*:/.test(json) &&
-    !/[{,]\s*"format"\s*:\s*"jiten-list-v/.test(json)
-  )
+  if (isBackup(json))
     throw new Error("This is a backup, not a list. Restore it in Settings, with Import Data.");
   let data: any;
   try {

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, View, ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 import { useNavigation } from "@react-navigation/native";
-import { CommonActions } from "@react-navigation/native";
 import { ArticleOffer } from "@/components/ArticleOffer";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
@@ -11,6 +10,7 @@ import { useTextParams } from "@/hooks/useTextParams";
 import { findPushedOutBy, importArticle, type ArticleData } from "@/lib/article-import";
 import { alert, confirm } from "@/lib/confirm";
 import { articleFromLink, type SharedArticle } from "@/lib/share-extension/article-link";
+import { openedIn } from "@/lib/opened-in";
 import { looksLikeSignInPage } from "@/lib/share-extension/sign-in-page";
 import { useSetAtom } from "jotai";
 import { libraryTabAtom } from "@/stores/reader";
@@ -28,6 +28,14 @@ interface Offer {
 export default function ImportArticleScreen() {
   const params = useTextParams<LinkParams>();
   return <ImportArticle key={JSON.stringify(params)} params={params} />;
+}
+
+/** The app's own share button leaves the article in a file, which only that can do. Any other link has it. */
+async function readArticle(params: LinkParams): Promise<SharedArticle | null> {
+  if (!params.file) return articleFromLink(params);
+  if (Platform.OS !== "ios") throw new Error("Only iOS has the share button.");
+  const { readLeftArticle } = await import("@/lib/share-extension/article-file");
+  return readLeftArticle(params.file);
 }
 
 /** The library opens much sooner, unless it is upgraded or does not open at all. */
@@ -55,8 +63,21 @@ function ImportArticle({ params }: { params: LinkParams }) {
     return () => clearTimeout(timer);
   }, []);
 
+  const [arrived, setArrived] = useState<{ article: SharedArticle | null; isBroken?: true } | null>(
+    null,
+  );
   useEffect(() => {
-    if (!userDb || imported.current) return;
+    readArticle(params).then(
+      (article) => setArrived({ article }),
+      (err) => {
+        console.warn("[import-article] Could not read the article:", err);
+        setArrived({ article: null, isBroken: true });
+      },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!userDb || !arrived || imported.current) return;
     imported.current = true;
 
     const refuse = (title: string, reason: string) => {
@@ -64,10 +85,13 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (shown.current) router.replace("/reader" as any);
     };
 
-    let article: SharedArticle;
-    try {
-      article = articleFromLink(params);
-    } catch {
+    const { article, isBroken } = arrived;
+    if (!article && !isBroken) {
+      // It was opened long ago, and is in the library if it was stored.
+      if (shown.current) router.replace("/reader" as any);
+      return;
+    }
+    if (!article) {
       refuse("Article not saved", "It did not arrive whole. Please share it again.");
       return;
     }
@@ -113,41 +137,11 @@ function ImportArticle({ params }: { params: LinkParams }) {
       if (!shown.current) return;
       // Set library to articles tab so going back lands on the right tab
       setLibraryTab("articles");
-      // Reset the entire navigation tree atomically so the reader tab has
-      // the correct stack [index, [bookId]] — same as tapping an existing
-      // book. No intermediate screen flash, correct back gesture direction.
-      navigation.dispatch(
-        CommonActions.reset({
-          index: 0,
-          routes: [
-            {
-              name: "(tabs)",
-              state: {
-                // The reader's position in this list, which TabRouter remaps
-                // by route name — so a tab added elsewhere cannot move it.
-                index: 3,
-                routes: [
-                  { name: "dictionary" },
-                  { name: "lists" },
-                  { name: "learn" },
-                  {
-                    name: "reader",
-                    state: {
-                      index: 1,
-                      routes: [{ name: "index" }, { name: "[bookId]", params: { bookId } }],
-                    },
-                  },
-                  { name: "settings" },
-                ],
-              },
-            },
-          ],
-        }),
-      );
+      navigation.dispatch(openedIn("reader", { name: "[bookId]", params: { bookId } }));
     };
 
-    // Only iOS has the share extension. Anywhere else the user is asked first.
-    if (Platform.OS === "ios") {
+    // Whoever shared it with the app's own button has said so there.
+    if (params.file) {
       store().catch(fail);
       return;
     }
@@ -155,7 +149,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
       const mayGo = pushedOut.map(({ id }) => id);
       setOffer({ article: data, pushedOut, store: () => void store(mayGo).catch(fail) });
     }, fail);
-  }, [userDb]);
+  }, [userDb, arrived]);
 
   if (offer)
     return (
@@ -174,9 +168,7 @@ function ImportArticle({ params }: { params: LinkParams }) {
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24 }}>
       <ActivityIndicator size="large" />
-      <Text className="mt-4 text-muted-foreground">
-        {Platform.OS === "ios" ? "Importing article…" : "Opening article…"}
-      </Text>
+      <Text className="mt-4 text-muted-foreground">Opening article…</Text>
       {isLate && !userDb && (
         <AnnouncedText className="mt-4 text-center text-foreground">
           The article is not saved yet, as your library has not opened. If this stays so, close

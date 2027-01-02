@@ -103,6 +103,7 @@ vi.mock("expo-document-picker", () => ({
 }));
 vi.mock("@react-navigation/elements", () => ({ HeaderBackButton: () => null }));
 vi.mock("@react-navigation/native", () => ({
+  useRoute: () => ({ name: "page", params: h.params }),
   useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
   CommonActions: {},
 }));
@@ -201,6 +202,7 @@ vi.mock("@/lib/auth", () => {
   return {
     useAuth: () => auth,
     useUser: () => ({}),
+    useIsAccountConfirmed: () => true,
     useAccountDeletion: () => h.accountDeletion,
     useIsSignedOut: () => h.isSignedOut,
     withClerk: (Page: unknown) => Page,

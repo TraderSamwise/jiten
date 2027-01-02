@@ -131,6 +131,13 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    import("@/lib/share-extension/article-file")
+      .then(({ clearOldArticles }) => clearOldArticles())
+      .catch((err) => console.warn("Could not clear old shared articles:", err));
+  }, []);
+
+  useEffect(() => {
     if (error) throw error;
   }, [error]);
 
@@ -171,8 +178,13 @@ export default function RootLayout() {
                     name="sign-up"
                     options={{ headerShown: false, presentation: "modal" }}
                   />
+                  <Stack.Screen name="sso-callback" options={{ headerShown: false }} />
                   <Stack.Screen
                     name="import-article"
+                    options={{ headerShown: false, animation: "none" }}
+                  />
+                  <Stack.Screen
+                    name="import-file"
                     options={{ headerShown: false, animation: "none" }}
                   />
                 </Stack>

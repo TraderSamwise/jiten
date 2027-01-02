@@ -189,6 +189,7 @@ vi.mock("@/components/DbRecoveryScreen", () => ({
 }));
 vi.mock("@/components/ErrorBoundary", () => ({ ErrorBoundary: passThrough }));
 vi.mock("@/components/PageLinks", () => ({ PageLinks: nothing }));
+vi.mock("@/components/auth/ProviderButtons", () => ({ ProviderButtons: nothing }));
 vi.mock("@/lib/navigation", () => ({ useSafeGoBack: () => () => {} }));
 vi.mock("@/lib/theme-effect", () => ({ useThemeEffect() {} }));
 vi.mock("@/lib/sentry", () => ({ initSentry() {}, captureException() {} }));

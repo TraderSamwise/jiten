@@ -254,6 +254,7 @@ export default function SearchScreen() {
   const setIsSearching = useSearchStore((s) => s.setIsSearching);
   const setQuery = useSearchStore((s) => s.setQuery);
   const searchMode = useSearchStore((s) => s.searchMode);
+  const searchForWords = useSearchStore((s) => s.searchForWords);
   const kanjiResults = useSearchStore((s) => s.kanjiResults);
   const setKanjiResults = useSearchStore((s) => s.setKanjiResults);
   const nameResults = useSearchStore((s) => s.nameResults);
@@ -280,18 +281,9 @@ export default function SearchScreen() {
   useEffect(() => () => setIsSearching(false), [setIsSearching]);
   const router = useRouter();
   const params = useTextParams<{ q?: string }>();
-  const initializedRef = useRef(false);
-
-  // Seed store from URL query param on mount (for deep links)
-  useEffect(() => {
-    if (!initializedRef.current && params.q && !query) {
-      setQuery(params.q);
-    }
-    initializedRef.current = true;
-  }, []);
 
   // The other modes leave the address of the last search as it is.
-  useSearchInAddress(searchMode === "normal" ? query : (params.q ?? ""));
+  useSearchInAddress(searchMode === "normal" ? query : (params.q ?? ""), searchForWords);
 
   // Normal mode search
   useEffect(() => {

@@ -5,7 +5,7 @@ const { withShareExtension } = require("expo-share-extension/metro");
 
 const config = getDefaultConfig(__dirname);
 
-// expo-sqlite web support requires wa-sqlite WASM to be served as an asset
+// expo-sqlite web support requires SQLite's WASM to be served as an asset
 config.resolver.assetExts.push("wasm");
 
 // Jotai's ESM files use import.meta.env which breaks Metro's non-module web bundle.
@@ -17,6 +17,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   // Resolve it to a concrete file so the typed RPC client bundles.
   if (moduleName === "hono/client") {
     return { type: "sourceFile", filePath: require.resolve("hono/client") };
+  }
+  // SQLite's package also brings a starter for a worker of its own, which Metro
+  // cannot resolve. The website has its own worker and never calls it.
+  if (moduleName === "./sqlite3-worker1-promiser.mjs") {
+    return { type: "empty" };
   }
   const resolve = originalResolveRequest || context.resolveRequest;
   const result = resolve(context, moduleName, platform);

@@ -60,6 +60,22 @@ Current personal-account identifiers:
 - share extension: `tokyo.jiten.mobile.ShareExtension`
 - app group: `group.tokyo.jiten.mobile`
 
+### iOS Scene Life Cycle
+
+From April 2027 Apple takes only apps built with the iOS 27 SDK (Xcode 27), and iOS stops such an
+app at launch unless a scene owns its window. Expo SDK 54 does not do that:
+
+- `plugins/with-ios-scene-life-cycle.js` declares the scene in `Info.plist`, takes the start of
+  React Native out of `AppDelegate.swift` and adds `plugins/SceneDelegate.swift`, which starts it.
+  Prebuild stops if Expo's `AppDelegate.swift` no longer makes the window as in SDK 54
+- iOS can take the scene from an app in the background and give it a new one later. The window is
+  kept for it, as a second start would put a second app into the same process
+- `eas.json` names the build image with Xcode 27, since `sdk-54` has Xcode 26. The two belong
+  together: with that image and without the plugin the app crashes at launch, as build 24 did
+- Expo has this itself from SDK 58, and from 57.0.23 with `ios.enableSceneSupport`, but started
+  React Native twice there as of 58.1.5 (expo/expo#55145). Once that is fixed, the upgrade can
+  take away both files, the test, the line in `app.config.js` and the name of the image
+
 ## Monorepo Packages
 
 The Expo app remains at the repository root. Reusable reader code lives in Yarn workspace packages:
@@ -526,15 +542,25 @@ A sync brings the rows of books before their texts, and can be cut off between t
 
 A Syosetu chapter is known only by its number, which moves on when the author inserts another before it. So a stored copy counts as the listed chapter only if its title ends the same and it is not older than `numberedAt`; otherwise the chapter is stored as a new book, and the other stays. Not noticed: a chapter that was deleted, if the one now at its number has the same title. A copy older than `revisedAt` still opens, marked in the list, and "Download again" stores the text of today beside it. That is never done unasked, since the place reached belongs to the older text. The age of a copy is its `created_at`, also for a saved book that a sync brought without its text and that got it here, so a revision from before that is marked although the text has it. Noting the time on the device instead does not work: the sync can still write the older text into the row, and the mark would then be missing.
 
+#### Files from other apps (`app/+native-intent.ts`, `lib/incoming-file.ts`, `app/import-file.tsx`)
+
+- From build 28 on, Files, mails and messages offer Jiten for texts and for `.jiten` lists. What is offered stands in `app.config.js` and is part of the native build. All else is JavaScript
+- The system hands over the address of the file as a link, which expo-router would take for a page. So `redirectSystemPath()` keeps the address in memory and leads to `/import-file` with a number. No link can name a file, and the page reads only what iOS has put into `Documents/Inbox`, or a `content:` address on Android. There it reads a copy, as `expo-file-system` reads the bytes of other apps' files only so
+- What is in the file decides, not its name: a list goes to the import of lists (`useListImport()`), a text to that of books (`readBookText()`, `useStoreBook()`), the same as behind the buttons. Nothing is stored before the person agrees. A backup is not restored from here: the page says so and opens Settings. A file over 50 MB, one that is no text, or one that is not there any more is refused with the reason
+- iOS's copy is deleted once the file is done with, also after a refusal
+- When the app starts afresh, as for an update, the system hands over the same file again. It then opens what the file led to before (`pathOfDone()`), and does not ask twice: on iOS if the copy is gone, as one that is there is another file of that name, and on Android for five minutes
+- **Not covered:** Android names few files, so a text can be called by its first words. If it starts the app afresh later than that, the app asks once more. Most apps there send a `.jiten` file without saying what it is, which needs "Import" in Lists. Phones also offer Jiten for other plain text, such as `.csv`. The website
+
 #### Shared articles (`lib/share-extension/`, `ShareExtension.tsx`, `app/import-article.tsx`)
 
 - `preprocessing-src.js` runs in the web page: Readability finds the article, and `webPageToText()` gives its lines and readings. `yarn build:preprocessing` bundles it. It is part of the native build, so an OTA update does not change it
-- `articleLink()` (`lib/share-extension/article-link.ts`) hands the article to the app in a link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
+- The extension leaves the article as a file in the folder that it has in common with the app (`lib/share-extension/article-file.ts`), and opens the app with a link that names it. A file stays for a day, as the app can start afresh while it opens the article, and gets the same link again, and as the first download of the dictionary comes before any page. It goes when the app starts, or the next article is shared or opened, after that. A link that comes again later than that leads to the library. `ShareExtension.tsx` is part of the native build too
+- If that fails, and in builds up to 27, `articleLink()` (`lib/share-extension/article-link.ts`) puts the article itself into the link, with up to 200,000 characters of text; the user is told if it was cut. expo-router decodes a link several times and reads it as a query again in between, so what is in it has to survive that
 - `importArticle()` opens the copy already here if the address and text are the same. It stores the whole address of the picture, which a page can give without the site
 - Of the articles that are not saved, `capUnsaved()` keeps the ten last used, as it does for books, however long ago that was. It runs as one is added. As the library opens, `capRemoved()` does the same for those that were taken out of a library, as a sync brings any number of them from other devices, and for no others: a preview is on this device alone. What `capRemoved()` drops stays on the other devices. Accepted: as a preview is added, one that was half read and is only here can go for books that other devices took out, if those were read later. It was not among the ten last used, which is what the page says, and a second order would need to note where each was taken out. Only saved ones sync
 - The library has its Books/Articles switch on iOS, where articles are shared, and on any other platform once a sync has brought one
 - The address of an article is kept, and opened with "Open", only if it is `http` or `https` (`webAddress()` in `lib/web-address.ts`). The same goes for its picture
-- On iOS, which has the share extension, an article is stored at once. On the website and on Android `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
+- An article that came as a file is stored at once, as the person chose Jiten in the share sheet. With any other link `ArticleOffer` shows its title and site first, with "Import" and "Cancel". If unsaved articles have to make room, it names them, and only those go (`findPushedOutBy()`, and `mayGo` of `importArticle()`). If others would be next by then, there is one more than ten for a while
 - `looksLikeSignInPage()` makes the app ask before it saves a page that has at most 500 characters and calls itself a sign-in page, in its title or, if it has none, its first line. On saved pages of December 2026 it found 25 of 29 sign-in pages that had text. Of 58 other pages it asked about one, a dictionary's page saying that it has no such entry; but only 12 of the 58 were that short, so how often it asks about a short article is not known. Three of the 4 missed pages do say what they are in `<title>`: two of them share another title (`og:title`), and one is in French. Those two, and the password field that all 4 have, are visible only to the script in the page, which needs a native build. Many sign-in pages are drawn by scripts, so how much text they have in a browser was not measured. The beginning of an article that ends in an offer to subscribe is saved as it is
 - expo-router keeps `import-article` open and only changes its parameters if another article is shared meanwhile, so the screen starts afresh for each link. One that still waits for an answer or a write finishes without navigating
 
@@ -647,7 +673,7 @@ An event of the app's own step is left alone. `useSafeGoBack` pops a page, and e
 
 **In-app back buttons** (`useSafeGoBack` in `lib/navigation.ts`): on web, never `router.back()` (problem 1). They pop the page off the stack of the open tab, so the page below keeps its state. From the first page of a stack, such as one opened by a link or a reload, they replace it with the `fallback`. Below the sign-in, opened by its address, are tabs that nobody has opened. expo-router keeps no state of them and would give the address of another tab after a pop, so there they use `router.dismissTo()`.
 
-**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
+**A search in the address** (`hooks/useSearchInAddress.ts`): pages below another one and in other tabs stay mounted, and `router.setParams()` writes to whichever page is open. The hook writes `q` with the page's own navigation, and only while it is open: the listener finds a page by its address, which has to match its history entry. The other way, it hands the page the words of a link, also of one that comes while the page is open: a link gives the route a new `params` object where the hook has not. The dictionary then searches for words, whatever its mode was. The objects that it has seen are kept beside the pages, which are made anew for another account. In a browser, the words that the page had last in its address are no link either, so a search for kanji stays as the browser comes back to it. Other words are, so Back and Forward show what was searched for at an entry. The server gets the words when such an address is loaded, as the privacy policy says. Behind a `#` it would not, but expo-router writes that part without encoding it, and the browser loads nothing when a bookmark changes only that part, so the listener would have to open the search.
 
 **The dictionary's header** shows the arrow on every page but the start page, and there too when it was opened above another page, as the search by component is from a kanji's page.
 
@@ -933,6 +959,7 @@ A dialog in the middle of the window is a `Dialog`. It is never taller than the 
 - **Escape and the focus trap on web are those of react-native-web's `Modal`.** It gives the first focus to the first element that takes it, also one with a `tabindex` of -1. So the title comes first and has one, and the background comes last and has none. Chrome also lets a part that scrolls take the focus, so the title stands before that and not in it.
 - **The menu of a list has gone before its entries act**, in `onDismiss`, as some open a dialog. iOS can fail to present one while another is being dismissed, and on web the focus first goes back to the menu's button, where that dialog then returns it. Android never calls `onDismiss`, so there they act at once.
 - **The menu of the study screen** goes on web in the same step as the dialog comes, which gives the focus back to the gear too. On iOS that screen has an action sheet instead.
+- **A dialog with a field to type in** has `hasField`: it then moves up as a whole on a phone, or the keyboard would cover its buttons. Not one that is all but as tall as the window, such as the flashcard settings, whose content scrolls instead.
 - Only where no button closes the dialog is the background offered to a keyboard and a screen reader, as "Close".
 
 `components/dialogs.test.tsx` holds the dialogs that are components of their own to this, and to a name and a role for each of their controls; add a new one to its list. `test/study-keys.test.ts` looks at the name, the first focus and the background of the two that are part of the study screen, and `test/list-menu.test.tsx` at the menu of a list. jsdom has no layout, so look at a small window (1366x650, 375x667) after a change to the styles.
@@ -996,6 +1023,7 @@ over a `BroadcastChannel`.
 - Our patch to expo-sqlite makes a failed open leave nothing behind, and lets only an open take the
   handles. Without it, one failed open or one late query locks every window out until a reload.
   `db/sqlite-worker.test.ts` runs the patched worker itself.
+- Our patch also runs SQLite's own package (`@sqlite.org/sqlite-wasm`) in place of the SQLite that expo-sqlite brings, which has no full-text search. `web/official-sqlite.js` has the functions that the worker calls, over that package. `user.db` stays in the files of `AccessHandlePoolVFS`, whose layout must not change, or what users have stored is lost.
 - Our patch also gives the reason of a statement that failed as it ran, as SQLite words it.
   expo-sqlite threw `Error finalizing statement` in its place, so a full disk or a damaged file was not told from
   any other error.
@@ -1091,9 +1119,21 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 - **Nothing that an error says is sent.** Drizzle puts the values of a failed query into its message, SQLite the word that was searched for, the browser the text that is no JSON. A report has the first text of `KNOWN_WORDS` that fits, or "(not sent)", a name from `NAMES`, tags from `TAGS`, and the lines of the app's own bundle. A new pattern must be literal.
 - **What it has beside:** version, build and update, the system and on phones its version, and the time. No id of the user, the device or the session. `infer_ip: "never"` asks Sentry not to store the internet address; the project has to be set so as well. The project also drops the country and city that Sentry derives from the connection.
 - **A device sends ten a day**, the same error once, and none if it cannot keep the count. What cannot be sent, as without a connection, is dropped and counts all the same. Two tabs that fail in the same instant can miss each other's count.
-- **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. A crash of native code is not, nor an uncaught error on a phone before the first screen, which ends the app: Apple collects those.
+- **Heard of are** what `GlobalErrorHandler` and the error boundary catch, uncaught errors on the website, and rejected promises on phones, which React Native tells nobody in a release. So are crashes of native code on iPhones and iPads, from build 28 on, also those before the first screen, see [Crashes of native code](#crashes-of-native-code). On Android they are not.
 - **What the content policy refuses** on the website is reported as `PolicyError`, with the tag `content_policy` and five a day at most (`lib/policy-violations.ts`). It has the directive, the service or the host, and the place if that is in the app's bundle or a service's script. A host that is none of the services is named only for scripts, workers and frames outside the reader, since the site of a book or of an article's picture tells what the user opened. The reader's page passes its own events on to the app's, and their text ends with "in the reader". What comes from the address of an extension is left out. An inline script outside the reader, where the app has none, is `script-src refused inline` without a place, one report a day for all of them, as an extension may have put it there. `script-src-elem refused inline in the reader` can also be an extension's, but from many devices it means that the hashes in `vercel.json` are not those of the reader's scripts.
 - **Reading a report:** frames have line and column of the bundle. On phones function names are there too; on the website they are minified, so the source map of that build is needed.
+
+### Crashes of native code
+
+iOS hands an app its own crash at a later start, through MetricKit. `modules/crash-reports` is a native module of our own that takes it before React Native begins, and keeps the last five in `Application Support/crash-reports`. `readCrashes()` (`lib/native-crashes.ts`) reads them as JavaScript starts and once more after 20 seconds, as iOS can be late. They go through `lib/sentry.ts` and its limit for the day, with the tag `native_crash`. One stays until it is sent: without a connection, above the limit, or if the server is busy, it is tried again on another day, and counts for that day too. The native side reads as little as it can, as no update can mend it.
+
+- **What is in it:** the signal and the kind of exception, the numbers of its code and of the reason for which iOS ended the app, such as `0x8badf00d`, build, update and version of iOS, and the stack of the thread that crashed: for each frame a binary, its build id and the place in it, a hundred at most from the one that crashed. Never the text of an exception or of a reason, as that can have what somebody wrote; the native side does not read the one and takes only a number from the other.
+- **The update** is the one that JavaScript last ran with, if that was the same build. A crash before any JavaScript in a newly installed update has that of the start before.
+- **If the app crashes at every start,** nothing is sent, as JavaScript sends it. TestFlight then is the only source.
+- **Apple's older interface** (`MXMetricManager`), as the one that came with iOS 27 [crashed by itself](https://developer.apple.com/forums/thread/865420). An update can switch the module off: `IS_WANTED` in `lib/native-crashes.ts` holds from the next start on.
+- **Reading one:** a frame has an address. What is above `image_addr` of its binary is the place in that. Expo keeps the symbols of a build among its artifacts (`buildArtifactPaths` in `eas.json`), but not for ever, so download them after each build. Then `atos -o jiten.app.dSYM/Contents/Resources/DWARF/jiten -arch arm64 -offset <place>` names the function.
+- **To try it** takes a real iPhone without a debugger: the simulator never tells of a crash. What comes after can be tried there, with a file `crash-1.json` in that folder.
+- **A branch for an older build** has to leave `modules/` out. The app goes on without it.
 
 ## Privacy policy, other public pages and credits
 
@@ -1101,7 +1141,7 @@ On iOS and Android `user.db` runs on op-sqlite with libsql. It throws if a state
 
 **The policy has to stay true.** Change it, with its date, in the same change as what the app stores, sends or asks permission for, or a new service that receives data. What deleting an account removes stands in `delete-account.html` too.
 
-The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, such as a name from another sign-in service, a build has to go out that declares it. Error reports are declared from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
+The iPhone app declares the same to Apple in its privacy manifest: `LINKED_DATA` and `UNLINKED_DATA` in `app.config.js`. That comes with the native build, and App Store Connect asks the same questions. So before an update over the air collects more, a build has to go out that declares it. The name from Google is declared from build 28 on, and error reports from build 27 on, so an update for an older build must not have a DSN. `pod install` adds the reasons for the system functions that the packages use.
 
 `lib/credits.ts` is what Settings shows of the sources of the data. `test/public-pages.test.tsx` fails when `THIRD_PARTY_NOTICES.md` lacks one of them or has another licence for it.
 
@@ -1131,11 +1171,38 @@ Both lie in an `AuthPage` (`components/auth/AuthPage.tsx`), which keeps the form
 
 **What a start waits for** (`AppShell` in `app/_layout.tsx`): the fonts and the stored flags, which are on the device, before anything is drawn. Then the dictionary, whose first screen offers the download, and beside it Clerk, for 5 seconds at most once the dictionary is open: if they began earlier, somebody who is signed in could see the pages without the account for a moment. The dictionary is no account's. The user's database, the sync, the questions about the account and every page come only once both are there, since they need to know whose they are. Until then it says "Opening Jiten...".
 
+**A start that does not end**, on the website. SQLite and its worker are two files that come only with the first open of a database, and SQLite again once another window has had the databases.
+
+- **One is missing, cut short, or another page in its place,** as after a deploy, when an open page still asks for the files of the day before. Our patch to expo-sqlite says so ("SQLite could not be loaded", `not-loaded` in `classifyOpenError()`), also for a worker that never started, which by itself tells nobody. The start screen says that a part of Jiten could not be loaded, and "Retry" reloads the page (`mustReload`), as only a new page knows the files of today. Without a connection it tries again in the page. A browser that has no memory left for SQLite is told apart.
+- **One never answers.** After 30 seconds `DictDownloadGate` says beside "Opening Jiten..." and the like that it takes unusually long, with "Reload". It ends nothing: a start that is only slow goes on, and the notice goes with it. It does not come while a download is being stored, which a reload would lose. With a stored dictionary of 120 MB the start took one second, 15 with the two files over a slow 3G network (50 KB a second, 2 seconds for each answer), 18 at 31 KB a second and 28 at 20. With page and worker slowed six times it took 4, and a first visit 2 from the end of the download.
+- **The stored dictionary does not open.** "Retry" opens it again, as a reload would. Only if that fails as well does the next one offer the download. A phone has tried twice by itself, so there the first one does.
+
+#### Apple and Google
+
+Both pages have a button for each provider in `offeredProviders()` (`lib/provider-sign-in.ts`), above the form. A first sign-in makes the account, so it has the same `user.created` webhook, the same wait for the new database and the same question about local data as a sign-up: all of them go by the user id.
+
+| Variable                     | `1` shows the button for |
+| ---------------------------- | ------------------------ |
+| `EXPO_PUBLIC_APPLE_SIGN_IN`  | Apple                    |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | Google                   |
+
+They are read when the JavaScript is bundled: from `.env.production` for the app, and from the Vercel project for the website. Metro keeps files it has bundled with the old value, so the first update after a change is `yarn update --clear-cache`. No client ID is in the app, as Clerk holds them.
+
+- **On an iPhone**, Apple's sheet gives a token, which Clerk takes. Google has the browser sheet of the system, which comes back to `jiten://sso-callback`: Clerk has no native Google sign-in before `@clerk/expo` 3. Clerk refuses that address unless it is on its list for mobile redirects.
+- **On the website** the page is left for the provider's, and `app/sso-callback.tsx` goes on from there.
+- **On Android** there is no button.
+- **A build without Apple's sheet** gets this code over the air too. It has no `ExpoAppleAuthentication`, so it has no button, and nothing loads that package. Google's is not shown on an iPhone without Apple's: App Store Guideline 4.8 wants an equivalent beside it. `test/build-without-apple.test.ts` and `test/provider-sign-in.test.tsx` keep it so. Such a package may only be loaded where it is used, with `import()`.
+- **Not Clerk's own hooks** (`useSignInWithApple()`, `useSSO()`): they give the same answer when the user cancels and when there is no connection, and ask Apple for a name that nobody needs.
+- **The same address as an existing account:** Clerk signs in to that account if both have confirmed the address. With an address that Apple hides it is another account.
+- **An account without a password** is deleted like any other. The rule about the last sign-in goes by the session's age, whatever it was opened with.
+
+#### A forgotten password
+
 "Forgot password?" on the sign-in page (`components/auth/ResetPassword.tsx`) has Clerk send a code by email, checks it, sets a new password and signs in; if Clerk wants a second code after that, the page goes on as after a password. An address without an account, or whose account has no password, is not told apart by the page: it says that a code was sent if there is such an account, and takes every code for a wrong one.
 
 On a phone, or in a browser that is offline, a request of Clerk's sign-in or sign-up that does not get through ends without an error and changes nothing. So both pages look whether there was an answer (`answered()` in `lib/clerk-errors.ts`), which also has the sentences for Clerk's error codes. `test/clerk-server.ts` runs the real clerk-js over a server that is made up, to test such things.
 
-On the website Clerk checks that whoever signs up is no bot. The sign-up page has an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
+On the website Clerk checks that whoever signs up is no bot. The sign-up page and `/sso-callback`, where a first sign-in with Apple or Google makes the account, have an empty element with the id `clerk-captcha` for that, where the check shows itself if someone has to do something for it. Without it Clerk can only turn such a person away.
 
 **Always use `useAuth()` and `useUser()` from `@/lib/auth`** — never import directly from `@clerk/clerk-expo`. The wrappers handle local mode (no Clerk key) by returning safe defaults (`userId: "local"`, `user: null`) and avoid crashes when Clerk hooks are called outside `<ClerkProvider>` or when the user is not signed in.
 
@@ -1590,7 +1657,7 @@ All accounts on a device share one `user.db`, so nothing of one account may reac
 - **A wipe or sign-out that fails** has the question asked again, with the reason, and so has a first sign-in's choice. If that failed only after it was carried out (`getDataOwner()` says so), it is not asked again. This covers writes the native driver [refuses](#refused-writes). If a first owner cannot be recorded, as on a full device, that is tried again every 30 seconds, and the screens get the database once it has worked.
 - **The wipe covers every table** (`wipeAccountData()`), with what never leaves the device, such as the words marked for review. A refresh from the cloud by the same user (`resetLocalUserData()`) keeps those.
 - **Deleting the account** ("Delete Account" in Settings, `deleteWholeAccount()` in `components/DeleteAccountModal.tsx`, `lib/delete-account.ts`) goes in this order, inside `withoutSync()`, and each step only follows if the one before has worked:
-  1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
+  1. `check()` asks Clerk's server for a new session token, not its own copy, and whether users may delete themselves. Clerk only deletes an account within 10 minutes of a sign-in, so the token's claim `fva` must not say that the last one was more than 5 minutes ago. Otherwise the dialog asks for the password, or for a code that goes to the account's email address (`askOwner()`), and begins again once Clerk's server has taken it, which renews `fva`. Clerk names which of the two the account has: one made with Apple or Google has only the code. That is for the account that was asked about, whoever is signed in by then. Where there is neither, the user is asked to sign out and in again, which clears nothing on the device. A token that says nothing of it leaves that to the server in step 3. If any of this fails, as without a connection, nothing has been touched.
   2. `clearCloud()` removes the rows for good and looks whether any are left (`emptyCloud()` in `db/empty-cloud.ts`): from every table a server is set up with, so also what early builds sent. The server's own `sync_meta` stays, without the ids in the [notes of changed rows](#comparing), and so does the database itself. If this fails, the account stays, and so does the data on the device. Only if the cloud is not available at the moment does it go on all the same, since that can last for weeks: the server gives no access (`sync_unavailable`), or the host refuses reads or writes (`BLOCKED`). The rows then go with the database, which the server deletes when Clerk tells it of the deletion. The user is told that.
   3. The device is cleared and the account deleted in one transaction, the account last, with 30 seconds for the request. If that fails, the transaction is undone, so the device still has everything while the cloud may have nothing, and the user is told so. `takeNothingAsSent()`, stored before the cloud is touched, has a later sync send it all again, unless the user tries again first.
   - **Whether the account is gone.** Clerk's `user.delete()` also ends without an error if the request failed on a phone, or in a browser that is offline. So it counts as done only if it ended without an error, Clerk's server knew the session just before, nobody signed out meanwhile, and the user or the session is gone afterwards. The dialog cannot be closed until then. If the server refuses, the account is still there, and the user reads why. What the cloud lacks is then sent again within half a minute. If the cloud was not available, or the server then gives no access, that waits as any sync does, see [A cloud without room](#a-cloud-without-room). Anything else is unclear (`UnclearAccountError`), also a session that has ended: the user is told so, and the device keeps its data.
@@ -1672,6 +1739,8 @@ On web a download from which nothing comes for 30 seconds fails (`fetchBody()`),
 - An address without that ending is of a whole file, as in the manifest on GitHub, which phones use. They cannot read one in parts.
 
 A server that refuses the manifest or a file with 403, 429 or a 5xx is asked up to twice more, after 3 and 8 seconds, or after its `retry-after` if that is at most a minute (`askAgainIfRefused()` in `lib/ask-again.ts`). GitHub says five minutes and often answers the next request, so a longer one is not waited for. A browser does not let the page read that header. After the third refusal the user is told why, with "Retry". Whoever asks keeps its claim while it waits, so a return to the app does not start the same download beside it.
+
+A start waits 5 seconds at most for a newer version of the app (`fallbackToCacheTimeout` in `app.config.js`, which only a new build changes), with the splash screen. One that comes later is stored and opens as below.
 
 A newer version of the app that is found at a start is loaded and opened at once (`lib/app-update.ts`), which starts the app anew. Not while the first screen waits for a dictionary (`isFirstDownloadRunning()`), as that download would begin again from zero: the version is stored by then, and expo-updates opens it at the next start by itself. Nothing notes that it waited, so no start after that can go on waiting.
 
@@ -2392,6 +2461,18 @@ its Expo runtime fingerprint. `bump-ota` enforces this: it aborts if the Expo
 runtime version changed since the last native build, because an OTA can only target
 the runtime already installed on the device. `bump-build` increments the build
 number, resets the OTA counter to 0, and updates native version files.
+
+#### Updates for two builds
+
+After a build with native changes, phones that still have the one before go on getting updates, from a branch of their own. Both are published to the same channel: a phone only takes an update whose `runtimeVersion`, such as `1.0.0-27`, is that of its build.
+
+- **The newest build** gets its updates from `master`, as always.
+- **The build before** gets them from a branch `ota/build-<N>`, made from the last commit on `master` before the native changes. It is `master` but for what is native: `app.config.js`, `eas.json`, `plugins/`, `ios/` and `lib/version.ts` stay as they are there. `patches/` comes from `master`, as a patch of JavaScript has to go out; only a change to a native file in it stays behind. The branch counts its updates by itself, and is never merged back. For each update:
+  1. `git merge --no-ff --no-commit master`. Without these, the first merge only moves the branch to `master`, and it becomes the newer build. Git takes `master`'s native files without a conflict, so give those listed above the content they have in `HEAD`, without the files that are new in `plugins/`, and `git add` them. Commit once `git diff --cached -- app.config.js eas.json plugins ios lib/version.ts` shows nothing. A test that reads them has to fit them: on the branch of build 27, `test/public-pages.test.tsx` goes without `Name`, which only build 28 declares to Apple.
+  2. `yarn install && yarn check:ota-native-deps`, then push and wait for CI, which runs for `ota/` branches too.
+  3. `yarn version:bump-ota && yarn update`. Back on `master`, run `yarn install` again.
+- **`yarn check:ota-native-deps`** compares with the build that `lib/version.ts` names, so it says on that branch what is still of the newer one. A native package that came since may only be there if the app asks whether the build has it before it loads it, and tests hold that: `ASKED_FOR_FIRST` in the script names it and them.
+- **The dictionary** and the server are the same for both, so neither may ask for the newer build.
 
 `bump-ota` sees only the runtime version, which is the build number. What tells native changes
 is `yarn check:ota-native-deps`, which both update commands run first. It compares the checkout

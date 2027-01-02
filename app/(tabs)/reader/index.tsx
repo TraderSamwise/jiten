@@ -20,16 +20,16 @@ import { useUserDb } from "@/db/user-provider";
 import { alert, confirm } from "@/lib/confirm";
 import { tellLibraryNotOpen } from "@/lib/not-open";
 import { tellNotSaved } from "@/lib/not-saved";
-import { decodeFile, endLines, isNoText, isUnusual, unusualPart } from "@/lib/decode-text";
+import { decodeFile } from "@/lib/decode-text";
+import { readBookText } from "@/lib/read-book-text";
 import { readPickedFile } from "@/lib/read-picked-file";
 import { seedDefaultBookIfNeeded } from "@/lib/seed-default-lists";
-import { addImported, capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
-import { bookTextsOf } from "@/db/sync-engine";
+import { capRemoved, deleteBook, setBookSaved } from "@/lib/saved-books";
+import { useStoreBook } from "@/hooks/useStoreBook";
 import { useSync, type SyncChoice } from "@/db/sync-provider";
 import { REFRESH_QUESTION, runSyncChoice } from "@/lib/sync-choice";
 import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import { useAtom } from "jotai";
-import { webPageFileToText } from "@tradersamwise/jiten-reader-core";
 import { useFeature } from "@/stores/flags";
 import { libraryTabAtom } from "@/stores/reader";
 import type { Book } from "@/db/types";
@@ -69,7 +69,8 @@ export default function LibraryScreen() {
   const router = useRouter();
   const hasSyosetu = useFeature("syosetu");
   const userDb = useUserDb();
-  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt, tursoClient } = useSync();
+  const { triggerSync, isDirty, syncWithChoice, syncStatus, lastSyncAt } = useSync();
+  const storeBook = useStoreBook();
   const [books, setBooks] = useState<Book[]>([]);
   const [isRead, setIsRead] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -140,11 +141,6 @@ export default function LibraryScreen() {
     [syncWithChoice, loadBooks],
   );
 
-  async function textOf(bookId: string) {
-    if (!tursoClient) throw new Error("There is no connection to the cloud.");
-    return bookTextsOf(tursoClient)(bookId);
-  }
-
   async function handleImport() {
     if (!userDb) return tellLibraryNotOpen("Import failed");
     try {
@@ -158,33 +154,10 @@ export default function LibraryScreen() {
       setLoading(true);
       const asset = result.assets[0];
 
-      const { text, isGuess, unreadable } = decodeFile(await readPickedFile(asset.uri));
-      const content = endLines(webPageFileToText(text));
-      if (!/[^\s\0-\x1f\u200b-\u200f\u2060\ufeff]/.test(content))
-        throw new Error("There is no text in this file.");
-      if (isNoText(content))
-        throw new Error(
-          "This is not a plain text file. Jiten can import .txt files, but no PDF, EPUB or Word files.",
-        );
-
-      if (isGuess && isUnusual(content, unreadable)) {
-        const isRight = await confirm(
-          "Can you read this?",
-          `The file has this text:\n\n${unusualPart(content, unreadable)}\n\nIf these are the wrong letters, cancel, save the file as UTF-8 and import it again.`,
-        );
-        if (!isRight) return;
-      }
-
-      const id = await addImported(
-        userDb,
-        asset.name ?? "",
-        content,
-        syncStatus === "disabled" ? undefined : textOf,
-      );
-
-      triggerSync();
+      const text = await readBookText(decodeFile(await readPickedFile(asset.uri)));
+      if (text === null) return;
       // The library is read anew as it is come back to.
-      router.push(`/reader/${id}`);
+      router.push(`/reader/${await storeBook(asset.name ?? "", text)}`);
     } catch (err) {
       alert("Import failed", err instanceof Error ? err.message : "Unknown error");
     } finally {

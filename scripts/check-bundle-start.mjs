@@ -139,7 +139,7 @@ function browser() {
 const isTooEarly = (err) => /before initialization/.test(String(err?.message));
 
 /** Runs a bundle with an eye on its modules, and then loads the layouts and this page. */
-function load(script, { context, run, mayThrow = [] }, page) {
+function load(scripts, { context, run, mayThrow = [] }, page) {
   /** What is wrong, each thing once. */
   const faults = new Set();
   const loading = [];
@@ -204,7 +204,7 @@ function load(script, { context, run, mayThrow = [] }, page) {
     },
   });
 
-  run(script);
+  for (const script of scripts) run(script);
   if (pages === undefined) throw new Error("There is no module with the pages of the app.");
   const routes = context.__r(pages);
   for (const name of page ? [...LAYOUTS, page] : LAYOUTS)
@@ -217,11 +217,19 @@ function load(script, { context, run, mayThrow = [] }, page) {
   };
 }
 
-function findBundle(dir, platform) {
+/** What is loaded at the start, in this order. */
+function findScripts(dir, platform) {
+  if (platform === "web") {
+    // Metro takes out what several of the parts that load later have in common.
+    const page = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+    const scripts = [...page.matchAll(/<script[^>]* src="\/([^"]+)"/g)].map(([, src]) => src);
+    if (scripts.length === 0) throw new Error(`The page in ${dir} names no script.`);
+    return scripts.map((src) => path.join(dir, src));
+  }
   const folder = path.join(dir, "_expo", "static", "js", platform);
   const names = fs.readdirSync(folder).filter((name) => /^entry-.*\.js$/.test(name));
   if (names.length !== 1) throw new Error(`There are ${names.length} bundles in ${folder}, not 1.`);
-  return path.join(folder, names[0]);
+  return [path.join(folder, names[0])];
 }
 
 const [dir] = process.argv.slice(2);
@@ -231,11 +239,12 @@ for (const [platform, makeWorld] of [
   ["web", browser],
   ["ios", phone],
 ]) {
-  const file = findBundle(dir, platform);
-  const script = new vm.Script(fs.readFileSync(file, "utf8"), { filename: file });
-  const { faults, pages } = load(script, makeWorld());
+  const scripts = findScripts(dir, platform).map(
+    (file) => new vm.Script(fs.readFileSync(file, "utf8"), { filename: file }),
+  );
+  const { faults, pages } = load(scripts, makeWorld());
   for (const page of pages)
-    for (const fault of load(script, makeWorld(), page).faults) faults.add(fault);
+    for (const fault of load(scripts, makeWorld(), page).faults) faults.add(fault);
   console.log(`${platform}: ${pages.length} pages opened first, ${faults.size} faults`);
   for (const fault of faults) console.log(`  ${fault}`);
   if (faults.size > 0) isFine = false;

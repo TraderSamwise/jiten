@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { afterEach, beforeEach, describe, it, expect, beforeAll, afterAll } from "vitest";
+import { normalizeAsOnIPhone } from "../test/normalize-on-iphone";
 import { getKanji, getSimilarKanji, searchKanjiAsync, getSimilarByMeaning } from "./kanji-search";
 
 let db: Database.Database;
@@ -233,6 +234,18 @@ describe("searchKanjiAsync", () => {
     expect(await search(query)).toEqual(expected);
   });
 
+  it.each([
+    ["ｽｲ", ["水"]],
+    ["ﾂﾂﾞｸ", ["続"]],
+    ["ｓｕｉ", ["水"]],
+    ["ｗａｒｍ", ["温"]],
+  ])("finds %s, in letters of another width", async (query, expected) => {
+    expect(await search(query)).toEqual(expected);
+    const spy = normalizeAsOnIPhone();
+    const onIPhone = await search(query).finally(() => spy.mockRestore());
+    expect(onIPhone).toEqual(expected);
+  });
+
   it("lists whole readings above the stem of a longer one", async () => {
     expect(await search("も")).toEqual(["藻", "燃"]);
   });
@@ -254,7 +267,7 @@ describe("searchKanjiAsync", () => {
     expect(await search("こう")).toHaveLength(60);
   });
 
-  describe("on web, which has no full-text search", () => {
+  describe("without full-text search", () => {
     beforeEach(() => {
       hasFts = false;
     });

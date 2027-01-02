@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** Without the share extension, an article that comes by a link is shown first, and stored once the user agrees. */
+/** An article that comes by a link is shown first, and stored once the user agrees. */
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -84,7 +84,7 @@ afterEach(() => {
   h.db.close();
 });
 
-it.each(["web", "android"])(
+it.each(["web", "android", "ios"])(
   "shows title and site on %s, and stores nothing by itself",
   async (os) => {
     h.platform.OS = os;
