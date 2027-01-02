@@ -218,6 +218,39 @@ describe("a text", () => {
     );
   });
 
+  it("that the app was done with long ago leads to the same book without a word", async () => {
+    await open(address, true);
+    await start();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60 * 60_000);
+    await open(address, true);
+    expect(shown()[2]).toBe((await books())[0].id);
+    expect([h.alert.mock.calls, h.confirm.mock.calls.length]).toEqual([[], 1]);
+  });
+
+  it("is asked about if it only has the name of the one before", async () => {
+    h.confirm.mockResolvedValueOnce(false);
+    await open(address, true);
+    await start();
+    put(address, "犬がいる。");
+    await open(address, true);
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect((await books()).map(({ text }: { text: string }) => text)).toEqual(["犬がいる。"]);
+  });
+
+  it("says in plain words that the account changed meanwhile", async () => {
+    h.confirm.mockImplementation(async () => {
+      h.db.getFirstAsync = async () => {
+        throw new Error("Null connection: the account has changed");
+      };
+      return true;
+    });
+    await open(address);
+    expect(h.alert).toHaveBeenCalledWith(
+      "File not opened",
+      expect.stringMatching(/account changed/),
+    );
+  });
+
   it("is asked about again if the app started afresh before the answer", async () => {
     h.confirm.mockReturnValueOnce(new Promise(() => {}));
     give(address, true);
@@ -331,6 +364,19 @@ describe("on Android", () => {
     put(address, TEXT);
     await open(address);
     expect((await books())[0].title).toBe("猫");
+  });
+
+  it("asks again about a file that starts the app afresh later, and not at once", async () => {
+    put(GMAIL, TEXT);
+    await open(GMAIL, true);
+    await start();
+    await open(GMAIL, true);
+    expect(h.confirm).toHaveBeenCalledOnce();
+    await start();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
+    await open(GMAIL, true);
+    expect(h.confirm).toHaveBeenCalledTimes(2);
+    expect(await books()).toHaveLength(1);
   });
 
   it("refuses one that is much too large, also if Android did not know it before", async () => {

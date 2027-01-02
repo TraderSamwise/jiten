@@ -6,7 +6,9 @@ import { aozoraTitle } from "@tradersamwise/jiten-reader-core";
 import { ImportProgress } from "@/components/ImportProgress";
 import { AnnouncedText } from "@/components/ui/announced-text";
 import { Text } from "@/components/ui/text";
+import { isClosedUserDbConnectionError } from "@/db/db-errors";
 import { useUserDb } from "@/db/user-provider";
+import { isElsewhereError } from "@/db/web-lock";
 import { tellListNotImported, useListImport } from "@/hooks/useListImport";
 import { useStoreBook } from "@/hooks/useStoreBook";
 import { useTextParams } from "@/hooks/useTextParams";
@@ -86,6 +88,8 @@ function ImportFile({ number }: { number?: string }) {
     } catch (err) {
       console.warn("[import-file] The file was not imported:", err);
       if (isList) tellListNotImported(err);
+      else if (isClosedUserDbConnectionError(err) && !isElsewhereError(err))
+        alert("File not opened", "The account changed before the import began.");
       else alert("File not opened", err instanceof Error ? err.message : "Unknown error");
       return isList ? "/lists" : "/reader";
     }

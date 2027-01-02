@@ -44,8 +44,6 @@ import { SyncChoiceModal } from "@/components/SyncChoiceModal";
 import type { WordList } from "@/db/types";
 import { useSidePadding } from "@/lib/use-container-width";
 
-/** Of a list file. One of 10,000 words with a dozen reviews each would have about half of this. */
-
 export default function ListsIndexScreen() {
   const side = useSidePadding("list");
   const rowSide = useSidePadding("list", "px-4");

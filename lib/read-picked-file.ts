@@ -1,6 +1,9 @@
 import { Platform } from "react-native";
 
-/** More than a phone may have memory for, and no book or list has as much. */
+/**
+ * More than a phone may have memory for, and no book or list has as much. A list of 10,000 words
+ * with a dozen reviews each has about half of this.
+ */
 export const MOST_BYTES = 50_000_000;
 
 /**

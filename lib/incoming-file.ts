@@ -46,6 +46,9 @@ function isInInbox(address: string): boolean {
 
 const inMegabytes = (bytes: number) => `${Math.ceil(bytes / 1_000_000)} MB`;
 
+/** So that two files at once do not share a place. */
+let copies = 0;
+
 /** What the file has. Throws with a reason if it cannot be read, or is much too large. */
 export async function readIncoming(address: string): Promise<Uint8Array> {
   const isForUs = Platform.OS === "ios" ? isInInbox(address) : /^content:/i.test(address);
@@ -62,7 +65,7 @@ export async function readIncoming(address: string): Promise<Uint8Array> {
   await check(address);
   if (Platform.OS === "ios") return readPickedFile(address);
   // expo-file-system reads the bytes of a file of another app only from a copy.
-  const copy = `${fs.cacheDirectory}incoming-file`;
+  const copy = `${fs.cacheDirectory}incoming-file-${++copies}`;
   try {
     await fs.copyAsync({ from: address, to: copy });
     // Android need not know the size before.
@@ -74,7 +77,10 @@ export async function readIncoming(address: string): Promise<Uint8Array> {
 }
 
 const DONE_KEY = "incoming_file_done";
-/** An update starts the app afresh, and the system hands over the same file once more. */
+/**
+ * The system hands over the same file once more when the app starts afresh, as for an update. On
+ * Android, which keeps the file, it is the same one only for so long.
+ */
 const SAME_START_MS = 5 * 60_000;
 
 /** Notes where a file led, and deletes the copy that iOS made of it for the app. */
@@ -93,8 +99,14 @@ export async function pathOfDone({ address, isFirst }: IncomingFile): Promise<st
   if (!isFirst) return null;
   try {
     const done = JSON.parse((await AsyncStorage.getItem(DONE_KEY)) ?? "null");
-    const age = Date.now() - done?.at;
-    return done?.address === address && age >= 0 && age < SAME_START_MS ? done.path : null;
+    if (done?.address !== address) return null;
+    if (Platform.OS === "ios") {
+      // The copy went when it was done with, so one that is there is another file of that name.
+      const { getInfoAsync } = await import("expo-file-system/legacy");
+      return (await getInfoAsync(address)).exists ? null : done.path;
+    }
+    const age = Date.now() - done.at;
+    return age >= 0 && age < SAME_START_MS ? done.path : null;
   } catch {
     return null;
   }
