@@ -1,12 +1,23 @@
 import { useEffect } from "react";
 import { Text, View, ActivityIndicator, StyleSheet } from "react-native";
 import { close, openHostApp, type InitialProps } from "expo-share-extension";
+import { leaveArticle } from "@/lib/share-extension/article-file";
 import { articleLink, type SharedArticle } from "@/lib/share-extension/article-link";
+
+/** A link that only names the article, or has it, about which the app asks before it saves it. */
+function linkFor(article: SharedArticle): string {
+  try {
+    return leaveArticle(article);
+  } catch (err) {
+    console.warn("[ShareExtension] The article goes into the link:", err);
+    return articleLink(article);
+  }
+}
 
 export default function ShareExtension({ preprocessingResults }: InitialProps) {
   useEffect(() => {
     const results = (preprocessingResults ?? {}) as SharedArticle;
-    openHostApp(articleLink(results));
+    openHostApp(linkFor(results));
     close();
   }, []);
 

@@ -7,6 +7,7 @@ const { APP_VERSION } = require("./lib/version.ts");
  */
 const LINKED_DATA = [
   "EmailAddress",
+  "Name", // From Google, once sign-in with it is switched on.
   "UserID",
   "CoarseLocation", // The city of a sign-in, which Clerk works out from the internet address.
   "OtherUserContent", // Lists, notes, saved books and articles, and what the AI is asked.
@@ -16,9 +17,15 @@ const LINKED_DATA = [
 ];
 const UNLINKED_DATA = [
   "DeviceID", // The number of the installation, which expo-updates sends to ask for an update.
-  "CrashData", // Sent with it: the text of the error that stopped the app before.
+  // The text of the error that stopped the app before, sent with it. In our own reports the stack
+  // of a crash, see lib/native-crashes.ts.
+  "CrashData",
   "OtherDiagnosticData", // Error reports, on phones from build 27 on.
 ];
+
+/** A list that somebody exported, in a file that ends in .jiten. */
+const LIST_TYPE = "tokyo.jiten.list";
+const LIST_MIME = "application/vnd.jiten.list+json";
 
 const collected = (isLinked) => (type) => ({
   NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
@@ -45,6 +52,34 @@ module.exports = {
         AppGroup: "group.tokyo.jiten.mobile",
         AppGroupIdentifier: "group.tokyo.jiten.mobile",
         ITSAppUsesNonExemptEncryption: false,
+        // Files that other apps can open with Jiten, see lib/incoming-file.ts. It gets a copy.
+        LSSupportsOpeningDocumentsInPlace: false,
+        CFBundleDocumentTypes: [
+          {
+            CFBundleTypeName: "Jiten list",
+            CFBundleTypeRole: "Viewer",
+            LSHandlerRank: "Owner",
+            LSItemContentTypes: [LIST_TYPE],
+          },
+          {
+            CFBundleTypeName: "Text",
+            CFBundleTypeRole: "Viewer",
+            // Offered, but never what a text opens with by itself.
+            LSHandlerRank: "Alternate",
+            LSItemContentTypes: ["public.plain-text"],
+          },
+        ],
+        UTExportedTypeDeclarations: [
+          {
+            UTTypeIdentifier: LIST_TYPE,
+            UTTypeDescription: "Jiten list",
+            UTTypeConformsTo: ["public.json"],
+            UTTypeTagSpecification: {
+              "public.filename-extension": ["jiten"],
+              "public.mime-type": [LIST_MIME],
+            },
+          },
+        ],
         // Never shown, as nothing asks for them. Apple refuses an upload without it, since
         // expo-file-system has code that can read them.
         NSPhotoLibraryUsageDescription:
@@ -77,6 +112,12 @@ module.exports = {
       versionCode: APP_VERSION.buildNumber,
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
+      // Each by itself, as Android mixes what stands in one filter.
+      intentFilters: ["text/plain", LIST_MIME].map((mimeType) => ({
+        action: "VIEW",
+        category: ["DEFAULT"],
+        data: [{ scheme: "content", mimeType }],
+      })),
     },
     web: {
       bundler: "metro",
@@ -88,12 +129,14 @@ module.exports = {
       url: "https://u.expo.dev/cfa88854-7b95-457e-a330-fd7a1ea55da1",
       enabled: true,
       checkAutomatically: "ON_LOAD",
-      fallbackToCacheTimeout: 30000,
+      fallbackToCacheTimeout: 5000,
     },
     plugins: [
       "expo-router",
       "expo-updates",
+      "expo-apple-authentication",
       "./plugins/with-pod-deployment-target",
+      "./plugins/with-ios-scene-life-cycle",
       [
         "expo-splash-screen",
         {
@@ -121,8 +164,10 @@ module.exports = {
         {
           preprocessingFile: "./lib/share-extension/preprocessing.js",
           excludedPackages: [
+            "expo-apple-authentication",
             "expo-dev-client",
             "expo-splash-screen",
+            "crash-reports",
             "expo-updates",
             "@jamsch/expo-speech-recognition",
           ],

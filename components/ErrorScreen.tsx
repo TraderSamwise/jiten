@@ -1,4 +1,5 @@
 import { View, ScrollView, Platform, StyleSheet, Text } from "react-native";
+import { reloadApp } from "@/lib/restart-app";
 import { getVersionString } from "@/lib/version";
 import { Pressable } from "@/components/ui/pressable";
 
@@ -66,7 +67,7 @@ export async function checkForUpdates(fallback: () => void) {
     const update = await Updates.checkForUpdateAsync();
     if (update.isAvailable) {
       await Updates.fetchUpdateAsync();
-      await Updates.reloadAsync();
+      await reloadApp();
     } else {
       fallback();
     }

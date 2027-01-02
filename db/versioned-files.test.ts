@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-const openDatabaseAsync = vi.hoisted(() => vi.fn());
+const openDatabaseAsync = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("expo-sqlite", () => ({ openDatabaseAsync }));
 vi.mock("expo-file-system/legacy", () => ({
   documentDirectory: "file:///",

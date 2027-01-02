@@ -50,7 +50,12 @@ const announce = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/announce", () => ({ announce }));
 const captureException = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sentry", () => ({ captureException }));
-vi.mock("expo-updates", () => ({ reloadAsync: async () => void device.reloads++ }));
+vi.mock("expo-updates", () => ({
+  async reloadAsync() {
+    device.reloads++;
+    await (await import("./new-start")).startAnew();
+  },
+}));
 
 // `require` does not go through the mocks above.
 const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };

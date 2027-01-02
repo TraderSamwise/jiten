@@ -1,4 +1,5 @@
 import { isFirstDownloadRunning } from "@/db/first-download";
+import { reloadApp } from "@/lib/restart-app";
 import { captureException } from "@/lib/sentry";
 
 /**
@@ -16,7 +17,7 @@ export async function openNewestVersion(): Promise<void> {
       console.log("[Update] Loaded. It opens at the next start, as the dictionary is on its way.");
       return;
     }
-    await Updates.reloadAsync();
+    await reloadApp();
   } catch (e) {
     console.log("OTA update check failed:", e);
     captureException(e, { tags: { type: "ota_update" } });
