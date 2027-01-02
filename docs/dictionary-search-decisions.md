@@ -21,26 +21,17 @@ dictionary word each stretch of text is:
 
 ### Examples from before version 32
 
-The sections of 2026-12-29 name words with the dictionaries of that day, where equal matches went by the JLPT level. Since
-[version 32](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy) they go by frequency. Of 68 examples there that put one word before another, 55
-are still so with dictionary 33, and all with 23. In 13 the other word is first now:
+Two sections name words with the dictionaries of 2026-12-29, where equal matches went by the JLPT level: "Dictionary forms come
+before beginnings" and "Small faults". Since [version 32](reader-lookup-decisions.md#how-common-a-word-is-and-no-longer-how-easy) they
+go by frequency. 69 of their examples that put one Japanese word before another were tried again. With dictionary 23 all are still so, with 33
+55 are. In 14 the other word is first now:
 
-- **Mended:** つづけ 続ける before 続く, おえ 終える before 追う, 溶かせた 溶かす before 溶く, しまって 仕舞う before 閉まる, ないた 泣く before 鳴く, なした 成す
-  before 為す, 愛して 愛する before 愛す, "uchiwa" 団扇 before 内輪, "koku" 石 before 刻, and "timing", which gives タイミング.
-- **Neither better nor worse:** いっている 言う before 行く, 開いて ひらく before あく.
+- **Mended:** つづけ 続ける before 続く, おえ 終える before 追う, 溶かせた 溶かす before 溶く (溶かされる and 溶かされた too), しまって 仕舞う before 閉まる, ないた 泣く
+  before 鳴く, なした 成す before 為す, 愛して 愛する before 愛す, "uchiwa" 団扇 before 内輪, "koku" 石 before 刻, and "timing", which gives タイミング.
+- **Neither better nor worse:** いった and いっている 言う before 行く, 開いて ひらく before あく.
 - **Worse:** 抱いて いだく before だく.
 
-Limits: the sentences lean towards textbook Japanese, and 彼, 彼女 and 私 alone outweigh
-thousands of words. An English query has several good answers and only one of them counts, so
-the English figures are useful for comparison and too low taken alone. The queries from the
-JLPT lists come from the words that the order prefers, so the ones picked by hand weigh more.
-
-`yarn sweep:search` does this for the queries of `test/search-queries.txt`, where the right words are
-written down, and for the first meanings of N5 to N3: run it before and after with `--out`, then
-`--diff` lists each query with another first word. Queries of a new kind belong in that file.
-
-The built dictionaries are not in the repository, so CI skips `scripts/search.test.ts`. Run it
-locally. It covers both paths: with full-text search, as on phones, and without, as on the web.
+The examples in English were not tried, but for "timing".
 
 ## An outdated search stops (2027-01-01)
 
