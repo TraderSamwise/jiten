@@ -83,15 +83,11 @@ function buildIndexes(db: InstanceType<typeof Database>) {
   db.exec("CREATE INDEX IF NOT EXISTS idx_ext_counter_id ON counter_readings(counter_id)");
 
   // FTS5 index for translation search
-  try {
-    db.exec(
-      "CREATE VIRTUAL TABLE IF NOT EXISTS names_fts USING fts5(translation, content=names, content_rowid=id)",
-    );
-    db.exec("INSERT INTO names_fts(names_fts) VALUES('rebuild')");
-    console.log("  FTS5 index built");
-  } catch (e) {
-    console.warn("  FTS5 not available in this SQLite build, skipping:", e);
-  }
+  db.exec(
+    "CREATE VIRTUAL TABLE IF NOT EXISTS names_fts USING fts5(translation, content=names, content_rowid=id)",
+  );
+  db.exec("INSERT INTO names_fts(names_fts) VALUES('rebuild')");
+  console.log("  FTS5 index built");
 }
 
 // ─── Synonyms ───

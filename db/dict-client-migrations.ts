@@ -24,14 +24,16 @@ export interface ClientDictMigration {
    * Web has no dict file: the bytes are deserialized into the wasm heap, and
    * `sqlite3_deserialize` is handed a buffer sized exactly to the image. A
    * write that stays inside the pages already there is fine; one that has to
-   * grow the image is not. Growth reaches `memdbEnlarge`, and in this
-   * wa-sqlite build that either traps the whole wasm instance with "memory
-   * access out of bounds" or — if the buffer is given headroom — silently
-   * returns a malformed image. Measured against the published v23 dict:
-   * `ALTER TABLE ADD COLUMN` commits with `integrity_check` still ok, while
-   * `CREATE INDEX` and a 2 MB insert both trap.
+   * grow the image was not. Growth reaches `memdbEnlarge`, and in the
+   * wa-sqlite that the website had until 2027 that either trapped the whole
+   * wasm instance with "memory access out of bounds" or — if the buffer was
+   * given headroom — silently returned a malformed image. Measured then against
+   * the published v23 dict: `ALTER TABLE ADD COLUMN` committed with
+   * `integrity_check` still ok, while `CREATE INDEX` and a 2 MB insert both
+   * trapped. With SQLite's own package, which it has now, all three worked on the
+   * v33 dict in Node. No browser was tried, so the rule stays.
    *
-   * One trap is not survivable. Every database in the app shares a single
+   * One such trap is not survivable. Every database in the app shares a single
    * SQLite worker and a single wasm instance, so trapping it here takes the
    * user DB and the audio, strokes and extended dicts down with it — the
    * "Database Error" screen, on a boot that never touched user data.

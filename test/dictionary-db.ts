@@ -4,7 +4,7 @@ import * as path from "path";
 /**
  * The dictionary databases are build artifacts (`yarn build:db`, `yarn
  * build:extended`) or are downloaded on first run — they are far too large to
- * commit, so a fresh checkout and CI do not have them.
+ * commit, so a fresh checkout does not have them. CI has them in its job `dictionary`.
  *
  * Tests that query them are real integration tests and worth keeping, so they
  * gate on these flags with `describe.skipIf(...)` rather than throwing. Skipped

@@ -22,13 +22,10 @@ const IN_FILTER: Record<NameFilter, string> = {
 const KANA = /^[ぁ-ゖァ-ヺー]+$/;
 const HIRAGANA = /^[ぁ-ゖー]+$/;
 
-/** False once a query found it missing. Others under way at the time find it missing too. */
-let fts5Available = true;
-
 /**
  * Search the names table in the extended DB.
  * Japanese input → prefix match on kanji and kana columns (indexed).
- * English/romaji input → romaji→kana prefix match + FTS5 on translation (with LIKE fallback).
+ * English/romaji input → romaji→kana prefix match + FTS5 on translation.
  * Results are merged, deduped, and ranked: whole names before those that only begin with the input.
  * It runs to its end, unless `isWanted` says no before one of its statements: then it is rejected.
  * See docs/dictionary-search-decisions.md.
@@ -195,7 +192,7 @@ function withLongVowels(hiragana: string, anywhere = false): string[] {
 /**
  * English/romaji input:
  * 1. Convert to hiragana → prefix match on kana (fast, indexed)
- * 2. FTS5 MATCH on translation (with LIKE fallback)
+ * 2. FTS5 MATCH on translation
  * 3. What the text means if it is written as on signs
  * 4. Merge + dedup: whole names, then whole translations, then whole names of 3, then the rest
  */
@@ -213,7 +210,7 @@ async function searchEnglishRomaji(
     : [];
   const seen = new Set(results.map((name) => name.id));
 
-  // 2. Translation search — FTS5 with LIKE fallback
+  // 2. Translation search
   const remaining = limit - results.length;
   if (remaining > 0) {
     const translationRows = await searchTranslation(
@@ -256,31 +253,8 @@ const asWholeTranslation = (input: string) => {
   return [`${start};`, `${start} (`];
 };
 
-/** Search translation column: try FTS5 first, fall back to LIKE. */
-async function searchTranslation(
-  extDb: SQLiteDatabase,
-  input: string,
-  limit: number,
-  categoryClause: string,
-): Promise<NameRow[]> {
-  if (!fts5Available) {
-    return searchTranslationLike(extDb, input, limit, categoryClause);
-  }
-
-  try {
-    return await searchTranslationFts(extDb, input, limit, categoryClause);
-  } catch (e) {
-    if (String(e).includes("no such module: fts5")) {
-      console.warn("[Names] FTS5 not available, falling back to LIKE");
-      fts5Available = false;
-      return searchTranslationLike(extDb, input, limit, categoryClause);
-    }
-    throw e;
-  }
-}
-
 /** FTS5 MATCH on names_fts, ranked by BM25. */
-async function searchTranslationFts(
+async function searchTranslation(
   extDb: SQLiteDatabase,
   input: string,
   limit: number,
@@ -298,27 +272,6 @@ async function searchTranslationFts(
      ORDER BY place, rank
      LIMIT ?`,
     [...asWholeTranslation(input), ftsQuery, limit],
-  );
-}
-
-/** LIKE fallback for translation search when FTS5 is not available. */
-async function searchTranslationLike(
-  extDb: SQLiteDatabase,
-  input: string,
-  limit: number,
-  categoryClause: string,
-): Promise<NameRow[]> {
-  const lower = input.toLowerCase();
-  return extDb.getAllAsync<NameRow>(
-    `SELECT id, kanji, kana, name_type, translation, ${TRANSLATION_PLACE} FROM names
-     WHERE translation LIKE ?${categoryClause}
-     ORDER BY place, CASE
-       WHEN translation LIKE ? THEN 0
-       WHEN translation LIKE ? THEN 1
-       ELSE 2
-     END, LENGTH(kana) ASC
-     LIMIT ?`,
-    [...asWholeTranslation(input), ...[`%${lower}%`, `${lower}%`, `% ${lower}%`, limit]],
   );
 }
 
