@@ -284,8 +284,8 @@ describe("asking for access", () => {
 
   describe("once the plan has no more room", () => {
     const told = () => events.map(({ fingerprint, message }) => [fingerprint[0], message]);
-    // Each topic is told once a day.
-    let day = Date.UTC(2027, 0, 1);
+    // Each topic is told once a day, and the tests before this may have told one on the real day.
+    let day = Date.UTC(2100, 0, 1);
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"], now: (day += 24 * 60 * 60 * 1000) });
     });
